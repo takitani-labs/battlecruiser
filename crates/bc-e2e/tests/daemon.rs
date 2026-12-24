@@ -3,6 +3,7 @@ mod budgets;
 mod claude;
 mod pictures;
 mod support;
+mod terminal;
 use bc_proto::*;
 use std::fs;
 use std::io::Write;

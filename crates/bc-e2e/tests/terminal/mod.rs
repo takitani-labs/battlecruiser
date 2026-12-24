@@ -1,0 +1,155 @@
+mod speed;
+
+use super::support::*;
+use bc_proto::terminal::{Call as Do, Input, Key, Lines, Row, Screen, Size};
+use bc_proto::*;
+use std::fs;
+use std::time::Instant;
+
+const SIZE: Size = Size {
+    columns: 80,
+    rows: 24,
+};
+
+/// A window with the terminal of the thread open.
+struct Terminal {
+    w: Window,
+    screen: Screen,
+}
+
+fn texts(rows: &[Row]) -> Vec<String> {
+    let text = |row: &Row| row.runs.iter().map(|run| run.text.as_str()).collect();
+    rows.iter().map(text).collect()
+}
+
+fn started() -> Home {
+    let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
+    let mut cmd = home.command();
+    cmd.env("SHELL", "/bin/sh")
+        .env("PATH", "/usr/bin:/bin")
+        .env("PS1", "> ");
+    let mut w = home.spawn(cmd);
+    w.start(&home);
+    w.ended();
+    home
+}
+
+impl Terminal {
+    fn open(home: &Home) -> Self {
+        let mut terminal = Self {
+            w: home.window(),
+            screen: Screen::default(),
+        };
+        terminal.update(Do::Open(SIZE));
+        terminal
+    }
+
+    fn call(&mut self, call: Do) -> Reply {
+        self.w.call(Call::Terminal { thread: T, call })
+    }
+
+    fn update(&mut self, call: Do) {
+        let Reply::Terminal(update) = self.call(call) else {
+            panic!()
+        };
+        self.screen.apply(update);
+    }
+
+    fn run(&mut self, line: &str) {
+        let key = Input::Key {
+            key: Key::Enter,
+            mods: Default::default(),
+        };
+        for input in [Input::Text(line.into()), key] {
+            assert_eq!(self.call(Do::Input(input)), Reply::Done);
+        }
+    }
+
+    fn until(&mut self, seen: impl Fn(&[String]) -> bool) {
+        let deadline = Instant::now() + 4 * WAIT;
+        while !seen(&texts(&self.screen.rows)) {
+            assert!(Instant::now() < deadline);
+            self.update(Do::Next);
+        }
+    }
+
+    /// Runs what prints `name=` and a number.
+    fn number(&mut self, name: &str, line: &str) -> i32 {
+        self.run(line);
+        let found = |rows: &[String]| -> Option<i32> {
+            let mut rows = rows.iter().filter_map(|row| row.strip_prefix(name));
+            rows.find_map(|row| row.strip_prefix('=')?.parse().ok())
+        };
+        self.until(|rows| found(rows).is_some());
+        found(&texts(&self.screen.rows)).unwrap()
+    }
+}
+
+#[test]
+fn a_shell_outlives_its_window_but_not_the_daemon() {
+    let mut home = started();
+    let mut a = Terminal::open(&home);
+    a.run("cd ..; for i in 1 2 3 4 5 6 7 8 9; do echo $i top-$((40+2))-secret; done; seq 100");
+    let shell = a.number("shell", "echo shell=$$");
+    let seen = a.screen.clone();
+    drop(a);
+
+    let mut b = Terminal::open(&home);
+    b.until(|rows| rows.last().is_some_and(|row| row == ">"));
+    let same = |screen: &Screen| texts(&screen.rows).contains(&format!("shell={shell}"));
+    assert!(same(&seen) && same(&b.screen));
+    let Reply::Lines(Lines { rows, .. }) = b.call(Do::Lines {
+        from: 0,
+        to: u64::MAX,
+    }) else {
+        panic!()
+    };
+    assert!(texts(&rows).contains(&"9 top-42-secret".into()));
+    assert_eq!(b.number("again", "echo again=$$"), shell);
+
+    // It holds up a stop only while it runs something.
+    let line = "sh -c 'trap \"\" HUP; echo front=$$; while :; do sleep 1000; done'";
+    let front = b.number("front", line);
+    let mut stop = home.greet(ClientMsg::Stop { if_idle: true });
+    assert!(matches!(
+        stop.message(),
+        ServerMsg::Refused { running: 1, .. }
+    ));
+    home.stop(false);
+    assert!(gone(shell) && gone(front));
+
+    // Nobody else can read what was on it.
+    let mut files = vec![home.path("log")];
+    files.extend(
+        fs::read_dir(home.path("state"))
+            .unwrap()
+            .map(|file| file.unwrap().path()),
+    );
+    assert!(files.iter().any(|file| file.ends_with("state.db")));
+    for file in files.iter().filter(|file| file.is_file()) {
+        let bytes = fs::read(file).unwrap();
+        for text in [&b"top-"[..], b"front="] {
+            let found = bytes.windows(text.len()).any(|part| part == text);
+            assert!(!found, "{}", file.display());
+        }
+    }
+}
+
+#[test]
+fn a_shell_at_its_prompt_ends_with_an_idle_daemon() {
+    let mut home = started();
+    let mut w = Terminal::open(&home);
+    let shell = w.number("shell", "echo shell=$$");
+    home.stop(true);
+    assert!(gone(shell));
+}
+
+#[test]
+fn a_shell_ends_when_the_daemon_is_killed() {
+    let mut home = started();
+    let mut w = Terminal::open(&home);
+    let shell = w.number("shell", "echo shell=$$");
+    let front = w.number("front", "sh -c 'echo front=$$; exec sleep 1000'");
+    home.kill();
+    until(WAIT, || (gone(shell) && gone(front)).then_some(()));
+}
