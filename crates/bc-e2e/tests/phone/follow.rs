@@ -1,4 +1,6 @@
 use super::*;
+use std::io::{BufRead as _, BufReader};
+use std::process::{Command, Stdio};
 
 #[test]
 fn a_phone_follows_answers_and_sends_a_message_once() {
@@ -60,5 +62,49 @@ fn a_phone_follows_answers_and_sends_a_message_once() {
     assert_eq!(mine(&seen), 1);
     assert_eq!(seen, phone.open(T));
     assert_eq!(seen, window.open(T));
+    home.stop(true);
+}
+
+#[test]
+fn the_page_itself_answers_and_sends_each_message_once() {
+    let mut home = Home::new(
+        "in m1\nout begin\nout read\nout choose\nin answer\nout text\nout olá\nin from the phone\nout read\n\
+         in once more\nout read\nout  **mundo**\nout finish\nout done\neof",
+    );
+    let mut window = home.start();
+    window.start(&home);
+    let mut seen = window.open(T);
+    window.fold(&mut seen, |t| !t.live.asks.is_empty());
+    let site = Site::open(&mut window);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/phone/page.mjs");
+    let mut node = Command::new("node");
+    node.arg(script).arg(site.address.to_string());
+    node.arg(code(&mut window)).stdout(Stdio::piped());
+    let log = fs::File::options().append(true).open(home.path("log"));
+    let mut node = node.stderr(log.unwrap()).spawn().unwrap();
+    let mut said = BufReader::new(node.stdout.take().unwrap());
+    let mut line = String::new();
+    said.read_line(&mut line).unwrap();
+    assert_eq!(line, "sent\n", "{}", home.read("log"));
+
+    let seen = window.ended();
+    let said = |t: &Transcript| -> Vec<String> {
+        let items = t.page.items.iter();
+        let mine = items.filter_map(|item| match &item.content {
+            Content::User(prompt) => Some(prompt.text.clone()),
+            _ => None,
+        });
+        mine.collect()
+    };
+    assert_eq!(said(&seen), ["m1", "from the phone", "once more"]);
+    let place = Place::Thread(T);
+    assert_eq!(
+        window.call(Call::Draft { place }),
+        Reply::Draft(Prompt::default())
+    );
+    let paired = phones(&mut window, |phones| phones.paired.len() == 1).paired;
+    let phone = paired[0].id;
+    window.call(ask(PhoneCall::Forget { phone }));
+    assert!(node.wait().unwrap().success(), "{}", home.read("log"));
     home.stop(true);
 }

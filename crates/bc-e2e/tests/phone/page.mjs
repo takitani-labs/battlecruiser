@@ -1,0 +1,99 @@
+// The page itself against the real daemon, in a stand-in for a browser: `node page.mjs ADDRESS CODE`. It pairs, answers,
+// and sends two messages over a line that breaks at the worst moments. It says "sent", and ends when it is thrown out.
+
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { show, until } from "./browser.mjs";
+
+const [host, code] = process.argv.slice(2);
+const origin = `http://${host}`;
+
+// What a browser does about cookies and origins.
+let cookie = "";
+const web = globalThis.fetch;
+const get = async (path, { method = "GET", body } = {}) => {
+  const answer = await web(new URL(path, origin), { method, body, headers: { Cookie: cookie, ...(method === "POST" && { Origin: origin }) } });
+  cookie = answer.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+  return answer;
+};
+
+// Node loads no modules over HTTP, so the files of a page are put into a folder.
+const folder = mkdtempSync(join(tmpdir(), "phone-page-"));
+process.on("exit", () => rmSync(folder, { recursive: true }));
+async function files(html) {
+  const queue = [...html.matchAll(/(?:href|src)="(\/[^"]+)"/g)].map(([, path]) => path);
+  for (const path of queue) {
+    const answer = await get(path);
+    assert.equal(answer.status, 200, path);
+    const text = await answer.text();
+    const to = join(folder, path);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, text);
+    for (const [, name] of path.endsWith(".js") ? text.matchAll(/from "\.\/([^"]+)"/g) : [])
+      if (!queue.includes(join(dirname(path), name))) queue.push(join(dirname(path), name));
+  }
+  writeFileSync(join(folder, "package.json"), '{"type":"module"}');
+  return join(folder, queue.find((path) => path.endsWith(".js") && html.includes(`src="${path}"`)));
+}
+
+// A line that can break as a message leaves: before the daemon has it, or before the answer comes.
+let cut = "";
+class Line extends WebSocket {
+  constructor(address) {
+    super(address, { headers: { Cookie: cookie, Origin: origin } });
+  }
+  send(text) {
+    if (!cut || !text.includes('"send"')) return super.send(text);
+    if (cut === "after") super.send(text);
+    cut = "";
+    this.onmessage = null;
+    super.close();
+  }
+}
+
+const location = { host, hash: `#${code}`, went: [], reload: () => location.went.push("again"), replace: (to) => location.went.push(to) };
+const strange = await get("/");
+assert.equal(strange.status, 401);
+const pairing = await strange.text();
+show(pairing, { location, fetch: get });
+await import(await files(pairing));
+await until(() => location.went.length);
+assert.deepEqual(location.went, ["/"]);
+assert.equal(location.hash, "", "the code does not stay in the address");
+
+const inside = await get("/");
+assert.equal(inside.status, 200);
+const html = await inside.text();
+const document = show(html, { location, fetch: get, WebSocket: Line });
+const $ = (id) => document.getElementById(id);
+await import(await files(html));
+
+const thread = await until(() => $("threads").children[0]);
+assert.match(thread.textContent, /Question/);
+thread.click();
+const choice = await until(() => $("ask").find("button.choice", "Postgres"));
+let clock = performance.now();
+performance.now = () => (clock += 1000);
+choice.click();
+await until(() => $("rows").find("div.answer", "olá"));
+assert(!$("ask").children.length);
+
+for (const [when, text] of [["before", "from the phone"], ["after", "once more"]]) {
+  $("text").enter(text);
+  cut = when;
+  $("write").onsubmit({ preventDefault() {} });
+  await until(() => $("rows").find("div.message", "On its way"), when);
+  await until(() => !$("offline").hidden, when);
+  await until(() => $("offline").hidden && !$("rows").find("div.message", "On its way"), when);
+  assert.equal($("text").value, "");
+  assert.equal([...$("rows").children].filter((row) => row.textContent.includes(text)).length, 1);
+}
+await until(() => $("rows").find("strong", "mundo"));
+await until(() => !$("status").children.length);
+console.log("sent");
+
+await until(() => location.went.length === 2);
+assert.deepEqual(location.went, ["/", "again"]);
+process.exit();

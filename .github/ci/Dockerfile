@@ -5,7 +5,7 @@ LABEL battlecruiser-ci=
 # The last line is what it takes to show a window: a compositor, a software Vulkan driver, and one
 # of the fonts gpui falls back to. It panics when it finds none. wl-clipboard has the picture that is pasted.
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
-    ca-certificates curl gcc git jq libc6-dev pkg-config \
+    ca-certificates curl gcc git jq libc6-dev nodejs pkg-config \
     libfontconfig-dev libxkbcommon-x11-dev \
     fonts-dejavu-core libvulkan1 mesa-vulkan-drivers sway wl-clipboard wtype
 

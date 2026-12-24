@@ -128,6 +128,9 @@ test("several questions, own words, and an approval", async () => {
   assert.equal((await until(() => $("ask").find("pre"))).textContent, "rm\\u{202e} -rf x");
   await press("button", "Allow");
   assert.equal(asked("answer").at(-1).answer, "allow");
+  change({ live: { ...live, asks: [{ id: 9003, ask: { questions: [] } }] } });
+  await press("button", "Don't answer");
+  assert.equal(asked("answer").at(-1).answer, "deny");
   change({ live });
   await until(() => !$("ask").children.length);
 });

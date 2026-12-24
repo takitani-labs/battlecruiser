@@ -1,6 +1,6 @@
 use bc_daemon::phone::Place;
 use bc_engine::*;
-use bc_proto::{Ask, Content, Failure, Outcome, RequestId, Status};
+use bc_proto::{Ask, Choice, Content, Failure, Outcome, Question, RequestId, Status};
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -99,6 +99,21 @@ impl Protocol for Script {
             "ask" => Event::Asked {
                 ask: "question".into(),
                 what: Ask::Questions(vec![]),
+            },
+            "choose" => Event::Asked {
+                ask: "choice".into(),
+                what: Ask::Questions(vec![Question {
+                    header: "Database".into(),
+                    text: "Which one?".into(),
+                    multi: false,
+                    choices: ["SQLite", "Postgres"]
+                        .map(|label| Choice {
+                            label: label.into(),
+                            text: String::new(),
+                            preview: None,
+                        })
+                        .into(),
+                }]),
             },
             "read" => match self.waiting.pop_front() {
                 Some(id) => Event::Read(id),

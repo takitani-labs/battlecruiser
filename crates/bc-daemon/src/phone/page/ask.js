@@ -26,6 +26,8 @@ export function card({ ask: { approval, questions } }, state, others, answer, la
 			h("div.buttons", button("button", "Deny", () => answer("deny")), button("button", "Allow", () => answer("allow"))), below);
 
 	const [question, part] = [questions[state.at], state.parts[state.at]];
+	const decline = button("button", "Don't answer", () => answer("deny"));
+	if (!question) return h("div", decline, below);
 	const last = state.at === questions.length - 1;
 	const go = (step) => {
 		if (step > 0 && last) return answer({ choices: questions.map((one, i) => picked(one, state.parts[i])) });
@@ -52,5 +54,5 @@ export function card({ ask: { approval, questions } }, state, others, answer, la
 			button(part.picks.includes(label) ? "button.choice.picked" : "button.choice", [h("span", label), h("small", text)], () => choose(label)),
 			preview && h("details", h("summary", "Preview"), h("pre", preview)),
 		]),
-		own, h("div.buttons", button("button", "Don't answer", () => answer("deny")), state.at > 0 && button("button", "Back", () => go(-1)), next), below);
+		own, h("div.buttons", decline, state.at > 0 && button("button", "Back", () => go(-1)), next), below);
 }
