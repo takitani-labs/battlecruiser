@@ -8,6 +8,7 @@ use gpui::{
     AnyElement, MouseDownEvent, ObjectFit, Pixels, ScrollHandle, deferred, img, point, relative,
 };
 use gpui_component::FocusTrapElement as _;
+use std::sync::Arc;
 
 /// Around the picture, in the pixels of the screen.
 const MARGIN: f32 = 24.;
@@ -20,6 +21,8 @@ pub(super) struct Viewer {
     /// The space that it was made for.
     space: (u32, u32),
     loading: Option<Task<()>>,
+    /// Whoever goes through many of them quickly waits for one, and does not have all of them in memory.
+    pub decoding: Arc<smol::lock::Mutex<()>>,
     trouble: Option<CallFailed>,
 }
 
@@ -76,6 +79,7 @@ impl Shell {
             sharp: None,
             space: (0, 0),
             loading: None,
+            decoding: Default::default(),
             trouble: None,
         };
         self.present(Dialog::Pictures(Box::new(viewer)), window, cx);
@@ -131,10 +135,9 @@ impl Shell {
         }
         let photo = viewer.photos[viewer.index].clone();
         let file = previews::file(&self.store, photo, false, cx);
-        let decoding = self.pane.read(cx).decoding.clone();
+        let decoding = viewer.decoding.clone();
         let task = cx.background_spawn(async move {
             let file = file.await?;
-            // Whoever goes through many of them quickly waits for one, and does not have all of them in memory.
             let _turn = decoding.lock().await;
             let large = picture::large(&file, space.0, space.1);
             Ok((large.ok_or_else(previews::unreadable)?, file))

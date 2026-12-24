@@ -437,10 +437,8 @@ fn a_double_click_opens_the_view(cx: &mut TestAppContext) {
 fn whoever_steps_past_a_picture_does_not_wait_for_it(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, snapshot(2));
     draft(&f, vec![photo(1), photo(2), photo(3)], cx);
-    let pane = f.shell.read_with(cx, |s, _| s.pane.clone());
-    let decoding = pane.read_with(cx, |p, _| p.decoding.clone());
-    let busy = decoding.try_lock_arc().unwrap();
     key(cx, "up left left enter");
+    let busy = viewer(&f, cx, |v| v.decoding.try_lock_arc().unwrap());
     let sharp = |cx: &VisualTestContext| viewer(&f, cx, |v| v.sharp.is_some());
     for n in 1..=3 {
         let (id, _) = f.call();

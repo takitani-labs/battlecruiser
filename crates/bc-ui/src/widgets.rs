@@ -6,10 +6,11 @@ use crate::theme::{MONO_FONT, Themed as _};
 use bc_proto::AccountId;
 use gpui::{
     Anchor, AnyElement, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _,
-    FontWeight, InteractiveElement, IntoElement, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Task, Window, anchored, deferred, div, point,
-    prelude::FluentBuilder as _, px, svg,
+    FontWeight, Global, InteractiveElement, IntoElement, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Task, WeakEntity, Window, anchored, deferred,
+    div, point, prelude::FluentBuilder as _, px, svg,
 };
+use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
 use gpui_component::native_menu::NativeMenu;
 use std::time::Duration;
@@ -18,7 +19,12 @@ use std::time::Duration;
 /// is anything to paste, and waits for the program that holds it.
 pub fn input(state: &Entity<InputState>, disabled: bool, cx: &App) -> Input {
     let none = state.read(cx).selected_range().is_empty();
-    let menu = move |menu: NativeMenu, _: &mut Window, _: &mut App| {
+    let (focus, field) = (state.focus_handle(cx), state.downgrade());
+    let menu = move |menu: NativeMenu, window: &mut Window, cx: &mut App| {
+        // The menu acts on what has the focus here, and then takes it. The click would move it back to the field.
+        focus.focus(window, cx);
+        window.prevent_default();
+        cx.set_global(UnderMenu(field.clone()));
         menu.menu_with_disabled("Cut", none || disabled, Box::new(Cut))
             .menu_with_disabled("Copy", none, Box::new(Copy))
             .menu_with_disabled("Paste", disabled, Box::new(Paste))
@@ -30,6 +36,18 @@ pub fn input(state: &Entity<InputState>, disabled: bool, cx: &App) -> Input {
         .p_0()
         .disabled(disabled)
         .context_menu(menu)
+}
+
+struct UnderMenu(WeakEntity<InputState>);
+impl Global for UnderMenu {}
+
+/// The library knows the field that has the focus only once it was drawn with it. A menu gives the focus back and acts at
+/// once.
+pub(crate) fn focused_field(window: &mut Window, cx: &mut App) -> Option<Entity<InputState>> {
+    window.focused_input(cx).or_else(|| {
+        let field = cx.try_global::<UnderMenu>()?.0.upgrade()?;
+        field.focus_handle(cx).is_focused(window).then_some(field)
+    })
 }
 
 /// The type scale: size and line height always go together.

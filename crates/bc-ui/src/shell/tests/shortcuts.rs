@@ -413,6 +413,29 @@ fn the_caret_is_in_sight_after_a_long_paste_into_any_field(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn the_menu_of_a_field_acts_on_that_field(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    app.opened(ONE, Transcript::default(), cx);
+    key(cx, "a");
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("word".into()));
+    let at = cx.debug_bounds("filter").unwrap().center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    key(cx, "escape");
+    assert!(app.sent.is_empty(), "it closes the menu and stops no turn");
+    focused(cx, context::SIDEBAR);
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    // Nothing is selected, so there is nothing to cut or copy.
+    key(cx, "down down enter");
+    let filter = app.shell.read_with(cx, |s, _| s.filter.clone());
+    assert_eq!(filter.read_with(cx, |f, _| f.value()), "word");
+    key(cx, "escape escape enter");
+    app.sent(ONE, "a");
+}
+
+#[gpui::test]
 fn a_long_press_goes_on_where_the_key_is_there_to_move(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     app.opened(ONE, Transcript::default(), cx);

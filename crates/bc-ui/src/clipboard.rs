@@ -15,8 +15,8 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// For all that is read while nothing can be drawn.
-const SOON: Duration = Duration::from_secs(1);
+/// For all that is read while nothing can be drawn. A program answers within some milliseconds, unless the machine is busy.
+const SOON: Duration = Duration::from_secs(2);
 /// A drawing program turns a photo into a PNG only now. For a large one that takes seconds, before the first byte.
 const LATER: Duration = Duration::from_secs(15);
 /// Of a file before it is looked at. A screenshot as a BMP is large.

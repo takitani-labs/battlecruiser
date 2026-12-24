@@ -88,7 +88,7 @@ pub struct Pane {
     /// Its place and its key.
     chosen: (usize, u64),
     /// One after the other: a photo takes some hundred megabytes for a moment.
-    pub decoding: Arc<smol::lock::Mutex<()>>,
+    decoding: Arc<smol::lock::Mutex<()>>,
     open: Option<(Entity<Conversation>, Subscription)>,
     status: Entity<StatusLine>,
     field: Entity<InputState>,

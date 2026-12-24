@@ -14,7 +14,7 @@ use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, reveal_caret};
+use crate::widgets::{Look, Type as _, button, focused_field, reveal_caret};
 use bc_proto::{ProjectId, Thread, ThreadId};
 use dialog::Layer;
 use gpui::{
@@ -436,7 +436,7 @@ impl Render for Shell {
                 // Every other field has one line.
                 let text = crate::clipboard::text(cx).map(|text| text.replace('\n', ""));
                 if let Some(text) = text.filter(|text| !text.is_empty())
-                    && let Some(field) = window.focused_input(cx)
+                    && let Some(field) = focused_field(window, cx)
                 {
                     field.update(cx, |field, cx| {
                         field.replace_text_in_range(None, &text, window, cx)
