@@ -346,17 +346,22 @@ fn stop_waits_for_a_starting_daemon() {
     fs::create_dir(home.path("state")).unwrap();
     let lock = fs::File::create(home.path("state/lock")).unwrap();
     let socket = home.path("state/socket");
-    for stale in [false, true] {
+    // Not a real socket: a child that another test starts could keep that one alive.
+    home.write("state/socket", "stale");
+    for starts in [false, true] {
         lock.lock().unwrap();
         let (tx, rx) = mpsc::channel();
         let mut cmd = home.command();
         let waiter =
             std::thread::spawn(move || tx.send(cmd.arg("stop").status().unwrap()).unwrap());
-        assert!(matches!(
-            rx.recv_timeout(Duration::from_millis(100)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ));
-        if !stale {
+        let early = rx.recv_timeout(Duration::from_millis(100));
+        assert!(
+            matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
+            "{early:?} {}",
+            home.read("log")
+        );
+        if starts {
+            fs::remove_file(&socket).unwrap();
             let listener = UnixListener::bind(&socket).unwrap();
             listener.set_nonblocking(true).unwrap();
             let (mut client, _) = until(WAIT, || listener.accept().ok());
