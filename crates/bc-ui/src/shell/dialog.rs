@@ -5,7 +5,7 @@ use crate::link::Down;
 use crate::picker::{Choice, Picker, PickerEvent};
 use crate::rank;
 use crate::store::{CallFailed, Link};
-use crate::widgets::{Look, button, dialog, input};
+use crate::widgets::{Look, button, dialog, icon, input, keycap};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
 use gpui_component::{FocusTrapElement as _, input::SelectAll, scroll::ScrollableElement as _};
@@ -126,7 +126,7 @@ impl Shell {
             .projects()
             .map(|project| Choice {
                 value: project.id,
-                account: None,
+                symbol: crate::picker::Symbol::Project,
                 label: project.name.clone().into(),
                 detail: short_path(&project.path).into(),
                 note: "".into(),
@@ -260,8 +260,23 @@ impl Shell {
         let layer = self.layer.as_ref()?;
         let p = cx.palette();
         let (width, content) = match &layer.content {
-            Dialog::Projects(picker, _sub) => (560., div().child(picker.clone())),
-            Dialog::Add(add, _sub) => (640., div().child(add.clone())),
+            Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
+            Dialog::Add(add, _sub) => (
+                640.,
+                div()
+                    .p(px(8.))
+                    .child(
+                        div()
+                            .h(px(40.))
+                            .px(px(16.))
+                            .flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(icon("bc/folder-plus.svg", 20., p.text_2))
+                            .child(div().t16().child("Add project")),
+                    )
+                    .child(add.clone()),
+            ),
             Dialog::Rename {
                 field,
                 error,
@@ -282,8 +297,8 @@ impl Shell {
                             .px(px(8.))
                             .py(px(6.))
                             .border_1()
-                            .border_color(p.line_strong)
-                            .rounded(px(2.))
+                            .border_color(p.focus)
+                            .rounded(px(crate::theme::CONTROL))
                             .child(input(field, saving.is_some(), cx).text_size(px(14.))),
                     )
                     .children(
@@ -310,7 +325,7 @@ impl Shell {
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }
-            Dialog::Keys(scroll) => (824., self.key_sheet(scroll, window, cx)),
+            Dialog::Keys(scroll) => (888., self.key_sheet(scroll, window, cx)),
             Dialog::Version {
                 running,
                 restarting,
@@ -373,18 +388,14 @@ impl Shell {
             div()
                 .flex_none()
                 .pb(px(16.))
-                .child(div().bold().mb(px(4.)).child(*title))
+                .child(div().t14().bold().mb(px(8.)).child(*title))
                 .children(bindings.iter().map(|(key, label)| {
                     div()
                         .flex()
                         .gap(px(12.))
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(124.))
-                                .text_color(p.text_2)
-                                .child(*key),
-                        )
+                        .py(px(4.))
+                        .items_start()
+                        .child(div().flex_none().w(px(136.)).flex().child(keycap(key, cx)))
                         .child(div().flex_1().child(*label))
                 }))
         };
@@ -409,12 +420,14 @@ impl Shell {
                     .pb(px(8.))
                     .border_b_1()
                     .border_color(p.line)
-                    .child(div().t16().child("Keys"))
+                    .gap(px(8.))
+                    .child(icon("bc/keyboard.svg", 20., p.text_2))
+                    .child(div().flex_1().t16().child("Keys"))
                     .child(
                         button("close", "Close", Look::Ghost, cx)
                             .px(px(6.))
                             .gap(px(8.))
-                            .child(div().t12().text_color(p.text_3).child("Esc"))
+                            .child(keycap("Esc", cx))
                             .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                     ),
             )
@@ -427,6 +440,7 @@ impl Shell {
                             .track_scroll(scroll)
                             .max_h(height)
                             .overflow_y_scroll()
+                            .pr(px(crate::theme::GUTTER))
                             .flex()
                             .items_start()
                             .gap(px(16.))

@@ -14,7 +14,7 @@ use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, reveal_caret};
+use crate::widgets::{Look, Type as _, reveal_caret};
 use bc_proto::{ProjectId, Thread, ThreadId};
 use dialog::Layer;
 use gpui::{
@@ -400,11 +400,13 @@ impl Render for Shell {
                         .flex_none()
                         .flex()
                         .items_center()
-                        .bg(p.panel)
+                        .bg(p.sidebar)
                         .border_b_1()
-                        .border_color(p.seam)
+                        .border_color(p.line)
                         .child(
-                            button("threads", "Threads", Look::Ghost, cx)
+                            crate::widgets::action("threads", Look::Ghost, cx)
+                                .child(crate::widgets::icon("icons/panel-left.svg", 16., p.text_2))
+                                .child("Threads")
                                 .on_click(cx.listener(|s, _, w, cx| s.toggle(false, w, cx))),
                         ),
                 )
@@ -414,7 +416,7 @@ impl Render for Shell {
                 if self.pane.read(cx).showing().is_some() {
                     d.child(self.pane.clone())
                 } else {
-                    d.child(self.start(visible, cx))
+                    d.child(self.start(cx))
                 }
             }));
         let p = cx.palette();
@@ -425,6 +427,10 @@ impl Render for Shell {
             .bg(p.display)
             .text_color(p.text)
             .t13()
+            .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![(
+                "tnum".into(),
+                1,
+            )])))
             .key_context(context::SHELL)
             .track_focus(&self.focus)
             .capture_key_up(|_, _, cx| keys::released(cx))
@@ -450,14 +456,29 @@ impl Render for Shell {
                 s.pane.update(cx, |pane, cx| pane.stop_turn(cx));
             }))
             .when(self.layer.is_none(), |d| self.globals(d, cx))
-            .when(visible && !self.overlay, |d| d.child(self.sidebar(cx)))
+            .when(visible && !self.overlay, |d| {
+                d.child(self.sidebar(window, cx))
+            })
             .child(pane)
             .when(self.overlay, |d| {
-                d.child(div().absolute().inset_0().occlude().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|s, _, window, cx| s.close_overlay(window, cx)),
-                ))
-                .child(self.sidebar(cx).absolute().top_0().left_0().occlude())
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(p.scrim)
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|s, _, window, cx| s.close_overlay(window, cx)),
+                        ),
+                )
+                .child(
+                    self.sidebar(window, cx)
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .occlude(),
+                )
             })
             .children(self.dialog(window, cx))
     }

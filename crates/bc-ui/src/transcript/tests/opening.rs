@@ -246,7 +246,7 @@ fn a_message_of_long_lines_opens_where_it_ends(cx: &mut TestAppContext) {
         toggle(first, cx);
         assert!(height(end, cx) > closed);
         // Eight lines below its old end.
-        assert_eq!(f.place(end, cx), px(y).min(px(1000. - 192.) - closed));
+        assert_eq!(f.place(end, cx), px(y).min(px(1000. - 24. - 192.) - closed));
         toggle(first, cx);
     }
 
@@ -254,7 +254,7 @@ fn a_message_of_long_lines_opens_where_it_ends(cx: &mut TestAppContext) {
     let end = Key::Pending(request, 2);
     let closed = height(end, cx);
     toggle(Key::Pending(request, 0), cx);
-    assert_eq!(f.place(end, cx), px(1000. - 192.) - closed);
+    assert_eq!(f.place(end, cx), px(1000. - 24. - 192.) - closed);
 }
 
 #[gpui::test]

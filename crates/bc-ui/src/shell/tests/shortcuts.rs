@@ -256,7 +256,7 @@ fn clicking_a_waiting_thread_shows_its_question_without_stealing_focus(cx: &mut 
         }),
         cx,
     );
-    click(cx, 50., 98.);
+    click(cx, 50., 140.);
     assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
     let question = Question {
         header: "Indentation".into(),

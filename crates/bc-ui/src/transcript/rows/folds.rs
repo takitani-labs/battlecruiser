@@ -22,7 +22,7 @@ impl Model {
                 key: Key::Agent(id),
                 kind: Kind::Divider {
                     text: "Claude went on by itself".into(),
-                    flag: None,
+                    switched: false,
                     at: turn.at,
                 },
             });

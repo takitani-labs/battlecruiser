@@ -201,7 +201,7 @@ fn cursor_moves_by_row_and_page_and_follows_its_thread(cx: &mut TestAppContext) 
     key(cx, "f6 down down up");
     assert_eq!(app.cursor(cx), Some(ThreadId(2)));
     key(cx, "pagedown");
-    assert!(app.cursor(cx).unwrap().0 > 10);
+    assert_eq!(app.cursor(cx), Some(ThreadId(10)));
     key(cx, "pageup");
     assert_eq!(app.cursor(cx), Some(ThreadId(2)));
     key(cx, "end");
@@ -227,7 +227,7 @@ fn cursor_moves_by_row_and_page_and_follows_its_thread(cx: &mut TestAppContext) 
 #[gpui::test]
 fn clicks_and_shortcuts_use_filtered_rows_and_wrap(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(24));
-    click(cx, 50., 145.);
+    click(cx, 50., 220.);
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2))));
     focused(cx, context::COMPOSER);
     key(cx, "ctrl-k z ctrl-9");
@@ -448,7 +448,7 @@ fn project_chooser_pages_and_filters_all_projects(cx: &mut TestAppContext) {
     key(cx, "ctrl-shift-n up enter");
     assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1999))));
     key(cx, "ctrl-shift-n");
-    click(cx, 400., 144.);
+    click(cx, 400., 220.);
     assert!(!app.dialog(cx));
     focused(cx, context::COMPOSER);
 }
@@ -462,7 +462,7 @@ fn the_pointer_reaches_the_threads_of_a_narrow_window(cx: &mut TestAppContext) {
         (40., 18., true),
         (700., 300., false),
         (40., 18., true),
-        (100., 150., false),
+        (100., 220., false),
     ] {
         click(cx, x, y);
         assert_eq!(app.visible(cx), visible);

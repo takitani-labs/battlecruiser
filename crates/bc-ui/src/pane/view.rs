@@ -6,14 +6,13 @@ use super::{
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
-use crate::marks::flag;
-use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, chip, hoist, input, popover};
-use bc_proto::{AccountId, Call, Place, ProjectId};
+use crate::theme::{CARD, COLUMN, Themed as _};
+use crate::widgets::{Look, Type as _, avatar, button, chip, icon, input, popover};
+use bc_proto::{Call, Place, ProjectId};
 use gpui::{
-    Anchor, AnyView, Context, Div, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
 
@@ -22,8 +21,8 @@ impl Pane {
         let p = cx.palette();
         let store = self.store.read(cx);
         let header = div()
-            .h(px(40.))
-            .px(px(16.))
+            .h(px(56.))
+            .px(px(24.))
             .flex_none()
             .flex()
             .items_center()
@@ -41,8 +40,20 @@ impl Pane {
             .w_full()
             .min_w_0()
             .flex()
-            .items_baseline()
+            .items_center()
             .gap(px(12.))
+            .when_some(store.project(thread.project), |d, project| {
+                d.child(avatar(&project.name, 24., cx))
+                    .child(
+                        div()
+                            .cut()
+                            .t13()
+                            .medium()
+                            .text_color(p.text_2)
+                            .child(project.name.clone()),
+                    )
+                    .child(icon("icons/chevron-right.svg", 14., p.text_3))
+            })
             .child(
                 div()
                     .cut()
@@ -52,8 +63,7 @@ impl Pane {
                     .child(thread.title.clone()),
             )
             .when_some(store.project(thread.project), |d, project| {
-                d.child(div().cut().child(project.name.clone()))
-                    .child(div().ml_auto().cut().child(short_path(&project.path)))
+                d.child(div().ml_auto().cut().child(short_path(&project.path)))
             });
         header.child(line)
     }
@@ -78,15 +88,15 @@ impl Pane {
             .items_center()
             .gap(px(8.))
             .px(px(16.))
+            .child(avatar(&project.name, 48., cx))
             .child(
                 div()
+                    .heading()
                     .max_w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().t14().bold().cut().child(project.name.clone()))
-                    .child(path),
+                    .cut()
+                    .child(project.name.clone()),
             )
+            .child(path)
             .when(empty, |d| {
                 d.child(
                     button("remove", "Remove this project", Look::Ghost, cx)
@@ -116,13 +126,7 @@ impl Pane {
         .detach();
     }
 
-    fn setting(
-        &self,
-        what: Setting,
-        label: String,
-        account: Option<AccountId>,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn setting(&self, what: Setting, label: String, cx: &Context<Self>) -> Div {
         let id = match what {
             Setting::Account => "account",
             Setting::Model => "model",
@@ -136,10 +140,7 @@ impl Pane {
             .max_w_full()
             .overflow_hidden()
             .whitespace_nowrap()
-            .when_some(account, |d, id| {
-                d.pl(px(30.))
-                    .child(div().absolute().left(px(8.)).child(flag(id, px(16.), cx)))
-            })
+            .when(open, |d| d.bg(cx.palette().selected))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, _| {
@@ -172,7 +173,7 @@ impl Pane {
         let store = self.store.read(cx);
         let config = self.config(cx);
         let account = config.as_ref().and_then(|c| store.account(c.account));
-        let account_id = account.map(|a| a.id);
+
         let name = match account {
             Some(a) if let Some(time) = limit(a, now()) => format!("{}, {time}", a.name),
             Some(a) => a.name.clone(),
@@ -196,20 +197,30 @@ impl Pane {
         let off = sending || self.current().is_some_and(|s| s.configuring) || account.is_none();
         let look = if off {
             Look::Off
+        } else if self.current().is_some_and(|s| s.card.is_some()) {
+            Look::Secondary
         } else {
-            account_id.map_or(Look::Off, Look::Account)
+            Look::Primary
         };
         let controls = div()
-            .ml(px(-8.))
-            .h(px(28.))
+            .h(px(32.))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .child(self.setting(Setting::Account, name, account_id, cx))
-            .child(self.setting(Setting::Model, model, None, cx))
-            .child(self.setting(Setting::Effort, effort, None, cx))
+            .gap(px(8.))
+            .child(self.setting(Setting::Account, name, cx))
+            .child(self.setting(Setting::Model, model, cx))
+            .child(self.setting(Setting::Effort, effort, cx))
             .child(
                 button("send", "Send", look, cx)
+                    .child(icon(
+                        "icons/arrow-up.svg",
+                        16.,
+                        if look == Look::Primary {
+                            p.on_primary
+                        } else {
+                            p.text_2
+                        },
+                    ))
                     .ml_auto()
                     .debug_selector(|| "send".into())
                     .when(!off, |d| {
@@ -218,7 +229,8 @@ impl Pane {
             );
         let field = div()
             .key_context(context::COMPOSER)
-            .min_h(px(42.))
+            .min_h(px(40.))
+            .px(px(4.))
             .debug_selector(|| "field".into())
             .capture_action(cx.listener(|this, key: &Enter, window, cx| {
                 if !key.shift {
@@ -274,45 +286,37 @@ impl Pane {
             .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| {
                 this.transcript.update(cx, |t, cx| t.page(true, cx))
             }))
-            .child(input(&self.field, sending, cx).t14().line_height(px(20.)));
+            .child(input(&self.field, sending, cx).prose());
         let error = self.refusal(cx).or_else(|| self.current()?.draft.fault()).or_else(|| {
             (self.current()?.draft.pending() && *store.link() != crate::store::Link::Online)
                 .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
         });
+        let focused = self.field.focus_handle(cx).is_focused(window);
         let content = div()
-            .flex_1()
+            .w_full()
+            .max_w(px(COLUMN))
             .min_w_0()
-            .pl(px(12.))
-            .pt(px(5.))
-            .pb(px(8.))
+            .p(px(12.))
+            .bg(p.panel)
+            .border_1()
+            .border_color(if focused { p.focus } else { p.line_strong })
+            .rounded(px(CARD))
             .t14()
             .when_some(error, |d, error| {
                 d.child(div().t13().text_color(p.fault).pb(px(4.)).child(error))
             })
             .children(self.strip(window, cx))
             .child(field)
-            .child(div().h(px(6.)))
+            .child(div().h(px(8.)))
             .child(controls);
-        let edge = account_id.map_or_else(
-            || div().w(px(32.)).flex_none().bg(p.panel_press),
-            |a| hoist(a, cx),
-        );
         div()
-            .bg(p.panel)
-            .border_t_1()
-            .border_color(p.seam)
             .flex_none()
             .flex()
             .justify_center()
             .px(px(16.))
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(860.))
-                    .flex()
-                    .child(edge)
-                    .child(content),
-            )
+            .pt(px(8.))
+            .pb(px(16.))
+            .child(content)
     }
 }
 

@@ -422,11 +422,11 @@ fn page_up_moves_a_full_page_on_a_tall_screen(cx: &mut TestAppContext) {
         let (Key::Answer(_, row), offset) = f.top(cx) else {
             panic!()
         };
-        px(30. * row as f32) + offset
+        px(36. * row as f32) + offset
     };
     let before = position(cx);
     cx.simulate_keystrokes("pageup");
-    assert_eq!(before - position(cx), px(1400. - 42.));
+    assert_eq!(before - position(cx), px(1400. - 24. - 42.));
 }
 
 #[gpui::test]
@@ -550,7 +550,7 @@ fn a_table_of_many_wide_columns_scrolls_to_its_last_one(cx: &mut TestAppContext)
         let last = v.rows[0].text().rfind("Column").unwrap();
         v.frame.position(key, last)
     });
-    let (width, right) = (804., 868.);
+    let (width, right) = (744., 822.);
     assert_eq!(offset, px(40. * 160. - width));
     assert_eq!(heads.x, px(right - 160. + 10. + 1.));
 }

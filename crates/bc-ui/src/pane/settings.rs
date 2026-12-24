@@ -77,7 +77,11 @@ fn choices(
     let mut add = |value: Config, label: &str, detail: String| {
         let current = Some(&value) == config;
         choices.push(Choice {
-            account: (what == Setting::Account).then_some(value.account),
+            symbol: if what == Setting::Account {
+                crate::picker::Symbol::Account
+            } else {
+                crate::picker::Symbol::None
+            },
             value,
             label: label.to_owned().into(),
             detail: detail.into(),
