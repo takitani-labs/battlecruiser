@@ -77,7 +77,7 @@ pub enum Kind {
     },
     Divider {
         text: SharedString,
-        flag: Option<AccountId>,
+        switched: bool,
         at: Millis,
     },
     Said {
@@ -281,7 +281,7 @@ impl Model {
                 }
             }
             Content::Notice(notice) => {
-                let (text, flag) = match notice {
+                let text = match notice {
                     Notice::Said { warning, text } => {
                         for (i, (r, continued)) in chunks(text, 12).enumerate() {
                             rows.push(Row {
@@ -309,18 +309,17 @@ impl Model {
                             }
                             _ => {}
                         }
-                        (text, None)
+                        text
                     }
-                    Notice::Switched { from, to } => (
-                        format!("Switched from {} to {}", self.name(*from), self.name(*to)),
-                        Some(*to),
-                    ),
+                    Notice::Switched { from, to } => {
+                        format!("Switched from {} to {}", self.name(*from), self.name(*to))
+                    }
                 };
                 rows.push(Row {
                     key: Key::Notice(id, 0),
                     kind: Kind::Divider {
                         text: text.into(),
-                        flag,
+                        switched: matches!(notice, Notice::Switched { .. }),
                         at: item.at,
                     },
                 });

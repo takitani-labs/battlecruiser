@@ -1,9 +1,9 @@
 use crate::format::{age, clock, now};
-use crate::marks::{Mark, flag, mark};
+use crate::marks::{Mark, mark};
 use crate::rank;
 use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{Clock, Type as _, bar};
+use crate::widgets::{Clock, Type as _, avatar, icon};
 use bc_proto::{Millis, State, Thread, ThreadId};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
@@ -14,7 +14,7 @@ use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
 use std::time::Duration;
 
-const ROW: f32 = 48.;
+const ROW: f32 = 80.;
 
 #[derive(Debug, PartialEq)]
 enum Ink {
@@ -258,89 +258,99 @@ impl Threads {
         let names = self.names.get(&id)?;
         let label = label(thread, now);
         let color = match label.ink {
-            Ink::Ask => p.ask_ink,
-            Ink::Normal => p.text,
-            Ink::Muted => p.text_2,
+            Ink::Ask => p.ask,
             Ink::Fault => p.fault,
-            Ink::Idle => p.text_3,
-        };
-        let title = if label.ink == Ink::Idle {
-            p.text_2
-        } else {
-            p.text
+            _ if label.mark == Some(Mark::Ring) => p.add,
+            _ if label.mark == Some(Mark::Bars) => p.text_2,
+            Ink::Normal => p.text,
+            Ink::Muted | Ink::Idle => p.text_3,
         };
         let state = div()
             .ml_auto()
-            .h(px(18.))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(5.))
+            .gap(px(4.))
             .text_color(color)
             .whitespace_nowrap()
             .when(label.ink == Ink::Ask, |d| {
-                d.bg(p.ask).rounded(px(2.)).px(px(6.)).bold()
+                let path = if thread.state == State::Question {
+                    "bc/question.svg"
+                } else {
+                    "bc/approval.svg"
+                };
+                d.medium().child(icon(path, 14., color))
             })
             .children(label.mark.map(|m| mark(m, color)))
             .child(label.text);
         let top = div()
-            .h(px(18.))
             .flex()
+            .h(px(20.))
             .items_center()
             .gap(px(8.))
             .t12()
-            .child(
-                // Fractional flex shrink can trigger an ellipsis for a fraction of a pixel.
-                div().min_w_0().flex_shrink(1.).text_color(title).child(
-                    div()
-                        .w(gpui::relative(1.01))
-                        .cut()
-                        .child(names.project.clone()),
-                ),
-            )
+            .child(avatar(&names.project, 20., cx))
             .child(
                 div()
                     .cut()
-                    .flex_shrink(10000.)
+                    .medium()
+                    .text_color(p.text_2)
+                    .child(names.project.clone()),
+            )
+            .child(state);
+        let selected = self.selected == Some(id);
+        let hover = p.panel;
+        let card = div()
+            .id(("thread", id.0 as u64))
+            .relative()
+            .w_full()
+            .h(px(76.))
+            .px(px(12.))
+            .py(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .rounded(px(crate::theme::CONTROL))
+            .when(selected, |d| d.bg(p.selected))
+            .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+            .child(top)
+            .child(
+                div()
+                    .cut()
+                    .t14()
+                    .text_color(if label.ink == Ink::Idle && !selected {
+                        p.text_2
+                    } else {
+                        p.text
+                    })
+                    .when(label.bold, |d| d.bold())
+                    .child(names.title.clone()),
+            )
+            .child(
+                div()
+                    .t12()
+                    .cut()
                     .text_color(p.text_3)
                     .child(names.account.clone()),
             )
-            .child(state);
-        let text = div().min_w_0().flex_1().child(top).child(
-            div()
-                .t13()
-                .cut()
-                .text_color(title)
-                .when(label.bold, |d| d.bold())
-                .child(names.title.clone()),
-        );
-        let hover = p.panel_hover;
+            .when(focused && self.cursor == Some(id), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(crate::theme::CONTROL))
+                        .border_2()
+                        .border_color(p.focus),
+                )
+            })
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(
             div()
-                .id(("thread", id.0 as u64))
-                .relative()
                 .w_full()
                 .h(px(ROW))
-                .overflow_hidden()
-                .pl(px(12.))
-                .pr(px(13.))
-                .py(px(5.))
-                .flex()
-                .gap(px(10.))
-                .when(self.selected == Some(id), |d| {
-                    d.bg(p.display).child(bar(36., cx))
-                })
-                .when(self.selected != Some(id), |d| d.hover(move |s| s.bg(hover)))
-                .child(
-                    div()
-                        .pt(px(2.))
-                        .child(flag(thread.config.account, px(16.), cx)),
-                )
-                .child(text)
-                .when(focused && self.cursor == Some(id), |d| {
-                    d.child(div().absolute().inset_0().border_2().border_color(p.text))
-                })
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(id))),
+                .pl(px(8.))
+                .pr(px(crate::theme::GUTTER))
+                .child(card),
         )
     }
 }

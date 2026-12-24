@@ -400,34 +400,49 @@ impl Render for Transcript {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.selection.release()),
             )
-            .child(list)
-            .child(self.drag_listener(cx))
-            .vertical_scrollbar(&self.list)
-            .when_some(label, |d, text| {
-                d.child(div().absolute().top(px(16.)).left(px(16.)).child(text))
-            })
+            // Keep the page height stable when the jump button appears.
+            .pb(px(24.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .relative()
+                    .min_h_0()
+                    .flex_1()
+                    .child(list)
+                    .child(self.drag_listener(cx))
+                    .vertical_scrollbar(&self.list)
+                    .when_some(label, |d, text| {
+                        d.child(div().absolute().top(px(16.)).left(px(16.)).child(text))
+                    }),
+            )
             .when(!self.following, |d| {
                 d.child(
                     div()
                         .absolute()
-                        .bottom(px(12.))
+                        .bottom_0()
                         .left_0()
                         .right_0()
-                        .px(px(20.))
+                        .px(px(16.))
                         .flex()
                         .justify_center()
                         .child(
-                            div().w_full().max_w(px(860.)).flex().justify_end().child(
-                                div().bg(p.raised).occlude().child(
+                            div()
+                                .w_full()
+                                .max_w(px(crate::theme::COLUMN))
+                                .flex()
+                                .justify_end()
+                                .child(
                                     widgets::button(
                                         "go-to-end",
                                         "Go to the end",
-                                        widgets::Look::Secondary,
+                                        widgets::Look::Ghost,
                                         cx,
                                     )
+                                    .h(px(24.))
+                                    .child(widgets::icon("icons/arrow-down.svg", 16., p.text_2))
                                     .on_click(cx.listener(|this, _, _, cx| this.go_to_end(cx))),
                                 ),
-                            ),
                         ),
                 )
             })

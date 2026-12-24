@@ -7,14 +7,16 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         let icon: &[u8] = match path {
-            "bc/chev-down.svg" => include_bytes!("../assets/icons/chev-down.svg"),
-            "bc/chev-right.svg" => include_bytes!("../assets/icons/chev-right.svg"),
             "bc/cross.svg" => include_bytes!("../assets/icons/cross.svg"),
-            "bc/plus.svg" => include_bytes!("../assets/icons/plus.svg"),
             "bc/repo.svg" => include_bytes!("../assets/icons/repo.svg"),
-            "bc/flag-chequer.svg" => include_bytes!("../assets/icons/flag-chequer.svg"),
-            "bc/flag-diagonal.svg" => include_bytes!("../assets/icons/flag-diagonal.svg"),
-            "bc/flag-sinister.svg" => include_bytes!("../assets/icons/flag-sinister.svg"),
+            "bc/compose.svg" => include_bytes!("../assets/icons/compose.svg"),
+            "bc/folder-plus.svg" => include_bytes!("../assets/icons/folder-plus.svg"),
+            "bc/keyboard.svg" => include_bytes!("../assets/icons/keyboard.svg"),
+            "bc/question.svg" => include_bytes!("../assets/icons/question.svg"),
+            "bc/approval.svg" => include_bytes!("../assets/icons/approval.svg"),
+            "bc/stop.svg" => include_bytes!("../assets/icons/stop.svg"),
+            "bc/branches.svg" => include_bytes!("../assets/icons/branches.svg"),
+            "bc/workspace.svg" => include_bytes!("../assets/icons/workspace.svg"),
             _ => return gpui_component_assets::Assets.load(path),
         };
         Ok(Some(Cow::Borrowed(icon)))
@@ -28,9 +30,11 @@ impl AssetSource for Assets {
 /// Before the first window: without a font it knows, GPUI panics.
 pub fn add_fonts(cx: &App) -> Result<()> {
     cx.text_system().add_fonts(vec![
-        Cow::Borrowed(include_bytes!("../assets/fonts/B612-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/B612-Bold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/B612-Italic.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Medium.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Bold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Italic.ttf")),
         Cow::Borrowed(include_bytes!(
             "../assets/fonts/JetBrainsMonoNL-Regular.ttf"
         )),

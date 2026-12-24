@@ -3,7 +3,7 @@ use crate::format::running;
 use crate::marks::{Mark, mark};
 use crate::store::{CallFailed, Conversation};
 use crate::theme::Themed as _;
-use crate::widgets::{Clock, Look, Type as _, button};
+use crate::widgets::{Clock, Look, Type as _, action, button, icon, keycap};
 use bc_proto::{
     Activity, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
     Transcript,
@@ -195,23 +195,27 @@ impl Render for StatusLine {
             None
         };
         let stop = self.line.stop(now, escape).map(|(label, force)| {
-            button(
-                if force { "force-stop" } else { "stop" },
-                label,
-                Look::Ghost,
-                cx,
-            )
-            .debug_selector(|| "stop".into())
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Press::Stop { force })))
+            let (text, key) = label
+                .split_once("  ")
+                .map_or((label, None), |(s, k)| (s, Some(k)));
+            action(if force { "force-stop" } else { "stop" }, Look::Ghost, cx)
+                .px(px(8.))
+                .child(icon("bc/stop.svg", 16., p.text))
+                .child(text)
+                .children(key.map(|k| keycap(k, cx)))
+                .debug_selector(|| "stop".into())
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Press::Stop { force })))
         });
         let away = self.line == Line::Waiting && !self.card.contains_focused(window, cx);
         let answer = away.then(|| {
-            button("answer", "Answer  Ctrl+J", Look::Ghost, cx)
+            button("answer", "Answer", Look::Ghost, cx)
+                .px(px(8.))
+                .child(keycap("Ctrl+J", cx))
                 .debug_selector(|| "answer".into())
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Press::Answer)))
         });
         div()
-            .h(px(28.))
+            .h(px(40.))
             .flex_none()
             .flex()
             .justify_center()
@@ -219,19 +223,14 @@ impl Render for StatusLine {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(860.))
+                    .max_w(px(crate::theme::COLUMN))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .t12()
-                    .child(
-                        div()
-                            .w(px(32.))
-                            .flex_none()
-                            .flex()
-                            .justify_center()
-                            .children(ring.map(|r| mark(r, p.text_2))),
-                    )
+                    .gap(px(8.))
+                    .t13()
+                    .text_color(p.text_2)
+                    .pl(px(8.))
+                    .children(ring.map(|r| mark(r, if r == Mark::Ring { p.add } else { p.text_2 })))
                     .child(
                         div()
                             .cut()

@@ -231,6 +231,11 @@ impl Shell {
                 )
             });
         let area = div()
+            .p(px(8.))
+            .rounded(px(crate::theme::CARD))
+            .border_1()
+            .border_color(cx.palette().line)
+            .bg(cx.palette().raised)
             .key_context(context::PHOTO)
             .on_action(cx.listener(|s, _: &keys::Left, w, cx| s.step(-1, w, cx)))
             .on_action(cx.listener(|s, _: &keys::Right, w, cx| s.step(1, w, cx)))

@@ -1,19 +1,18 @@
 mod blocks;
+mod call;
 mod text;
 
 use super::body::Content;
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
-use crate::format::{clock, count, running, took};
-use crate::marks::{self, Mark};
+use crate::format::{clock, count};
 use crate::previews::View;
-use crate::theme::{Palette, Themed as _};
-use crate::widgets::{self, Type as _};
-use bc_proto::{AccountId, PendingState, Status};
+use crate::theme::{CARD, COLUMN, CONTROL, Palette, Themed as _};
+use crate::widgets::{self, Type as _, icon};
+use bc_proto::{AccountId, PendingState};
 use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px, svg,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 struct Draw<'a, 'b> {
@@ -44,10 +43,17 @@ impl Transcript {
             .id(("transcript", ix))
             .relative()
             .w_full()
-            .max_w(px(860.))
+            .max_w(px(COLUMN))
             .child(draw.content())
             .when(focus, |d| {
-                d.child(div().absolute().inset_0().border_2().border_color(p.text))
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(CONTROL))
+                        .border_2()
+                        .border_color(p.focus),
+                )
             });
         div()
             .w_full()
@@ -85,7 +91,12 @@ impl Draw<'_, '_> {
                 last,
                 columns,
             } => match content.as_ref() {
-                Content::Markdown(segment) => self.markdown(segment, false, *last),
+                Content::Markdown(segment) => div()
+                    .bg(p.well)
+                    .px(px(8.))
+                    .when(*first, |d| d.pt(px(4.)).rounded_t(px(CONTROL)))
+                    .when(*last, |d| d.pb(px(8.)).rounded_b(px(CONTROL)))
+                    .child(self.markdown(segment, false, *last)),
                 Content::Text(line) => self.part(line, *first, *last, *columns),
             },
             Kind::More(lines) => {
@@ -102,7 +113,7 @@ impl Draw<'_, '_> {
                 } else {
                     format!("Show all {} lines", count(*lines as u64))
                 };
-                div().pl(px(44.)).child(
+                div().pl(px(8.)).child(
                     div()
                         .id("more")
                         .bg(p.well)
@@ -119,7 +130,7 @@ impl Draw<'_, '_> {
                 )
             }
             Kind::Hint(_) => div()
-                .pl(px(44.))
+                .pl(px(8.))
                 .py(px(4.))
                 .t12()
                 .text_color(p.text_2)
@@ -129,8 +140,8 @@ impl Draw<'_, '_> {
                 account,
                 answer,
             } => div()
-                .pl(px(44.))
-                .h(px(20.))
+                .pl(px(8.))
+                .h(px(32.))
                 .flex()
                 .items_center()
                 .gap(px(12.))
@@ -141,6 +152,10 @@ impl Draw<'_, '_> {
                     d.child(
                         div()
                             .id("copy")
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(icon("icons/copy.svg", 14., p.text_3))
                             .hover(|s| s.underline())
                             .child("Copy")
                             .on_click(cx.listener(move |this, _, _, cx| this.copy_key(key, cx))),
@@ -149,7 +164,7 @@ impl Draw<'_, '_> {
                 .when(self.view.model.multiple, |d| {
                     d.child(self.view.model.name(*account).to_owned())
                 }),
-            Kind::Divider { flag, at, .. } => {
+            Kind::Divider { switched, at, .. } => {
                 let divider = !matches!(key, Key::Agent(_));
                 div().pt(px(16.)).pb(px(4.)).child(
                     div()
@@ -160,14 +175,15 @@ impl Draw<'_, '_> {
                         .pr(px(12.))
                         .t12()
                         .text_color(p.text_2)
-                        .child(
-                            div()
-                                .w(px(32.))
-                                .flex_none()
-                                .flex()
-                                .justify_center()
-                                .children(flag.map(|id| marks::flag(id, px(16.), cx))),
-                        )
+                        .child(icon(
+                            if *switched {
+                                "icons/circle-user.svg"
+                            } else {
+                                "icons/gallery-vertical-end.svg"
+                            },
+                            16.,
+                            p.text_2,
+                        ))
                         .child(self.plain().cut())
                         .when(divider, |d| d.child(div().h(px(1.)).flex_1().bg(p.line)))
                         .child(
@@ -179,12 +195,12 @@ impl Draw<'_, '_> {
                 )
             }
             Kind::Said { warning, .. } => div()
-                .pl(px(44.))
+                .pl(px(8.))
                 .pr(px(12.))
                 .py(px(3.))
                 .t12()
                 .text_color(p.text_2)
-                .when(*warning, |d| d.bg(p.ask_ground).text_color(p.text))
+                .when(*warning, |d| d.text_color(p.ask))
                 .child(self.plain()),
             Kind::Failure {
                 title,
@@ -215,7 +231,8 @@ impl Draw<'_, '_> {
                     body = body.child(
                         self.range(*mono..self.row.text().len())
                             .mono()
-                            .bg(p.well)
+                            .rounded(px(CONTROL))
+                            .bg(p.panel)
                             .mt(px(4.))
                             .px(px(8.))
                             .py(px(4.)),
@@ -262,10 +279,10 @@ impl Draw<'_, '_> {
                     div().pt(px(8.)).child(widgets::notice(kind, body, cx))
                 } else {
                     div()
-                        .pl(px(44.))
+                        .pl(px(8.))
                         .pr(px(12.))
                         .pb(px(10.))
-                        .bg(if *limit { p.panel } else { p.fault_ground })
+                        .bg(p.well)
                         .child(body)
                 }
             }
@@ -288,13 +305,23 @@ impl Draw<'_, '_> {
             _ => return div(),
         };
         let expanded = self.view.model.open.contains(&key);
+        let bubble = pending.is_none() && first && last;
         let mut text = div()
-            .flex_1()
+            .when(!bubble, |d| d.flex_1())
             .min_w_0()
-            .px(px(12.))
-            .when(first, |d| d.pt(px(5.)))
-            .when(last, |d| d.pb(px(6.)))
-            .t14()
+            .px(px(16.))
+            .when(first, |d| d.pt(px(12.)))
+            .when(last, |d| d.pb(px(12.)))
+            .prose()
+            .when(first && self.view.model.multiple, |d| {
+                d.child(
+                    div()
+                        .t12()
+                        .pb(px(4.))
+                        .text_color(p.text_2)
+                        .child(self.view.model.name(account).to_owned()),
+                )
+            })
             .when(!pictures.is_empty(), |d| {
                 let photos = pictures.iter().enumerate().map(|(index, picture)| {
                     let (width, height) = crate::picture::small_size(picture.width, picture.height);
@@ -305,6 +332,8 @@ impl Draw<'_, '_> {
                         .h(px(height as f32 * 0.8))
                         .max_w_full()
                         .flex_none()
+                        .rounded(px(CONTROL))
+                        .overflow_hidden()
                         .cursor_pointer()
                         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
                             window.prevent_default();
@@ -331,7 +360,7 @@ impl Draw<'_, '_> {
                 )
             })
             .when(pictures.is_empty() || !self.row.text().is_empty(), |d| {
-                d.child(self.plain().max_w(px(664.)))
+                d.child(self.plain())
             });
         if lines > 8 && last {
             let label = if expanded {
@@ -350,19 +379,17 @@ impl Draw<'_, '_> {
             );
         }
         let mut block = div()
-            .w_full()
+            .when(!bubble, |d| d.w_full())
+            .when(bubble, |d| d.max_w(gpui::relative(0.9)))
             .flex()
-            .child(if first {
-                widgets::hoist(account, cx)
-            } else {
-                div().w(px(32.)).flex_none().bg(p.tone(account).tint)
-            })
+            .when(first, |d| d.rounded_t(px(CARD)))
+            .when(last, |d| d.rounded_b(px(CARD)))
             .child(text);
         if let Some(state) = pending {
             block = block
                 .text_color(p.text_2)
                 .border_color(p.line)
-                .border_r_1()
+                .border_x_1()
                 .when(first, |d| d.border_t_1())
                 .when(last, |d| d.border_b_1());
             if first && let Key::Pending(request, _) = key {
@@ -375,7 +402,7 @@ impl Draw<'_, '_> {
                     div()
                         .debug_selector(|| "pending".into())
                         .pr(px(12.))
-                        .pt(px(6.))
+                        .pt(px(12.))
                         .max_w(px(240.))
                         .flex()
                         .flex_wrap()
@@ -400,132 +427,10 @@ impl Draw<'_, '_> {
             block = block.bg(p.panel);
         }
         div()
-            .when(first, |d| d.pt(px(12.)))
-            .when(last, |d| d.pb(px(12.)))
-            .child(block)
-    }
-
-    fn call(&self) -> Div {
-        let p = self.p;
-        let key = self.row.key;
-        let open = self.view.model.open.contains(&key);
-        let mut right = div()
             .flex()
-            .flex_none()
-            .ml(px(16.))
-            .gap(px(12.))
-            .t12()
-            .text_color(p.text_3);
-        let mut mark = None;
-        let (label, detail, mono) = match &self.row.kind {
-            Kind::Fold {
-                label,
-                detail,
-                failed,
-            } => {
-                if *failed > 0 {
-                    right = right.child(format!("{} failed", count(*failed as u64)));
-                }
-                (label.clone(), detail.clone(), false)
-            }
-            Kind::Call {
-                tool,
-                status,
-                at,
-                ended,
-            } => {
-                let failed = *status == Status::Failed;
-                let running_call = *status == Status::Running;
-                mark = if failed {
-                    Some(marks::mark(Mark::Cross, p.fault))
-                } else if running_call {
-                    Some(marks::mark(Mark::Ring, p.text_2))
-                } else {
-                    None
-                };
-                if !tool.note.is_empty() {
-                    right = right.child(
-                        div()
-                            .max_w(px(150.))
-                            .cut()
-                            .when(failed, |d| d.text_color(p.fault))
-                            .child(short(&tool.note)),
-                    );
-                }
-                if let Some(diff) = tool.changed {
-                    right = right
-                        .child(div().text_color(p.add).child(format!("+{}", diff.added)))
-                        .child(div().text_color(p.del).child(format!("-{}", diff.removed)));
-                }
-                if running_call {
-                    right = right.child(running(now().saturating_sub(*at)));
-                } else if let Some(end) = ended
-                    && end.saturating_sub(*at) >= 1000
-                {
-                    right = right.child(took(end.saturating_sub(*at)));
-                }
-                (short(&tool.label), short(&tool.detail), true)
-            }
-            _ => return div(),
-        };
-        let chevron = if open {
-            "bc/chev-down.svg"
-        } else {
-            "bc/chev-right.svg"
-        };
-        div().child(
-            div()
-                .id("toggle")
-                .relative()
-                .w_full()
-                .h(px(24.))
-                .pr(px(12.))
-                .t13()
-                .text_color(p.text_2)
-                .flex()
-                .items_center()
-                .hover(|s| s.bg(p.panel))
-                .on_click(
-                    self.cx
-                        .listener(move |this, _, _, cx| this.activate(key, cx)),
-                )
-                .child(
-                    div()
-                        .w(px(32.))
-                        .flex_none()
-                        .flex()
-                        .justify_center()
-                        .children(mark),
-                )
-                .child(
-                    svg()
-                        .absolute()
-                        .left(px(28.))
-                        .size(px(12.))
-                        .path(chevron)
-                        .text_color(p.text_3),
-                )
-                .child(div().ml(px(12.)).cut().child(label))
-                .child(
-                    div()
-                        .ml(px(12.))
-                        .cut()
-                        .when(mono, |d| d.flex_1().mono())
-                        .when(!mono, |d| d.t12())
-                        .text_color(p.text_3)
-                        .child(detail),
-                )
-                .child(right),
-        )
-    }
-}
-
-fn short(s: &str) -> SharedString {
-    let end = s.floor_char_boundary(1024);
-    let first = s[..end].lines().next().unwrap_or_default();
-    if first.len() < s.len() {
-        format!("{first}...").into()
-    } else {
-        first.into()
+            .justify_end()
+            .when(first, |d| d.pt(px(16.)))
+            .when(last, |d| d.pb(px(8.)))
+            .child(block)
     }
 }
