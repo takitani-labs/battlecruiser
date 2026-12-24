@@ -1,0 +1,18 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"9714adb3-e54f-4d0a-96a5-819c636f19f3","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"In ONE single assistant message, issue three parallel tool calls: Bash `sleep 1; echo one`, Bash `sleep 2; echo two`, and Read of notes.txt. After they return, reply with exactly: done"}]}}
+TurnStarted { by_agent: false }
+Read(9714adb3-e54f-4d0a-96a5-819c636f19f3)
+Session("09c2d9be-3614-478c-b881-b7ddb44a949c")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Sleep 1 second then echo one" "sleep 1; echo one" "" | Command "sleep 1; echo one"
+#2 Running Bash Command "Run" "" ""
+#2 Running Bash Command "Sleep 2 seconds then echo two" "sleep 2; echo two" "" | Command "sleep 2; echo two"
+#3 Running Read Read "Read" "" ""
+#3 Running Read Read "Read notes.txt" "" "" |
+#3 Done Read Read "Read notes.txt" "" "3 lines" | Source { from: 1 } "alpha\nbeta\ngamma\n"
+#1 Done Bash Command "Sleep 1 second then echo one" "sleep 1; echo one" "" | Command "sleep 1; echo one" Output "one"
+#2 Done Bash Command "Sleep 2 seconds then echo two" "sleep 2; echo two" "" | Command "sleep 2; echo two" Output "two"
+#4 Running Text("done")
+#4 Done Text("done")
+TurnEnded(Completed)

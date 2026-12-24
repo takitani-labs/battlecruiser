@@ -1,0 +1,366 @@
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+
+macro_rules! ids {
+    ($($name:ident)*) => {$(
+        #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[serde(transparent)]
+        pub struct $name(pub i64);
+    )*};
+}
+// Threads, turns, items and asks share one counter in the daemon, so of any two the larger id is the newer.
+ids!(AccountId ProjectId ThreadId TurnId ItemId AskId);
+
+/// Made by the client, once per message. The daemon takes the same one twice as one message, unless that was taken back.
+pub type RequestId = uuid::Uuid;
+
+/// Milliseconds since the Unix epoch.
+pub type Millis = i64;
+
+/// An engine plus a home directory. Accounts are never deleted, so an old turn can always name its own.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Account {
+    /// Counts from 1 and is never reused: clients draw the account's mark from it.
+    pub id: AccountId,
+    pub engine: String,
+    pub name: String,
+    pub home: String,
+    /// The home directory is still there.
+    pub present: bool,
+    /// The one that the agent uses by itself comes first.
+    pub models: Vec<Model>,
+    /// What the account itself is set to. The first thread that uses it starts from these.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// It hit a usage limit, which resets then.
+    pub limited_until: Option<Millis>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+}
+
+/// What the next message of a thread runs with. `None` leaves the choice to the account.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Config {
+    pub account: AccountId,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Project {
+    pub id: ProjectId,
+    pub path: String,
+    pub name: String,
+    /// What its newest thread runs with. `None` while it has no thread: the person still has to choose an account.
+    pub config: Option<Config>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Thread {
+    pub id: ThreadId,
+    pub project: ProjectId,
+    pub title: String,
+    pub config: Config,
+    pub state: State,
+    /// When it entered `state`.
+    pub since: Millis,
+    /// The latest of: created, a message sent, a turn ended, it began to need the person.
+    pub returned: Millis,
+    /// Its last turn ended by itself and nobody has seen that yet.
+    pub unseen: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Approval,
+    Question,
+    Working,
+    /// No turn runs, the last one did not fail, and something the agent started still runs.
+    Background,
+    /// The last turn ended at a usage limit.
+    Limited {
+        until: Option<Millis>,
+    },
+    Failed,
+    Idle,
+}
+
+impl Thread {
+    pub fn needs_you(&self) -> bool {
+        matches!(self.state, State::Approval | State::Question)
+    }
+
+    /// Sort ascending: what needs the person first, then the latest to come back.
+    pub fn order(&self) -> impl Ord + use<> {
+        (!self.needs_you(), Reverse(self.returned), Reverse(self.id))
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Turn {
+    pub id: TurnId,
+    /// The account that ran it, which may not be the one the thread has now.
+    pub account: AccountId,
+    /// The agent began it by itself, for example because something in the background finished.
+    pub by_agent: bool,
+    pub at: Millis,
+    /// `None` while it runs.
+    pub end: Option<End>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct End {
+    pub at: Millis,
+    pub outcome: Outcome,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Completed,
+    /// By the person.
+    Stopped,
+    Failed(Failure),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Failure {
+    /// There is no agent program at `path`.
+    NoProgram { path: String },
+    /// The folder the thread works in is gone.
+    NoFolder { path: String },
+    /// `command` signs in from a terminal.
+    SignedOut { command: String },
+    /// `name` as in "5-hour limit".
+    Limit { name: String, until: Option<Millis> },
+    /// This account cannot open the conversation. The one that had it last can.
+    NoSession,
+    /// The conversation is gone. The next message begins a new one.
+    SessionLost,
+    /// The process ended by itself. `error` is the end of what it wrote to stderr.
+    Exited {
+        code: Option<i32>,
+        signal: Option<i32>,
+        error: String,
+    },
+    /// The daemon went down while the turn ran.
+    DaemonStopped,
+    /// In the agent's own words.
+    Agent { message: String },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Item {
+    pub id: ItemId,
+    /// `None` for what happened between turns.
+    pub turn: Option<TurnId>,
+    pub at: Millis,
+    pub ended: Option<Millis>,
+    pub status: Status,
+    pub content: Content,
+    /// Fetched with `Call::Body`, in reading order.
+    pub parts: Vec<Part>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Running,
+    Done,
+    Failed,
+    /// Ended before its end: a stop, a crash.
+    Stopped,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Content {
+    User(String),
+    /// Markdown.
+    Text(String),
+    Thinking(String),
+    Tool(Tool),
+    Notice(Notice),
+}
+
+/// One call as a row. The engine writes the words, so every client shows the same ones.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Tool {
+    /// The agent's name for it, such as `Bash` or `mcp__github__search`.
+    pub name: String,
+    pub kind: ToolKind,
+    /// What it does, such as "Run the retry tests" or "Edit importer.rs".
+    pub label: String,
+    /// On what: a command, a folder, a pattern.
+    pub detail: String,
+    /// What came of it, such as "exit 1" or "220 lines".
+    pub note: String,
+    pub changed: Option<Changed>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    Command,
+    Read,
+    /// Also creates and rewrites files.
+    Edit,
+    Search,
+    Fetch,
+    /// A subagent.
+    Agent,
+    Question,
+    Other,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Changed {
+    pub added: u32,
+    pub removed: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Part {
+    pub format: Format,
+    /// How much the daemon keeps, always from the start.
+    pub bytes: u64,
+    /// How much there was. More than `bytes`: the rest was cut, and the client says so.
+    pub total: u64,
+    /// Where the agent left the whole of it.
+    pub file: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    /// A command line, as typed.
+    Command,
+    /// What a program printed. The end matters most.
+    Output,
+    /// A piece of a file whose first line has this number.
+    Source {
+        from: u32,
+    },
+    /// Hunks of a unified diff, `@@` lines included.
+    Diff,
+    Markdown,
+    /// Anything else in a monospaced font.
+    Plain,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Notice {
+    /// The agent replaced the conversation so far with a summary. Sizes in tokens.
+    Compacted {
+        before: Option<u64>,
+        after: Option<u64>,
+    },
+    /// From here on another account answers.
+    Switched { from: AccountId, to: AccountId },
+    /// In the agent's own words.
+    Said { warning: bool, text: String },
+}
+
+/// What goes on in a thread besides its transcript.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Live {
+    pub activity: Activity,
+    /// Messages the agent has not read, oldest first. One it reads turns into an item.
+    pub pending: Vec<Pending>,
+    pub asks: Vec<OpenAsk>,
+    /// What the agent left running, in its own words.
+    pub background: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Activity {
+    #[default]
+    Resting,
+    /// A turn is open and its process has said nothing yet.
+    Starting,
+    Working,
+    Compacting,
+    /// The vendor's service did not answer. The next attempt starts at `at`.
+    Retrying {
+        attempt: u32,
+        of: u32,
+        at: Millis,
+        why: String,
+    },
+    Stopping {
+        since: Millis,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Pending {
+    pub request: RequestId,
+    pub text: String,
+    pub state: PendingState,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PendingState {
+    /// The agent will read it.
+    Waiting,
+    /// It was not read and will not be sent again. It stays until the person takes it back.
+    NotSent,
+    /// The daemon went down before the agent confirmed it.
+    Unsure,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct OpenAsk {
+    pub id: AskId,
+    pub ask: Ask,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Ask {
+    /// Takes `Answer::Choices` or `Answer::Deny`.
+    Questions(Vec<Question>),
+    /// Takes `Answer::Allow` or `Answer::Deny`.
+    Approval {
+        /// As in "Run a command".
+        title: String,
+        /// The command itself, or what the call was given.
+        subject: String,
+        reason: String,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Question {
+    pub header: String,
+    pub text: String,
+    /// More than one choice may be picked.
+    pub multi: bool,
+    pub choices: Vec<Choice>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub label: String,
+    pub text: String,
+    pub preview: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    /// One entry per question: the labels picked, or the person's own words.
+    Choices(Vec<Vec<String>>),
+    Allow,
+    Deny,
+}

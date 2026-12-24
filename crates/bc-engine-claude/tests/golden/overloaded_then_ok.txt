@@ -1,0 +1,12 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"b8af25e6-e1e9-4fdf-b123-e8607d596fb2","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(b8af25e6-e1e9-4fdf-b123-e8607d596fb2)
+Session("98a6881d-25e7-4d33-888b-79e15fcd918b")
+Retrying { attempt: 1, of: 10, after: 512ms, why: "Claude's API is busy" }
+Retrying { attempt: 2, of: 10, after: 1.193s, why: "Claude's API is busy" }
+Working
+#1 Running Text("recovered")
+#1 Done Text("recovered")
+TurnEnded(Completed)

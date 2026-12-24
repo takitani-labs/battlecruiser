@@ -1,0 +1,309 @@
+use super::*;
+
+impl Model {
+    pub(super) fn turn(
+        &self,
+        turn: &Turn,
+        items: &[Item],
+        last: bool,
+        now: Millis,
+        rows: &mut Vec<Row>,
+    ) {
+        let id = turn.id;
+        let stopped = matches!(
+            turn.end.as_ref().map(|e| &e.outcome),
+            Some(Outcome::Stopped)
+        );
+        if stopped && items.iter().all(empty) {
+            return;
+        }
+        if turn.by_agent {
+            rows.push(Row {
+                key: Key::Agent(id),
+                kind: Kind::Divider {
+                    text: "Claude went on by itself".into(),
+                    flag: None,
+                    at: turn.at,
+                },
+            });
+        }
+        let mut visible = items.iter().filter(|i| !empty(i)).peekable();
+        if !turn.by_agent
+            && visible
+                .peek()
+                .is_some_and(|i| matches!(i.content, Content::User(_)))
+            && let Some(first) = visible.next()
+        {
+            self.item(first, turn.account, rows);
+        }
+        let items: Vec<_> = visible.collect();
+        let answers: Vec<_> = items
+            .iter()
+            .filter(|i| matches!(i.content, Content::Text(_)))
+            .map(|i| i.id)
+            .collect();
+        let answer = answers.last().copied();
+        let calls = items
+            .iter()
+            .filter(|i| matches!(i.content, Content::Tool(_)))
+            .count();
+        let failed = items
+            .iter()
+            .filter(|i| matches!(i.content, Content::Tool(_)) && i.status == Status::Failed)
+            .count();
+        let mut folded = false;
+        if let Some(end) = &turn.end {
+            let label = match end.outcome {
+                Outcome::Completed => "Worked for",
+                Outcome::Stopped => "Stopped after",
+                Outcome::Failed(_) => "Failed after",
+            };
+            let completed = matches!(end.outcome, Outcome::Completed);
+            let work = answers.len() > 1
+                || items.iter().any(|i| match i.content {
+                    Content::Thinking(_) => !completed || answer.is_none(),
+                    Content::Tool(_) => {
+                        completed || (regular_call(i) && i.status != Status::Running)
+                    }
+                    _ => false,
+                });
+            let key = Key::Work(id);
+            let duration = || format!("{label} {}", took(end.at.saturating_sub(turn.at))).into();
+            if work {
+                let detail = if calls > 0 {
+                    counted(calls as u64, "call").into()
+                } else {
+                    SharedString::default()
+                };
+                rows.push(Row {
+                    key,
+                    kind: Kind::Fold {
+                        label: duration(),
+                        detail,
+                        failed,
+                    },
+                });
+                folded = !self.open.contains(&key);
+            } else if stopped {
+                rows.push(Row {
+                    key,
+                    kind: Kind::Said {
+                        text: duration(),
+                        warning: false,
+                        continued: false,
+                    },
+                });
+            }
+        }
+        let mut rest = items.as_slice();
+        while let Some((item, tail)) = rest.split_first() {
+            if regular_call(item) {
+                let n = 1 + tail.iter().take_while(|i| regular_call(i)).count();
+                let (group, next) = rest.split_at(n);
+                let mut closed = false;
+                if !folded && n >= 3 && (turn.end.is_some() || !next.is_empty()) {
+                    let key = Key::Group(item.id);
+                    rows.push(Row {
+                        key,
+                        kind: summary(group),
+                    });
+                    closed = !self.open.contains(&key);
+                }
+                for call in group {
+                    if (!folded && (!closed || call.status == Status::Failed))
+                        || (call.status == Status::Running && turn.end.is_some())
+                    {
+                        self.item(call, turn.account, rows);
+                    }
+                }
+                rest = next;
+            } else {
+                if !folded
+                    || answer == Some(item.id)
+                    || matches!(
+                        item.content,
+                        Content::User(_) | Content::Notice(_) | Content::Tool(_)
+                    )
+                {
+                    self.item(item, turn.account, rows);
+                }
+                rest = tail;
+            }
+        }
+        if let Some(end) = &turn.end {
+            let failure = matches!(end.outcome, Outcome::Failed(_));
+            if answer.is_some() || !failure {
+                rows.push(Row {
+                    key: Key::Footer(id),
+                    kind: Kind::Footer {
+                        at: end.at,
+                        account: turn.account,
+                        answer,
+                    },
+                });
+            }
+            if let Outcome::Failed(failure) = &end.outcome {
+                let info = explain(
+                    failure,
+                    self.name(turn.account),
+                    end.at.saturating_sub(turn.at),
+                    now,
+                    last,
+                );
+                let refresh = match failure {
+                    Failure::Limit {
+                        until: Some(at), ..
+                    } if *at > now => {
+                        let remaining = at.saturating_sub(now);
+                        let unit = match remaining {
+                            86_400_000.. => 3_600_000,
+                            3_600_000.. => 60_000,
+                            _ => 1_000,
+                        };
+                        Some((now.saturating_add(remaining % unit + 1)).min(*at))
+                    }
+                    _ => None,
+                };
+                let title = info.title.len();
+                let mut full = format!("{}\n{}", info.title, info.text);
+                let mono = full.len() + 1;
+                if !info.detail.is_empty() {
+                    full.push('\n');
+                    full.push_str(&info.detail);
+                }
+                for (i, (r, continued)) in chunks(&full, 12).enumerate() {
+                    let last = r.end == full.len();
+                    rows.push(Row {
+                        key: Key::Failure(id, i),
+                        kind: Kind::Failure {
+                            title: title.saturating_sub(r.start).min(r.len()),
+                            mono: mono.saturating_sub(r.start).min(r.len()),
+                            text: full[r].into(),
+                            limit: info.limit,
+                            refresh,
+                            last,
+                            choose: info.choose && last,
+                            command: info.command.clone(),
+                            continued,
+                        },
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn empty(item: &Item) -> bool {
+    matches!(&item.content,Content::Thinking(text)|Content::Text(text) if text.trim().is_empty())
+}
+
+fn regular_call(item: &Item) -> bool {
+    matches!(&item.content,Content::Tool(tool) if tool.kind!=ToolKind::Question)
+}
+
+fn summary(group: &[&Item]) -> Kind {
+    let mut counts = [0u64; 7];
+    for item in group {
+        if let Content::Tool(tool) = &item.content {
+            counts[match tool.kind {
+                ToolKind::Command => 0,
+                ToolKind::Read => 1,
+                ToolKind::Edit => 2,
+                ToolKind::Search => 3,
+                ToolKind::Fetch => 4,
+                ToolKind::Agent => 5,
+                _ => 6,
+            }] += 1;
+        }
+    }
+    let mut kinds = vec![];
+    for (n, one) in counts.into_iter().zip([
+        "command",
+        "file",
+        "edit",
+        "search",
+        "page",
+        "agent",
+        "other call",
+    ]) {
+        if n == 0 {
+            continue;
+        }
+        kinds.push(match one {
+            "file" => format!("{} read", counted(n, one)),
+            "search" if n > 1 => format!("{} searches", count(n)),
+            _ => counted(n, one),
+        });
+    }
+    Kind::Fold {
+        label: format!("Ran {} calls", count(group.len() as u64)).into(),
+        detail: kinds.join(", ").into(),
+        failed: group.iter().filter(|i| i.status == Status::Failed).count(),
+    }
+}
+
+impl Model {
+    pub fn protect(&mut self, page: &Page, previous: &[Row], following: bool) {
+        if following && !self.open.iter().any(|key| matches!(key, Key::Call(_))) {
+            return;
+        }
+        let shown: HashMap<_, _> = previous.iter().map(|r| (r.key, &r.kind)).collect();
+        let mut keep = Vec::new();
+        let reading = |id| {
+            shown.contains_key(&Key::Call(id)) && (!following || self.open.contains(&Key::Call(id)))
+        };
+        let finished = |item: &&Item| {
+            let key = Key::Call(item.id);
+            item.status != Status::Running
+                && self.open.contains(&key)
+                && matches!(
+                    shown.get(&key),
+                    Some(Kind::Call {
+                        status: Status::Running,
+                        ..
+                    })
+                )
+        };
+        for turn in &page.turns {
+            let from = page.items.partition_point(|item| item.id.0 < turn.id.0);
+            let items: Vec<_> = page.items[from..]
+                .iter()
+                .take_while(|i| i.turn == Some(turn.id))
+                .filter(|i| !empty(i))
+                .collect();
+            let work = Key::Work(turn.id);
+            if turn.end.is_some()
+                && !shown.contains_key(&work)
+                && !shown.contains_key(&Key::Footer(turn.id))
+                && !shown.contains_key(&Key::Failure(turn.id, 0))
+                && items.iter().any(|i| {
+                    reading(i.id)
+                        || (!following
+                            && (shown.contains_key(&Key::Answer(i.id, 0))
+                                || shown.contains_key(&Key::Thinking(i.id))
+                                || shown.contains_key(&Key::Message(i.id, 0))))
+                })
+            {
+                keep.push(work);
+            }
+            for calls in items.split(|i| !regular_call(i)) {
+                let background = turn.end.is_some() && calls.iter().any(finished);
+                if background {
+                    keep.push(work);
+                }
+                if calls.len() < 3
+                    || (turn.end.is_none()
+                        && calls.last().map(|i| i.id) == items.last().map(|i| i.id))
+                {
+                    continue;
+                }
+                let key = Key::Group(calls[0].id);
+                if background || (!shown.contains_key(&key) && calls.iter().any(|i| reading(i.id)))
+                {
+                    keep.push(key);
+                }
+            }
+        }
+        self.open.extend(keep);
+    }
+}

@@ -1,0 +1,22 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"9091da5c-6398-4bdd-86da-6b413aa11b54","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Do these three steps, continuing after failures: 1) run `ls /definitely/not/here` with Bash; 2) Read the file /definitely/not/here.txt; 3) use Write to create out.md containing a level-1 heading Hello and a line of text. Then finish with one short sentence."}]}}
+TurnStarted { by_agent: false }
+Read(9091da5c-6398-4bdd-86da-6b413aa11b54)
+Session("6b72766a-5fb3-42ad-86ce-9a1a90f8c56d")
+#1 Running Text("English check: \"")
++1 "Do these three steps, continuing after failures\" reads more naturally as \"Do these three steps, and keep going even if one fails.\" Running all three now."
+#1 Done Text("English check: \"Do these three steps, continuing after failures\" reads more naturally as \"Do these three steps, and keep going even if one fails.\" Running all three now.")
+#2 Running Bash Command "Run" "" ""
+#2 Running Bash Command "List nonexistent path to test failure handling" "ls /definitely/not/here" "" | Command "ls /definitely/not/here"
+#3 Running Read Read "Read" "" ""
+#2 Failed Bash Command "List nonexistent path to test failure handling" "ls /definitely/not/here" "exit 2" | Command "ls /definitely/not/here" Output "ls: cannot access '/definitely/not/here': No such file or directory"
+#3 Running Read Read "Read here.txt" "/definitely/not" "" |
+#4 Running Write Edit "Write" "" ""
+#3 Failed Read Read "Read here.txt" "/definitely/not" "failed" | Plain "File does not exist. Note: your current working directory is /home/dev/demo."
+#4 Running Write Edit "Write out.md" "" "" |
+#4 Done Write Edit "Create out.md" "" "3 lines" | Source { from: 1 } "# Hello\n\nThis file was created by the third step of the task.\n"
+#5 Running Text("Ste")
++5 "ps 1 and 2 failed because `/definitely/not/here` and `/definitely/not/here.txt` don't exist, and step 3 created `out.md` in the working directory."
+#5 Done Text("Steps 1 and 2 failed because `/definitely/not/here` and `/definitely/not/here.txt` don't exist, and step 3 created `out.md` in the working directory.")
+TurnEnded(Completed)

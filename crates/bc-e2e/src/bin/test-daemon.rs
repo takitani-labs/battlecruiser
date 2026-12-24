@@ -1,0 +1,126 @@
+use bc_engine::*;
+use bc_proto::{Content, Failure, Outcome, RequestId, Status};
+use std::collections::VecDeque;
+use std::path::Path;
+
+struct Test;
+
+impl Engine for Test {
+    fn name(&self) -> &'static str {
+        "test"
+    }
+    fn accounts(&self, person: &Path) -> Vec<Found> {
+        ["a", "b"]
+            .into_iter()
+            .filter_map(|name| {
+                let home = person.join(name);
+                home.is_dir().then(|| Found {
+                    name: name.into(),
+                    home,
+                    model: None,
+                    effort: None,
+                    models: vec![],
+                })
+            })
+            .collect()
+    }
+
+    fn session(&self, spec: Spec) -> Result<Session, Failure> {
+        if let Ok(gate) = std::fs::File::open(spec.home.join("gate")) {
+            let _ = std::fs::write(spec.home.join("preparing"), "");
+            let _ = gate.lock();
+        }
+        if spec.model.as_deref() == Some("missing") {
+            return Err(Failure::NoProgram {
+                path: "fake".into(),
+            });
+        }
+        let program = spec
+            .env
+            .iter()
+            .find(|(k, _)| k == "TEST_AGENT")
+            .map(|(_, v)| v.into())
+            .unwrap_or_default();
+        let launch = Launch {
+            program,
+            args: vec![
+                spec.home.join("script").into_os_string(),
+                spec.resume.unwrap_or_default().into(),
+            ],
+            cwd: spec.cwd,
+            env: vec![("ONLY".into(), "test-secret".into())],
+        };
+        Ok(Session {
+            launch,
+            protocol: Box::<Script>::default(),
+        })
+    }
+}
+
+#[derive(Default)]
+struct Script {
+    waiting: VecDeque<RequestId>,
+    key: u64,
+    text: String,
+}
+
+impl Protocol for Script {
+    fn open(&mut self, _: &mut Cx) {}
+    fn command(&mut self, command: Command, cx: &mut Cx) {
+        cx.lines.push(match command {
+            Command::Message { request, text } => {
+                self.waiting.push_back(request);
+                text
+            }
+            Command::Interrupt => "interrupt".into(),
+            Command::Answer { .. } => "answer".into(),
+            Command::TakeBack(_) => "back".into(),
+        });
+    }
+    fn line(&mut self, line: &[u8], cx: &mut Cx) {
+        let s = serde_json::from_slice::<String>(line)
+            .unwrap_or_else(|_| String::from_utf8_lossy(line).into_owned());
+        let event = match s.as_str() {
+            "panic" => panic!("Test protocol failed"),
+            "begin" => Event::TurnStarted { by_agent: false },
+            "wake" => Event::TurnStarted { by_agent: true },
+            "session" => Event::Session("conversation".into()),
+            "read" => match self.waiting.pop_front() {
+                Some(id) => Event::Read(id),
+                None => return,
+            },
+            "done" => Event::TurnEnded(Outcome::Completed),
+            "text" | "finish" => {
+                let status = if s == "text" {
+                    self.key = self.key.saturating_add(1);
+                    self.text.clear();
+                    Status::Running
+                } else {
+                    Status::Done
+                };
+                Event::Item {
+                    key: Key(self.key),
+                    parent: None,
+                    content: Content::Text(self.text.clone()),
+                    status,
+                    parts: None,
+                }
+            }
+            _ => {
+                self.text.push_str(&s);
+                Event::Append {
+                    key: Key(self.key),
+                    text: s,
+                }
+            }
+        };
+        cx.events.push(event);
+    }
+}
+
+fn main() -> anyhow::Result<()> {
+    if std::env::var_os("BATTLECRUISER_CLAUDE").is_some() {
+        return bc_daemon::main(vec![Box::new(bc_engine_claude::Claude)]);
+    }
+    bc_daemon::main(vec![Box::new(Test)])
+}

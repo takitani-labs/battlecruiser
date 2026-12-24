@@ -1,0 +1,2 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+TurnEnded(Failed(NoSession))

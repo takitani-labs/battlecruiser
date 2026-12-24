@@ -1,0 +1,15 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"95c163f3-c9d1-442e-9de9-5665d0be69db","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Reply with exactly: one"}]}}
+TurnStarted { by_agent: false }
+Read(95c163f3-c9d1-442e-9de9-5665d0be69db)
+Session("bab927b7-0eac-4bd9-b8e6-d485bb67048e")
+#1 Running Text("one")
+#1 Done Text("one")
+TurnEnded(Completed)
+> {"type":"user","uuid":"49ea8eb2-beaf-409c-bc78-4ad3e1807657","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Reply with exactly: two"}]}}
+TurnStarted { by_agent: false }
+Read(49ea8eb2-beaf-409c-bc78-4ad3e1807657)
+#2 Running Text("two")
+#2 Done Text("two")
+TurnEnded(Completed)

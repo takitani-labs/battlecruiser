@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+bc-proto = { path = "crates/bc-proto" }
+bc-engine = { path = "crates/bc-engine" }
+bc-engine-claude = { path = "crates/bc-engine-claude" }
+
+anyhow = "1"
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+libc = "0.2"
+pulldown-cmark = { version = "0.13", default-features = false }
+rusqlite = { version = "0.40.1", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+# GPUI turns `preserve_order` on for the whole graph. Without it here a crate built alone would order keys differently.
+serde_json = { version = "1", features = ["preserve_order"] }
+smol = "2"
+tempfile = "3"
+tokio = { version = "1.52", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+unicode-width = "0.2"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+# One Zed revision for the whole graph: the one gpui-component pins.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe" }
+gpui-component = { git = "https://github.com/takitani-labs/gpui-component", rev = "6d76c4b2" }
+gpui-component-assets = { git = "https://github.com/takitani-labs/gpui-component", rev = "6d76c4b2" }
+
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+strip = true
+
+# At opt-level 0 GPUI is slow enough to make typing stutter, and the rebuild time is the same.
+[profile.dev]
+opt-level = 2
+
+# gpui's graph (stacker -> psm) needs the git psm to build on current toolchains.
+[patch.crates-io]
+psm = { git = "https://github.com/rust-lang/stacker", rev = "1d45da4653e1d6e5d273cf20e215b372d84ade5e" }

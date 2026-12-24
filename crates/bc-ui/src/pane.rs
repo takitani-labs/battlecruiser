@@ -1,0 +1,483 @@
+//! The open thread: header, transcript, status line and composer.
+
+mod card;
+mod message;
+mod settings;
+mod status;
+mod view;
+
+#[cfg(test)]
+mod tests;
+
+use crate::format::now;
+use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
+use crate::transcript::{Transcript, TranscriptEvent};
+use bc_proto::{Call, Config, Place, ProjectId, RequestId, ThreadId, TurnId};
+use card::Card;
+use gpui::{
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
+    Subscription, Task, Window,
+};
+use gpui_component::input::{InputEvent, InputState, RopeExt as _};
+use message::Draft;
+use settings::Menu;
+use status::{Press, StatusLine, Stopping};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Showing {
+    New(ProjectId),
+    Thread(ThreadId),
+}
+
+impl Showing {
+    fn place(self) -> Place {
+        match self {
+            Self::New(id) => Place::NewIn(id),
+            Self::Thread(id) => Place::Thread(id),
+        }
+    }
+}
+
+pub enum PaneEvent {
+    Started(ThreadId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    Account,
+    Model,
+    Effort,
+}
+
+#[derive(Default)]
+struct Local {
+    draft: Draft,
+    card: Option<Card>,
+    answering: Vec<bc_proto::AskId>,
+    stopping: Option<Stopping>,
+    chosen: Option<Config>,
+    configuring: bool,
+    fallback: Option<(Config, Option<TurnId>, String)>,
+    removal_error: Option<String>,
+}
+
+enum Close {
+    Open,
+    /// Until every text is back and saved, or this timer ends.
+    Waiting {
+        _timer: Task<()>,
+    },
+    /// A text is not saved, and the person was told. The next close drops it.
+    Refused,
+}
+
+pub struct Pane {
+    store: Entity<Store>,
+    showing: Option<Showing>,
+    local: HashMap<Place, Local>,
+    transcript: Entity<Transcript>,
+    open: Option<(Entity<Conversation>, Subscription)>,
+    status: Entity<StatusLine>,
+    field: Entity<InputState>,
+    placeholder: String,
+    answer: Entity<InputState>,
+    restored: Vec<(Entity<InputState>, usize)>,
+    reveal: Option<Entity<InputState>>,
+    card_focus: FocusHandle,
+    awaiting: bool,
+    scroll: ScrollHandle,
+    menu: Option<Menu>,
+    closing: Option<Setting>,
+    close: Close,
+    /// Calls whose answer can bring text back.
+    returning: usize,
+    asked_back: HashSet<RequestId>,
+    debounce: Option<Task<()>>,
+    expiry: Option<(i64, Task<()>)>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<PaneEvent> for Pane {}
+
+impl Pane {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let transcript = cx.new(|cx| Transcript::new(store.clone(), window, cx));
+        let mut input = |rows, cx: &mut Context<InputState>| {
+            InputState::new(window, cx)
+                .auto_grow(1, rows)
+                .submit_on_enter(true)
+        };
+        let field = cx.new(|cx| input(12, cx));
+        let answer = cx.new(|cx| input(6, cx).placeholder("Type your own answer"));
+        let card_focus = cx.focus_handle();
+        let status = cx.new(|_| StatusLine::new(field.clone(), card_focus.clone()));
+        let subscriptions = vec![
+            cx.subscribe_in(&store, window, Self::store_changed),
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.restore_caret(this.field.clone(), window, cx);
+                this.restore_caret(this.answer.clone(), window, cx);
+            }),
+            cx.subscribe_in(
+                &transcript,
+                window,
+                |this, _, event, window, cx| match event {
+                    TranscriptEvent::Leave => this.focus_composer(window, cx),
+                    TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
+                    TranscriptEvent::TakeBack(request) => {
+                        if let Some(Showing::Thread(thread)) = this.showing
+                            && let Some(t) = this.conversation(cx)
+                            && let Some(p) = t.live.pending.iter().find(|p| p.request == *request)
+                        {
+                            this.take_back(thread, vec![(p.request, p.text.clone())], window, cx);
+                        }
+                    }
+                },
+            ),
+            cx.subscribe(&field, |this, field, event, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(place) = this.place()
+                {
+                    this.awaiting = false;
+                    this.edit(place, field.read(cx).text().clone(), cx);
+                }
+            }),
+            cx.subscribe(&answer, |this, field, event, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(card) = this.card_mut()
+                {
+                    card.type_answer(field.read(cx).value());
+                    this.forget_refusal();
+                    this.scroll.scroll_to_bottom();
+                    cx.notify();
+                }
+            }),
+            cx.subscribe_in(&status, window, |this, _, press, window, cx| match press {
+                Press::Stop { force } => {
+                    this.stop(*force, cx);
+                    this.focus_composer(window, cx);
+                }
+                Press::Answer => {
+                    this.go_to_ask(window, cx);
+                }
+            }),
+        ];
+        let pane = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            pane.update(cx, |pane, cx| pane.should_close(window, cx))
+                .unwrap_or(true)
+        });
+        Self {
+            store,
+            showing: None,
+            local: HashMap::new(),
+            transcript,
+            open: None,
+            status,
+            field,
+            placeholder: String::new(),
+            answer,
+            restored: Vec::new(),
+            reveal: None,
+            card_focus,
+            awaiting: false,
+            scroll: ScrollHandle::new(),
+            menu: None,
+            closing: None,
+            close: Close::Open,
+            returning: 0,
+            asked_back: HashSet::new(),
+            debounce: None,
+            expiry: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn saved(&self) -> bool {
+        self.returning == 0 && !self.local.values().any(|local| local.draft.dirty)
+    }
+
+    /// Runs `then` with an answer that can bring text back, also when the window is about to close.
+    fn when_back<T: 'static>(
+        &mut self,
+        answer: impl Future<Output = T> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.returning += 1;
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.returning -= 1;
+                then(this, answer, window, cx);
+                this.close_if_saved(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn sync_drafts(&mut self, cx: &mut Context<Self>) {
+        self.debounce = None;
+        for place in self.local.keys().copied().collect::<Vec<_>>() {
+            self.sync_draft(place, cx);
+        }
+    }
+
+    /// Says no at first when text would be lost. It closes by itself once all is saved, or shows why it does not.
+    pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !matches!(self.close, Close::Open) {
+            return true;
+        }
+        self.keep_answers(window, cx);
+        if self.saved() {
+            return true;
+        }
+        cx.notify();
+        if self.store.read(cx).link() != &Link::Online {
+            self.close = Close::Refused;
+            return false;
+        }
+        let _timer = cx.spawn(async move |this, cx| {
+            let second = std::time::Duration::from_secs(1);
+            cx.background_executor().timer(second).await;
+            let _ = this.update(cx, |this, cx| {
+                this.close = Close::Refused;
+                cx.notify();
+            });
+        });
+        self.close = Close::Waiting { _timer };
+        self.sync_drafts(cx);
+        false
+    }
+
+    /// Why the window did not close.
+    pub fn refusal(&self, cx: &App) -> Option<String> {
+        if !matches!(self.close, Close::Refused) {
+            return None;
+        }
+        let mut drafts = self.local.values().map(|local| &local.draft);
+        let why = if self.store.read(cx).link() != &Link::Online {
+            "There is no connection to the daemon, so what you typed is not saved."
+        } else if let Some(why) = drafts.find_map(Draft::unsaved) {
+            why
+        } else {
+            "The daemon does not answer, so what you typed is not saved."
+        };
+        Some(format!("{why} Close the window again to drop it."))
+    }
+
+    /// What the next close would drop is not what the person was told.
+    fn forget_refusal(&mut self) {
+        if matches!(self.close, Close::Refused) {
+            self.close = Close::Open;
+        }
+    }
+
+    fn close_if_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting = matches!(self.close, Close::Waiting { .. });
+        if waiting {
+            // What was typed into a card since then, or came back with one.
+            self.keep_answers(window, cx);
+        }
+        if self.saved() && !matches!(self.close, Close::Open) {
+            self.close = Close::Open;
+            cx.notify();
+            if waiting {
+                window.remove_window();
+            }
+        }
+    }
+
+    pub fn showing(&self) -> Option<Showing> {
+        self.showing
+    }
+
+    fn place(&self) -> Option<Place> {
+        self.showing.map(Showing::place)
+    }
+
+    fn current(&self) -> Option<&Local> {
+        self.local.get(&self.place()?)
+    }
+
+    fn conversation<'a>(&'a self, cx: &'a App) -> Option<&'a bc_proto::Transcript> {
+        self.open.as_ref()?.0.read(cx).transcript()
+    }
+
+    /// Moves no focus. The shell chooses what to focus after switching.
+    pub fn show(&mut self, what: Option<Showing>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.showing == what {
+            return;
+        }
+        self.debounce = None;
+        if let Some(place) = self.place() {
+            let local = self.local.entry(place).or_default();
+            if let Some(stop) = &mut local.stopping {
+                stop.watch = self.open.take();
+            }
+            if local.draft.dirty {
+                self.sync_draft(place, cx);
+            } else {
+                local.draft.discard_if_clean();
+            }
+        }
+        self.menu = None;
+        self.closing = None;
+        self.awaiting = false;
+        self.showing = what;
+        self.open = match what {
+            Some(Showing::Thread(thread)) => Some(self.open_thread(thread, window, cx)),
+            _ => None,
+        };
+        self.transcript.update(cx, |view, cx| {
+            view.show(self.open.as_ref().map(|(open, _)| open.clone()), cx)
+        });
+        if let Some(place) = self.place() {
+            self.local.entry(place).or_default();
+            self.forget_text(self.field.clone(), window, cx);
+            self.restore_field(window, cx);
+            self.restore_answer(window, cx);
+            self.load_draft(place, cx);
+        } else {
+            self.set_text(self.field.clone(), "", window, cx);
+        }
+        self.refresh(window, cx);
+    }
+
+    fn open_thread(
+        &mut self,
+        thread: ThreadId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<Conversation>, Subscription) {
+        if let Some(stop) = self
+            .local
+            .get_mut(&Place::Thread(thread))
+            .and_then(|s| s.stopping.as_mut())
+            && let Some(watch) = stop.watch.take()
+        {
+            return watch;
+        }
+        let open = self
+            .store
+            .update(cx, |store, cx| store.conversation(thread, cx));
+        let changed = cx.subscribe_in(&open, window, move |this, open, event, window, cx| {
+            if matches!(
+                event,
+                ConversationEvent::Reset | ConversationEvent::Changed(_)
+            ) {
+                this.recover_pending(open, window, cx);
+                if this.showing == Some(Showing::Thread(thread)) {
+                    this.refresh(window, cx);
+                }
+            }
+        });
+        (open, changed)
+    }
+
+    fn store_changed(
+        &mut self,
+        _: &Entity<Store>,
+        event: &StoreEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let StoreEvent::Draft(place, news) = event {
+            return self.draft_news(*place, news, window, cx);
+        }
+        if *event == StoreEvent::Link && self.store.read(cx).link() == &Link::Online {
+            self.forget_refusal();
+            for local in self.local.values_mut() {
+                // Another window may have changed it while this one was cut off.
+                local.draft.loaded = false;
+            }
+            self.sync_drafts(cx);
+        }
+        if *event == StoreEvent::Accounts {
+            self.refresh_picker(window, cx);
+        }
+        self.refresh(window, cx);
+    }
+
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_card(window, cx);
+        self.sync_settings(window, cx);
+        self.sync_status(cx);
+        cx.notify();
+    }
+
+    pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        window.focus(&self.field.focus_handle(cx), cx);
+        self.restore_caret(self.field.clone(), window, cx);
+    }
+
+    pub fn focus_transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open.is_some() {
+            self.menu = None;
+            self.transcript
+                .update(cx, |view, cx| view.focus(window, cx));
+        } else if self.showing.is_some() {
+            self.focus_composer(window, cx);
+        }
+    }
+
+    fn call(
+        &self,
+        call: Call,
+        cx: &mut App,
+    ) -> impl Future<Output = crate::store::Answered> + use<> {
+        self.store.update(cx, |store, _| store.call(call))
+    }
+
+    /// Undo must not bring back what was written for something else.
+    fn forget_text(&mut self, field: Entity<InputState>, window: &mut Window, cx: &mut App) {
+        self.restored.retain(|(f, _)| *f != field);
+        field.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    fn set_text(
+        &mut self,
+        field: Entity<InputState>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let input = field.read(cx);
+        let old = input.value();
+        if old == text {
+            return;
+        }
+        let waiting = self.restored.iter().position(|(f, _)| *f == field);
+        let waiting = waiting.map(|at| self.restored.swap_remove(at).1);
+        let below = match (input.cursor(), waiting) {
+            _ if !text.ends_with(old.as_ref()) => 0,
+            // What comes in front of the words that the person writes leaves the caret in its place.
+            (0, Some(below)) => below,
+            (caret, _) => old.len() - caret,
+        };
+        field.update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
+        self.restored.push((field.clone(), below));
+        self.restore_caret(field, window, cx);
+    }
+
+    /// `set_value` puts the caret at the start, and only the field that has the keyboard can move it: anything else
+    /// starts its blinking.
+    fn restore_caret(&mut self, field: Entity<InputState>, window: &mut Window, cx: &mut App) {
+        let input = field.read(cx);
+        if !window.is_window_active() || !input.focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let Some(at) = self.restored.iter().position(|(f, _)| *f == field) else {
+            return;
+        };
+        let (_, below) = self.restored.swap_remove(at);
+        if input.cursor() == 0 {
+            let text = input.text();
+            let place = text.offset_to_position(text.len().saturating_sub(below));
+            field.update(cx, |input, cx| input.set_cursor_position(place, window, cx));
+            self.reveal = Some(field);
+        }
+    }
+}

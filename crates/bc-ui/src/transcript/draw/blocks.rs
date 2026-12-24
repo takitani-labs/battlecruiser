@@ -1,0 +1,361 @@
+use super::Draw;
+use crate::transcript::body::Line;
+use crate::transcript::document::{Marker, Segment, Shape, columns};
+use crate::transcript::rows::{Key, Kind};
+use crate::widgets::Type as _;
+use bc_proto::Format;
+use gpui::{
+    DispatchPhase, Div, HitboxBehavior, InteractiveElement as _, ParentElement as _, Pixels,
+    ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _, canvas, div,
+    prelude::FluentBuilder as _, px,
+};
+use pulldown_cmark::Alignment;
+
+impl Draw<'_, '_> {
+    pub(super) fn markdown(&self, segment: &Segment, thinking: bool, last: bool) -> Div {
+        let p = self.p;
+        let (key, index) = match self.row.key {
+            Key::Answer(id, n) => (Key::Answer(id, segment.block), n),
+            Key::Body(id, n) => (Key::Body(id, segment.block), n),
+            _ => return div(),
+        };
+        let first = index == segment.block;
+
+        let content = match &segment.shape {
+            Shape::Rule => div().my(px(6.)).h(px(1.)).bg(p.line),
+            Shape::Prose(level) => {
+                let size = match level {
+                    1 => 18.,
+                    2 => 16.,
+                    3 => 15.,
+                    _ => 14.,
+                };
+                self.plain().min_h(px(21.)).when(*level > 0, |d| {
+                    d.bold().text_size(px(size)).line_height(px(size * 1.5))
+                })
+            }
+            Shape::Code { columns, .. } => div()
+                .bg(p.well)
+                .px(px(12.))
+                .mono()
+                .t13()
+                .when(first, |d| d.pt(px(12.)))
+                .when(segment.last, |d| d.pb(px(12.)))
+                .child(self.mono_line(key, *columns, 0, 7.8, 20.)),
+            Shape::Table { columns, cells } => {
+                let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
+                // Wide columns share what there is and wrap. The table scrolls when that leaves them too narrow.
+                let least = |natural: usize| px(natural.min(160) as f32);
+                let (mut origin, mut left, mut natural) = (px(0.), px(0.), px(0.));
+                let mut line = div()
+                    .flex()
+                    .flex_none()
+                    .when(first, |d| d.bold().bg(p.panel));
+                for ((width, align), r) in columns.iter().zip(cells) {
+                    let right = left + least(*width);
+                    if right <= offset {
+                        (origin, left) = (right, right);
+                        continue;
+                    }
+                    if left > offset + px(860.) {
+                        break;
+                    }
+                    line = line.child(
+                        div()
+                            .flex()
+                            .flex_basis(px(*width as f32))
+                            .flex_shrink_1()
+                            .min_w(least(*width))
+                            .px(px(10.))
+                            .py(px(4.))
+                            .when(*align == Alignment::Right, |d| d.justify_end())
+                            .when(*align == Alignment::Center, |d| d.justify_center())
+                            .border_r_1()
+                            .border_color(p.line)
+                            .child(self.range(r.clone())),
+                    );
+                    natural += px(*width as f32);
+                    left = right;
+                }
+                self.sideways(
+                    key,
+                    columns.iter().map(|(width, _)| least(*width)).sum(),
+                    line.w(natural)
+                        .max_w_full()
+                        .min_w(left - origin)
+                        .border_b_1()
+                        .border_color(p.line),
+                    origin,
+                )
+            }
+        };
+        let mut body = div().w_full().flex().min_w_0();
+        let indent = (segment.indent.min(5) * 24 + segment.quotes.min(5) * 12) as f32;
+        if let Some(marker) = &segment.marker {
+            let label = match marker {
+                Marker::Dot => div().size(px(4.)).rounded(px(2.)).bg(p.text_3),
+                Marker::Number(n) => div().flex_none().child(format!("{n}.")),
+                Marker::Task(checked) => div()
+                    .size(px(13.))
+                    .border_1()
+                    .border_color(p.line_strong)
+                    .when(*checked, |d| {
+                        d.child(div().m(px(2.)).size(px(7.)).bg(p.text_2))
+                    }),
+            };
+            body = body.child(
+                div()
+                    .w(px(indent))
+                    .h(px(21.))
+                    .pr(px(6.))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .items_center()
+                    .text_color(p.text_2)
+                    .child(label),
+            );
+        } else {
+            body = body.pl(px(indent));
+        }
+        let mut inner = div().flex_1().min_w_0().relative().child(content);
+        if matches!(segment.shape, Shape::Code { .. }) {
+            inner = self.copy_on_hover(inner, key, first);
+        } else if let Key::Body(id, _) = self.row.key {
+            inner = self.copy_on_hover(
+                inner,
+                Key::Body(id, 0),
+                matches!(self.row.kind, Kind::Part { first: true, .. }),
+            );
+        }
+        let mut body = body.child(inner);
+        if segment.quotes > 0 {
+            let x = segment.indent.min(5) as f32 * 24.;
+            body = body.relative().child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(x))
+                    .w(px(2.))
+                    .bg(p.line_strong),
+            );
+        }
+        let prose = matches!(segment.shape, Shape::Prose(_) | Shape::Rule);
+        div()
+            .pl(px(44.))
+            .pr(px(12.))
+            .t14()
+            .when(thinking, |d| d.text_color(p.text_2))
+            .pt(px(if index == 0 {
+                4.
+            } else if segment.gap {
+                9.
+            } else {
+                0.
+            }))
+            .when(last, |d| d.pb(px(4.)))
+            .child(div().when(prose, |d| d.max_w(px(664.))).child(body))
+    }
+
+    pub(super) fn part(&self, line: &Line, first: bool, last: bool, columns: usize) -> Div {
+        let p = self.p;
+        let Key::Body(id, _) = self.row.key else {
+            return div();
+        };
+        let key = Key::Body(id, 0);
+        let pad = px(if line.kind == Format::Diff { 4. } else { 6. });
+        let mut well = div()
+            .w_full()
+            .mono()
+            .bg(p.well)
+            .relative()
+            .text_color(p.text)
+            .when(first, |d| d.pt(pad))
+            .when(last, |d| d.pb(pad));
+        well = match line.kind {
+            Format::Command => well
+                .text_color(p.text_2)
+                .px(px(12.))
+                .flex()
+                .min_w_0()
+                .when(first, |d| d.child(div().flex_none().child("$ ")))
+                .child(self.plain().flex_1().min_h(px(18.))),
+            Format::Diff | Format::Source { .. } => {
+                let (bg, ink, num) = match line.sign {
+                    Some('+') => (p.add_ground, p.add, p.text_2),
+                    Some('-') => (p.del_ground, p.del, p.text_2),
+                    _ => (p.well, p.text_3, p.text_3),
+                };
+                let number = |n: Option<u64>| {
+                    div()
+                        .w(px(36.))
+                        .flex_none()
+                        .text_right()
+                        .text_color(num)
+                        .children(n.map(|n| n.to_string()))
+                };
+                let diff = line.kind == Format::Diff;
+                let row = div()
+                    .w_full()
+                    .flex()
+                    .h(px(18.))
+                    .bg(bg)
+                    .whitespace_nowrap()
+                    .when(diff, |d| d.child(number(line.old)))
+                    .child(number(line.new))
+                    .child(
+                        div()
+                            .w(px(if diff { 26. } else { 12. }))
+                            .flex_none()
+                            .text_center()
+                            .text_color(ink)
+                            .children(line.sign.map(|c| c.to_string())),
+                    )
+                    .child(div().flex_1().min_w_0().child(self.mono_line(
+                        key,
+                        columns,
+                        usize::from(line.sign.is_some()),
+                        7.2,
+                        18.,
+                    )));
+                well.child(row)
+            }
+            _ => well
+                .px(px(12.))
+                .child(self.mono_line(key, columns, 0, 7.2, 18.)),
+        };
+        well = self.copy_on_hover(well, key, first);
+        div()
+            .pl(px(44.))
+            .when(first, |d| d.pt(px(2.)))
+            .when(last, |d| d.pb(px(6.)))
+            .child(well)
+    }
+
+    fn copy_on_hover(&self, block: Div, group: Key, first: bool) -> Div {
+        let block = block.child(self.view.frame.block(group));
+        if !first || self.view.hovered != Some(group) {
+            return block;
+        }
+        let button = div()
+            .id("copy-text")
+            .absolute()
+            .top(px(2.))
+            .right(px(4.))
+            .px(px(6.))
+            .font_family(crate::theme::UI_FONT)
+            .t12()
+            .text_color(self.p.text_2)
+            .bg(self.p.raised)
+            .hover(|s| s.underline())
+            .child("Copy")
+            .on_click(
+                self.cx
+                    .listener(move |this, _, _, cx| this.copy_key(group, cx)),
+            );
+        block.child(button)
+    }
+
+    fn mono_line(&self, key: Key, columns: usize, base: usize, advance: f32, height: f32) -> Div {
+        let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
+        let left = (offset / px(advance)) as usize;
+        let text = self.row.text().get(base..).unwrap_or_default();
+        let (range, origin) = visible_line(text, left);
+        let line = self
+            .range(base + range.start..base + range.end)
+            .flex_none()
+            .whitespace_nowrap();
+        self.sideways(
+            key,
+            px(columns as f32 * advance),
+            line,
+            px(origin as f32 * advance),
+        )
+        .h(px(height))
+    }
+
+    fn sideways(&self, key: Key, width: Pixels, child: Div, origin: Pixels) -> Div {
+        let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
+        let view = self.cx.weak_entity();
+        div()
+            .relative()
+            .flex()
+            .min_w_0()
+            .w_full()
+            .overflow_hidden()
+            .child(child.ml(origin - offset))
+            .child(
+                canvas(
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |bounds, hit, window, cx| {
+                        let max = (width - bounds.size.width).max(px(0.));
+                        if offset > max {
+                            cx.defer(move |cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.horizontal.insert(key, max);
+                                    cx.notify();
+                                });
+                            });
+                            return;
+                        }
+                        if max == px(0.) {
+                            return;
+                        }
+                        // The list handles the bubble phase before its children.
+                        window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Capture || !hit.should_handle_scroll(window)
+                            {
+                                return;
+                            }
+                            let delta = e.delta.pixel_delta(px(20.));
+                            let dx = if e.modifiers.shift && delta.x == px(0.) {
+                                delta.y
+                            } else {
+                                delta.x
+                            };
+                            if dx != px(0.) {
+                                let _ = view.update(cx, |this, cx| {
+                                    let x = this.horizontal.entry(key).or_default();
+                                    *x = (*x - dx).clamp(px(0.), max);
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+    }
+}
+
+fn visible_line(text: &str, left: usize) -> (std::ops::Range<usize>, usize) {
+    let (mut start, mut origin) = (0, 0);
+    for (byte, column) in columns(text) {
+        if column > left + 128 {
+            return (start..byte, origin);
+        }
+        // GPUI computes tab stops from the beginning of the string it shapes.
+        if column <= left && column.is_multiple_of(4) && byte < text.len() {
+            (start, origin) = (byte, column);
+        }
+    }
+    (start..text.len(), origin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrolled_lines_start_at_a_tab_stop() {
+        let line = "a\t界界\tend";
+        for (left, byte, column) in [(3, 0, 0), (7, 2, 4), (10, 8, 8), (12, 9, 12)] {
+            assert_eq!(visible_line(line, left), (byte..line.len(), column));
+        }
+        let line = format!("a{}end", "界".repeat(300));
+        assert_eq!(visible_line(&line, 590), (0..line.len(), 0));
+    }
+}

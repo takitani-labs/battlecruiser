@@ -1,0 +1,69 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"0efce054-e1c6-4ed7-84f1-e98faed2d43b","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(0efce054-e1c6-4ed7-84f1-e98faed2d43b)
+Session("0bb104ba-b61e-4a0d-84f3-2b7dc3bd5e51")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "fail" "echo out; echo err >&2; exit 3" "" | Command "echo out; echo err >&2; exit 3"
+#1 Failed Bash Command "fail" "echo out; echo err >&2; exit 3" "exit 3" | Command "echo out; echo err >&2; exit 3" Output "out\nerr"
+#2 Running Bash Command "Run" "" ""
+#2 Running Bash Command "big output" "seq 1 200000" "" | Command "seq 1 200000"
+#2 Done Bash Command "big output" "seq 1 200000" "" | Command "seq 1 200000" Output "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n… (6000 bytes)" file="/home/dev/.claude-profiles/mock/projects/-home-dev-demo/0bb104ba-b61e-4a0d-84f3-2b7dc3bd5e51/tool-results/bugl9sf4l.txt" total=1288895
+#3 Running Read Read "Read" "" ""
+#3 Running Read Read "Read a.txt" "" "" |
+#3 Done Read Read "Read a.txt" "" "3 lines" | Source { from: 1 } "alpha\nbeta\ngamma\n"
+#4 Running Read Read "Read" "" ""
+#4 Running Read Read "Read missing.txt" "" "" |
+#4 Failed Read Read "Read missing.txt" "" "failed" | Plain "File does not exist. Note: your current working directory is /home/dev/demo."
+#5 Running Read Read "Read" "" ""
+#5 Running Read Read "Read small.png" "" "" |
+#5 Done Read Read "Read small.png" "" "image" |
+#6 Running Read Read "Read" "" ""
+#6 Running Read Read "Read noise.png" "" "" |
+#6 Done Read Read "Read noise.png" "" "image" |
+#7 Running Read Read "Read" "" ""
+#7 Running Read Read "Read big.txt" "" "" |
+#7 Failed Read Read "Read big.txt" "" "failed" | Plain "File content (1.3MB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file."
+#8 Running Read Read "Read" "" ""
+#8 Running Read Read "Read big.txt" "" "" |
+#8 Done Read Read "Read big.txt" "" "lines 1-5 of 30001" | Source { from: 1 } "line 0 some filler text to make it longer\nline 1 some filler text to make it longer\nline 2 some filler text to make it longer\nline 3 some filler text to make it longer\nline 4 some filler text to make it longer"
+#9 Running Edit Edit "Edit" "" ""
+#9 Running Edit Edit "Edit big.txt" "" "" |
+#9 Done Edit Edit "Edit big.txt" "" "" +1 -1 | Diff "@@ -1,7 +1,7 @@\n line 0 some filler text to make it longer\n line 1 some filler text to make it longer\n line 2 some filler text to make it longer\n-line 3 some filler text to make it longer\n+LINE 3 some filler text to make it longer\n line 4 some filler text to make it longer\n line 5 some filler text to make it longer\n line 6 some filler text to make it longer\n"
+#10 Running Edit Edit "Edit" "" ""
+#10 Running Edit Edit "Edit a.txt" "" "" |
+#10 Failed Edit Edit "Edit a.txt" "" "not run" | Plain "String to replace not found in file.\nString: nope"
+#11 Running Write Edit "Write" "" ""
+#11 Running Write Edit "Write new.txt" "" "" |
+#11 Done Write Edit "Create new.txt" "" "2 lines" | Source { from: 1 } "hello\nworld\n"
+#12 Running Write Edit "Write" "" ""
+#12 Running Write Edit "Write a.txt" "" "" |
+#12 Done Write Edit "Rewrite a.txt" "" "" +1 -3 | Diff "@@ -1,3 +1,1 @@\n-alpha\n-beta\n-gamma\n+changed\n"
+#13 Running Bash Command "Run" "" ""
+#13 Running Bash Command "Run" "" "" |
+#13 Failed Bash Command "Run" "" "not run" | Plain "InputValidationError: Bash failed due to the following issue:\nThe parameter `command` type is expected as `string` but provided as `number`"
+#14 Running NoSuchTool Other "NoSuchTool" "" ""
+#14 Running NoSuchTool Other "NoSuchTool" "" "" | Plain "{\n  \"a\": 1\n}"
+#14 Failed NoSuchTool Other "NoSuchTool" "" "not run" | Plain "{\n  \"a\": 1\n}" Plain "Error: No such tool available: NoSuchTool"
+#15 Running TodoWrite Other "TodoWrite" "" ""
+#15 Running TodoWrite Other "TodoWrite" "" "" | Plain "{\n  \"todos\": [\n    {\n      \"content\": \"a\",\n      \"status\": \"pending\",\n      \"activeForm\": \"A\"\n    }\n  ]\n}"
+#15 Failed TodoWrite Other "TodoWrite" "" "not run" | Plain "{\n  \"todos\": [\n    {\n      \"content\": \"a\",\n      \"status\": \"pending\",\n      \"activeForm\": \"A\"\n    }\n  ]\n}" Plain "Error: No such tool available: TodoWrite. TodoWrite is disabled for this session, in subagents as well as here."
+#16 Running TaskCreate Other "TaskCreate" "" ""
+#16 Running TaskCreate Other "TaskCreate" "a" "" | Plain "{\n  \"subject\": \"a\",\n  \"description\": \"b\"\n}"
+#16 Failed TaskCreate Other "TaskCreate" "a" "not run" | Plain "{\n  \"subject\": \"a\",\n  \"description\": \"b\"\n}" Plain "Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here."
+#17 Running Grep Search "Search" "" ""
+#17 Running Grep Search "Search" "alpha" "" |
+#17 Failed Grep Search "Search" "alpha" "not run" | Plain "Error: No such tool available: Grep. Grep is not available in this session — search file contents with `grep` via the Bash tool instead."
+#18 Running Glob Search "Find files" "" ""
+#18 Running Glob Search "Find files" "*.txt" "" |
+#18 Failed Glob Search "Find files" "*.txt" "not run" | Plain "Error: No such tool available: Glob. Glob is not available in this session — find files with `find` via the Bash tool instead."
+#19 Running WebFetch Fetch "Fetch" "" ""
+#19 Running WebFetch Fetch "Fetch example.invalid" "https://example.invalid/" "" | Plain "x"
+#19 Failed WebFetch Fetch "Fetch example.invalid" "https://example.invalid/" "failed" | Plain "x" Plain "Unable to verify if domain example.invalid is safe to fetch. This may be due to network restrictions or enterprise security policies blocking claude.ai."
+#20 Running ToolSearch Other "Load tools" "" ""
+#20 Running ToolSearch Other "Load tools" "select:Monitor" "" | Plain "{\n  \"query\": \"select:Monitor\"\n}"
+#20 Done ToolSearch Other "Load tools" "select:Monitor" "" | Plain "{\n  \"query\": \"select:Monitor\"\n}" Plain "Monitor"
+#21 Running Text("end")
+#21 Done Text("end")
+TurnEnded(Completed)

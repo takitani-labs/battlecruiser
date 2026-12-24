@@ -1,0 +1,165 @@
+use ashpd::desktop::settings::{ColorScheme, Settings};
+use bc_proto::home;
+use bc_ui::assets::{Assets, add_fonts};
+use bc_ui::link::Daemon;
+use bc_ui::shell::Shell;
+use bc_ui::store::Store;
+use bc_ui::{bench, bind_keys, theme};
+use gpui::{
+    App, AppContext as _, TitlebarOptions, Window, WindowDecorations, WindowOptions, px, size,
+};
+use gpui_component::Root;
+use gpui_component::theme::{Theme, ThemeMode};
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    // Or each of GPUI's threads keeps what it freed, and long conversations add up.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+    let Some(home) = home::home() else {
+        eprintln!("battlecruiser: there is no home directory to work in");
+        return ExitCode::FAILURE;
+    };
+    let path = home.join("appearance");
+    let mode = last_mode(&path);
+    gpui_platform::application()
+        .with_assets(Assets)
+        .run(move |cx| {
+            if let Err(error) = add_fonts(cx) {
+                eprintln!("battlecruiser: cannot load its fonts: {error:#}");
+            }
+            gpui_component::init(cx);
+            theme::apply(mode, cx);
+            bind_keys(cx);
+            let store = cx.new(|cx| {
+                Store::new(
+                    move || match std::env::current_exe() {
+                        Ok(exe) => Daemon::beside(&exe, &home),
+                        Err(_) => Daemon {
+                            socket: home::socket(&home),
+                            program: None,
+                        },
+                    },
+                    cx,
+                )
+            });
+            let options = WindowOptions {
+                app_id: Some("battlecruiser".into()),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Battlecruiser".into()),
+                    ..TitlebarOptions::default()
+                }),
+                // Asking for client decorations makes the entire Wayland surface translucent.
+                window_decorations: Some(WindowDecorations::Server),
+                window_min_size: Some(size(px(640.), px(400.))),
+                ..WindowOptions::default()
+            };
+            let window = cx.open_window(options, |window, cx| {
+                window.on_next_frame(move |window, cx| {
+                    follow_desktop(mode, path.clone(), window, cx);
+                    window
+                        .observe_window_appearance(move |window, cx| {
+                            follow(window.appearance().into(), &path, window, cx);
+                        })
+                        .detach();
+                });
+                let shell = cx.new(|cx| Shell::new(store, window, cx));
+                bench::run_if_asked(&shell, window, cx);
+                cx.new(|cx| Root::new(shell, window, cx).bordered(false))
+            });
+            if let Err(error) = window {
+                eprintln!("battlecruiser: cannot open a window: {error:#}");
+                // On Linux cx.quit() has no effect until the launch callback returns.
+                std::process::exit(1);
+            }
+        });
+    ExitCode::SUCCESS
+}
+
+fn follow_desktop(saved: ThemeMode, path: PathBuf, window: &mut Window, cx: &App) {
+    let scheme = cx.background_spawn(async { Settings::new().await?.color_scheme().await });
+    window
+        .spawn(cx, async move |cx| {
+            let mode = desktop_mode(scheme.await, saved);
+            let _ = cx.update(|window, cx| {
+                if Theme::global(cx).mode != mode {
+                    follow(mode, &path, window, cx);
+                }
+            });
+        })
+        .detach();
+}
+
+// GPUI can report Light for NoPreference as well as before the portal answers.
+fn desktop_mode(scheme: Result<ColorScheme, ashpd::Error>, saved: ThemeMode) -> ThemeMode {
+    match scheme {
+        Ok(ColorScheme::PreferDark) => ThemeMode::Dark,
+        Ok(ColorScheme::PreferLight) => ThemeMode::Light,
+        Ok(ColorScheme::NoPreference) | Err(_) => saved,
+    }
+}
+
+fn last_mode(path: &Path) -> ThemeMode {
+    match fs::read_to_string(path).as_deref().map(str::trim) {
+        Ok("light") => ThemeMode::Light,
+        _ => ThemeMode::Dark,
+    }
+}
+
+fn follow(mode: ThemeMode, path: &Path, window: &mut Window, cx: &mut App) {
+    if Theme::global(cx).mode != mode {
+        theme::apply(mode, cx);
+        window.refresh();
+    }
+    if let Some(home) = path.parent() {
+        let _ = DirBuilder::new().recursive(true).mode(0o700).create(home);
+    }
+    let name = if mode.is_dark() { "dark" } else { "light" };
+    if let Err(error) = fs::write(path, name) {
+        eprintln!("battlecruiser: cannot save the appearance: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bc_ui::theme::Themed as _;
+    use gpui::TestAppContext;
+
+    #[test]
+    fn only_an_explicit_desktop_preference_overrides_the_saved_mode() {
+        use ThemeMode::{Dark, Light};
+        for saved in [Dark, Light] {
+            assert_eq!(desktop_mode(Ok(ColorScheme::PreferLight), saved), Light);
+            assert_eq!(desktop_mode(Ok(ColorScheme::PreferDark), saved), Dark);
+            assert_eq!(desktop_mode(Ok(ColorScheme::NoPreference), saved), saved);
+            assert_eq!(desktop_mode(Err(ashpd::Error::NoResponse), saved), saved);
+        }
+    }
+
+    #[gpui::test]
+    fn appearance_changes_the_palette_and_the_next_launch(cx: &mut TestAppContext) {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("new/appearance");
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::apply(last_mode(&path), cx);
+        });
+        cx.add_empty_window().update(|window, cx| {
+            let dark = cx.palette().display;
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                follow(mode, &path, window, cx);
+                assert_eq!(cx.palette().display == dark, mode.is_dark());
+                assert_eq!(Theme::global(cx).mode, mode);
+                assert_eq!(last_mode(&path), mode);
+            }
+        });
+        fs::write(&path, [0xff]).unwrap();
+        assert_eq!(last_mode(&path), ThemeMode::Dark);
+    }
+}

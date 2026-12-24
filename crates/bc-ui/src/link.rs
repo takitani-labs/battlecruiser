@@ -1,0 +1,373 @@
+//! The connection to the daemon. It starts one when none runs, replaces one of another build, and reconnects for as
+//! long as the window lives.
+
+use bc_proto::{ClientMsg, PROTO, ServerMsg, encode, home};
+use smol::channel::{Receiver, Sender, bounded, unbounded};
+use smol::future;
+use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use smol::net::unix::UnixStream;
+use std::ffi::OsString;
+use std::fmt;
+use std::fs::{DirBuilder, File};
+use std::io::{self, ErrorKind, Read as _, Seek as _, SeekFrom};
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// A page of a long thread is the longest thing the daemon sends, far below this.
+const MAX_LINE: u64 = 256 * 1024 * 1024;
+/// How long a daemon that was started may take before the person is told.
+const PATIENCE: Duration = Duration::from_secs(5);
+const SLOWEST_RETRY: Duration = Duration::from_secs(2);
+
+pub struct Daemon {
+    pub socket: PathBuf,
+    /// What to start, and the build that a running one should have. `None` only connects.
+    pub program: Option<(PathBuf, String)>,
+}
+
+impl Daemon {
+    /// The one that lies next to this executable.
+    pub fn beside(own_exe: &Path, home_dir: &Path) -> Self {
+        let exe = own_exe.with_file_name("battlecruiserd");
+        let build = home::build_of(&exe);
+        Self {
+            socket: home::socket(home_dir),
+            program: build.ok().map(|build| (exe, build)),
+        }
+    }
+}
+
+pub(crate) enum Event {
+    /// Connected. What goes into `send` is lost when the connection is, and never sent on the next one.
+    Up {
+        send: Sender<Vec<u8>>,
+    },
+    Message(Box<ServerMsg>),
+    Down(Down),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Down {
+    /// It was there a moment ago. Trying again.
+    Lost(String),
+    /// Nothing answers, although there was time to start. Still trying. `log` says where a daemon that we started writes.
+    Unreachable { why: String, log: Option<String> },
+    /// An older daemon with another protocol runs this many threads. It is replaced after a `restart`, or when they end.
+    OtherVersion { running: u32 },
+    /// The daemon is newer than this window. It belongs to newer windows, so this one leaves it alone and stops trying.
+    OldWindow,
+}
+
+/// Ends when nobody receives `events` any more.
+pub(crate) async fn run(daemon: Daemon, events: Sender<Event>, restart: Receiver<()>) {
+    // Two windows of different builds would replace each other's daemon forever, so each does it once at most.
+    let mut may_replace = true;
+    let mut wait = Wait::new();
+    while !events.is_closed() {
+        let build = daemon.program.as_ref().map_or("", |(_, build)| build);
+        let hello = ClientMsg::Hello {
+            proto: PROTO,
+            build: build.into(),
+        };
+        let down = match say(&daemon.socket, &hello).await {
+            Ok((ServerMsg::Welcome { build: theirs, .. }, stream)) => {
+                let other = daemon.program.is_some() && theirs != build;
+                if std::mem::take(&mut may_replace)
+                    && other
+                    && matches!(stop(&daemon.socket, true).await, Ok(Stopped::Yes))
+                {
+                    continue;
+                }
+                let (send, outgoing) = unbounded();
+                while restart.try_recv().is_ok() {}
+                if events.send(Event::Up { send }).await.is_err() {
+                    return;
+                }
+                let up = Instant::now();
+                let writing = write(stream.get_ref().clone(), outgoing);
+                let ended = future::or(read(stream, &events), writing).await;
+                // What ends it at once would do so again, for example a full disk.
+                if up.elapsed() > PATIENCE {
+                    wait = Wait::new();
+                }
+                Down::Lost(ended.err().map_or_else(String::new, |e| e.to_string()))
+            }
+            Ok((ServerMsg::Refused { proto, .. }, _)) if proto > PROTO => {
+                let _ = events.send(Event::Down(Down::OldWindow)).await;
+                events.closed().await;
+                return;
+            }
+            Ok((ServerMsg::Refused { .. }, _)) => match stop(&daemon.socket, true).await {
+                Ok(Stopped::Yes) => continue,
+                Ok(Stopped::Busy { running }) => {
+                    let down = Down::OtherVersion { running };
+                    if events.send(Event::Down(down)).await.is_err() {
+                        return;
+                    }
+                    let later = async {
+                        smol::Timer::after(SLOWEST_RETRY).await;
+                        Ok(false)
+                    };
+                    let told = async { restart.recv().await.map(|()| true) };
+                    match future::or(told, later).await {
+                        // If it fails the daemon is still there, and the next round asks again.
+                        Ok(true) => {
+                            let _ = stop(&daemon.socket, false).await;
+                            while restart.try_recv().is_ok() {}
+                        }
+                        Ok(false) => {}
+                        Err(_) => return,
+                    }
+                    // The daemon that comes next has its time too.
+                    wait = Wait::new();
+                    continue;
+                }
+                Err(error) => wait.unreachable(error.to_string()),
+            },
+            Ok(_) => wait.unreachable("It answered with something else than a greeting.".into()),
+            Err(error) => {
+                let nobody = matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                );
+                if nobody && let Some((exe, _)) = &daemon.program {
+                    wait.start(exe, &daemon.socket).await;
+                }
+                wait.unreachable(error.to_string())
+            }
+        };
+        let tell = matches!(down, Down::Lost(_)) || wait.is_long();
+        if tell && events.send(Event::Down(down)).await.is_err() {
+            return;
+        }
+        wait.a_bit().await;
+    }
+}
+
+/// Between two attempts.
+struct Wait {
+    since: Instant,
+    next: Duration,
+    started: Option<Instant>,
+    log: Option<Log>,
+    failure: Option<String>,
+}
+
+impl Wait {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            next: Duration::from_millis(20),
+            started: None,
+            log: None,
+            failure: None,
+        }
+    }
+
+    fn unreachable(&self, error: String) -> Down {
+        Down::Unreachable {
+            why: self.failure.clone().unwrap_or(error),
+            log: self.log.as_ref().map(Log::to_string),
+        }
+    }
+
+    fn is_long(&self) -> bool {
+        self.since.elapsed() > PATIENCE
+    }
+
+    async fn a_bit(&mut self) {
+        smol::Timer::after(self.next).await;
+        self.next = (self.next * 2).min(SLOWEST_RETRY);
+    }
+
+    fn may_start(&mut self) -> bool {
+        let early = self.started.is_some_and(|at| at.elapsed() < PATIENCE);
+        if !early {
+            self.started = Some(Instant::now());
+        }
+        !early
+    }
+
+    async fn start(&mut self, exe: &Path, socket: &Path) {
+        if !self.may_start() {
+            return;
+        }
+        self.next = Duration::from_millis(20);
+        let (exe, home) = (exe.to_owned(), socket.with_file_name(""));
+        let last = self.log.take();
+        (self.log, self.failure) = smol::unblock(move || {
+            // The one before had its time and is not there.
+            let said = last.and_then(|log| log.error());
+            match start(&exe, &home) {
+                Ok(log) => (Some(log), said),
+                Err(error) => (None, Some(error.to_string())),
+            }
+        })
+        .await;
+    }
+}
+
+/// Where a daemon that we started writes.
+enum Log {
+    Journal,
+    File(PathBuf),
+}
+
+impl Log {
+    /// What the daemon said if it ended with an error.
+    fn error(&self) -> Option<String> {
+        let text = match self {
+            Self::Journal => {
+                // What systemd says about the unit comes after the daemon's own words.
+                let own = ["--user", "-t", "battlecruiserd", "-n", "1", "-o", "cat"];
+                let journal = Command::new("journalctl").args(own).output();
+                journal.ok()?.stdout
+            }
+            Self::File(path) => {
+                let mut file = File::open(path).ok()?;
+                let length = file.metadata().ok()?.len();
+                file.seek(SeekFrom::Start(length.saturating_sub(4096)))
+                    .ok()?;
+                let mut end = Vec::new();
+                file.read_to_end(&mut end).ok()?;
+                end
+            }
+        };
+        let text = String::from_utf8_lossy(&text);
+        let line = text.lines().rfind(|line| !line.trim().is_empty())?;
+        line.strip_prefix("Error: ").map(str::to_owned)
+    }
+}
+
+impl fmt::Display for Log {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Journal => f.write_str("journalctl --user -u battlecruiserd"),
+            Self::File(path) => path.display().fmt(f),
+        }
+    }
+}
+
+/// Starts a daemon that outlives the window. One too many ends by itself.
+fn start(exe: &Path, home_dir: &Path) -> io::Result<Log> {
+    // A daemon with a directory of its own is for tests and development, which end it themselves.
+    if std::env::var_os(home::HOME_VAR).is_none() {
+        // systemd's own environment may name another data directory than ours does.
+        let mut same_home = OsString::from(format!("--setenv={}=", home::HOME_VAR));
+        same_home.push(home_dir);
+        let path = std::env::var("PATH").unwrap_or_default();
+        let unit = Command::new("systemd-run")
+            .args(["--user", "--quiet", "--collect", "--unit=battlecruiserd"])
+            .args([
+                "-p",
+                "Delegate=yes",
+                "-p",
+                "KillMode=mixed",
+                "-p",
+                "TimeoutStopSec=15",
+            ])
+            .arg(format!("--setenv=PATH={path}"))
+            .arg(same_home)
+            .arg(exe)
+            .arg("serve")
+            .stdin(Stdio::null())
+            .output();
+        match unit {
+            Ok(unit) if unit.status.success() => return Ok(Log::Journal),
+            Ok(unit) => {
+                let said = String::from_utf8_lossy(&unit.stderr).trim().to_owned();
+                return Err(io::Error::other(said));
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(home_dir)?;
+    let path = home_dir.join("daemon.log");
+    let log = File::options().create(true).append(true).open(&path)?;
+    let mut daemon = Command::new(exe)
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .spawn()?;
+    // Reaps it if it ends before the window does.
+    std::thread::spawn(move || daemon.wait());
+    Ok(Log::File(path))
+}
+
+enum Stopped {
+    Yes,
+    Busy { running: u32 },
+}
+
+/// Returns once the daemon is gone.
+async fn stop(socket: &Path, if_idle: bool) -> io::Result<Stopped> {
+    match say(socket, &ClientMsg::Stop { if_idle }).await? {
+        (ServerMsg::Stopping, mut stream) => {
+            // Its end is what we wait for, however the connection breaks.
+            let _ = stream.read_to_end(&mut Vec::new()).await;
+            Ok(Stopped::Yes)
+        }
+        (ServerMsg::Refused { running, .. }, _) => Ok(Stopped::Busy { running }),
+        _ => Err(io::Error::other(
+            "It did not understand the request to stop.",
+        )),
+    }
+}
+
+/// Connects, says one thing and reads the answer.
+async fn say(socket: &Path, msg: &ClientMsg) -> io::Result<(ServerMsg, BufReader<UnixStream>)> {
+    let mut stream = BufReader::new(UnixStream::connect(socket).await?);
+    stream.get_mut().write_all(&encode(msg)).await?;
+    let mut line = Vec::new();
+    let silent = async {
+        smol::Timer::after(PATIENCE).await;
+        let why = "The daemon runs, but it does not answer.";
+        Err(io::Error::new(ErrorKind::TimedOut, why))
+    };
+    let answer = future::or(next(&mut stream, &mut line), silent).await?;
+    Ok((answer, stream))
+}
+
+async fn next(stream: &mut BufReader<UnixStream>, line: &mut Vec<u8>) -> io::Result<ServerMsg> {
+    line.clear();
+    // One long page should not keep its memory for the life of the window.
+    line.shrink_to(64 * 1024);
+    stream.take(MAX_LINE).read_until(b'\n', line).await?;
+    if line.last() != Some(&b'\n') {
+        let kind = ErrorKind::UnexpectedEof;
+        return Err(io::Error::new(kind, "The daemon closed the connection."));
+    }
+    Ok(serde_json::from_slice(line)?)
+}
+
+async fn read(mut stream: BufReader<UnixStream>, events: &Sender<Event>) -> io::Result<()> {
+    let mut line = Vec::new();
+    loop {
+        let msg = Box::new(next(&mut stream, &mut line).await?);
+        if events.send(Event::Message(msg)).await.is_err() {
+            return Ok(());
+        }
+    }
+}
+
+async fn write(mut stream: UnixStream, outgoing: Receiver<Vec<u8>>) -> io::Result<()> {
+    while let Ok(line) = outgoing.recv().await {
+        stream.write_all(&line).await?;
+    }
+    Ok(())
+}
+
+/// A slow window stops reading instead of filling its memory.
+pub(crate) fn events() -> (Sender<Event>, Receiver<Event>) {
+    bounded(1024)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,400 @@
+use super::*;
+
+#[test]
+fn switches_wait_for_exit_and_only_session_events_change_ownership() {
+    let mut c = started();
+    assert_eq!(c.err(configure(B)), ErrorCode::Busy);
+    c.ev(Event::Session("session".into()));
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    c.ev(end());
+    assert!(commands(&c.call_as(2, configure(A))).is_empty());
+    c.ev(asked("approval"));
+    c.ev(Event::Background(vec!["work".into()]));
+    assert_eq!(
+        commands(&c.call_as(2, configure(B))),
+        [&Control::Retire { interrupt: false }]
+    );
+    assert_eq!(c.current().live, Live::default());
+    assert_eq!(
+        db::projects(&c.db, None).unwrap()[0].config,
+        Some(config(B))
+    );
+    for (n, account) in [(2, B), (3, B), (4, A)] {
+        let out = c.call_as(1, send(n, account));
+        assert!(launches(&out).is_empty() && commands(&out).is_empty());
+        let saved = c.current();
+        c.ev(Event::Session("stale".into()));
+        c.ev(Event::TurnStarted { by_agent: true });
+        c.ev(end());
+        assert_eq!(c.current(), saved);
+        let out = c.exit();
+        assert_eq!(launches(&out)[0].resume.as_deref(), Some("session"));
+        assert_eq!(launches(&out)[0].config.account, account);
+        assert_eq!(commands(&out).len(), 1);
+        let out = c.ev(Event::TurnEnded(Outcome::Failed(Failure::NoSession)));
+        assert_eq!(commands(&out), [&Control::Retire { interrupt: false }]);
+        assert_eq!(
+            c.outcome(),
+            Outcome::Failed(if account == A {
+                Failure::SessionLost
+            } else {
+                Failure::NoSession
+            })
+        );
+        assert!(
+            c.current()
+                .live
+                .pending
+                .iter()
+                .all(|p| p.state == PendingState::NotSent)
+        );
+        if n == 3 {
+            c.ok(configure(A));
+        }
+    }
+    let page = c.current().page;
+    assert_eq!(page.items.len(), 3);
+    assert_eq!(page.items[1].turn, None);
+    assert!(page.items[1].id.0 < page.turns[1].id.0);
+    assert_eq!(
+        page.items[1].content,
+        Content::Notice(Notice::Switched { from: A, to: B })
+    );
+    assert_eq!(
+        page.items[2].content,
+        Content::Notice(Notice::Switched { from: B, to: A })
+    );
+    c.exit();
+    let out = c.call_as(2, send(5, A));
+    assert_eq!(launches(&out)[0].resume, None);
+}
+
+#[test]
+fn newest_thread_sets_project_config_and_models_survive_scan() {
+    let mut c = done();
+    c.ok(Call::Start {
+        project: P,
+        request: req(2),
+        config: config(B),
+        was: String::new(),
+        text: "second".into(),
+    });
+    let mut new = config(A);
+    new.model = Some("m".into());
+    c.ok(Call::Configure {
+        thread: T,
+        config: new,
+    });
+    assert_eq!(
+        db::projects(&c.db, None).unwrap()[0].config,
+        Some(config(B))
+    );
+    let models = vec![Model {
+        id: "m".into(),
+        name: "model".into(),
+        efforts: vec![],
+    }];
+    c.ev(Event::Models(models.clone()));
+    assert!(db::accounts(&c.db).unwrap()[0].models.is_empty());
+    c.exit();
+    c.ok(send(3, A));
+    c.ev(Event::Models(models.clone()));
+    c.apply(Input::Accounts(vec![account("one")]));
+    let accounts = db::accounts(&c.db).unwrap();
+    assert_eq!(accounts[0].models, models);
+    assert!(!accounts[1].present);
+    c.apply(Input::Accounts(vec![account("two"), account("new")]));
+    assert_eq!(db::accounts(&c.db).unwrap()[1].id, B);
+    assert_eq!(db::accounts(&c.db).unwrap()[2].id, AccountId(3));
+}
+
+#[test]
+fn item_replacement_removal_and_hidden_subagents() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(text(10, "a", Status::Running));
+    let bytes = c.db.total_changes();
+    let out = c.ev(Event::Append {
+        key: Key(10),
+        text: "Ω".into(),
+    });
+    assert!(matches!(&out[0],Out::Send(_,m) if matches!(**m,ServerMsg::Append(Append{at:1,..}))));
+    assert_eq!(c.db.total_changes(), bytes);
+    let item = c.current().page.items.pop().unwrap();
+    assert_eq!(item.content, Content::Text("aΩ".into()));
+    assert!(db::item(&c.db, item.id).unwrap().is_none());
+    c.ev(text(1, "new", Status::Done));
+    c.ev(text(10, "final", Status::Done));
+    assert_eq!(c.current().page.items[0].id, item.id);
+    assert_eq!(
+        db::item(&c.db, item.id).unwrap().unwrap().content,
+        Content::Text("final".into())
+    );
+    c.ev(text(10, "revised", Status::Running));
+    let page = c.current().page;
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items[0].id, item.id);
+    assert_eq!(page.items[0].status, Status::Running);
+    assert_eq!(page.items[0].content, Content::Text("revised".into()));
+    let out = c.ev(Event::Removed(Key(10)));
+    assert_eq!(change(&out).removed, [item.id]);
+    assert!(db::item(&c.db, item.id).unwrap().is_none());
+    assert!(c.current().page.items[0].id > item.id);
+    for status in [Status::Running, Status::Done] {
+        assert!(
+            c.ev(Event::Item {
+                parent: Some(Key(1)),
+                key: Key(2),
+                status,
+                content: Content::Thinking("inside".into()),
+                parts: None
+            })
+            .is_empty()
+        );
+        assert_eq!(c.current().page.items.len(), 1);
+    }
+    let parent: i64 =
+        c.db.query_row(
+            "SELECT parent FROM items WHERE parent IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(parent, c.current().page.items[0].id.0);
+}
+
+fn tool(status: Status, parts: Option<Vec<NewPart>>) -> Event {
+    Event::Item {
+        key: Key(1),
+        parent: None,
+        status,
+        content: Content::Tool(Tool {
+            name: "test".into(),
+            kind: ToolKind::Agent,
+            label: "test".into(),
+            detail: String::new(),
+            note: String::new(),
+            changed: None,
+        }),
+        parts,
+    }
+}
+
+#[test]
+fn bodies_are_separate_cut_on_characters_and_survive_late_results() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    let text = format!("é{}界", "x".repeat(256 * 1024 - 3));
+    let p = NewPart {
+        format: Format::Plain,
+        total: Some(1_000_000),
+        text,
+        file: Some("log".into()),
+    };
+    c.ev(tool(Status::Running, Some(vec![p])));
+    let i = c.current().page.items.pop().unwrap();
+    assert_eq!(i.parts[0].bytes, 256 * 1024 - 1);
+    assert_eq!(i.parts[0].total, 1_000_000);
+    assert_eq!(db::item(&c.db, i.id).unwrap(), Some(i.clone()));
+    c.ev(Event::Background(vec!["running".into()]));
+    c.ev(end());
+    c.ok(send(2, A));
+    c.ev(tool(Status::Done, None));
+    let now = c.current().page.items.pop().unwrap();
+    assert_eq!(now.turn, i.turn);
+    assert_eq!(now.parts, i.parts);
+    let fetch = Call::Body {
+        item: i.id,
+        part: 0,
+    };
+    let kept = format!("é{}", "x".repeat(256 * 1024 - 3));
+    assert_eq!(c.ok(fetch.clone()), Reply::Body(kept));
+    c.ev(tool(Status::Done, Some(vec![])));
+    assert_eq!(c.err(fetch), ErrorCode::NotFound);
+
+    let part = NewPart {
+        format: Format::Plain,
+        total: None,
+        text: "x".into(),
+        file: None,
+    };
+    for (status, kept) in [(Status::Running, 0), (Status::Done, 1)] {
+        c.ev(Event::Item {
+            key: Key(2),
+            parent: None,
+            status,
+            content: Content::Text("answer".into()),
+            parts: Some(vec![part.clone()]),
+        });
+        let item = c.current().page.items.pop().unwrap();
+        assert_eq!(item.parts.len(), kept);
+    }
+}
+
+#[test]
+fn whole_turns_and_interstitial_notices_have_exactly_one_page() {
+    let mut c = done();
+    c.ev(text(1, "between", Status::Done));
+    c.ok(send(2, A));
+    c.ev(begin());
+    c.ev(Event::Read(req(2)));
+    c.ev(text(2, "a", Status::Done));
+    c.ev(end());
+    c.ev(text(3, "newest", Status::Done));
+    let all = c.current();
+    assert_eq!(all.page.items.len(), 5);
+    c.page_size = 1;
+    let mut t = c.current();
+    assert!(t.page.more);
+    assert_eq!(t.page.items.len(), 4);
+    assert_eq!(t.page.items[0].turn, None);
+    let Reply::Older(p) = c.ok(Call::Older {
+        thread: T,
+        before: t.page.oldest().unwrap(),
+    }) else {
+        panic!()
+    };
+    t.prepend(p);
+    assert_eq!(t, all);
+    c.page_size = 200;
+    c.ok(send(3, A));
+    c.ev(text(4, &"x".repeat(1024 * 1024), Status::Running));
+    assert!(c.current().page.more);
+    assert_eq!(c.current().page.turns.len(), 1);
+}
+
+#[test]
+fn orderly_and_abrupt_shutdown() {
+    for orderly in [true, false] {
+        let mut c = started();
+        c.ev(begin());
+        c.ev(tool(Status::Running, None));
+        c.ev(text(2, "unfinished", Status::Running));
+        c.ev(asked("question"));
+        c.ev(Event::Background(vec!["work".into()]));
+        if orderly {
+            let out = c.apply(Input::Stop(Some(3), false));
+            assert_eq!(commands(&out), [&Control::Retire { interrupt: true }]);
+            assert_eq!(c.err(Call::Watch), ErrorCode::Stopping);
+            assert!(!c.finished());
+            c.ev(end());
+            c.exit();
+            assert!(c.finished());
+        }
+        let c = Core::new(c.db, "again".into(), 3000).unwrap();
+        let t = c.current();
+        assert_eq!(c.outcome(), Outcome::Failed(Failure::DaemonStopped));
+        assert!(t.page.items.iter().all(|i| i.status == Status::Stopped));
+        assert_eq!(t.page.items.len(), if orderly { 2 } else { 1 });
+        assert!(t.live.asks.is_empty() && t.live.background.is_empty());
+        assert_eq!(
+            t.live.pending[0].state,
+            if orderly {
+                PendingState::NotSent
+            } else {
+                PendingState::Unsure
+            }
+        );
+        assert_eq!(c.row().state, State::Failed);
+        assert!(c.row().unseen);
+    }
+}
+
+#[test]
+fn a_constraint_only_reverts_its_own_step() {
+    let mut c = started();
+    c.ev(Event::Session("duplicate".into()));
+    let Reply::Thread(other) = c.ok(Call::Start {
+        project: P,
+        request: req(2),
+        config: config(A),
+        was: String::new(),
+        text: "second".into(),
+    }) else {
+        panic!()
+    };
+    let out = c
+        .batch(
+            900,
+            vec![
+                Input::Agent(other, text(1, "partial", Status::Running)),
+                Input::Agent(other, Event::Session("duplicate".into())),
+                Input::Agent(T, begin()),
+                Input::Agent(T, Event::Read(req(1))),
+            ],
+        )
+        .unwrap();
+    assert!(out.iter().any(|o| matches!(o, Out::Drop(1))));
+    assert_eq!(commands(&out), [&Control::Retire { interrupt: true }]);
+    let t = c.snapshot(other).unwrap();
+    assert_eq!(t.page.items[0].status, Status::Stopped);
+    assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Stopped
+    );
+    assert_eq!(c.current().page.items.len(), 1);
+    assert_eq!(c.active[&T].process, Process::Up);
+}
+
+#[test]
+fn failure_to_write_storage_does_not_return_any_output() {
+    let mut c = started();
+    c.db.execute_batch("PRAGMA query_only=ON").unwrap();
+    let result = c.batch(
+        400,
+        vec![
+            Input::Call(Token(1, 1), Call::Open { thread: T }),
+            Input::Call(Token(1, 2), send(2, A)),
+        ],
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn a_message_waits_for_another_program_that_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut c = Core::new(db::open(&path).unwrap(), "test".into(), 1).unwrap();
+    c.batch(
+        1,
+        vec![
+            Input::Hello(1, PROTO),
+            Input::Accounts(vec![account("one")]),
+            Input::Project(Token(1, 1), Ok(("/p".into(), "p".into()))),
+        ],
+    )
+    .unwrap();
+    c.ok(start());
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        other.execute_batch("COMMIT").unwrap();
+    });
+    c.ok(send(2, A));
+    writer.join().unwrap();
+}
+
+#[test]
+fn a_conversation_that_cannot_be_read_fails_alone() {
+    let mut c = done();
+    c.db.execute(r#"UPDATE items SET content='{"new_kind":1}'"#, [])
+        .unwrap();
+    assert_eq!(c.err(Call::Open { thread: T }), ErrorCode::Internal);
+    let before = i64::MAX;
+    assert_eq!(
+        c.err(Call::Older { thread: T, before }),
+        ErrorCode::Internal
+    );
+    c.exit();
+    c.ok(send(2, A));
+    c.exit();
+    c.db.execute(r#"UPDATE pending SET state='"new_state"'"#, [])
+        .unwrap();
+    assert_eq!(c.err(send(3, A)), ErrorCode::Internal);
+    assert!(c.active.is_empty());
+    assert!(matches!(c.ok(Call::Watch), Reply::Shell(_)));
+}

@@ -1,0 +1,463 @@
+use super::add_project::AddProject;
+use super::*;
+use crate::format::{counted, short_path};
+use crate::link::Down;
+use crate::picker::{Choice, Picker, PickerEvent};
+use crate::rank;
+use crate::store::{CallFailed, Link};
+use crate::widgets::{Look, button, dialog};
+use bc_proto::{Call, Reply};
+use gpui::{AnyElement, Pixels, ScrollHandle, point};
+use gpui_component::{
+    FocusTrapElement as _,
+    input::{Input, SelectAll},
+    scroll::ScrollableElement as _,
+};
+
+pub(super) struct Layer {
+    pub content: Dialog,
+    pub focus: FocusHandle,
+    previous: Option<FocusHandle>,
+}
+
+pub(super) enum Dialog {
+    Projects(Entity<Picker<ProjectId>>, Subscription),
+    Add(Entity<AddProject>, Subscription),
+    Rename {
+        thread: ThreadId,
+        field: Entity<InputState>,
+        error: Option<String>,
+        saving: Option<Task<()>>,
+        select: Option<Subscription>,
+    },
+    Keys(ScrollHandle),
+    Version {
+        running: Option<u32>,
+        restarting: bool,
+    },
+}
+
+impl Shell {
+    fn present(&mut self, content: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = cx.focus_handle();
+        let previous = self
+            .layer
+            .take()
+            .and_then(|layer| layer.previous)
+            .or_else(|| window.focused(cx));
+        match &content {
+            Dialog::Projects(picker, _) => picker.update(cx, |picker, cx| picker.focus(window, cx)),
+            Dialog::Add(add, _) => add.update(cx, |add, cx| add.focus(window, cx)),
+            Dialog::Rename { field, .. } => {
+                let handle = field.focus_handle(cx);
+                window.focus(&handle, cx);
+            }
+            Dialog::Keys(_) | Dialog::Version { .. } => focus.focus(window, cx),
+        }
+        self.layer = Some(Layer {
+            content,
+            focus,
+            previous,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(
+            self.layer.as_ref().map(|l| &l.content),
+            None | Some(Dialog::Version { .. })
+        ) {
+            return;
+        }
+        self.close_dialog(window, cx);
+    }
+
+    fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(previous) = self.layer.take().and_then(|l| l.previous) {
+            previous.focus(window, cx);
+        } else {
+            self.restore(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn check_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let running = match self.store.read(cx).link() {
+            Link::Down(Down::OldWindow) => Some(None),
+            Link::Down(Down::OtherVersion { running }) => Some(Some(*running)),
+            _ => None,
+        };
+        let version = running.map(|running| Dialog::Version {
+            running,
+            restarting: false,
+        });
+        match (self.layer.as_mut().map(|l| &mut l.content), version) {
+            (Some(dialog @ Dialog::Version { .. }), Some(next)) => *dialog = next,
+            (Some(Dialog::Version { .. }), None) => self.close_dialog(window, cx),
+            (_, Some(next)) => self.present(next, window, cx),
+            _ => {}
+        }
+    }
+
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        if let Some(Dialog::Version { restarting, .. }) =
+            self.layer.as_mut().map(|l| &mut l.content)
+            && !*restarting
+        {
+            *restarting = true;
+            self.store.read(cx).restart_daemon();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn choose_project(
+        &mut self,
+        current: Option<ProjectId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut choices: Vec<_> = self
+            .store
+            .read(cx)
+            .projects()
+            .map(|project| Choice {
+                value: project.id,
+                account: None,
+                label: project.name.clone().into(),
+                detail: short_path(&project.path).into(),
+                note: "".into(),
+                off: false,
+            })
+            .collect();
+        if choices.is_empty() {
+            return self.add_project(window, cx);
+        }
+        choices.sort_by_cached_key(|c| rank::fold(&c.label));
+        let at = choices
+            .iter()
+            .position(|c| Some(c.value) == current)
+            .unwrap_or(0);
+        let picker =
+            cx.new(|cx| Picker::new("New thread in project", 558., choices, at, window, cx));
+        let sub = cx.subscribe_in(&picker, window, |this, _, event, window, cx| match event {
+            PickerEvent::Closed => this.dismiss(window, cx),
+            PickerEvent::Picked(project) => {
+                this.layer = None;
+                if this.store.read(cx).project(*project).is_some() {
+                    this.open(Showing::New(*project), window, cx);
+                } else {
+                    this.restore(window, cx);
+                    cx.notify();
+                }
+            }
+        });
+        self.present(Dialog::Projects(picker, sub), window, cx);
+    }
+
+    pub(super) fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let add = cx.new(|cx| AddProject::new(self.store.clone(), window, cx));
+        let sub = cx.subscribe_in(&add, window, |this, _, project: &ProjectId, window, cx| {
+            let threads = this
+                .store
+                .read(cx)
+                .threads()
+                .filter(|t| t.project == *project);
+            let what = newest(threads).map_or(Showing::New(*project), |t| Showing::Thread(t.id));
+            this.layer = None;
+            this.open(what, window, cx);
+        });
+        self.present(Dialog::Add(add, sub), window, cx);
+    }
+
+    pub(super) fn keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.present(Dialog::Keys(ScrollHandle::new()), window, cx);
+    }
+
+    /// Moves the list of keys, as far as it goes.
+    fn scroll_keys(&mut self, down: Pixels, cx: &mut Context<Self>) {
+        if let Some(Dialog::Keys(scroll)) = self.layer.as_ref().map(|l| &l.content) {
+            let y = (scroll.offset().y - down).clamp(-scroll.max_offset().y, px(0.));
+            scroll.set_offset(point(px(0.), y));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Showing::Thread(thread)) = self.pane.read(cx).showing() else {
+            return;
+        };
+        let Some(title) = self.store.read(cx).thread(thread).map(|t| t.title.clone()) else {
+            return;
+        };
+        let field = cx.new(|cx| InputState::new(window, cx).default_value(title));
+        let select = cx.on_focus(&field.focus_handle(cx), window, |this, window, cx| {
+            if let Some(Dialog::Rename { select, .. }) = this.layer.as_mut().map(|l| &mut l.content)
+            {
+                *select = None;
+                window.dispatch_action(Box::new(SelectAll), cx);
+            }
+        });
+        self.present(
+            Dialog::Rename {
+                thread,
+                field,
+                error: None,
+                saving: None,
+                select: Some(select),
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::Rename {
+            thread,
+            field,
+            saving,
+            ..
+        }) = self.layer.as_mut().map(|l| &mut l.content)
+        else {
+            return;
+        };
+        if saving.is_some() {
+            return;
+        }
+        let title = field.read(cx).value().trim().to_owned();
+        if title.is_empty() {
+            return self.dismiss(window, cx);
+        }
+        let call = Call::Rename {
+            thread: *thread,
+            title,
+        };
+        let reply = self.store.update(cx, |store, _| store.call(call));
+        *saving = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = reply.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if matches!(result, Ok(Reply::Done)) {
+                    this.dismiss(window, cx);
+                } else if let Some(Dialog::Rename { saving, error, .. }) =
+                    this.layer.as_mut().map(|l| &mut l.content)
+                {
+                    *error = Some(match result {
+                        Err(CallFailed::Refused(err)) => err.message,
+                        _ => "Couldn't save the title. Try again.".into(),
+                    });
+                    *saving = None;
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn dialog(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
+        let layer = self.layer.as_ref()?;
+        let p = cx.palette();
+        let (width, content) = match &layer.content {
+            Dialog::Projects(picker, _sub) => (560., div().child(picker.clone())),
+            Dialog::Add(add, _sub) => (640., div().child(add.clone())),
+            Dialog::Rename {
+                field,
+                error,
+                saving,
+                ..
+            } => {
+                let form = div()
+                    .p(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .key_context(context::RENAME)
+                    .on_action(cx.listener(|s, _: &keys::Pick, w, cx| s.save(w, cx)))
+                    .child(div().t16().child("Rename thread"))
+                    .child(
+                        div()
+                            .bg(p.display)
+                            .px(px(8.))
+                            .py(px(6.))
+                            .border_1()
+                            .border_color(p.line_strong)
+                            .rounded(px(2.))
+                            .child(
+                                Input::new(field)
+                                    .appearance(false)
+                                    .p_0()
+                                    .text_size(px(14.))
+                                    .disabled(saving.is_some()),
+                            ),
+                    )
+                    .children(
+                        error
+                            .as_ref()
+                            .map(|s| div().text_color(p.fault).child(s.clone())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                button("cancel", "Cancel", Look::Ghost, cx)
+                                    .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
+                            )
+                            .child(
+                                button("save", "Save", Look::Primary, cx)
+                                    .on_click(cx.listener(|s, _, w, cx| s.save(w, cx))),
+                            ),
+                    );
+                (480., form)
+            }
+            Dialog::Keys(scroll) => (824., self.key_sheet(scroll, window, cx)),
+            Dialog::Version {
+                running,
+                restarting,
+            } => {
+                let (title, message) = version(*running);
+                let buttons = div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .when(running.is_some(), |d| {
+                        d.child(if *restarting {
+                            button("restart", "Restarting daemon", Look::Off, cx)
+                        } else {
+                            button("restart", "Restart daemon", Look::Secondary, cx)
+                                .debug_selector(|| "restart".into())
+                                .on_click(cx.listener(|s, _, _, cx| s.restart(cx)))
+                        })
+                    })
+                    .child(
+                        button("quit", "Quit", Look::Primary, cx)
+                            .debug_selector(|| "quit".into())
+                            .on_click(cx.listener(|s, _, window, cx| {
+                                if s.pane.update(cx, |pane, cx| pane.should_close(window, cx)) {
+                                    window.remove_window();
+                                }
+                                cx.notify();
+                            })),
+                    );
+                (
+                    480.,
+                    div()
+                        .p(px(16.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(div().t16().child(title))
+                        .child(div().t14().child(message))
+                        .children(
+                            self.pane
+                                .read(cx)
+                                .refusal(cx)
+                                .map(|s| div().t14().text_color(p.fault).child(s)),
+                        )
+                        .child(buttons),
+                )
+            }
+        };
+        let trap = content
+            .focus_trap("dialog", &layer.focus)
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
+        Some(dialog(width, trap, cx).into_any_element())
+    }
+
+    fn key_sheet(&self, scroll: &ScrollHandle, window: &Window, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let height = (window.viewport_size().height - px(180.)).max(px(96.));
+        let wide = window.viewport_size().width >= px(860.);
+        let group = |(title, bindings): &keys::Group| {
+            div()
+                .flex_none()
+                .pb(px(16.))
+                .child(div().bold().mb(px(4.)).child(*title))
+                .children(bindings.iter().map(|(key, label)| {
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(124.))
+                                .text_color(p.text_2)
+                                .child(*key),
+                        )
+                        .child(div().flex_1().child(*label))
+                }))
+        };
+        let groups = keys::SHORTCUTS;
+        let (left, right) = groups.split_at(if wide { 3 } else { groups.len() });
+        div()
+            .key_context(context::KEYS)
+            .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.scroll_keys(px(-20.), cx)))
+            .on_action(cx.listener(|s, _: &keys::Down, _, cx| s.scroll_keys(px(20.), cx)))
+            .on_action(cx.listener(move |s, _: &keys::PageUp, _, cx| s.scroll_keys(-height, cx)))
+            .on_action(cx.listener(move |s, _: &keys::PageDown, _, cx| s.scroll_keys(height, cx)))
+            .on_action(cx.listener(|s, _: &keys::First, _, cx| s.scroll_keys(px(-1e6), cx)))
+            .on_action(cx.listener(|s, _: &keys::Last, _, cx| s.scroll_keys(px(1e6), cx)))
+            .px(px(20.))
+            .pt(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .mb(px(12.))
+                    .pb(px(8.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(div().t16().child("Keys"))
+                    .child(
+                        button("close", "Close", Look::Ghost, cx)
+                            .px(px(6.))
+                            .gap(px(8.))
+                            .child(div().t12().text_color(p.text_3).child("Esc"))
+                            .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        div()
+                            .id("shortcuts")
+                            .track_scroll(scroll)
+                            .max_h(height)
+                            .overflow_y_scroll()
+                            .flex()
+                            .items_start()
+                            .gap(px(16.))
+                            .child(div().flex_1().children(left.iter().map(group)))
+                            .when(wide, |d| {
+                                d.child(div().flex_1().children(right.iter().map(group)))
+                            }),
+                    )
+                    .vertical_scrollbar(scroll),
+            )
+    }
+}
+
+fn version(running: Option<u32>) -> (&'static str, String) {
+    match running {
+        None => (
+            "This window is older than the daemon",
+            "Quit and open it again. What is running keeps running.".into(),
+        ),
+        Some(n) => {
+            let stops = if n == 0 {
+                "Nothing is running.".into()
+            } else {
+                format!(
+                    "Restarting it stops {}.",
+                    counted(n.into(), "running thread")
+                )
+            };
+            (
+                "The daemon is a different version",
+                format!("{stops} Conversations are kept."),
+            )
+        }
+    }
+}

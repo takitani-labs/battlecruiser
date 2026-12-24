@@ -1,0 +1,19 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"97f0265c-b178-4370-b205-52086bb05420","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(97f0265c-b178-4370-b205-52086bb05420)
+Session("7f86d298-25a7-4afe-ba79-d2036e64a2ad")
+#1 Running Text("partial ")
++1 "answer"
+#1 Done Text("partial answer")
+#2 Running Text("partial ")
++2 "answer"
+#2 Done Text("partial answer")
+#3 Running Text("partial ")
++3 "answer"
+#3 Done Text("partial answer")
+#4 Running Text("partial ")
++4 "answer"
+#4 Done Text("partial answer")
+TurnEnded(Failed(Agent { message: "API Error: Claude's response exceeded the 128000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable." }))

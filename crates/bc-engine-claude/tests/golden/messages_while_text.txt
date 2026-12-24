@@ -1,0 +1,19 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"4cd46715-e6bc-44bf-839f-cfbb0b5c2b54","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN first"}]}}
+TurnStarted { by_agent: false }
+Read(4cd46715-e6bc-44bf-839f-cfbb0b5c2b54)
+Session("f1304f61-b6a8-491c-a209-b73e6480dfca")
+#1 Running Text("slow ")
+> {"type":"user","uuid":"6d7488e1-9457-42e9-a033-b0104f746342","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"PLAIN second"}]}}
+> {"type":"user","uuid":"278244b0-2816-4a99-acc4-d38c2ddfdf1c","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"PLAIN third"}]}}
++1 "slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow "
+#1 Done Text("slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow slow ")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(6d7488e1-9457-42e9-a033-b0104f746342)
+Read(278244b0-2816-4a99-acc4-d38c2ddfdf1c)
+#2 Running Text("reply ")
++2 "2"
+#2 Done Text("reply 2")
+TurnEnded(Completed)

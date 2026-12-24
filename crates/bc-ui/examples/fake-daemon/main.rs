@@ -1,0 +1,672 @@
+//! Stands in for the daemon while working on the window: made-up threads that show every kind of row, and an agent
+//! that answers with canned text. It keeps nothing.
+//!
+//! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
+//!     [--folders N] [--bare] [--no-accounts]
+//!
+//! `--threads 0` leaves the projects, `--bare` only the accounts. Thread 11 stops only by force.
+
+mod data;
+
+use bc_proto::*;
+use std::collections::{BTreeSet, HashMap};
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, sleep};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+struct World {
+    accounts: Vec<Account>,
+    projects: Vec<Project>,
+    threads: HashMap<ThreadId, Thread>,
+    transcripts: HashMap<ThreadId, Transcript>,
+    /// The text behind `Item::parts`, by item.
+    bodies: HashMap<ItemId, Vec<String>>,
+    drafts: HashMap<Place, String>,
+    last_id: i64,
+    /// What `ListFolder` pretends to find, besides what is there.
+    folders: usize,
+    clients: HashMap<thread::ThreadId, Client>,
+}
+
+struct Client {
+    send: Sender<Vec<u8>>,
+    watches: bool,
+    open: BTreeSet<ThreadId>,
+}
+
+/// Turns in one page.
+const PAGE: usize = 20;
+
+fn main() -> std::io::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let number = |name: &str| {
+        let at = args.iter().position(|a| a == name)?;
+        args.get(at + 1)?.parse().ok()
+    };
+    let Some(home) = std::env::var_os(home::HOME_VAR).map(std::path::PathBuf::from) else {
+        eprintln!("set {} to a directory of your own", home::HOME_VAR);
+        std::process::exit(1);
+    };
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let mut world = data::world(
+        number("--threads").unwrap_or(40),
+        number("--rows").unwrap_or(400),
+        number("--folders").unwrap_or(0),
+        has("--bare"),
+    );
+    if has("--no-accounts") {
+        world.accounts.clear();
+    }
+    let world = Arc::new(Mutex::new(world));
+    let socket = home::socket(&home);
+    std::fs::create_dir_all(&home)?;
+    let _ = std::fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)?;
+    println!("listening on {}", socket.display());
+    for stream in listener.incoming() {
+        let world = world.clone();
+        let stream = stream?;
+        thread::spawn(move || serve(stream, &world));
+    }
+    Ok(())
+}
+
+fn lock(world: &Arc<Mutex<World>>) -> MutexGuard<'_, World> {
+    world.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
+    let (send, outgoing) = channel::<Vec<u8>>();
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    thread::spawn(move || {
+        for line in outgoing {
+            if writer.write_all(&line).is_err() {
+                break;
+            }
+        }
+    });
+    let client = thread::current().id();
+    for line in BufReader::new(stream).lines() {
+        let Ok(line) = line else { break };
+        let Ok(message) = serde_json::from_str(&line) else {
+            break;
+        };
+        match message {
+            // Repeating the build keeps the window from replacing us.
+            ClientMsg::Hello { build, .. } => {
+                let _ = send.send(encode(&ServerMsg::Welcome {
+                    proto: PROTO,
+                    build,
+                }));
+                let mut world = lock(world);
+                let (watches, open) = (false, BTreeSet::new());
+                world.clients.insert(
+                    client,
+                    Client {
+                        send: send.clone(),
+                        watches,
+                        open,
+                    },
+                );
+            }
+            ClientMsg::Stop { .. } => std::process::exit(0),
+            ClientMsg::Call { id, call } => {
+                let mut state = lock(world);
+                let (result, then) = state.call(client, call);
+                let _ = send.send(encode(&ServerMsg::Reply { id, result }));
+                drop(state);
+                if let Some((thread, text)) = then {
+                    let world = world.clone();
+                    thread::spawn(move || answer(&world, thread, &text));
+                }
+            }
+        }
+    }
+    lock(world).clients.remove(&client);
+}
+
+fn now() -> Millis {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as Millis
+}
+
+/// A message that the agent will answer.
+type Then = Option<(ThreadId, String)>;
+
+impl World {
+    fn next_id(&mut self) -> i64 {
+        self.last_id += 1;
+        self.last_id
+    }
+
+    fn call(&mut self, client: thread::ThreadId, call: Call) -> (Result<Reply, CallError>, Then) {
+        let Some(client) = self.clients.get_mut(&client) else {
+            return (Err(not_found("client")), None);
+        };
+        let mut then = None;
+        let result = match call {
+            Call::Watch => {
+                client.watches = true;
+                Ok(Reply::Shell(Shell {
+                    accounts: self.accounts.clone(),
+                    projects: self.projects.clone(),
+                    threads: self.threads.values().cloned().collect(),
+                }))
+            }
+            Call::Open { thread } => match self.transcripts.get(&thread) {
+                None => Err(not_found("thread")),
+                Some(all) => {
+                    client.open.insert(thread);
+                    let page = page(&all.page, i64::MAX);
+                    let live = all.live.clone();
+                    Ok(Reply::Opened(Transcript { page, live }))
+                }
+            },
+            Call::Close { thread } => {
+                client.open.remove(&thread);
+                Ok(Reply::Done)
+            }
+            Call::Older { thread, before } => self
+                .transcripts
+                .get(&thread)
+                .map(|t| Reply::Older(page(&t.page, before)))
+                .ok_or_else(|| not_found("thread")),
+            Call::Body { item, part } => self
+                .bodies
+                .get(&item)
+                .and_then(|parts| parts.get(part as usize))
+                .cloned()
+                .map(Reply::Body)
+                .ok_or_else(|| not_found("part")),
+            Call::Start {
+                request,
+                project,
+                config,
+                text,
+                ..
+            } => {
+                let Some(known) = self.projects.iter_mut().find(|p| p.id == project) else {
+                    return (Err(not_found("project")), None);
+                };
+                known.config = Some(config.clone());
+                let known = known.clone();
+                self.drafts.remove(&Place::NewIn(project));
+                let id = ThreadId(self.next_id());
+                let thread = Thread {
+                    id,
+                    project,
+                    title: text.lines().next().unwrap_or("").into(),
+                    config,
+                    state: State::Idle,
+                    since: now(),
+                    returned: now(),
+                    unseen: false,
+                };
+                self.threads.insert(id, thread);
+                self.transcripts.insert(id, Transcript::default());
+                self.tell(ServerMsg::Project(known), None);
+                self.receive(id, request, &text);
+                then = Some((id, text));
+                Ok(Reply::Thread(id))
+            }
+            Call::Send {
+                request,
+                thread,
+                text,
+                account,
+                ..
+            } => {
+                if self
+                    .threads
+                    .get(&thread)
+                    .is_some_and(|t| t.config.account == account)
+                {
+                    self.drafts.remove(&Place::Thread(thread));
+                    if self.receive(thread, request, &text) {
+                        then = Some((thread, text));
+                    }
+                    Ok(Reply::Done)
+                } else {
+                    Err(error(
+                        ErrorCode::OtherAccount,
+                        "The thread runs on another account.",
+                    ))
+                }
+            }
+            Call::TakeBack { thread, request } => {
+                let Some(t) = self.transcripts.get_mut(&thread) else {
+                    return (Err(not_found("thread")), None);
+                };
+                let pending = &mut t.live.pending;
+                let before = pending.len();
+                pending.retain(|p| p.request != request);
+                let gone = pending.len() == before;
+                self.change(thread, |_| {});
+                if gone {
+                    Err(error(ErrorCode::Gone, "Claude has read it."))
+                } else {
+                    Ok(Reply::Done)
+                }
+            }
+            Call::Stop { thread, force } => {
+                if thread == data::DEAF && !force {
+                    let since = now();
+                    self.change(thread, |t| t.live.activity = Activity::Stopping { since });
+                } else {
+                    self.end(thread, Outcome::Stopped);
+                }
+                Ok(Reply::Done)
+            }
+            Call::Answer { thread, ask, .. } => {
+                self.change(thread, |t| t.live.asks.retain(|open| open.id != ask));
+                self.set_state(thread, State::Working);
+                Ok(Reply::Done)
+            }
+            Call::Configure { thread, config } => {
+                let Some(thread) = self.threads.get_mut(&thread) else {
+                    return (Err(not_found("thread")), None);
+                };
+                thread.config = config;
+                let thread = thread.clone();
+                self.tell(ServerMsg::Thread(thread), None);
+                Ok(Reply::Done)
+            }
+            Call::Rename { thread, title } => {
+                let Some(thread) = self.threads.get_mut(&thread) else {
+                    return (Err(not_found("thread")), None);
+                };
+                thread.title = title;
+                let thread = thread.clone();
+                self.tell(ServerMsg::Thread(thread), None);
+                Ok(Reply::Done)
+            }
+            Call::Seen { thread, .. } => {
+                let Some(thread) = self.threads.get_mut(&thread) else {
+                    return (Err(not_found("thread")), None);
+                };
+                thread.unseen = false;
+                let thread = thread.clone();
+                self.tell(ServerMsg::Thread(thread), None);
+                Ok(Reply::Done)
+            }
+            Call::Draft { place } => Ok(Reply::Draft(
+                self.drafts.get(&place).cloned().unwrap_or_default(),
+            )),
+            Call::SaveDraft { place, text, .. } => {
+                self.drafts.insert(place, text);
+                Ok(Reply::Done)
+            }
+            Call::ListFolder { path } => list(&path, self.folders),
+            Call::AddProject { path } => {
+                let known = self.projects.iter().find(|p| p.path == path).map(|p| p.id);
+                let id = known.unwrap_or_else(|| {
+                    let id = ProjectId(self.next_id());
+                    let name = path.rsplit('/').next().unwrap_or("").into();
+                    let project = Project {
+                        id,
+                        path,
+                        name,
+                        config: None,
+                    };
+                    self.projects.push(project.clone());
+                    self.tell(ServerMsg::Project(project), None);
+                    id
+                });
+                Ok(Reply::Project(id))
+            }
+            Call::RemoveProject { project } => {
+                if self.threads.values().any(|t| t.project == project) {
+                    Err(error(ErrorCode::Busy, "It has threads."))
+                } else {
+                    self.projects.retain(|p| p.id != project);
+                    self.tell(ServerMsg::ProjectGone(project), None);
+                    Ok(Reply::Done)
+                }
+            }
+        };
+        (result, then)
+    }
+
+    /// To every client that watches, or to those that have the thread open.
+    fn tell(&mut self, msg: ServerMsg, thread: Option<ThreadId>) {
+        let line = encode(&msg);
+        for client in self.clients.values() {
+            if thread.map_or(client.watches, |thread| client.open.contains(&thread)) {
+                let _ = client.send.send(line.clone());
+            }
+        }
+    }
+
+    /// Changes a transcript and sends all of what is running in it.
+    fn change(&mut self, thread: ThreadId, act: impl FnOnce(&mut Transcript)) {
+        let Some(transcript) = self.transcripts.get_mut(&thread) else {
+            return;
+        };
+        let before = transcript.page.clone();
+        act(transcript);
+        let new = |i: &&Item| !before.items.contains(i);
+        let change = Change {
+            thread,
+            turns: transcript
+                .page
+                .turns
+                .iter()
+                .filter(|t| !before.turns.contains(t))
+                .cloned()
+                .collect(),
+            items: transcript.page.items.iter().filter(new).cloned().collect(),
+            removed: vec![],
+            live: Some(transcript.live.clone()),
+        };
+        self.tell(ServerMsg::Change(change), Some(thread));
+    }
+
+    fn set_state(&mut self, thread: ThreadId, state: State) {
+        let Some(thread) = self.threads.get_mut(&thread) else {
+            return;
+        };
+        thread.state = state;
+        thread.since = now();
+        let thread = thread.clone();
+        self.tell(ServerMsg::Thread(thread), None);
+    }
+
+    /// Whether the agent has to be woken up for it.
+    fn receive(&mut self, thread: ThreadId, request: RequestId, text: &str) -> bool {
+        let idle = self.transcripts[&thread].live.activity == Activity::Resting;
+        let account = self.threads[&thread].config.account;
+        let turn = TurnId(self.next_id());
+        let text = text.to_owned();
+        self.change(thread, |t| {
+            let state = PendingState::Waiting;
+            t.live.pending.push(Pending {
+                request,
+                text,
+                state,
+            });
+            if idle {
+                t.page.turns.push(Turn {
+                    id: turn,
+                    account,
+                    by_agent: false,
+                    at: now(),
+                    end: None,
+                });
+                t.live.activity = Activity::Starting;
+            }
+        });
+        if let Some(thread) = self.threads.get_mut(&thread) {
+            thread.returned = now();
+        }
+        self.set_state(thread, State::Working);
+        idle
+    }
+
+    fn end(&mut self, thread: ThreadId, outcome: Outcome) {
+        self.change(thread, |t| {
+            let end = End {
+                at: now(),
+                outcome: outcome.clone(),
+            };
+            if let Some(turn) = t.page.turns.last_mut().filter(|t| t.end.is_none()) {
+                turn.end = Some(end);
+            }
+            for item in t
+                .page
+                .items
+                .iter_mut()
+                .filter(|i| i.status == Status::Running)
+            {
+                item.status = Status::Stopped;
+                item.ended = Some(now());
+            }
+            t.live.activity = Activity::Resting;
+            t.live.asks.clear();
+            for pending in &mut t.live.pending {
+                pending.state = PendingState::NotSent;
+            }
+        });
+        if let Some(thread) = self.threads.get_mut(&thread) {
+            thread.returned = now();
+            thread.unseen = outcome != Outcome::Stopped;
+        }
+        self.set_state(thread, State::Idle);
+    }
+
+    /// The turn that goes on.
+    fn turn(&self, thread: ThreadId) -> Option<TurnId> {
+        let last = self.transcripts[&thread].page.turns.last();
+        last.filter(|t| t.end.is_none()).map(|t| t.id)
+    }
+
+    fn add(&mut self, thread: ThreadId, content: Content, status: Status) -> ItemId {
+        let id = ItemId(self.next_id());
+        self.change(thread, |t| {
+            let turn = t.page.turns.last().map(|t| t.id);
+            let ended = (status != Status::Running).then(now);
+            t.page.items.push(Item {
+                id,
+                turn,
+                at: now(),
+                ended,
+                status,
+                content,
+                parts: vec![],
+            });
+        });
+        id
+    }
+
+    /// Everything the agent has not read becomes part of the transcript.
+    fn read(&mut self, thread: ThreadId) {
+        let Some(t) = self.transcripts.get_mut(&thread) else {
+            return;
+        };
+        let waiting = |p: &mut Pending| p.state == PendingState::Waiting;
+        let read: Vec<Pending> = t.live.pending.extract_if(.., waiting).collect();
+        for message in read {
+            self.add(thread, Content::User(message.text), Status::Done);
+        }
+    }
+}
+
+/// The agent: a sentence, a command, a longer text, and a second one for what was said in the meantime.
+fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, text: &str) {
+    let turn = lock(world).turn(thread);
+    let goes_on = |world: &World| turn.is_some() && world.turn(thread) == turn;
+    let words = |world: &Arc<Mutex<World>>, text: &str| {
+        let item = lock(world).add(thread, Content::Text(String::new()), Status::Running);
+        let mut at = 0;
+        for word in text.split_inclusive(' ') {
+            sleep(Duration::from_millis(25));
+            let mut world = lock(world);
+            if !goes_on(&world) {
+                return false;
+            }
+            let Some(t) = world.transcripts.get_mut(&thread) else {
+                return false;
+            };
+            let items = &mut t.page.items;
+            if let Some(Content::Text(so_far)) = items
+                .iter_mut()
+                .find(|i| i.id == item)
+                .map(|i| &mut i.content)
+            {
+                so_far.push_str(word);
+            }
+            let append = Append {
+                thread,
+                item,
+                at,
+                text: word.into(),
+            };
+            at += word.len() as u64;
+            world.tell(ServerMsg::Append(append), Some(thread));
+        }
+        lock(world).change(thread, |t| finish(t, item, Status::Done));
+        true
+    };
+    sleep(Duration::from_millis(400));
+    {
+        let mut world = lock(world);
+        if !goes_on(&world) {
+            return;
+        }
+        world.change(thread, |t| t.live.activity = Activity::Working);
+        world.read(thread);
+    }
+    if !words(
+        world,
+        "I will look at how it is used before I change anything.",
+    ) {
+        return;
+    }
+    let call = data::tool(
+        "Bash",
+        ToolKind::Command,
+        "Count the lines",
+        "wc -l *.rs",
+        "",
+    );
+    let command = lock(world).add(thread, Content::Tool(call), Status::Running);
+    sleep(Duration::from_secs(4));
+    {
+        let mut world = lock(world);
+        if !goes_on(&world) {
+            return;
+        }
+        let parts = data::parts(&[
+            (Format::Command, "wc -l *.rs".into()),
+            (
+                Format::Output,
+                "  120 main.rs\n   84 lib.rs\n  204 total".into(),
+            ),
+        ]);
+        world.bodies.insert(
+            command,
+            vec![
+                "wc -l *.rs".into(),
+                "  120 main.rs\n   84 lib.rs\n  204 total".into(),
+            ],
+        );
+        world.change(thread, |t| {
+            finish(t, command, Status::Done);
+            if let Some(item) = t.page.items.iter_mut().find(|i| i.id == command) {
+                item.parts = parts;
+            }
+        });
+        world.read(thread);
+    }
+    let reply = format!(
+        "You wrote {} characters.\n\n{}",
+        text.chars().count(),
+        data::RICH
+    );
+    if words(world, &reply) {
+        lock(world).end(thread, Outcome::Completed);
+    }
+}
+
+fn finish(transcript: &mut Transcript, item: ItemId, status: Status) {
+    if let Some(item) = transcript.page.items.iter_mut().find(|i| i.id == item) {
+        item.status = status;
+        item.ended = Some(now());
+    }
+}
+
+/// The last turns before `before`, with everything from the first of them on.
+fn page(all: &Page, before: i64) -> Page {
+    let turns: Vec<Turn> = all
+        .turns
+        .iter()
+        .filter(|t| t.id.0 < before)
+        .cloned()
+        .collect();
+    let skipped = turns.len().saturating_sub(PAGE);
+    let from = if skipped == 0 { 0 } else { turns[skipped].id.0 };
+    let items = all
+        .items
+        .iter()
+        .filter(|i| i.id.0 >= from && i.id.0 < before);
+    Page {
+        turns: turns[skipped..].to_vec(),
+        items: items.cloned().collect(),
+        more: skipped > 0,
+    }
+}
+
+fn list(path: &str, extra: usize) -> Result<Reply, CallError> {
+    let dir = std::fs::read_dir(path).map_err(|e| {
+        let code = match e.kind() {
+            std::io::ErrorKind::NotFound => ErrorCode::NotFound,
+            std::io::ErrorKind::NotADirectory => ErrorCode::NotAFolder,
+            std::io::ErrorKind::PermissionDenied => ErrorCode::Denied,
+            _ => ErrorCode::Internal,
+        };
+        error(code, &e.to_string())
+    })?;
+    let mut folders = Vec::new();
+    for entry in dir.flatten().filter(|e| e.path().is_dir()) {
+        folders.push(Entry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            link: entry.file_type().is_ok_and(|t| t.is_symlink()),
+            garbled: entry.file_name().to_str().is_none(),
+        });
+    }
+    folders.extend((0..extra).map(|i| {
+        let name = format!("{}-{i}", data::NAMES[i % data::NAMES.len()]);
+        Entry {
+            name,
+            link: false,
+            garbled: false,
+        }
+    }));
+    Ok(Reply::Folder(Folder {
+        path: path.trim_end_matches('/').into(),
+        folders,
+    }))
+}
+
+fn not_found(what: &str) -> CallError {
+    error(ErrorCode::NotFound, &format!("There is no such {what}."))
+}
+
+fn error(code: ErrorCode, message: &str) -> CallError {
+    CallError {
+        code,
+        message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_departing_client_closes_its_writer() {
+        let world = Arc::new(Mutex::new(data::world(0, 0, 0, true)));
+        let (socket, mut peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let server = world.clone();
+        let reader = thread::spawn(move || serve(socket, &server));
+        peer.write_all(&encode(&ClientMsg::Hello {
+            proto: PROTO,
+            build: String::new(),
+        }))
+        .unwrap();
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut input = BufReader::new(peer);
+        let mut line = String::new();
+        assert!(input.read_line(&mut line).unwrap() > 0);
+        reader.join().unwrap();
+        assert!(lock(&world).clients.is_empty());
+        assert_eq!(input.read_line(&mut line).unwrap(), 0);
+    }
+}

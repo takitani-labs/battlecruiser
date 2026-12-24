@@ -1,0 +1,184 @@
+use super::*;
+
+fn text(id: i64, turn: i64, status: Status, text: &str) -> Item {
+    Item {
+        id: ItemId(id),
+        turn: Some(TurnId(turn)),
+        at: 0,
+        ended: (status != Status::Running).then_some(1),
+        status,
+        content: Content::Text(text.into()),
+        parts: vec![],
+    }
+}
+
+fn change(items: Vec<Item>) -> Change {
+    Change {
+        thread: ThreadId(1),
+        turns: vec![],
+        items,
+        removed: vec![],
+        live: None,
+    }
+}
+
+fn append(item: i64, at: u64, text: &str) -> Append {
+    Append {
+        thread: ThreadId(1),
+        item: ItemId(item),
+        at,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn a_streamed_text_ends_as_the_final_one() {
+    let mut t = Transcript::default();
+    t.apply(change(vec![text(5, 4, Status::Running, "")]));
+    assert_eq!(t.append(&append(5, 0, "olá")), Ok(()));
+    assert_eq!(t.append(&append(5, 4, " mundo")), Ok(()));
+    assert_eq!(t.page.items, [text(5, 4, Status::Running, "olá mundo")]);
+    t.apply(change(vec![text(5, 4, Status::Done, "olá, mundo")]));
+    assert_eq!(t.page.items, [text(5, 4, Status::Done, "olá, mundo")]);
+}
+
+#[test]
+fn text_that_does_not_continue_is_refused() {
+    let mut t = Transcript::default();
+    t.apply(change(vec![text(5, 4, Status::Running, "olá")]));
+    assert_eq!(t.append(&append(5, 3, "!")), Err(OutOfStep));
+    assert_eq!(t.append(&append(6, 0, "!")), Err(OutOfStep));
+    assert_eq!(t.page.items, [text(5, 4, Status::Running, "olá")]);
+}
+
+#[test]
+fn a_change_to_a_turn_that_is_not_loaded_is_not_shown() {
+    let newest = Page {
+        items: vec![text(50, 49, Status::Done, "new")],
+        more: true,
+        ..Page::default()
+    };
+    let mut t = Transcript {
+        page: newest,
+        live: Live::default(),
+    };
+    t.apply(change(vec![text(7, 4, Status::Done, "old")]));
+    assert_eq!(t.page.items.len(), 1);
+    t.prepend(Page {
+        items: vec![text(7, 4, Status::Done, "old")],
+        ..Page::default()
+    });
+    assert_eq!(t.page.oldest(), Some(7));
+    t.apply(change(vec![text(6, 4, Status::Done, "older")]));
+    assert_eq!(
+        t.page.items.iter().map(|i| i.id.0).collect::<Vec<_>>(),
+        [6, 7, 50]
+    );
+}
+
+#[test]
+fn an_append_before_a_partial_page_can_wait_for_that_page() {
+    let mut t = Transcript::default();
+    t.page.items.push(text(50, 49, Status::Running, "new"));
+    t.page.more = true;
+    assert_eq!(t.append(&append(7, 9, "old")), Ok(()));
+    assert_eq!(t.append(&append(50, 0, "bad offset")), Err(OutOfStep));
+    assert_eq!(t.append(&append(51, 0, "unknown")), Err(OutOfStep));
+    assert_eq!(t.page.items, [text(50, 49, Status::Running, "new")]);
+    t.page.more = false;
+    assert_eq!(t.append(&append(7, 9, "old")), Err(OutOfStep));
+}
+
+#[test]
+fn removed_items_go() {
+    let mut t = Transcript::default();
+    t.apply(change(vec![
+        text(5, 4, Status::Running, "a"),
+        text(6, 4, Status::Running, "b"),
+    ]));
+    t.apply(Change {
+        removed: vec![ItemId(5), ItemId(99)],
+        ..change(vec![])
+    });
+    assert_eq!(t.page.items, [text(6, 4, Status::Running, "b")]);
+}
+
+#[test]
+fn threads_that_need_the_person_come_first() {
+    let thread = |id, state, returned| Thread {
+        id: ThreadId(id),
+        project: ProjectId(1),
+        title: String::new(),
+        config: Config {
+            account: AccountId(1),
+            model: None,
+            effort: None,
+        },
+        state,
+        since: 0,
+        returned,
+        unseen: false,
+    };
+    let mut threads = [
+        thread(1, State::Idle, 30),
+        thread(2, State::Question, 10),
+        thread(3, State::Working, 40),
+        thread(4, State::Approval, 20),
+        thread(5, State::Idle, 30),
+    ];
+    threads.sort_by_key(Thread::order);
+    assert_eq!(threads.map(|t| t.id.0), [4, 2, 3, 5, 1]);
+}
+
+/// Two versions have to understand each other here, so these are the bytes and not only a round trip.
+#[test]
+fn the_handshake_keeps_its_shape() {
+    let line = |msg: Vec<u8>| String::from_utf8(msg).unwrap();
+    let hello = encode(&ClientMsg::Hello {
+        proto: 1,
+        build: "b".into(),
+    });
+    assert_eq!(line(hello), "{\"hello\":{\"proto\":1,\"build\":\"b\"}}\n");
+    let stop = encode(&ClientMsg::Stop { if_idle: true });
+    assert_eq!(line(stop), "{\"stop\":{\"if_idle\":true}}\n");
+    let welcome = encode(&ServerMsg::Welcome {
+        proto: 1,
+        build: "b".into(),
+    });
+    assert_eq!(
+        line(welcome),
+        "{\"welcome\":{\"proto\":1,\"build\":\"b\"}}\n"
+    );
+    let refused = encode(&ServerMsg::Refused {
+        proto: 1,
+        build: "b".into(),
+        running: 2,
+    });
+    assert_eq!(
+        line(refused),
+        "{\"refused\":{\"proto\":1,\"build\":\"b\",\"running\":2}}\n"
+    );
+    assert_eq!(line(encode(&ServerMsg::Stopping)), "\"stopping\"\n");
+}
+
+#[test]
+fn a_reply_survives_the_wire() {
+    for result in [
+        Ok(Reply::Opened(Transcript {
+            page: Page {
+                items: vec![text(5, 4, Status::Done, "a\nb")],
+                ..Page::default()
+            },
+            live: Live::default(),
+        })),
+        Err(CallError {
+            code: ErrorCode::OtherAccount,
+            message: "no".into(),
+        }),
+    ] {
+        let msg = ServerMsg::Reply { id: 7, result };
+        let line = encode(&msg);
+        assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1);
+        assert_eq!(serde_json::from_slice::<ServerMsg>(&line).unwrap(), msg);
+    }
+}

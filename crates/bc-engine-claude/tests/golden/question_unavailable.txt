@@ -1,0 +1,13 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"92163e84-c7fb-4adc-9ea0-e516b0226481","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Call the AskUserQuestion tool now to ask me whether I prefer tabs or spaces. If that tool is not available, reply with exactly: TOOL MISSING"}]}}
+TurnStarted { by_agent: false }
+Read(92163e84-c7fb-4adc-9ea0-e516b0226481)
+Session("1483baa8-f947-4d2d-b34b-8282128924ef")
+#1 Running ToolSearch Other "Load tools" "" ""
+#1 Running ToolSearch Other "Load tools" "select:AskUserQuestion" "" | Plain "{\n  \"query\": \"select:AskUserQuestion\"\n}"
+#1 Done ToolSearch Other "Load tools" "select:AskUserQuestion" "" | Plain "{\n  \"query\": \"select:AskUserQuestion\"\n}"
+#2 Running Text("TOOL MIS")
++2 "SING"
+#2 Done Text("TOOL MISSING")
+TurnEnded(Completed)

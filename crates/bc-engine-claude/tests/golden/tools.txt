@@ -1,0 +1,26 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"4f5db361-4d13-4beb-8831-e1e2a07b0469","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Reply with exactly the word: pong"}]}}
+TurnStarted { by_agent: false }
+Read(4f5db361-4d13-4beb-8831-e1e2a07b0469)
+Session("12a530d5-0056-4587-adad-c716ae14d3e9")
+#1 Running Text("p")
++1 "ong"
+#1 Done Text("pong")
+TurnEnded(Completed)
+> {"type":"user","uuid":"6504f0b8-65a9-4c41-86c5-72eca90dc8b5","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Read notes.txt, then run `wc -l notes.txt` with Bash, then use Edit to change beta to BETA. Finish with one short sentence."}]}}
+TurnStarted { by_agent: false }
+Read(6504f0b8-65a9-4c41-86c5-72eca90dc8b5)
+#2 Running Read Read "Read" "" ""
+#2 Running Read Read "Read notes.txt" "" "" |
+#2 Done Read Read "Read notes.txt" "" "3 lines" | Source { from: 1 } "alpha\nbeta\ngamma\n"
+#3 Running Bash Command "Run" "" ""
+#3 Running Bash Command "Count lines in notes.txt" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#4 Running Edit Edit "Edit" "" ""
+#3 Done Bash Command "Count lines in notes.txt" "wc -l notes.txt" "" | Command "wc -l notes.txt" Output "3 notes.txt"
+#4 Running Edit Edit "Edit notes.txt" "" "" |
+#4 Done Edit Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+#5 Running Text("I read")
++5 " `notes.txt`, `wc -l` reports 3 lines, and I changed `beta` to `BETA` on line 2."
+#5 Done Text("I read `notes.txt`, `wc -l` reports 3 lines, and I changed `beta` to `BETA` on line 2.")
+TurnEnded(Completed)

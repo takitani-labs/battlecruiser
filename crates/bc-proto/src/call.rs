@@ -1,0 +1,145 @@
+use crate::*;
+use serde::{Deserialize, Serialize};
+
+/// All subscribed clients, including the caller, receive the changes a call makes before its reply. Only a draft is not
+/// repeated to the client that changed it.
+/// Every call gets exactly one `Reply`. The comment names the one a successful call gets.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Call {
+    /// `Shell`, then every change to an account, a project, a thread or a draft, until the socket closes.
+    Watch,
+
+    /// `Opened` with the newest turns, then every `Change` and `Append` of the thread, until `Close`.
+    Open { thread: ThreadId },
+    /// `Done`
+    Close { thread: ThreadId },
+    /// `Older`: the turns before the oldest one the client has, which is `before`.
+    Older { thread: ThreadId, before: i64 },
+    /// `Body`: all that the daemon keeps of it. `part` is the index in `Item::parts`.
+    Body { item: ItemId, part: u32 },
+
+    /// `Thread`: creates one and sends its first message. The draft goes if it is still `was`.
+    Start {
+        request: RequestId,
+        project: ProjectId,
+        config: Config,
+        was: String,
+        text: String,
+    },
+    /// `Done` once the message is on disk. A thread that works takes it into the running turn.
+    /// `account` is the one the person saw while writing: the daemon refuses any other.
+    /// The draft goes if it is still `was`.
+    Send {
+        request: RequestId,
+        thread: ThreadId,
+        account: AccountId,
+        was: String,
+        text: String,
+    },
+    /// `Done` once the message is certainly not read, for the first who asked: the text is theirs. `Gone` for the
+    /// others, and if it was read.
+    TakeBack {
+        thread: ThreadId,
+        request: RequestId,
+    },
+    /// `Done`. Ends the turn with its asks and leaves unread messages as `NotSent`. `force` ends the process as well.
+    Stop { thread: ThreadId, force: bool },
+    /// `Done`, for the first answer only. `Gone` for later ones.
+    Answer {
+        thread: ThreadId,
+        ask: AskId,
+        answer: Answer,
+    },
+    /// `Done`. The next message runs with it. A change ends the process and what it left running. `Busy` while a turn
+    /// runs.
+    Configure { thread: ThreadId, config: Config },
+    /// `Done`
+    Rename { thread: ThreadId, title: String },
+    /// `Done`. The person saw the end of this turn in a focused window.
+    Seen { thread: ThreadId, turn: TurnId },
+
+    /// `Draft`: the text that was not sent yet, one for all clients.
+    Draft { place: Place },
+    /// `Done`. When the draft is no longer `was`, it stays, and the answer is `Draft` with it.
+    SaveDraft {
+        place: Place,
+        was: String,
+        text: String,
+    },
+
+    /// `Folder`: every folder inside `path`.
+    ListFolder { path: String },
+    /// `Project`, also for a folder that is one already. Never creates a folder.
+    AddProject { path: String },
+    /// `Done`. `Busy` while the project has threads.
+    RemoveProject { project: ProjectId },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Thread(ThreadId),
+    /// The thread that is not started yet.
+    NewIn(ProjectId),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    Done,
+    Shell(Shell),
+    Opened(Transcript),
+    Older(Page),
+    Body(String),
+    Thread(ThreadId),
+    Draft(String),
+    Folder(Folder),
+    Project(ProjectId),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct CallError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// No such thread, item, project, account or path.
+    NotFound,
+    NotAFolder,
+    Denied,
+    Busy,
+    /// Already read, already answered, or no longer asked.
+    Gone,
+    /// The thread runs on another account than the client thinks.
+    OtherAccount,
+    /// The daemon is on its way down.
+    Stopping,
+    Internal,
+}
+
+/// Complete lists, in no particular order.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Shell {
+    pub accounts: Vec<Account>,
+    pub projects: Vec<Project>,
+    pub threads: Vec<Thread>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Folder {
+    /// The absolute path that was read, with links resolved.
+    pub path: String,
+    pub folders: Vec<Entry>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub name: String,
+    pub link: bool,
+    /// The name is not UTF-8, so `name` is only close to it and the folder cannot be added.
+    pub garbled: bool,
+}

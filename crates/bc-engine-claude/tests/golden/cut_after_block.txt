@@ -1,0 +1,18 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"6ef5d006-6002-4a02-8a83-18c2784e7935","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(6ef5d006-6002-4a02-8a83-18c2784e7935)
+Session("5e574cad-a5a6-4923-9f16-92af2a2c96dc")
+#1 Running Text("first")
+#1 Done Text("first")
+#2 Running Text("second ")
++2 "block that "
+Removed(Key(2))
+#3 Running Text("RETRY ")
++3 "FIRST"
+#3 Done Text("RETRY FIRST")
+#4 Running Text("RETRY ")
++4 "SECOND"
+#4 Done Text("RETRY SECOND")
+TurnEnded(Completed)

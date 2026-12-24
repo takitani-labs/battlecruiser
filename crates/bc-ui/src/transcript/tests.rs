@@ -1,0 +1,549 @@
+mod opening;
+mod selection;
+mod updates;
+
+use super::Transcript;
+use super::*;
+use crate::store::next_call;
+use bc_proto::{self as proto, *};
+use gpui::{
+    AppContext as _, Modifiers, MouseDownEvent, Point, ScrollDelta, ScrollWheelEvent,
+    TestAppContext, VisualTestContext, point, size,
+};
+use gpui_component::theme::ThemeMode;
+use smol::channel::Receiver;
+
+const THREAD: ThreadId = ThreadId(1);
+const TURN: TurnId = TurnId(10);
+const ITEM: ItemId = ItemId(11);
+
+struct Fixture {
+    store: Entity<Store>,
+    view: Entity<Transcript>,
+    sent: Receiver<Vec<u8>>,
+    events: Receiver<String>,
+}
+
+fn item(content: Content) -> Item {
+    Item {
+        id: ITEM,
+        turn: Some(TURN),
+        at: 1,
+        ended: None,
+        status: Status::Running,
+        content,
+        parts: vec![],
+    }
+}
+
+fn data(text: &str) -> proto::Transcript {
+    let turn = Turn {
+        id: TURN,
+        account: AccountId(1),
+        at: 0,
+        by_agent: false,
+        end: None,
+    };
+    proto::Transcript {
+        page: Page {
+            turns: vec![turn],
+            items: vec![item(Content::Text(text.into()))],
+            more: false,
+        },
+        live: Live::default(),
+    }
+}
+
+fn ended(text: &str) -> proto::Transcript {
+    let mut t = data(text);
+    t.page.turns[0].end = Some(End {
+        at: 12,
+        outcome: Outcome::Completed,
+    });
+    t.page.items[0].status = Status::Done;
+    t
+}
+
+fn call() -> Item {
+    let mut call = item(Content::Tool(Tool {
+        name: "Bash".into(),
+        kind: ToolKind::Command,
+        label: "List".into(),
+        detail: "ls".into(),
+        note: String::new(),
+        changed: None,
+    }));
+    call.parts = vec![part(Format::Command, "ls")];
+    call
+}
+
+fn part(format: Format, text: &str) -> Part {
+    Part {
+        format,
+        bytes: text.len() as u64,
+        total: text.len() as u64,
+        file: None,
+    }
+}
+
+fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::theme::apply(ThemeMode::Dark, cx);
+        keys::bind(cx);
+    });
+    let thread = Thread {
+        id: THREAD,
+        project: ProjectId(1),
+        title: "Test".into(),
+        state: State::Idle,
+        since: 0,
+        returned: 0,
+        unseen: true,
+        config: Config {
+            account: AccountId(1),
+            model: None,
+            effort: None,
+        },
+    };
+    let mut sent = None;
+    let store = cx.new(|cx| {
+        let (store, rx) = Store::fake(
+            Shell {
+                threads: vec![thread],
+                ..Shell::default()
+            },
+            cx,
+        );
+        sent = Some(rx);
+        store
+    });
+    let sent = sent.unwrap();
+    let (view, cx) = cx.add_window_view(|window, cx| Transcript::new(store.clone(), window, cx));
+    cx.simulate_resize(size(px(900.), px(400.)));
+    let open = store.update(cx, |s, cx| s.conversation(THREAD, cx));
+    view.update_in(cx, |v, window, cx| {
+        v.show(Some(open), cx);
+        v.focus(window, cx);
+    });
+    let (tx, events) = smol::channel::unbounded();
+    store.update(cx, |_, cx| {
+        cx.subscribe(&view, move |_, _, event: &TranscriptEvent, _| {
+            tx.try_send(match event {
+                TranscriptEvent::TakeBack(request) => request.to_string(),
+                TranscriptEvent::PickAccount => "pick".into(),
+                TranscriptEvent::Leave => "leave".into(),
+            })
+            .unwrap();
+        })
+        .detach();
+    });
+    let (id, open) = next_call(&sent);
+    assert_eq!(open, Call::Open { thread: THREAD });
+    store.update(cx, |s, cx| s.reply(id, Ok(Reply::Opened(t)), cx));
+    cx.run_until_parked();
+    (
+        Fixture {
+            store,
+            view,
+            sent,
+            events,
+        },
+        cx,
+    )
+}
+
+impl Fixture {
+    fn push(&self, msg: ServerMsg, cx: &mut VisualTestContext) {
+        self.store.update(cx, |s, cx| s.push(msg, cx));
+        cx.run_until_parked();
+    }
+
+    fn reset(&self, t: proto::Transcript, cx: &mut VisualTestContext) {
+        self.push(
+            ServerMsg::Append(Append {
+                thread: THREAD,
+                item: ITEM,
+                at: u64::MAX,
+                text: "lost".into(),
+            }),
+            cx,
+        );
+        let (id, open) = next_call(&self.sent);
+        assert_eq!(open, Call::Open { thread: THREAD });
+        self.store
+            .update(cx, |s, cx| s.reply(id, Ok(Reply::Opened(t)), cx));
+        cx.run_until_parked();
+    }
+
+    fn top(&self, cx: &VisualTestContext) -> (Key, Pixels) {
+        self.view.read_with(cx, |v, _| {
+            let top = v.list.logical_scroll_top();
+            (v.rows[top.item_ix].key, top.offset_in_item)
+        })
+    }
+
+    fn wheel(&self, by: f32, cx: &mut VisualTestContext) {
+        cx.simulate_event(ScrollWheelEvent {
+            position: point(px(120.), px(150.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+            ..Default::default()
+        });
+    }
+
+    fn body(&self, n: u32, text: &str, cx: &mut VisualTestContext) {
+        let (id, call) = next_call(&self.sent);
+        assert_eq!(
+            call,
+            Call::Body {
+                item: ITEM,
+                part: n
+            }
+        );
+        self.store
+            .update(cx, |s, cx| s.reply(id, Ok(Reply::Body(text.into())), cx));
+        cx.run_until_parked();
+    }
+}
+
+fn advance(ms: u64, cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_millis(ms));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn tail_follow_page_keys_and_reset(cx: &mut TestAppContext) {
+    let source = "paragraph\n\n".repeat(120);
+    let (f, cx) = setup(cx, data(&source));
+    let list = f.view.read_with(cx, |v, _| v.list.clone());
+    assert!(list.is_following_tail());
+    let start = f.top(cx);
+    f.push(
+        ServerMsg::Append(Append {
+            thread: THREAD,
+            item: ITEM,
+            at: source.len() as u64,
+            text: "end".into(),
+        }),
+        cx,
+    );
+    assert_ne!(f.top(cx), start);
+    f.wheel(128., cx);
+    assert!(!list.is_following_tail());
+    let top = f.top(cx);
+    f.push(
+        ServerMsg::Append(Append {
+            thread: THREAD,
+            item: ITEM,
+            at: source.len() as u64 + 3,
+            text: " grows".into(),
+        }),
+        cx,
+    );
+    assert_eq!(top, f.top(cx));
+    f.reset(data(&source), cx);
+    assert_eq!(top, f.top(cx));
+    f.wheel(-300., cx);
+    assert!(list.is_following_tail());
+    cx.simulate_keystrokes("pageup");
+    assert!(!list.is_following_tail());
+    cx.simulate_keystrokes("pagedown");
+    assert!(list.is_following_tail());
+    cx.simulate_keystrokes("home");
+    assert_eq!(f.top(cx), (Key::Answer(ITEM, 0), px(0.)));
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        f.view.read_with(cx, |v, _| v.cursor),
+        Some(Key::Answer(ITEM, 1))
+    );
+    cx.simulate_keystrokes("up end");
+    assert!(list.is_following_tail());
+    f.wheel(197., cx);
+    f.reset(data("new"), cx);
+    assert!(list.is_following_tail());
+}
+
+#[gpui::test]
+fn older_rows_keep_the_same_pixel(cx: &mut TestAppContext) {
+    let mut t = data(&"another\n\n".repeat(100));
+    t.page.more = true;
+    let (f, cx) = setup(cx, t);
+    cx.simulate_keystrokes("home");
+    f.wheel(-46., cx);
+    let top = f.top(cx);
+    let (id, older) = next_call(&f.sent);
+    assert_eq!(
+        older,
+        Call::Older {
+            thread: THREAD,
+            before: 10
+        }
+    );
+    let mut page = data(&"older\n\n".repeat(50)).page;
+    page.turns[0].id = TurnId(2);
+    page.items[0].turn = Some(TurnId(2));
+    page.items[0].id = ItemId(3);
+    f.store
+        .update(cx, |s, cx| s.reply(id, Ok(Reply::Older(page)), cx));
+    cx.run_until_parked();
+    assert_eq!(top, f.top(cx));
+    assert!(
+        f.view
+            .read_with(cx, |v, _| v.list.logical_scroll_top().item_ix >= 50)
+    );
+}
+
+#[gpui::test]
+fn parts_load_once_even_when_the_call_finishes_open(cx: &mut TestAppContext) {
+    let mut t = data("");
+    t.page.items[0] = call();
+    let (f, cx) = setup(cx, t.clone());
+    assert!(f.sent.is_empty());
+    cx.simulate_keystrokes("home enter");
+    f.body(0, "ls", cx);
+    cx.simulate_keystrokes("enter enter");
+    assert!(f.sent.is_empty());
+    let output = "src/socket.rs:1\n".repeat(4312);
+    t.page.items[0].parts.push(part(Format::Output, &output));
+    t.page.items[0].status = Status::Done;
+    f.push(
+        ServerMsg::Change(Change {
+            thread: THREAD,
+            items: t.page.items.clone(),
+            turns: vec![],
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    f.body(1, &output, cx);
+    f.reset(t, cx);
+    assert!(f.sent.is_empty());
+    assert_eq!(f.view.read_with(cx, |v, _| v.rows.len()), 43);
+    let top = f.top(cx);
+    f.view
+        .update(cx, |v, cx| v.activate(Key::More((ITEM, 1), false), cx));
+    assert_eq!(f.top(cx), top);
+    assert_eq!(f.view.read_with(cx, |v, _| v.rows.len()), 4316);
+    f.view
+        .update(cx, |v, cx| v.activate(Key::More((ITEM, 1), true), cx));
+    assert_eq!(f.view.read_with(cx, |v, _| v.rows.len()), 43);
+}
+
+#[gpui::test]
+fn enter_asks_to_take_a_message_back(cx: &mut TestAppContext) {
+    let mut t = data("wait");
+    let request = RequestId::new_v4();
+    t.live.pending.push(Pending {
+        request,
+        text: "follow up".into(),
+        state: PendingState::Waiting,
+    });
+    let (f, cx) = setup(cx, t);
+    cx.simulate_keystrokes("end enter");
+    assert_eq!(f.events.try_recv().unwrap(), request.to_string());
+}
+
+#[gpui::test]
+fn seen_requires_an_uninterrupted_active_second_at_the_end(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, ended(&"More text\n\n".repeat(100)));
+    advance(2000, cx);
+    assert!(f.sent.is_empty());
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    advance(600, cx);
+    cx.deactivate_window();
+    advance(900, cx);
+    assert!(f.sent.is_empty());
+    cx.simulate_keystrokes("home");
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    advance(1100, cx);
+    assert!(f.sent.is_empty());
+    cx.simulate_keystrokes("end");
+    advance(999, cx);
+    assert!(f.sent.is_empty());
+    advance(2, cx);
+    assert_eq!(
+        next_call(&f.sent).1,
+        Call::Seen {
+            thread: THREAD,
+            turn: TURN
+        }
+    );
+    advance(3000, cx);
+    assert!(f.sent.is_empty());
+}
+
+#[gpui::test]
+fn limit_updates_only_while_visible_and_active(cx: &mut TestAppContext) {
+    let mut t = ended(&"line\n\n".repeat(60));
+    t.page.turns[0].end.as_mut().unwrap().outcome = Outcome::Failed(Failure::Limit {
+        name: "5-hour limit".into(),
+        until: Some(now() + 10_000),
+    });
+    let (f, cx) = setup(cx, t);
+    let ticking = |cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.refresh.is_some());
+    assert!(!ticking(cx));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert!(ticking(cx));
+    cx.simulate_keystrokes("end enter");
+    assert_eq!(f.events.try_recv().unwrap(), "pick");
+    cx.simulate_keystrokes("home");
+    assert!(!ticking(cx));
+    advance(1200, cx);
+    assert!(f.sent.is_empty());
+    cx.simulate_keystrokes("end");
+    advance(1001, cx);
+    assert_eq!(
+        next_call(&f.sent).1,
+        Call::Seen {
+            thread: THREAD,
+            turn: TURN
+        }
+    );
+    cx.deactivate_window();
+    assert!(!ticking(cx));
+}
+
+#[gpui::test]
+fn page_up_moves_a_full_page_on_a_tall_screen(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, data(&"paragraph\n\n".repeat(300)));
+    cx.simulate_resize(size(px(900.), px(1400.)));
+    let position = |cx: &VisualTestContext| {
+        let (Key::Answer(_, row), offset) = f.top(cx) else {
+            panic!()
+        };
+        px(30. * row as f32) + offset
+    };
+    let before = position(cx);
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(before - position(cx), px(1400. - 42.));
+}
+
+#[gpui::test]
+fn show_all_keeps_output_text_at_the_same_pixel(cx: &mut TestAppContext) {
+    let mut t = data("");
+    let output = (1..=4312)
+        .map(|n| format!("line {n}\n"))
+        .collect::<String>();
+    t.page.items[0] = Item {
+        parts: vec![part(Format::Output, &output)],
+        ..call()
+    };
+    let (f, cx) = setup(cx, t);
+    cx.simulate_keystrokes("home enter");
+    f.body(0, &output, cx);
+    cx.simulate_keystrokes("home down");
+    let more = Key::More((ITEM, 0), false);
+    let line_y = |cx: &VisualTestContext| {
+        f.view.read_with(cx, |v, _| {
+            let row = v.rows.iter().find(|r| r.text() == "line 4277").unwrap();
+            v.frame.position(row.key, 0).y
+        })
+    };
+    let y = line_y(cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(line_y(cx), y);
+    cx.simulate_keystrokes("home down");
+    let button_y = |cx: &VisualTestContext| {
+        f.view.read_with(cx, |v, _| {
+            v.list
+                .bounds_for_item(v.index(more).unwrap())
+                .unwrap()
+                .top()
+        })
+    };
+    let y = button_y(cx);
+    assert!(y > px(0.) && y < px(400.));
+    cx.simulate_keystrokes("enter");
+    assert_eq!(button_y(cx), y);
+}
+
+#[gpui::test]
+fn show_40_preserves_a_visible_tail_line(cx: &mut TestAppContext) {
+    let mut t = data("");
+    let output = (1..=41).map(|n| format!("line {n}\n")).collect::<String>();
+    t.page.items[0] = Item {
+        parts: vec![part(Format::Output, &output)],
+        ..call()
+    };
+    let (f, cx) = setup(cx, t);
+    cx.simulate_keystrokes("home enter");
+    f.body(0, &output, cx);
+    cx.simulate_keystrokes("home down");
+    let y = |cx: &VisualTestContext| {
+        f.view.read_with(cx, |v, _| {
+            let row = v.rows.iter().find(|r| r.text() == "line 7").unwrap();
+            v.frame.position(row.key, 0).y
+        })
+    };
+    let before = y(cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(y(cx), before);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(y(cx), before);
+}
+
+fn ends(f: &Fixture, row: usize, cx: &VisualTestContext) -> Vec<(Point<Pixels>, Point<Pixels>)> {
+    f.view.read_with(cx, |v, _| {
+        let key = Key::Answer(ITEM, row);
+        let text = v.rows.iter().find(|r| r.key == key).unwrap().text();
+        let mut at = 0;
+        text.split('\t')
+            .map(|cell| {
+                let start = at;
+                at += cell.len() + 1;
+                let position = |offset| v.frame.position(key, offset);
+                (position(start), position(start + cell.len()))
+            })
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_table_wraps_its_wide_columns_into_the_width_there_is(cx: &mut TestAppContext) {
+    let long = "a sentence that says something. ".repeat(8);
+    let text = format!("| Part | Role |\n|--|--|\n| rustc | {long} |\n| cargo | short |");
+    let (f, cx) = setup(cx, data(&text));
+    for width in [900., 500.] {
+        cx.simulate_resize(size(px(width), px(400.)));
+        cx.run_until_parked();
+        let rows: Vec<_> = (0..3).map(|row| ends(&f, row, cx)).collect();
+        assert!(rows.iter().all(|r| r[1].0.x == rows[0][1].0.x), "{width}");
+        assert_eq!(
+            rows[1][0].0.y, rows[1][0].1.y,
+            "a narrow column keeps its line"
+        );
+        let (start, end) = rows[1][1];
+        assert!(
+            end.y > start.y && end.x < px(width - 12.),
+            "{start:?} {end:?}"
+        );
+        assert!(rows[2][0].0.y > end.y);
+    }
+}
+
+#[gpui::test]
+fn a_table_of_many_wide_columns_scrolls_to_its_last_one(cx: &mut TestAppContext) {
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(40));
+    let text = row("Column") + &row("--") + &row("a sentence that says something");
+    let (f, cx) = setup(cx, data(&text));
+    let key = Key::Answer(ITEM, 0);
+    let at = f.view.read_with(cx, |v, _| v.frame.position(key, 0));
+    cx.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(-90_000.), px(0.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let offset = f.view.read_with(cx, |v, _| v.horizontal[&key]);
+    let heads = f.view.read_with(cx, |v, _| {
+        let last = v.rows[0].text().rfind("Column").unwrap();
+        v.frame.position(key, last)
+    });
+    let (width, right) = (804., 868.);
+    assert_eq!(offset, px(40. * 160. - width));
+    assert_eq!(heads.x, px(right - 160. + 10. + 1.));
+}

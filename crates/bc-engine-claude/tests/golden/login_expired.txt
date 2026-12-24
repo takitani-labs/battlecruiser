@@ -1,0 +1,10 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models sonnet "Sonnet 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] opus "Opus 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"da66818d-2576-492f-8fb1-b9c9c4519075","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"one"}]}}
+TurnStarted { by_agent: false }
+Read(da66818d-2576-492f-8fb1-b9c9c4519075)
+Session("0bf86d09-066b-4c20-8f2b-0f460d0a4289")
+Retrying { attempt: 1, of: 1, after: 596ms, why: "Claude's API answered 401" }
+Retrying { attempt: 1, of: 1, after: 502ms, why: "Claude's API answered 401" }
+Working
+TurnEnded(Failed(Agent { message: "Failed to authenticate. API Error: 401 OAuth token has expired." }))

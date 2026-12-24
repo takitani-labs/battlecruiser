@@ -1,0 +1,21 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"2821b506-9b6d-40c6-a746-96364a8a4c2b","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(2821b506-9b6d-40c6-a746-96364a8a4c2b)
+Session("f139c4b1-6c1a-46db-901f-19eef048aec1")
+#1 Running TaskCreate Other "TaskCreate" "" ""
+#1 Running TaskCreate Other "TaskCreate" "Write it" "" | Plain "{\n  \"subject\": \"Write it\",\n  \"description\": \"b\"\n}"
+#1 Done TaskCreate Other "TaskCreate" "Write it" "" | Plain "{\n  \"subject\": \"Write it\",\n  \"description\": \"b\"\n}" Plain "Task #1 created successfully: Write it"
+#2 Running TaskUpdate Other "TaskUpdate" "" ""
+#2 Running TaskUpdate Other "TaskUpdate" "" "" | Plain "{\n  \"taskId\": \"1\",\n  \"status\": \"in_progress\"\n}"
+#2 Done TaskUpdate Other "TaskUpdate" "" "" | Plain "{\n  \"taskId\": \"1\",\n  \"status\": \"in_progress\"\n}" Plain "Updated task #1 status"
+#3 Running TaskList Other "TaskList" "" ""
+#3 Running TaskList Other "TaskList" "" "" | Plain "{}"
+#3 Done TaskList Other "TaskList" "" "" | Plain "{}" Plain "#1 [in_progress] Write it"
+#4 Running TodoWrite Other "TodoWrite" "" ""
+#4 Running TodoWrite Other "TodoWrite" "" "" | Plain "{\n  \"todos\": [\n    {\n      \"content\": \"a\",\n      \"status\": \"pending\",\n      \"activeForm\": \"A\"\n    }\n  ]\n}"
+#4 Failed TodoWrite Other "TodoWrite" "" "not run" | Plain "{\n  \"todos\": [\n    {\n      \"content\": \"a\",\n      \"status\": \"pending\",\n      \"activeForm\": \"A\"\n    }\n  ]\n}" Plain "Error: No such tool available: TodoWrite. TodoWrite is disabled for this session, in subagents as well as here."
+#5 Running Text("end")
+#5 Done Text("end")
+TurnEnded(Completed)

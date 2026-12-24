@@ -1,0 +1,565 @@
+//! What the window knows, as the daemon last said it. Views read it here and ask for changes with `call`.
+
+use crate::link::{self, Daemon, Down, Event};
+use bc_proto::{
+    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Page, Place, Project,
+    ProjectId, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
+};
+use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
+use smol::channel::{Sender, bounded};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::time::Duration;
+
+/// While messages keep coming they are applied together this often. The first one after a pause is applied at once.
+const BEAT: Duration = Duration::from_millis(8);
+
+pub struct Store {
+    link: Link,
+    /// The first snapshot is here. Losing the connection keeps what it said.
+    known: bool,
+    accounts: BTreeMap<AccountId, Account>,
+    projects: BTreeMap<ProjectId, Project>,
+    threads: HashMap<ThreadId, Thread>,
+    open: HashMap<ThreadId, WeakEntity<Conversation>>,
+
+    send: Option<Sender<Vec<u8>>>,
+    waiting: HashMap<u64, Waiting>,
+    last_call: u64,
+    restart: Sender<()>,
+    _link: Task<()>,
+    _apply: Task<()>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Link {
+    Connecting,
+    Online,
+    Down(Down),
+}
+
+/// Something changed: read it again.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum StoreEvent {
+    Link,
+    Accounts,
+    Projects,
+    Threads,
+    Draft(Place, DraftNews),
+}
+
+/// In the order in which the daemon says it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DraftNews {
+    /// Another window wrote this.
+    Changed(String),
+    Loaded(Answered),
+    Saved(Answered),
+    Sent(Answered),
+}
+
+impl EventEmitter<StoreEvent> for Store {}
+
+/// Who gets the answer. What has to be in place before the next message is applied does not go through a task.
+enum Waiting {
+    Watch,
+    Open(ThreadId),
+    Older(ThreadId),
+    Draft(Place, fn(Answered) -> DraftNews),
+    Caller(Sender<Answered>),
+}
+
+pub type Answered = Result<Reply, CallFailed>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CallFailed {
+    Refused(CallError),
+    /// Not sent.
+    Offline,
+    /// The connection was lost before the answer. It may have happened.
+    Unanswered,
+}
+
+impl fmt::Display for CallFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refused(error) => &error.message,
+            Self::Offline => "There was no connection to the daemon.",
+            Self::Unanswered => "The connection was lost before the daemon answered.",
+        })
+    }
+}
+
+impl Store {
+    /// Find the daemon (including reading its build) on the worker that connects to it.
+    pub fn new(daemon: impl FnOnce() -> Daemon + Send + 'static, cx: &mut Context<Self>) -> Self {
+        let (events, incoming) = link::events();
+        let (restart, told) = bounded(1);
+        let link = cx.background_spawn(async move { link::run(daemon(), events, told).await });
+        let apply = cx.spawn(async move |this, cx| {
+            while let Ok(first) = incoming.recv().await {
+                let mut batch = vec![first];
+                while let Ok(next) = incoming.try_recv() {
+                    batch.push(next);
+                }
+                if this.update(cx, |this, cx| this.receive(batch, cx)).is_err() {
+                    return;
+                }
+                cx.background_executor().timer(BEAT).await;
+            }
+        });
+        Self::with(restart, link, apply)
+    }
+
+    fn with(restart: Sender<()>, link: Task<()>, apply: Task<()>) -> Self {
+        Self {
+            link: Link::Connecting,
+            known: false,
+            accounts: BTreeMap::new(),
+            projects: BTreeMap::new(),
+            threads: HashMap::new(),
+            open: HashMap::new(),
+            send: None,
+            waiting: HashMap::new(),
+            last_call: 0,
+            restart,
+            _link: link,
+            _apply: apply,
+        }
+    }
+
+    pub fn link(&self) -> &Link {
+        &self.link
+    }
+
+    /// `false` until the first snapshot: an empty list means nothing before it.
+    pub fn is_known(&self) -> bool {
+        self.known
+    }
+
+    /// In the order they were found, which is also the order of their ids.
+    pub fn accounts(&self) -> impl Iterator<Item = &Account> {
+        self.accounts.values()
+    }
+
+    pub(crate) fn account(&self, id: AccountId) -> Option<&Account> {
+        self.accounts.get(&id)
+    }
+
+    pub fn projects(&self) -> impl Iterator<Item = &Project> {
+        self.projects.values()
+    }
+
+    pub(crate) fn project(&self, id: ProjectId) -> Option<&Project> {
+        self.projects.get(&id)
+    }
+
+    /// In no order: sort by `Thread::order`.
+    pub fn threads(&self) -> impl ExactSizeIterator<Item = &Thread> {
+        self.threads.values()
+    }
+
+    pub fn thread(&self, id: ThreadId) -> Option<&Thread> {
+        self.threads.get(&id)
+    }
+
+    /// Nothing is kept for later: offline it fails at once, so that no old message is sent after a reconnect.
+    pub fn call(&mut self, call: Call) -> impl Future<Output = Answered> + Send + use<> {
+        let (tell, answer) = bounded(1);
+        let sent = self.ask(call, Waiting::Caller(tell));
+        async move {
+            match sent {
+                true => answer.recv().await.unwrap_or(Err(CallFailed::Unanswered)),
+                false => Err(CallFailed::Offline),
+            }
+        }
+    }
+
+    /// `StoreEvent::Draft` brings the answer. `false`: there is no connection, so none comes.
+    pub(crate) fn draft(
+        &mut self,
+        place: Place,
+        call: Call,
+        news: fn(Answered) -> DraftNews,
+    ) -> bool {
+        self.ask(call, Waiting::Draft(place, news))
+    }
+
+    /// The person agreed to stop what runs under a daemon of another version.
+    pub(crate) fn restart_daemon(&self) {
+        let _ = self.restart.try_send(());
+    }
+
+    /// The thread's transcript, kept up to date for as long as somebody holds it.
+    pub fn conversation(
+        &mut self,
+        thread: ThreadId,
+        cx: &mut Context<Self>,
+    ) -> Entity<Conversation> {
+        if let Some(open) = self.open.get(&thread).and_then(WeakEntity::upgrade) {
+            return open;
+        }
+        let store = cx.weak_entity();
+        let conversation = cx.new(|cx| Conversation::new(thread, store, cx));
+        self.open.insert(thread, conversation.downgrade());
+        self.ask(Call::Open { thread }, Waiting::Open(thread));
+        conversation
+    }
+
+    fn ask(&mut self, call: Call, waiting: Waiting) -> bool {
+        let Some(send) = &self.send else {
+            return false;
+        };
+        self.last_call += 1;
+        let id = self.last_call;
+        if send
+            .try_send(encode(&ClientMsg::Call { id, call }))
+            .is_err()
+        {
+            return false;
+        }
+        self.waiting.insert(id, waiting);
+        true
+    }
+
+    pub(crate) fn receive(&mut self, batch: Vec<Event>, cx: &mut Context<Self>) {
+        let mut changed = Vec::new();
+        for event in batch {
+            let what = match event {
+                Event::Up { send } => {
+                    self.send = Some(send);
+                    self.link = Link::Online;
+                    self.ask(Call::Watch, Waiting::Watch);
+                    let open: Vec<ThreadId> = self.open.keys().copied().collect();
+                    for thread in open {
+                        self.ask(Call::Open { thread }, Waiting::Open(thread));
+                        // What comes before the old snapshot may not come before the new one.
+                        self.with_open(thread, cx, |open, _| open.asked_older = true);
+                    }
+                    Some(StoreEvent::Link)
+                }
+                Event::Down(down) => {
+                    self.send = None;
+                    self.link = Link::Down(down);
+                    // A new connection asks for the rest again.
+                    for (_, waiting) in self.waiting.drain() {
+                        match waiting {
+                            Waiting::Draft(place, news) => {
+                                let news = news(Err(CallFailed::Unanswered));
+                                cx.emit(StoreEvent::Draft(place, news));
+                            }
+                            Waiting::Caller(tell) => {
+                                let _ = tell.try_send(Err(CallFailed::Unanswered));
+                            }
+                            Waiting::Watch | Waiting::Open(_) | Waiting::Older(_) => {}
+                        }
+                    }
+                    Some(StoreEvent::Link)
+                }
+                Event::Message(msg) => self.apply(*msg, &mut changed, cx),
+            };
+            changed.extend(what);
+        }
+        for event in [
+            StoreEvent::Link,
+            StoreEvent::Accounts,
+            StoreEvent::Projects,
+            StoreEvent::Threads,
+        ] {
+            if changed.contains(&event) {
+                cx.emit(event);
+            }
+        }
+        if !changed.is_empty() {
+            cx.notify();
+        }
+    }
+
+    fn apply(
+        &mut self,
+        msg: ServerMsg,
+        changed: &mut Vec<StoreEvent>,
+        cx: &mut Context<Self>,
+    ) -> Option<StoreEvent> {
+        match msg {
+            ServerMsg::Account(account) => {
+                self.accounts.insert(account.id, account);
+                Some(StoreEvent::Accounts)
+            }
+            ServerMsg::Project(project) => {
+                self.projects.insert(project.id, project);
+                Some(StoreEvent::Projects)
+            }
+            ServerMsg::ProjectGone(project) => {
+                self.projects.remove(&project);
+                Some(StoreEvent::Projects)
+            }
+            ServerMsg::Thread(thread) => {
+                self.threads.insert(thread.id, thread);
+                Some(StoreEvent::Threads)
+            }
+            ServerMsg::Draft { place, text } => {
+                cx.emit(StoreEvent::Draft(place, DraftNews::Changed(text)));
+                None
+            }
+            ServerMsg::Change(change) => {
+                self.with_open(change.thread, cx, |open, cx| open.apply(change, cx));
+                None
+            }
+            ServerMsg::Append(append) => {
+                let thread = append.thread;
+                if self.with_open(thread, cx, |open, cx| open.append(append, cx)) == Some(false) {
+                    self.ask(Call::Open { thread }, Waiting::Open(thread));
+                }
+                None
+            }
+            ServerMsg::Reply { id, result } => {
+                match (self.waiting.remove(&id)?, result) {
+                    (Waiting::Watch, Ok(Reply::Shell(shell))) => {
+                        self.replace(shell);
+                        changed.extend([StoreEvent::Accounts, StoreEvent::Projects]);
+                        return Some(StoreEvent::Threads);
+                    }
+                    (Waiting::Open(thread), Ok(Reply::Opened(transcript))) => {
+                        self.with_open(thread, cx, |open, cx| open.opened(Ok(transcript), cx));
+                    }
+                    (Waiting::Open(thread), Err(error)) => {
+                        self.with_open(thread, cx, |open, cx| open.opened(Err(error), cx));
+                    }
+                    (Waiting::Older(thread), Ok(Reply::Older(page))) => {
+                        self.with_open(thread, cx, |open, cx| open.prepend(page, cx));
+                    }
+                    (Waiting::Older(thread), Err(error)) => {
+                        self.with_open(thread, cx, |open, cx| open.refused_older(error, cx));
+                    }
+                    (Waiting::Draft(place, news), result) => {
+                        let news = news(result.map_err(CallFailed::Refused));
+                        cx.emit(StoreEvent::Draft(place, news));
+                    }
+                    (Waiting::Caller(tell), result) => {
+                        let _ = tell.try_send(result.map_err(CallFailed::Refused));
+                    }
+                    (Waiting::Watch | Waiting::Open(_) | Waiting::Older(_), _) => {}
+                }
+                None
+            }
+            // Only the link sees these.
+            ServerMsg::Welcome { .. } | ServerMsg::Refused { .. } | ServerMsg::Stopping => None,
+        }
+    }
+
+    fn replace(&mut self, shell: Shell) {
+        self.accounts = shell.accounts.into_iter().map(|a| (a.id, a)).collect();
+        self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
+        self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();
+        self.known = true;
+    }
+
+    fn with_open<R>(
+        &mut self,
+        thread: ThreadId,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Conversation, &mut Context<Conversation>) -> R,
+    ) -> Option<R> {
+        self.open.get(&thread)?.update(cx, act).ok()
+    }
+
+    fn closed(&mut self, thread: ThreadId) {
+        // Somebody else may have opened it again in the meantime.
+        if self
+            .open
+            .get(&thread)
+            .is_some_and(|open| open.upgrade().is_none())
+        {
+            self.open.remove(&thread);
+            drop(self.call(Call::Close { thread }));
+        }
+    }
+}
+
+/// One open thread. Hold it for as long as it is shown.
+pub struct Conversation {
+    thread: ThreadId,
+    loaded: Loaded,
+    /// Or all of it.
+    asked_older: bool,
+    missing: Option<String>,
+    store: WeakEntity<Store>,
+    _closed: Subscription,
+}
+
+pub(crate) enum Loaded {
+    /// Also after the connection is lost before the answer.
+    Not,
+    Ready(Transcript),
+    Failed(CallError),
+}
+
+/// What to draw again. The new state is already in the conversation.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ConversationEvent {
+    /// Anything can be different, or it could not be opened.
+    Reset,
+    /// Exactly what the daemon said, live state aside.
+    Changed(Change),
+    /// The end of a running text.
+    Appended(Append),
+    /// Older turns came in front of the ones that were there.
+    Prepended { turns: usize, items: usize },
+}
+
+impl EventEmitter<ConversationEvent> for Conversation {}
+
+impl Conversation {
+    fn new(thread: ThreadId, store: WeakEntity<Store>, cx: &mut Context<Self>) -> Self {
+        let closed = cx.on_release(|this, cx| {
+            let thread = this.thread;
+            let _ = this.store.update(cx, |store, _| store.closed(thread));
+        });
+        Self {
+            thread,
+            loaded: Loaded::Not,
+            asked_older: false,
+            missing: None,
+            store,
+            _closed: closed,
+        }
+    }
+
+    pub fn thread(&self) -> ThreadId {
+        self.thread
+    }
+
+    /// Why the turns before the first one are not shown.
+    pub fn missing(&self) -> Option<&str> {
+        self.missing.as_deref()
+    }
+
+    pub(crate) fn loaded(&self) -> &Loaded {
+        &self.loaded
+    }
+
+    pub fn transcript(&self) -> Option<&Transcript> {
+        match &self.loaded {
+            Loaded::Ready(transcript) => Some(transcript),
+            Loaded::Not | Loaded::Failed(_) => None,
+        }
+    }
+
+    /// Asks for the turns before the first one. Does nothing when there are none, or after it asked once.
+    pub fn load_older(&mut self, cx: &mut Context<Self>) {
+        let Some(before) = self
+            .transcript()
+            .filter(|t| t.page.more)
+            .and_then(|t| t.page.oldest())
+        else {
+            return;
+        };
+        if !std::mem::replace(&mut self.asked_older, true) {
+            let thread = self.thread;
+            let call = Call::Older { thread, before };
+            let asked = self
+                .store
+                .update(cx, |store, _| store.ask(call, Waiting::Older(thread)));
+            self.asked_older = asked.unwrap_or(false);
+        }
+    }
+
+    fn opened(&mut self, result: Result<Transcript, CallError>, cx: &mut Context<Self>) {
+        self.loaded = result.map_or_else(Loaded::Failed, Loaded::Ready);
+        self.asked_older = false;
+        self.missing = None;
+        self.tell(ConversationEvent::Reset, cx);
+    }
+
+    fn refused_older(&mut self, error: CallError, cx: &mut Context<Self>) {
+        self.missing = Some(error.message);
+        self.tell(ConversationEvent::Reset, cx);
+    }
+
+    fn apply(&mut self, change: Change, cx: &mut Context<Self>) {
+        if let Loaded::Ready(transcript) = &mut self.loaded {
+            transcript.apply(change.clone());
+            self.tell(ConversationEvent::Changed(change), cx);
+        }
+    }
+
+    /// `false` when it does not continue what is here.
+    fn append(&mut self, append: Append, cx: &mut Context<Self>) -> bool {
+        let Loaded::Ready(transcript) = &mut self.loaded else {
+            // The snapshot on its way has this text too.
+            return true;
+        };
+        let continues = transcript.append(&append).is_ok();
+        if continues {
+            self.tell(ConversationEvent::Appended(append), cx);
+        } else {
+            self.loaded = Loaded::Not;
+        }
+        continues
+    }
+
+    fn prepend(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.asked_older = false;
+        if let Loaded::Ready(transcript) = &mut self.loaded {
+            let (turns, items) = (page.turns.len(), page.items.len());
+            transcript.prepend(page);
+            self.tell(ConversationEvent::Prepended { turns, items }, cx);
+        }
+    }
+
+    fn tell(&mut self, event: ConversationEvent, cx: &mut Context<Self>) {
+        cx.emit(event);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    pub(crate) fn fake_connecting() -> (Self, smol::channel::Receiver<()>) {
+        let (restart, requests) = bounded(1);
+        (
+            Self::with(restart, Task::ready(()), Task::ready(())),
+            requests,
+        )
+    }
+
+    /// Connected to nobody. Returns what it sends, `Watch` aside; answer with `reply` and push with `push`.
+    pub(crate) fn fake(
+        shell: Shell,
+        cx: &mut Context<Self>,
+    ) -> (Self, smol::channel::Receiver<Vec<u8>>) {
+        let (send, sent) = smol::channel::unbounded();
+        let (mut store, _) = Self::fake_connecting();
+        store.receive(vec![Event::Up { send }], cx);
+        let (id, call) = next_call(&sent);
+        assert_eq!(call, Call::Watch);
+        store.reply(id, Ok(Reply::Shell(shell)), cx);
+        (store, sent)
+    }
+
+    pub(crate) fn push(&mut self, msg: ServerMsg, cx: &mut Context<Self>) {
+        self.receive(vec![Event::Message(Box::new(msg))], cx);
+    }
+
+    pub(crate) fn reply(
+        &mut self,
+        id: u64,
+        result: Result<Reply, CallError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.push(ServerMsg::Reply { id, result }, cx);
+    }
+}
+
+/// The next call that a `Store::fake` made.
+#[cfg(test)]
+pub(crate) fn next_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
+    match serde_json::from_slice(&sent.try_recv().unwrap()).unwrap() {
+        ClientMsg::Call { id, call } => (id, call),
+        other => panic!("not a call: {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests;

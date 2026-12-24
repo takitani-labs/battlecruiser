@@ -1,0 +1,210 @@
+use super::*;
+use crate::transcript::document::{Checkpoint, Document, Marker, Shape};
+
+const RICH: &str = r#"# Title
+
+A **bold *and italic*** ~~word~~ with `a b` and [the docs](https://example.org).
+Next line  
+and a hard break.
+
+3. one
+   - two
+
+     > in a quote
+
+     ```rust
+     let a = 1;
+     ```
+
+     | name | n |
+     |:---|---:|
+     | `a` | 2 |
+4. next
+
+- [ ] todo
+- [x] done
+
+---
+
+<div>literal</div>
+
+![photo](https://example.org/image) [later][ref] and https://a.org/a(b)).
+
+[ref]: mailto:hello@example.org
+"#;
+
+#[test]
+fn nested_blocks_and_inlines() {
+    let blocks = parse(RICH);
+    assert!(matches!(blocks[0].1, Block::Heading(1, _)));
+    let Block::Paragraph(text) = &blocks[1].1 else {
+        panic!()
+    };
+    assert_eq!(
+        text.text,
+        "A bold and italic word with a b and the docs.\nNext line\nand a hard break."
+    );
+    let has = |s: &str, test: fn(&Style) -> bool| {
+        text.spans
+            .iter()
+            .any(|(r, style)| &text.text[r.clone()] == s && test(style))
+    };
+    assert!(has("and italic", |s| s.bold && s.italic));
+    assert!(has("word", |s| s.strike));
+    assert!(has("a b", |s| s.code));
+    assert!(has("the docs", |s| s.link.as_deref()
+        == Some("https://example.org")));
+    let Block::List(Some(3), items) = &blocks[2].1 else {
+        panic!("{blocks:?}")
+    };
+    let Block::Item(_, outer) = &items[0] else {
+        panic!()
+    };
+    let Block::List(None, inner) = &outer[1] else {
+        panic!()
+    };
+    let Block::Item(_, nested) = &inner[0] else {
+        panic!()
+    };
+    assert!(matches!(
+        nested.as_slice(),
+        [
+            Block::Paragraph(_),
+            Block::Quote(_),
+            Block::Code(_),
+            Block::Table(..)
+        ]
+    ));
+    let doc = Document::parse(RICH, Checkpoint::default());
+    let rows = doc.rows;
+    for marker in [
+        Marker::Dot,
+        Marker::Number(3),
+        Marker::Number(4),
+        Marker::Task(false),
+        Marker::Task(true),
+    ] {
+        assert!(rows.iter().any(|r| r.marker.as_ref() == Some(&marker)));
+    }
+    assert!(
+        rows.iter()
+            .any(|r| r.indent == 2 && r.quotes == 1 && r.text.text == "in a quote")
+    );
+    assert!(rows.iter().any(|r| r.indent == 2
+        && matches!(r.shape, Shape::Code { .. })
+        && r.text.text == "let a = 1;"));
+    assert!(rows.iter().any(|r| r.indent == 2
+        && matches!(&r.shape,Shape::Table{columns,..} if columns[1].1==Alignment::Right)
+        && r.text.text == "a\t2"));
+    assert!(rows.iter().any(|r| matches!(r.shape, Shape::Rule)));
+    assert!(
+        rows.iter()
+            .any(|r| r.text.text.contains("<div>literal</div>"))
+    );
+    let last = &rows.last().unwrap().text;
+    assert_eq!(last.text, "photo later and https://a.org/a(b)).");
+    assert_eq!(
+        last.spans[0].1.link.as_deref(),
+        Some("https://example.org/image")
+    );
+    assert_eq!(
+        last.spans[1].1.link.as_deref(),
+        Some("mailto:hello@example.org")
+    );
+    assert_eq!(last.spans[2].1.link.as_deref(), Some("https://a.org/a(b)"));
+}
+
+#[test]
+fn links_have_safe_schemes_and_balanced_trailing_parentheses() {
+    let input = r#"https://a.,;:!? "http://b" (http://c/d(e)) <https://d> https://e`code`
+`https://no` [no](file:///tmp) [no](javascript:alert) [yes](mailto:a@b) <b>x</b>"#;
+    let doc = Document::parse(input, Checkpoint::default());
+    let text = &doc.rows[0].text;
+    assert!(text.text.contains("<b>x</b>"));
+    let urls: Vec<_> = text
+        .spans
+        .iter()
+        .filter_map(|(_, s)| s.link.as_deref())
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://a",
+            "http://b",
+            "http://c/d(e)",
+            "https://d",
+            "https://e",
+            "mailto:a@b"
+        ]
+    );
+    assert!(address("file:///home").is_none());
+    assert!(address("HtTpS://example.com").is_some());
+}
+
+#[test]
+fn every_prefix_can_be_extended() {
+    for source in [
+        RICH,
+        "one\r\rtwo\r\rthree\r\nfour\r\r\nlast",
+        "α\n\nβ\n\n一\n\nmore\n===\n\n    indented\n\n    again\n\nend\n",
+        "intro\n\n[a][b]\n\nmore\n\nlast\n\n[b]: https://a\n\n[a][b]",
+    ] {
+        let mut doc = Document::default();
+        for n in 0..=source.len() {
+            let prefix = String::from_utf8_lossy(&source.as_bytes()[..n]);
+            let whole = Document::parse(&prefix, Checkpoint::default());
+            if !source.is_char_boundary(n) {
+                continue;
+            }
+            let start = doc.start(&prefix);
+            let tail = Document::parse(&prefix[start.byte..], start);
+            doc.replace(start, tail);
+            assert_eq!(doc.rows, whole.rows, "at {n}: {prefix}");
+        }
+    }
+}
+
+#[test]
+fn code_with_brackets_keeps_the_checkpoint() {
+    let mut source = String::from("```\nfor x in items[1:]:\n{[key]: value}\n1[key]: x\n```\n\n");
+    source.push_str(&"paragraph\n\n".repeat(2000));
+    let doc = Document::parse(&source, Checkpoint::default());
+    source.push('x');
+    let start = doc.start(&source);
+    assert_eq!(doc.start(&format!("{source}\n{{[key]: value}}")), start);
+    assert_eq!(&source[start.byte..], "paragraph\n\nparagraph\n\nx");
+    assert_eq!(Document::parse(&source[start.byte..], start).rows.len(), 3);
+    for mark in ["", "> - ", "  1. ", "* > 2) "] {
+        let prefix = format!("{source}\n\n{mark}[a]");
+        let doc = Document::parse(&prefix, Checkpoint::default());
+        assert_eq!(doc.start(&(prefix + ": b")), Checkpoint::default());
+    }
+}
+
+#[test]
+fn list_items_have_a_gap_after_code_and_tables() {
+    for block in ["```\n  code\n  ```", "| h |\n  |---|\n  | v |"] {
+        let doc = Document::parse(&format!("- {block}\n- next\n- last"), Checkpoint::default());
+        let next = doc.rows.iter().find(|r| r.text.text == "next").unwrap();
+        assert!(next.gap, "{block}");
+        assert!(!doc.rows.last().unwrap().gap);
+    }
+}
+
+#[test]
+fn restarts_near_the_end_and_bounds_hostile_input() {
+    let source = "paragraph\n\n".repeat(1000);
+    let doc = Document::parse(&source, Checkpoint::default());
+    assert_eq!(doc.resume.row, 998);
+    let deep = format!("{}done", "> ".repeat(10_000));
+    let doc = Document::parse(&deep, Checkpoint::default());
+    assert!(doc.rows.iter().any(|s| s.text.text.contains("done")));
+    assert!(doc.rows.iter().all(|s| s.quotes <= 32));
+    let text = "🦀".repeat(262_144);
+    let doc = Document::parse(&text, Checkpoint::default());
+    assert!(doc.rows.iter().all(|r| r.text.text.len() <= 1536));
+    assert_eq!(
+        doc.rows.iter().map(|r| r.text.text.len()).sum::<usize>(),
+        text.len()
+    );
+}

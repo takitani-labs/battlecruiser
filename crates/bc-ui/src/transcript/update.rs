@@ -1,0 +1,426 @@
+use super::body::Body;
+use super::document::{Checkpoint, Document};
+use super::rows::{Key, Kind, PartId, Row, markdown_rows, missing, thinking_detail};
+use super::{Transcript, now};
+use crate::store::{CallFailed, ConversationEvent};
+use bc_proto::{Call, Content, Item, ItemId, Page, Part, Reply, ToolKind};
+use gpui::{AppContext as _, Context, ListOffset};
+use std::collections::HashMap;
+use std::ops::Range;
+
+fn item(page: &Page, id: ItemId) -> Option<&Item> {
+    let i = page.items.binary_search_by_key(&id, |i| i.id).ok()?;
+    page.items.get(i)
+}
+
+impl Transcript {
+    pub(super) fn changed(&mut self, event: &ConversationEvent, cx: &mut Context<Self>) {
+        let Some(open) = self.conversation().cloned() else {
+            return;
+        };
+        let Some(data) = open.read(cx).transcript() else {
+            self.list.splice(0..self.rows.len(), 0);
+            self.rows.clear();
+            self.cursor = None;
+            self.seeing = None;
+            cx.notify();
+            return;
+        };
+        let page = &data.page;
+        match event {
+            ConversationEvent::Appended(append) => {
+                if let Some(item) = item(page, append.item) {
+                    self.parse(item, true, cx);
+                    cx.notify();
+                }
+                return;
+            }
+            ConversationEvent::Prepended { turns, items } => {
+                let first = page
+                    .turns
+                    .get(*turns)
+                    .map(|t| t.id.0)
+                    .into_iter()
+                    .chain(page.items.get(*items).map(|i| i.id.0))
+                    .min()
+                    .unwrap_or(i64::MAX);
+                let older = &page.items[..(*items).min(page.items.len())];
+                for item in older {
+                    self.parse(item, false, cx);
+                }
+                self.model.accounts(page);
+                let turns = &page.turns[..(*turns).min(page.turns.len())];
+                let rows = self
+                    .model
+                    .page(turns, older, page.turns.last().map(|t| t.id), now());
+                let end = self.rows.partition_point(|row| row.before(first));
+                self.replace(0..end, rows);
+                cx.notify();
+                return;
+            }
+            ConversationEvent::Reset => {
+                self.loading = None;
+                self.parsing.clear();
+                self.model
+                    .documents
+                    .retain(|id, _| item(page, *id).is_some());
+                self.model.open.retain(|key| match *key {
+                    Key::Work(id) => page.turns.iter().any(|t| t.id == id),
+                    Key::Group(id) | Key::Call(id) | Key::Thinking(id) | Key::Message(id, _) => {
+                        item(page, id).is_some()
+                    }
+                    Key::Pending(id, _) => data.live.pending.iter().any(|p| p.request == id),
+                    Key::More((id, n), _) => item(page, id)
+                        .and_then(|i| i.parts.get(n as usize))
+                        .is_some(),
+                    _ => false,
+                });
+                for item in &page.items {
+                    self.parse(item, false, cx);
+                }
+            }
+            ConversationEvent::Changed(change) => {
+                for id in change
+                    .removed
+                    .iter()
+                    .copied()
+                    .chain(change.items.iter().map(|i| i.id))
+                {
+                    self.parsing.remove(&id);
+                    if let Some(item) = item(page, id) {
+                        self.parse(item, false, cx);
+                    } else {
+                        self.model.documents.remove(&id);
+                    }
+                }
+            }
+        }
+        self.model
+            .protect(page, &self.rows, self.list.is_following_tail());
+        self.model.accounts(page);
+        let mut again = vec![];
+        self.model.bodies.retain(|&(id, n), (part, result)| {
+            let Some(item) = item(page, id).filter(|i| i.parts.get(n as usize) == Some(part))
+            else {
+                return false;
+            };
+            // An answer marks a choice, and the text keeps its length.
+            let question =
+                matches!(&item.content, Content::Tool(t) if t.kind == ToolKind::Question);
+            let old = match event {
+                ConversationEvent::Reset => question || matches!(result, Some(Err(_))),
+                ConversationEvent::Changed(change) => {
+                    question && change.items.iter().any(|i| i.id == id)
+                }
+                _ => false,
+            };
+            let open = self.model.open.contains(&Key::Call(id));
+            if old && open {
+                again.push(((id, n), part.clone()));
+            }
+            !old || open
+        });
+        let top = self.list.logical_scroll_top();
+        let anchor = self.rows.get(top.item_ix).map(|r| r.key);
+        let from = match event {
+            ConversationEvent::Changed(change) if change.removed.is_empty() => {
+                let last = page.turns.last().map(|t| t.id);
+                if change.items.iter().all(|i| i.turn == last)
+                    && change.turns.iter().all(|t| Some(t.id) == last)
+                {
+                    // Adding a turn can remove the buttons on the preceding failure.
+                    page.turns
+                        .iter()
+                        .rev()
+                        .nth(usize::from(!change.turns.is_empty()))
+                        .map(|t| t.id)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let waiting: Vec<_> = self
+            .model
+            .open
+            .iter()
+            .filter_map(|k| match *k {
+                Key::Call(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        for (id, part) in again {
+            self.request_part(id, part, cx);
+        }
+        for id in waiting {
+            self.fetch(id, false, cx);
+        }
+        self.build(from, cx);
+        cx.notify();
+        if matches!(event, ConversationEvent::Reset) && !self.list.is_following_tail() {
+            if let Some(item_ix) = anchor.and_then(|key| self.index(key)) {
+                self.list.scroll_to(ListOffset { item_ix, ..top });
+            } else {
+                self.go_to_end(cx);
+            }
+        }
+    }
+
+    fn parse(&mut self, current: &Item, append: bool, cx: &Context<Self>) {
+        let id = current.id;
+        let (Content::Text(text) | Content::Thinking(text)) = &current.content else {
+            self.model.documents.remove(&id);
+            return;
+        };
+        if self.parsing.contains_key(&id) {
+            return;
+        }
+        let thinking = matches!(current.content, Content::Thinking(_));
+        let mut start = Checkpoint::default();
+        if append && let Some(doc) = self.model.documents.get(&id) {
+            if doc.bytes == text.len() {
+                return;
+            }
+            start = doc.start(text);
+        }
+        let tail = &text[start.byte..];
+        if tail.len() <= 8192 {
+            let doc = Document::parse(tail, start);
+            if append {
+                self.apply_tail(id, thinking, start, doc, cx);
+            } else {
+                self.model.documents.insert(id, doc);
+            }
+            return;
+        }
+        let tail = tail.to_owned();
+        let parse = cx.background_spawn(async move { Document::parse(&tail, start) });
+        let finish = cx.spawn(async move |view, cx| {
+            let doc = parse.await;
+            let _ = view.update(cx, |this, cx| {
+                this.parsing.remove(&id);
+                this.apply_tail(id, thinking, start, doc, cx);
+                cx.notify();
+                // Apply each finished parse before catching up with deltas that arrived during it.
+                if let Some(open) = this.conversation()
+                    && let Some(data) = open.read(cx).transcript()
+                    && let Some(latest) = item(&data.page, id)
+                {
+                    this.parse(latest, true, cx);
+                }
+            });
+        });
+        self.parsing.insert(id, finish);
+    }
+
+    fn apply_tail(
+        &mut self,
+        id: ItemId,
+        thinking: bool,
+        start: Checkpoint,
+        tail: Document,
+        cx: &Context<Self>,
+    ) {
+        let doc = self.model.documents.entry(id).or_default();
+        let old = doc.rows.len();
+        doc.replace(start, tail);
+        let Some(data) = self
+            .open
+            .as_ref()
+            .and_then(|(open, _)| open.read(cx).transcript())
+        else {
+            return;
+        };
+        let Some(current) = item(&data.page, id) else {
+            return;
+        };
+        if old > 0
+            && thinking
+            && let Content::Thinking(s) = &current.content
+        {
+            let header = Key::Thinking(id);
+            if let Some(row) = self.rows.iter_mut().rev().find(|r| r.key == header)
+                && let Kind::Fold { detail, .. } = &mut row.kind
+            {
+                *detail = thinking_detail(s);
+            }
+            if !self.model.open.contains(&header) {
+                return;
+            }
+        }
+        if old > 0
+            && let Some(last) = self
+                .rows
+                .iter()
+                .rposition(|r| r.key == Key::Answer(id, old - 1))
+            && let Some(first) = (last + 1).checked_sub(old)
+        {
+            let next = markdown_rows(id, thinking, start.row, &doc.rows[start.row..]).collect();
+            self.replace(first + start.row..last + 1, next);
+        } else {
+            self.model
+                .protect(&data.page, &self.rows, self.list.is_following_tail());
+            self.build(current.turn, cx);
+        }
+    }
+
+    fn build(&mut self, from: Option<bc_proto::TurnId>, cx: &Context<Self>) {
+        let Some(open) = self.conversation().map(|open| open.read(cx)) else {
+            return;
+        };
+        let Some(data) = open.transcript() else {
+            return;
+        };
+        let page = &data.page;
+        let (start, turn, first) = from.map_or((0, 0, 0), |id| {
+            (
+                self.rows.partition_point(|r| r.before(id.0)),
+                page.turns.partition_point(|t| t.id < id),
+                page.items.partition_point(|i| i.id.0 < id.0),
+            )
+        });
+        let mut rows = self.model.page(
+            &page.turns[turn..],
+            &page.items[first..],
+            page.turns.last().map(|t| t.id),
+            now(),
+        );
+        self.model.pending(data, &mut rows);
+        if start == 0
+            && let Some(why) = open.missing()
+        {
+            rows.insert(0, missing(why));
+        }
+        self.replace(start..self.rows.len(), rows);
+    }
+
+    pub(super) fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.build(None, cx);
+        cx.notify();
+    }
+
+    fn replace(&mut self, range: Range<usize>, next: Vec<Row>) {
+        let old = &self.rows[range.clone()];
+        let pre = old.iter().zip(&next).take_while(|(a, b)| a == b).count();
+        let post = old[pre..]
+            .iter()
+            .rev()
+            .zip(next[pre..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        if pre == old.len() && pre == next.len() {
+            return;
+        }
+        let old = &old[pre..old.len() - post];
+        let new = &next[pre..next.len() - post];
+        if let Some(key) = self.cursor
+            && old.iter().any(|r| r.key == key)
+            && !new.iter().any(|r| r.key == key)
+        {
+            self.cursor = None;
+        }
+        let offset = range.start + pre;
+        let mut before = 0;
+        let mut after = 0;
+        if !old.is_empty() && !new.is_empty() {
+            let positions: HashMap<_, _> =
+                old.iter().enumerate().map(|(i, r)| (r.key, i)).collect();
+            for (i, row) in new.iter().enumerate() {
+                if let Some(&j) = positions.get(&row.key)
+                    && j >= before
+                {
+                    if before != j || after != i {
+                        self.list
+                            .splice(offset + after..offset + after + (j - before), i - after);
+                    }
+                    if old[j] != *row {
+                        self.list.remeasure_items(offset + i..offset + i + 1);
+                    }
+                    before = j + 1;
+                    after = i + 1;
+                }
+            }
+        }
+        if before != old.len() || after != new.len() {
+            self.list.splice(
+                offset + after..offset + after + (old.len() - before),
+                new.len() - after,
+            );
+        }
+        let len = new.len();
+        self.rows.splice(
+            offset..offset + old.len(),
+            next.into_iter().skip(pre).take(len),
+        );
+    }
+
+    pub(super) fn fetch(&mut self, id: ItemId, retry: bool, cx: &mut Context<Self>) {
+        let Some(open) = self.conversation() else {
+            return;
+        };
+        let Some(data) = open.read(cx).transcript() else {
+            return;
+        };
+        let Some(call) = item(&data.page, id) else {
+            return;
+        };
+        let parts: Vec<_> = call
+            .parts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, part)| {
+                let key = (id, i as u32);
+                self.model
+                    .bodies
+                    .get(&key)
+                    .is_none_or(|(_, result)| retry && matches!(result, Some(Err(_))))
+                    .then(|| (key, part.clone()))
+            })
+            .collect();
+        for (id, part) in parts {
+            self.request_part(id, part, cx);
+        }
+    }
+
+    fn request_part(&mut self, id: PartId, part: Part, cx: &mut Context<Self>) {
+        let call = Call::Body {
+            item: id.0,
+            part: id.1,
+        };
+        let reply = self.store.update(cx, |store, _| store.call(call));
+        let (_, text) = (self.model.bodies.entry(id)).or_insert_with(|| (part.clone(), None));
+        // An old text stays until the new one is here, so that nothing on the screen moves.
+        if matches!(text, Some(Err(_))) {
+            *text = None;
+        }
+        let opened = self.opened.filter(|o| o.line == Key::Call(id.0));
+        cx.spawn(async move |view, cx| {
+            let result = match reply.await {
+                Ok(Reply::Body(text)) => {
+                    let format = part.format;
+                    Ok(cx
+                        .background_spawn(async move { Body::new(format, text) })
+                        .await)
+                }
+                Err(CallFailed::Refused(error)) => Err(error.message),
+                _ => Err("This output is not available.".into()),
+            };
+            let _ = view.update(cx, |this, cx| {
+                if let Some((stored, slot)) = this.model.bodies.get_mut(&id)
+                    && *stored == part
+                {
+                    *slot = Some(result);
+                    if this.model.open.contains(&Key::Call(id.0)) {
+                        if opened.is_some() {
+                            // The line that the person clicked stays where it is.
+                            this.list.scroll_to(this.list.logical_scroll_top());
+                            this.opened = opened;
+                        }
+                        this.rebuild(cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+}

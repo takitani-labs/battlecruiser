@@ -1,0 +1,648 @@
+#![cfg(test)]
+mod budgets;
+mod claude;
+mod support;
+use bc_proto::*;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::time::{Duration, Instant};
+use support::*;
+
+fn text(t: &Transcript) -> &str {
+    match t.page.items.last().map(|i| &i.content) {
+        Some(Content::Text(s)) => s,
+        _ => "",
+    }
+}
+
+#[test]
+fn stream_two_subscribers_and_one_joining_mid_character_sequence() {
+    let mut home = Home::new(
+        "in m1\nout begin\nout read\ngate go\nout text\nout olá\ngate next\nout  mundo\nout finish\nout done\neof",
+    );
+    let mut a = home.start();
+    a.start(&home);
+    let mut b = home.window();
+    let mut ta = a.open(T);
+    let mut tb = b.open(T);
+    home.gate("go");
+    a.fold(&mut ta, |t| text(t) == "olá");
+    b.fold(&mut tb, |t| text(t) == "olá");
+    let mut c = home.window();
+    let mut tc = c.open(T);
+    assert_eq!(ta, tb);
+    assert_eq!(tb, tc);
+    home.gate("next");
+    for (window, t) in [(&mut a, &mut ta), (&mut b, &mut tb), (&mut c, &mut tc)] {
+        let ServerMsg::Append(append) = window.message() else {
+            panic!()
+        };
+        assert_eq!(append.at, 4);
+        t.append(&append).unwrap();
+        window.fold(t, |t| t.live.activity == Activity::Resting);
+        assert_eq!(text(t), "olá mundo");
+    }
+    assert_eq!(ta, tb);
+    assert_eq!(tb, tc);
+    assert_eq!(tc, c.open(T));
+    home.stop(true);
+}
+
+#[test]
+fn death_signal_and_crash_recovery() {
+    let mut home = Home::new("in m1\nout begin\nout read\nout text\nout partial\nin m2\nhold");
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| text(t) == "partial");
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let pid = home.agent_pid("pid-a");
+    home.kill();
+    until(Duration::from_secs(1), || gone(pid).then_some(()));
+    let mut w = home.start();
+    let t = w.open(T);
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Failed(Failure::DaemonStopped)
+    );
+    assert_eq!(t.page.items.len(), 1);
+    assert_eq!(t.live.pending[0].state, PendingState::Unsure);
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    assert_eq!(w.open(T), t);
+    home.stop(true);
+}
+
+#[test]
+fn configure_waits_for_the_previous_exit_and_resumes() {
+    let mut home = Home::new(
+        "in m1\nout begin\nout read\nout session\nout done\neof\nout wake\nout done\ngate leave",
+    );
+    home.write(
+        "b/script",
+        "resume conversation\nin m2\nout begin\nout read\nout done\neof",
+    );
+    let mut w = home.start();
+    w.start(&home);
+    w.ended();
+    w.call(Call::Configure {
+        thread: T,
+        config: config(2),
+    });
+    w.call(send(2, 2));
+    let t = w.open(T);
+    assert_eq!(t.live.activity, Activity::Starting);
+    assert_eq!(t.live.pending.len(), 1);
+    assert!(!home.path("project/pid-b").exists());
+    home.gate("leave");
+    let t = w.ended();
+    assert_eq!(t.page.turns.len(), 2);
+    assert_eq!(t.page.turns[1].account, AccountId(2));
+    assert_eq!(
+        home.read("project/order"),
+        "start a\ninput\neof\nend a\nstart b\ninput\n"
+    );
+    home.stop(true);
+}
+
+fn preparing(script: &str) -> (Home, Window, fs::File) {
+    let mut home = Home::new(script);
+    let gate = fs::File::create(home.path("a/gate")).unwrap();
+    gate.lock().unwrap();
+    let mut w = home.start();
+    w.start(&home);
+    until(WAIT, || home.path("a/preparing").exists().then_some(()));
+    (home, w, gate)
+}
+
+#[test]
+fn retiring_during_preparation_returns_the_message_without_starting_an_agent() {
+    let (mut home, mut w, gate) = preparing("in m1");
+    w.request(Call::TakeBack {
+        thread: T,
+        request: RequestId::from_u128(1),
+    });
+    assert_eq!(w.open(T).live.pending.len(), 1);
+    let mut stop = home.greet(ClientMsg::Stop { if_idle: false });
+    assert_eq!(stop.message(), ServerMsg::Stopping);
+    let ServerMsg::Change(change) = w.message() else {
+        panic!("expected the pending message to disappear before the take-back reply");
+    };
+    assert!(change.live.unwrap().pending.is_empty());
+    assert!(matches!(
+        w.message(),
+        ServerMsg::Reply {
+            result: Ok(Reply::Done),
+            ..
+        }
+    ));
+    assert_eq!(w.result(Call::Watch).unwrap_err().code, ErrorCode::Stopping);
+    gate.unlock().unwrap();
+    stop.eof();
+    home.wait();
+    assert!(!home.read("log").contains("Starting agent"));
+}
+
+#[test]
+fn force_during_preparation_starts_no_agent() {
+    let (mut home, mut w, gate) = preparing("in m1");
+    w.call(Call::Stop {
+        thread: T,
+        force: true,
+    });
+    gate.unlock().unwrap();
+    home.stop(true);
+    assert!(!home.read("log").contains("Starting agent"));
+}
+
+#[test]
+fn commands_queued_during_preparation_reach_the_agent_in_order() {
+    let (mut home, mut w, gate) =
+        preparing("in m1\nin m2\nin m3\nout begin\nout read\nout read\nout read\nout done\neof");
+    w.call(send(2, 1));
+    w.call(send(3, 1));
+    gate.unlock().unwrap();
+    assert_eq!(w.ended().page.items.len(), 3);
+    home.stop(true);
+}
+
+#[test]
+fn a_panic_over_the_output_ends_the_turn_the_agent_and_its_commands() {
+    for child in ["child", "child own-group"] {
+        let mut home = Home::new(&format!("ignore\n{child}\ngate fail\nout panic\nhold"));
+        let mut w = home.start();
+        w.start(&home);
+        let agent = home.agent_pid("pid-a");
+        let child = home.agent_pid("child");
+        home.gate("fail");
+        until(Duration::from_secs(2), || gone(child).then_some(()));
+        let end = w.ended().page.turns.remove(0).end.unwrap();
+        assert!(matches!(
+            end.outcome,
+            Outcome::Failed(Failure::Agent { .. })
+        ));
+        home.stop(true);
+        assert!(gone(agent));
+    }
+}
+
+#[test]
+fn force_ends_a_command_in_a_group_of_its_own_also_when_the_agent_ends_at_once() {
+    for hung in ["ignore\n", ""] {
+        let script = format!("{hung}child own-group\nin m1\nout begin\nout read\nhold");
+        let mut home = Home::new(&script);
+        let mut w = home.start();
+        w.start(&home);
+        let agent = home.agent_pid("pid-a");
+        let child = home.agent_pid("child");
+        w.call(Call::Stop {
+            thread: T,
+            force: true,
+        });
+        until(Duration::from_secs(4), || gone(agent).then_some(()));
+        until(Duration::from_secs(1), || gone(child).then_some(()));
+        home.stop(true);
+    }
+}
+
+#[test]
+fn an_agent_that_ends_in_order_leaves_no_command_of_its_own() {
+    // Like `cargo run`, this command starts its program late: here when the agent is about to end.
+    let late = "until [ -e go ]; do sleep 0.01; done; \
+                sh -c 'printf %s $$ > new; mv new child; exec sleep 60'; true";
+    let turn = "in m1\nout begin\nout read";
+    for script in [
+        format!("child own-group\ngate child\n{turn}\nout done\neof"),
+        format!("run {late}\n{turn}\nout done\neof\ntouch go\ngate child"),
+    ] {
+        let mut home = Home::new(&script);
+        home.write("b/script", "");
+        let mut w = home.start();
+        w.start(&home);
+        w.ended();
+        w.call(Call::Configure {
+            thread: T,
+            config: config(2),
+        });
+        let child = home.agent_pid("child");
+        until(Duration::from_secs(1), || gone(child).then_some(()));
+        home.stop(true);
+    }
+    for script in [
+        format!("child own-group\ngate child\n{turn}\nin interrupt\nout done\neof"),
+        format!("{turn}\nin interrupt\nchild own-group\ngate child\nout done\neof"),
+        // This one does not say that the turn ended.
+        format!("{turn}\nin interrupt\nchild own-group\ngate child\neof"),
+    ] {
+        let mut home = Home::new(&script);
+        let mut w = home.start();
+        w.start(&home);
+        let mut t = w.open(T);
+        w.fold(&mut t, |t| t.live.pending.is_empty());
+        home.stop(false);
+        let child = home.agent_pid("child");
+        until(Duration::from_secs(1), || gone(child).then_some(()));
+    }
+}
+
+#[test]
+fn orderly_stop_interrupts_then_closes_then_signals_leader_then_kills_group() {
+    let mut home = Home::new(
+        "ignore\nchild\nin m1\nout begin\nout read\nout text\nout so far\nin m2\nin interrupt\neof\nhold",
+    );
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| text(t) == "so far");
+    let child = home.agent_pid("child");
+    let agent = home.agent_pid("pid-a");
+    w.call(send(2, 1));
+    let start = Instant::now();
+    let mut stop = home.greet(ClientMsg::Stop { if_idle: false });
+    assert_eq!(stop.message(), ServerMsg::Stopping);
+    assert_eq!(w.result(Call::Watch).unwrap_err().code, ErrorCode::Stopping);
+    stop.eof();
+    let elapsed = start.elapsed();
+    home.wait();
+    assert!((8.9..12.5).contains(&elapsed.as_secs_f32()), "{elapsed:?}");
+    assert!(gone(agent));
+    until(Duration::from_secs(1), || gone(child).then_some(()));
+    assert_eq!(
+        home.read("project/order"),
+        "start a\ninput\ninput\ninput\neof\nterm\n"
+    );
+    let t = home.start().open(T);
+    assert_eq!(text(&t), "so far");
+    assert_eq!(t.page.items.last().unwrap().status, Status::Stopped);
+    assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Failed(Failure::DaemonStopped)
+    );
+    home.stop(true);
+}
+
+#[test]
+fn orderly_sigterm_cancels_a_blocked_stdin_write() {
+    let mut home =
+        Home::new("ignore\nin m1\nout begin\nout read\ngate drain\npartial 1048576\neof");
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.pending.is_empty());
+    w.call(Call::Send {
+        request: RequestId::from_u128(2),
+        thread: T,
+        account: AccountId(1),
+        was: String::new(),
+        text: "x".repeat(1024 * 1024),
+    });
+    let mut stop = home.greet(ClientMsg::Stop { if_idle: false });
+    assert_eq!(stop.message(), ServerMsg::Stopping);
+    until(WAIT, || {
+        home.read("project/order").ends_with("term\n").then_some(())
+    });
+    home.gate("drain");
+    stop.eof();
+    home.wait();
+    assert!(home.read("project/order").ends_with("term\neof\nend a\n"));
+}
+
+#[test]
+fn force_escalates_and_closes_the_turn_immediately() {
+    let mut home = Home::new("ignore\nin m1\nout begin\nout read\nout text\nout force\nhold");
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| text(t) == "force");
+    let start = Instant::now();
+    w.call(Call::Stop {
+        thread: T,
+        force: true,
+    });
+    assert_eq!(
+        w.open(T).page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Stopped
+    );
+    for _ in 0..2 {
+        std::thread::sleep(Duration::from_millis(900));
+        w.call(Call::Stop {
+            thread: T,
+            force: true,
+        });
+    }
+    home.stop(true);
+    assert!((1.9..3.).contains(&start.elapsed().as_secs_f32()));
+    assert!(home.read("project/order").ends_with("term\n"));
+}
+
+#[test]
+fn stop_waits_for_a_starting_daemon() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+
+    let home = Home::new("");
+    fs::create_dir(home.path("state")).unwrap();
+    let lock = fs::File::create(home.path("state/lock")).unwrap();
+    let socket = home.path("state/socket");
+    for stale in [false, true] {
+        lock.lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut cmd = home.command();
+        let waiter =
+            std::thread::spawn(move || tx.send(cmd.arg("stop").status().unwrap()).unwrap());
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        if !stale {
+            let listener = UnixListener::bind(&socket).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let (mut client, _) = until(WAIT, || listener.accept().ok());
+            let mut line = String::new();
+            BufReader::new(&client).read_line(&mut line).unwrap();
+            assert_eq!(line.as_bytes(), encode(&ClientMsg::Stop { if_idle: false }));
+            client.write_all(&encode(&ServerMsg::Stopping)).unwrap();
+        }
+        lock.unlock().unwrap();
+        assert!(rx.recv_timeout(WAIT).unwrap().success());
+        waiter.join().unwrap();
+    }
+}
+
+#[test]
+fn single_instance_permissions_greeting_and_idle_stop() {
+    let mut home = Home::new("in m1\nout begin\nout read\ngate end\nout done\neof");
+    fs::create_dir(home.path("state")).unwrap();
+    fs::set_permissions(home.path("state"), fs::Permissions::from_mode(0o755)).unwrap();
+    home.write("state/socket", "stale");
+    let mut w = home.start();
+    for (name, mode) in [
+        ("state", 0o700),
+        ("state/socket", 0o600),
+        ("state/state.db", 0o600),
+    ] {
+        assert_eq!(
+            fs::metadata(home.path(name)).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+    assert!(home.command().arg("serve").status().unwrap().success());
+    assert!(home.read("log").contains("already running"));
+    let mut bad = home.greet(ClientMsg::Hello {
+        proto: PROTO + 1,
+        build: String::new(),
+    });
+    assert!(matches!(
+        bad.message(),
+        ServerMsg::Refused {
+            proto: PROTO,
+            running: 0,
+            ..
+        }
+    ));
+    bad.eof();
+    w.start(&home);
+    let mut stop = home.greet(ClientMsg::Stop { if_idle: true });
+    assert!(matches!(
+        stop.message(),
+        ServerMsg::Refused { running: 1, .. }
+    ));
+    stop.eof();
+    home.gate("end");
+    w.ended();
+    assert!(
+        home.command()
+            .args(["stop", "--if-idle"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    home.wait();
+}
+
+#[test]
+fn account_scan_and_canonical_projects() {
+    let mut home = Home::new("");
+    let mut w = home.start();
+    let Reply::Shell(s) = w.call(Call::Watch) else {
+        panic!()
+    };
+    assert_eq!(s.accounts.len(), 2);
+    let mut observer = home.window();
+    for present in [false, true] {
+        if present {
+            fs::create_dir(home.path("b")).unwrap();
+        } else {
+            fs::remove_dir(home.path("b")).unwrap();
+        }
+        observer.call(Call::Watch);
+        let ServerMsg::Account(a) = w.message() else {
+            panic!()
+        };
+        assert_eq!(a.id, AccountId(2));
+        assert_eq!(a.present, present);
+    }
+    let project = w.project(&home);
+    symlink(home.path("project"), home.path("shortcut")).unwrap();
+    assert_eq!(
+        w.call(Call::AddProject {
+            path: home.path("shortcut").display().to_string()
+        }),
+        Reply::Project(project)
+    );
+    let Reply::Shell(s) = w.call(Call::Watch) else {
+        panic!()
+    };
+    assert_eq!(s.projects.len(), 1);
+    assert_eq!(s.projects[0].name, "project");
+    w.call(Call::RemoveProject { project });
+    home.stop(true);
+}
+
+#[test]
+fn bad_client_frames_are_dropped_without_logging_text() {
+    let mut home = Home::new("");
+    home.start();
+    let mut bad = home.greet(ClientMsg::Call {
+        id: 1,
+        call: Call::Watch,
+    });
+    bad.eof();
+    for line in [b"secret prompt\n".to_vec(), vec![b'x'; MAX_CALL_BYTES + 1]] {
+        let mut w = home.window();
+        w.reader.get_mut().write_all(&line).unwrap();
+        w.eof();
+    }
+    assert!(!home.read("log").contains("secret prompt"));
+    home.stop(false);
+}
+
+#[test]
+fn folder_session_and_spawn_failures() {
+    for (model, missing, program) in [
+        (None, true, AGENT),
+        (Some("missing"), false, AGENT),
+        (None, false, "/no/such/agent"),
+    ] {
+        let mut home = Home::new("");
+        let mut cmd = home.command();
+        cmd.env("TEST_AGENT", program);
+        let mut w = home.spawn(cmd);
+        let project = w.project(&home);
+        if missing {
+            fs::remove_dir(home.path("project")).unwrap();
+        }
+        let mut config = config(1);
+        config.model = model.map(String::from);
+        w.call(Call::Start {
+            request: RequestId::nil(),
+            project,
+            config,
+            was: String::new(),
+            text: "test".into(),
+        });
+        let t = w.ended();
+        assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+        let outcome = &t.page.turns[0].end.as_ref().unwrap().outcome;
+        match (missing, model) {
+            (true, _) => assert!(matches!(outcome, Outcome::Failed(Failure::NoFolder { .. }))),
+            (_, Some(_)) => assert!(matches!(
+                outcome,
+                Outcome::Failed(Failure::NoProgram { .. })
+            )),
+            _ => assert!(
+                matches!(outcome,Outcome::Failed(Failure::Exited{code:None,signal:None,error}) if error.starts_with("/no/such/agent: "))
+            ),
+        }
+        home.stop(true);
+    }
+}
+
+#[test]
+fn drains_stderr_and_delivers_stdout_before_exit() {
+    let mut home = Home::new(&format!(
+        "in m1\nerr {}\nraw secret prompt\nout begin\nout read\nout text\nout kept\nexit 17",
+        "z".repeat(100_000)
+    ));
+    let mut w = home.start();
+    w.start(&home);
+    let t = w.ended();
+    assert_eq!(text(&t), "kept");
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Failed(Failure::Exited {
+            code: Some(17),
+            signal: None,
+            error: format!("{}\n", "z".repeat(2047))
+        })
+    );
+    assert!(!home.read("log").contains("secret prompt"));
+    home.stop(true);
+}
+
+#[test]
+fn daemon_signals_are_orderly_stops() {
+    for signal in [libc::SIGINT, libc::SIGTERM] {
+        let mut home = Home::new(
+            "in m1\nout begin\nout read\nout text\nout keep\nin interrupt\nout done\neof",
+        );
+        let mut w = home.start();
+        w.start(&home);
+        let mut t = w.open(T);
+        w.fold(&mut t, |t| text(t) == "keep");
+        assert_eq!(unsafe { libc::kill(home.pid() as i32, signal) }, 0);
+        home.wait();
+        assert_eq!(
+            home.read("project/order"),
+            "start a\ninput\ninput\neof\nend a\n"
+        );
+        let t = home.start().open(T);
+        assert_eq!(text(&t), "keep");
+        assert_eq!(
+            t.page.turns[0].end.as_ref().unwrap().outcome,
+            Outcome::Failed(Failure::DaemonStopped)
+        );
+        home.stop(true);
+    }
+}
+
+#[test]
+fn replacement_at_the_original_path_retires_the_daemon_at_rest() {
+    let mut home = Home::new("in m1\nout begin\nout read\ngate end\nout done\neof");
+    let program = home.path("local-daemon");
+    fs::copy(DAEMON, &program).unwrap();
+    let mut w = home.spawn(home.program(&program));
+    w.start(&home);
+    fs::rename(&program, home.path("old")).unwrap();
+    home.write("local-daemon", "new build");
+    assert_eq!(w.open(T).page.turns[0].end, None);
+    home.gate("end");
+    home.wait();
+    assert!(home.read("project/order").ends_with("eof\nend a\n"));
+    assert!(!home.path("state/socket").exists());
+}
+
+#[test]
+fn rejects_a_socket_path_over_the_unix_limit() {
+    let home = Home::new("");
+    let status = home
+        .command()
+        .env(home::HOME_VAR, home.path(&"x".repeat(105)))
+        .arg("serve")
+        .status()
+        .unwrap();
+    assert!(!status.success());
+    assert!(home.read("log").contains("107 bytes"));
+}
+
+#[test]
+fn agent_stderr_goes_to_the_window_and_database_but_never_the_log() {
+    let mut home = Home::new("in m1\nerr test-secret\nerr echoed m1\nerr could not start\nexit 1");
+    let mut w = home.start();
+    w.start(&home);
+    let t = w.ended();
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Failed(Failure::Exited {
+            code: Some(1),
+            signal: None,
+            error: "test-secret\nechoed m1\ncould not start\n".into()
+        })
+    );
+    let log = home.read("log");
+    assert!(
+        log.lines()
+            .any(|l| l == "Agent on thread 1 exited with code Some(1), signal None")
+    );
+    for line in ["test-secret", "echoed m1", "could not start"] {
+        assert!(!log.contains(line));
+    }
+    home.stop(true);
+    assert_eq!(home.start().open(T), t);
+    home.stop(true);
+}
+
+#[test]
+fn non_json_lines_reach_the_protocol() {
+    let mut home = Home::new(
+        "in m1\nout begin\nout read\nout text\nraw plain text\nout finish\nout done\neof",
+    );
+    let mut w = home.start();
+    w.start(&home);
+    assert_eq!(text(&w.ended()), "plain text");
+    assert!(!home.read("log").contains("invalid JSON"));
+    home.stop(true);
+}
+
+#[test]
+fn a_full_log_does_not_stop_the_daemon_or_agent() {
+    let mut home = Home::new("in m1\nout begin\nout read\nexit 1");
+    let mut cmd = home.command();
+    cmd.stderr(fs::File::options().write(true).open("/dev/full").unwrap());
+    let mut w = home.spawn(cmd);
+    w.start(&home);
+    assert_eq!(w.ended().page.items.len(), 1);
+    home.stop(true);
+}

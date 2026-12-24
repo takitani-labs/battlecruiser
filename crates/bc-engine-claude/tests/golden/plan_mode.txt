@@ -1,0 +1,23 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"6574a811-c85e-4414-8cf3-88278932fdb5","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(6574a811-c85e-4414-8cf3-88278932fdb5)
+Session("341f6994-e259-41f0-987f-4b35d31af077")
+#1 Running EnterPlanMode Other "EnterPlanMode" "" ""
+#1 Running EnterPlanMode Other "EnterPlanMode" "" "" | Plain "{}"
+#1 Done EnterPlanMode Other "EnterPlanMode" "" "" | Plain "{}" Plain "Entered plan mode. You should now focus on exploring the codebase and designing an implementation approach.\n\nRemember: DO NOT write or edit any files yet. This is a read-only exploration and planning phase."
+#2 Running Write Edit "Write" "" ""
+#2 Running Write Edit "Write compressed-hatching-yeti.md" "~/.claude-profiles/mock/plans" "" |
+#2 Done Write Edit "Create compressed-hatching-yeti.md" "~/.claude-profiles/mock/plans" "2 lines" | Source { from: 1 } "# Plan\n1. do it\n"
+#3 Running ExitPlanMode Other "ExitPlanMode" "" ""
+#3 Running ExitPlanMode Other "ExitPlanMode" "" "" | Plain "{\n  \"plan\": \"# Plan\\n1. do it\\n\",\n  \"planFilePath\": \"/home/dev/.claude-profiles/mock/plans/compressed-hatching-yeti.md\"\n}"
+Asked { ask: "de2fc5aa-a50f-47f5-9dfb-a5be789e3071", what: Approval { title: "Use ExitPlanMode", subject: "{\n  \"plan\": \"# Plan\\n1. do it\\n\",\n  \"planFilePath\": \"/home/dev/.claude-profiles/mock/plans/compressed-hatching-yeti.md\"\n}", reason: "" } }
+> {"type":"control_response","response":{"subtype":"success","request_id":"de2fc5aa-a50f-47f5-9dfb-a5be789e3071","response":{"behavior":"allow","updatedInput":{"plan":"# Plan\n1. do it\n","planFilePath":"/home/dev/.claude-profiles/mock/plans/compressed-hatching-yeti.md"}}}}
+#3 Done ExitPlanMode Other "ExitPlanMode" "" "" | Plain "{\n  \"plan\": \"# Plan\\n1. do it\\n\",\n  \"planFilePath\": \"/home/dev/.claude-profiles/mock/plans/compressed-hatching-yeti.md\"\n}" Plain "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: /home/dev/.claude-profiles/mock/plans/compressed-hatching-yeti.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n# Plan\n1. do it\n"
+#4 Running Bash Command "Run" "" ""
+#4 Running Bash Command "Run" "echo after plan" "" | Command "echo after plan"
+#4 Done Bash Command "Run" "echo after plan" "" | Command "echo after plan" Output "after plan"
+#5 Running Text("end")
+#5 Done Text("end")
+TurnEnded(Completed)

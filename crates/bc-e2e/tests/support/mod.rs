@@ -1,0 +1,306 @@
+use bc_proto::*;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub const DAEMON: &str = env!("CARGO_BIN_EXE_test-daemon");
+pub const AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+pub const T: ThreadId = ThreadId(1);
+pub const WAIT: Duration = Duration::from_secs(15);
+
+pub fn until<T>(timeout: Duration, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(result) = check() {
+            return result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Timed out waiting for a condition"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+pub fn gone(pid: i32) -> bool {
+    assert!(pid > 1);
+    unsafe {
+        libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG);
+        libc::kill(pid, 0) != 0
+    }
+}
+
+pub struct Home {
+    pub root: tempfile::TempDir,
+    child: Option<Child>,
+}
+
+impl Home {
+    pub fn new(script: &str) -> Self {
+        assert_eq!(
+            unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) },
+            0
+        );
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        for name in ["a", "b", "project"] {
+            fs::create_dir(root.path().join(name)).unwrap();
+        }
+        let home = Self { root, child: None };
+        home.write("a/script", script);
+        home
+    }
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.root.path().join(name)
+    }
+    pub fn write(&self, name: &str, data: &str) {
+        fs::write(self.path(name), data).unwrap();
+    }
+    pub fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.path(name)).unwrap()
+    }
+    pub fn gate(&self, name: &str) {
+        self.write(&format!("project/{name}"), "");
+    }
+    pub fn agent_pid(&self, name: &str) -> i32 {
+        until(WAIT, || {
+            fs::read_to_string(self.path(&format!("project/{name}")))
+                .ok()?
+                .parse()
+                .ok()
+        })
+    }
+    pub fn command(&self) -> Command {
+        self.program(Path::new(DAEMON))
+    }
+    pub fn program(&self, path: &Path) -> Command {
+        let mut cmd = Command::new(path);
+        cmd.env_clear()
+            .env("HOME", self.root.path())
+            .env(home::HOME_VAR, self.path("state"))
+            .env("TEST_AGENT", AGENT)
+            .stdin(Stdio::null())
+            .stderr(
+                fs::File::options()
+                    .create(true)
+                    .append(true)
+                    .open(self.path("log"))
+                    .unwrap(),
+            );
+        cmd
+    }
+    pub fn spawn(&mut self, mut cmd: Command) -> Window {
+        assert!(self.child.is_none());
+        let path = PathBuf::from(cmd.get_program());
+        cmd.arg("serve");
+        // An interrupted test runs no destructor.
+        let test = std::process::id();
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                match std::os::unix::process::parent_id() == test {
+                    true => Ok(()),
+                    false => Err(std::io::ErrorKind::NotFound.into()),
+                }
+            });
+        }
+        self.child = Some(until(WAIT, || match cmd.spawn() {
+            Ok(child) => Some(child),
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => None,
+            Err(e) => panic!("Could not launch test daemon: {e}"),
+        }));
+        self.connect(&path)
+    }
+    pub fn start(&mut self) -> Window {
+        self.spawn(self.command())
+    }
+    pub fn socket(&self) -> UnixStream {
+        let stream = until(Duration::from_secs(5), || {
+            UnixStream::connect(self.path("state/socket")).ok()
+        });
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        stream.set_write_timeout(Some(WAIT)).unwrap();
+        stream
+    }
+    pub fn greet(&self, message: ClientMsg) -> Window {
+        let mut stream = self.socket();
+        stream.write_all(&encode(&message)).unwrap();
+        Window {
+            reader: BufReader::new(stream),
+            next: 0,
+        }
+    }
+    pub fn window(&self) -> Window {
+        self.connect(Path::new(DAEMON))
+    }
+    fn connect(&self, path: &Path) -> Window {
+        let mut w = self.greet(ClientMsg::Hello {
+            proto: PROTO,
+            build: "test".into(),
+        });
+        assert_eq!(
+            w.message(),
+            ServerMsg::Welcome {
+                proto: PROTO,
+                build: home::build_of(path).unwrap()
+            }
+        );
+        w
+    }
+    pub fn pid(&self) -> u32 {
+        self.child.as_ref().unwrap().id()
+    }
+    pub fn kill(&mut self) {
+        let mut child = self.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    pub fn wait(&mut self) {
+        let child = self.child.as_mut().unwrap();
+        let status = until(WAIT, || child.try_wait().unwrap());
+        self.child = None;
+        assert!(status.success(), "{}", self.read("log"));
+    }
+    pub fn stop(&mut self, idle: bool) {
+        let mut w = self.greet(ClientMsg::Stop { if_idle: idle });
+        assert_eq!(w.message(), ServerMsg::Stopping);
+        w.eof();
+        self.wait();
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let failed = std::thread::panicking();
+        let running = self.child.is_some();
+        if running {
+            self.kill();
+        }
+        let mut left = vec![];
+        for name in ["pid-a", "pid-b", "child"] {
+            if let Some(pid) = fs::read_to_string(self.path(&format!("project/{name}")))
+                .ok()
+                .and_then(|v| v.parse::<i32>().ok())
+                && pid > 1
+                && !gone(pid)
+            {
+                left.push(pid);
+                unsafe {
+                    if libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == 0 {
+                        libc::kill(pid, libc::SIGKILL);
+                        libc::waitpid(pid, std::ptr::null_mut(), 0);
+                    }
+                }
+            }
+        }
+        if !failed {
+            assert!(
+                !running && left.is_empty(),
+                "Left a daemon or agents {left:?}"
+            );
+        }
+    }
+}
+
+pub struct Window {
+    pub reader: BufReader<UnixStream>,
+    next: u64,
+}
+pub fn config(account: i64) -> Config {
+    Config {
+        account: AccountId(account),
+        model: None,
+        effort: None,
+    }
+}
+pub fn send(n: u128, account: i64) -> Call {
+    Call::Send {
+        request: RequestId::from_u128(n),
+        thread: T,
+        account: AccountId(account),
+        was: String::new(),
+        text: format!("m{n}"),
+    }
+}
+
+impl Window {
+    pub fn message(&mut self) -> ServerMsg {
+        let mut line = vec![];
+        assert_ne!(
+            self.reader.read_until(b'\n', &mut line).unwrap(),
+            0,
+            "Daemon closed"
+        );
+        serde_json::from_slice(&line).unwrap()
+    }
+    pub fn eof(&mut self) {
+        assert_eq!(self.reader.read(&mut [0]).unwrap(), 0);
+    }
+    pub fn request(&mut self, call: Call) {
+        self.next += 1;
+        self.reader
+            .get_mut()
+            .write_all(&encode(&ClientMsg::Call {
+                id: self.next,
+                call,
+            }))
+            .unwrap();
+    }
+    pub fn result(&mut self, call: Call) -> Result<Reply, CallError> {
+        self.request(call);
+        loop {
+            if let ServerMsg::Reply { id, result } = self.message() {
+                assert_eq!(id, self.next);
+                return result;
+            }
+        }
+    }
+    pub fn call(&mut self, call: Call) -> Reply {
+        self.result(call).unwrap()
+    }
+    pub fn project(&mut self, home: &Home) -> ProjectId {
+        let path = home.path("project").display().to_string();
+        let Reply::Project(id) = self.call(Call::AddProject { path }) else {
+            panic!()
+        };
+        id
+    }
+    pub fn start(&mut self, home: &Home) {
+        let project = self.project(home);
+        assert_eq!(
+            self.call(Call::Start {
+                request: RequestId::from_u128(1),
+                project,
+                config: config(1),
+                was: String::new(),
+                text: "m1".into()
+            }),
+            Reply::Thread(T)
+        );
+    }
+    pub fn open(&mut self, thread: ThreadId) -> Transcript {
+        let Reply::Opened(t) = self.call(Call::Open { thread }) else {
+            panic!()
+        };
+        t
+    }
+    pub fn fold(&mut self, t: &mut Transcript, condition: impl Fn(&Transcript) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !condition(t) {
+            assert!(Instant::now() < deadline);
+            match self.message() {
+                ServerMsg::Change(change) => t.apply(change),
+                ServerMsg::Append(append) => t.append(&append).unwrap(),
+                _ => {}
+            }
+        }
+    }
+    pub fn ended(&mut self) -> Transcript {
+        let mut t = self.open(T);
+        self.fold(&mut t, |t| t.page.turns.last().unwrap().end.is_some());
+        t
+    }
+}

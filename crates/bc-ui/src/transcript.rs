@@ -1,0 +1,423 @@
+//! What was said and done in the open thread.
+
+mod body;
+mod document;
+mod draw;
+mod failure;
+mod interaction;
+mod markdown;
+mod rows;
+mod selection;
+mod update;
+
+use crate::format::now;
+use crate::keys::{self, context};
+use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
+use crate::theme::Themed as _;
+use crate::widgets::{self, Type as _};
+use bc_proto::{Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
+use gpui::{
+    App, Context, Entity, EventEmitter, FocusHandle, FollowMode, InteractiveElement as _,
+    IntoElement, ListAlignment, ListState, MouseButton, ParentElement as _, Pixels, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, list,
+    prelude::FluentBuilder as _, px,
+};
+use gpui_component::scroll::ScrollableElement as _;
+use rows::{Key, Kind, Model, Row};
+use selection::{Frame, Selection};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+pub struct Transcript {
+    store: Entity<Store>,
+    open: Option<(Entity<Conversation>, Subscription)>,
+    _subscriptions: [Subscription; 2],
+    focus: FocusHandle,
+    rows: Vec<Row>,
+    model: Model,
+    list: ListState,
+    metrics: Option<(Pixels, f32)>,
+    following: bool,
+    cursor: Option<Key>,
+    /// The line that a person has just opened, until the start of what it holds is in sight.
+    opened: Option<Opened>,
+    selection: Selection,
+    frame: Rc<Frame>,
+    hovered: Option<Key>,
+    refresh: Option<(i64, Task<()>)>,
+    horizontal: HashMap<Key, Pixels>,
+    parsing: HashMap<ItemId, Task<()>>,
+    loading: Option<Task<()>>,
+    unseen: bool,
+    seeing: Option<(TurnId, Task<()>)>,
+    seen: Option<TurnId>,
+    clock: widgets::Clock,
+}
+
+#[derive(Clone, Copy)]
+struct Opened {
+    /// The last of its rows, with the height that this had.
+    line: Key,
+    height: Pixels,
+    /// What came below it and all that it showed.
+    next: Option<Key>,
+}
+
+pub enum TranscriptEvent {
+    /// A failure offers another account.
+    PickAccount,
+    /// The message goes back into the composer.
+    TakeBack(RequestId),
+    /// Escape: back to the composer.
+    Leave,
+}
+
+impl EventEmitter<TranscriptEvent> for Transcript {}
+
+impl Transcript {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let active = cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.seeing = None;
+                this.selection.release();
+                this.clock.set(None, cx);
+            }
+            cx.notify();
+        });
+        let changed = cx.subscribe(&store, |this, _, event: &StoreEvent, cx| {
+            if this.open.is_none() {
+                return;
+            }
+            match event {
+                StoreEvent::Accounts => {
+                    this.account_info(cx);
+                    this.rebuild(cx);
+                }
+                StoreEvent::Threads => {
+                    let before = (this.unseen, this.model.account);
+                    this.thread_info(cx);
+                    if before.1 != this.model.account {
+                        this.rebuild(cx);
+                    } else if before.0 != this.unseen {
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            }
+        });
+        let list = ListState::new(0, ListAlignment::Top, px(2100.));
+        list.set_follow_mode(FollowMode::Tail);
+        Self {
+            store,
+            open: None,
+            _subscriptions: [active, changed],
+            focus: cx.focus_handle(),
+            list,
+            rows: vec![],
+            model: Model::default(),
+            metrics: None,
+            following: true,
+            cursor: None,
+            opened: None,
+            selection: Selection::default(),
+            frame: Rc::default(),
+            hovered: None,
+            refresh: None,
+            horizontal: HashMap::new(),
+            parsing: HashMap::new(),
+            loading: None,
+            unseen: false,
+            seeing: None,
+            seen: None,
+            clock: widgets::Clock::default(),
+        }
+    }
+
+    pub fn show(&mut self, conversation: Option<Entity<Conversation>>, cx: &mut Context<Self>) {
+        if self.conversation() == conversation.as_ref() {
+            return;
+        }
+        self.open = conversation.map(|open| {
+            let changed = cx.subscribe(&open, |this, _, event: &ConversationEvent, cx| {
+                this.changed(event, cx)
+            });
+            (open, changed)
+        });
+        self.model = Model::default();
+        self.list.splice(0..self.rows.len(), 0);
+        self.rows.clear();
+        self.hovered = None;
+        self.refresh = None;
+        self.horizontal.clear();
+        self.cursor = None;
+        self.selection = Selection::default();
+        self.seen = None;
+        self.seeing = None;
+        self.loading = None;
+        self.parsing.clear();
+        self.account_info(cx);
+        self.thread_info(cx);
+        self.go_to_end(cx);
+        if let Some(open) = self.conversation() {
+            if matches!(open.read(cx).loaded(), Loaded::Not) {
+                self.loading = Some(cx.spawn(async move |view, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(150))
+                        .await;
+                    let _ = view.update(cx, |this, cx| {
+                        this.loading = None;
+                        cx.notify();
+                    });
+                }));
+            } else {
+                self.changed(&ConversationEvent::Reset, cx);
+            }
+        }
+    }
+
+    fn conversation(&self) -> Option<&Entity<Conversation>> {
+        self.open.as_ref().map(|(entity, _)| entity)
+    }
+
+    fn account_info(&mut self, cx: &App) {
+        self.model.names = self
+            .store
+            .read(cx)
+            .accounts()
+            .map(|a| (a.id, a.name.clone()))
+            .collect();
+    }
+
+    fn thread_info(&mut self, cx: &App) {
+        let thread = self
+            .conversation()
+            .and_then(|open| self.store.read(cx).thread(open.read(cx).thread()));
+        self.model.account = thread.map(|t| t.config.account);
+        self.unseen = thread.is_some_and(|t| t.unseen);
+        if !self.unseen {
+            self.seeing = None;
+        }
+    }
+
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
+    pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        if self.cursor.is_none() {
+            self.cursor = self.visible_cursor(true);
+            cx.notify();
+        }
+    }
+
+    pub fn page(&mut self, down: bool, cx: &mut Context<Self>) {
+        let distance = (self.list.viewport_bounds().size.height - px(42.)).max(px(1.));
+        self.list.scroll_by(if down { distance } else { -distance });
+        self.cursor = None;
+        cx.notify();
+    }
+
+    pub fn go_to_end(&mut self, cx: &mut Context<Self>) {
+        self.list.set_follow_mode(FollowMode::Tail);
+        self.cursor = None;
+        cx.notify();
+    }
+
+    fn after_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let following = self.list.is_following_tail();
+        if self.following != following {
+            self.following = following;
+            cx.notify();
+        }
+        self.reveal_opened(cx);
+        if self.cursor.is_none()
+            && self.focus.is_focused(window)
+            && let Some(key) = self.visible_cursor(true)
+        {
+            self.cursor = Some(key);
+            cx.notify();
+        }
+        if self.list.logical_scroll_top().item_ix < 8
+            && let Some(open) = self.conversation()
+        {
+            open.update(cx, |open, cx| open.load_older(cx));
+        }
+        let active = window.is_window_active();
+        let counting = active
+            && self.visible().any(|(row, _)| {
+                matches!(
+                    row.kind,
+                    Kind::Call {
+                        status: Status::Running,
+                        ..
+                    }
+                )
+            });
+        self.clock
+            .set(counting.then_some(Duration::from_secs(1)), cx);
+        self.hover(window.mouse_position(), cx);
+        let changes = self.visible().filter_map(|(row, _)| match row.kind {
+            Kind::Failure { refresh, .. } => refresh,
+            _ => None,
+        });
+        let refresh = changes.min().filter(|_| active);
+        if self.refresh.as_ref().map(|(at, _)| *at) != refresh {
+            self.refresh = refresh.map(|at| {
+                let wait = Duration::from_millis(at.saturating_sub(now()).max(0) as u64);
+                let timer = cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(wait).await;
+                    let _ = view.update(cx, |this, cx| {
+                        this.refresh = None;
+                        this.rebuild(cx);
+                    });
+                });
+                (at, timer)
+            });
+        }
+        let turn = self.visible_end(window, cx);
+        if self.seeing.as_ref().map(|(id, _)| *id) == turn {
+            return;
+        }
+        self.seeing = turn.map(|id| {
+            let timer = cx.spawn_in(window, async move |view, cx| {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let _ = view.update_in(cx, |this, window, cx| {
+                    if let Some(open) = this.conversation()
+                        && this.visible_end(window, cx) == Some(id)
+                    {
+                        let thread = open.read(cx).thread();
+                        this.mark_seen(thread, id, cx);
+                    }
+                    this.seeing = None;
+                });
+            });
+            (id, timer)
+        });
+    }
+
+    fn mark_seen(&mut self, thread: ThreadId, turn: TurnId, cx: &mut Context<Self>) {
+        self.seen = Some(turn);
+        let reply = self
+            .store
+            .update(cx, |store, _| store.call(Call::Seen { thread, turn }));
+        cx.spawn(async move |view, cx| {
+            if !matches!(reply.await, Ok(Reply::Done)) {
+                let _ = view.update(cx, |this, _| {
+                    if this.seen == Some(turn) {
+                        this.seen = None;
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn visible_end(&self, window: &Window, cx: &App) -> Option<TurnId> {
+        if !self.unseen || !window.is_window_active() || !self.parsing.is_empty() {
+            return None;
+        }
+        let turns = &self.conversation()?.read(cx).transcript()?.page.turns;
+        let turn = turns.iter().rev().find(|turn| turn.end.is_some())?;
+        let failed = matches!(turn.end.as_ref()?.outcome, Outcome::Failed(_));
+        // The bounds come from sums over the whole list, which are not exact.
+        let bottom = self.list.viewport_bounds().bottom() + px(1.);
+        let shown = self.visible().any(|(row, bounds)| {
+            bounds.bottom() < bottom
+                && match (row.key, &row.kind) {
+                    (Key::Footer(id), _) => id == turn.id && !failed,
+                    (Key::Failure(id, _), Kind::Failure { last, .. }) => id == turn.id && *last,
+                    _ => false,
+                }
+        });
+        (shown && self.seen != Some(turn.id)).then_some(turn.id)
+    }
+}
+
+impl Render for Transcript {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = (window.rem_size(), window.scale_factor());
+        if self
+            .metrics
+            .replace(metrics)
+            .is_some_and(|previous| previous != metrics)
+        {
+            self.list.remeasure();
+        }
+        self.frame = Rc::default();
+        self.selection.resolve(&self.rows);
+        cx.defer_in(window, |this, window, cx| this.after_draw(window, cx));
+        let label = self
+            .conversation()
+            .and_then(|open| match open.read(cx).loaded() {
+                Loaded::Not if self.loading.is_none() => Some("Loading conversation".to_string()),
+                Loaded::Failed(e) => Some(e.message.clone()),
+                _ => None,
+            });
+        let list = list(
+            self.list.clone(),
+            cx.processor(|this, ix, window, cx| this.row(ix, window, cx)),
+        )
+        .size_full()
+        .pb(px(8.));
+        let p = cx.palette();
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .track_focus(&self.focus)
+            .key_context(context::TRANSCRIPT)
+            .t14()
+            .text_color(p.text)
+            .on_action(cx.listener(|this, _: &keys::Up, _, cx| this.arrow(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::Down, _, cx| this.arrow(true, cx)))
+            .on_action(cx.listener(|this, _: &keys::First, _, cx| this.home(cx)))
+            .on_action(cx.listener(|this, _: &keys::Last, _, cx| this.go_to_end(cx)))
+            .on_action(cx.listener(|this, _: &keys::PageUp, _, cx| this.page(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| this.page(true, cx)))
+            .on_action(cx.listener(|this, _: &keys::Pick, _, cx| this.enter(cx)))
+            .on_action(cx.listener(|this, _: &keys::CopyRow, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &keys::Back, _, cx| this.escape(cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.selection.release()),
+            )
+            .child(list)
+            .child(self.drag_listener(cx))
+            .vertical_scrollbar(&self.list)
+            .when_some(label, |d, text| {
+                d.child(div().absolute().top(px(16.)).left(px(16.)).child(text))
+            })
+            .when(!self.following, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(px(12.))
+                        .left_0()
+                        .right_0()
+                        .px(px(20.))
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div().w_full().max_w(px(860.)).flex().justify_end().child(
+                                div().bg(p.raised).occlude().child(
+                                    widgets::button(
+                                        "go-to-end",
+                                        "Go to the end",
+                                        widgets::Look::Secondary,
+                                        cx,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| this.go_to_end(cx))),
+                                ),
+                            ),
+                        ),
+                )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests;

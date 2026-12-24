@@ -1,0 +1,13 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"7bdc7c01-6aea-474a-a486-6833abdbeb90","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(7bdc7c01-6aea-474a-a486-6833abdbeb90)
+Session("612b0917-5068-49ee-b076-669fd51f82bf")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "slow" "echo start; sleep 20" "" | Command "echo start; sleep 20"
+Background(["slow"])
+#1 Running Bash Command "slow" "echo start; sleep 20" "background" | Command "echo start; sleep 20" Output "start" file="/tmp/claude-1000/-home-dev-demo/612b0917-5068-49ee-b076-669fd51f82bf/tasks/buliltpcr.output"
+#2 Running Text("end")
+#2 Done Text("end")
+TurnEnded(Completed)

@@ -1,0 +1,24 @@
+[package]
+name = "bc-e2e"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+bc-daemon = { path = "../bc-daemon" }
+bc-engine.workspace = true
+bc-engine-claude.workspace = true
+bc-proto.workspace = true
+libc.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[dev-dependencies]
+bc-ui = { path = "../bc-ui" }
+gpui = { workspace = true, features = ["test-support"] }
+rusqlite.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

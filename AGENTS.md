@@ -19,9 +19,9 @@ battlecruiser (GPUI window) ──Unix socket──> battlecruiserd (daemon) ─
 ```
 
 - The daemon owns all state and all child processes. The window holds no state that cannot be rebuilt from the daemon.
-- Every message between the two is defined in `bc-proto`. A second client (the phone, in milestone 7) must be able to use the same messages.
-- Each engine translates one vendor protocol into `bc-proto` events. Complexity belongs in the engine; the daemon core and the UI stay simple.
-- A provider instance is an engine plus a home directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `KIMI_CODE_HOME` and the like). Several instances of the same engine are normal.
+- Every message between the two is defined in `bc-proto`. A second client (the phone, in milestone 6) must be able to use the same messages.
+- Each engine translates one vendor protocol into the events of `bc-engine`. It is a plain state machine: the daemon runs the process. Complexity belongs in the engine; the daemon core and the UI stay simple.
+- An account is an engine plus a home directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `KIMI_CODE_HOME` and the like). Several accounts of one engine are normal. Their settings can hold tokens: never log them or send them to the window.
 
 The crate layout is in `PLAN.md`.
 
@@ -30,7 +30,7 @@ The crate layout is in `PLAN.md`.
 This machine runs many agent sessions at once, some of them the developer's real work.
 
 1. **Do not kill by pattern.** Never `pkill -f` or kill a PID found by matching a name or path. Kill only a PID you spawned yourself.
-2. **Do not write to live agent data.** `~/.claude-profiles/*`, `~/.codex-profiles/*`, `~/.kimi-code*`, `~/.t3/userdata` and `~/.config/herdr` belong to running tools. Reading or copying from them is fine. Tests and dev runs use a temporary home directory or fixtures under the repo.
+2. **Do not write to live agent data.** `~/.claude-profiles/*`, `~/.codex-profiles/*`, `~/.kimi-code*`, `~/.t3/userdata` and `~/.config/herdr` belong to running tools. Reading or copying from them is fine. Tests and dev runs use a temporary home directory, with a `BATTLECRUISER_HOME` of their own, or fixtures under the repo.
 3. **Do not spend the developer's quota in tests.** Engine tests replay recorded sessions. A test that calls a real agent CLI must be opt-in and marked as such.
 
 ## Reference code
@@ -56,16 +56,19 @@ Rules for using them:
 
 ## Working here
 
-Until milestone 0 lands the repo has no code. Milestone 0 sets up these commands, and from then on they are the checks to run before calling work done:
+The checks to run before calling work done:
 
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo xtask perf             # when the change can cost time or memory
+cargo xtask perf --daemon fake
 ```
 
-- Run the checks on what you changed. CI owns the full run, including the performance checks.
-- A user-visible change needs one pass in the running app: open the window, walk the flow, look at the result.
+- Run the checks on what you changed. CI owns the full run, including both performance checks. Those need sway, wtype, Vulkan and a fallback font. Their limits are in `PLAN.md`.
+- A user-visible change needs one pass in the running app: open the window, walk the flow, look at the result. `cargo run --locked -p bc-ui --example fake-daemon` plays a daemon with a thread for every kind of row, so that UI work needs no agent. Build the window separately so GPUI test support stays out of it.
+- To run the daemon with recorded Claude sessions, build `cargo build --locked -p bc-e2e --bin fake-claude` and set `BATTLECRUISER_CLAUDE` to its absolute path. Put the name of a recording from `crates/bc-engine-claude/tests/fixtures`, without the extension, in each test account's `fixture` file.
 - When you add a list, test it with far more items than seem reasonable (thousands of threads, hundreds of folders).
 
 ## Taste

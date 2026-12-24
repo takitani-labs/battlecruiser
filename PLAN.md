@@ -14,48 +14,53 @@ This is a new codebase. The previous Battlecruiser (Next.js, Go agent, Postgres,
 - A native window in Rust and GPUI (`battlecruiser`) talks to the daemon over a Unix socket. No webview.
 - Agents are driven through their structured protocols. A PTY is used only for the terminal tab.
 
-Cargo workspace, six crates:
+Cargo workspace:
 
 | Crate | Role |
 |---|---|
 | `bc-proto` | Messages between daemon and clients |
-| `bc-daemon` | Projects, threads, persistence, engine supervision |
+| `bc-engine` | What the daemon knows about a vendor: how to start a session, and what its lines mean |
 | `bc-engine-claude` | Claude Code over `stream-json` |
-| `bc-engine-codex` | Codex over `app-server` |
-| `bc-engine-acp` | Any agent that speaks the Agent Client Protocol |
+| `bc-engine-codex` | Codex over `app-server` (milestone 2) |
+| `bc-engine-acp` | Any agent that speaks the Agent Client Protocol (milestone 2) |
+| `bc-daemon` | Projects, threads, persistence, agent processes |
 | `bc-ui` | The GPUI client |
+| `bc-e2e` | Tests that run the real programs against a stand-in for the agent |
+| `xtask` | `cargo xtask perf`, the performance checks |
 
 ## Milestones
 
-Each milestone ends with something usable. Do them in order.
+Each milestone ends with something usable. Do them in order. Milestones 0 and 1 have landed and are v0.
 
 | # | Delivers | Done when |
 |---|---|---|
-| 0 | Workspace, CI that runs tests and the performance checks, an empty GPUI window connected to the daemon | The window opens and shows daemon status |
-| 1 | One thread with Claude over `stream-json`, with account profiles | I can chat, see tool calls, and resume the same session under another profile |
-| 2 | Sidebar of projects and threads, virtualized, with fuzzy search; import of existing Claude and Codex sessions | All my projects and old sessions are listed, with nothing cut off |
-| 3 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
-| 4 | Subagent panel per thread | The subagent tree updates live |
-| 5 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
-| 6 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
-| 7 | Remote access from a phone | I can follow and answer a thread over Tailscale |
+| 0 | Workspace, CI that runs tests and the performance checks, a GPUI window connected to the daemon | The window opens and shows what the daemon knows |
+| 1 | Threads with Claude over `stream-json` on several accounts; the sidebar of all threads, virtualized, with a filter; adding any folder as a project | I can chat, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
+| 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
+| 3 | Subagent panel per thread | The subagent tree updates live |
+| 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
+| 5 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
+| 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
 
 ## Rules for every milestone
 
 - No list is ever truncated silently. Long lists are virtualized and searchable over the full set.
 - Full access is the default permission mode. Approval UI stays minimal.
-- Account profiles are a core concept: one home directory per provider instance, and switching account inside a thread resumes the session.
+- Accounts are a core concept: an account is an engine plus a home directory, and a thread that moves to another account keeps its conversation.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.
 
 ## Performance budgets
 
-Measured in CI from milestone 0 on, on Linux.
+`cargo xtask perf` checks them on a release build in a headless Wayland session of its own, on Linux. It launches the window with the real daemon, and with `--daemon fake` with sample data. Scrolling, streaming and idling always use the sample data. CI has no GPU and renders in software.
 
-| Budget | Target |
-|---|---|
-| Launch to first frame | under 200 ms |
-| Memory, daemon plus window, idle | under 150 MB |
-| Sidebar with 1,000 threads | scrolls and filters without dropped frames |
+| Check | GPU | Software |
+|---|---|---|
+| First frame after spawning the window, median | < 200 ms | < 400 ms |
+| Idle RSS of window and daemon combined, median | < 150 MB | < 230 MB |
+| Draw time, p95 for each scroll direction, transcript and streamed answer | <= 5.5 ms | Report only |
+| Draws during 10 seconds with transcript focus | 0 | 0 |
+
+The medians use 20 launches after two warmups. Sway reports the first frame. RSS is sampled one second later. The sidebar has 1,000 threads and the open transcript loads at least 10,000 items. Every measured action must draw, and the streamed turn must append text and complete.
 
 Baselines measured on the development workstation on 2026-12-23: T3 Code used 1,415 MB across 11 processes and wrote about 100 MB of trace logs in 90 minutes; herdr used 228 MB across 3 processes.
 
@@ -70,20 +75,19 @@ Scope comes from how the tools are used today, read from the herdr session and t
 
 ## Out of scope
 
-Scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, voice, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
+Importing old sessions, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, voice, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
 
 ## Decisions
 
-- GPUI comes through the `takitani-labs/gpui-component` fork, which pins a Zed revision. Fallback: the `gpui-pre` crate, as monocode does.
+- GPUI comes from the Zed revision that the `takitani-labs/gpui-component` fork uses. Fallback: the `gpui-pre` crate, as monocode does.
 - Persistence is SQLite through `rusqlite`.
-- Linux and Wayland first. Other platforms only after milestone 7.
+- Linux and Wayland first. Other platforms only after milestone 6.
 - Code and docs are in English.
 
 ## Open questions
 
-- OpenCode and Muse: do they speak ACP well enough for `bc-engine-acp`, or does each need its own engine? Decide during milestone 3.
-- Importing sessions: which on-disk formats of Claude and Codex history are stable enough to read directly. Decide during milestone 2.
-- Remote client for milestone 7: a small web client served by the daemon, or a second native client.
+- OpenCode and Muse: do they speak ACP well enough for `bc-engine-acp`, or does each need its own engine? Decide during milestone 2.
+- Remote client for milestone 6: a small web client served by the daemon, or a second native client.
 
 ## Risks
 

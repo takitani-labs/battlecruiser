@@ -1,0 +1,20 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"7b1f14b7-ab5b-402e-8e65-0b48b551a23b","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/nosuchcommand x"}]}}
+TurnStarted { by_agent: false }
+Read(7b1f14b7-ab5b-402e-8e65-0b48b551a23b)
+Session("07ed7275-8c5f-40e1-a4a8-c88ae5afaa88")
+#1 Running Text("ok")
+#1 Done Text("ok")
+TurnEnded(Completed)
+> {"type":"user","uuid":"affc8ce9-2bf4-4f11-a1d1-06a1c029108c","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/home/x/y.txt"}]}}
+TurnStarted { by_agent: false }
+Read(affc8ce9-2bf4-4f11-a1d1-06a1c029108c)
+#2 Running Text("ok")
+#2 Done Text("ok")
+TurnEnded(Completed)
+> {"type":"user","uuid":"ae69ad3e-5d26-483e-ab97-4eebbabb09ea","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/cost"}]}}
+TurnStarted { by_agent: false }
+Read(ae69ad3e-5d26-483e-ab97-4eebbabb09ea)
+#3 Done Notice(Said { warning: false, text: "Estimated cost:        $0.0016\nTotal duration (API):  0s\nTotal duration (wall): 0s\nTotal code changes:    0 lines added, 0 lines removed\nUsage by model:\n     claude-opus-5-6:  200 input, 40 output, 0 cache read, 0 cache write ($0.0016)\nPrompt cache (main):   2 requests · 0% of input tokens from cache · no misses · no prompt caching reported by the API" })
+TurnEnded(Completed)

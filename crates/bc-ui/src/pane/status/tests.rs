@@ -1,0 +1,135 @@
+use super::*;
+use bc_proto::{AccountId, Live, Page, Turn, TurnId};
+
+#[test]
+fn messages_and_priority() {
+    let turn = Turn {
+        id: TurnId(2),
+        by_agent: false,
+        at: 0,
+        account: AccountId(1),
+        end: None,
+    };
+    let retry = Activity::Retrying {
+        attempt: 3,
+        of: 10,
+        at: 8000,
+        why: "Claude's API is busy".into(),
+    };
+    for (activity, ask, now, text) in [
+        (Activity::Stopping { since: 0 }, true, 0, "Stopping"),
+        (retry.clone(), true, 0, "Claude is waiting for your answer"),
+        (
+            retry.clone(),
+            false,
+            5,
+            "Retrying in 8s, try 3 of 10. Claude's API is busy.",
+        ),
+        (retry, false, 8000, "Retrying now, try 3 of 10."),
+        (
+            Activity::Compacting,
+            false,
+            0,
+            "Compacting the conversation",
+        ),
+        (Activity::Starting, false, 0, "Claude Code is starting"),
+        (Activity::Working, false, 252000, "Working for 4m 12s"),
+    ] {
+        let t = Transcript {
+            page: Page {
+                turns: vec![turn.clone()],
+                ..Page::default()
+            },
+            live: Live {
+                activity,
+                background: vec!["server".into()],
+                ..Live::default()
+            },
+        };
+        assert_eq!(describe(&t, ask, None).text(now), text);
+    }
+    let mut t = Transcript::default();
+    assert_eq!(describe(&t, false, None), Line::Idle);
+    assert_eq!(describe(&t, false, Some("Next".into())).text(0), "Next");
+    t.live.background = vec!["npm run dev".into(), "reviewer agent".into()];
+    assert_eq!(
+        describe(&t, false, Some("Next".into())).text(0),
+        "2 running in the background: npm run dev, reviewer agent"
+    );
+}
+
+#[test]
+fn only_the_stop_that_works_is_offered() {
+    for (line, time, escape, stop) in [
+        (Line::Stopping(10), 10009, true, None),
+        (Line::Stopping(10), 10010, true, Some(("Force stop", true))),
+        (
+            Line::Working(0, String::new()),
+            0,
+            true,
+            Some(("Stop  Esc", false)),
+        ),
+        (
+            Line::Working(0, String::new()),
+            0,
+            false,
+            Some(("Stop  Ctrl+.", false)),
+        ),
+        (
+            Line::Background("server".into()),
+            0,
+            false,
+            Some(("Stop", true)),
+        ),
+        (Line::Waiting, 0, false, None),
+        (Line::Idle, 0, false, None),
+    ] {
+        assert_eq!(line.stop(time, escape), stop);
+    }
+}
+
+#[test]
+fn the_last_running_call_yields_to_an_unread_message() {
+    use bc_proto::{Item, ItemId, Pending, Tool, ToolKind};
+    let mut t = super::super::tests::running(Live::default());
+    for (id, label, status) in [
+        (5, "Read", Status::Running),
+        (6, "Edit", Status::Running),
+        (7, "Run", Status::Done),
+    ] {
+        t.page.items.push(Item {
+            id: ItemId(id),
+            turn: Some(TurnId(4)),
+            at: 0,
+            ended: None,
+            status,
+            content: Content::Tool(Tool {
+                name: "tool".into(),
+                label: label.into(),
+                kind: ToolKind::Command,
+                detail: String::new(),
+                note: String::new(),
+                changed: None,
+            }),
+            parts: vec![],
+        });
+    }
+    for (state, expected) in [
+        (
+            PendingState::Waiting,
+            "Claude reads your message at its next step",
+        ),
+        (PendingState::NotSent, "Edit"),
+        (PendingState::Unsure, "Edit"),
+    ] {
+        t.live.pending = vec![Pending {
+            request: RequestId::nil(),
+            text: String::new(),
+            state,
+        }];
+        assert_eq!(
+            describe(&t, false, None),
+            Line::Working(t.page.turns[0].at, expected.into())
+        );
+    }
+}

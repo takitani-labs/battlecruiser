@@ -1,0 +1,29 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"1592484b-47b9-48fa-b5f3-6ea291115695","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN use an agent"}]}}
+TurnStarted { by_agent: false }
+Read(1592484b-47b9-48fa-b5f3-6ea291115695)
+Session("e3590471-a1f4-4aec-925c-97dcfee9a01b")
+#1 Running Text("Starting ")
++1 "an agent."
+#1 Done Text("Starting an agent.")
+#2 Running Agent Agent "Agent" "" ""
+#2 Running Agent Agent "Agent: Check it" "general-purpose" "" | Markdown "SUBAGENT-PROMPT do it"
+Background(["Check it"])
+#2 Running Agent Agent "Agent: Check it" "general-purpose" ""
+#3 Running Text("main ")
++3 "reply 2"
+#3 Done Text("main reply 2")
+TurnEnded(Completed)
+#4 in #2 Done Text("Let me look at it.")
+#5 in #2 Running Bash Command "say hi" "echo hi" "" | Command "echo hi"
+#2 Running Agent Agent "Agent: Check it" "Running say hi" ""
+#5 in #2 Done Bash Command "say hi" "echo hi" "" | Command "echo hi" Output "hi"
+#6 in #2 Done Text("SUB REPORT: all fine")
+#2 Done Agent Agent "Agent: Check it" "general-purpose" "1 call" | Markdown "SUBAGENT-PROMPT do it" Markdown "SUB REPORT: all fine"
+Background([])
+TurnStarted { by_agent: true }
+#7 Running Text("main ")
++7 "reply 3"
+#7 Done Text("main reply 3")
+TurnEnded(Completed)

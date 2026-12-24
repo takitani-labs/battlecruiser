@@ -1,0 +1,18 @@
+//! The window. It keeps nothing that the daemon could not give it again.
+
+pub mod assets;
+pub mod bench;
+mod format;
+mod keys;
+pub mod link;
+mod marks;
+mod pane;
+mod picker;
+mod rank;
+pub mod shell;
+pub mod store;
+pub mod theme;
+mod transcript;
+mod widgets;
+
+pub use keys::bind as bind_keys;

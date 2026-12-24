@@ -1,0 +1,412 @@
+use super::*;
+
+#[gpui::test]
+fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
+    use gpui::Action;
+    use keys::*;
+    let (_, cx) = setup(cx, snapshot(1));
+    let labels = SHORTCUTS
+        .iter()
+        .flat_map(|(_, group)| group.iter())
+        .copied()
+        .collect::<Vec<_>>();
+    let check = |label: &str, action: &dyn Action| {
+        let key = labels.iter().find(|(_, name)| *name == label).unwrap().0;
+        let name = key
+            .to_ascii_lowercase()
+            .replace('+', "-")
+            .replace("esc", "escape");
+        for chord in name.split(", ") {
+            let bindings =
+                cx.read(|cx| cx.all_bindings_for_input(&[Keystroke::parse(chord).unwrap()]));
+            assert!(
+                bindings.iter().any(|b| b.action().partial_eq(action)),
+                "{chord}: {label}"
+            );
+        }
+    };
+    check("New thread", &NewThread);
+    check("Choose a project", &NewThreadIn);
+    check("Add project", &AddProject);
+    check("Filter threads", &FilterThreads);
+    check("Show or hide the sidebar", &ToggleSidebar);
+    check("Next thread", &NextThread);
+    check("Previous thread", &PreviousThread);
+    check("Go to the next thread that needs you", &NextNeedsYou);
+    check("Rename thread", &RenameThread);
+    check("Choose an account", &PickAccount);
+    check("Choose a model", &PickModel);
+    check("Choose effort", &PickEffort);
+    check("Stop the turn", &StopTurn);
+    check("Close or go back", &Back);
+    check("Focus the next part", &NextPart);
+    check("Focus the previous part", &PreviousPart);
+    check("Show keys", &ShowKeys);
+    check("Copy a transcript row", &CopyRow);
+    check("Toggle a choice", &Toggle);
+    check("Open or expand", &Pick);
+    check("Answer", &Pick);
+    check("Add or open the project", &Pick);
+    check("Stop when empty", &Back);
+    for (label, shift) in [("Send", false), ("New line", true)] {
+        check(
+            label,
+            &gpui_component::input::Enter {
+                secondary: false,
+                shift,
+            },
+        );
+    }
+    check("Open the folder", &Descend);
+    check("Go up one folder", &Ascend);
+    for (label, key, action) in [
+        (
+            "Move by row",
+            "Up, Down",
+            [Up.boxed_clone(), keys::Down.boxed_clone()],
+        ),
+        (
+            "Move by page",
+            "PageUp, PageDown",
+            [PageUp.boxed_clone(), PageDown.boxed_clone()],
+        ),
+        (
+            "First or last row",
+            "Home, End",
+            [First.boxed_clone(), Last.boxed_clone()],
+        ),
+        (
+            "Allow or deny",
+            "Y, N",
+            [Allow.boxed_clone(), Deny.boxed_clone()],
+        ),
+    ] {
+        assert!(labels.contains(&(key, label)));
+        for (name, expected) in key.split(", ").zip(action) {
+            let key = Keystroke::parse(&name.to_ascii_lowercase()).unwrap();
+            assert!(cx.read(|cx| {
+                cx.all_bindings_for_input(&[key])
+                    .iter()
+                    .any(|b| b.action().partial_eq(&*expected))
+            }));
+        }
+    }
+    assert!(labels.contains(&("Ctrl+1 to Ctrl+9", "Open that row")));
+    assert!(labels.contains(&("1 to 9", "Pick a choice")));
+    for i in 1..=9 {
+        for (name, action) in [
+            (format!("ctrl-{i}"), OpenRow(i - 1).boxed_clone()),
+            (i.to_string(), Choose(i - 1).boxed_clone()),
+        ] {
+            let key = Keystroke::parse(&name).unwrap();
+            assert!(cx.read(|cx| {
+                cx.all_bindings_for_input(&[key])
+                    .iter()
+                    .any(|b| b.action().partial_eq(&*action))
+            }));
+        }
+    }
+}
+
+use bc_proto::{
+    Activity, Answer, Ask, AskId, Choice, End, Failure, Live, Model, OpenAsk, Outcome, Pending,
+    PendingState, Question, RequestId, Transcript, Turn, TurnId,
+};
+
+const ONE: ThreadId = ThreadId(1);
+const TWO: ThreadId = ThreadId(2);
+
+impl Fixture {
+    fn opened(&self, thread: ThreadId, t: Transcript, cx: &mut VisualTestContext) {
+        loop {
+            let (id, call) = next_call(&self.sent);
+            match call {
+                Call::Close { .. } => self.reply(id, Reply::Done, cx),
+                Call::Open { thread: id_thread } if id_thread == thread => {
+                    self.reply(id, Reply::Opened(t), cx);
+                    break;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let (id, call) = next_call(&self.sent);
+        assert!(matches!(call, Call::Draft { .. }));
+        self.reply(id, Reply::Draft(String::new()), cx);
+    }
+
+    fn sent(&self, thread: ThreadId, expected: &str) {
+        let Call::Send {
+            thread: id, text, ..
+        } = self.call().1
+        else {
+            panic!()
+        };
+        assert_eq!(id, thread);
+        assert_eq!(text, expected);
+    }
+}
+
+fn settings() -> Snapshot {
+    let mut s = snapshot(1);
+    s.accounts[0].model = Some("opus".into());
+    s.accounts[0].models.push(Model {
+        id: "opus".into(),
+        name: "Opus".into(),
+        efforts: vec!["high".into()],
+    });
+    s.accounts.push(Account {
+        id: AccountId(2),
+        name: "work".into(),
+        ..s.accounts[0].clone()
+    });
+    s
+}
+
+#[gpui::test]
+fn composer_and_dialogs_stop_the_turn_without_switching_threads(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    let live = Live {
+        activity: Activity::Working,
+        ..Default::default()
+    };
+    app.opened(
+        ONE,
+        Transcript {
+            live,
+            ..Default::default()
+        },
+        cx,
+    );
+    for open in ["", "ctrl-shift-n", "ctrl-o", "ctrl-/", "f2"] {
+        key(cx, open);
+        if open == "ctrl-o" {
+            assert!(matches!(app.call().1, Call::ListFolder { .. }));
+        }
+        key(cx, "ctrl-.");
+        let (id, stop) = app.call();
+        assert_eq!(
+            stop,
+            Call::Stop {
+                thread: ONE,
+                force: false
+            }
+        );
+        app.reply(id, Reply::Done, cx);
+        if !open.is_empty() {
+            key(cx, "ctrl-tab ctrl-2 ctrl-n ctrl-shift-m");
+            assert!(app.dialog(cx));
+            assert_eq!(app.showing(cx), Some(Showing::Thread(ONE)));
+            key(cx, "escape");
+        }
+        focused(cx, context::COMPOSER);
+    }
+}
+
+#[gpui::test]
+fn shortcuts_open_the_corresponding_menu_and_apply_the_selection(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, settings());
+    app.opened(ONE, Transcript::default(), cx);
+    for (keys, expected) in [
+        (
+            "ctrl-shift-a",
+            Config {
+                account: AccountId(2),
+                ..thread(1).config
+            },
+        ),
+        (
+            "ctrl-k ctrl-shift-m",
+            Config {
+                model: Some("opus".into()),
+                ..thread(1).config
+            },
+        ),
+        (
+            "shift-f6 ctrl-shift-e",
+            Config {
+                effort: Some("high".into()),
+                ..thread(1).config
+            },
+        ),
+    ] {
+        key(cx, keys);
+        focused(cx, context::PICKER);
+        key(cx, "down enter");
+        let (id, call) = app.call();
+        assert_eq!(
+            call,
+            Call::Configure {
+                thread: ONE,
+                config: expected
+            }
+        );
+        app.reply(id, Reply::Done, cx);
+        focused(cx, context::COMPOSER);
+    }
+}
+
+#[gpui::test]
+fn clicking_a_waiting_thread_shows_its_question_without_stealing_focus(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    app.opened(ONE, Transcript::default(), cx);
+    app.push(
+        ServerMsg::Thread(Thread {
+            state: State::Question,
+            ..thread(2)
+        }),
+        cx,
+    );
+    click(cx, 50., 98.);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
+    let question = Question {
+        header: "Indentation".into(),
+        text: "Tabs or spaces?".into(),
+        multi: false,
+        choices: ["Tabs", "Spaces"]
+            .map(|label| Choice {
+                label: label.into(),
+                text: String::new(),
+                preview: None,
+            })
+            .into(),
+    };
+    let mut t = Transcript::default();
+    t.live.asks.push(OpenAsk {
+        id: AskId(8),
+        ask: Ask::Questions(vec![question]),
+    });
+    app.opened(TWO, t, cx);
+    assert!(cx.debug_bounds("card").is_some());
+    focused(cx, context::COMPOSER);
+    focused(cx, "Input");
+    key(cx, "ctrl-j y n");
+    focused(cx, context::CARD);
+    key(cx, "a");
+    focused(cx, context::COMPOSER);
+    key(cx, "ctrl-j 2 enter");
+    assert_eq!(
+        app.call().1,
+        Call::Answer {
+            thread: TWO,
+            ask: AskId(8),
+            answer: Answer::Choices(vec![vec!["Spaces".into()]])
+        }
+    );
+    focused(cx, context::COMPOSER);
+    key(cx, "enter");
+    app.sent(TWO, "a");
+}
+
+#[gpui::test]
+fn typing_outside_a_field_reaches_the_composer_from_the_first_key(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    app.opened(ONE, Transcript::default(), cx);
+    key(cx, "shift-f6 a");
+    focused(cx, context::COMPOSER);
+    key(cx, "f6 b");
+    focused(cx, context::COMPOSER);
+    key(cx, "c enter");
+    app.sent(ONE, "abc");
+}
+
+#[gpui::test]
+fn space_presses_the_button_with_the_focus(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    app.opened(ONE, Transcript::default(), cx);
+    key(cx, "ctrl-k");
+    while !cx.update(|w, _| in_part(w, context::BUTTON)) {
+        cx.update(|w, cx| w.focus_next(cx));
+    }
+    let at = cx.update(|w, cx| w.focused(cx));
+    key(cx, "space");
+    assert_eq!(cx.update(|w, cx| w.focused(cx)), at);
+    assert!(!app.dialog(cx));
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: Keystroke::parse("space").unwrap(),
+    });
+    cx.run_until_parked();
+    assert!(app.dialog(cx));
+}
+
+#[gpui::test]
+fn a_failure_in_the_transcript_opens_the_account_menu(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, settings());
+    let mut t = Transcript::default();
+    t.page.turns.push(Turn {
+        id: TurnId(3),
+        account: AccountId(1),
+        by_agent: false,
+        at: 0,
+        end: Some(End {
+            at: 1,
+            outcome: Outcome::Failed(Failure::Limit {
+                name: "weekly limit".into(),
+                until: None,
+            }),
+        }),
+    });
+    app.opened(ONE, t, cx);
+    key(cx, "shift-f6 end enter");
+    focused(cx, context::PICKER);
+    key(cx, "down enter");
+    assert_eq!(
+        app.call().1,
+        Call::Configure {
+            thread: ONE,
+            config: Config {
+                account: AccountId(2),
+                ..thread(1).config
+            }
+        }
+    );
+}
+
+#[gpui::test]
+fn take_back_returns_to_the_original_field_across_a_thread_switch(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    let request = RequestId::new_v4();
+    let mut t = Transcript::default();
+    t.live.pending.push(Pending {
+        request,
+        text: "original".into(),
+        state: PendingState::Waiting,
+    });
+    app.opened(ONE, t, cx);
+    key(cx, "shift-f6 end enter");
+    let (id, call) = app.call();
+    assert_eq!(
+        call,
+        Call::TakeBack {
+            thread: ONE,
+            request
+        }
+    );
+    key(cx, "ctrl-2");
+    app.opened(TWO, Transcript::default(), cx);
+    key(cx, "b");
+    app.reply(id, Reply::Done, cx);
+    key(cx, "enter");
+    app.sent(TWO, "b");
+    key(cx, "ctrl-1 enter");
+    app.sent(ONE, "original");
+}
+
+#[gpui::test]
+fn the_caret_is_in_sight_after_a_long_paste_into_any_field(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, settings());
+    app.opened(ONE, Transcript::default(), cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("project".repeat(50)));
+    for open in ["ctrl-k", "ctrl-shift-a", "ctrl-o", "f2"] {
+        key(cx, open);
+        key(cx, "ctrl-v");
+        let caret = cx.update(|w, cx| {
+            let field = w.focused_input(cx).unwrap();
+            let input = field.read(cx);
+            assert!(input.cursor() >= 350);
+            input.range_to_bounds(&(input.cursor()..input.cursor()))
+        });
+        let window = cx.update(|w, _| w.viewport_size().width);
+        assert!(caret.unwrap().right() < window, "{open} {caret:?}");
+        key(cx, "escape escape");
+    }
+}

@@ -1,0 +1,15 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"051548d1-eebe-47d2-87f6-41bf77725321","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(051548d1-eebe-47d2-87f6-41bf77725321)
+Session("8460ccfe-14ae-48a6-9bb2-538db57b1fc6")
+#1 Running Text("one ")
++1 "two three "
+Retrying { attempt: 1, of: 10, after: 582ms, why: "There is no connection to Claude's API" }
+Working
+Removed(Key(1))
+#2 Running Text("ONE ")
++2 "TWO THREE FOUR"
+#2 Done Text("ONE TWO THREE FOUR")
+TurnEnded(Completed)

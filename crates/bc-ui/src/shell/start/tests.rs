@@ -1,0 +1,157 @@
+use super::*;
+use crate::link::Event;
+use crate::shell::dialog::Dialog;
+use crate::shell::tests::{click, focused, key, mount, setup, snapshot};
+use bc_proto::{Call, Reply, ServerMsg, Shell as Snapshot};
+use gpui::TestAppContext;
+
+#[gpui::test]
+fn empty_states_count_only_accounts_still_present(cx: &mut TestAppContext) {
+    let mut data = snapshot(0);
+    data.projects.clear();
+    let (app, cx) = setup(cx, data.clone());
+    app.store
+        .read_with(cx, |s, _| assert_eq!(screen(s, 1), Start::NoProjects));
+    data.accounts[0].present = false;
+    app.push(ServerMsg::Account(data.accounts.remove(0)), cx);
+    app.store.read_with(cx, |s, _| {
+        assert_eq!(
+            screen(s, s.accounts().filter(|a| a.present).count()),
+            Start::NoAccounts
+        )
+    });
+    click(cx, 55., 130.);
+    focused(cx, context::ADD_PROJECT);
+    key(cx, "escape ctrl-n");
+    focused(cx, context::ADD_PROJECT);
+}
+
+#[gpui::test]
+fn empty_list_and_start_button_offer_all_projects(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(0));
+    assert_eq!(app.showing(cx), None);
+    app.store
+        .read_with(cx, |s, _| assert_eq!(screen(s, 1), Start::NoThread));
+    key(cx, "ctrl-n");
+    focused(cx, context::PICKER);
+    key(cx, "escape");
+    click(cx, 55., 130.);
+    focused(cx, context::PICKER);
+    key(cx, "escape");
+    click(cx, 555., 380.);
+    focused(cx, context::PICKER);
+    key(cx, "escape");
+    app.push(ServerMsg::ProjectGone(ProjectId(2)), cx);
+    app.push(ServerMsg::ProjectGone(ProjectId(3)), cx);
+    key(cx, "ctrl-n");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1))));
+    app.push(ServerMsg::ProjectGone(ProjectId(1)), cx);
+    assert_eq!(app.showing(cx), None);
+    focused(cx, context::SHELL);
+}
+
+#[gpui::test]
+fn delayed_start_error_then_snapshot(cx: &mut TestAppContext) {
+    let store = cx.new(|_| Store::fake_connecting().0);
+    let (shell, cx) = mount(cx, store.clone());
+    cx.executor().advance_clock(Duration::from_millis(299));
+    cx.run_until_parked();
+    assert!(!shell.read_with(cx, |s, _| s.starting));
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(shell.read_with(cx, |s, _| s.starting));
+    let lost = |why: &str| {
+        Event::Down(Down::Unreachable {
+            why: why.into(),
+            log: Some("daemon.log".into()),
+        })
+    };
+    store.update(cx, |s, cx| s.receive(vec![lost("not found")], cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        let shown = Start::Unreachable("not found", Some("daemon.log"));
+        assert_eq!(screen(s, 0), shown);
+        assert_eq!(warning(s), None);
+    });
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |s, cx| s.receive(vec![Event::Up { send }], cx));
+    let (id, call) = crate::store::next_call(&sent);
+    assert_eq!(call, Call::Watch);
+    store.update(cx, |s, cx| s.reply(id, Ok(Reply::Shell(snapshot(5))), cx));
+    cx.run_until_parked();
+    focused(cx, context::COMPOSER);
+    store.update(cx, |s, cx| s.receive(vec![lost("gone")], cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(warning(s), Some((UNREACHABLE, "gone", Some("daemon.log"))))
+    });
+    assert_eq!(
+        shell.read_with(cx, |s, cx| s.pane.read(cx).showing()),
+        Some(Showing::Thread(ThreadId(1)))
+    );
+}
+
+#[gpui::test]
+fn incompatible_versions_block_the_window_until_reconnected(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, Snapshot::default());
+    key(cx, "ctrl-o");
+    for (down, n) in [
+        (Down::OtherVersion { running: 2 }, Some(2)),
+        (Down::OtherVersion { running: 0 }, Some(0)),
+        (Down::OldWindow, None),
+    ] {
+        app.store
+            .update(cx, |s, cx| s.receive(vec![Event::Down(down)], cx));
+        cx.run_until_parked();
+        key(cx, "escape ctrl-k ctrl-o ctrl-n f6 ctrl-/ tab escape");
+        app.shell.read_with(cx, |s, _| {
+            assert!(
+                matches!(&s.layer.as_ref().unwrap().content, Dialog::Version { running, .. } if *running == n)
+            )
+        });
+    }
+    let (send, _sent) = smol::channel::unbounded();
+    app.store
+        .update(cx, |s, cx| s.receive(vec![Event::Up { send }], cx));
+    cx.run_until_parked();
+    assert!(app.shell.read_with(cx, |s, _| s.layer.is_none()));
+}
+
+#[gpui::test]
+fn quit_keeps_text_that_is_not_saved_once(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    key(cx, "x");
+    let down = Event::Down(Down::OtherVersion { running: 2 });
+    app.store.update(cx, |s, cx| s.receive(vec![down], cx));
+    cx.run_until_parked();
+    for windows in [1, 0] {
+        let at = cx.debug_bounds("quit").unwrap().center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        assert_eq!(cx.windows().len(), windows);
+    }
+}
+
+#[gpui::test]
+fn restart_is_only_offered_for_an_older_daemon(cx: &mut TestAppContext) {
+    let (store, restarts) = Store::fake_connecting();
+    let store = cx.new(|_| store);
+    let (_, cx) = mount(cx, store.clone());
+    for down in [
+        Down::OtherVersion { running: 1 },
+        Down::OtherVersion { running: 1 },
+        Down::OldWindow,
+    ] {
+        store.update(cx, |s, cx| s.receive(vec![Event::Down(down.clone())], cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("quit").is_some());
+        if down == Down::OldWindow {
+            assert!(cx.debug_bounds("restart").is_none());
+        } else {
+            let at = cx.debug_bounds("restart").unwrap().center();
+            cx.simulate_click(at, gpui::Modifiers::none());
+            assert!(restarts.try_recv().is_ok());
+            cx.simulate_click(at, gpui::Modifiers::none());
+            assert!(restarts.is_empty());
+        }
+    }
+}

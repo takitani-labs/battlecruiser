@@ -1,0 +1,477 @@
+use super::folders::{Enter, Listing, enter, failure, parent, resolve, start, with_slash};
+use super::*;
+use crate::format::short_path;
+use crate::store::{CallFailed, Link, StoreEvent};
+use crate::widgets::bar;
+use bc_proto::{Call, Entry, Reply};
+use gpui::{
+    EventEmitter, ScrollStrategy, StatefulInteractiveElement as _, UniformListScrollHandle,
+    uniform_list,
+};
+use gpui_component::input::Input;
+use gpui_component::scroll::Scrollbar;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const ROW: f32 = 28.;
+
+enum Read {
+    Pending {
+        slow: bool,
+        _request: Task<()>,
+        _delay: Task<()>,
+    },
+    Ready,
+    Failed(String),
+}
+
+pub(super) struct AddProject {
+    store: Entity<Store>,
+    field: Entity<InputState>,
+    home: String,
+    base: String,
+    dir: String,
+    filter: String,
+    edited: bool,
+    read: Read,
+    cache: HashMap<String, Rc<Listing>>,
+    listing: Option<Rc<Listing>>,
+    shown: Vec<usize>,
+    showing_dots: bool,
+    cursor: Option<usize>,
+    scroll: UniformListScrollHandle,
+    error: Option<String>,
+    saving: Option<Task<()>>,
+    _typing: Subscription,
+    _link: Subscription,
+}
+
+impl EventEmitter<ProjectId> for AddProject {}
+
+impl AddProject {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|s| s.starts_with('/'))
+            .unwrap_or_else(|| "/".into());
+        let base = start(store.read(cx).projects(), &home).to_owned();
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Path of the project"));
+        let typing = cx.subscribe(&field, |this, field, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                let text = field.read(cx).value();
+                if !text.contains('/')
+                    && let Some(list) = &this.listing
+                {
+                    this.base.clone_from(&list.path);
+                }
+                this.edited = true;
+                this.search(&text, cx);
+            }
+        });
+        let link = cx.subscribe(&store, |this, store, event, cx| {
+            if *event == StoreEvent::Link
+                && *store.read(cx).link() == Link::Online
+                && matches!(this.read, Read::Failed(_))
+            {
+                this.request(cx);
+                cx.notify();
+            }
+        });
+        let mut this = Self {
+            store,
+            field,
+            home,
+            base: base.clone(),
+            dir: String::new(),
+            filter: String::new(),
+            edited: false,
+            read: Read::Ready,
+            cache: HashMap::new(),
+            listing: None,
+            shown: vec![],
+            showing_dots: false,
+            cursor: None,
+            scroll: UniformListScrollHandle::new(),
+            error: None,
+            saving: None,
+            _typing: typing,
+            _link: link,
+        };
+        this.go(&base, window, cx);
+        this
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.field.focus_handle(cx), cx);
+    }
+
+    fn go(&mut self, dir: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let value = with_slash(dir);
+        self.field
+            .update(cx, |field, cx| field.set_value(value.clone(), window, cx));
+        self.search(&value, cx);
+    }
+
+    fn search(&mut self, text: &str, cx: &mut Context<Self>) {
+        let (dir, filter) = resolve(text, &self.base, &self.home);
+        self.error = None;
+        self.filter = filter;
+        if dir == self.dir {
+            if matches!(self.read, Read::Ready) {
+                self.refilter();
+            }
+        } else {
+            self.dir = dir;
+            if let Some(listing) = self.cache.get(&self.dir) {
+                self.loaded(listing.clone(), cx);
+            } else {
+                self.request(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn request(&mut self, cx: &mut Context<Self>) {
+        let path = self.dir.clone();
+        let reply = self
+            .store
+            .update(cx, |store, _| store.call(Call::ListFolder { path }));
+        let delay = cx.spawn(async |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Read::Pending { slow, .. } = &mut this.read {
+                    *slow = true;
+                    cx.notify();
+                }
+            });
+        });
+        let request = cx.spawn(async move |this, cx| {
+            let listing = match reply.await {
+                Ok(Reply::Folder(folder)) => Ok(cx
+                    .background_spawn(async move { Listing::new(folder) })
+                    .await),
+                Ok(_) => Err("The daemon didn't send a folder.".into()),
+                Err(error) => {
+                    let _ = this.update(cx, |this, cx| {
+                        // The store can apply the disconnect and reconnect in one batch.
+                        if error == CallFailed::Unanswered
+                            && *this.store.read(cx).link() == Link::Online
+                        {
+                            this.request(cx);
+                        } else {
+                            this.failed(failure(&this.dir, error), cx);
+                        }
+                    });
+                    return;
+                }
+            };
+            let _ = this.update(cx, |this, cx| match listing {
+                Ok(listing) => {
+                    let listing = Rc::new(listing);
+                    this.cache.insert(this.dir.clone(), listing.clone());
+                    this.loaded(listing, cx);
+                    cx.notify();
+                }
+                Err(error) => this.failed(error, cx),
+            });
+        });
+        // Replacing this state cancels both callbacks, even when the same path is requested again later.
+        self.read = Read::Pending {
+            slow: false,
+            _request: request,
+            _delay: delay,
+        };
+        self.cursor = None;
+    }
+
+    fn loaded(&mut self, list: Rc<Listing>, cx: &App) {
+        // Keep the anchor of a relative path while typing more of that path.
+        if self.field.read(cx).value().starts_with(['/', '~']) {
+            self.base.clone_from(&list.path);
+        }
+        self.listing = Some(list);
+        self.read = Read::Ready;
+        self.refilter();
+    }
+
+    fn failed(&mut self, error: String, cx: &mut Context<Self>) {
+        self.read = Read::Failed(error);
+        self.listing = None;
+        self.shown.clear();
+        cx.notify();
+    }
+
+    fn refilter(&mut self) {
+        if let Some(list) = &self.listing {
+            self.shown = list.matches(&self.filter);
+            self.showing_dots = self.filter.starts_with('.');
+            self.cursor = (!self.filter.is_empty() && !self.shown.is_empty()).then_some(0);
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
+    }
+
+    fn entry(&self, row: usize) -> Option<&Entry> {
+        self.listing.as_ref()?.entry(*self.shown.get(row)?)
+    }
+
+    fn selected(&self) -> Option<&Entry> {
+        self.entry(self.cursor?)
+    }
+
+    fn action(&self, cx: &App) -> Enter {
+        if let (Read::Ready, Some(list)) = (&self.read, &self.listing) {
+            return enter(
+                list,
+                self.selected(),
+                self.edited,
+                &self.field.read(cx).value(),
+                self.store.read(cx).projects(),
+            );
+        }
+        Enter::None
+    }
+
+    fn choose(&mut self, row: usize, cx: &mut Context<Self>) {
+        if !matches!(self.read, Read::Ready) || self.saving.is_some() || self.shown.is_empty() {
+            return;
+        }
+        let row = row.min(self.shown.len() - 1);
+        self.cursor = Some(row);
+        self.error = None;
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn move_by(&mut self, amount: isize, cx: &mut Context<Self>) {
+        let row = self.cursor.map_or_else(
+            || amount.saturating_sub(1).max(0) as usize,
+            |at| at.saturating_add_signed(amount),
+        );
+        self.choose(row, cx);
+    }
+
+    fn descend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving.is_some() || !matches!(self.read, Read::Ready) {
+            return;
+        }
+        if let (Some(entry), Some(list)) = (self.selected(), &self.listing)
+            && !entry.garbled
+        {
+            let dir = list.child(entry);
+            self.edited = true;
+            self.go(&dir, window, cx);
+        }
+    }
+
+    fn ascend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving.is_some() {
+            return;
+        }
+        let dir = match (&self.read, &self.listing) {
+            (Read::Ready, Some(list)) => &list.path,
+            _ => &self.dir,
+        };
+        let dir = parent(dir).to_owned();
+        self.edited = true;
+        self.go(&dir, window, cx);
+    }
+
+    fn pick(&mut self, cx: &mut Context<Self>) {
+        if self.saving.is_some() {
+            return;
+        }
+        let path = match self.action(cx) {
+            Enter::Add(path) => path,
+            Enter::Open(id, _) => return cx.emit(id),
+            _ => return,
+        };
+        let reply = self.store.update(cx, |store, _| {
+            store.call(Call::AddProject { path: path.clone() })
+        });
+        self.saving = Some(cx.spawn(async move |this, cx| {
+            let result = reply.await;
+            let _ = this.update(cx, |this, cx| {
+                this.saving = None;
+                this.error = Some(match result {
+                    Ok(Reply::Project(id)) => return cx.emit(id),
+                    Err(error) => failure(&path, error),
+                    _ => "The daemon didn't send a project.".into(),
+                });
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn count(&self) -> String {
+        match &self.read {
+            Read::Pending { slow: true, .. } => format!("Reading {}", short_path(&self.dir)),
+            Read::Failed(_) => String::new(),
+            _ => self
+                .listing
+                .as_ref()
+                .map(|list| list.count(self.shown.len(), self.showing_dots))
+                .unwrap_or_default(),
+        }
+    }
+
+    fn footer(&self, cx: &App) -> Div {
+        let p = cx.palette();
+        let hint = div().flex_1().min_w_0();
+        if let Read::Failed(error) = &self.read {
+            return hint.text_color(p.fault).child(error.clone());
+        }
+        if let Some(error) = &self.error {
+            return hint.text_color(p.fault).child(error.clone());
+        }
+        if self.saving.is_some() {
+            return hint.child("Adding project");
+        }
+        if matches!(self.read, Read::Pending { .. }) {
+            return hint;
+        }
+        let target = match self.action(cx) {
+            Enter::None if !self.filter.is_empty() => {
+                return hint.child(format!("No folder here matches \"{}\".", self.filter));
+            }
+            Enter::None => return hint.text_color(p.text_2).child("Choose a folder to add"),
+            Enter::Garbled => return hint.child("This folder's name is not UTF-8."),
+            Enter::Add(path) => format!("adds {}", short_path(&path)),
+            Enter::Open(_, name) => format!("opens {name}"),
+        };
+        let empty = self.listing.as_ref().is_some_and(|list| list.empty());
+        let target = if empty { format!("{target}.") } else { target };
+        hint.cut()
+            .flex()
+            .gap(px(4.))
+            .when(empty, |d| d.child("No folders inside."))
+            .child(div().bold().child("Enter"))
+            .child(div().cut().child(target))
+    }
+
+    fn row(&self, row: usize, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let p = cx.palette();
+        let hover = p.raised_hover;
+        let entry = self.entry(row)?;
+        let path = self.listing.as_ref()?.child(entry);
+        let added = !entry.garbled && self.store.read(cx).projects().any(|p| p.path == path);
+        let note = |s: &'static str| div().t12().flex_none().text_color(p.text_2).child(s);
+        Some(
+            div()
+                .id(path)
+                .relative()
+                .h(px(ROW))
+                .w_full()
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when(self.cursor == Some(row), |d| {
+                    d.bg(hover).child(bar(16., cx))
+                })
+                .when(matches!(self.read, Read::Ready), |d| {
+                    d.hover(move |s| s.bg(hover))
+                })
+                .child(div().flex_1().cut().child(entry.name.clone()))
+                .when(entry.garbled, |d| d.child(note("name is not UTF-8")))
+                .when(added, |d| d.child(note("added")))
+                .when(entry.link, |d| d.child(note("link")))
+                .on_click(
+                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                        this.focus(window, cx);
+                        this.choose(row, cx);
+                        if event.click_count() == 2 {
+                            this.pick(cx);
+                        }
+                    }),
+                ),
+        )
+    }
+}
+
+impl Render for AddProject {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = cx.palette();
+        let height = window.viewport_size().height - px(230.);
+        let page = ((height / px(ROW)) as isize).clamp(1, 12);
+        let rows = uniform_list(
+            "folders",
+            self.shown.len(),
+            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|row| this.row(row, cx)).collect()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        let hints = |text: &'static str| div().t12().text_color(p.text_3).child(text);
+        div()
+            .key_context(context::ADD_PROJECT)
+            .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.move_by(-1, cx)))
+            .on_action(cx.listener(|s, _: &keys::Down, _, cx| s.move_by(1, cx)))
+            .on_action(cx.listener(move |s, _: &keys::PageUp, _, cx| s.move_by(-page, cx)))
+            .on_action(cx.listener(move |s, _: &keys::PageDown, _, cx| s.move_by(page, cx)))
+            .on_action(cx.listener(|s, _: &keys::Pick, _, cx| s.pick(cx)))
+            .on_action(cx.listener(|s, _: &keys::Descend, w, cx| s.descend(w, cx)))
+            .on_action(cx.listener(|s, _: &keys::Ascend, w, cx| s.ascend(w, cx)))
+            .child(
+                div()
+                    .h(px(44.))
+                    .px(px(15.))
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(
+                        Input::new(&self.field)
+                            .appearance(false)
+                            .p_0()
+                            .text_size(px(14.))
+                            .disabled(self.saving.is_some()),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(28.))
+                    .px(px(15.))
+                    .flex()
+                    .items_center()
+                    .t12()
+                    .text_color(p.text_2)
+                    .child(div().cut().child(self.count())),
+            )
+            .when(!self.shown.is_empty(), |d| {
+                d.child(
+                    div()
+                        .relative()
+                        .mx(px(7.))
+                        .h(px(ROW * self.shown.len().min(page as usize) as f32))
+                        .child(rows)
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .child(Scrollbar::vertical(&self.scroll)),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .mt(px(7.))
+                    .px(px(15.))
+                    .min_h(px(36.))
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .border_t_1()
+                    .border_color(p.line)
+                    .child(self.footer(cx))
+                    .child(hints("Tab opens the folder"))
+                    .child(hints("Esc closes")),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests;

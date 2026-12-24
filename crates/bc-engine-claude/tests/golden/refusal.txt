@@ -1,0 +1,12 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"bd8d668b-afa3-4ae0-8f4d-49155cae930b","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(bd8d668b-afa3-4ae0-8f4d-49155cae930b)
+Session("1cf3a7d2-6907-4415-81f9-3752ebbad207")
+#1 Running Text("I")
+#1 Done Text("I")
+#2 Done Notice(Said { warning: false, text: "Opus 5.6's safeguards stopped the response above · continuing once with that noted" })
+#3 Running Text("I")
+#3 Done Text("I")
+TurnEnded(Failed(Agent { message: "API Error: Opus 5.6's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.6.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nMessage ID: msg_mock_002" }))

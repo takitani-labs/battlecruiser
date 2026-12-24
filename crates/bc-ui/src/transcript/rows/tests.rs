@@ -1,0 +1,470 @@
+use super::super::document::Checkpoint;
+use super::*;
+
+fn transcript(kinds: &str) -> Transcript {
+    let mut page = Page::default();
+    let id = TurnId(1);
+    page.turns.push(Turn {
+        id,
+        account: AccountId(2),
+        by_agent: false,
+        at: 0,
+        end: None,
+    });
+    for (n, c) in kinds.chars().enumerate() {
+        let content = match c {
+            'u' => Content::User("**user**".into()),
+            't' => Content::Text("answer".into()),
+            'e' => Content::Thinking(String::new()),
+            'h' => Content::Thinking("one\ntwo".into()),
+            'n' => Content::Notice(Notice::Said {
+                warning: true,
+                text: "Careful".into(),
+            }),
+            _ => Content::Tool(Tool {
+                kind: match c {
+                    'r' => ToolKind::Read,
+                    'q' => ToolKind::Question,
+                    'f' => ToolKind::Fetch,
+                    's' => ToolKind::Search,
+                    'a' => ToolKind::Agent,
+                    'o' => ToolKind::Other,
+                    'd' => ToolKind::Edit,
+                    _ => ToolKind::Command,
+                },
+                label: "Run".into(),
+                name: "Bash".into(),
+                detail: "command".into(),
+                note: String::new(),
+                changed: None,
+            }),
+        };
+        let status = match c {
+            'x' => Status::Failed,
+            'b' => Status::Running,
+            _ => Status::Done,
+        };
+        page.items.push(Item {
+            id: ItemId(n as i64 + 2),
+            turn: Some(id),
+            at: 0,
+            ended: None,
+            status,
+            content,
+            parts: vec![],
+        });
+    }
+    Transcript {
+        page,
+        ..Transcript::default()
+    }
+}
+
+fn build(model: &mut Model, t: &Transcript) -> Vec<Row> {
+    model.accounts(&t.page);
+    for item in &t.page.items {
+        if let Content::Text(s) | Content::Thinking(s) = &item.content {
+            model
+                .documents
+                .insert(item.id, Document::parse(s, Checkpoint::default()));
+        }
+    }
+    rows(model, t)
+}
+
+fn rows(model: &Model, t: &Transcript) -> Vec<Row> {
+    let mut rows = model.page(
+        &t.page.turns,
+        &t.page.items,
+        t.page.turns.last().map(|t| t.id),
+        2000,
+    );
+    model.pending(t, &mut rows);
+    rows
+}
+
+fn kinds(rows: &[Row]) -> String {
+    rows.iter()
+        .map(|r| match r.key {
+            Key::Message(..) => 'u',
+            Key::Pending(..) => 'p',
+            Key::Call(..) => 'c',
+            Key::Thinking(..) => 'h',
+            Key::Group(..) => 'g',
+            Key::Answer(..) => 't',
+            Key::Work(..) => 'w',
+            Key::Agent(..) => 'a',
+            Key::Footer(..) => 'z',
+            Key::Notice(..) => 'n',
+            Key::Failure(..) => '!',
+            _ => '?',
+        })
+        .collect()
+}
+
+#[test]
+fn folds_and_exceptions_in_reading_order() {
+    for (input, live, done, opened) in [
+        ("ut", "ut", "utz", "utz"),
+        ("ueht", "uht", "uhtz", "uhtz"),
+        ("utct", "utct", "uwtz", "uwtctz"),
+        ("utctunqbt", "utctuncct", "uwuncctz", "uwtctuncctz"),
+        ("ucc", "ucc", "uwz", "uwccz"),
+        ("ucxc", "uccc", "uwz", "uwgcz"),
+        ("ucccbt", "ugt", "uwctz", "uwgctz"),
+        ("uhccxct", "uhgct", "uwtz", "uwhgctz"),
+        ("utt", "utt", "uwtz", "uwttz"),
+    ] {
+        let mut t = transcript(input);
+        let mut m = Model::default();
+        assert_eq!(kinds(&build(&mut m, &t)), live, "{input}");
+        t.page.turns[0].end = Some(End {
+            at: 334000,
+            outcome: Outcome::Completed,
+        });
+        assert_eq!(kinds(&build(&mut m, &t)), done, "{input}");
+        m.open.insert(Key::Work(TurnId(1)));
+        assert_eq!(kinds(&build(&mut m, &t)), opened, "{input}");
+    }
+}
+
+#[test]
+fn summaries_include_failures_and_all_kinds() {
+    let mut t = transcript("ucxrdsfaot");
+    let mut m = Model::default();
+    let rows = build(&mut m, &t);
+    assert!(
+        matches!(&rows[1].kind,Kind::Fold{label,detail,failed:1} if label=="Ran 8 calls" && detail=="2 commands, 1 file read, 1 edit, 1 search, 1 page, 1 agent, 1 other call")
+    );
+    assert_eq!(rows[2].key, Key::Call(ItemId(4)));
+    for (outcome, title) in [
+        (Outcome::Completed, "Worked for"),
+        (Outcome::Stopped, "Stopped after"),
+        (Outcome::Failed(Failure::SessionLost), "Failed after"),
+    ] {
+        t.page.turns[0].end = Some(End {
+            at: 334000,
+            outcome,
+        });
+        let rows = build(&mut m, &t);
+        assert!(
+            matches!(&rows[1].kind,Kind::Fold{label,detail,failed:1} if label.as_str()==format!("{title} 5m 34s") && detail=="8 calls")
+        );
+    }
+    let mut t = transcript("");
+    t.page.turns[0].end = Some(End {
+        at: 0,
+        outcome: Outcome::Stopped,
+    });
+    assert!(build(&mut m, &t).is_empty());
+}
+
+#[test]
+fn what_was_open_stays_open_until_closed() {
+    for (following, open, kept) in [
+        (true, false, false),
+        (true, true, true),
+        (false, false, true),
+        (false, true, true),
+    ] {
+        let mut m = Model::default();
+        if open {
+            m.open.insert(Key::Call(ItemId(4)));
+        }
+        let live = build(&mut m, &transcript("uccc"));
+        let mut t = transcript("uccct");
+        m.protect(&t.page, &live, following);
+        let group = build(&mut m, &t);
+        assert_eq!(kinds(&group), if kept { "ugccct" } else { "ugt" });
+        t.page.turns[0].end = Some(End {
+            at: 10,
+            outcome: Outcome::Completed,
+        });
+        m.protect(&t.page, &group, following);
+        let end = build(&mut m, &t);
+        assert_eq!(kinds(&end), if kept { "uwgccctz" } else { "uwtz" });
+        m.open.remove(&Key::Work(TurnId(1)));
+        let closed = build(&mut m, &t);
+        m.protect(&t.page, &closed, following);
+        assert_eq!(kinds(&build(&mut m, &t)), "uwtz");
+    }
+}
+
+#[test]
+fn finishing_an_open_background_call_reveals_its_turn_and_group() {
+    for group_shown in [false, true] {
+        let mut t = transcript("uccbt");
+        t.page.turns[0].end = Some(End {
+            at: 1,
+            outcome: Outcome::Completed,
+        });
+        let mut m = Model::default();
+        let work = Key::Work(TurnId(1));
+        if group_shown {
+            m.open.insert(work);
+        }
+        m.open.insert(Key::Call(ItemId(5)));
+        let before = build(&mut m, &t);
+        assert_eq!(kinds(&before), if group_shown { "uwgctz" } else { "uwctz" });
+        t.page.items[3].status = Status::Done;
+        m.protect(&t.page, &before, true);
+        assert_eq!(kinds(&build(&mut m, &t)), "uwgccctz");
+    }
+}
+
+#[test]
+fn stopped_and_failed_turns_without_work_have_no_toggle() {
+    for input in ["u", "ut", "unqt", "ub"] {
+        let mut t = transcript(input);
+        let mut m = Model::default();
+        t.page.turns[0].end = Some(End {
+            at: 1700,
+            outcome: Outcome::Stopped,
+        });
+        let rows = build(&mut m, &t);
+        assert_eq!(rows[1].text(), "Stopped after 1.7s");
+        assert!(!rows[1].actionable());
+        assert!(matches!(rows[1].kind, Kind::Said { .. }));
+        t.page.turns[0].end = Some(End {
+            at: 0,
+            outcome: Outcome::Failed(Failure::SessionLost),
+        });
+        assert!(
+            !build(&mut m, &t)
+                .iter()
+                .any(|row| matches!(row.key, Key::Work(_)))
+        );
+    }
+}
+
+#[test]
+fn accounts_notices_agent_and_pending() {
+    let mut m = Model::default();
+    let mut t = transcript("tnn");
+    t.page.turns[0].by_agent = true;
+    t.page.turns[0].end = Some(End {
+        at: 3,
+        outcome: Outcome::Completed,
+    });
+    t.page.items[1].turn = None;
+    t.page.items[1].content = Content::Notice(Notice::Compacted {
+        before: Some(84000),
+        after: Some(12000),
+    });
+    t.page.items[2].turn = None;
+    t.page.items[2].content = Content::Notice(Notice::Switched {
+        from: AccountId(2),
+        to: AccountId(3),
+    });
+    m.names.insert(AccountId(2), "first".into());
+    m.names.insert(AccountId(3), "second".into());
+    m.account = Some(AccountId(3));
+    for state in [
+        PendingState::Waiting,
+        PendingState::NotSent,
+        PendingState::Unsure,
+    ] {
+        t.live.pending.push(Pending {
+            request: RequestId::new_v4(),
+            state,
+            text: "later".into(),
+        });
+    }
+    let rows = build(&mut m, &t);
+    assert!(m.multiple);
+    assert_eq!(kinds(&rows), "atznnppp");
+    assert_eq!(rows[0].text(), "Claude went on by itself");
+    assert!(matches!(
+        rows[2].kind,
+        Kind::Footer {
+            account: AccountId(2),
+            answer: Some(ItemId(2)),
+            ..
+        }
+    ));
+    assert_eq!(rows[3].text(), "Conversation compacted, 84k to 12k tokens");
+    assert_eq!(rows[4].text(), "Switched from first to second");
+    for (row, pending) in rows[5..].iter().zip(t.live.pending) {
+        assert!(
+            matches!(row.kind,Kind::Message{pending:Some(s),account:AccountId(3),..} if s==pending.state)
+        );
+    }
+}
+
+#[test]
+fn prompt_and_thinking_expand_independently() {
+    let mut t = transcript("uhe");
+    let mut m = Model::default();
+    t.page.items[0].content = Content::User("**plain**\n".repeat(214));
+    let initial = build(&mut m, &t);
+    assert_eq!(kinds(&initial), "uh");
+    assert_eq!(initial[0].text().lines().count(), 8);
+    assert!(initial[0].text().starts_with("**plain**"));
+    assert!(matches!(&initial[1].kind,Kind::Fold{detail,..} if detail=="one"));
+    m.open.extend(initial.iter().map(|row| row.key));
+    let rows = build(&mut m, &t);
+    assert_eq!(
+        rows.iter()
+            .take_while(|r| matches!(r.kind, Kind::Message { .. }))
+            .map(|r| r.text().lines().count())
+            .sum::<usize>(),
+        214
+    );
+    assert!(matches!(
+        rows.last().unwrap().kind,
+        Kind::Markdown { thinking: true, .. }
+    ));
+}
+
+#[test]
+fn failures_keep_their_details_and_only_the_latest_has_buttons() {
+    use Failure::*;
+    for (failure, title, part, choose) in [
+        (
+            NoProgram {
+                path: "/app".into(),
+            },
+            "Claude Code was not found",
+            "/app",
+            false,
+        ),
+        (
+            NoFolder {
+                path: "/gone".into(),
+            },
+            "The folder /gone is gone",
+            "Put the folder back",
+            false,
+        ),
+        (
+            SignedOut {
+                command: "login".into(),
+            },
+            "first is not signed in",
+            "login",
+            true,
+        ),
+        (
+            Limit {
+                name: "5-hour limit".into(),
+                until: None,
+            },
+            "first reached its 5-hour limit",
+            "did not say",
+            true,
+        ),
+        (
+            Limit {
+                name: "limit".into(),
+                until: Some(10),
+            },
+            "first reached its limit",
+            "It reset at",
+            true,
+        ),
+        (
+            Limit {
+                name: "limit".into(),
+                until: Some(4322000),
+            },
+            "first reached its limit",
+            "in 1h 12m.",
+            true,
+        ),
+        (
+            SessionLost,
+            "Claude no longer has this conversation",
+            "starts a new one",
+            false,
+        ),
+        (
+            NoSession,
+            "first can't open this conversation",
+            "projects folder",
+            true,
+        ),
+        (
+            Exited {
+                code: Some(1),
+                signal: None,
+                error: "stderr".into(),
+            },
+            "Claude stopped unexpectedly",
+            "code 1 after 4m 12s",
+            false,
+        ),
+        (
+            Exited {
+                code: None,
+                signal: Some(9),
+                error: "stderr".into(),
+            },
+            "Claude was killed",
+            "signal 9 after 4m 12s",
+            false,
+        ),
+        (
+            Exited {
+                code: None,
+                signal: None,
+                error: "oops".into(),
+            },
+            "Claude could not be started",
+            "oops",
+            false,
+        ),
+        (
+            DaemonStopped,
+            "The daemon stopped while Claude was working",
+            "continues",
+            false,
+        ),
+        (
+            Agent {
+                message: "message".into(),
+            },
+            "Claude reported an error",
+            "message",
+            false,
+        ),
+    ] {
+        let mut t = transcript("u");
+        let mut m = Model::default();
+        m.names.insert(AccountId(2), "first".into());
+        t.page.turns[0].end = Some(End {
+            at: 252000,
+            outcome: Outcome::Failed(failure.clone()),
+        });
+        for last in [true, false] {
+            let rows = build(&mut m, &t);
+            assert!(rows[1].text().starts_with(title));
+            assert!(rows[1].text().contains(part));
+            assert!(
+                matches!(&rows[1].kind,Kind::Failure{choose:c,command,..} if *c==(last && choose) && command.is_some()==(last && matches!(failure,SignedOut{..})))
+            );
+            t.page.turns.push(Turn {
+                id: TurnId(20),
+                end: None,
+                ..t.page.turns[0].clone()
+            });
+        }
+    }
+    let message = "a\n".repeat(1000);
+    let mut t = transcript("u");
+    t.page.turns[0].end = Some(End {
+        at: 1,
+        outcome: Outcome::Failed(Agent {
+            message: message.clone(),
+        }),
+    });
+    let rows = build(&mut Model::default(), &t);
+    assert!(rows.len() > 80);
+    assert!(
+        rows[1..]
+            .iter()
+            .map(Row::text)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .ends_with(&message)
+    );
+}

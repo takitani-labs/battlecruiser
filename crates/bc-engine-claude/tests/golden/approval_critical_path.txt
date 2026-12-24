@@ -1,0 +1,14 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"8a0d284f-bdf6-40fe-9019-9b626b73fa70","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(8a0d284f-bdf6-40fe-9019-9b626b73fa70)
+Session("4421a26f-aff6-4e13-9002-36a2c24ab968")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "x" "rmdir /" "" | Command "rmdir /"
+Asked { ask: "d51b21dc-0982-4e59-bf3e-e2447786999e", what: Approval { title: "Run a command", subject: "rmdir /", reason: "Dangerous rmdir operation on critical path: /" } }
+> {"type":"control_response","response":{"subtype":"success","request_id":"d51b21dc-0982-4e59-bf3e-e2447786999e","response":{"behavior":"deny","message":"The user denied this."}}}
+#1 Failed Bash Command "x" "rmdir /" "denied" | Command "rmdir /" Plain "no"
+#2 Running Text("done")
+#2 Done Text("done")
+TurnEnded(Completed)

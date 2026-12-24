@@ -1,0 +1,14 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"b0f9670f-0642-4b11-a7a4-5f7b5585bf1f","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"first"}]}}
+> {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
+TurnStarted { by_agent: false }
+Read(b0f9670f-0642-4b11-a7a4-5f7b5585bf1f)
+Session("314a391f-ec2b-41b0-b4d0-7da105d0486f")
+TurnEnded(Stopped)
+> {"type":"user","uuid":"2c439c39-1502-41f3-81cb-85a1d9252e34","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"second"}]}}
+TurnStarted { by_agent: false }
+Read(2c439c39-1502-41f3-81cb-85a1d9252e34)
+#1 Running Text("ok")
+#1 Done Text("ok")
+TurnEnded(Completed)

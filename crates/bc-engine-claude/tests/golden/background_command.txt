@@ -1,0 +1,21 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"12f6ef6e-26a2-4a54-bf29-973882e630ce","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN background it"}]}}
+TurnStarted { by_agent: false }
+Read(12f6ef6e-26a2-4a54-bf29-973882e630ce)
+Session("5dbb8de9-0c48-4e54-9c9c-2a14de1e6730")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "wait" "sleep 1; echo finished" "" | Command "sleep 1; echo finished"
+Background(["wait"])
+#1 Running Bash Command "wait" "sleep 1; echo finished" "background" | Command "sleep 1; echo finished" Output "" file="/tmp/claude-1000/-home-dev-demo/5dbb8de9-0c48-4e54-9c9c-2a14de1e6730/tasks/bbi6vxoln.output"
+#2 Running Text("reply ")
++2 "2"
+#2 Done Text("reply 2")
+TurnEnded(Completed)
+#1 Done Bash Command "wait" "sleep 1; echo finished" ""
+Background([])
+TurnStarted { by_agent: true }
+#3 Running Text("reply ")
++3 "3"
+#3 Done Text("reply 3")
+TurnEnded(Completed)

@@ -1,0 +1,13 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"89969bf5-e5ed-4719-a815-98b19f0777f7","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN first"}]}}
+TurnStarted { by_agent: false }
+Read(89969bf5-e5ed-4719-a815-98b19f0777f7)
+Session("140f08fc-cf4c-4f12-9386-b8f7c3b743c5")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept"
+> {"type":"user","uuid":"c50e854b-62e3-4b4f-9510-addd797a4ac1","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"PLAIN second"}]}}
+> {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
+Unread(c50e854b-62e3-4b4f-9510-addd797a4ac1)
+#1 Stopped Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept"
+TurnEnded(Stopped)

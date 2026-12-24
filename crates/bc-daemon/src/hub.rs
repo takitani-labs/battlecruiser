@@ -1,0 +1,293 @@
+use crate::core::{Client, Control, Core, Input, Out};
+use crate::socket::Peer;
+use crate::{agent, db, folders, socket};
+use anyhow::{Result, anyhow};
+use bc_engine::Engine;
+use bc_proto::{Account, AccountId, Failure, Millis, ServerMsg, ThreadId, encode, home};
+use std::collections::HashMap;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, atomic::Ordering::Relaxed};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::net::UnixListener;
+use tokio::runtime::Handle;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::{Mutex, mpsc, oneshot};
+
+pub type Sender = mpsc::Sender<Incoming>;
+pub type Engines = Arc<Vec<Box<dyn Engine>>>;
+pub struct Incoming {
+    pub input: Input,
+    pub peer: Option<(Client, Peer)>,
+}
+impl From<Input> for Incoming {
+    fn from(input: Input) -> Self {
+        Self { input, peer: None }
+    }
+}
+
+fn now() -> Millis {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as Millis)
+}
+
+fn accounts(engines: &Engines) -> Vec<Account> {
+    let Some(person) = std::env::var_os("HOME").filter(|s| !s.is_empty()) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for engine in engines.iter() {
+        for found in engine.accounts(Path::new(&person)) {
+            let Ok(home) = found.home.into_os_string().into_string() else {
+                continue;
+            };
+            out.push(Account {
+                id: AccountId(0),
+                engine: engine.name().into(),
+                name: found.name,
+                home,
+                present: true,
+                models: found.models,
+                model: found.model,
+                effort: found.effort,
+                limited_until: None,
+            });
+        }
+    }
+    out
+}
+
+pub async fn serve(
+    dir: &Path,
+    path: &Path,
+    engines: Engines,
+    exe: PathBuf,
+    build: String,
+) -> Result<()> {
+    let mut term = signal(SignalKind::terminate())?;
+    let mut int = signal(SignalKind::interrupt())?;
+    let (tx, rx) = mpsc::channel(1024);
+    let lookup = engines.clone();
+    let found = tokio::task::spawn_blocking(move || accounts(&lookup)).await?;
+    let hub = Hub {
+        tx: tx.clone(),
+        rt: Handle::current(),
+        engines,
+        exe,
+        build,
+        peers: HashMap::new(),
+        agents: HashMap::new(),
+        scanning: Arc::default(),
+        tick: false,
+    };
+    let (ready, init) = oneshot::channel();
+    let (done, finished) = oneshot::channel();
+    let database = dir.join("state.db");
+    let thread = std::thread::Builder::new()
+        .name("hub".into())
+        .spawn(move || {
+            let result = hub.run(database, found, rx, ready);
+            let _ = done.send(());
+            result
+        })?;
+    if init.await.is_ok() {
+        let listener = UnixListener::bind(path).and_then(|listener| {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+            Ok(listener)
+        });
+        let listener = match listener {
+            Ok(listener) => listener,
+            Err(e) => {
+                let _ = tx.send(Input::Stop(None, false).into()).await;
+                let _ = thread.join();
+                return Err(e.into());
+            }
+        };
+        tokio::spawn(socket::accept(listener, tx.clone()));
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = term.recv() => {},
+                _ = int.recv() => {},
+            }
+            let _ = tx.send(Input::Stop(None, false).into()).await;
+        });
+    }
+    let _ = finished.await;
+    thread
+        .join()
+        .map_err(|_| anyhow::anyhow!("The hub failed"))?
+}
+
+struct Hub {
+    tx: Sender,
+    rt: Handle,
+    engines: Engines,
+    exe: PathBuf,
+    build: String,
+    peers: HashMap<Client, Peer>,
+    agents: HashMap<ThreadId, mpsc::UnboundedSender<Control>>,
+    scanning: Arc<Mutex<()>>,
+    tick: bool,
+}
+
+impl Hub {
+    fn run(
+        mut self,
+        path: PathBuf,
+        found: Vec<Account>,
+        mut rx: mpsc::Receiver<Incoming>,
+        ready: oneshot::Sender<()>,
+    ) -> Result<()> {
+        let db =
+            db::open(&path).map_err(|error| anyhow!("Can't open {}: {error}", path.display()))?;
+        let mut core = Core::new(db, self.build.clone(), now())?;
+        core.batch(now(), vec![Input::Accounts(found)])?;
+        let _ = ready.send(());
+        while let Some(first) = rx.blocking_recv() {
+            let start = Instant::now();
+            let mut batch = vec![];
+            let mut gone = vec![];
+            for incoming in std::iter::once(first)
+                .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+                .take(256)
+            {
+                if let Some((id, peer)) = incoming.peer {
+                    self.peers.insert(id, peer);
+                }
+                match &incoming.input {
+                    Input::Gone(id) => gone.push(*id),
+                    Input::Tick => self.tick = false,
+                    _ => {}
+                }
+                batch.push(incoming.input);
+            }
+            for action in core.batch(now(), batch)? {
+                self.perform(action);
+            }
+            for id in gone {
+                self.peers.remove(&id);
+            }
+            self.agents.retain(|_, tx| !tx.is_closed());
+            if core.finished() {
+                break;
+            }
+            if core.ticking() && !self.tick {
+                self.tick = true;
+                self.timer(60, Input::Tick);
+            }
+            if start.elapsed() > Duration::from_millis(50) {
+                log!("Slow batch took {:?}", start.elapsed());
+            }
+        }
+        core.db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    fn timer(&self, secs: u64, input: Input) {
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(secs)).await;
+            let _ = tx.send(input.into()).await;
+        });
+    }
+
+    fn blocking(&self, f: impl FnOnce() -> Option<Input> + Send + 'static) {
+        let tx = self.tx.clone();
+        self.rt.spawn_blocking(move || {
+            if let Some(input) = f() {
+                let _ = tx.blocking_send(input.into());
+            }
+        });
+    }
+
+    fn perform(&mut self, out: Out) {
+        match out {
+            Out::Send(clients, msg) => {
+                let line = Arc::new(encode(&*msg));
+                for id in clients {
+                    match self.peers.get_mut(&id) {
+                        Some(Peer::Request(_)) => {
+                            let Some(Peer::Request(socket)) = self.peers.remove(&id) else {
+                                continue;
+                            };
+                            // The first line on a socket always fits.
+                            let _ = socket.try_write(&line);
+                            if *msg == ServerMsg::Stopping {
+                                // Its end tells the client that the daemon is gone, so only the exit closes it.
+                                std::mem::forget(socket);
+                            } else {
+                                log!("Refused client {id}");
+                            }
+                        }
+                        Some(Peer::Window { tx, queued, .. }) => {
+                            if queued.fetch_add(line.len(), Relaxed) > 16 * 1024 * 1024 {
+                                self.disconnect(id);
+                            } else {
+                                let _ = tx.send(line.clone());
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Out::Drop(id) => self.disconnect(id),
+            Out::Start(id, start) => {
+                let (tx, commands) = mpsc::unbounded_channel();
+                self.agents.insert(id, tx);
+                let hub = self.tx.clone();
+                let agent = agent::run(self.engines.clone(), id, start, commands, hub.clone());
+                let agent = self.rt.spawn(agent);
+                self.rt.spawn(async move {
+                    // What an engine makes of its agent's output can panic.
+                    let exit = agent.await.unwrap_or_else(|_| Failure::Agent {
+                        message: "Battlecruiser failed on what the agent said.".into(),
+                    });
+                    let _ = hub.send(Input::Exit(id, exit).into()).await;
+                });
+            }
+            Out::Control(id, cmd) => {
+                if let Some(tx) = self.agents.get(&id) {
+                    let _ = tx.send(cmd);
+                }
+            }
+            Out::Add(token, path) => {
+                self.blocking(move || Some(Input::Project(token, folders::project(&path))))
+            }
+            Out::List(token, path) => {
+                self.blocking(move || Some(Input::Folder(token, folders::list(&path))))
+            }
+            Out::Scan => {
+                let (engines, tx) = (self.engines.clone(), self.tx.clone());
+                let scanning = self.scanning.clone();
+                self.rt.spawn(async move {
+                    // One at a time: the newest has the last word.
+                    let _one = scanning.lock().await;
+                    let found = tokio::task::spawn_blocking(move || accounts(&engines));
+                    if let Ok(found) = found.await {
+                        let _ = tx.send(Input::Accounts(found).into()).await;
+                    }
+                });
+            }
+            Out::CheckBuild => {
+                let path = self.exe.clone();
+                let build = self.build.clone();
+                self.blocking(move || {
+                    home::build_of(&path)
+                        .is_ok_and(|v| v != build)
+                        .then_some(Input::Stop(None, true))
+                });
+            }
+            Out::Stopping => self.timer(12, Input::Deadline),
+        }
+    }
+
+    fn disconnect(&mut self, id: Client) {
+        if let Some(Peer::Window { cancel, .. }) = self.peers.remove(&id) {
+            log!("Dropped client {id}");
+            let _ = cancel.send(());
+        }
+    }
+}

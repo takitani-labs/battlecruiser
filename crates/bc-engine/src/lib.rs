@@ -1,0 +1,159 @@
+//! What the daemon knows about a vendor. Nothing here names one, and nothing here runs one: an engine says how to
+//! start a session and translates its lines, and the daemon owns the process.
+
+mod output;
+pub use output::plain_output;
+
+use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Status};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub trait Engine: Send + Sync {
+    /// Stored with accounts and threads, so it never changes.
+    fn name(&self) -> &'static str;
+
+    /// The accounts under this person's home directory, in the order to show them. Only reads.
+    fn accounts(&self, person: &Path) -> Vec<Found>;
+
+    /// How to start or resume a session, and the translator for it.
+    fn session(&self, spec: Spec) -> Result<Session, Failure>;
+}
+
+pub struct Found {
+    pub name: String,
+    pub home: PathBuf,
+    /// Until the agent sends its own list.
+    pub models: Vec<Model>,
+    /// What the account itself is set to.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// No `Debug` here or on `Launch`: the environment can hold tokens.
+pub struct Spec {
+    /// The account's home directory.
+    pub home: PathBuf,
+    pub cwd: PathBuf,
+    /// What `Event::Session` last said. `None` begins a new conversation.
+    pub resume: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The daemon's own environment, to build the agent's from.
+    pub env: Vec<(OsString, OsString)>,
+}
+
+pub struct Session {
+    pub launch: Launch,
+    pub protocol: Box<dyn Protocol>,
+}
+
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub cwd: PathBuf,
+    /// All of it. The agent inherits nothing else.
+    pub env: Vec<(OsString, OsString)>,
+}
+
+/// The life of one process as a plain state machine: lines and commands in, lines and events out.
+/// No tasks, no clock and no I/O, so a recorded session is its whole test.
+pub trait Protocol: Send {
+    /// The process is up and has said nothing yet.
+    fn open(&mut self, cx: &mut Cx);
+    /// One line of its stdout, without the line end. It can be anything.
+    fn line(&mut self, line: &[u8], cx: &mut Cx);
+    fn command(&mut self, command: Command, cx: &mut Cx);
+}
+
+#[derive(Default)]
+pub struct Cx {
+    /// For the agent's stdin, without line ends.
+    pub lines: Vec<String>,
+    pub events: Vec<Event>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Begins a turn, or joins the running one. Ends in `Event::Read` or `Event::Unread`.
+    Message {
+        request: RequestId,
+        text: String,
+    },
+    /// `Event::Unread` follows if the agent had not read it.
+    TakeBack(RequestId),
+    /// End the turn and forget every message that was not read. Harmless when no turn is open.
+    Interrupt,
+    Answer {
+        ask: String,
+        answer: Answer,
+    },
+}
+
+/// An item as the protocol numbers it. Good for the life of the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Key(pub u64);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Models(Vec<Model>),
+    /// The agent's own id for the conversation, for `Spec::resume`. It can change at any turn.
+    Session(String),
+
+    TurnStarted {
+        by_agent: bool,
+    },
+    /// Also when the session failed before any turn began.
+    TurnEnded(Outcome),
+    Read(RequestId),
+    /// It was not read and will not be.
+    Unread(RequestId),
+
+    /// The whole state of an item: the first one creates it, later ones replace it.
+    Item {
+        key: Key,
+        /// The subagent call it happened in. That call came first. Read only when the key is new.
+        parent: Option<Key>,
+        status: Status,
+        content: Content,
+        /// `None` keeps the parts it has. Not read while a `Text` or `Thinking` runs.
+        parts: Option<Vec<NewPart>>,
+    },
+    /// More text for a running `Text` or `Thinking`.
+    Append {
+        key: Key,
+        text: String,
+    },
+    /// The agent gave up on it.
+    Removed(Key),
+
+    /// Open until `Command::Answer`, `AskWithdrawn` or the end of the process.
+    Asked {
+        ask: String,
+        what: Ask,
+    },
+    AskWithdrawn(String),
+
+    /// Everything that runs on after the turn, in the agent's own words. The process must not be stopped for being
+    /// idle while there is any.
+    Background(Vec<String>),
+
+    Working,
+    Compacting,
+    Retrying {
+        attempt: u32,
+        of: u32,
+        after: Duration,
+        why: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewPart {
+    pub format: Format,
+    pub text: String,
+    /// How long it was before the agent itself cut it.
+    pub total: Option<u64>,
+    /// Where the agent left the whole of it.
+    pub file: Option<String>,
+}

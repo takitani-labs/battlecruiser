@@ -1,0 +1,392 @@
+mod calls;
+mod items;
+mod messages;
+mod run;
+#[cfg(test)]
+mod tests;
+
+use crate::db;
+use bc_engine::{Command, Event, Key};
+use bc_proto::*;
+use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub type Client = u64;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Token(pub Client, pub u64);
+
+pub enum Input {
+    Hello(Client, u32),
+    Gone(Client),
+    Call(Token, Call),
+    Accounts(Vec<Account>),
+    Folder(Token, Result<Folder, CallError>),
+    Project(Token, Result<(String, String), CallError>),
+    Agent(ThreadId, Event),
+    Exit(ThreadId, Failure),
+    Tick,
+    Stop(Option<Client>, bool),
+    Deadline,
+}
+
+pub struct Start {
+    pub engine: String,
+    pub home: String,
+    pub cwd: String,
+    pub resume: Option<String>,
+    pub config: Config,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Control {
+    Command(Command),
+    Retire { interrupt: bool },
+    Force,
+}
+
+pub enum Out {
+    Send(Vec<Client>, Box<ServerMsg>),
+    Drop(Client),
+    Start(ThreadId, Start),
+    Control(ThreadId, Control),
+    List(Token, String),
+    Add(Token, String),
+    Scan,
+    CheckBuild,
+    Stopping,
+}
+
+#[derive(Clone, Default)]
+struct ClientState {
+    watching: bool,
+    open: HashSet<ThreadId>,
+}
+
+pub struct Core {
+    pub db: Connection,
+    build: String,
+    clients: HashMap<Client, ClientState>,
+    active: HashMap<ThreadId, Run>,
+    next: i64,
+    reserved: i64,
+    now: Millis,
+    out: Vec<Out>,
+    stopping: bool,
+    deadline: bool,
+    page_size: usize,
+    /// The newest id when an account was last seen at its limit.
+    limited: HashMap<AccountId, i64>,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+enum Process {
+    #[default]
+    None,
+    Up,
+    Leaving,
+}
+
+#[derive(Clone)]
+struct Run {
+    row: Thread,
+    rest: State,
+    /// When something last happened here.
+    touched: Millis,
+    last: Option<(TurnId, AccountId)>,
+    turn: Option<Turn>,
+    begun: bool,
+    process: Process,
+    live: Live,
+    asks: HashMap<String, AskId>,
+    back: HashMap<RequestId, Vec<Token>>,
+    resolved: Vec<(Token, Result<Reply, CallError>)>,
+    keys: HashMap<Key, ItemId>,
+    streaming: BTreeMap<ItemId, Item>,
+    hidden: HashMap<ItemId, ItemId>,
+    change: Change,
+}
+
+impl Core {
+    pub fn new(mut db: Connection, build: String, now: Millis) -> Sql<Self> {
+        db::recover(&mut db, now)?;
+        let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
+        Ok(Self {
+            db,
+            build,
+            clients: HashMap::new(),
+            active: HashMap::new(),
+            next: reserved,
+            reserved,
+            now,
+            out: vec![],
+            stopping: false,
+            deadline: false,
+            page_size: 200,
+            limited: HashMap::new(),
+        })
+    }
+
+    fn id(&mut self) -> Sql<i64> {
+        if self.next >= self.reserved {
+            // Reserve a block so a crash cannot reuse a live ask or a discarded text's id.
+            self.reserved = self
+                .next
+                .checked_add(4096)
+                .ok_or(rusqlite::Error::InvalidQuery)?;
+            self.db
+                .execute("UPDATE ids SET reserved=?", [self.reserved])?;
+        }
+        self.next += 1;
+        Ok(self.next)
+    }
+
+    pub fn batch(&mut self, now: Millis, inputs: Vec<Input>) -> Sql<Vec<Out>> {
+        self.now = now;
+        // A reader that becomes a writer does not wait for another program's lock.
+        self.db.prepare_cached("BEGIN IMMEDIATE")?.execute([])?;
+        for input in inputs {
+            self.guarded(input)?;
+        }
+        self.db.prepare_cached("COMMIT")?.execute([])?;
+        Ok(std::mem::take(&mut self.out))
+    }
+
+    fn guarded(&mut self, input: Input) -> Sql<()> {
+        let target = match &input {
+            Input::Agent(t, _) | Input::Exit(t, _) => Some(*t),
+            Input::Call(_, Call::Start { .. }) => self.next.checked_add(1).map(ThreadId),
+            Input::Call(_, call) => calls::thread(call),
+            _ => None,
+        };
+        let caller = match &input {
+            Input::Call(_, Call::Watch) => None,
+            Input::Call(token, _) => Some(*token),
+            _ => None,
+        };
+        let before = target
+            .and_then(|id| self.active.get(&id))
+            .map(|r| r.process);
+        let exiting = matches!(input, Input::Exit(..));
+        let running = self.running();
+        let out = self.out.len();
+        let reserved = self.reserved;
+        self.db.prepare_cached("SAVEPOINT step")?.execute([])?;
+        if let Err(err) = self.step(input) {
+            // One conversation that another version wrote must not end the daemon, and with it every agent.
+            let unreadable = matches!(err, rusqlite::Error::FromSqlConversionFailure(..));
+            let refused = caller.filter(|_| unreadable && before.is_none());
+            if refused.is_none()
+                && err.sqlite_error_code() != Some(rusqlite::ErrorCode::ConstraintViolation)
+            {
+                return Err(err);
+            }
+            self.db.execute_batch("ROLLBACK TO step")?;
+            self.out.truncate(out);
+            self.reserved = reserved;
+            if let Some(token) = refused {
+                log!("Could not read a stored conversation");
+                self.reply(
+                    token,
+                    Err(CallError {
+                        code: ErrorCode::Internal,
+                        message: "This conversation can't be read. Another version of Battlecruiser may have written it."
+                            .into(),
+                    }),
+                );
+            } else {
+                for (id, _) in self.clients.drain() {
+                    self.out.push(Out::Drop(id));
+                }
+            }
+            if let Some(id) = target {
+                let old = self.active.remove(&id);
+                let Some(process) = before else {
+                    return self.db.execute_batch("RELEASE step");
+                };
+                let mut restored =
+                    Run::load(&self.db, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                if let Some(old) = old {
+                    restored.streaming = old.streaming;
+                    restored.hidden = old.hidden;
+                    restored.back = old.back;
+                }
+                restored.process = if exiting { Process::None } else { process };
+                self.active.insert(id, restored);
+                self.edit(id, |r, c| r.release(c, Outcome::Stopped, false))?;
+            }
+        }
+        self.db.prepare_cached("RELEASE step")?.execute([])?;
+        if running > 0 && !self.stopping && self.running() == 0 {
+            self.out.push(Out::CheckBuild);
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, input: Input) -> Sql<()> {
+        match input {
+            Input::Hello(id, proto) if proto == PROTO => {
+                self.clients.insert(id, ClientState::default());
+                self.send(
+                    vec![id],
+                    ServerMsg::Welcome {
+                        proto: PROTO,
+                        build: self.build.clone(),
+                    },
+                );
+            }
+            Input::Hello(id, _) => self.refuse(id),
+            Input::Gone(id) => {
+                self.clients.remove(&id);
+            }
+            Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
+            Input::Folder(token, result) if self.accept(token) => {
+                self.reply(token, result.map(Reply::Folder))
+            }
+            Input::Project(token, result) if self.accept(token) => self.project(token, result)?,
+            Input::Accounts(found) if !self.stopping => self.accounts(found)?,
+            Input::Agent(id, event)
+                if self
+                    .active
+                    .get(&id)
+                    .is_some_and(|r| r.process == Process::Up) =>
+            {
+                self.edit(id, |r, c| r.event(c, event))?;
+            }
+            Input::Exit(id, why) if self.active.contains_key(&id) => {
+                self.edit(id, |r, c| r.exit(c, why))?;
+            }
+            Input::Tick => {
+                let idle = self
+                    .active
+                    .values()
+                    .filter(|r| r.process == Process::Up && !r.busy())
+                    .filter(|r| self.now.saturating_sub(r.touched) >= 600_000)
+                    .map(|r| r.row.id)
+                    .collect::<Vec<_>>();
+                for id in idle {
+                    self.edit(id, |r, c| r.release(c, Outcome::Stopped, false))?;
+                }
+            }
+            Input::Stop(client, if_idle) => {
+                if if_idle && self.running() > 0 {
+                    if let Some(id) = client {
+                        self.refuse(id);
+                    }
+                    return Ok(());
+                }
+                if let Some(id) = client {
+                    self.send(vec![id], ServerMsg::Stopping);
+                }
+                if !self.stopping {
+                    self.stopping = true;
+                    self.out.push(Out::Stopping);
+                    for id in self.active.keys().copied().collect::<Vec<_>>() {
+                        self.edit(id, |r, c| {
+                            r.release(c, Outcome::Failed(Failure::DaemonStopped), false)
+                        })?;
+                    }
+                }
+            }
+            Input::Deadline => self.deadline = true,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn refuse(&mut self, id: Client) {
+        self.send(
+            vec![id],
+            ServerMsg::Refused {
+                proto: PROTO,
+                build: self.build.clone(),
+                running: self.running(),
+            },
+        );
+    }
+
+    fn running(&self) -> u32 {
+        self.active.values().filter(|r| r.busy()).count() as u32
+    }
+    pub fn ticking(&self) -> bool {
+        !self.stopping && self.active.values().any(|r| r.process == Process::Up)
+    }
+    pub fn finished(&self) -> bool {
+        self.stopping && (self.active.is_empty() || self.deadline)
+    }
+
+    fn edit(
+        &mut self,
+        id: ThreadId,
+        apply: impl FnOnce(&mut Run, &mut Self) -> Sql<()>,
+    ) -> Sql<()> {
+        let mut r = match self.active.remove(&id) {
+            Some(r) => r,
+            None => Run::load(&self.db, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?,
+        };
+        r.touched = self.now;
+        let before = r.row.clone();
+        let rest = r.rest;
+        let result = apply(&mut r, self).and_then(|_| r.publish(self, before, rest));
+        if r.process != Process::None || result.is_err() {
+            self.active.insert(id, r);
+        }
+        result
+    }
+
+    fn send(&mut self, clients: Vec<Client>, msg: ServerMsg) {
+        if !clients.is_empty() {
+            self.out.push(Out::Send(clients, Box::new(msg)));
+        }
+    }
+
+    fn push(&mut self, thread: Option<ThreadId>, msg: ServerMsg) {
+        let clients = self
+            .clients
+            .iter()
+            .filter_map(|(&id, s)| {
+                thread
+                    .map_or(s.watching, |t| s.open.contains(&t))
+                    .then_some(id)
+            })
+            .collect();
+        self.send(clients, msg);
+    }
+
+    fn reply(&mut self, token: Token, result: Result<Reply, CallError>) {
+        self.send(
+            vec![token.0],
+            ServerMsg::Reply {
+                id: token.1,
+                result,
+            },
+        );
+    }
+
+    fn accept(&mut self, token: Token) -> bool {
+        if !self.clients.contains_key(&token.0) {
+            return false;
+        }
+        if self.stopping {
+            self.reply(token, Err(error(ErrorCode::Stopping)));
+            return false;
+        }
+        true
+    }
+}
+
+pub fn error(code: ErrorCode) -> CallError {
+    let message = match code {
+        ErrorCode::NotFound => "Not found.",
+        ErrorCode::NotAFolder => "Not a folder.",
+        ErrorCode::Denied => "Permission denied.",
+        ErrorCode::Busy => "Still in use.",
+        ErrorCode::Gone => "No longer available.",
+        ErrorCode::OtherAccount => "This thread is using another account.",
+        ErrorCode::Stopping => "The daemon was stopping, so this was not done. Try again.",
+        ErrorCode::Internal => "Could not complete the request.",
+    };
+    CallError {
+        code,
+        message: message.into(),
+    }
+}

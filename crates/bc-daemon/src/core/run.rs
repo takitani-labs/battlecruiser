@@ -1,0 +1,446 @@
+use super::*;
+
+fn change(thread: ThreadId) -> Change {
+    Change {
+        thread,
+        turns: vec![],
+        items: vec![],
+        removed: vec![],
+        live: None,
+    }
+}
+
+impl Run {
+    pub(super) fn load(db: &Connection, id: ThreadId) -> Sql<Option<Self>> {
+        let Some(row) = db::thread(db, id)? else {
+            return Ok(None);
+        };
+        let last = db
+            .prepare_cached(
+                "SELECT id,account FROM turns WHERE thread=? AND ended IS NOT NULL
+             ORDER BY id DESC LIMIT 1",
+            )?
+            .query_row([id.0], |r| Ok((TurnId(r.get(0)?), AccountId(r.get(1)?))))
+            .optional()?;
+        let turn = db
+            .prepare_cached(
+                "SELECT id,account,at,by_agent FROM turns WHERE thread=? AND ended IS NULL",
+            )?
+            .query_row([id.0], |r| {
+                Ok(Turn {
+                    id: TurnId(r.get(0)?),
+                    account: AccountId(r.get(1)?),
+                    at: r.get(2)?,
+                    by_agent: r.get(3)?,
+                    end: None,
+                })
+            })
+            .optional()?;
+        let live = Live {
+            pending: db::pending(db, id)?,
+            ..Live::default()
+        };
+        Ok(Some(Self {
+            rest: row.state,
+            touched: 0,
+            row,
+            last,
+            turn,
+            begun: false,
+            process: Process::None,
+            live,
+            asks: HashMap::new(),
+            back: HashMap::new(),
+            resolved: vec![],
+            keys: HashMap::new(),
+            streaming: BTreeMap::new(),
+            hidden: HashMap::new(),
+            change: change(id),
+        }))
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.turn.is_some() || !self.live.asks.is_empty() || !self.live.background.is_empty()
+    }
+
+    fn state(&self) -> State {
+        if self
+            .live
+            .asks
+            .iter()
+            .any(|a| matches!(a.ask, Ask::Approval { .. }))
+        {
+            State::Approval
+        } else if !self.live.asks.is_empty() {
+            State::Question
+        } else if self.turn.is_some() {
+            State::Working
+        } else if self.rest == State::Idle && !self.live.background.is_empty() {
+            State::Background
+        } else {
+            self.rest
+        }
+    }
+
+    pub(super) fn changed(&mut self) {
+        self.change.live.get_or_insert_default();
+    }
+
+    pub(super) fn publish(&mut self, c: &mut Core, before: Thread, rest: State) -> Sql<()> {
+        let id = self.row.id;
+        self.row.state = self.state();
+        if self.row.state != before.state {
+            self.row.since = c.now;
+            if self.row.needs_you() && !before.needs_you() {
+                self.row.returned = c.now;
+            }
+        }
+        if before != self.row || rest != self.rest {
+            db::save_thread(&c.db, &self.row, self.rest)?;
+            if before.config != self.row.config {
+                let newest: i64 =
+                    c.db.prepare_cached("SELECT max(id) FROM threads WHERE project=?")?
+                        .query_row([self.row.project.0], |r| r.get(0))?;
+                if newest == id.0 {
+                    c.push_project(self.row.project)?;
+                }
+            }
+            if before != self.row {
+                c.push(None, ServerMsg::Thread(self.row.clone()));
+            }
+        }
+        let delta = &mut self.change;
+        if delta.live.is_some() {
+            delta.live = Some(self.live.clone());
+        }
+        if delta.live.is_some()
+            || !delta.turns.is_empty()
+            || !delta.items.is_empty()
+            || !delta.removed.is_empty()
+        {
+            c.push(
+                Some(id),
+                ServerMsg::Change(std::mem::replace(delta, change(id))),
+            );
+        }
+        for (token, result) in self.resolved.drain(..) {
+            c.reply(token, result);
+        }
+        Ok(())
+    }
+
+    pub(super) fn command(&self, c: &mut Core, cmd: Command) {
+        c.out.push(Out::Control(self.row.id, Control::Command(cmd)));
+    }
+
+    pub(super) fn open(&mut self, c: &mut Core, by_agent: bool) -> Sql<()> {
+        if self.turn.is_some() {
+            return Ok(());
+        }
+        let account = self.row.config.account;
+        if let Some((_, from)) = self.last
+            && from != account
+        {
+            self.insert(
+                c,
+                Content::Notice(Notice::Switched { from, to: account }),
+                None,
+            )?;
+        }
+        let turn = Turn {
+            id: TurnId(c.id()?),
+            account,
+            by_agent,
+            at: c.now,
+            end: None,
+        };
+        c.db.prepare_cached("INSERT INTO turns(id,thread,account,at,by_agent) VALUES(?,?,?,?,?)")?
+            .execute(params![
+                turn.id.0,
+                self.row.id.0,
+                account.0,
+                c.now,
+                by_agent
+            ])?;
+        self.change.turns.push(turn.clone());
+        self.turn = Some(turn);
+        self.live.activity = Activity::Starting;
+        self.changed();
+        Ok(())
+    }
+
+    fn end(&mut self, c: &mut Core, mut outcome: Outcome) -> Sql<()> {
+        let Some(mut turn) = self.turn.take() else {
+            return Ok(());
+        };
+        if outcome == Outcome::Failed(Failure::NoSession) {
+            let forgotten =
+                c.db.prepare_cached(
+                    "UPDATE threads SET session=NULL,session_account=NULL
+                 WHERE id=? AND session_account=?",
+                )?
+                .execute(params![self.row.id.0, turn.account.0])?;
+            if forgotten > 0 {
+                outcome = Outcome::Failed(Failure::SessionLost);
+            }
+        }
+        let limit = match &outcome {
+            // A turn from before the limit says nothing about it.
+            Outcome::Completed
+                if c.limited
+                    .get(&turn.account)
+                    .is_none_or(|id| *id < turn.id.0) =>
+            {
+                Some(None)
+            }
+            Outcome::Failed(Failure::Limit { until, .. }) => {
+                c.limited.insert(turn.account, c.next);
+                Some(*until)
+            }
+            _ => None,
+        };
+        if let Some(until) = limit
+            && let Some(mut account) = db::account(&c.db, turn.account)?
+            && account.limited_until != until
+        {
+            account.limited_until = until;
+            c.update(account)?;
+        }
+        c.db.prepare_cached("UPDATE turns SET ended=?,outcome=? WHERE id=?")?
+            .execute(params![c.now, db::json(&outcome)?, turn.id.0])?;
+        self.rest = match outcome {
+            Outcome::Failed(Failure::Limit { until, .. }) => State::Limited { until },
+            Outcome::Failed(_) => State::Failed,
+            _ => State::Idle,
+        };
+        self.last = Some((turn.id, turn.account));
+        self.row.returned = c.now;
+        self.row.unseen = outcome != Outcome::Stopped;
+        turn.end = Some(End { at: c.now, outcome });
+        self.change.turns.push(turn);
+        self.begun = false;
+        self.live.activity = Activity::Resting;
+        self.changed();
+        Ok(())
+    }
+
+    pub(super) fn end_unbegun(&mut self, c: &mut Core) -> Sql<()> {
+        if !self.begun && self.waiting().next().is_none() {
+            self.end(c, Outcome::Stopped)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn stop(&mut self, c: &mut Core, force: bool) -> Sql<()> {
+        if force || (self.turn.is_some() && self.process != Process::Up) {
+            self.release(c, Outcome::Stopped, force)?;
+        } else if self.turn.is_some() {
+            self.command(c, Command::Interrupt);
+            // From here on the agent hears no answer.
+            self.asks.clear();
+            self.live.asks.clear();
+            if !matches!(self.live.activity, Activity::Stopping { .. }) {
+                self.live.activity = Activity::Stopping { since: c.now };
+            }
+            self.changed();
+            self.end_unbegun(c)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn release(&mut self, c: &mut Core, outcome: Outcome, force: bool) -> Sql<()> {
+        if self.process == Process::Up || (self.process == Process::Leaving && force) {
+            let cmd = if force {
+                Control::Force
+            } else {
+                Control::Retire {
+                    interrupt: self.turn.is_some(),
+                }
+            };
+            c.out.push(Out::Control(self.row.id, cmd));
+            self.process = Process::Leaving;
+        }
+        self.stop_items(c)?;
+        self.keys.clear();
+        self.hidden.clear();
+        self.asks.clear();
+        if !self.live.asks.is_empty() || !self.live.background.is_empty() {
+            self.live.asks.clear();
+            self.live.background.clear();
+            self.changed();
+        }
+        for request in self.waiting().map(|p| p.request).collect::<Vec<_>>() {
+            self.resolve(c, request, false)?;
+        }
+        self.end(c, outcome)
+    }
+
+    pub(super) fn exit(&mut self, c: &mut Core, why: Failure) -> Sql<()> {
+        let leaving = self.process == Process::Leaving;
+        self.process = Process::None;
+        if leaving {
+            if self.waiting().next().is_some() {
+                self.start(c)?;
+            }
+        } else {
+            let stopped = matches!(self.live.activity, Activity::Stopping { .. });
+            self.release(
+                c,
+                if stopped {
+                    Outcome::Stopped
+                } else {
+                    Outcome::Failed(why)
+                },
+                false,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn answer(
+        &mut self,
+        c: &mut Core,
+        id: AskId,
+        answer: Answer,
+    ) -> Result<Reply, CallError> {
+        let ask = self
+            .live
+            .asks
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| error(ErrorCode::Gone))?;
+        match (&ask.ask, &answer) {
+            (_, Answer::Deny) | (Ask::Approval { .. }, Answer::Allow) => {}
+            (Ask::Questions(questions), Answer::Choices(choices))
+                if questions.len() == choices.len() => {}
+            _ => return Err(error(ErrorCode::Internal)),
+        }
+        let key = self
+            .asks
+            .iter()
+            .find_map(|(k, v)| (*v == id).then(|| k.clone()))
+            .ok_or_else(|| error(ErrorCode::Gone))?;
+        self.withdraw(&key);
+        self.command(c, Command::Answer { ask: key, answer });
+        Ok(Reply::Done)
+    }
+
+    fn withdraw(&mut self, key: &str) {
+        if let Some(id) = self.asks.remove(key) {
+            self.live.asks.retain(|a| a.id != id);
+            self.changed();
+        }
+    }
+
+    fn activity(&mut self, activity: Activity) {
+        if self.turn.is_some()
+            && !matches!(self.live.activity, Activity::Stopping { .. })
+            && self.live.activity != activity
+        {
+            self.live.activity = activity;
+            self.changed();
+        }
+    }
+
+    pub(super) fn event(&mut self, c: &mut Core, event: Event) -> Sql<()> {
+        if self.live.activity == Activity::Starting {
+            self.activity(Activity::Working);
+        }
+        match event {
+            Event::Models(models) => {
+                if let Some(mut account) = db::account(&c.db, self.row.config.account)?
+                    && account.models != models
+                {
+                    account.models = models;
+                    c.update(account)?;
+                }
+            }
+            Event::Session(session) => {
+                c.db.prepare_cached(
+                    "UPDATE threads SET session=?1,session_account=account,
+                  engine=(SELECT engine FROM accounts WHERE id=threads.account) WHERE id=?2",
+                )?
+                .execute(params![session, self.row.id.0])?;
+            }
+            Event::TurnStarted { by_agent } => {
+                self.open(c, by_agent)?;
+                self.begun = true;
+                // Also after a stop, which was for what had not begun yet.
+                self.live.activity = Activity::Working;
+                self.changed();
+                if let Some(t) = &mut self.turn
+                    && by_agent
+                    && !t.by_agent
+                    && self.streaming.values().all(|i| i.turn != Some(t.id))
+                    && !c
+                        .db
+                        .prepare_cached(
+                            "SELECT EXISTS(SELECT 1 FROM items WHERE thread=? AND id>?)",
+                        )?
+                        .query_row(params![self.row.id.0, t.id.0], |r| r.get::<_, bool>(0))?
+                {
+                    t.by_agent = true;
+                    c.db.prepare_cached("UPDATE turns SET by_agent=1 WHERE id=?")?
+                        .execute([t.id.0])?;
+                    self.change.turns.push(t.clone());
+                }
+            }
+            Event::TurnEnded(outcome) if self.turn.is_some() => {
+                let begun = self.begun;
+                self.end(c, outcome)?;
+                if !begun {
+                    self.release(c, Outcome::Stopped, false)?;
+                } else if self.waiting().next().is_some() {
+                    self.open(c, false)?;
+                }
+            }
+            Event::TurnEnded(_) => {}
+            Event::Read(request) => self.resolve(c, request, true)?,
+            Event::Unread(request) => {
+                self.resolve(c, request, false)?;
+                self.end_unbegun(c)?;
+            }
+            // The agent asked before it heard of the stop.
+            Event::Asked { .. } if matches!(self.live.activity, Activity::Stopping { .. }) => {}
+            Event::Asked { ask, what } => {
+                if let std::collections::hash_map::Entry::Vacant(slot) = self.asks.entry(ask) {
+                    let id = AskId(c.id()?);
+                    slot.insert(id);
+                    self.live.asks.push(OpenAsk { id, ask: what });
+                    self.changed();
+                }
+            }
+            Event::AskWithdrawn(key) => self.withdraw(&key),
+            Event::Background(work) => {
+                self.live.background = work;
+                self.changed();
+            }
+            Event::Working => self.activity(Activity::Working),
+            Event::Compacting => self.activity(Activity::Compacting),
+            Event::Retrying {
+                attempt,
+                of,
+                after,
+                why,
+            } => {
+                let delay = Millis::try_from(after.as_millis()).unwrap_or(Millis::MAX);
+                self.activity(Activity::Retrying {
+                    attempt,
+                    of,
+                    at: c.now.saturating_add(delay),
+                    why,
+                });
+            }
+            Event::Item {
+                key,
+                parent,
+                status,
+                content,
+                parts,
+            } => self.item(c, key, parent, status, content, parts)?,
+            Event::Append { key, text } => self.append(c, key, text),
+            Event::Removed(key) => self.removed(c, key)?,
+        }
+        Ok(())
+    }
+}

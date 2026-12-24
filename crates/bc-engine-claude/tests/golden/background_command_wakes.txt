@@ -1,0 +1,20 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"73f1c660-9d44-46d5-905a-04c526d5b50d","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Use Bash with run_in_background true to run exactly: sleep 6; echo background-finished . Do not wait for it and do not poll. Reply right away with exactly: started"}]}}
+TurnStarted { by_agent: false }
+Read(73f1c660-9d44-46d5-905a-04c526d5b50d)
+Session("0c74718b-fa39-4714-801a-06c1efbbd4b3")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Run delayed echo in background" "sleep 6; echo background-finished" "" | Command "sleep 6; echo background-finished"
+Background(["Run delayed echo in background"])
+#1 Running Bash Command "Run delayed echo in background" "sleep 6; echo background-finished" "background" | Command "sleep 6; echo background-finished" Output "" file="/tmp/claude-1000/-home-dev-demo/0c74718b-fa39-4714-801a-06c1efbbd4b3/tasks/bwy935nr9.output"
+#2 Running Text("started")
+#2 Done Text("started")
+TurnEnded(Completed)
+#1 Done Bash Command "Run delayed echo in background" "sleep 6; echo background-finished" ""
+Background([])
+TurnStarted { by_agent: true }
+#3 Running Text("The background command finished with")
++3 " exit code 0. It ran `sleep 6; echo background-finished` as you asked, and I did not poll it."
+#3 Done Text("The background command finished with exit code 0. It ran `sleep 6; echo background-finished` as you asked, and I did not poll it.")
+TurnEnded(Completed)

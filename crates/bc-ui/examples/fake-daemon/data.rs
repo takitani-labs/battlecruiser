@@ -1,0 +1,760 @@
+use crate::{World, now};
+use bc_proto::*;
+use std::collections::HashMap;
+
+const SECOND: Millis = 1000;
+const MINUTE: Millis = 60 * SECOND;
+const HOUR: Millis = 60 * MINUTE;
+
+pub(super) const NAMES: [&str; 9] = [
+    "importer",
+    "infra",
+    "site",
+    "api",
+    "battlecruiser",
+    "ledger",
+    "dotfiles",
+    "orbit",
+    "price-intelligence",
+];
+/// This one goes on when it is asked to stop.
+pub const DEAF: ThreadId = ThreadId(11);
+const ACCOUNTS: [&str; 5] = [
+    "personal-max",
+    "client-max",
+    "studio-max",
+    "team",
+    "team-max",
+];
+
+/// Everything our Markdown has to draw.
+pub const RICH: &str = "\
+The retry never counts a 429 as an attempt, so the budget is **never spent**. It counts now, and the wait is \
+capped at `90 s`.
+
+## What changed
+
+1. `retry.py` adds the attempt *before* it looks at the status code:
+   ```python
+   attempts += 1
+   if response.status == 429:
+       wait(min(response.retry_after, 90))
+   ```
+2. The server sends `Retry-After` as seconds and as a date. Both are read.
+   - Seconds win when both are there.
+   - A date in the past means *now*.
+
+| Endpoint | Before | After |
+|---|---:|---:|
+| `/v2/bulk` | forever | 5 |
+| `/v2/rows` | 12 | 5 |
+
+> The bulk endpoint returns 429 for up to two minutes. [Its docs](https://example.com/limits) say so.
+
+- [x] A test for the date form
+- [ ] A test for the cap
+
+---
+
+A line that is much longer than the column: `cargo test --workspace --locked --no-fail-fast -- --test-threads=1 --nocapture importer::retry::tests::gives_up`.
+";
+
+const PYTEST: &str = "\
+F
+>       assert server.hits == 5
+E       assert 1 == 5
+E        +  where 1 = <FakeServer 127.0.0.1:41873>.hits
+FAILED tests/test_retry.py::test_retry_gives_up - assert 1 == 5";
+
+const DIFF: &str = "\
+@@ -13,6 +13,9 @@ from importer.retry import RetryPolicy
+ def test_retry_gives_up(server):
+-    server.reply(status=429)
++    server.reply(status=429, retry_after=1, times=6)
+     policy = RetryPolicy(budget=5)
+-    fetch(server.url, policy)
++    with pytest.raises(RetryBudgetSpent) as spent:
++        fetch(server.url, policy)
++    assert spent.value.attempts == 5
++    assert server.hits == 5  # 429 spends the budget
+ 
+ def test_wait_is_capped(server, clock):
+     server.reply(status=429, retry_after=600)
+@@ -60,3 +63,4 @@ def test_wait_is_capped(server, clock):
+     assert clock.slept == 90
+     assert server.hits == 2
++    assert not server.open
+ ";
+
+pub fn tool(name: &str, kind: ToolKind, label: &str, detail: &str, note: &str) -> Tool {
+    Tool {
+        name: name.into(),
+        kind,
+        label: label.into(),
+        detail: detail.into(),
+        note: note.into(),
+        changed: None,
+    }
+}
+
+pub fn parts(all: &[(Format, String)]) -> Vec<Part> {
+    let part = |(format, text): &(Format, String)| {
+        let bytes = text.len() as u64;
+        Part {
+            format: *format,
+            bytes,
+            total: bytes,
+            file: None,
+        }
+    };
+    all.iter().map(part).collect()
+}
+
+/// Writes one thread, with ids that only grow.
+struct Pen<'a> {
+    world: &'a mut World,
+    page: Page,
+    live: Live,
+    at: Millis,
+    account: AccountId,
+}
+
+impl Pen<'_> {
+    fn turn(&mut self, text: &str) {
+        self.world.last_id += 1;
+        let id = TurnId(self.world.last_id);
+        let (account, at) = (self.account, self.at);
+        self.page.turns.push(Turn {
+            id,
+            account,
+            by_agent: text.is_empty(),
+            at,
+            end: None,
+        });
+        if !text.is_empty() {
+            self.item(Content::User(text.into()), Status::Done, 0);
+        }
+    }
+
+    fn end(&mut self, outcome: Outcome) {
+        let end = End {
+            at: self.at,
+            outcome,
+        };
+        if let Some(turn) = self.page.turns.last_mut() {
+            turn.end = Some(end);
+        }
+    }
+
+    fn item(&mut self, content: Content, status: Status, took: Millis) -> ItemId {
+        self.world.last_id += 1;
+        let id = ItemId(self.world.last_id);
+        let turn = self
+            .page
+            .turns
+            .last()
+            .filter(|t| t.end.is_none())
+            .map(|t| t.id);
+        let at = self.at;
+        self.at += took;
+        let ended = (status != Status::Running).then_some(self.at);
+        self.page.items.push(Item {
+            id,
+            turn,
+            at,
+            ended,
+            status,
+            content,
+            parts: vec![],
+        });
+        id
+    }
+
+    fn text(&mut self, text: &str) {
+        self.item(Content::Text(text.into()), Status::Done, 3 * SECOND);
+    }
+
+    fn call(&mut self, tool: Tool, status: Status, took: Millis, bodies: &[(Format, String)]) {
+        let id = self.item(Content::Tool(tool), status, took);
+        if let Some(item) = self.page.items.last_mut() {
+            item.parts = parts(bodies);
+        }
+        let texts = bodies.iter().map(|(_, text)| text.clone()).collect();
+        self.world.bodies.insert(id, texts);
+    }
+
+    fn command(&mut self, label: &str, command: &str, output: &str) {
+        let bodies = [
+            (Format::Command, command.into()),
+            (Format::Output, output.into()),
+        ];
+        let call = tool("Bash", ToolKind::Command, label, command, "");
+        self.call(call, Status::Done, 1700, &bodies);
+    }
+
+    fn read(&mut self, file: &str, lines: u32) {
+        let text: String = (1..=lines)
+            .map(|n| format!("value_{n} = compute({n})\n"))
+            .collect();
+        let call = tool(
+            "Read",
+            ToolKind::Read,
+            &format!("Read {file}"),
+            "src",
+            &format!("{lines} lines"),
+        );
+        self.call(
+            call,
+            Status::Done,
+            40,
+            &[(Format::Source { from: 1 }, text)],
+        );
+    }
+
+    fn failed_test(&mut self) {
+        let command = "pytest tests/test_retry.py";
+        let full = "pytest tests/test_retry.py -q --maxfail=1";
+        let bodies = [
+            (Format::Command, full.into()),
+            (Format::Output, PYTEST.into()),
+        ];
+        let call = tool(
+            "Bash",
+            ToolKind::Command,
+            "Run the retry tests",
+            command,
+            "exit 1",
+        );
+        self.call(call, Status::Failed, 12 * SECOND, &bodies);
+    }
+
+    fn edit(&mut self) {
+        let mut call = tool(
+            "Edit",
+            ToolKind::Edit,
+            "Edit test_retry.py",
+            "importer/tests",
+            "",
+        );
+        call.changed = Some(Changed {
+            added: 38,
+            removed: 2,
+        });
+        self.call(call, Status::Done, 60, &[(Format::Diff, DIFF.into())]);
+    }
+
+    fn done(self, thread: ThreadId) {
+        let (page, live) = (self.page, self.live);
+        self.world
+            .transcripts
+            .insert(thread, Transcript { page, live });
+    }
+}
+
+pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
+    let model = |id: &str, name: &str, efforts: &[&str]| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| e.to_string()).collect(),
+    };
+    let efforts = ["low", "medium", "high", "xhigh", "max"];
+    let account = |(i, name): (usize, &&str)| Account {
+        id: AccountId(i as i64 + 1),
+        engine: "claude".into(),
+        name: name.to_string(),
+        home: format!("/home/me/.claude-profiles/{name}"),
+        present: *name != "team-max",
+        models: vec![
+            model("opus", "Opus 5.6", &efforts),
+            model("sonnet", "Sonnet 5.6", &efforts[..4]),
+            model("haiku", "Haiku 5.5", &[]),
+        ],
+        model: (*name != "client-max").then(|| "opus".into()),
+        effort: Some("xhigh".into()),
+        limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
+    };
+    let mut world = World {
+        accounts: ACCOUNTS.iter().enumerate().map(account).collect(),
+        projects: vec![],
+        threads: HashMap::new(),
+        transcripts: HashMap::new(),
+        bodies: HashMap::new(),
+        drafts: HashMap::new(),
+        last_id: 1000,
+        folders,
+        clients: HashMap::new(),
+    };
+    if bare {
+        return world;
+    }
+    let config = |account: usize| Config {
+        account: AccountId(account as i64 + 1),
+        model: Some("opus".into()),
+        effort: Some("xhigh".into()),
+    };
+    for (i, name) in NAMES.iter().enumerate() {
+        world.projects.push(Project {
+            id: ProjectId(i as i64 + 1),
+            path: format!("{}/{name}", std::env::temp_dir().display()),
+            name: name.to_string(),
+            config: (*name != "price-intelligence").then(|| config(i % ACCOUNTS.len())),
+        });
+    }
+
+    let limit = State::Limited {
+        until: Some(now() + 72 * MINUTE),
+    };
+    let known: [(&str, usize, usize, State, Millis, bool); 11] = [
+        (
+            "Pick a retry budget for the bulk endpoint",
+            0,
+            1,
+            State::Question,
+            5 * MINUTE,
+            false,
+        ),
+        (
+            "Rotate the staging database password",
+            1,
+            3,
+            State::Approval,
+            MINUTE,
+            false,
+        ),
+        (
+            "Fix the retry loop in the importer",
+            0,
+            1,
+            State::Working,
+            72 * SECOND,
+            false,
+        ),
+        (
+            "Rebuild the 2024 pages",
+            2,
+            3,
+            State::Background,
+            12 * MINUTE,
+            false,
+        ),
+        (
+            "Parser drops accents in company names",
+            3,
+            0,
+            limit,
+            2 * MINUTE,
+            false,
+        ),
+        (
+            "Socket handshake with versions",
+            4,
+            4,
+            State::Idle,
+            3 * MINUTE,
+            true,
+        ),
+        (
+            "Backfill the missing invoices from the bank export",
+            5,
+            2,
+            State::Failed,
+            9 * MINUTE,
+            true,
+        ),
+        (
+            "Keep the terminal font size across monitors",
+            6,
+            0,
+            State::Idle,
+            41 * MINUTE,
+            true,
+        ),
+        (
+            "Everything that can go wrong",
+            7,
+            2,
+            State::Idle,
+            2 * HOUR,
+            false,
+        ),
+        ("A very long thread", 0, 1, State::Idle, 3 * HOUR, false),
+        (
+            "A thread that runs for a long time",
+            8,
+            0,
+            State::Working,
+            4 * HOUR,
+            false,
+        ),
+    ];
+    let threads = if threads == 0 {
+        0
+    } else {
+        threads.max(known.len())
+    };
+    for i in 0..threads {
+        let id = ThreadId(i as i64 + 1);
+        let (title, project, account, state, ago, unseen) = match known.get(i) {
+            Some((title, project, account, state, ago, unseen)) => {
+                (title.to_string(), *project, *account, *state, *ago, *unseen)
+            }
+            None => {
+                let what = ["Split", "Rename", "Speed up", "Explain", "Remove"][i % 5];
+                let title = format!("{what} the {} step number {i}", NAMES[i % 7]);
+                (
+                    title,
+                    i % NAMES.len(),
+                    i % ACCOUNTS.len(),
+                    State::Idle,
+                    i as i64 * 20 * MINUTE,
+                    false,
+                )
+            }
+        };
+        let since = now() - ago;
+        let (project, config) = (ProjectId(project as i64 + 1), config(account));
+        let thread = Thread {
+            id,
+            project,
+            title,
+            config,
+            state,
+            since,
+            returned: since,
+            unseen,
+        };
+        world.threads.insert(id, thread);
+        write(&mut world, id, account, since, rows);
+    }
+    world
+}
+
+fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: usize) {
+    let account = AccountId(account as i64 + 1);
+    let (page, live) = (Page::default(), Live::default());
+    let mut pen = Pen {
+        world,
+        page,
+        live,
+        at: since - 20 * MINUTE,
+        account,
+    };
+    match id.0 {
+        1 => {
+            pen.turn("The bulk import dies when the server is busy. Make it survive.");
+            pen.text("There is one decision that is yours.");
+            let call = tool(
+                "AskUserQuestion",
+                ToolKind::Question,
+                "2 questions",
+                "Retry budget, Where",
+                "",
+            );
+            pen.call(call, Status::Running, 0, &[]);
+            let choice = |label: &str, text: &str, preview: Option<&str>| Choice {
+                label: label.into(),
+                text: text.into(),
+                preview: preview.map(str::to_owned),
+            };
+            let budget = Question {
+                header: "Retry budget".into(),
+                text: "The bulk endpoint returns 429 for up to two minutes. How many attempts may one import \
+                       spend before it gives up?"
+                    .into(),
+                multi: false,
+                choices: vec![
+                    choice("5 attempts", "Same as the other endpoints. A bulk import can still fail.", None),
+                    choice("12 attempts", "Covers the two minutes. The slowest import takes 9 minutes.", Some("budget = 12\ncap = 90")),
+                ],
+            };
+            let place = Question {
+                header: "Where".into(),
+                text: "Which endpoints should get it?".into(),
+                multi: true,
+                choices: vec![
+                    choice("Bulk", "", None),
+                    choice("Rows", "Rarely busy.", None),
+                    choice("Files", "", None),
+                ],
+            };
+            let ask = Ask::Questions(vec![budget, place]);
+            pen.live.asks.push(OpenAsk { id: AskId(1), ask });
+            pen.live.activity = Activity::Working;
+        }
+        2 => {
+            pen.turn("Rotate the staging password.");
+            let command = "psql \"$STAGING_URL\" -c \"alter role app with password :new\"";
+            let call = tool(
+                "Bash",
+                ToolKind::Command,
+                "Change the role's password",
+                command,
+                "",
+            );
+            pen.call(
+                call,
+                Status::Running,
+                0,
+                &[(Format::Command, command.into())],
+            );
+            let ask = Ask::Approval {
+                title: "Run a command".into(),
+                subject: command.into(),
+                reason: "A hook asks for it: writes to a database.".into(),
+            };
+            pen.live.asks.push(OpenAsk { id: AskId(2), ask });
+            pen.live.activity = Activity::Working;
+        }
+        3 => {
+            pen.account = AccountId(1);
+            pen.turn(
+                "The importer loops forever when the server returns 429. Find out why and fix it.",
+            );
+            pen.item(
+                Content::Thinking("The loop only ends when attempts reach the budget.".into()),
+                Status::Done,
+                900,
+            );
+            for i in 0..24 {
+                pen.command(
+                    &format!("Search for retries, step {i}"),
+                    "rg -n retry src",
+                    "src/retry.py:12: attempts = 0",
+                );
+            }
+            pen.read("retry.py", 220);
+            pen.failed_test();
+            pen.edit();
+            pen.text("The retry never counts a 429 as an attempt, so the budget is never spent. It counts now, and the wait is capped at 90 s.\n\n- `retry.py` adds the attempt before it looks at the status code.\n- The server sends `Retry-After` as seconds and as a date. Both are read.");
+            pen.end(Outcome::Completed);
+            let switched = Notice::Switched {
+                from: AccountId(1),
+                to: AccountId(2),
+            };
+            pen.item(Content::Notice(switched), Status::Done, 0);
+            pen.account = AccountId(2);
+            pen.at = since;
+            pen.turn("Now add a test for it.");
+            pen.text("I will write the failing case first.");
+            for _ in 0..9 {
+                pen.command("List the tests", "ls tests", "conftest.py\ntest_retry.py");
+            }
+            for file in ["conftest.py", "test_retry.py", "server.py"] {
+                pen.read(file, 60);
+            }
+            pen.failed_test();
+            pen.edit();
+            pen.at = now() - 8 * SECOND;
+            let command = "pytest tests/test_retry.py -q";
+            let call = tool(
+                "Bash",
+                ToolKind::Command,
+                "Run the retry tests",
+                command,
+                "",
+            );
+            pen.call(
+                call,
+                Status::Running,
+                0,
+                &[(Format::Command, command.into())],
+            );
+            pen.live.activity = Activity::Working;
+            let request = RequestId::from_u128(7);
+            let text = "Also cover the date form of the header.".into();
+            let state = PendingState::Waiting;
+            pen.live.pending.push(Pending {
+                request,
+                text,
+                state,
+            });
+        }
+        4 => {
+            pen.turn("Rebuild the pages of 2024 and tell me when it is done.");
+            let call = tool(
+                "Bash",
+                ToolKind::Command,
+                "Rebuild the 2024 pages",
+                "make pages YEAR=2024",
+                "background",
+            );
+            pen.call(
+                call,
+                Status::Running,
+                0,
+                &[(Format::Command, "make pages YEAR=2024".into())],
+            );
+            let agent = tool(
+                "Agent",
+                ToolKind::Agent,
+                "Agent: check the links",
+                "Explore",
+                "41 calls",
+            );
+            pen.call(
+                agent,
+                Status::Running,
+                0,
+                &[(
+                    Format::Markdown,
+                    "Check every link of the new pages.".into(),
+                )],
+            );
+            pen.text("The build runs in the background. It takes about 15 minutes.");
+            pen.end(Outcome::Completed);
+            pen.live.background = vec!["make pages YEAR=2024".into(), "Check the links".into()];
+        }
+        5 => {
+            pen.turn("Accents disappear from company names.");
+            pen.read("parser.py", 340);
+            let until = Some(now() + 72 * MINUTE);
+            pen.end(Outcome::Failed(Failure::Limit {
+                name: "5-hour limit".into(),
+                until,
+            }));
+        }
+        6 => {
+            pen.turn(&format!(
+                "Here is the trace.\n\n{}",
+                "2026-12-23T02:14:07Z WARN importer: 429 from /v2/bulk\n".repeat(212)
+            ));
+            pen.command(
+                "Find the handshake",
+                "rg -n handshake",
+                &"src/socket.rs:40: fn handshake()\n".repeat(4312),
+            );
+            pen.text(&format!("{RICH}\n").repeat(220));
+            pen.end(Outcome::Completed);
+        }
+        7 => {
+            pen.turn("Backfill the invoices that the bank export has and we do not.");
+            pen.command(
+                "Compare the two lists",
+                "comm -13 ours.txt theirs.txt | head",
+                "2024-0113\n2024-0200",
+            );
+            let error = "Error: heap out of memory\n    at main (cli.js:1:1)".into();
+            pen.at += 4 * MINUTE;
+            pen.end(Outcome::Failed(Failure::Exited {
+                code: Some(1),
+                signal: None,
+                error,
+            }));
+        }
+        9 => {
+            let failures = [
+                Failure::NoProgram {
+                    path: "/home/me/.local/bin/claude".into(),
+                },
+                Failure::NoFolder {
+                    path: "/home/me/work/repos/orbit".into(),
+                },
+                Failure::SignedOut {
+                    command: "CLAUDE_CONFIG_DIR=~/.claude-profiles/studio-max claude auth login"
+                        .into(),
+                },
+                Failure::Limit {
+                    name: "weekly limit".into(),
+                    until: None,
+                },
+                Failure::NoSession,
+                Failure::SessionLost,
+                Failure::Exited {
+                    code: None,
+                    signal: Some(9),
+                    error: String::new(),
+                },
+                Failure::DaemonStopped,
+                Failure::Agent {
+                    message: "API Error: 500 Internal server error".into(),
+                },
+            ];
+            for (i, failure) in failures.into_iter().enumerate() {
+                pen.turn(&format!("Attempt {}", i + 1));
+                pen.end(Outcome::Failed(failure));
+                pen.at += MINUTE;
+            }
+            pen.turn("Stop this one.");
+            pen.command("Wait", "sleep 100", "");
+            pen.end(Outcome::Stopped);
+            let compacted = Notice::Compacted {
+                before: Some(84_000),
+                after: Some(12_000),
+            };
+            pen.item(Content::Notice(compacted), Status::Done, 0);
+            let said = |warning, text: &str| {
+                Content::Notice(Notice::Said {
+                    warning,
+                    text: text.into(),
+                })
+            };
+            pen.item(
+                said(true, "Opus 5.6 is busy, so Sonnet 5.6 answers this turn."),
+                Status::Done,
+                0,
+            );
+            pen.item(
+                said(
+                    false,
+                    "The conversation was cleared. The agent no longer knows what is above.",
+                ),
+                Status::Done,
+                0,
+            );
+            pen.turn("");
+            pen.text("The build finished.");
+            pen.end(Outcome::Completed);
+            for state in [PendingState::NotSent, PendingState::Unsure] {
+                let request = RequestId::from_u128(pen.live.pending.len() as u128 + 1);
+                let text = format!("A message that is {state:?}.");
+                pen.live.pending.push(Pending {
+                    request,
+                    text,
+                    state,
+                });
+            }
+        }
+        10 => {
+            while pen.page.items.len() < rows {
+                let n = pen.page.turns.len();
+                pen.turn(&format!("Message {n} of a long thread."));
+                for _ in 0..n % 7 {
+                    pen.command("List the tests", "ls tests", "conftest.py\ntest_retry.py");
+                }
+                if n.is_multiple_of(5) {
+                    pen.failed_test();
+                    pen.edit();
+                }
+                pen.text(if n.is_multiple_of(3) {
+                    RICH
+                } else {
+                    "Done. The change is small and the tests pass."
+                });
+                pen.end(Outcome::Completed);
+                pen.at += MINUTE;
+            }
+        }
+        11 => {
+            pen.at = since;
+            pen.turn("Import the whole archive.");
+            pen.text("This takes some hours.");
+            pen.live.activity = Activity::Retrying {
+                attempt: 3,
+                of: 10,
+                at: now() + 5 * MINUTE,
+                why: "Claude's API is busy".into(),
+            };
+        }
+        n => {
+            pen.turn(&format!("Look at step number {n}."));
+            pen.command(
+                "Look at the step",
+                "git log -3 --oneline",
+                "1a2b3c4 Split the step",
+            );
+            pen.text("It is used in two places. Both work.");
+            pen.end(Outcome::Completed);
+        }
+    }
+    pen.done(id);
+}

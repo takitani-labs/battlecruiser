@@ -1,0 +1,449 @@
+mod folds;
+
+use super::body::{self, Body, PREVIEW};
+use super::document::{Document, Segment, chunks};
+use super::failure::explain;
+use crate::format::{count, counted, tokens, took};
+use bc_proto::*;
+use gpui::SharedString;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+pub type PartId = (ItemId, u32);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Key {
+    Message(ItemId, usize),
+    Pending(RequestId, usize),
+    Answer(ItemId, usize),
+    Thinking(ItemId),
+    Call(ItemId),
+    Group(ItemId),
+    Work(TurnId),
+    Agent(TurnId),
+    Footer(TurnId),
+    Failure(TurnId, usize),
+    Notice(ItemId, usize),
+    Body(PartId, usize),
+    More(PartId, bool),
+    Hint(PartId),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Row {
+    pub key: Key,
+    pub kind: Kind,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Kind {
+    Message {
+        text: SharedString,
+        account: AccountId,
+        pending: Option<PendingState>,
+        last: bool,
+        lines: usize,
+        continued: bool,
+    },
+    Markdown {
+        segment: Arc<Segment>,
+        thinking: bool,
+        last: bool,
+    },
+    Fold {
+        label: SharedString,
+        detail: SharedString,
+        failed: usize,
+    },
+    Call {
+        tool: Box<Tool>,
+        status: Status,
+        at: Millis,
+        ended: Option<Millis>,
+    },
+    Part {
+        content: Arc<body::Content>,
+        first: bool,
+        last: bool,
+        columns: usize,
+    },
+    More(usize),
+    Hint(SharedString),
+    Footer {
+        at: Millis,
+        account: AccountId,
+        answer: Option<ItemId>,
+    },
+    Divider {
+        text: SharedString,
+        flag: Option<AccountId>,
+        at: Millis,
+    },
+    Said {
+        text: SharedString,
+        warning: bool,
+        continued: bool,
+    },
+    Failure {
+        text: SharedString,
+        title: usize,
+        mono: usize,
+        limit: bool,
+        refresh: Option<Millis>,
+        last: bool,
+        choose: bool,
+        command: Option<SharedString>,
+        continued: bool,
+    },
+}
+
+impl Row {
+    pub fn before(&self, id: i64) -> bool {
+        match self.key {
+            Key::Pending(..) => false,
+            Key::Call(i)
+            | Key::Group(i)
+            | Key::Thinking(i)
+            | Key::Answer(i, _)
+            | Key::Message(i, _)
+            | Key::Notice(i, _)
+            | Key::Body((i, _), _)
+            | Key::More((i, _), _)
+            | Key::Hint((i, _)) => i.0 < id,
+            Key::Work(t) | Key::Agent(t) | Key::Footer(t) | Key::Failure(t, _) => t.0 < id,
+        }
+    }
+
+    pub fn segment(&self) -> Option<&Segment> {
+        match &self.kind {
+            Kind::Markdown { segment, .. } => Some(segment),
+            Kind::Part { content, .. } => match content.as_ref() {
+                body::Content::Markdown(segment) => Some(segment),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        match &self.kind {
+            Kind::Message { text, .. }
+            | Kind::Failure { text, .. }
+            | Kind::Said { text, .. }
+            | Kind::Divider { text, .. }
+            | Kind::Hint(text) => text,
+            Kind::Markdown { segment, .. } => &segment.text.text,
+            Kind::Part { content, .. } => match content.as_ref() {
+                body::Content::Markdown(segment) => &segment.text.text,
+                body::Content::Text(line) => &line.text,
+            },
+            _ => "",
+        }
+    }
+
+    pub fn continued(&self) -> bool {
+        match &self.kind {
+            Kind::Message { continued, .. }
+            | Kind::Said { continued, .. }
+            | Kind::Failure { continued, .. } => *continued,
+            Kind::Part { content, .. } if matches!(content.as_ref(),body::Content::Text(line) if line.continued) => {
+                true
+            }
+            _ => self.segment().is_some_and(|s| s.continuation),
+        }
+    }
+
+    pub fn actionable(&self) -> bool {
+        match &self.kind {
+            Kind::Failure { choose, .. } => *choose,
+            Kind::Footer { answer, .. } => answer.is_some(),
+            Kind::Hint(_) | Kind::Said { .. } | Kind::Divider { .. } => false,
+            _ => true,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Model {
+    pub open: HashSet<Key>,
+    pub documents: HashMap<ItemId, Document>,
+    pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
+    pub names: HashMap<AccountId, String>,
+    pub account: Option<AccountId>,
+    pub multiple: bool,
+}
+
+impl Model {
+    pub fn name(&self, id: AccountId) -> &str {
+        self.names
+            .get(&id)
+            .map_or("Unknown account", String::as_str)
+    }
+
+    pub fn accounts(&mut self, page: &Page) {
+        self.multiple = page
+            .turns
+            .first()
+            .is_some_and(|first| page.turns.iter().any(|t| t.account != first.account))
+            || page
+                .items
+                .iter()
+                .any(|i| matches!(i.content, Content::Notice(Notice::Switched { .. })));
+    }
+
+    pub fn page(
+        &self,
+        turns: &[Turn],
+        items: &[Item],
+        last: Option<TurnId>,
+        now: Millis,
+    ) -> Vec<Row> {
+        let mut rows = vec![];
+        let mut items = items;
+        for turn in turns {
+            let before = items.partition_point(|i| i.id.0 < turn.id.0);
+            for item in &items[..before] {
+                self.item(item, self.account.unwrap_or(turn.account), &mut rows);
+            }
+            items = &items[before..];
+            let n = items.iter().take_while(|i| i.turn == Some(turn.id)).count();
+            self.turn(turn, &items[..n], Some(turn.id) == last, now, &mut rows);
+            items = &items[n..];
+        }
+        for item in items {
+            self.item(item, self.account.unwrap_or(AccountId(1)), &mut rows);
+        }
+        rows
+    }
+
+    pub fn pending(&self, transcript: &Transcript, rows: &mut Vec<Row>) {
+        let account = self
+            .account
+            .or_else(|| transcript.page.turns.last().map(|t| t.account))
+            .unwrap_or(AccountId(1));
+        for p in &transcript.live.pending {
+            self.message(
+                |i| Key::Pending(p.request, i),
+                &p.text,
+                account,
+                Some(p.state),
+                rows,
+            );
+        }
+    }
+
+    fn item(&self, item: &Item, account: AccountId, rows: &mut Vec<Row>) {
+        let id = item.id;
+        match &item.content {
+            Content::User(text) => self.message(|i| Key::Message(id, i), text, account, None, rows),
+            Content::Text(_) | Content::Thinking(_) => {
+                let thinking = matches!(item.content, Content::Thinking(_));
+                if let Content::Thinking(text) = &item.content {
+                    if text.trim().is_empty() {
+                        return;
+                    }
+                    let key = Key::Thinking(id);
+                    let detail = thinking_detail(text);
+                    rows.push(Row {
+                        key,
+                        kind: Kind::Fold {
+                            label: "Thinking".into(),
+                            detail,
+                            failed: 0,
+                        },
+                    });
+                    if !self.open.contains(&key) {
+                        return;
+                    }
+                }
+                if let Some(doc) = self.documents.get(&id) {
+                    rows.extend(markdown_rows(id, thinking, 0, &doc.rows));
+                }
+            }
+            Content::Tool(tool) => {
+                let key = Key::Call(id);
+                rows.push(Row {
+                    key,
+                    kind: Kind::Call {
+                        tool: Box::new(tool.clone()),
+                        status: item.status,
+                        at: item.at,
+                        ended: item.ended,
+                    },
+                });
+                if self.open.contains(&key) {
+                    for (index, part) in item.parts.iter().enumerate() {
+                        self.part((id, index as u32), part, rows);
+                    }
+                }
+            }
+            Content::Notice(notice) => {
+                let (text, flag) = match notice {
+                    Notice::Said { warning, text } => {
+                        for (i, (r, continued)) in chunks(text, 12).enumerate() {
+                            rows.push(Row {
+                                key: Key::Notice(id, i),
+                                kind: Kind::Said {
+                                    text: text[r].into(),
+                                    warning: *warning,
+                                    continued,
+                                },
+                            });
+                        }
+                        return;
+                    }
+                    Notice::Compacted { before, after } => {
+                        let mut text = "Conversation compacted".to_string();
+                        match (before, after) {
+                            (Some(a), Some(b)) => {
+                                text.push_str(&format!(", {} to {} tokens", tokens(*a), tokens(*b)))
+                            }
+                            (Some(a), None) => {
+                                text.push_str(&format!(", from {} tokens", tokens(*a)))
+                            }
+                            (None, Some(b)) => {
+                                text.push_str(&format!(", to {} tokens", tokens(*b)))
+                            }
+                            _ => {}
+                        }
+                        (text, None)
+                    }
+                    Notice::Switched { from, to } => (
+                        format!("Switched from {} to {}", self.name(*from), self.name(*to)),
+                        Some(*to),
+                    ),
+                };
+                rows.push(Row {
+                    key: Key::Notice(id, 0),
+                    kind: Kind::Divider {
+                        text: text.into(),
+                        flag,
+                        at: item.at,
+                    },
+                });
+            }
+        }
+    }
+
+    fn message(
+        &self,
+        key: impl Fn(usize) -> Key,
+        text: &str,
+        account: AccountId,
+        pending: Option<PendingState>,
+        rows: &mut Vec<Row>,
+    ) {
+        let lines = text.lines().count();
+        let visible = if lines > 8 && !self.open.contains(&key(0)) {
+            text.match_indices('\n')
+                .nth(7)
+                .map_or(text, |(i, _)| &text[..i])
+        } else {
+            text.strip_suffix('\n').unwrap_or(text)
+        };
+        for (i, (r, continued)) in chunks(visible, 8).enumerate() {
+            let last = r.end == visible.len();
+            rows.push(Row {
+                key: key(i),
+                kind: Kind::Message {
+                    text: visible[r].into(),
+                    account,
+                    pending,
+                    last,
+                    lines,
+                    continued,
+                },
+            });
+        }
+    }
+
+    fn part(&self, id: PartId, part: &Part, rows: &mut Vec<Row>) {
+        let mut hint = body::hint(part);
+        if let Some((stored, Some(result))) = self.bodies.get(&id)
+            && stored == part
+        {
+            match result {
+                Ok(body) => {
+                    let long = body.lines > PREVIEW;
+                    let all = self.open.contains(&Key::More(id, false));
+                    let tail = part.format == Format::Output;
+                    if long && (all || tail) {
+                        rows.push(Row {
+                            key: Key::More(id, false),
+                            kind: Kind::More(body.lines),
+                        });
+                    }
+                    let (start, lines) = body.visible(part.format, all);
+                    for (i, content) in lines.iter().enumerate() {
+                        rows.push(Row {
+                            key: Key::Body(id, start + i),
+                            kind: Kind::Part {
+                                content: content.clone(),
+                                first: i == 0,
+                                last: i + 1 == lines.len(),
+                                columns: body.columns,
+                            },
+                        });
+                    }
+                    if long && (all || !tail) {
+                        rows.push(Row {
+                            key: Key::More(id, true),
+                            kind: Kind::More(body.lines),
+                        });
+                    }
+                }
+                Err(error) => {
+                    hint = Some(match hint {
+                        Some(text) => format!("{error} {text}"),
+                        None => error.clone(),
+                    });
+                }
+            }
+        }
+        if let Some(text) = hint {
+            rows.push(Row {
+                key: Key::Hint(id),
+                kind: Kind::Hint(text.into()),
+            });
+        }
+    }
+}
+
+/// Stands before every other row.
+pub fn missing(why: &str) -> Row {
+    Row {
+        key: Key::Notice(ItemId(0), 0),
+        kind: Kind::Said {
+            text: format!("What came before can't be shown. {why}").into(),
+            warning: true,
+            continued: false,
+        },
+    }
+}
+
+pub fn thinking_detail(text: &str) -> SharedString {
+    text[..text.floor_char_boundary(512)]
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .into()
+}
+
+pub fn markdown_rows(
+    id: ItemId,
+    thinking: bool,
+    start: usize,
+    segments: &[Arc<Segment>],
+) -> impl Iterator<Item = Row> {
+    segments.iter().enumerate().map(move |(i, segment)| Row {
+        key: Key::Answer(id, start + i),
+        kind: Kind::Markdown {
+            segment: segment.clone(),
+            thinking,
+            last: i + 1 == segments.len(),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests;

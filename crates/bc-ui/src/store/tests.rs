@@ -1,0 +1,204 @@
+use super::*;
+use bc_proto::{Content, ErrorCode, Item, ItemId, Live, Status};
+use gpui::TestAppContext;
+use smol::channel::Receiver;
+
+const ONE: ThreadId = ThreadId(1);
+
+fn setup(cx: &mut TestAppContext) -> (Entity<Store>, Receiver<Vec<u8>>) {
+    let mut sent = None;
+    let store = cx.new(|cx| {
+        let (store, calls) = Store::fake(Shell::default(), cx);
+        sent = Some(calls);
+        store
+    });
+    (store, sent.unwrap())
+}
+
+fn text(id: i64, text: &str) -> Item {
+    Item {
+        id: ItemId(id),
+        turn: None,
+        at: 0,
+        ended: None,
+        status: Status::Running,
+        content: Content::Text(text.into()),
+        parts: vec![],
+    }
+}
+
+fn transcript(items: Vec<Item>, more: bool) -> Reply {
+    let page = Page {
+        items,
+        more,
+        ..Page::default()
+    };
+    Reply::Opened(Transcript {
+        page,
+        live: Live::default(),
+    })
+}
+
+fn append(item: i64, at: u64, text: &str) -> ServerMsg {
+    ServerMsg::Append(Append {
+        thread: ONE,
+        item: ItemId(item),
+        at,
+        text: text.into(),
+    })
+}
+
+fn texts(open: &Entity<Conversation>, cx: &mut TestAppContext) -> Vec<String> {
+    open.read_with(cx, |open, _| {
+        let items = &open.transcript().unwrap().page.items;
+        items
+            .iter()
+            .map(|i| match &i.content {
+                Content::Text(text) => text.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_conversation_follows_its_thread_until_nobody_holds_it(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let open = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    let same = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    assert_eq!(open, same);
+    let (id, call) = next_call(&sent);
+    assert_eq!(call, Call::Open { thread: ONE });
+    // The snapshot and what follows it can come in one batch.
+    store.update(cx, |store, cx| {
+        let opened = ServerMsg::Reply {
+            id,
+            result: Ok(transcript(vec![text(5, "a")], false)),
+        };
+        let batch = [opened, append(5, 1, "b"), append(5, 2, "c")];
+        store.receive(batch.map(|msg| Event::Message(Box::new(msg))).into(), cx);
+    });
+    assert_eq!(texts(&open, cx), ["abc"]);
+    assert!(sent.is_empty());
+
+    drop((open, same));
+    cx.run_until_parked();
+    cx.update(|_| {});
+    assert_eq!(next_call(&sent).1, Call::Close { thread: ONE });
+}
+
+#[gpui::test]
+fn text_that_does_not_fit_opens_the_thread_again(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let open = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    let (id, _) = next_call(&sent);
+    store.update(cx, |store, cx| {
+        store.reply(id, Ok(transcript(vec![text(5, "a")], false)), cx);
+        store.push(append(5, 9, "z"), cx);
+        // Still from before the new snapshot.
+        store.push(append(5, 10, "z"), cx);
+    });
+    let (id, call) = next_call(&sent);
+    assert_eq!(call, Call::Open { thread: ONE });
+    assert!(sent.is_empty());
+    store.update(cx, |store, cx| {
+        store.reply(id, Ok(transcript(vec![text(5, "all of it")], false)), cx)
+    });
+    assert_eq!(texts(&open, cx), ["all of it"]);
+}
+
+#[gpui::test]
+fn older_turns_are_asked_for_once(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let open = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    let (id, _) = next_call(&sent);
+    store.update(cx, |store, cx| {
+        store.reply(id, Ok(transcript(vec![text(50, "new")], true)), cx)
+    });
+    open.update(cx, |open, cx| {
+        open.load_older(cx);
+        open.load_older(cx);
+    });
+    let (id, call) = next_call(&sent);
+    assert_eq!(
+        call,
+        Call::Older {
+            thread: ONE,
+            before: 50
+        }
+    );
+    assert!(sent.is_empty());
+    let page = Page {
+        items: vec![text(5, "old")],
+        ..Page::default()
+    };
+    store.update(cx, |store, cx| store.reply(id, Ok(Reply::Older(page)), cx));
+    assert_eq!(texts(&open, cx), ["old", "new"]);
+    open.update(cx, |open, cx| open.load_older(cx));
+    assert!(sent.is_empty());
+}
+
+#[gpui::test]
+fn a_new_connection_asks_for_everything_that_is_open(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let _open = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    next_call(&sent);
+    let draft = Call::Draft {
+        place: bc_proto::Place::Thread(ONE),
+    };
+    let answer = store.update(cx, |store, _| store.call(draft.clone()));
+    store.update(cx, |store, cx| {
+        store.receive(vec![Event::Down(Down::Lost("gone".into()))], cx);
+    });
+    assert_eq!(smol::block_on(answer), Err(CallFailed::Unanswered));
+    let offline = store.update(cx, |store, _| store.call(draft));
+    assert_eq!(smol::block_on(offline), Err(CallFailed::Offline));
+
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |store, cx| store.receive(vec![Event::Up { send }], cx));
+    assert_eq!(next_call(&sent).1, Call::Watch);
+    assert_eq!(next_call(&sent).1, Call::Open { thread: ONE });
+    assert!(sent.is_empty());
+}
+
+#[gpui::test]
+fn older_turns_wait_for_the_snapshot_of_a_new_connection(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let open = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    let (id, _) = next_call(&sent);
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |store, cx| {
+        store.reply(id, Ok(transcript(vec![text(50, "a")], true)), cx);
+        let down = Event::Down(Down::Lost("gone".into()));
+        store.receive(vec![down, Event::Up { send }], cx);
+    });
+    assert_eq!(next_call(&sent).1, Call::Watch);
+    let (id, call) = next_call(&sent);
+    assert_eq!(call, Call::Open { thread: ONE });
+    open.update(cx, |open, cx| open.load_older(cx));
+    assert!(sent.is_empty());
+    store.update(cx, |store, cx| {
+        store.reply(id, Ok(transcript(vec![text(90, "c")], true)), cx)
+    });
+    open.update(cx, |open, cx| open.load_older(cx));
+    let older = Call::Older {
+        thread: ONE,
+        before: 90,
+    };
+    assert_eq!(next_call(&sent).1, older);
+}
+
+#[gpui::test]
+fn a_refusal_reaches_the_caller(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let answer = store.update(cx, |store, _| {
+        store.call(Call::ListFolder { path: "/x".into() })
+    });
+    let (id, _) = next_call(&sent);
+    let error = CallError {
+        code: ErrorCode::NotFound,
+        message: "no /x".into(),
+    };
+    store.update(cx, |store, cx| store.reply(id, Err(error.clone()), cx));
+    assert_eq!(smol::block_on(answer), Err(CallFailed::Refused(error)));
+}

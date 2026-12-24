@@ -1,0 +1,17 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"450c24cd-8ce4-47a1-8049-e5496c534fd6","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN first"}]}}
+TurnStarted { by_agent: false }
+Read(450c24cd-8ce4-47a1-8049-e5496c534fd6)
+Session("442ee489-8695-4615-9856-114a8bfb34a5")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept"
+> {"type":"user","uuid":"eea0c4a8-e8fd-4394-abcd-1578daa6a9b9","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"PLAIN second"}]}}
+> {"type":"control_request","request_id":"2","request":{"subtype":"cancel_async_message","message_uuid":"eea0c4a8-e8fd-4394-abcd-1578daa6a9b9"}}
+Unread(eea0c4a8-e8fd-4394-abcd-1578daa6a9b9)
+> {"type":"control_request","request_id":"3","request":{"subtype":"cancel_async_message","message_uuid":"9337f801-dde9-41be-a4b6-8b69eb46d29d"}}
+#1 Done Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept" Output "slept"
+#2 Running Text("reply ")
++2 "2"
+#2 Done Text("reply 2")
+TurnEnded(Completed)

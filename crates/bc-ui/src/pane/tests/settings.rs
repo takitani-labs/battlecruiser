@@ -1,0 +1,456 @@
+use super::*;
+use bc_proto::{End, Failure, Outcome};
+
+#[gpui::test]
+fn chip_click_and_escape_close_the_menu(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    for (id, setting, key) in [
+        ("account", Setting::Account, "ctrl-shift-a"),
+        ("model", Setting::Model, "ctrl-shift-m"),
+        ("effort", Setting::Effort, "ctrl-shift-e"),
+    ] {
+        ui.click(id);
+        assert_eq!(ui.update(|p, _, _| p.menu.as_ref().unwrap().what), setting);
+        ui.click(id);
+        assert!(ui.update(|p, _, _| p.menu.is_none()));
+        assert!(ui.focused());
+        ui.keys(key);
+        ui.update(|p, w, cx| p.show(Some(Showing::Thread(ONE)), w, cx));
+        assert_eq!(ui.update(|p, _, _| p.menu.as_ref().unwrap().what), setting);
+        ui.keys("escape");
+        assert!(ui.focused());
+    }
+    ui.keys("ctrl-shift-m");
+    ui.show(NEW);
+    assert!(ui.update(|p, _, _| p.menu.is_none()));
+}
+
+#[gpui::test]
+fn busy_pickers_cannot_change_the_config(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(
+        cx,
+        running(Live {
+            activity: Activity::Compacting,
+            ..Default::default()
+        }),
+    );
+    for keys in [
+        "ctrl-shift-a down enter",
+        "ctrl-shift-m up enter",
+        "ctrl-shift-e up enter",
+    ] {
+        ui.keys(keys);
+        assert!(ui.update(|p, _, _| p.menu.is_some()));
+        ui.keys("escape");
+        assert!(ui.calls.is_empty());
+    }
+}
+
+#[gpui::test]
+fn switching_after_a_limit_offers_continue_and_reports_fallback(cx: &mut TestAppContext) {
+    let mut t = running(Default::default());
+    t.page.turns[0].end = Some(End {
+        at: now(),
+        outcome: Outcome::Failed(Failure::Limit {
+            name: "weekly".into(),
+            until: None,
+        }),
+    });
+    let mut ui = Ui::open(cx, t);
+    let mut other = shell().accounts.remove(1);
+    other.models.remove(0);
+    other.model = Some("haiku".into());
+    ui.push(ServerMsg::Account(other));
+    ui.keys("ctrl-shift-a down enter");
+    assert!(ui.focused());
+    let (id, call) = ui.next();
+    let config = Config {
+        account: AccountId(2),
+        model: None,
+        effort: None,
+    };
+    assert_eq!(
+        call,
+        Call::Configure {
+            thread: ONE,
+            config: config.clone()
+        }
+    );
+    ui.push(ServerMsg::Thread(Thread {
+        config,
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(ui.text(), "Continue.");
+    assert_eq!(
+        ui.update(|p, _, _| p.placeholder.clone()),
+        "Message Claude as team-max"
+    );
+    assert_eq!(
+        ui.update(|p, _, _| p.current().unwrap().fallback.clone().unwrap().2),
+        "team-max has no Opus 5.6. The next message runs on its default model."
+    );
+    // It is offered, not sent.
+    assert!(matches!(ui.next().1, Call::SaveDraft { .. }));
+    assert!(ui.calls.is_empty());
+}
+
+#[gpui::test]
+fn refusal_preserves_settings_and_typing(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("w ctrl-shift-m down enter");
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::Configure {
+            thread: ONE,
+            config: Config {
+                model: Some("haiku".into()),
+                effort: None,
+                ..config(1)
+            }
+        }
+    );
+    ui.error(id, ErrorCode::Busy);
+    assert_eq!(ui.text(), "w");
+    assert_eq!(ui.fault().unwrap(), "Try later.");
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(1)));
+    ui.keys("ctrl-shift-e up enter");
+    assert_eq!(
+        ui.next().1,
+        Call::Configure {
+            thread: ONE,
+            config: Config {
+                effort: Some("low".into()),
+                ..config(1)
+            }
+        }
+    );
+}
+
+#[gpui::test]
+fn a_new_project_needs_an_explicit_choice(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(cx, shell());
+    ui.show(NEW);
+    ui.draft("");
+    ui.keys("a enter");
+    assert!(ui.calls.is_empty());
+    assert_eq!(
+        ui.update(|p, _, _| p.menu.as_ref().unwrap().what),
+        Setting::Account
+    );
+    ui.keys("down enter");
+    assert!(ui.focused());
+    assert_eq!(
+        ui.update(|p, _, _| p.placeholder.clone()),
+        "Start a thread in importer as team-max"
+    );
+    ui.keys("ctrl-shift-m down enter ctrl-shift-e down enter enter");
+    let (id, call) = ui.next();
+    let Call::Start {
+        project,
+        config,
+        text,
+        ..
+    } = call
+    else {
+        panic!("{call:?}")
+    };
+    assert_eq!(
+        config,
+        Config {
+            account: AccountId(2),
+            model: Some("opus".into()),
+            effort: Some("low".into())
+        }
+    );
+    assert_eq!(project, PROJECT);
+    assert_eq!(text, "a");
+    let (tx, rx) = smol::channel::unbounded();
+    let listener = ui.cx.update(|_, cx| {
+        cx.subscribe(&ui.pane, move |_, event, _| {
+            let PaneEvent::Started(id) = event;
+            tx.try_send(*id).unwrap();
+        })
+    });
+    ui.reply(id, Ok(Reply::Thread(TWO)));
+    assert_eq!(rx.try_recv().unwrap(), TWO);
+    assert_eq!(ui.update(|p, _, _| p.showing()), Some(Showing::Thread(TWO)));
+    assert!(ui.focused());
+    assert_eq!(ui.text(), "");
+    drop(listener);
+}
+
+#[gpui::test]
+fn a_late_start_never_changes_the_open_pane(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.projects[0].config = Some(config(2));
+    let mut ui = Ui::new(cx, s);
+    ui.show(NEW);
+    ui.draft("");
+    ui.keys("a enter");
+    let (id, call) = ui.next();
+    assert!(matches!(call, Call::Start { config: c, .. } if c == config(2)));
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("second");
+    ui.reply(id, Ok(Reply::Thread(TWO)));
+    assert_eq!(ui.update(|p, _, _| p.showing()), Some(Showing::Thread(ONE)));
+    assert_eq!(ui.text(), "second");
+}
+
+#[gpui::test]
+fn single_account_and_project_removal(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.threads.clear();
+    s.accounts[1].present = false;
+    let mut ui = Ui::new(cx, s);
+    ui.show(NEW);
+    ui.draft("");
+    assert_eq!(
+        ui.update(|p, _, cx| p.config(cx).unwrap().account),
+        AccountId(1)
+    );
+    ui.click("remove");
+    let (id, call) = ui.next();
+    assert_eq!(call, Call::RemoveProject { project: PROJECT });
+    ui.error(id, ErrorCode::Busy);
+    assert_eq!(
+        ui.update(|p, _, _| p.current().unwrap().removal_error.clone().unwrap()),
+        "Try later."
+    );
+    ui.push(ServerMsg::Thread(thread(ONE)));
+    assert!(ui.cx.debug_bounds("remove").is_none());
+}
+
+#[gpui::test]
+fn missing_account_cannot_silently_switch_to_a_different_one(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.threads[0].config = config(3);
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("x enter");
+    assert!(ui.calls.is_empty());
+    ui.keys("down enter");
+    let Call::Configure { config, .. } = ui.next().1 else {
+        panic!()
+    };
+    assert_eq!(config, super::config(2));
+}
+
+#[gpui::test]
+fn the_only_remaining_account_is_configured_before_sending(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.accounts[0].present = false;
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("a enter");
+    let (id, call) = ui.next();
+    let Call::Configure {
+        thread: ONE,
+        config,
+    } = call
+    else {
+        panic!("{call:?}")
+    };
+    assert_eq!(config, super::config(2));
+    ui.push(ServerMsg::Thread(Thread {
+        config,
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert!(matches!(
+        ui.next().1,
+        Call::Send {
+            account: AccountId(2),
+            ..
+        }
+    ));
+}
+
+#[gpui::test]
+fn project_choices_stay_with_the_draft(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(cx, shell());
+    ui.show(NEW);
+    ui.draft("");
+    ui.keys("ctrl-shift-a down enter ctrl-shift-m down enter");
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.show(NEW);
+    ui.draft("draft");
+    assert_eq!(
+        ui.update(|p, _, cx| p.config(cx)),
+        Some(Config {
+            effort: None,
+            ..config(2)
+        })
+    );
+}
+
+#[gpui::test]
+fn signed_out_switch_keeps_an_existing_draft(cx: &mut TestAppContext) {
+    let mut t = running(Default::default());
+    t.page.turns[0].end = Some(End {
+        at: now(),
+        outcome: Outcome::Failed(Failure::SignedOut {
+            command: String::new(),
+        }),
+    });
+    let mut ui = Ui::open(cx, t);
+    ui.keys("x ctrl-shift-a down enter");
+    let (id, _) = ui.next();
+    ui.push(ServerMsg::Thread(Thread {
+        config: config(2),
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(ui.text(), "x");
+    assert!(ui.calls.is_empty());
+}
+
+#[gpui::test]
+fn a_picker_tracks_the_cost_of_changing_a_setting(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("ctrl-shift-a");
+    let menu = ui.update(|p, _, _| p.menu.as_ref().unwrap().picker.clone());
+    ui.live(Live {
+        background: vec!["server".into()],
+        ..Default::default()
+    });
+    assert_ne!(
+        menu,
+        ui.update(|p, _, _| p.menu.as_ref().unwrap().picker.clone())
+    );
+    ui.live(Live {
+        activity: Activity::Working,
+        ..Default::default()
+    });
+    ui.keys("down enter");
+    assert!(ui.calls.is_empty());
+    assert!(ui.update(|p, _, _| p.menu.is_some()));
+    ui.live(Live::default());
+    ui.keys("down enter");
+    assert_eq!(
+        ui.next().1,
+        Call::Configure {
+            thread: ONE,
+            config: config(2)
+        }
+    );
+    assert!(ui.focused());
+}
+
+#[gpui::test]
+fn a_changed_account_does_not_get_overwritten_by_a_stale_model_picker(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("ctrl-shift-m");
+    ui.push(ServerMsg::Thread(Thread {
+        config: config(2),
+        ..thread(ONE)
+    }));
+    ui.keys("up enter");
+    let Call::Configure { config, .. } = ui.next().1 else {
+        panic!()
+    };
+    assert_eq!(config.account, AccountId(2));
+    assert_eq!(config.model, None);
+}
+
+#[gpui::test]
+fn a_malformed_account_id_cannot_overflow_the_flag_index(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.accounts[0].id = AccountId(i64::MIN);
+    s.threads[0].config = config(i64::MIN);
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.click("account");
+    ui.keys("escape");
+    assert!(ui.focused());
+}
+
+#[gpui::test]
+fn background_changes_wait_for_the_warning(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.threads[0].state = State::Failed;
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.keys("ctrl-shift-a down enter");
+    assert!(ui.update(|p, _, _| p.menu.is_some()));
+    let mut t = bc_proto::Transcript::default();
+    t.live.background.push("server".into());
+    ui.opened(t);
+    ui.draft("");
+    assert!(ui.calls.is_empty());
+    ui.keys("down enter");
+    assert!(matches!(ui.next().1, Call::Configure { .. }));
+}
+
+#[gpui::test]
+fn continue_is_not_inserted_before_the_draft_arrives(cx: &mut TestAppContext) {
+    let mut t = running(Default::default());
+    t.page.turns[0].end = Some(End {
+        at: now(),
+        outcome: Outcome::Failed(Failure::SignedOut {
+            command: String::new(),
+        }),
+    });
+    let mut ui = Ui::new(cx, shell());
+    ui.show(Showing::Thread(ONE));
+    ui.opened(t);
+    let (draft, _) = ui.next();
+    ui.keys("ctrl-shift-a down enter");
+    let (id, _) = ui.next();
+    ui.push(ServerMsg::Thread(Thread {
+        config: config(2),
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(ui.text(), "");
+    ui.reply(draft, Ok(Reply::Draft("mine".into())));
+    assert_eq!(ui.text(), "mine");
+}
+
+#[gpui::test]
+fn default_has_the_efforts_of_the_first_model_when_the_account_names_none(cx: &mut TestAppContext) {
+    efforts_of_the_first_model(None, cx);
+}
+
+#[gpui::test]
+fn default_has_the_efforts_of_the_first_model_when_the_list_lacks_the_account_s(
+    cx: &mut TestAppContext,
+) {
+    efforts_of_the_first_model(Some("claude-opus-5-6".into()), cx);
+}
+
+fn efforts_of_the_first_model(named: Option<String>, cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.accounts[1].model = named;
+    s.threads[0].config.model = None;
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("ctrl-shift-a down enter");
+    let (id, call) = ui.next();
+    let Call::Configure { config, .. } = call else {
+        panic!("{call:?}")
+    };
+    assert_eq!(config.effort.as_deref(), Some("high"));
+    ui.push(ServerMsg::Thread(Thread {
+        config,
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    ui.keys("ctrl-shift-e up enter");
+    assert!(matches!(
+        ui.next().1,
+        Call::Configure { config, .. } if config.effort.as_deref() == Some("low")
+    ));
+}

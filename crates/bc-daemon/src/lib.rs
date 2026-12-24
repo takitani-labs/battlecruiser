@@ -1,0 +1,139 @@
+//! The daemon owns the database, the conversations and every agent process.
+macro_rules! log {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+mod agent;
+mod core;
+mod db;
+mod folders;
+mod hub;
+mod socket;
+
+use anyhow::{Context, Result, bail, ensure};
+use bc_engine::Engine;
+use bc_proto::{ClientMsg, ServerMsg, encode, home};
+use std::fs::{self, File, Permissions};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
+    let dir = home::home().context("There is no home directory")?;
+    let path = home::socket(&dir);
+    ensure!(
+        path.as_os_str().len() <= 107,
+        "The socket path is longer than 107 bytes"
+    );
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [cmd] if cmd == "serve" => serve(&dir, &path, engines),
+        [cmd] if cmd == "stop" => stop(&path, false),
+        [cmd, option] if cmd == "stop" && option == "--if-idle" => stop(&path, true),
+        _ => bail!("Usage: battlecruiserd serve | stop [--if-idle]"),
+    }
+}
+
+fn lock(dir: &Path) -> Result<Option<File>> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    fs::set_permissions(dir, Permissions::from_mode(0o700))?;
+    let file = File::options()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(dir.join("lock"))?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < Duration::from_millis(200) => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+}
+
+fn serve(dir: &Path, path: &Path, engines: Vec<Box<dyn Engine>>) -> Result<()> {
+    let guard = lock(dir).with_context(|| format!("Can't use {}", dir.display()))?;
+    let Some(guard) = guard else {
+        log!("A daemon is already running");
+        return Ok(());
+    };
+    if let Err(e) = fs::remove_file(path)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return Err(e.into());
+    }
+    let exe = std::env::current_exe()?;
+    let build = home::build_of(&exe)?;
+    log!(
+        "Starting battlecruiserd {} in {} with schema {}",
+        env!("CARGO_PKG_VERSION"),
+        dir.display(),
+        db::VERSION
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(hub::serve(dir, path, Arc::new(engines), exe, build));
+    runtime.shutdown_timeout(Duration::from_millis(100));
+    let _ = fs::remove_file(path);
+    drop(guard);
+    log!("Stopped battlecruiserd");
+    result
+}
+
+fn stop(path: &Path, if_idle: bool) -> Result<()> {
+    let start = Instant::now();
+    let mut stream = loop {
+        match UnixStream::connect(path) {
+            Ok(s) => break s,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) => {}
+            Err(e) => return Err(e.into()),
+        }
+        let lock = match File::open(path.with_file_name("lock")) {
+            Ok(lock) => lock,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+            Err(fs::TryLockError::WouldBlock) => {}
+        }
+        ensure!(
+            start.elapsed() < Duration::from_secs(15),
+            "Timed out waiting for the daemon socket"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    stream.write_all(&encode(&ClientMsg::Stop { if_idle }))?;
+    let mut input = BufReader::new(stream);
+    let mut line = String::new();
+    input.by_ref().take(4096).read_line(&mut line)?;
+    match serde_json::from_str::<ServerMsg>(&line).ok() {
+        Some(ServerMsg::Stopping) => {
+            io::copy(&mut input, &mut io::sink())?;
+            Ok(())
+        }
+        Some(ServerMsg::Refused { running, .. }) => {
+            bail!("The daemon has {running} running threads")
+        }
+        _ => bail!("The daemon did not answer the stop request"),
+    }
+}

@@ -1,0 +1,18 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"16ceb2f1-c994-4826-a1e2-997c27da960d","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(16ceb2f1-c994-4826-a1e2-997c27da960d)
+Session("efe85d50-2e68-43ae-a693-1cf89c9f47bc")
+#1 Running Thinking("let ")
++1 "me think "
+#1 Done Thinking("let me think ")
+#2 Running Text("real ")
++2 "text"
+#2 Done Text("real text")
+#3 Running Bash Command "Run" "" ""
+#3 Running Bash Command "Run" "echo x" "" | Command "echo x"
+#3 Done Bash Command "Run" "echo x" "" | Command "echo x" Output "x"
+#4 Running Text("end")
+#4 Done Text("end")
+TurnEnded(Completed)

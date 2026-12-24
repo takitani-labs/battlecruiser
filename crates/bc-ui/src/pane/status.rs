@@ -1,0 +1,413 @@
+use super::{Pane, Showing, now};
+use crate::format::running;
+use crate::marks::{Mark, mark};
+use crate::store::{CallFailed, Conversation};
+use crate::theme::Themed as _;
+use crate::widgets::{Clock, Look, Type as _, button};
+use bc_proto::{
+    Activity, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
+    Transcript,
+};
+use gpui::{
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, prelude::FluentBuilder as _, px,
+};
+use gpui_component::input::InputState;
+use std::collections::HashSet;
+use std::time::Duration;
+
+pub(super) struct Stopping {
+    waiting: HashSet<RequestId>,
+    // The daemon only sends pending changes while somebody holds this conversation.
+    pub watch: Option<(Entity<Conversation>, Subscription)>,
+}
+
+#[derive(Default, PartialEq, Debug)]
+enum Line {
+    #[default]
+    Idle,
+    Stopping(i64),
+    Waiting,
+    Retry {
+        at: i64,
+        attempt: u32,
+        of: u32,
+        why: String,
+    },
+    Compacting,
+    Working(i64, String),
+    Background(String),
+    Starting,
+    Next(String),
+}
+
+fn describe(t: &Transcript, ask: bool, next: Option<String>) -> Line {
+    let live = &t.live;
+    let turn = t.page.turns.last().filter(|t| t.end.is_none());
+    match &live.activity {
+        Activity::Stopping { since } => Line::Stopping(*since),
+        _ if ask => Line::Waiting,
+        Activity::Retrying {
+            at,
+            attempt,
+            of,
+            why,
+        } => Line::Retry {
+            at: *at,
+            attempt: *attempt,
+            of: *of,
+            why: why.clone(),
+        },
+        Activity::Compacting => Line::Compacting,
+        Activity::Starting => Line::Starting,
+        _ if let Some(turn) = turn => {
+            let detail = if live
+                .pending
+                .iter()
+                .any(|m| m.state == PendingState::Waiting)
+            {
+                "Claude reads your message at its next step".into()
+            } else {
+                t.page
+                    .items
+                    .iter()
+                    .rev()
+                    .take_while(|i| i.id.0 > turn.id.0)
+                    .find_map(|i| {
+                        if i.status == Status::Running
+                            && let Content::Tool(tool) = &i.content
+                        {
+                            Some(tool.label.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_default()
+            };
+            Line::Working(turn.at, detail)
+        }
+        _ if !live.background.is_empty() => Line::Background(format!(
+            "{} running in the background: {}",
+            live.background.len(),
+            live.background.join(", ")
+        )),
+        _ => next.map_or(Line::Idle, Line::Next),
+    }
+}
+
+impl Line {
+    fn text(&self, now: i64) -> String {
+        match self {
+            Self::Idle => String::new(),
+            Self::Stopping(_) => "Stopping".into(),
+            Self::Waiting => "Claude is waiting for your answer".into(),
+            Self::Retry {
+                at,
+                attempt,
+                of,
+                why,
+            } if *at > now => {
+                let seconds = at.saturating_sub(now).saturating_add(999) / 1000;
+                let why = why.trim().trim_end_matches('.');
+                let reason = if why.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {why}.")
+                };
+                format!("Retrying in {seconds}s, try {attempt} of {of}.{reason}")
+            }
+            Self::Retry { attempt, of, .. } => format!("Retrying now, try {attempt} of {of}."),
+            Self::Compacting => "Compacting the conversation".into(),
+            Self::Working(at, _) => format!("Working for {}", running(now.saturating_sub(*at))),
+            Self::Background(names) | Self::Next(names) => names.clone(),
+            Self::Starting => "Claude Code is starting".into(),
+        }
+    }
+
+    fn stop(&self, now: i64, escape: bool) -> Option<(&'static str, bool)> {
+        match self {
+            Self::Stopping(since) if now.saturating_sub(*since) >= 10_000 => {
+                Some(("Force stop", true))
+            }
+            Self::Idle | Self::Stopping(_) | Self::Waiting | Self::Next(_) => None,
+            Self::Background(_) => Some(("Stop", true)),
+            _ if escape => Some(("Stop  Esc", false)),
+            _ => Some(("Stop  Ctrl+.", false)),
+        }
+    }
+}
+
+pub(super) enum Press {
+    Stop { force: bool },
+    Answer,
+}
+
+pub(super) struct StatusLine {
+    field: Entity<InputState>,
+    card: FocusHandle,
+    line: Line,
+    clock: Clock,
+}
+
+impl EventEmitter<Press> for StatusLine {}
+
+impl StatusLine {
+    pub fn new(field: Entity<InputState>, card: FocusHandle) -> Self {
+        Self {
+            field,
+            card,
+            clock: Clock::default(),
+            line: Line::Idle,
+        }
+    }
+}
+
+impl Render for StatusLine {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = now();
+        let interval = match &self.line {
+            Line::Working(..) => Some(1000),
+            Line::Retry { at, .. } if *at > now => Some(1000),
+            Line::Stopping(since) if now.saturating_sub(*since) < 10_000 => {
+                Some(since.saturating_add(10_000).saturating_sub(now).min(10_000) as u64)
+            }
+            _ => None,
+        };
+        self.clock.set(interval.map(Duration::from_millis), cx);
+        if self.line == Line::Idle {
+            return div();
+        }
+        let escape =
+            self.field.focus_handle(cx).is_focused(window) && self.field.read(cx).text().len() == 0;
+        let p = cx.palette();
+        let ring = match self.line {
+            Line::Background(_) => Some(Mark::ThinRing),
+            Line::Next(_) | Line::Waiting => None,
+            _ => Some(Mark::Ring),
+        };
+        let detail = if let Line::Working(_, detail) = &self.line {
+            Some(div().cut().text_color(p.text_2).child(detail.clone()))
+        } else {
+            None
+        };
+        let stop = self.line.stop(now, escape).map(|(label, force)| {
+            button(
+                if force { "force-stop" } else { "stop" },
+                label,
+                Look::Ghost,
+                cx,
+            )
+            .debug_selector(|| "stop".into())
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Press::Stop { force })))
+        });
+        let away = self.line == Line::Waiting && !self.card.contains_focused(window, cx);
+        let answer = away.then(|| {
+            button("answer", "Answer  Ctrl+J", Look::Ghost, cx)
+                .debug_selector(|| "answer".into())
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Press::Answer)))
+        });
+        div()
+            .h(px(28.))
+            .flex_none()
+            .flex()
+            .justify_center()
+            .px(px(16.))
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(860.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .t12()
+                    .child(
+                        div()
+                            .w(px(32.))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .children(ring.map(|r| mark(r, p.text_2))),
+                    )
+                    .child(
+                        div()
+                            .cut()
+                            .when(detail.is_some(), |d| d.flex_none())
+                            .child(self.line.text(now)),
+                    )
+                    .children(detail)
+                    .children(stop.or(answer).map(|s| s.ml_auto())),
+            )
+    }
+}
+
+impl Pane {
+    pub(super) fn running(&self, cx: &App) -> bool {
+        if let Some(t) = self.conversation(cx) {
+            return t.page.turns.last().is_some_and(|t| t.end.is_none())
+                || !matches!(t.live.activity, Activity::Resting)
+                || !t.live.asks.is_empty();
+        }
+        // Before it is loaded: a failed thread can have something in the background too.
+        matches!(self.showing, Some(Showing::Thread(id)) if self.store.read(cx).thread(id).is_some_and(|t| t.state != State::Idle))
+    }
+
+    pub(super) fn sync_status(&self, cx: &mut Context<Self>) {
+        let t = self.conversation(cx);
+        let last = t.and_then(|t| t.page.turns.last());
+        let next = self.config(cx).and_then(|config| {
+            if let Some((chosen, turn, text)) = &self.current()?.fallback
+                && chosen == &config
+                && *turn == last.map(|t| t.id)
+            {
+                return Some(text.clone());
+            }
+            let account = &self.store.read(cx).account(config.account)?.name;
+            (last?.account != config.account).then(|| {
+                format!("The next message runs on {account}. The conversation goes with it.")
+            })
+        });
+        let line = match t {
+            Some(t) => describe(t, self.current().is_some_and(|s| s.card.is_some()), next),
+            None => next.map_or(Line::Idle, Line::Next),
+        };
+        self.status.update(cx, |status, cx| {
+            status.line = line;
+            if status.line == Line::Idle {
+                status.clock.set(None, cx);
+            }
+            cx.notify();
+        });
+    }
+
+    pub fn stop_turn(&mut self, cx: &mut Context<Self>) {
+        if self.running(cx)
+            && !self
+                .conversation(cx)
+                .is_some_and(|t| matches!(t.live.activity, Activity::Stopping { .. }))
+        {
+            self.stop(false, cx);
+        }
+    }
+
+    pub(super) fn stop(&mut self, force: bool, cx: &mut Context<Self>) {
+        let Some(Showing::Thread(thread)) = self.showing else {
+            return;
+        };
+        let place = Place::Thread(thread);
+        let local = self.local.entry(place).or_default();
+        // With those that an earlier stop has not brought back yet.
+        let mut waiting = local
+            .stopping
+            .take()
+            .map_or_else(HashSet::new, |s| s.waiting);
+        waiting.extend(local.draft.sending());
+        waiting.extend(
+            self.conversation(cx)
+                .into_iter()
+                .flat_map(|t| &t.live.pending)
+                .filter(|p| p.state == PendingState::Waiting)
+                .map(|p| p.request),
+        );
+        if !waiting.is_empty() {
+            self.local.entry(place).or_default().stopping = Some(Stopping {
+                waiting,
+                watch: None,
+            });
+        }
+        let reply = self.call(Call::Stop { thread, force }, cx);
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = reply.await {
+                let _ = this.update(cx, |this, cx| {
+                    let local = this.local.entry(place).or_default();
+                    local.stopping = None;
+                    local.draft.error = Some(error.to_string());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn recover_pending(
+        &mut self,
+        open: &Entity<Conversation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let thread = open.read(cx).thread();
+        let place = Place::Thread(thread);
+        let Some(local) = self.local.get_mut(&place) else {
+            return;
+        };
+        let Some(stop) = &mut local.stopping else {
+            return;
+        };
+        let Some(t) = open.read(cx).transcript() else {
+            return;
+        };
+        // Claude names them one by one. They return together, in the order in which they were sent.
+        let mut unread = Vec::new();
+        let mut sending = local.draft.sending().filter(|id| stop.waiting.contains(id));
+        for p in &t.live.pending {
+            sending = sending.filter(|id| *id != p.request);
+            if stop.waiting.contains(&p.request) {
+                match p.state {
+                    PendingState::Waiting => return,
+                    PendingState::NotSent => unread.push((p.request, p.text.clone())),
+                    PendingState::Unsure => {}
+                }
+            }
+        }
+        if sending.is_some() {
+            return;
+        }
+        local.stopping = None;
+        self.take_back(thread, unread, window, cx);
+    }
+
+    pub(super) fn take_back(
+        &mut self,
+        thread: ThreadId,
+        messages: Vec<(RequestId, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut calls = Vec::new();
+        for (request, text) in messages {
+            // A second press waits for the answer to the first.
+            if self.asked_back.insert(request) {
+                let reply = self.call(Call::TakeBack { thread, request }, cx);
+                calls.push((request, text, reply));
+            }
+        }
+        if calls.is_empty() {
+            return;
+        }
+        let answers = async move {
+            let mut answers = Vec::new();
+            for (request, text, reply) in calls {
+                let back = matches!(reply.await, Ok(Reply::Done) | Err(CallFailed::Unanswered));
+                answers.push((request, back.then_some(text)));
+            }
+            answers
+        };
+        self.when_back(answers, window, cx, move |this, answers, window, cx| {
+            let mut texts = Vec::new();
+            for (request, text) in answers {
+                this.asked_back.remove(&request);
+                texts.extend(text);
+            }
+            let place = Place::Thread(thread);
+            this.return_text(place, &texts.join("\n\n"), window, cx);
+            // The person may have gone on with something else.
+            let waits = this.transcript.read(cx).is_focused(window);
+            if waits && !texts.is_empty() && this.place() == Some(place) {
+                this.focus_composer(window, cx);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests;

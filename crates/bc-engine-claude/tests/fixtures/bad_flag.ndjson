@@ -1,0 +1,4 @@
+{"in":{"type":"control_request","request_id":"req_80dbc4ac","request":{"subtype":"initialize"}}}
+{"err":"error: unknown option '--no-such-flag'"}
+{"in":{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]},"parent_tool_use_id":null,"uuid":"5c76b239-3b53-4cf0-a201-ce06b4a96ba2"}}
+{"exit":1}

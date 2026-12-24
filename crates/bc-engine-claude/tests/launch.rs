@@ -1,0 +1,229 @@
+#![cfg(test)]
+
+use bc_engine::{Cx, Engine, Spec};
+use bc_engine_claude::Claude;
+use bc_proto::{Failure, Outcome};
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+
+#[test]
+fn discovery_includes_links_and_unreadable_settings_in_account_order() {
+    let home = tempfile::tempdir().unwrap();
+    let person = home.path();
+    let profiles = person.join(".claude-profiles");
+    assert!(Claude.accounts(person).is_empty());
+    for name in ["z", "b", "no-files", "x", "a", "c"] {
+        fs::create_dir_all(profiles.join(name)).unwrap();
+    }
+    fs::write(profiles.join("z/.credentials.json"), "").unwrap();
+    fs::write(profiles.join("x/.credentials.json"), "").unwrap();
+    fs::write(profiles.join("x/settings.json"), "{").unwrap();
+    fs::write(
+        profiles.join("a/settings.json"),
+        r#"{"model":"haiku","effortLevel":"high","env":{"other":"ignored"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        profiles.join("b/settings.json"),
+        r#"{"model":4,"effortLevel":"low"}"#,
+    )
+    .unwrap();
+    fs::write(profiles.join("c/settings.json"), [0xff]).unwrap();
+    symlink(profiles.join("z"), profiles.join("linked")).unwrap();
+    symlink("gone", profiles.join("broken")).unwrap();
+    let default = person.join(".claude");
+    fs::create_dir(&default).unwrap();
+    fs::write(default.join("settings.json"), "{}").unwrap();
+    let accounts = Claude.accounts(person);
+    assert_eq!(
+        accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+        ["linked", "x", "z", "a", "b", "c", "default"]
+    );
+    assert_eq!(accounts[0].home, profiles.join("linked"));
+    assert_eq!(accounts[6].home, default);
+    for i in [0, 1, 2, 5, 6] {
+        assert_eq!(accounts[i].model, None);
+        assert_eq!(accounts[i].effort, None);
+    }
+    assert_eq!(accounts[3].model.as_deref(), Some("haiku"));
+    assert_eq!(accounts[3].effort.as_deref(), Some("high"));
+    assert_eq!(accounts[4].model, None);
+    assert_eq!(accounts[4].effort.as_deref(), Some("low"));
+    assert_eq!(
+        accounts[0]
+            .models
+            .iter()
+            .map(|m| (&*m.id, &*m.name))
+            .collect::<Vec<_>>(),
+        [
+            ("opus", "Opus"),
+            ("fable", "Fable"),
+            ("sonnet", "Sonnet"),
+            ("haiku", "Haiku")
+        ]
+    );
+    assert!(
+        accounts
+            .iter()
+            .flat_map(|a| &a.models)
+            .all(|m| m.efforts == ["low", "medium", "high", "xhigh", "max"])
+    );
+    fs::remove_file(default.join("settings.json")).unwrap();
+    assert_eq!(Claude.accounts(person).len(), 6);
+    fs::write(default.join(".credentials.json"), "").unwrap();
+    assert_eq!(Claude.accounts(person).len(), 7);
+}
+
+fn spec(person: &Path) -> Spec {
+    Spec {
+        home: person.join(".claude-profiles/work"),
+        cwd: person.join("repo"),
+        env: vec![
+            ("HOME".into(), person.into()),
+            (
+                "PATH".into(),
+                std::env::join_paths(["bad", "first", "second"].map(|p| person.join(p))).unwrap(),
+            ),
+        ],
+        resume: None,
+        model: None,
+        effort: None,
+    }
+}
+
+fn executable(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, []).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn executable_order_and_missing_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let local = person.join(".local/bin/claude");
+    let first = person.join("first/claude");
+    let second = person.join("second/claude");
+    fs::create_dir_all(person.join("bad/claude")).unwrap();
+    fs::create_dir_all(person.join("first")).unwrap();
+    fs::write(&first, []).unwrap();
+    assert_eq!(
+        Claude.session(spec(person)).err(),
+        Some(Failure::NoProgram {
+            path: local.display().to_string()
+        })
+    );
+    executable(&second);
+    assert_eq!(Claude.session(spec(person)).unwrap().launch.program, second);
+    executable(&first);
+    assert_eq!(Claude.session(spec(person)).unwrap().launch.program, first);
+    executable(&local);
+    let mut s = spec(person);
+    s.env.push(("BATTLECRUISER_CLAUDE".into(), "".into()));
+    assert_eq!(Claude.session(s).unwrap().launch.program, local);
+    let mut s = spec(person);
+    s.env
+        .push(("BATTLECRUISER_CLAUDE".into(), second.clone().into()));
+    assert_eq!(Claude.session(s).unwrap().launch.program, second);
+}
+
+#[test]
+fn new_resume_and_switch_with_clean_environment() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    let base = "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-mode bypassPermissions --permission-prompt-tool stdio --disallowedTools EnterPlanMode,ExitPlanMode";
+    for (account, resume, options) in [
+        ("default", None, ""),
+        ("work", None, ""),
+        ("work", Some("abc"), " --resume abc --allow-account-switch"),
+        (
+            "other",
+            Some("abc"),
+            " --model opus --effort max --resume abc --allow-account-switch",
+        ),
+    ] {
+        let mut s = spec(person);
+        s.home = if account == "default" {
+            person.join(".claude")
+        } else {
+            person.join(".claude-profiles").join(account)
+        };
+        s.resume = resume.map(str::to_owned);
+        if account == "other" {
+            s.model = Some("opus".into());
+            s.effort = Some("max".into());
+        }
+        s.env.push(("DEBUGGER".into(), "keep".into()));
+        let mut expected = s.env.clone();
+        for key in [
+            "CLAUDECODE",
+            "CLAUDE_CODE_EFFORT_LEVEL",
+            "CLAUDE_CONFIG_DIR",
+            "ANTHROPIC_API_KEY",
+            "BATTLECRUISER_HOME",
+            "CODEX_COMPANION_ID",
+            "AI_AGENT",
+            "NODE_OPTIONS",
+            "DEBUG",
+            "ELECTRON_RUN_AS_NODE",
+            "DISABLE_INSTALLATION_CHECKS",
+            "DISABLE_UPDATES",
+        ] {
+            s.env.push((key.into(), "remove".into()));
+        }
+        if account != "default" {
+            expected.push(("CLAUDE_CONFIG_DIR".into(), s.home.clone().into_os_string()));
+        }
+        expected.extend([
+            ("CLAUDE_CODE_ENTRYPOINT".into(), "battlecruiser".into()),
+            ("DISABLE_UPDATES".into(), "1".into()),
+            ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
+            ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
+        ]);
+        let launch = Claude.session(s).unwrap().launch;
+        assert_eq!(
+            launch.args,
+            format!("{base}{options}")
+                .split_whitespace()
+                .map(OsString::from)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(launch.cwd, person.join("repo"));
+        assert_eq!(launch.env, expected);
+    }
+}
+
+#[test]
+fn login_command_quotes_the_account_and_keeps_tilde_expansion() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    for (home, prefix) in [
+        (person.join("a b/c's"), "CLAUDE_CONFIG_DIR=~/'a b/c'\\''s'"),
+        (person.join(".claude"), "env -u CLAUDE_CONFIG_DIR"),
+        (
+            "/not home/$name".into(),
+            "CLAUDE_CONFIG_DIR='/not home/$name'",
+        ),
+    ] {
+        let mut spec = spec(person);
+        spec.home = home;
+        let mut wire = Claude.session(spec).unwrap().protocol;
+        let mut cx = Cx::default();
+        wire.line(
+            br#"{"type":"result","subtype":"success","is_error":true,"api_error_status":401}"#,
+            &mut cx,
+        );
+        assert_eq!(
+            cx.events,
+            [bc_engine::Event::TurnEnded(Outcome::Failed(
+                Failure::SignedOut {
+                    command: format!("{prefix} claude auth login")
+                }
+            ))]
+        );
+    }
+}
