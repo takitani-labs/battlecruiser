@@ -282,6 +282,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
         drafts: HashMap::new(),
         last_id: 1000,
         folders,
+        hurry: false,
         clients: HashMap::new(),
     };
     if bare {

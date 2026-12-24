@@ -2,9 +2,10 @@
 //! that answers with canned text. It keeps nothing.
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
-//!     [--folders N] [--bare] [--no-accounts]
+//!     [--folders N] [--bare] [--no-accounts] [--hurry]
 //!
-//! `--threads 0` leaves the projects, `--bare` only the accounts. Thread 11 stops only by force.
+//! `--threads 0` leaves the projects, `--bare` only the accounts. Thread 11 stops only by force. With `--hurry` the
+//! agent answers in a second.
 
 mod data;
 
@@ -28,6 +29,7 @@ struct World {
     last_id: i64,
     /// What `ListFolder` pretends to find, besides what is there.
     folders: usize,
+    hurry: bool,
     clients: HashMap<thread::ThreadId, Client>,
 }
 
@@ -60,6 +62,7 @@ fn main() -> std::io::Result<()> {
     if has("--no-accounts") {
         world.accounts.clear();
     }
+    world.hurry = has("--hurry");
     let world = Arc::new(Mutex::new(world));
     let socket = home::socket(&home);
     std::fs::create_dir_all(&home)?;
@@ -479,13 +482,17 @@ impl World {
 
 /// The agent: a sentence, a command, a longer text, and a second one for what was said in the meantime.
 fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, text: &str) {
-    let turn = lock(world).turn(thread);
+    let (turn, hurry) = {
+        let world = lock(world);
+        (world.turn(thread), world.hurry)
+    };
+    let pause = |ms| sleep(Duration::from_millis(if hurry { ms / 10 } else { ms }));
     let goes_on = |world: &World| turn.is_some() && world.turn(thread) == turn;
     let words = |world: &Arc<Mutex<World>>, text: &str| {
         let item = lock(world).add(thread, Content::Text(String::new()), Status::Running);
         let mut at = 0;
         for word in text.split_inclusive(' ') {
-            sleep(Duration::from_millis(25));
+            pause(25);
             let mut world = lock(world);
             if !goes_on(&world) {
                 return false;
@@ -513,7 +520,7 @@ fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, text: &str) {
         lock(world).change(thread, |t| finish(t, item, Status::Done));
         true
     };
-    sleep(Duration::from_millis(400));
+    pause(400);
     {
         let mut world = lock(world);
         if !goes_on(&world) {
@@ -536,7 +543,7 @@ fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, text: &str) {
         "",
     );
     let command = lock(world).add(thread, Content::Tool(call), Status::Running);
-    sleep(Duration::from_secs(4));
+    pause(4000);
     {
         let mut world = lock(world);
         if !goes_on(&world) {

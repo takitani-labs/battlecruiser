@@ -2,7 +2,7 @@ use crate::Daemon;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 #[derive(Deserialize, PartialEq)]
 pub struct Gpu {
@@ -63,31 +63,14 @@ const SOFTWARE: Limits = Limits {
     idle_draws: 0,
 };
 
-pub struct Report {
-    cold: Launch,
-    runs: usize,
-    daemon: Daemon,
-    first_frame_ms: f64,
-    total_mb: f64,
-    window_mb: f64,
-    daemon_mb: f64,
-    pressure: Option<f64>,
+pub struct Draws {
     rows: u64,
+    idle_seconds: usize,
     frames: [(&'static str, Frames); 5],
 }
 
-impl Report {
-    pub fn new(
-        cold: Launch,
-        samples: &[Launch],
-        log: &str,
-        pressure: Option<f64>,
-        daemon: Daemon,
-    ) -> Result<Self> {
-        ensure!(
-            samples.iter().all(|s| s.gpu == cold.gpu),
-            "the renderer changed during the run"
-        );
+impl Draws {
+    pub fn parse(log: &str, idle_seconds: usize) -> Result<Self> {
         let mut lines = log.lines();
         let mut next = || {
             lines
@@ -108,19 +91,9 @@ impl Report {
         let thread = Frames::parse(next()?, "scroll").context("thread scroll")?;
         let stream = Frames::parse(next()?, "send")?;
         ensure!(lines.next().is_none(), "unexpected benchmark output");
-        let p50 = |f: fn(&Launch) -> f64| {
-            median(samples.iter().map(f).collect()).context("no warm launches")
-        };
         Ok(Self {
-            cold,
-            runs: samples.len(),
-            daemon,
-            first_frame_ms: p50(|s| s.first_frame_ms)?,
-            total_mb: p50(|s| s.window_mb + s.daemon_mb)?,
-            window_mb: p50(|s| s.window_mb)?,
-            daemon_mb: p50(|s| s.daemon_mb)?,
-            pressure,
             rows,
+            idle_seconds,
             frames: [
                 ("sidebar_down", down),
                 ("sidebar_up", up),
@@ -128,6 +101,48 @@ impl Report {
                 ("stream", stream),
                 ("idle", idle),
             ],
+        })
+    }
+}
+
+pub struct Report {
+    daemon: Daemon,
+    cold: Launch,
+    runs: usize,
+    first_frame_ms: f64,
+    total_mb: f64,
+    window_mb: f64,
+    daemon_mb: f64,
+    /// Only with sample data.
+    draws: Option<Draws>,
+    pressure: Option<f64>,
+}
+
+impl Report {
+    pub fn new(
+        daemon: Daemon,
+        cold: Launch,
+        samples: &[Launch],
+        draws: Option<Draws>,
+        pressure: Option<f64>,
+    ) -> Result<Self> {
+        ensure!(
+            samples.iter().all(|s| s.gpu == cold.gpu),
+            "the renderer changed during the run"
+        );
+        let p50 = |f: fn(&Launch) -> f64| {
+            median(samples.iter().map(f).collect()).context("no warm launches")
+        };
+        Ok(Self {
+            daemon,
+            cold,
+            runs: samples.len(),
+            first_frame_ms: p50(|s| s.first_frame_ms)?,
+            total_mb: p50(|s| s.window_mb + s.daemon_mb)?,
+            window_mb: p50(|s| s.window_mb)?,
+            daemon_mb: p50(|s| s.daemon_mb)?,
+            draws,
+            pressure,
         })
     }
 
@@ -159,11 +174,14 @@ impl Report {
             limits.total_rss_p50_mb,
             "MB",
         );
-        for (name, frames) in &self.frames {
+        let Some(draws) = &self.draws else {
+            return failures;
+        };
+        for (name, frames) in &draws.frames {
             if frames.step == "idle" && frames.draws > limits.idle_draws {
                 failures.push(format!(
-                    "idle draws in 10 s reached {}, limit {}",
-                    frames.draws, limits.idle_draws
+                    "idle draws in {} s reached {}, limit {}",
+                    draws.idle_seconds, frames.draws, limits.idle_draws
                 ));
             } else if let (Some(limit), Some(value)) = (limits.draw_p95_ms, frames.p95_ms)
                 && value > limit
@@ -184,8 +202,15 @@ impl Report {
             Daemon::Real => "real",
             Daemon::Fake => "fake",
         };
-        let frames: std::collections::BTreeMap<_, _> =
-            self.frames.iter().map(|(k, v)| (*k, v)).collect();
+        let draws = self.draws.as_ref().map(|d| {
+            let frames: BTreeMap<_, _> = d.frames.iter().map(|(k, v)| (*k, v)).collect();
+            json!({
+                "threads": 1000,
+                "thread_items": d.rows,
+                "idle_seconds": d.idle_seconds,
+                "frames": frames,
+            })
+        });
         let text = serde_json::to_string_pretty(&json!({
             "daemon": daemon,
             "adapter": gpu.adapter,
@@ -196,8 +221,7 @@ impl Report {
             "first_frame_cold_ms": self.cold.first_frame_ms,
             "first_frame_p50_ms": self.first_frame_ms,
             "rss_p50_mb": {"window": self.window_mb, "daemon": self.daemon_mb, "total": self.total_mb},
-            "threads": 1000, "thread_items": self.rows, "idle_seconds": 10,
-            "frames": frames,
+            "draws": draws,
             "limits": self.limits(),
             "failures": failures,
         }))?;
@@ -223,21 +247,23 @@ impl Report {
             "First frame p50 {:.2} ms, RSS p50 {:.2} MB (window {:.2}, daemon {:.2})",
             self.first_frame_ms, self.total_mb, self.window_mb, self.daemon_mb
         );
-        eprintln!(
-            "1,000 threads, {} items in thread 10, idle for 10 s",
-            self.rows
-        );
-        eprintln!("Step              Draws     p50 ms     p95 ms     Max ms");
-        let ms = |t: Option<f64>| t.map_or_else(|| "-".into(), |v| format!("{v:.3}"));
-        for (name, times) in &self.frames {
+        if let Some(draws) = &self.draws {
             eprintln!(
-                "{:<17}{:>6}{:>11}{:>11}{:>11}",
-                name.replace('_', " "),
-                times.draws,
-                ms(times.p50_ms),
-                ms(times.p95_ms),
-                ms(times.max_ms)
+                "1,000 threads, {} items in thread 10, idle for {} s",
+                draws.rows, draws.idle_seconds
             );
+            eprintln!("Step              Draws     p50 ms     p95 ms     Max ms");
+            let ms = |t: Option<f64>| t.map_or_else(|| "-".into(), |v| format!("{v:.3}"));
+            for (name, times) in &draws.frames {
+                eprintln!(
+                    "{:<17}{:>6}{:>11}{:>11}{:>11}",
+                    name.replace('_', " "),
+                    times.draws,
+                    ms(times.p50_ms),
+                    ms(times.p95_ms),
+                    ms(times.max_ms)
+                );
+            }
         }
         ensure!(
             failures.is_empty(),

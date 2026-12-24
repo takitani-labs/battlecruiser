@@ -18,10 +18,30 @@ fn resident_memory_comes_from_the_exact_rollup_field() {
 }
 
 #[test]
-fn the_default_is_twenty_launches_with_the_real_daemon() {
+fn the_defaults_are_those_of_the_budgets() {
     let options = Options::parse(std::iter::empty()).unwrap();
-    assert_eq!(options.runs, 20);
+    assert_eq!((options.runs(), options.idle_seconds()), (20, 10));
+    let script = options.script();
+    for step in [
+        "idle:10000",
+        "scroll:120:300:200:-240",
+        "scroll:120:300:200:240",
+        "scroll:600:300:300:160",
+    ] {
+        assert!(
+            script.split(',').any(|s| s == step),
+            "{step} is not in {script}"
+        );
+    }
     assert!(options.daemon == Daemon::Real);
+    let quick = Options::parse(
+        ["--quick", "--daemon", "fake"]
+            .map(String::from)
+            .into_iter(),
+    )
+    .unwrap();
+    assert_eq!((quick.runs(), quick.idle_seconds()), (3, 3));
+    assert!(quick.daemon == Daemon::Fake);
     for args in [["--runs", "0"], ["--daemon", "typo"], ["--typo", "5"]] {
         assert!(Options::parse(args.into_iter().map(String::from)).is_err());
     }

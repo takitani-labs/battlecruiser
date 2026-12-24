@@ -22,11 +22,11 @@ fn launch(software: bool, first_frame_ms: f64, window_mb: f64, daemon_mb: f64) -
 
 fn report(software: bool, log: &str) -> Result<Report> {
     Report::new(
+        Daemon::Fake,
         launch(software, 600., 300., 30.),
         &[launch(software, 100., 100., 10.)],
-        log,
+        Some(Draws::parse(log, 10)?),
         None,
-        Daemon::Fake,
     )
 }
 
@@ -45,14 +45,8 @@ fn each_sample_counts_both_processes_before_taking_the_median() {
         launch(false, 100., 120., 40.),
         launch(false, 800., 130., 5.),
     ];
-    let r = Report::new(
-        launch(false, 800., 100., 50.),
-        &samples,
-        LOG,
-        None,
-        Daemon::Real,
-    )
-    .unwrap();
+    let cold = launch(false, 800., 100., 50.);
+    let r = Report::new(Daemon::Real, cold, &samples, None, None).unwrap();
     assert_eq!(r.first_frame_ms, 100.);
     assert_eq!(r.total_mb, 160.);
     assert_eq!(r.failures().len(), 1);
@@ -61,8 +55,8 @@ fn each_sample_counts_both_processes_before_taking_the_median() {
 
 #[test]
 fn frame_lists_keep_both_directions_and_require_the_whole_workload() {
-    let r = report(false, LOG).unwrap();
-    let timings = r.frames.map(|(step, f)| (step, f.draws, f.p95_ms));
+    let draws = Draws::parse(LOG, 10).unwrap();
+    let timings = draws.frames.map(|(step, f)| (step, f.draws, f.p95_ms));
     assert_eq!(
         timings,
         [

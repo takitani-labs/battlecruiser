@@ -5,7 +5,7 @@ mod sway;
 use anyhow::{Context as _, Result, bail, ensure};
 use bc_proto::home;
 use process::{Children, Process, pause};
-use report::{Launch, Report};
+use report::{Draws, Launch, Report};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -13,14 +13,6 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, fs, io};
 use sway::{Sway, isolated};
-
-// 1,000 rows at 48 px each. Thread 10 starts at its newest turn.
-const SCRIPT: &str = concat!(
-    "open:9,wait:300,key:shift-f6:1,wait:1000,idle:10000,",
-    "scroll:120:300:200:-240,scroll:120:300:200:240,",
-    "open:10,load:10,wait:500,scroll:600:300:300:160,",
-    "open:8,wait:500,send:8"
-);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Daemon {
@@ -30,7 +22,8 @@ enum Daemon {
 
 struct Options {
     daemon: Daemon,
-    runs: usize,
+    quick: bool,
+    runs: Option<usize>,
     bin_dir: Option<PathBuf>,
     out: Option<PathBuf>,
 }
@@ -39,11 +32,16 @@ impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
         let mut options = Self {
             daemon: Daemon::Real,
-            runs: 20,
+            quick: false,
+            runs: None,
             bin_dir: None,
             out: None,
         };
         while let Some(flag) = args.next() {
+            if flag == "--quick" {
+                options.quick = true;
+                continue;
+            }
             let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
             match flag.as_str() {
                 "--daemon" => {
@@ -53,14 +51,34 @@ impl Options {
                         _ => bail!("--daemon must be fake or real"),
                     }
                 }
-                "--runs" => options.runs = value()?.parse()?,
+                "--runs" => options.runs = Some(value()?.parse()?),
                 "--bin-dir" => options.bin_dir = Some(value()?.into()),
                 "--out" => options.out = Some(value()?.into()),
                 _ => bail!("unknown option {flag}"),
             }
         }
-        ensure!(options.runs > 0, "--runs must be at least 1");
+        ensure!(options.runs != Some(0), "--runs must be at least 1");
         Ok(options)
+    }
+
+    fn runs(&self) -> usize {
+        self.runs.unwrap_or(if self.quick { 3 } else { 20 })
+    }
+
+    fn idle_seconds(&self) -> usize {
+        if self.quick { 3 } else { 10 }
+    }
+
+    /// The sidebar has 1,000 rows at 48 px each. Thread 10 starts at its newest turn.
+    fn script(&self) -> String {
+        let idle = self.idle_seconds() * 1000;
+        let (sidebar, thread) = if self.quick { (20, 30) } else { (200, 300) };
+        format!(
+            "open:9,wait:300,key:shift-f6:1,wait:1000,idle:{idle},\
+             scroll:120:300:{sidebar}:-240,scroll:120:300:{sidebar}:240,\
+             open:10,load:10,wait:500,scroll:600:300:{thread}:160,\
+             open:8,wait:500,send:8"
+        )
     }
 }
 
@@ -79,7 +97,7 @@ fn main() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         _ => bail!(
-            "usage: cargo xtask perf [--daemon real|fake] [--runs N] [--out FILE] [--bin-dir DIR]"
+            "usage: cargo xtask perf [--daemon real|fake] [--quick] [--runs N] [--out FILE] [--bin-dir DIR]"
         ),
     }
 }
@@ -118,15 +136,10 @@ fn measure(options: &Options, dir: &Path) -> Result<Report> {
         None => build(dir)?,
     };
     let mut sway = Sway::start(dir)?;
-    let fake_home = dir.join("fake");
-    let real_home = dir.join("real");
-    let mut fake = None;
-    let home = match options.daemon {
-        Daemon::Fake => {
-            fake = Some(start_fake(&bin, dir, &fake_home)?);
-            &fake_home
-        }
-        Daemon::Real => &real_home,
+    let home = &dir.join("home");
+    let mut fake = match options.daemon {
+        Daemon::Fake => Some(start_fake(options, &bin, dir, home)?),
+        Daemon::Real => None,
     };
     let started = Instant::now();
     let stalled = cpu_stall();
@@ -160,46 +173,46 @@ fn measure(options: &Options, dir: &Path) -> Result<Report> {
     let cold = launch()?;
     launch()?;
     let mut samples = Vec::new();
-    for _ in 0..options.runs {
+    for _ in 0..options.runs() {
         samples.push(launch()?);
     }
-    let mut fake = match fake {
-        Some(fake) => fake,
-        None => start_fake(&bin, dir, &fake_home)?,
-    };
-    fake.running()?;
-    let output = dir.join("draws.jsonl");
-    let mut window = Process::start(
-        isolated(&bin.join("battlecruiser"), dir)
-            .env("WAYLAND_DISPLAY", &sway.display)
-            .env(home::HOME_VAR, &fake_home)
-            .env("BC_BENCH", SCRIPT)
-            .env("BC_BENCH_FAKE", "1")
-            .stdout(fs::File::create(&output)?),
-    )?;
-    let status = window.wait_while(Duration::from_secs(180), || {
-        fake.running().context("lost the fake daemon")
-    })?;
-    ensure!(status.success(), "the draw benchmark failed ({status})");
-    fake.running()?;
+    let mut draws = None;
+    if let Some(fake) = &mut fake {
+        fake.running()?;
+        let output = dir.join("draws.jsonl");
+        let mut window = Process::start(
+            isolated(&bin.join("battlecruiser"), dir)
+                .env("WAYLAND_DISPLAY", &sway.display)
+                .env(home::HOME_VAR, home)
+                .env("BC_BENCH", options.script())
+                .env("BC_BENCH_FAKE", "1")
+                .stdout(fs::File::create(&output)?),
+        )?;
+        let status = window.wait_while(Duration::from_secs(180), || {
+            fake.running().context("lost the fake daemon")
+        })?;
+        ensure!(status.success(), "the draw benchmark failed ({status})");
+        fake.running()?;
+        draws = Some(Draws::parse(
+            &fs::read_to_string(output)?,
+            options.idle_seconds(),
+        )?);
+    }
     let pressure = stalled.zip(cpu_stall()).map(|(before, now)| {
         now.saturating_sub(before) as f64 / started.elapsed().as_micros() as f64 * 100.
     });
-    Report::new(
-        cold,
-        &samples,
-        &fs::read_to_string(output)?,
-        pressure,
-        options.daemon,
-    )
+    Report::new(options.daemon, cold, &samples, draws, pressure)
 }
 
-fn start_fake(bin: &Path, dir: &Path, home: &Path) -> Result<Process> {
-    let mut daemon = Process::start(
-        isolated(&bin.join("examples/fake-daemon"), dir)
-            .env(home::HOME_VAR, home)
-            .args(["--threads", "1000", "--rows", "10000"]),
-    )?;
+fn start_fake(options: &Options, bin: &Path, dir: &Path, home: &Path) -> Result<Process> {
+    let mut command = isolated(&bin.join("examples/fake-daemon"), dir);
+    command
+        .env(home::HOME_VAR, home)
+        .args(["--threads", "1000", "--rows", "10000"]);
+    if options.quick {
+        command.arg("--hurry");
+    }
+    let mut daemon = Process::start(&mut command)?;
     let start = Instant::now();
     while UnixStream::connect(home::socket(home)).is_err() {
         daemon.running()?;

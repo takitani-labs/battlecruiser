@@ -51,7 +51,7 @@ Each milestone ends with something usable. Do them in order. Milestones 0 and 1 
 
 ## Performance budgets
 
-`cargo xtask perf` checks them on a release build in a headless Wayland session of its own, on Linux. It launches the window with the real daemon, and with `--daemon fake` with sample data. Scrolling, streaming and idling always use the sample data. CI has no GPU and renders in software.
+`cargo xtask perf` checks them on a release build in a headless Wayland session of its own, on Linux. It launches the window with the real daemon. With `--daemon fake` it launches it with sample data and then scrolls, streams and idles. CI has no GPU, so it renders in software. It takes the build that the tests use, and `--quick`: 3 launches, shorter scrolls and 3 idle seconds.
 
 | Check | GPU | Software |
 |---|---|---|

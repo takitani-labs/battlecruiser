@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Our own machines, because they keep the build directory: a run compiles only what changed.
+    runs-on: [self-hosted, Linux, X64, ubuntu-24.04]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container
+        run: docker build --quiet --file .github/ci/Dockerfile --tag battlecruiser-ci .
+
+      - name: Check
+        env:
+          KEPT: ${{ runner.tool_cache }}/battlecruiser
+        run: |
+          mkdir -p "$KEPT"
+          # A run that was cancelled can leave its container behind.
+          docker rm --force battlecruiser-ci
+          docker run --rm --init --name battlecruiser-ci --tmpfs /tmp:exec \
+            --volume "$PWD:/src" --volume "$KEPT:/kept" --workdir /src \
+            battlecruiser-ci .github/ci/check.sh
+
+      - name: Report
+        if: always()
+        run: |
+          for report in perf-*.json; do
+            test -f "$report" || continue
+            { echo '```json'; cat "$report"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
