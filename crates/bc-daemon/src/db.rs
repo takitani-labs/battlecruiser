@@ -10,6 +10,7 @@ use std::time::Duration;
 const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
     include_str!("db/pictures.sql"),
+    include_str!("db/phones.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -249,7 +250,7 @@ fn pragmas_and_version_guard() {
         .unwrap();
     assert_eq!(mode, "wal");
     for (key, value) in [
-        ("user_version", 2),
+        ("user_version", VERSION as i64),
         ("auto_vacuum", 2),
         ("synchronous", 2),
         ("foreign_keys", 1),

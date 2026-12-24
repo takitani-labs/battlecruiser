@@ -376,6 +376,7 @@ impl World {
                     Ok(Reply::Done)
                 }
             }
+            Call::Phone { .. } => Err(error(ErrorCode::Internal, "No phone can come here.")),
         };
         (result, then)
     }

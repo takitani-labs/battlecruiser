@@ -251,6 +251,7 @@ impl Core {
                     Ok(Reply::Done)
                 }
             }
+            Call::Phone { call } => return self.phone_call(token, call),
             _ => Err(error(ErrorCode::Internal)),
         };
         self.reply(token, result);

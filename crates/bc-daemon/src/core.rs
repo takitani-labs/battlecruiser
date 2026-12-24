@@ -1,6 +1,7 @@
 mod calls;
 mod items;
 mod messages;
+pub mod phones;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -10,6 +11,7 @@ use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use tokio::sync::oneshot;
 
 pub type Client = u64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,6 +27,7 @@ pub enum Input {
     Project(Token, Result<(String, String), CallError>),
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
+    Phone(phones::AtDoor),
     Tick,
     Stop(Option<Client>, bool),
     Deadline,
@@ -68,6 +71,10 @@ pub enum Out {
         height: u32,
     },
     Fetch(Token, PictureId, bool),
+    /// Opens the way in for phones, or closes it with everything that came through.
+    Phones(bool),
+    Known(oneshot::Sender<Option<PhoneId>>, Option<PhoneId>),
+    Paired(oneshot::Sender<phones::Paired>, phones::Paired),
     Scan,
     CheckBuild,
     Stopping,
@@ -77,6 +84,7 @@ pub enum Out {
 struct ClientState {
     watching: bool,
     open: HashSet<ThreadId>,
+    phone: Option<PhoneId>,
 }
 
 pub struct Core {
@@ -93,6 +101,7 @@ pub struct Core {
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
     limited: HashMap<AccountId, i64>,
+    door: phones::Door,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -127,6 +136,7 @@ impl Core {
     pub fn new(mut db: Connection, build: String, now: Millis) -> Sql<Self> {
         db::recover(&mut db, now)?;
         let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
+        let (door, out) = phones::Door::new(&db)?;
         Ok(Self {
             db,
             build,
@@ -135,11 +145,12 @@ impl Core {
             next: reserved,
             reserved,
             now,
-            out: vec![],
+            out,
             stopping: false,
             deadline: false,
             page_size: 200,
             limited: HashMap::new(),
+            door,
         })
     }
 
@@ -243,18 +254,11 @@ impl Core {
         match input {
             Input::Hello(id, proto) if proto == PROTO => {
                 self.clients.insert(id, ClientState::default());
-                self.send(
-                    vec![id],
-                    ServerMsg::Welcome {
-                        proto: PROTO,
-                        build: self.build.clone(),
-                    },
-                );
+                self.welcome(id);
             }
             Input::Hello(id, _) => self.refuse(id),
-            Input::Gone(id) => {
-                self.clients.remove(&id);
-            }
+            Input::Gone(id) => self.gone(id)?,
+            Input::Phone(news) => self.at_door(news)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
             Input::Project(token, result) if self.accept(token) => self.project(token, result)?,
@@ -306,6 +310,16 @@ impl Core {
             _ => {}
         }
         Ok(())
+    }
+
+    fn welcome(&mut self, id: Client) {
+        self.send(
+            vec![id],
+            ServerMsg::Welcome {
+                proto: PROTO,
+                build: self.build.clone(),
+            },
+        );
     }
 
     fn refuse(&mut self, id: Client) {

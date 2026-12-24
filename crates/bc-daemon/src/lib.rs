@@ -11,6 +11,7 @@ mod core;
 mod db;
 mod folders;
 mod hub;
+pub mod phone;
 mod pictures;
 mod recent;
 mod socket;
@@ -27,6 +28,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
+    main_with(engines, phone::Place::Tailnet)
+}
+
+pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<()> {
     let dir = home::home().context("There is no home directory")?;
     let path = home::socket(&dir);
     ensure!(
@@ -35,7 +40,7 @@ pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
     );
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
-        [cmd] if cmd == "serve" => serve(&dir, &path, engines),
+        [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones),
         [cmd] if cmd == "stop" => stop(&path, false),
         [cmd, option] if cmd == "stop" && option == "--if-idle" => stop(&path, true),
         _ => bail!("Usage: battlecruiserd serve | stop [--if-idle]"),
@@ -66,7 +71,12 @@ fn lock(dir: &Path) -> Result<Option<File>> {
     }
 }
 
-fn serve(dir: &Path, path: &Path, engines: Vec<Box<dyn Engine>>) -> Result<()> {
+fn serve(
+    dir: &Path,
+    path: &Path,
+    engines: Vec<Box<dyn Engine>>,
+    phones: phone::Place,
+) -> Result<()> {
     let guard = lock(dir).with_context(|| format!("Can't use {}", dir.display()))?;
     let Some(guard) = guard else {
         log!("A daemon is already running");
@@ -88,7 +98,7 @@ fn serve(dir: &Path, path: &Path, engines: Vec<Box<dyn Engine>>) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let result = runtime.block_on(hub::serve(dir, path, Arc::new(engines), exe, build));
+    let result = runtime.block_on(hub::serve(dir, path, Arc::new(engines), exe, build, phones));
     runtime.shutdown_timeout(Duration::from_millis(100));
     let _ = fs::remove_file(path);
     drop(guard);

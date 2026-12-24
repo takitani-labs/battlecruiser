@@ -1,3 +1,4 @@
+use bc_daemon::phone::Place;
 use bc_engine::*;
 use bc_proto::{Ask, Content, Failure, Outcome, RequestId, Status};
 use std::collections::VecDeque;
@@ -133,8 +134,10 @@ impl Protocol for Script {
 }
 
 fn main() -> anyhow::Result<()> {
-    if std::env::var_os("BATTLECRUISER_CLAUDE").is_some() {
-        return bc_daemon::main(vec![Box::new(bc_engine_claude::Claude)]);
-    }
-    bc_daemon::main(vec![Box::new(Test)])
+    let engine: Box<dyn Engine> = match std::env::var_os("BATTLECRUISER_CLAUDE") {
+        Some(_) => Box::new(bc_engine_claude::Claude),
+        None => Box::new(Test),
+    };
+    let phones = Place::At(([127, 0, 0, 1], 0).into());
+    bc_daemon::main_with(vec![engine], phones)
 }

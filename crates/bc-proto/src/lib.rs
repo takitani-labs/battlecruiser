@@ -5,11 +5,13 @@
 mod call;
 pub mod home;
 mod model;
+mod phone;
 mod prompt;
 mod transcript;
 
 pub use call::*;
 pub use model::*;
+pub use phone::*;
 pub use prompt::*;
 pub use transcript::*;
 

@@ -1,6 +1,7 @@
 #![cfg(test)]
 mod budgets;
 mod claude;
+mod phone;
 mod pictures;
 mod support;
 use bc_proto::*;
