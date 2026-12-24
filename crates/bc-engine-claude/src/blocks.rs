@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Blocks {
-    next: u64,
+    pub next: u64,
     lanes: BTreeMap<Option<Key>, Lane>,
 }
 
@@ -61,7 +61,7 @@ impl Kind {
     }
 }
 
-fn allocate(next: &mut u64) -> Key {
+pub(crate) fn allocate(next: &mut u64) -> Key {
     *next = next.saturating_add(1);
     Key(*next)
 }

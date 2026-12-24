@@ -1,0 +1,36 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"74835af5-395c-4da5-9168-be45360009a7","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN nested in the background"}]}}
+TurnStarted { by_agent: false }
+Read(74835af5-395c-4da5-9168-be45360009a7)
+Session("00000000-0000-4000-8000-000000000001")
+#1 Running Agent Agent "Agent" "" ""
+#1 Running Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt"
+Background(["Outer look"])
+#1 Running Agent Agent "Agent: Outer look" "general-purpose" ""
+#2 Running Text("main ")
++2 "reply 2"
+#3 in #1 Running Agent Agent "Agent: Inner look" "general-purpose" "" | Markdown "go GRANDCHILD"
+Background(["Outer look", "Inner look"])
+#3 in #1 Running Agent Agent "Agent: Inner look" "general-purpose" ""
+#2 Done Text("main reply 2")
+#4 in #1 Done Text("CHILD REPORT")
+#1 Done Agent Agent "Agent: Outer look" "general-purpose" "1 call" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
+Background(["Inner look"])
+#5 in #3 Done Text("Deep look.")
+#6 in #3 Running Bash Command "Say deep" "sleep 1; echo deep" "" | Command "sleep 1; echo deep"
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#7 Running Text("main ")
++7 "reply 6"
+#7 Done Text("main reply 6")
+TurnEnded(Completed)
+#6 in #3 Done Bash Command "Say deep" "sleep 1; echo deep" "" | Command "sleep 1; echo deep" Output "deep"
+#8 in #3 Done Text("GRAND REPORT")
+#3 in #1 Done Agent Agent "Agent: Inner look" "general-purpose" "1 call" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
+Background([])
+TurnStarted { by_agent: true }
+#9 Running Text("main ")
++9 "reply 8"
+#9 Done Text("main reply 8")
+TurnEnded(Completed)

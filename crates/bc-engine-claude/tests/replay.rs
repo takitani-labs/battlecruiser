@@ -8,7 +8,7 @@ use bc_engine::{Command, Cx, Event, Image, Key, NewPart};
 use bc_proto::{Answer, Content, Failure, Outcome, RequestId, Status};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
+use std::{fs, iter::successors};
 
 fn fixtures() -> Vec<String> {
     let mut files: Vec<_> = fs::read_dir("tests/fixtures")
@@ -18,7 +18,7 @@ fn fixtures() -> Vec<String> {
         .map(|p| p.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 72);
+    assert!(files.len() >= 86);
     files
 }
 
@@ -214,15 +214,13 @@ fn turns_alternate_and_only_background_work_outlives_a_turn() {
                         open = false;
                         ended += 1;
                         for key in running.keys() {
-                            let mut root = *key;
-                            while let Some(Some(parent)) = running.get(&root) {
-                                root = *parent;
-                            }
+                            let in_background = |key: &Key| {
+                                let task = tools.get(key).and_then(|id| tasks.get(id));
+                                task.is_some_and(|id| background.contains(id))
+                            };
+                            let mut lane = successors(Some(*key), |key| *running.get(key)?);
                             assert!(
-                                tools
-                                    .get(&root)
-                                    .and_then(|id| tasks.get(id))
-                                    .is_some_and(|id| background.contains(id)),
+                                lane.any(|key| in_background(&key)),
                                 "{name}: {key:?} still running"
                             );
                         }

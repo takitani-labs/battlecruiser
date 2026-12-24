@@ -98,6 +98,8 @@ impl Engine for Claude {
             ("DISABLE_UPDATES".into(), "1".into()),
             ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
             ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
+            // Without it nothing comes of what subagents say, or of those that a subagent started.
+            ("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT".into(), "1".into()),
         ]);
         Ok(Session {
             launch: Launch {

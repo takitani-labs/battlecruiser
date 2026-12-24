@@ -153,7 +153,13 @@ fn search_fetch_and_other_tools() {
             "Monitor",
             "watch",
         ),
-        ("Workflow", json!({"name":"test"}), "Workflow", "test"),
+        (
+            "Workflow",
+            json!({"name":"test"}),
+            "Agent: test",
+            "workflow",
+        ),
+        ("Workflow", json!({"script":"go()"}), "Workflow", "workflow"),
         (
             "Unknown",
             json!({"name":"B","description":"A"}),
@@ -246,14 +252,15 @@ fn a_background_task_can_disappear_before_its_notification() {
         );
         if name == "Workflow" {
             assert!(
-                matches!(&start[0],Event::Item{content:Content::Tool(t),..} if t.detail=="pipeline")
+                matches!(&start[0],Event::Item{content:Content::Tool(t),..} if t.label=="Agent: pipeline")
             );
         }
         let events = feed(w, result(json!(""), Value::Null));
-        let note = if name == "Agent" { "" } else { "background" };
+        let agent = matches!(name, "Agent" | "Workflow");
+        let note = if agent { "" } else { "background" };
         assert!(
             matches!(&events[0], Event::Item { status: Status::Running, content: Content::Tool(t), parts, .. }
-                if t.note == note && parts.is_none() == (name == "Agent"))
+                if t.note == note && parts.is_none() == agent)
         );
         assert!(feed(w,json!({"type":"system","subtype":"task_updated","task_id":"job","patch":{"status":"completed"}})).is_empty());
         let events = feed(
@@ -273,32 +280,184 @@ fn a_background_task_can_disappear_before_its_notification() {
     }
 }
 
+fn system(subtype: &str, more: Value) -> Value {
+    let mut frame = json!({"type":"system","subtype":subtype});
+    let fields = frame.as_object_mut().unwrap();
+    fields.extend(more.as_object().unwrap().clone());
+    frame
+}
+
+fn done(id: &str, data: Value) -> Value {
+    let mut frame = result(json!("ok"), data);
+    frame["message"]["content"][0]["tool_use_id"] = json!(id);
+    frame
+}
+
+/// Its key, status, note and parts.
+fn row(event: &Event) -> (u64, Status, &str, Option<Vec<&str>>) {
+    let Event::Item {
+        key,
+        status,
+        content: Content::Tool(tool),
+        parts,
+        ..
+    } = event
+    else {
+        panic!("{event:?}")
+    };
+    let parts = parts.as_ref();
+    let parts = parts.map(|parts| parts.iter().map(|p| p.text.as_str()).collect());
+    (key.0, *status, &tool.note, parts)
+}
+
 #[test]
-fn a_resumed_task_reports_progress_on_the_newest_call() {
+fn a_message_wakes_a_subagent_that_had_come_back() {
     let mut wire = common::wire();
     let w = wire.as_mut();
-    let start = |id: &str| json!({"type":"system","subtype":"task_started","task_id":"job","tool_use_id":id});
-    feed(w, call("Agent", "t", json!({"prompt":"first"})));
-    feed(w, start("t"));
-    feed(
-        w,
-        json!({"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"job","description":"work"}]}),
-    );
-    feed(w, result(json!(""), json!({"status":"async_launched"})));
-    feed(
-        w,
-        json!({"type":"system","subtype":"background_tasks_changed","tasks":[]}),
-    );
+    let tasks = |tasks: Value| system("background_tasks_changed", json!({"tasks":tasks}));
+    let running = json!([{"task_id":"job","description":"work"}]);
+    feed(w, call("Agent", "first", json!({"prompt":"look"})));
+    let start = |id: &str| system("task_started", json!({"task_id":"job","tool_use_id":id}));
+    feed(w, start("first"));
+    let report = json!({"status":"completed","totalToolUseCount":2,"content":[{"type":"text","text":"one"}]});
+    feed(w, done("first", report));
 
-    feed(w, call("Agent", "resume", json!({"prompt":"more"})));
-    feed(w, start("resume"));
+    let input = json!({"to":"job","summary":"Go on","message":"and the rest"});
+    feed(w, call("SendMessage", "more", input));
+    feed(w, tasks(running));
+    let events = feed(w, start("more"));
+    assert_eq!(
+        events.iter().map(row).collect::<Vec<_>>(),
+        [(1, Status::Running, "", None)]
+    );
+    let events = feed(w, done("more", json!({"success":true,"pin":{"id":"job"}})));
+    assert_eq!(row(&events[0]).1, Status::Running);
+    assert_eq!(
+        events[1],
+        Event::Item {
+            key: Key(3),
+            parent: Some(Key(1)),
+            status: Status::Done,
+            content: Content::User("and the rest".into()),
+            parts: None,
+        }
+    );
+    let mut said = call("Bash", "step", json!({"command":"go"}));
+    said["parent_tool_use_id"] = json!("first");
+    let events = feed(w, said);
+    assert!(matches!(
+        events[0],
+        Event::Item {
+            parent: Some(Key(1)),
+            ..
+        }
+    ));
+
     let events = feed(
         w,
-        json!({"type":"system","subtype":"task_progress","task_id":"job","description":"working"}),
+        system(
+            "task_notification",
+            json!({"task_id":"job","tool_use_id":"more","status":"completed","summary":"two",
+                "summary_is_report":true,"usage":{"tool_uses":1}}),
+        ),
+    );
+    let rows: Vec<_> = events.iter().map(row).collect();
+    // The first call keeps its report. The second one is the answer to the message.
+    assert_eq!(rows[0], (1, Status::Done, "3 calls", None));
+    let (key, status, note, parts) = &rows[1];
+    assert_eq!((*key, *status, *note), (2, Status::Done, ""));
+    assert_eq!(parts.as_ref().unwrap().last(), Some(&"two"));
+    assert_eq!(rows[2], (4, Status::Stopped, "", None));
+    assert_eq!(rows.len(), 3);
+}
+
+#[test]
+fn a_message_that_reaches_no_subagent_is_only_a_call() {
+    for data in [
+        json!({"success":false,"pin":{"id":"job"}}),
+        json!({"success":true,"pin":{"id":"somebody else"}}),
+        json!({"success":true}),
+        json!("sent"),
+    ] {
+        let mut wire = common::wire();
+        let w = wire.as_mut();
+        feed(w, call("Agent", "first", json!({"prompt":"look"})));
+        let start = json!({"task_id":"job","tool_use_id":"first"});
+        feed(w, system("task_started", start));
+        feed(w, call("SendMessage", "more", json!({"message":"hello"})));
+        assert_eq!(feed(w, done("more", data)).len(), 1);
+    }
+}
+
+#[test]
+fn a_workflow_sends_only_the_agents_that_changed() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    feed(w, call("Workflow", "t", json!({"script":"go()"})));
+    let tasks = json!({"tasks":[{"task_id":"job","description":"work"}]});
+    feed(w, system("background_tasks_changed", tasks));
+    let start = json!({"task_id":"job","tool_use_id":"t","workflow_name":"sweep"});
+    feed(w, system("task_started", start));
+    feed(w, done("t", json!({"status":"async_launched"})));
+    let progress = |w: &mut dyn Protocol, agents: &[Value]| {
+        let frame = json!({"task_id":"job","tool_use_id":"t","workflow_progress":agents});
+        feed(w, system("task_progress", frame))
+    };
+    let agent = |n: usize, state: &str| {
+        json!({"type":"workflow_agent","index":n,"label":format!("item {n}"),"phaseTitle":"Sweep",
+            "agentId":"id","state":state,"promptPreview":"look"})
+    };
+    let mut agents: Vec<_> = (1..=1000).map(|n| agent(n, "start")).collect();
+    agents[999]["agentId"] = Value::Null;
+    let events = progress(w, &agents);
+    // One of them has to wait, and says so.
+    assert_eq!(events.len(), 1001);
+    assert!(
+        matches!(&events[1000], Event::Progress { key: Key(1001), calls: 0, line } if line == "Waiting to start")
+    );
+    assert!(progress(w, &agents).is_empty());
+
+    agents[7]["state"] = json!("done");
+    agents[7]["toolCalls"] = json!(3);
+    agents[7]["resultPreview"] = json!("fine");
+    agents[7]["lastToolName"] = json!("Bash");
+    agents[7]["lastToolSummary"] = json!("ls");
+    agents[8]["state"] = json!("error");
+    agents[8]["error"] = json!("no");
+    agents.push(json!({"type":"workflow_agent"}));
+    agents.push(json!({"type":"workflow_phase","index":1,"title":"Sweep"}));
+    let events = progress(w, &agents);
+    assert_eq!(
+        row(&events[0]),
+        (9, Status::Done, "3 calls", Some(vec!["look", "fine"]))
     );
     assert!(
-        matches!(events.as_slice(), [Event::Item { key: Key(2), content: Content::Tool(t), .. }] if t.detail == "working")
+        matches!(&events[1], Event::Progress { key: Key(9), calls: 3, line } if line == "Bash: ls")
     );
+    assert_eq!(
+        row(&events[2]),
+        (10, Status::Failed, "failed", Some(vec!["look", "no"]))
+    );
+    assert_eq!(events.len(), 3);
+
+    let counts = json!({"task_id":"job","tool_use_id":"t","workflow_agent_tool_calls":[
+        {"index":1,"toolCalls":u64::MAX},{"index":2,"toolCalls":0},{"index":5000,"toolCalls":1},{}]});
+    let events = feed(w, system("task_progress", counts));
+    assert!(matches!(
+        &events[..],
+        [Event::Progress {
+            key: Key(2),
+            calls: u32::MAX,
+            ..
+        }]
+    ));
+
+    let end =
+        json!({"task_id":"job","tool_use_id":"t","status":"completed","summary":"It is done"});
+    let events = feed(w, system("task_notification", end));
+    assert_eq!(events.len(), 999);
+    assert!(events[..998].iter().all(|e| row(e).1 == Status::Stopped));
+    assert_eq!(row(&events[998]), (1, Status::Done, "1000 agents", None));
 }
 
 #[test]

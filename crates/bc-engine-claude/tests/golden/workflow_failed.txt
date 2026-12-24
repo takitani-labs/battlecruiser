@@ -1,0 +1,24 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"cc9b91ed-b247-42d0-b4ee-cc7df973bcb7","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN run wf_throws"}]}}
+TurnStarted { by_agent: false }
+Read(cc9b91ed-b247-42d0-b4ee-cc7df973bcb7)
+Session("00000000-0000-4000-8000-000000000001")
+#1 Running Workflow Agent "Workflow" "workflow" ""
+#1 Running Workflow Agent "Workflow" "workflow" "" | Source { from: 1 } "export const meta = { name: 'job', description: 'Does the job', phases: [] }\nawait agent('WF only one')\nthrow new Error('the script broke')"
+Background(["Does the job"])
+#1 Running Workflow Agent "Agent: job" "workflow" ""
+#1 Running Workflow Agent "Agent: job" "workflow" ""
+#2 Running Text("main ")
++2 "reply 2"
+#2 Done Text("main reply 2")
+#3 in #1 Running Agent Agent "Agent: WF only one" "" "" | Markdown "WF only one"
+TurnEnded(Completed)
+#3 in #1 Done Agent Agent "Agent: WF only one" "" "0 calls" | Markdown "WF only one" Markdown "fine"
+#1 Failed Workflow Agent "Agent: job" "workflow" "0 calls" | Source { from: 1 } "export const meta = { name: 'job', description: 'Does the job', phases: [] }\nawait agent('WF only one')\nthrow new Error('the script broke')" Plain "Dynamic workflow \"Does the job\" failed: Error: the script broke\n    at <anonymous> (workflow.js:3:7)\n    at <anonymous> (evalmachine.<anonymous>:1:42)"
+Background([])
+TurnStarted { by_agent: true }
+#4 Running Text("main ")
++4 "reply 4"
+#4 Done Text("main reply 4")
+TurnEnded(Completed)

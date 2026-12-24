@@ -1,4 +1,5 @@
 use super::*;
+mod claude;
 mod history;
 
 fn call(kind: ToolKind, label: &str) -> Content {

@@ -182,6 +182,7 @@ fn new_resume_and_switch_with_clean_environment() {
             ("DISABLE_UPDATES".into(), "1".into()),
             ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
             ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
+            ("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT".into(), "1".into()),
         ]);
         let launch = Claude.session(s).unwrap().launch;
         assert_eq!(

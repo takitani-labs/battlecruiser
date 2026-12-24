@@ -1,0 +1,36 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"e759459c-a3ce-4919-88d3-d2b856af3c0e","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN run a workflow"}]}}
+TurnStarted { by_agent: false }
+Read(e759459c-a3ce-4919-88d3-d2b856af3c0e)
+Session("00000000-0000-4000-8000-000000000001")
+#1 Running Text("Starting.")
+#1 Done Text("Starting.")
+#2 Running Workflow Agent "Workflow" "workflow" ""
+#2 Running Workflow Agent "Workflow" "workflow" "" | Source { from: 1 } "export const meta = {\n  name: 'check-notes',\n  description: 'Reads the notes and checks them',\n  phases: [{ title: 'Read' }, { title: 'Check' }],\n}\nphase('Read')\nconst read = await parallel([\n  () => agent('WF read alpha', { label: 'read:alpha' }),\n  () => agent('WF read beta', { label: 'read:beta', agentType: 'general-purpose' }),\n])\nlog('both read')\nphase('Check')\nconst checked = await agent('WF check ' + read.join(' and '))\nreturn { read, checked }\n"
+Background(["Reads the notes and checks them"])
+#2 Running Workflow Agent "Agent: check-notes" "workflow" ""
+#2 Running Workflow Agent "Agent: check-notes" "workflow" ""
+#3 Running Text("main ")
++3 "reply 2"
+#3 Done Text("main reply 2")
+TurnEnded(Completed)
+#4 in #2 Running Agent Agent "Agent: read:alpha" "Read" "" | Markdown "WF read alpha"
+#5 in #2 Running Agent Agent "Agent: read:beta" "Read, general-purpose" "" | Markdown "WF read beta"
+Progress { key: Key(5), calls: 1, line: "" }
+Progress { key: Key(4), calls: 1, line: "" }
+#4 in #2 Done Agent Agent "Agent: read:alpha" "Read" "1 call" | Markdown "WF read alpha" Markdown "REPORT alpha"
+Progress { key: Key(4), calls: 1, line: "Bash: sleep 0.2; echo alpha" }
+Progress { key: Key(5), calls: 1, line: "Bash: sleep 0.2; echo beta" }
+#5 in #2 Done Agent Agent "Agent: read:beta" "Read, general-purpose" "1 call" | Markdown "WF read beta" Markdown "REPORT beta"
+#6 in #2 Running Agent Agent "Agent: WF check REPORT alpha and REPORT beta" "Check" "" | Markdown "WF check REPORT alpha and REPORT beta"
+Progress { key: Key(6), calls: 1, line: "" }
+#6 in #2 Done Agent Agent "Agent: WF check REPORT alpha and REPORT beta" "Check" "1 call" | Markdown "WF check REPORT alpha and REPORT beta" Markdown "REPORT check"
+Progress { key: Key(6), calls: 1, line: "Bash: sleep 0.2; echo check" }
+#2 Done Workflow Agent "Agent: check-notes" "workflow" "3 agents"
+Background([])
+TurnStarted { by_agent: true }
+#7 Running Text("main ")
++7 "reply 9"
+#7 Done Text("main reply 9")
+TurnEnded(Completed)

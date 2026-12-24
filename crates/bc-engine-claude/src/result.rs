@@ -153,6 +153,7 @@ fn structured(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option
                 add(parts, Format::Markdown, texts(&data["content"]));
             }
         }
+        "Workflow" if data["status"] == "async_launched" => {}
         "AskUserQuestion" => {
             data["questions"].as_array()?;
             data["answers"].as_object()?;

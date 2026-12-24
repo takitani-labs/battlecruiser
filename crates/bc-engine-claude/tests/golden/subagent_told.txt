@@ -1,0 +1,34 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"e9fae5fc-c898-4b0f-a740-e26acd3a3253","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN tell one"}]}}
+TurnStarted { by_agent: false }
+Read(e9fae5fc-c898-4b0f-a740-e26acd3a3253)
+Session("00000000-0000-4000-8000-000000000001")
+#1 Running Agent Agent "Agent" "" ""
+#1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look"
+Background(["Look around"])
+#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#2 Running ToolSearch Other "Load tools" "" ""
+#2 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
+#2 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
+#3 Running SendMessage Other "Message" "" ""
+#4 in #1 Done Text("Looking.")
+#3 Running SendMessage Other "Message" "Look there too" "" | Plain "{\n  \"to\": \"a71120304647fe351\",\n  \"summary\": \"Look there too\",\n  \"message\": \"and look there\",\n  \"type\": \"message\",\n  \"recipient\": \"a71120304647fe351\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and look there\"\n}"
+#5 in #1 Running Bash Command "Print one" "sleep 1; echo one" "" | Command "sleep 1; echo one"
+#3 Done SendMessage Other "Message" "Look there too" "" | Plain "{\n  \"to\": \"a71120304647fe351\",\n  \"summary\": \"Look there too\",\n  \"message\": \"and look there\",\n  \"type\": \"message\",\n  \"recipient\": \"a71120304647fe351\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and look there\"\n}" Plain "{\"success\":true,\"message\":\"Message queued for delivery to a71120304647fe351 at its next tool round. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"a71120304647fe351\",\"name\":\"a71120304647fe351\",\"ref\":\"617b15\"}}"
+#6 in #1 Done User(Prompt { text: "and look there", pictures: [] })
+#7 Running Text("main ")
++7 "reply"
+#7 Done Text("main reply")
+TurnEnded(Completed)
+#5 in #1 Done Bash Command "Print one" "sleep 1; echo one" "" | Command "sleep 1; echo one" Output "one"
+#8 in #1 Running Bash Command "Print two" "echo two" "" | Command "echo two"
+#8 in #1 Done Bash Command "Print two" "echo two" "" | Command "echo two" Output "two"
+#9 in #1 Done Text("REPORT")
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "2 calls" | Markdown "CHILD look" Markdown "REPORT"
+Background([])
+TurnStarted { by_agent: true }
+#10 Running Text("main ")
++10 "reply"
+#10 Done Text("main reply")
+TurnEnded(Completed)
