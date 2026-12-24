@@ -10,6 +10,7 @@ use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use tokio::sync::oneshot;
 
 pub type Client = u64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,6 +26,8 @@ pub enum Input {
     Project(Token, Result<(String, String), CallError>),
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
+    /// Asks where the thread works.
+    Folder(ThreadId, oneshot::Sender<Option<String>>),
     Tick,
     Stop(Option<Client>, bool),
     Deadline,
@@ -93,6 +96,8 @@ pub struct Core {
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
     limited: HashMap<AccountId, i64>,
+    /// Threads whose shell runs something. Up to date for `Input::Hello` and `Input::Stop`.
+    pub shells: HashSet<ThreadId>,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -140,6 +145,7 @@ impl Core {
             deadline: false,
             page_size: 200,
             limited: HashMap::new(),
+            shells: HashSet::new(),
         })
     }
 
@@ -270,6 +276,9 @@ impl Core {
             Input::Exit(id, why) if self.active.contains_key(&id) => {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
+            Input::Folder(id, answer) if !self.stopping => {
+                let _ = answer.send(db::cwd(&self.db, id)?);
+            }
             Input::Tick => {
                 let idle = self
                     .active
@@ -283,7 +292,7 @@ impl Core {
                 }
             }
             Input::Stop(client, if_idle) => {
-                if if_idle && self.running() > 0 {
+                if if_idle && self.interrupted() > 0 {
                     if let Some(id) = client {
                         self.refuse(id);
                     }
@@ -314,9 +323,15 @@ impl Core {
             ServerMsg::Refused {
                 proto: PROTO,
                 build: self.build.clone(),
-                running: self.running(),
+                running: self.interrupted(),
             },
         );
+    }
+
+    /// How many threads a stop would interrupt.
+    fn interrupted(&self) -> u32 {
+        let shells = (self.shells.iter()).filter(|id| !self.active.get(id).is_some_and(Run::busy));
+        self.running() + shells.count() as u32
     }
 
     fn running(&self) -> u32 {

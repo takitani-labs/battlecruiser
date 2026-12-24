@@ -1,6 +1,7 @@
 use crate::core::{Client, Control, Core, Input, Out, Token};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
+use crate::terminal::Terminals;
 use crate::{agent, db, folders, recent, socket};
 use anyhow::{Result, anyhow};
 use bc_engine::Engine;
@@ -21,7 +22,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// A window that does not read this much stands still. One picture must not fill it: the next message would end the
 /// connection.
-const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
+pub const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
 
 pub type Sender = mpsc::Sender<Incoming>;
 pub type Engines = Arc<Vec<Box<dyn Engine>>>;
@@ -85,6 +86,7 @@ pub async fn serve(
     let (tx, rx) = mpsc::channel(1024);
     let lookup = engines.clone();
     let found = tokio::task::spawn_blocking(move || accounts(&lookup)).await?;
+    let terminals = Arc::new(Terminals::new(std::env::vars_os().collect()));
     let hub = Hub {
         tx: tx.clone(),
         rt: Handle::current(),
@@ -94,6 +96,7 @@ pub async fn serve(
         build,
         peers: HashMap::new(),
         agents: HashMap::new(),
+        terminals: terminals.clone(),
         scanning: Arc::default(),
         tick: false,
     };
@@ -120,7 +123,7 @@ pub async fn serve(
                 return Err(e.into());
             }
         };
-        tokio::spawn(socket::accept(listener, tx.clone()));
+        tokio::spawn(socket::accept(listener, tx.clone(), terminals));
         tokio::spawn(async move {
             tokio::select! {
                 _ = term.recv() => {},
@@ -144,6 +147,7 @@ struct Hub {
     build: String,
     peers: HashMap<Client, Peer>,
     agents: HashMap<ThreadId, mpsc::UnboundedSender<Control>>,
+    terminals: Arc<Terminals>,
     scanning: Arc<Mutex<()>>,
     tick: bool,
 }
@@ -175,6 +179,7 @@ impl Hub {
                 match &incoming.input {
                     Input::Gone(id) => gone.push(*id),
                     Input::Tick => self.tick = false,
+                    Input::Hello(..) | Input::Stop(..) => core.shells = self.terminals.busy(),
                     _ => {}
                 }
                 batch.push(incoming.input);
@@ -197,6 +202,7 @@ impl Hub {
                 log!("Slow batch took {:?}", start.elapsed());
             }
         }
+        self.terminals.wait();
         core.db
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
@@ -322,7 +328,10 @@ impl Hub {
                         .then_some(Input::Stop(None, true))
                 });
             }
-            Out::Stopping => self.timer(12, Input::Deadline),
+            Out::Stopping => {
+                self.terminals.stop();
+                self.timer(12, Input::Deadline)
+            }
         }
     }
 

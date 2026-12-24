@@ -3,6 +3,7 @@ use bc_engine::NewPart;
 use std::time::Duration;
 mod persistence;
 mod scenarios;
+mod shells;
 mod simulation;
 
 const T: ThreadId = ThreadId(1);

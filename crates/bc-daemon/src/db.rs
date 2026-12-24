@@ -172,6 +172,12 @@ pub fn thread(db: &Connection, id: ThreadId) -> Result<Option<Thread>> {
         .optional()
 }
 
+pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {
+    db.prepare_cached("SELECT cwd FROM threads WHERE id=?")?
+        .query_row([id.0], |r| r.get(0))
+        .optional()
+}
+
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
         "UPDATE threads SET title=?,account=?,model=?,effort=?,

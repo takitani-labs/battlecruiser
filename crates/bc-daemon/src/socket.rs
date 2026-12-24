@@ -1,6 +1,7 @@
 use crate::core::{Client, Input, Token};
-use crate::hub::{Incoming, Sender};
-use bc_proto::{ClientMsg, MAX_CALL_BYTES, PROTO};
+use crate::hub::{Incoming, MAX_QUEUED, Sender};
+use crate::terminal::{Caller, Terminals};
+use bc_proto::{Call, ClientMsg, MAX_CALL_BYTES, PROTO};
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -19,14 +20,15 @@ pub enum Peer {
     },
 }
 
-pub async fn accept(listener: UnixListener, hub: Sender) {
+pub async fn accept(listener: UnixListener, hub: Sender, terminals: Arc<Terminals>) {
     let uid = unsafe { libc::geteuid() };
     for id in 1..=u64::MAX {
         match listener.accept().await {
             Ok((stream, _)) if stream.peer_cred().is_ok_and(|c| c.uid() == uid) => {
-                let hub = hub.clone();
+                let (hub, terminals) = (hub.clone(), terminals.clone());
                 tokio::spawn(async move {
-                    let _ = client(stream, id, hub.clone()).await;
+                    let _ = client(stream, id, hub.clone(), &terminals).await;
+                    terminals.leave(id);
                     let _ = hub.send(Input::Gone(id).into()).await;
                 });
             }
@@ -68,7 +70,12 @@ async fn message(
     Err(io::ErrorKind::InvalidData.into())
 }
 
-async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
+async fn client(
+    stream: UnixStream,
+    id: Client,
+    hub: Sender,
+    terminals: &Arc<Terminals>,
+) -> io::Result<()> {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut buf = vec![];
@@ -90,7 +97,7 @@ async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
     let queued = Arc::new(AtomicUsize::new(0));
     let (cancel, closed) = oneshot::channel();
     let peer = Peer::Window {
-        tx,
+        tx: tx.clone(),
         queued: queued.clone(),
         cancel,
     };
@@ -108,6 +115,16 @@ async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
         while let Ok(ClientMsg::Call { id: call_id, call }) =
             message(&mut reader, &mut buf, false).await
         {
+            // Past the hub, which can wait for the disk.
+            if let Call::Terminal { thread, call } = call {
+                let (token, tx, queued) = (Token(id, call_id), tx.clone(), queued.clone());
+                if queued.load(Relaxed) > MAX_QUEUED {
+                    break;
+                }
+                let caller = Caller { token, tx, queued };
+                terminals.call(&hub, caller, thread, call).await;
+                continue;
+            }
             if hub
                 .send(Input::Call(Token(id, call_id), call).into())
                 .await
