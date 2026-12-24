@@ -391,6 +391,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
 }
 
 mod store;
+mod subagents;
 
 #[test]
 fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {

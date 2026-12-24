@@ -3,7 +3,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 > {"type":"user","uuid":"66a72741-bac1-450e-9af6-9d76c22a593e","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN go on with one"}]}}
 TurnStarted { by_agent: false }
 Read(66a72741-bac1-450e-9af6-9d76c22a593e)
-Session("00000000-0000-4000-8000-000000000001")
+Session("00000000-0000-4000-8000-000000000002")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look"
 #2 in #1 Done Text("Looking.")

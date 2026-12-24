@@ -1,7 +1,9 @@
 -- A subagent is the call that started it. Only such an item has these two: how many calls it made, and what it does.
 ALTER TABLE items ADD COLUMN calls INTEGER;
 ALTER TABLE items ADD COLUMN line TEXT;
-UPDATE items SET calls=0,line='' WHERE content LIKE '{"tool":%' AND content->>'$.tool.kind'='agent';
+-- A row that cannot be read fails alone, when somebody opens its thread, and not here.
+UPDATE items SET calls=0,line='' WHERE content LIKE '{"tool":%'
+    AND CASE WHEN json_valid(content) AND json_valid(parts) THEN content->>'$.tool.kind'='agent' END;
 CREATE INDEX items_subagents ON items(thread) WHERE calls IS NOT NULL;
 
 -- Its report was only a part of the call, and is the end of its transcript.
@@ -18,10 +20,11 @@ DROP TABLE reports;
 
 -- Calls deeper than one level were only counted, in the words after the call.
 UPDATE items SET
-    calls=max(CAST(content->>'$.tool.note' AS INTEGER), (SELECT count(*) FROM items c
-        WHERE c.thread=items.thread AND c.parent=items.id AND c.content LIKE '{"tool":%')),
-    line=coalesce((SELECT CASE WHEN c.content LIKE '{"tool":%' THEN c.content->>'$.tool.label'
-            ELSE substr(ltrim(c.content->>'$.text', char(9,10,13,32)), 1, 201) END FROM items c
+    calls=min(max(CAST(content->>'$.tool.note' AS INTEGER), (SELECT count(*) FROM items c
+        WHERE c.thread=items.thread AND c.parent=items.id AND c.content LIKE '{"tool":%')), 4294967295),
+    line=coalesce((SELECT CASE WHEN NOT json_valid(c.content) THEN ''
+            WHEN c.content LIKE '{"tool":%' THEN c.content->>'$.tool.label'
+            ELSE substr(ltrim(c.content->>'$.text', char(9,10,13,32)), 1, 1000) END FROM items c
         WHERE c.thread=items.thread AND c.parent=items.id AND (c.content LIKE '{"tool":%' OR c.content LIKE '{"text":%')
         ORDER BY c.id DESC LIMIT 1), '')
 WHERE calls IS NOT NULL;

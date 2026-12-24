@@ -3,7 +3,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 > {"type":"user","uuid":"68234e4e-8ea2-4da4-977b-7fd3832fa2d6","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN run wf_fails"}]}}
 TurnStarted { by_agent: false }
 Read(68234e4e-8ea2-4da4-977b-7fd3832fa2d6)
-Session("00000000-0000-4000-8000-000000000001")
+Session("00000000-0000-4000-8000-000000000010")
 #1 Running Workflow Agent "Workflow" "workflow" ""
 #1 Running Workflow Agent "Workflow" "workflow" "" | Source { from: 1 } "export const meta = { name: 'job', description: 'Does the job', phases: [] }\nconst r = await parallel([\n  () => agent('WF bad one', { label: 'bad' }),\n  () => agent('WF good one', { label: 'good' }),\n  () => agent('WF schema one', { label: 'shape', schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] } }),\n])\nlog('all three are back')\nreturn r"
 Background(["Does the job"])
