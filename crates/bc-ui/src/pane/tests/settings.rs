@@ -321,6 +321,12 @@ fn a_project_without_threads_starts_like_the_last_thread_of_any(cx: &mut TestApp
         ui.update(|p, _, _| p.placeholder.clone()),
         "Start a thread in other as team-max"
     );
+    ui.push(ServerMsg::Thread(Thread {
+        returned: 8,
+        config: config(1),
+        ..thread(TWO)
+    }));
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
     ui.keys("ctrl-shift-a up enter a enter");
     let Call::Start {
         project, config: c, ..
@@ -524,14 +530,22 @@ fn the_pane_names_the_agent_that_answers(cx: &mut TestAppContext) {
     ui.opened(Default::default());
     ui.draft("");
     let placeholder = |ui: &mut Ui| ui.update(|p, _, _| p.placeholder.clone());
-    assert_eq!(placeholder(&mut ui), "Message Claude as Claude client-max");
+    assert_eq!(placeholder(&mut ui), "Message Claude client-max");
     ui.push(ServerMsg::Thread(Thread {
         config: config(2),
         ..thread(ONE)
     }));
-    assert_eq!(placeholder(&mut ui), "Message Codex as Codex personal");
+    assert_eq!(placeholder(&mut ui), "Message Codex personal");
     let mut codex = ui.update(|p, _, cx| p.store.read(cx).account(AccountId(2)).cloned().unwrap());
     codex.name = "default".into();
     ui.push(ServerMsg::Account(codex));
     assert_eq!(placeholder(&mut ui), "Message Codex");
+    let gone = |mut a: Account| {
+        a.present = false;
+        ServerMsg::Account(a)
+    };
+    let codex = ui.update(|p, _, cx| p.store.read(cx).account(AccountId(2)).cloned().unwrap());
+    ui.push(gone(codex));
+    assert_eq!(placeholder(&mut ui), "Message Claude client-max");
+    assert_eq!(ui.update(|p, _, cx| p.agent(cx)), "Codex");
 }

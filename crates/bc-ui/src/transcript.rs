@@ -360,7 +360,7 @@ impl Transcript {
             .items_center()
             .justify_center()
             .rounded_full()
-            .occlude()
+            .block_mouse_except_scroll()
             .bg(p.raised)
             .border_1()
             .border_color(p.line)

@@ -130,7 +130,7 @@ impl Palette {
             raised: pair(0x23252f, 0xffffff),
             fill: pair(0x2e313d, 0xe6e6e6),
             fill_hover: pair(0x3a3e4c, 0xdadada),
-            selected: pair(0x24304b, 0xe2edff),
+            selected: pair(0x222c45, 0xe2edff),
             line: pair(0x363944, 0xdedede),
             edge: pair(0x83889a, 0x808080),
             thumb: pair(0x6b7082, 0x888888),
@@ -271,7 +271,7 @@ mod tests {
             for ground in [p.sidebar, p.display, p.well, p.panel, p.raised] {
                 check(p.thumb, ground, 3.);
             }
-            for text in [p.text, p.text_2] {
+            for text in [p.text, p.text_2, p.fault] {
                 check(text, p.fill_hover, 4.5);
             }
             for text in [p.text, p.text_2, p.fault] {
@@ -289,7 +289,7 @@ mod tests {
             for ground in [p.primary, p.primary_hover, p.primary_press] {
                 check(p.on_primary, ground, 4.5);
             }
-            for ground in [p.display, p.panel, p.raised] {
+            for ground in [p.display, p.panel, p.raised, p.selected] {
                 check(p.primary, ground, 3.);
             }
             for (ink, ground) in p.projects {

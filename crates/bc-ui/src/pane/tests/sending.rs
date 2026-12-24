@@ -379,7 +379,9 @@ fn the_ends_of_the_text_and_redo_have_their_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 fn send_stands_out_only_when_it_has_something_to_send(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
-    let look = |ui: &mut Ui| ui.update(|p, _, cx| p.send_look(cx));
+    let look = |ui: &mut Ui| ui.update(|p, _, _| p.send_look());
+    assert_eq!(look(&mut ui), Look::Off);
+    ui.keys("space");
     assert_eq!(look(&mut ui), Look::Off);
     ui.keys("a");
     assert_eq!(look(&mut ui), Look::Primary);

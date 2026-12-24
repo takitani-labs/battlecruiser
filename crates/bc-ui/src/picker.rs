@@ -130,8 +130,6 @@ impl<T: Clone + 'static> Picker<T> {
                 })
                 .child(
                     div()
-                        .flex_shrink_1()
-                        .min_w(px(128.))
                         .cut()
                         .medium()
                         .text_color(label)

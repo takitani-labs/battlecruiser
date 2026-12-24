@@ -69,6 +69,7 @@ impl Draw<'_, '_> {
                 sign = match status {
                     Status::Failed => Some(Mark::Failed),
                     Status::Running if self.left_running() => Some(Mark::Background),
+                    Status::Running if tool.kind == ToolKind::Question => Some(Mark::Question),
                     Status::Running => Some(Mark::Working),
                     _ => None,
                 };

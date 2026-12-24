@@ -519,7 +519,7 @@ impl AddProject {
                 .child(
                     div()
                         .flex_none()
-                        .min_w(px(24.))
+                        .min_w(px(30.))
                         .text_right()
                         .t12()
                         .figures()

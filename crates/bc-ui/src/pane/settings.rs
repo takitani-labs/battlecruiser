@@ -164,12 +164,11 @@ impl Pane {
         let store = self.store.read(cx);
         let local = self.current()?;
         let saved = match self.showing? {
-            Showing::Thread(id) => vec![Some(&store.thread(id)?.config)],
-            // A project without threads begins with what was used last anywhere.
-            Showing::New(id) => vec![
+            Showing::Thread(id) => [Some(&store.thread(id)?.config), None, None],
+            Showing::New(id) => [
                 local.chosen.as_ref(),
                 store.project(id)?.config.as_ref(),
-                store.newest(None).map(|t| &t.config),
+                self.last_used.as_ref(),
             ],
         };
         let mut saved = saved.into_iter().flatten().peekable();
@@ -192,11 +191,15 @@ impl Pane {
             })
     }
 
-    /// Who reads the next message. Without an account nobody knows yet.
+    /// Who works in the thread, also when its account is gone and another one takes the next message.
     pub(super) fn agent(&self, cx: &App) -> String {
-        let account = self.config(cx).map(|c| c.account);
-        let account = account.and_then(|id| self.store.read(cx).account(id));
-        account.map_or("the agent".into(), |a| a.agent.clone())
+        let store = self.store.read(cx);
+        let account = match self.showing {
+            Some(Showing::Thread(id)) => store.thread(id).map(|t| t.config.account),
+            _ => None,
+        };
+        let account = account.and_then(|id| store.account(id));
+        account.map_or("The agent".into(), |a| a.agent.clone())
     }
 
     pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -208,22 +211,17 @@ impl Pane {
             .filter_map(|a| a.limited_until)
             .filter(|at| *at > now())
             .min();
-        let agent = self.agent(cx);
-        let label = account.map(|a| store.label(a));
-        let (mut prompt, label) = match self.showing {
-            Some(Showing::New(id)) if let Some(project) = store.project(id) => {
-                (format!("Start a thread in {}", project.name), label)
+        let named = account.map(|a| (&a.agent, store.label(a)));
+        let prompt = match (self.showing, named) {
+            (Some(Showing::New(id)), named) if let Some(project) = store.project(id) => {
+                let who = named.map_or(String::new(), |(_, label)| format!(" as {label}"));
+                format!("Start a thread in {}{who}", project.name)
             }
-            // An account without a name of its own is called like its agent.
-            _ => (
-                format!("Message {agent}"),
-                label.filter(|label| *label != agent),
-            ),
+            // Among several agents, a label begins with its own.
+            (_, Some((agent, label))) if label.starts_with(agent) => format!("Message {label}"),
+            (_, Some((agent, label))) => format!("Message {agent} as {label}"),
+            _ => "Message the agent".into(),
         };
-        if let Some(label) = label {
-            prompt.push_str(" as ");
-            prompt.push_str(&label);
-        }
         if self.placeholder != prompt {
             self.placeholder = prompt.clone();
             self.field

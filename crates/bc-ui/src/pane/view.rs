@@ -1,5 +1,5 @@
 use super::{
-    Pane, Setting, Showing,
+    Local, Pane, Setting, Showing,
     message::composing,
     now,
     settings::{limit, model},
@@ -10,7 +10,7 @@ use crate::theme::{BAR, CARD, COLUMN, HEIGHT, Themed as _};
 use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
 use bc_proto::{Call, Place, ProjectId};
 use gpui::{
-    Anchor, AnyView, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
+    Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
     Styled as _, Window, div, prelude::FluentBuilder as _, px, relative,
 };
@@ -178,16 +178,12 @@ impl Pane {
     }
 
     /// Quiet while it would do nothing.
-    pub(super) fn send_look(&self, cx: &App) -> Look {
-        let store = self.store.read(cx);
-        let account = self.config(cx).and_then(|c| store.account(c.account));
-        let ready = self.current().is_some_and(|s| {
-            let empty = s.draft.text.len() == 0 && s.draft.tiles.is_empty();
-            !empty && !s.draft.locked() && !s.configuring
-        });
-        match account {
-            Some(_) if ready => Look::Primary,
-            _ => Look::Off,
+    pub(super) fn send_look(&self) -> Look {
+        let ready = |s: &Local| !s.draft.is_blank() && !s.draft.locked() && !s.configuring;
+        if self.current().is_some_and(ready) {
+            Look::Primary
+        } else {
+            Look::Off
         }
     }
 
@@ -196,7 +192,6 @@ impl Pane {
         let store = self.store.read(cx);
         let config = self.config(cx);
         let account = config.as_ref().and_then(|c| store.account(c.account));
-
         let name = match account {
             Some(a) if let Some(time) = limit(a, now()) => format!("{}, {time}", store.label(a)),
             Some(a) => store.label(a),
@@ -216,11 +211,11 @@ impl Pane {
         let effort = config
             .and_then(|c| c.effort)
             .unwrap_or_else(|| "Default effort".into());
-        let look = self.send_look(cx);
-        let ink = match look {
-            Look::Primary => p.on_primary,
-            Look::Off => p.text_3,
-            _ => p.text_2,
+        let look = self.send_look();
+        let ink = if look == Look::Primary {
+            p.on_primary
+        } else {
+            p.text_3
         };
         let controls = div()
             .h(px(HEIGHT))

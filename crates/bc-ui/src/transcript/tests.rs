@@ -564,6 +564,18 @@ fn the_way_to_the_end_floats_there_only_while_it_is_out_of_sight(cx: &mut TestAp
     assert_eq!(button.size, size(px(28.), px(28.)));
     // The column is 760 px wide, in the middle of 900.
     assert_eq!(button.right(), px(830.));
+    let offset = |cx: &mut VisualTestContext| {
+        let top = f.view.read_with(cx, |v, _| v.list.logical_scroll_top());
+        (top.item_ix, top.offset_in_item)
+    };
+    let before = offset(cx);
+    cx.simulate_mouse_move(button.center(), None, Modifiers::default());
+    cx.simulate_event(ScrollWheelEvent {
+        position: button.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(100.))),
+        ..Default::default()
+    });
+    assert_ne!(offset(cx), before);
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(f.view.read_with(cx, |v, _| v.list.is_following_tail()));
