@@ -4,8 +4,8 @@ use crate::keys::{self, context};
 use crate::picture;
 use crate::previews::{self, Photo, View};
 use crate::store::Link;
-use crate::theme::Themed as _;
-use crate::widgets::Type as _;
+use crate::theme::{CONTROL, SMALL, Themed as _};
+use crate::widgets::{Type as _, icon};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{Call, Picture, PictureId, Place, Reply};
 use gpui::{
@@ -437,7 +437,7 @@ impl Pane {
                 .w(px(width))
                 .h(px(64.))
                 .flex_none()
-                .rounded(px(crate::theme::CONTROL))
+                .rounded(px(CONTROL))
                 .bg(p.well)
                 .overflow_hidden()
                 .when_some(tile.photo(), |d, photo| {
@@ -458,7 +458,7 @@ impl Pane {
                             .left(px(2.))
                             .px(px(4.))
                             .t12()
-                            .rounded(px(4.))
+                            .rounded(px(SMALL))
                             .bg(p.raised)
                             .child((i + 1).to_string()),
                     )
@@ -467,7 +467,7 @@ impl Pane {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(crate::theme::CONTROL))
+                        .rounded(px(CONTROL))
                         .border_1()
                         .border_color(p.line)
                         .when(selected, |d| d.border_2().border_color(p.focus)),
@@ -484,10 +484,10 @@ impl Pane {
                             .flex()
                             .justify_center()
                             .items_center()
-                            .rounded(px(4.))
+                            .rounded(px(SMALL))
                             .bg(p.raised)
                             .cursor_pointer()
-                            .child(crate::widgets::icon("icons/close.svg", 14., p.text))
+                            .child(icon("icons/close.svg", 14., p.text))
                             .when(!selected, |d| {
                                 d.invisible().group_hover("tile", |s| s.visible())
                             })

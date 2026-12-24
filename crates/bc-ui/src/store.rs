@@ -1,6 +1,7 @@
 //! What the window knows, as the daemon last said it. Views read it here and ask for changes with `call`.
 
 use crate::link::{self, Daemon, Down, Event};
+use crate::names;
 use bc_proto::{
     Account, AccountId, Append, Call, CallError, Change, ClientMsg, Page, Place, Project,
     ProjectId, Prompt, Recent, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
@@ -20,6 +21,9 @@ pub struct Store {
     known: bool,
     accounts: BTreeMap<AccountId, Account>,
     projects: BTreeMap<ProjectId, Project>,
+    tints: HashMap<ProjectId, usize>,
+    /// The accounts belong to more than one agent.
+    several: bool,
     threads: HashMap<ThreadId, Thread>,
     /// Until the daemon has looked, nothing.
     recent: Option<Vec<Recent>>,
@@ -121,6 +125,8 @@ impl Store {
             known: false,
             accounts: BTreeMap::new(),
             projects: BTreeMap::new(),
+            tints: HashMap::new(),
+            several: false,
             threads: HashMap::new(),
             recent: None,
             open: HashMap::new(),
@@ -157,6 +163,28 @@ impl Store {
 
     pub(crate) fn project(&self, id: ProjectId) -> Option<&Project> {
         self.projects.get(&id)
+    }
+
+    /// What people read where an account is named.
+    pub(crate) fn label(&self, account: &Account) -> String {
+        names::label(account, self.several)
+    }
+
+    /// Which of the colours for projects it has.
+    pub(crate) fn tint(&self, id: ProjectId) -> usize {
+        self.tints.get(&id).copied().unwrap_or_default()
+    }
+
+    /// The thread that somebody or its agent used last.
+    pub(crate) fn newest(&self, project: Option<ProjectId>) -> Option<&Thread> {
+        let threads = self.threads.values();
+        let threads = threads.filter(|t| project.is_none_or(|id| t.project == id));
+        threads.max_by_key(|t| (t.returned, t.id))
+    }
+
+    fn name_again(&mut self) {
+        self.tints = names::tints(self.projects.values());
+        self.several = names::several(self.accounts.values());
     }
 
     /// In no order: sort by `Thread::order`.
@@ -322,14 +350,17 @@ impl Store {
         match msg {
             ServerMsg::Account(account) => {
                 self.accounts.insert(account.id, account);
+                self.name_again();
                 Some(StoreEvent::Accounts)
             }
             ServerMsg::Project(project) => {
                 self.projects.insert(project.id, project);
+                self.name_again();
                 Some(StoreEvent::Projects)
             }
             ServerMsg::ProjectGone(project) => {
                 self.projects.remove(&project);
+                self.name_again();
                 Some(StoreEvent::Projects)
             }
             ServerMsg::Thread(thread) => {
@@ -401,6 +432,7 @@ impl Store {
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
         self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();
         self.known = true;
+        self.name_again();
     }
 
     fn with_open<R>(

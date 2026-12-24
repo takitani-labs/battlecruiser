@@ -1,7 +1,10 @@
 use super::{Answer, Ask, Card, Pane, Question};
 use crate::keys::{self, context};
-use crate::theme::Themed as _;
-use crate::widgets::{Look, Notice, Type as _, button, focus_ring, input, keycap, notice};
+use crate::marks::Mark;
+use crate::theme::{CARD, COLUMN, CONTROL, SMALL, Themed as _};
+use crate::widgets::{
+    Look, Type as _, button, field, input, keycap, keycap_on_primary, notice, ring,
+};
 use gpui::{
     ClipboardItem, Context, Div, Focusable as _, HighlightStyle, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
@@ -89,10 +92,10 @@ impl Card {
         self.text(block, text, cx)
             .mono()
             .bg(cx.palette().display)
-            .rounded(px(crate::theme::CONTROL))
+            .rounded(px(CONTROL))
             .px(px(12.))
-            .py(px(8.))
-            .mt(px(8.))
+            .py(px(4.))
+            .mt(px(4.))
     }
 
     fn title(&self, title: &str, cx: &Context<Pane>) -> Div {
@@ -123,8 +126,9 @@ impl Card {
             .items_center()
             .justify_center()
             .border_1()
-            .border_color(if cursor { p.focus } else { p.line_strong })
-            .rounded(px(4.))
+            .border_color(p.edge)
+            .when(cursor, |d| d.border_2().border_color(p.focus))
+            .rounded(px(SMALL))
             .t12()
             .when(chosen, |d| {
                 d.debug_selector(move || format!("marked-{row}"))
@@ -147,8 +151,6 @@ impl Card {
             return vec![];
         };
         let p = cx.palette();
-        let compact = window.viewport_size().height < px(800.) || q.choices.len() > 2;
-        let pad = if compact { 4. } else { 8. };
         let title = self
             .title(&q.header, cx)
             .when(self.responses.len() > 1, |d| {
@@ -170,8 +172,7 @@ impl Card {
                 )
             });
         let mut rows = vec![
-            notice(Notice::Question, header, cx)
-                .when(compact, |d| d.py(px(12.)))
+            notice(Mark::Question, header, cx)
                 .flex_none()
                 .into_any_element(),
         ];
@@ -198,11 +199,7 @@ impl Card {
                     )
                 })
                 .when_some(option.preview.as_deref(), |d, text| {
-                    d.child(
-                        self.mono(Block::Preview(i), text, cx)
-                            .py(px(pad))
-                            .mt(px(pad)),
-                    )
+                    d.child(self.mono(Block::Preview(i), text, cx))
                 });
             let row = div()
                 .id(("choice", i))
@@ -210,20 +207,14 @@ impl Card {
                 .mx(px(16.))
                 .mb(px(4.))
                 .px(px(12.))
-                .py(px(pad))
-                .rounded(px(crate::theme::CONTROL))
-                .bg(if chosen { p.selected } else { p.panel })
-                .border_1()
-                .border_color(if cursor(i) {
-                    p.focus
-                } else {
-                    gpui::transparent_black()
-                })
+                .py(px(4.))
+                .rounded(px(CONTROL))
+                .bg(if chosen { p.selected } else { p.display })
                 .flex_none()
                 .flex()
                 .gap(px(12.))
                 .items_start()
-                .hover(|s| s.bg(p.panel_hover))
+                .when(!chosen, |d| d.hover(|s| s.bg(p.fill)))
                 .child(self.number(i, chosen, cursor(i), cx))
                 .child(content)
                 .on_click(cx.listener(move |pane, _, window, cx| {
@@ -236,8 +227,7 @@ impl Card {
         let own = q.choices.len();
         let label = div()
             .id("own")
-            .rounded(px(crate::theme::CONTROL))
-            .hover(|s| s.bg(p.panel_hover))
+            .rounded(px(CONTROL))
             .flex()
             .items_center()
             .gap(px(12.))
@@ -253,35 +243,25 @@ impl Card {
             ))
             .child(div().bold().child("Something else"))
             .on_click(cx.listener(move |pane, _, window, cx| pane.choose(own, false, window, cx)));
-        let input = div()
+        let typing = pane.answer.focus_handle(cx).is_focused(window);
+        let input = field(typing, cx)
+            .when(!typing, |d| d.border_color(p.edge))
+            .bg(p.display)
             .ml(px(32.))
             .mt(px(4.))
-            .bg(p.display)
-            .border_1()
-            .rounded(px(crate::theme::CONTROL))
-            .border_color(if pane.answer.focus_handle(cx).is_focused(window) {
-                p.focus
-            } else {
-                p.line_strong
-            })
-            .px(px(10.))
-            .py(px(5.))
+            .px(px(8.))
+            .py(px(4.))
             .debug_selector(|| "own-answer".into())
-            .child(input(&pane.answer, false, cx).t14().line_height(px(20.)));
+            .child(input(&pane.answer, false, cx).t14());
         rows.push(
             div()
                 .flex_none()
                 .mx(px(16.))
                 .px(px(12.))
-                .py(px(pad))
-                .rounded(px(crate::theme::CONTROL))
-                .bg(p.panel)
-                .border_1()
-                .border_color(if cursor(own) {
-                    p.focus
-                } else {
-                    gpui::transparent_black()
-                })
+                .py(px(4.))
+                .pb(px(8.))
+                .rounded(px(CONTROL))
+                .bg(p.display)
                 .child(label)
                 .child(input)
                 .into_any_element(),
@@ -298,13 +278,10 @@ impl Card {
             .flex_none()
             .items_center()
             .gap(px(8.))
-            .pl(px(29.))
-            .pr(px(16.))
-            .py(px(pad + 4.))
+            .px(px(16.))
+            .py(px(8.))
             .child(
                 button("decline", "Don't answer", Look::Ghost, cx)
-                    .ml(px(-14.))
-                    .px(px(14.))
                     .debug_selector(|| "decline".into())
                     .on_click(
                         cx.listener(|pane, _, window, cx| pane.respond(Answer::Deny, window, cx)),
@@ -357,16 +334,14 @@ impl Pane {
             .debug_selector(|| "card".into())
             .key_context(context::CARD)
             .track_focus(&self.card_focus)
-            .focus_visible(|style| style.shadow(vec![focus_ring(cx)]))
-            .flex_basis(px(crate::theme::COLUMN))
+            .focus_visible(|style| style.shadow(vec![ring(p.focus, 2., false)]))
+            .flex_basis(px(COLUMN))
             .min_w_0()
             .flex()
             .flex_col()
             .min_h_0()
-            .bg(p.well)
-            .rounded(px(crate::theme::CARD))
-            .border_1()
-            .border_color(p.line)
+            .bg(p.panel)
+            .rounded(px(CARD))
             .t14()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
@@ -438,19 +413,14 @@ impl Pane {
                     keycap(key, cx).text_color(if works { p.text } else { p.text_3 })
                 };
                 let buttons = div()
-                    .mt(px(16.))
+                    .mt(px(12.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .child(
                         button("allow", "Allow", Look::Primary, cx)
                             .gap(px(8.))
-                            .child(
-                                key("Y")
-                                    .bg(p.primary)
-                                    .text_color(p.on_primary)
-                                    .border_color(p.on_primary.opacity(0.5)),
-                            )
+                            .child(keycap_on_primary("Y", cx))
                             .debug_selector(|| "allow".into())
                             .on_click(cx.listener(|pane, _, window, cx| {
                                 pane.approval(Answer::Allow, window, cx)
@@ -476,7 +446,7 @@ impl Pane {
                         )
                     })
                     .child(buttons);
-                body.child(notice(Notice::Approval, content, cx).flex_none())
+                body.child(notice(Mark::Approval, content, cx).flex_none())
             }
             Ask::Questions(q) => match q.get(card.page) {
                 Some(q) => body.children(card.question_rows(q, self, window, cx)),

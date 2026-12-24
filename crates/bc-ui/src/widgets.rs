@@ -1,11 +1,13 @@
 //! What the sidebar, the open thread and the dialogs are made of.
 
 use crate::keys::context;
+use crate::marks::Mark;
+use crate::names::initials;
 pub use crate::theme::Type;
-use crate::theme::{CARD, CONTROL, GUTTER, Themed as _};
+use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _, Global, Hsla,
-    InteractiveElement, IntoElement, ParentElement as _, SharedString, Stateful,
+    InteractiveElement, IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Svg, Task, WeakEntity, Window, anchored, deferred, div,
     point, prelude::FluentBuilder as _, px, svg,
 };
@@ -67,7 +69,7 @@ pub fn keycap(label: &'static str, cx: &App) -> Div {
         .h(px(20.))
         .min_w(px(20.))
         .px(px(4.))
-        .rounded(px(4.))
+        .rounded(px(SMALL))
         .border_1()
         .border_color(p.line)
         .bg(p.well)
@@ -77,47 +79,55 @@ pub fn keycap(label: &'static str, cx: &App) -> Div {
         .child(label)
 }
 
-pub fn avatar(name: &str, size: f32, cx: &App) -> Div {
-    let (ink, bg) = cx.palette().project(name);
-    let mut initials: String = name
-        .split(['-', '_', ' ', '/'])
-        .filter_map(|word| word.chars().next())
-        .take(2)
-        .flat_map(char::to_uppercase)
-        .take(2)
-        .collect();
-    if initials.chars().count() == 1 {
-        initials.extend(
-            name.chars()
-                .filter(|c| c.is_alphanumeric())
-                .skip(1)
-                .take(1)
-                .map(|c| c.to_ascii_uppercase()),
-        );
-    }
+/// A key cap in a main button, drawn in the button's own ink.
+pub fn keycap_on_primary(label: &'static str, cx: &App) -> Div {
+    let p = cx.palette();
+    keycap(label, cx)
+        .bg(p.primary)
+        .text_color(p.on_primary)
+        .border_color(p.on_primary.opacity(0.5))
+}
+
+/// The tile of a project. `tint` comes from `Store::tint`.
+pub fn avatar(name: &str, tint: usize, size: f32, cx: &App) -> Div {
+    let (ink, ground) = cx.palette().project(tint);
     div()
         .size(px(size))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(size * 0.28))
-        .bg(bg)
+        .rounded(px((size * 0.25).max(SMALL)))
+        .bg(ground)
         .text_color(ink)
         .bold()
-        .text_size(px(size * 0.45))
+        .text_size(px((size * 0.45).max(11.)))
         .line_height(px(size))
         .overflow_hidden()
-        .child(initials)
+        .child(initials(name))
 }
 
-pub fn list_row(id: impl Into<ElementId>, height: f32, selected: bool, cx: &App) -> Stateful<Div> {
+/// An icon that stands where another row has a tile, and is as wide.
+pub fn row_icon(path: &'static str, cx: &App) -> Div {
+    let icon = icon(path, 16., cx.palette().text_3);
+    div()
+        .w(px(20.))
+        .flex_none()
+        .flex()
+        .justify_center()
+        .child(icon)
+}
+
+/// The height of a row in a list that opens over the window.
+pub const ROW: f32 = HEIGHT;
+
+pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
-    let hover = p.raised_hover;
+    let hover = p.fill;
     div()
         .id(id)
         .relative()
-        .h(px(height))
+        .h(px(ROW))
         .w_full()
         .px(px(12.))
         .flex()
@@ -137,13 +147,7 @@ pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
 
     /// The frame lies inside the control. A shadow around it would also fill a control that has no ground.
     fn focus_frame(self, color: gpui::Hsla, width: f32) -> Self {
-        let frame = BoxShadow {
-            color,
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(0.),
-            spread_radius: px(width),
-            inset: true,
-        };
+        let frame = ring(color, width, true);
         self.key_context(context::BUTTON)
             .focusable()
             .tab_stop(true)
@@ -155,17 +159,18 @@ pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
 
 impl<T: InteractiveElement + StatefulInteractiveElement> Focusable for T {}
 
-pub fn focus_ring(cx: &App) -> BoxShadow {
+/// A line around a box that takes no room.
+pub fn ring(color: Hsla, width: f32, inset: bool) -> BoxShadow {
     BoxShadow {
-        color: cx.palette().focus,
+        color,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: px(2.),
-        inset: false,
+        spread_radius: px(width),
+        inset,
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {
     /// One per surface.
     Primary,
@@ -186,10 +191,10 @@ pub fn button(
 
 pub fn action(id: impl Into<ElementId>, look: Look, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
-    let hover = p.text.opacity(0.08);
+    let (hover, press) = (p.fill, p.fill_hover);
     let control = div()
         .id(id)
-        .h(px(32.))
+        .h(px(HEIGHT))
         .px(px(12.))
         .gap(px(8.))
         .flex()
@@ -201,22 +206,28 @@ pub fn action(id: impl Into<ElementId>, look: Look, cx: &App) -> Stateful<Div> {
         .medium()
         .whitespace_nowrap();
     match look {
-        Look::Primary => control
-            .bg(p.primary)
-            .text_color(p.on_primary)
-            .hover(|s| s.underline())
-            .focus_frame(p.on_primary, 2.),
+        Look::Primary => {
+            let (hover, press) = (p.primary_hover, p.primary_press);
+            control
+                .bg(p.primary)
+                .text_color(p.on_primary)
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(press))
+                .focus_frame(p.on_primary, 2.)
+        }
         Look::Secondary => control
             .border_1()
-            .border_color(p.line_strong)
+            .border_color(p.edge)
             .text_color(p.text)
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(press))
             .focus_stop(cx),
         Look::Ghost => control
             .text_color(p.text_2)
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(press))
             .focus_stop(cx),
-        Look::Off => control.bg(p.panel_hover).text_color(p.text_3),
+        Look::Off => control.bg(p.fill).text_color(p.text_3),
     }
 }
 
@@ -228,17 +239,17 @@ pub fn chip(
     cx: &App,
 ) -> Stateful<Div> {
     let p = cx.palette();
-    let hover = p.line;
+    let hover = p.fill_hover;
     div()
         .id(id)
-        .h(px(28.))
+        .h(px(LOW))
         .px(px(8.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(4.))
         .rounded(px(CONTROL))
-        .bg(p.panel_hover)
+        .bg(p.fill)
         .t13()
         .text_color(if strong { p.text } else { p.text_2 })
         .when(strong, Type::medium)
@@ -248,48 +259,33 @@ pub fn chip(
         .child(icon("icons/chevron-down.svg", 14., p.text_2))
 }
 
-/// Marks the chosen row of a list at its left edge.
-pub fn bar(height: f32, cx: &App) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .top(px(6.))
-        .w(px(3.))
-        .rounded(px(2.))
-        .h(px(height))
-        .bg(cx.palette().focus)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Notice {
-    Question,
-    Approval,
-    Error,
-    Limit,
-}
-
-pub fn notice(kind: Notice, body: impl IntoElement, cx: &App) -> Div {
-    let p = cx.palette();
-    let (path, color) = match kind {
-        Notice::Question => ("bc/question.svg", p.ask),
-        Notice::Approval => ("bc/approval.svg", p.ask),
-        Notice::Error => ("icons/circle-x.svg", p.fault),
-        Notice::Limit => ("icons/pause.svg", p.ask),
+/// What needs the person or went wrong: its sign, and beside it all there is to say.
+pub fn notice(mark: Mark, body: impl IntoElement, cx: &App) -> Div {
+    let path = match mark {
+        Mark::Question => "bc/question.svg",
+        Mark::Approval => "bc/approval.svg",
+        Mark::Limit => "icons/pause.svg",
+        _ => "icons/circle-x.svg",
     };
     div()
         .w_full()
         .flex()
-        .gap(px(8.))
-        .p(px(16.))
+        .gap(px(12.))
+        .px(px(16.))
+        .py(px(12.))
         .t14()
-        .when(matches!(kind, Notice::Error | Notice::Limit), |d| {
-            d.bg(p.well)
-                .rounded(px(CARD))
-                .border_1()
-                .border_color(p.line)
-        })
-        .child(icon(path, 20., color))
+        .child(icon(path, 20., mark.color(cx.palette())))
         .child(div().flex_1().min_w_0().child(body))
+}
+
+/// A field for text. `Input` itself brings no frame.
+pub fn field(focused: bool, cx: &App) -> Div {
+    let p = cx.palette();
+    div()
+        .rounded(px(CONTROL))
+        .border_1()
+        .border_color(if focused { p.focus } else { p.line })
+        .when(focused, |d| d.shadow(vec![ring(p.focus, 1., false)]))
 }
 
 fn surface(cx: &App) -> Div {
@@ -309,8 +305,14 @@ pub fn popover(corner: Anchor, content: impl IntoElement, cx: &App) -> impl Into
     deferred(place.child(surface)).with_priority(1)
 }
 
-/// The surface of a dialog over the whole window. The caller traps focus and closes it on Escape.
-pub fn dialog(width: f32, content: impl IntoElement, cx: &App) -> impl IntoElement {
+/// The surface of a dialog over the whole window. The caller traps focus and closes it on Escape. One whose height changes
+/// while somebody types has a fixed `top`, or its field would move.
+pub fn dialog(
+    width: f32,
+    top: Option<Pixels>,
+    content: impl IntoElement,
+    cx: &App,
+) -> impl IntoElement {
     let p = cx.palette();
     let surface = surface(cx).w(px(width)).max_w_full().child(content);
     let scrim = div()
@@ -319,7 +321,10 @@ pub fn dialog(width: f32, content: impl IntoElement, cx: &App) -> impl IntoEleme
         .occlude()
         .flex()
         .justify_center()
-        .items_center()
+        .map(|d| match top {
+            Some(top) => d.items_start().pt(top),
+            None => d.items_center(),
+        })
         .px(px(GUTTER))
         .bg(p.scrim)
         .child(surface);

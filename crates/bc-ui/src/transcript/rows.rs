@@ -169,7 +169,8 @@ pub struct Model {
     pub open: HashSet<Key>,
     pub documents: HashMap<ItemId, Document>,
     pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
-    pub names: HashMap<AccountId, String>,
+    /// What each account is called, and its agent.
+    pub names: HashMap<AccountId, (String, String)>,
     pub account: Option<AccountId>,
     pub multiple: bool,
 }
@@ -178,7 +179,11 @@ impl Model {
     pub fn name(&self, id: AccountId) -> &str {
         self.names
             .get(&id)
-            .map_or("Unknown account", String::as_str)
+            .map_or("Unknown account", |(name, _)| name)
+    }
+
+    pub fn agent(&self, id: AccountId) -> &str {
+        self.names.get(&id).map_or("The agent", |(_, agent)| agent)
     }
 
     pub fn accounts(&mut self, page: &Page) {

@@ -426,7 +426,7 @@ fn page_up_moves_a_full_page_on_a_tall_screen(cx: &mut TestAppContext) {
     };
     let before = position(cx);
     cx.simulate_keystrokes("pageup");
-    assert_eq!(before - position(cx), px(1400. - 24. - 42.));
+    assert_eq!(before - position(cx), px(1400. - 42.));
 }
 
 #[gpui::test]
@@ -553,4 +553,44 @@ fn a_table_of_many_wide_columns_scrolls_to_its_last_one(cx: &mut TestAppContext)
     let (width, right) = (744., 822.);
     assert_eq!(offset, px(40. * 160. - width));
     assert_eq!(heads.x, px(right - 160. + 10. + 1.));
+}
+
+#[gpui::test]
+fn the_way_to_the_end_floats_there_only_while_it_is_out_of_sight(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, data(&"paragraph\n\n".repeat(120)));
+    assert!(cx.debug_bounds("go-to-end").is_none());
+    f.wheel(300., cx);
+    let button = cx.debug_bounds("go-to-end").unwrap();
+    assert_eq!(button.size, size(px(28.), px(28.)));
+    // The column is 760 px wide, in the middle of 900.
+    assert_eq!(button.right(), px(830.));
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(f.view.read_with(cx, |v, _| v.list.is_following_tail()));
+    assert!(cx.debug_bounds("go-to-end").is_none());
+}
+
+#[gpui::test]
+fn what_failed_stands_right_behind_the_calls(cx: &mut TestAppContext) {
+    let mut t = ended("done");
+    let answer = t.page.items.remove(0);
+    for id in 11..15 {
+        t.page.items.push(Item {
+            id: ItemId(id),
+            status: if id == 12 {
+                Status::Failed
+            } else {
+                Status::Done
+            },
+            ..call()
+        });
+    }
+    t.page.items.push(Item {
+        id: ItemId(15),
+        ..answer
+    });
+    let (_, cx) = setup(cx, t);
+    let calls = cx.debug_bounds("counted").unwrap();
+    let failed = cx.debug_bounds("failed").unwrap();
+    assert_eq!(calls.right() + px(8.), failed.left());
 }

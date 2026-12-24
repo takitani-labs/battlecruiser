@@ -14,8 +14,8 @@ use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, focused_field, reveal_caret};
-use bc_proto::{ProjectId, Thread, ThreadId};
+use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
+use bc_proto::{ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -48,10 +48,6 @@ pub struct Shell {
 
 fn narrow(window: &Window) -> bool {
     window.viewport_size().width < px(860.)
-}
-
-fn newest<'a>(threads: impl Iterator<Item = &'a Thread>) -> Option<&'a Thread> {
-    threads.max_by_key(|t| (t.returned, t.id))
 }
 
 impl Shell {
@@ -212,7 +208,7 @@ impl Shell {
             None => None,
         };
         current
-            .or_else(|| newest(store.threads()).map(|t| t.project))
+            .or_else(|| store.newest(None).map(|t| t.project))
             .or_else(|| {
                 let mut projects = store.projects();
                 let one = projects.next()?;
@@ -413,8 +409,8 @@ impl Render for Shell {
                         .border_b_1()
                         .border_color(p.line)
                         .child(
-                            crate::widgets::action("threads", Look::Ghost, cx)
-                                .child(crate::widgets::icon("icons/panel-left.svg", 16., p.text_2))
+                            action("threads", Look::Ghost, cx)
+                                .child(icon("icons/panel-left.svg", 16., p.text_2))
                                 .child("Threads")
                                 .on_click(cx.listener(|s, _, w, cx| s.toggle(false, w, cx))),
                         ),
@@ -436,10 +432,6 @@ impl Render for Shell {
             .bg(p.display)
             .text_color(p.text)
             .t13()
-            .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![(
-                "tnum".into(),
-                1,
-            )])))
             .key_context(context::SHELL)
             .track_focus(&self.focus)
             .capture_key_up(|_, _, cx| keys::released(cx))

@@ -6,13 +6,13 @@ use super::{
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
-use crate::theme::{CARD, COLUMN, Themed as _};
-use crate::widgets::{Look, Type as _, avatar, button, chip, icon, input, popover};
+use crate::theme::{BAR, CARD, COLUMN, HEIGHT, Themed as _};
+use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
 use bc_proto::{Call, Place, ProjectId};
 use gpui::{
-    Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
+    Anchor, AnyView, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
 
@@ -21,7 +21,7 @@ impl Pane {
         let p = cx.palette();
         let store = self.store.read(cx);
         let header = div()
-            .h(px(56.))
+            .h(px(BAR))
             .px(px(24.))
             .flex_none()
             .flex()
@@ -43,9 +43,11 @@ impl Pane {
             .items_center()
             .gap(px(12.))
             .when_some(store.project(thread.project), |d, project| {
-                d.child(avatar(&project.name, 24., cx))
+                d.child(avatar(&project.name, store.tint(project.id), 24., cx))
                     .child(
                         div()
+                            .flex_none()
+                            .max_w(relative(0.25))
                             .cut()
                             .t13()
                             .medium()
@@ -63,7 +65,14 @@ impl Pane {
                     .child(thread.title.clone()),
             )
             .when_some(store.project(thread.project), |d, project| {
-                d.child(div().ml_auto().cut().child(short_path(&project.path)))
+                d.child(
+                    div()
+                        .flex_none()
+                        .max_w(relative(0.4))
+                        .ml_auto()
+                        .cut()
+                        .child(short_path(&project.path)),
+                )
             });
         header.child(line)
     }
@@ -88,7 +97,7 @@ impl Pane {
             .items_center()
             .gap(px(8.))
             .px(px(16.))
-            .child(avatar(&project.name, 48., cx))
+            .child(avatar(&project.name, store.tint(id), 48., cx))
             .child(
                 div()
                     .heading()
@@ -168,6 +177,20 @@ impl Pane {
             })
     }
 
+    /// Quiet while it would do nothing.
+    pub(super) fn send_look(&self, cx: &App) -> Look {
+        let store = self.store.read(cx);
+        let account = self.config(cx).and_then(|c| store.account(c.account));
+        let ready = self.current().is_some_and(|s| {
+            let empty = s.draft.text.len() == 0 && s.draft.tiles.is_empty();
+            !empty && !s.draft.locked() && !s.configuring
+        });
+        match account {
+            Some(_) if ready => Look::Primary,
+            _ => Look::Off,
+        }
+    }
+
     fn deck(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let store = self.store.read(cx);
@@ -175,8 +198,8 @@ impl Pane {
         let account = config.as_ref().and_then(|c| store.account(c.account));
 
         let name = match account {
-            Some(a) if let Some(time) = limit(a, now()) => format!("{}, {time}", a.name),
-            Some(a) => a.name.clone(),
+            Some(a) if let Some(time) = limit(a, now()) => format!("{}, {time}", store.label(a)),
+            Some(a) => store.label(a),
             None => "Choose an account".into(),
         };
         let model = config
@@ -193,17 +216,14 @@ impl Pane {
         let effort = config
             .and_then(|c| c.effort)
             .unwrap_or_else(|| "Default effort".into());
-        let sending = self.current().is_some_and(|s| s.draft.locked());
-        let off = sending || self.current().is_some_and(|s| s.configuring) || account.is_none();
-        let look = if off {
-            Look::Off
-        } else if self.current().is_some_and(|s| s.card.is_some()) {
-            Look::Secondary
-        } else {
-            Look::Primary
+        let look = self.send_look(cx);
+        let ink = match look {
+            Look::Primary => p.on_primary,
+            Look::Off => p.text_3,
+            _ => p.text_2,
         };
         let controls = div()
-            .h(px(32.))
+            .h(px(HEIGHT))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -212,21 +232,14 @@ impl Pane {
             .child(self.setting(Setting::Effort, effort, cx))
             .child(
                 button("send", "Send", look, cx)
-                    .child(icon(
-                        "icons/arrow-up.svg",
-                        16.,
-                        if look == Look::Primary {
-                            p.on_primary
-                        } else {
-                            p.text_2
-                        },
-                    ))
+                    .child(icon("icons/arrow-up.svg", 16., ink))
                     .ml_auto()
                     .debug_selector(|| "send".into())
-                    .when(!off, |d| {
+                    .when(look != Look::Off, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
                     }),
             );
+        let sending = self.current().is_some_and(|s| s.draft.locked());
         let field = div()
             .key_context(context::COMPOSER)
             .min_h(px(40.))
@@ -292,14 +305,12 @@ impl Pane {
                 .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
         });
         let focused = self.field.focus_handle(cx).is_focused(window);
-        let content = div()
+        let content = frame(focused, cx)
             .w_full()
             .max_w(px(COLUMN))
             .min_w_0()
             .p(px(12.))
-            .bg(p.panel)
-            .border_1()
-            .border_color(if focused { p.focus } else { p.line_strong })
+            .bg(p.raised)
             .rounded(px(CARD))
             .t14()
             .when_some(error, |d, error| {

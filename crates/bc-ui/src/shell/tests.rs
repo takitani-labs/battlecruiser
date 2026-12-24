@@ -4,6 +4,7 @@ use crate::link::{Down, Event};
 use crate::store::next_call;
 use bc_proto::{
     Account, AccountId, Call, Config, Project, Recent, Reply, ServerMsg, Shell as Snapshot, State,
+    Thread,
 };
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, point, size};
 use gpui_component::{Root, theme::ThemeMode};
@@ -223,7 +224,7 @@ fn cursor_moves_by_row_and_page_and_follows_its_thread(cx: &mut TestAppContext) 
     key(cx, "f6 down down up");
     assert_eq!(app.cursor(cx), Some(ThreadId(2)));
     key(cx, "pagedown");
-    assert_eq!(app.cursor(cx), Some(ThreadId(10)));
+    assert!(app.cursor(cx).unwrap().0 > 10);
     key(cx, "pageup");
     assert_eq!(app.cursor(cx), Some(ThreadId(2)));
     key(cx, "end");

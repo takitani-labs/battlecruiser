@@ -2,8 +2,8 @@
 
 use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
 use crate::rank::{fold, rank};
-use crate::theme::Themed as _;
-use crate::widgets::{Type as _, avatar, icon, input, list_row};
+use crate::theme::{GUTTER, Themed as _};
+use crate::widgets::{ROW, Type as _, avatar, icon, input, list_row, row_icon};
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
@@ -12,12 +12,12 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-const ROW: f32 = 36.;
-const VISIBLE: usize = 12;
+const VISIBLE: usize = 16;
 
 pub enum Symbol {
-    Project,
-    Account,
+    /// The tile of a project, in this of the colours.
+    Project(usize),
+    Icon(&'static str),
     None,
 }
 
@@ -26,8 +26,9 @@ pub struct Choice<T> {
     pub symbol: Symbol,
     pub label: SharedString,
     pub detail: SharedString,
-    /// At the right end, for example "current".
+    /// At the right end, for example an age.
     pub note: SharedString,
+    pub current: bool,
     /// Cannot be picked, and `detail` says why.
     pub off: bool,
 }
@@ -121,21 +122,18 @@ impl<T: Clone + 'static> Picker<T> {
             (p.text, p.text_2)
         };
         Some(
-            list_row(row, ROW, row == self.cursor, cx)
+            list_row(row, row == self.cursor, cx)
                 .map(|d| match choice.symbol {
-                    Symbol::Project => d.child(avatar(&choice.label, 20., cx)),
-                    Symbol::Account => d.child(icon("icons/circle-user.svg", 16., rest)),
+                    Symbol::Project(tint) => d.child(avatar(&choice.label, tint, 20., cx)),
+                    Symbol::Icon(path) => d.child(row_icon(path, cx)),
                     Symbol::None => d,
                 })
                 .child(
                     div()
                         .flex_shrink_1()
-                        .max_w_full()
+                        .min_w(px(128.))
                         .cut()
                         .medium()
-                        .when(!matches!(choice.symbol, Symbol::None), |d| {
-                            d.min_w(px(128.))
-                        })
                         .text_color(label)
                         .child(choice.label.clone()),
                 )
@@ -147,19 +145,29 @@ impl<T: Clone + 'static> Picker<T> {
                         .text_color(rest)
                         .child(choice.detail.clone()),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .t12()
-                        .text_color(rest)
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .when(!choice.note.is_empty(), |d| {
-                            d.child(icon("icons/check.svg", 14., p.focus))
-                        })
-                        .child(choice.note.clone()),
-                )
+                .when(!choice.note.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .t12()
+                            .figures()
+                            .text_color(p.text_3)
+                            .child(choice.note.clone()),
+                    )
+                })
+                .when(choice.current, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .t12()
+                            .text_color(rest)
+                            .child(icon("icons/check.svg", 14., p.focus))
+                            .child("current"),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(row, cx))),
         )
     }
@@ -172,19 +180,19 @@ impl<T: Clone + 'static> Render for Picker<T> {
         let p = cx.palette();
         let field = div()
             .h(px(40.))
-            .px(px(8.))
+            .px(px(12.))
             .flex()
             .items_center()
             .border_b_1()
             .border_color(p.line)
             .t13()
             .gap(px(8.))
-            .child(icon("icons/search.svg", 16., p.text_2))
+            .child(icon("icons/search.svg", 16., p.text_3))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(input(&self.filter, false, cx).text_size(px(13.))),
+                    .child(input(&self.filter, false, cx).t13()),
             );
         let note = div()
             .flex()
@@ -196,11 +204,13 @@ impl<T: Clone + 'static> Render for Picker<T> {
             .border_color(p.line)
             .t12()
             .text_color(p.text)
-            .child(icon("icons/info.svg", 16., p.ask))
+            .child(icon("icons/info.svg", 16., p.text_2))
             .child(div().flex_1().child(self.note.clone()));
         let none = div()
             .h(px(ROW))
-            .px(px(8.))
+            .px(px(12.))
+            .flex()
+            .items_center()
             .t13()
             .text_color(p.text_2)
             .child("Nothing matches");
@@ -239,7 +249,7 @@ impl<T: Clone + 'static> Render for Picker<T> {
                 div()
                     .relative()
                     .mt(px(4.))
-                    .when(self.shown.len() > page, |d| d.pr(px(crate::theme::GUTTER)))
+                    .when(self.shown.len() > page, |d| d.pr(px(GUTTER)))
                     .child(rows)
                     .child(
                         div()

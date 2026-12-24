@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::Look;
 
 #[gpui::test]
 fn sending_waits_for_acceptance(cx: &mut TestAppContext) {
@@ -373,4 +374,17 @@ fn the_ends_of_the_text_and_redo_have_their_keys(cx: &mut TestAppContext) {
     assert_eq!(ui.text(), "<one\ntwo>");
     ui.keys("ctrl-shift-home backspace");
     assert_eq!(ui.text(), "");
+}
+
+#[gpui::test]
+fn send_stands_out_only_when_it_has_something_to_send(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let look = |ui: &mut Ui| ui.update(|p, _, cx| p.send_look(cx));
+    assert_eq!(look(&mut ui), Look::Off);
+    ui.keys("a");
+    assert_eq!(look(&mut ui), Look::Primary);
+    ui.keys("backspace");
+    assert_eq!(look(&mut ui), Look::Off);
+    ui.paste_picture(1, "ctrl-v");
+    assert_eq!(look(&mut ui), Look::Primary);
 }

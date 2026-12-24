@@ -33,7 +33,6 @@ pub fn add_fonts(cx: &App) -> Result<()> {
         Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Medium.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Bold.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Italic.ttf")),
         Cow::Borrowed(include_bytes!(
             "../assets/fonts/JetBrainsMonoNL-Regular.ttf"

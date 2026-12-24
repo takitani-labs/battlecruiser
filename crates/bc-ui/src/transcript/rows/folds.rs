@@ -21,7 +21,7 @@ impl Model {
             rows.push(Row {
                 key: Key::Agent(id),
                 kind: Kind::Divider {
-                    text: "Claude went on by itself".into(),
+                    text: format!("{} went on by itself", self.agent(turn.account)).into(),
                     switched: false,
                     at: turn.at,
                 },
@@ -145,6 +145,7 @@ impl Model {
             if let Outcome::Failed(failure) = &end.outcome {
                 let info = explain(
                     failure,
+                    self.agent(turn.account),
                     self.name(turn.account),
                     end.at.saturating_sub(turn.at),
                     now,

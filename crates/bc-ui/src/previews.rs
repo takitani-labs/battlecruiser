@@ -1,6 +1,7 @@
 use crate::picture;
 use crate::store::{CallFailed, Link, Store, StoreEvent};
-use crate::theme::Themed as _;
+use crate::theme::{CONTROL, Themed as _};
+use crate::widgets::icon;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{Call, ErrorCode, Picture, PictureId, Reply};
 use gpui::{
@@ -161,16 +162,14 @@ impl Previews {
                 img(image.clone())
                     .size_full()
                     .object_fit(fit)
-                    .when(!matches!(view, View::Dialog), |i| {
-                        i.rounded(px(crate::theme::CONTROL))
-                    }),
+                    .when(!matches!(view, View::Dialog), |i| i.rounded(px(CONTROL))),
             ),
             Some(State::Missing) => area
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(p.text_3)
-                .child(crate::widgets::icon("icons/circle-x.svg", 16., p.text_3)),
+                .child(icon("icons/circle-x.svg", 16., p.text_3)),
             _ => area,
         }
     }

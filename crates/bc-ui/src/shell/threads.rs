@@ -2,8 +2,8 @@ use crate::format::{age, clock, now};
 use crate::marks::{Mark, mark};
 use crate::rank;
 use crate::store::Store;
-use crate::theme::Themed as _;
-use crate::widgets::{Clock, Type as _, avatar, icon};
+use crate::theme::{CONTROL, GUTTER, Themed as _};
+use crate::widgets::{Clock, Type as _, avatar, ring};
 use bc_proto::{Millis, State, Thread, ThreadId};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
@@ -14,78 +14,46 @@ use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
 use std::time::Duration;
 
-const ROW: f32 = 80.;
+const ROW: f32 = 72.;
 
+/// What stands at the right of a row: what the thread is up to, and since when.
 #[derive(Debug, PartialEq)]
-enum Ink {
-    Ask,
-    Normal,
-    Muted,
-    Fault,
-    Idle,
+struct Label {
+    state: Option<(&'static str, Mark)>,
+    time: String,
 }
 
-#[derive(Debug, PartialEq)]
-struct StateLabel {
-    text: String,
-    mark: Option<Mark>,
-    ink: Ink,
-    bold: bool,
-}
-
-fn label(thread: &Thread, now: Millis) -> StateLabel {
+fn label(thread: &Thread, now: Millis) -> Label {
     let since = if thread.state == State::Idle {
         thread.returned
     } else {
         thread.since
     };
-    let elapsed = || age(now.saturating_sub(since));
-    let (text, mark, ink) = match thread.state {
-        State::Approval => (format!("Approval {}", elapsed()), None, Ink::Ask),
-        State::Question => (format!("Question {}", elapsed()), None, Ink::Ask),
-        State::Working => (
-            format!("Working {}", elapsed()),
-            Some(Mark::Ring),
-            Ink::Muted,
-        ),
-        State::Background => (
-            format!("Background {}", elapsed()),
-            Some(Mark::ThinRing),
-            if thread.unseen {
-                Ink::Normal
-            } else {
-                Ink::Muted
-            },
-        ),
-        State::Limited { until: Some(at) } if at <= now => ("Limit over".into(), None, Ink::Idle),
+    let age = age(now.saturating_sub(since));
+    let (state, time) = match thread.state {
+        State::Approval => (Some(("Approval", Mark::Approval)), age),
+        State::Question => (Some(("Question", Mark::Question)), age),
+        State::Working => (Some(("Working", Mark::Working)), age),
+        State::Background => (Some(("Background", Mark::Background)), age),
+        State::Limited { until: Some(at) } if at <= now => (None, "Limit over".into()),
         State::Limited { until } => {
             let time = until.map(|at| clock(at, now)).unwrap_or_default();
-            (
-                format!("Limit {time}").trim_end().into(),
-                Some(Mark::Bars),
-                Ink::Normal,
-            )
+            (Some(("Limit", Mark::Limit)), time)
         }
-        State::Failed => (
-            format!("Failed {}", elapsed()),
-            Some(Mark::Cross),
-            Ink::Fault,
-        ),
-        State::Idle if thread.unseen => {
-            (format!("Done {}", elapsed()), Some(Mark::Disc), Ink::Normal)
-        }
-        State::Idle => (elapsed(), None, Ink::Idle),
+        State::Failed => (Some(("Failed", Mark::Failed)), age),
+        State::Idle if thread.unseen => (Some(("Done", Mark::Done)), age),
+        State::Idle => (None, age),
     };
-    StateLabel {
-        text,
-        mark,
-        ink,
-        bold: thread.unseen
-            && matches!(
-                thread.state,
-                State::Failed | State::Background | State::Idle
-            ),
-    }
+    Label { state, time }
+}
+
+/// Its last turn ended and nobody has looked.
+fn unread(thread: &Thread) -> bool {
+    let ended = matches!(
+        thread.state,
+        State::Failed | State::Background | State::Idle
+    );
+    thread.unseen && ended
 }
 
 fn ordered<'a>(threads: impl Iterator<Item = &'a Thread>) -> Vec<ThreadId> {
@@ -100,6 +68,7 @@ struct Names {
     project: String,
     account: String,
     folded: String,
+    tint: usize,
 }
 
 impl Names {
@@ -180,11 +149,10 @@ impl Threads {
             let project = store.project(t.project).map_or("", |p| p.name.as_str());
             let account = store
                 .account(t.config.account)
-                .map_or("", |a| a.name.as_str());
-            self.names
-                .entry(t.id)
-                .or_default()
-                .update(&t.title, project, account);
+                .map_or(String::new(), |a| store.label(a));
+            let names = self.names.entry(t.id).or_default();
+            names.update(&t.title, project, &account);
+            names.tint = store.tint(t.project);
         }
         self.order = ordered(store.threads());
         self.shown = matching(&self.order, &self.names, query);
@@ -257,73 +225,65 @@ impl Threads {
         let thread = self.store.read(cx).thread(id)?;
         let names = self.names.get(&id)?;
         let label = label(thread, now);
-        let color = match label.ink {
-            Ink::Ask => p.ask,
-            Ink::Fault => p.fault,
-            _ if label.mark == Some(Mark::Ring) => p.add,
-            _ if label.mark == Some(Mark::Bars) => p.text_2,
-            Ink::Normal => p.text,
-            Ink::Muted | Ink::Idle => p.text_3,
-        };
-        let state = div()
-            .ml_auto()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .text_color(color)
-            .whitespace_nowrap()
-            .when(label.ink == Ink::Ask, |d| {
-                let path = if thread.state == State::Question {
-                    "bc/question.svg"
-                } else {
-                    "bc/approval.svg"
-                };
-                d.medium().child(icon(path, 14., color))
-            })
-            .children(label.mark.map(|m| mark(m, color)))
-            .child(label.text);
+        let selected = self.selected == Some(id);
+        let quiet = label.state.is_none() && !selected;
         let top = div()
             .flex()
             .h(px(20.))
             .items_center()
             .gap(px(8.))
             .t12()
-            .child(avatar(&names.project, 20., cx))
+            .child(avatar(&names.project, names.tint, 20., cx))
             .child(
                 div()
+                    .flex_1()
                     .cut()
                     .medium()
                     .text_color(p.text_2)
                     .child(names.project.clone()),
             )
-            .child(state);
-        let selected = self.selected == Some(id);
-        let hover = p.panel;
+            .children(label.state.map(|(word, sign)| {
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .medium()
+                    .text_color(sign.color(p))
+                    .child(mark(sign, cx))
+                    .child(word)
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(px(30.))
+                    .text_right()
+                    .figures()
+                    .text_color(p.text_3)
+                    .child(label.time),
+            );
         let card = div()
             .id(("thread", id.0 as u64))
-            .relative()
             .w_full()
-            .h(px(76.))
+            .h(px(ROW - 4.))
             .px(px(12.))
-            .py(px(6.))
+            .py(px(4.))
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .rounded(px(crate::theme::CONTROL))
+            .gap(px(2.))
+            .rounded(px(CONTROL))
             .when(selected, |d| d.bg(p.selected))
-            .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+            .when(!selected, |d| d.hover(|s| s.bg(p.panel)))
+            .when(focused && self.cursor == Some(id), |d| {
+                d.shadow(vec![ring(p.focus, 2., true)])
+            })
             .child(top)
             .child(
                 div()
                     .cut()
-                    .t14()
-                    .text_color(if label.ink == Ink::Idle && !selected {
-                        p.text_2
-                    } else {
-                        p.text
-                    })
-                    .when(label.bold, |d| d.bold())
+                    .t13()
+                    .text_color(if quiet { p.text_2 } else { p.text })
+                    .when(unread(thread), |d| d.bold())
                     .child(names.title.clone()),
             )
             .child(
@@ -333,23 +293,13 @@ impl Threads {
                     .text_color(p.text_3)
                     .child(names.account.clone()),
             )
-            .when(focused && self.cursor == Some(id), |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(px(crate::theme::CONTROL))
-                        .border_2()
-                        .border_color(p.focus),
-                )
-            })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(
             div()
                 .w_full()
                 .h(px(ROW))
                 .pl(px(8.))
-                .pr(px(crate::theme::GUTTER))
+                .pr(px(GUTTER))
                 .child(card),
         )
     }

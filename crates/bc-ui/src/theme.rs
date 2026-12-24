@@ -1,15 +1,23 @@
-//! Every colour and font of the window, and their mapping onto gpui-component.
+//! Every colour, font, size and radius of the window, and their mapping onto gpui-component.
 
-use gpui::{App, FontWeight, Global, Hsla, Styled, px, rgb, transparent_black};
+use gpui::{App, FontFeatures, FontWeight, Global, Hsla, Styled, px, rgb, transparent_black};
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
 
 pub(crate) const UI_FONT: &str = "Inter";
 pub(crate) const MONO_FONT: &str = "JetBrains Mono NL";
-pub(crate) const STEP: f32 = 4.;
-pub(crate) const CONTROL: f32 = 2. * STEP;
-pub(crate) const CARD: f32 = 3. * STEP;
-pub(crate) const GUTTER: f32 = 4. * STEP;
+/// The radius of a small mark in a control, of a control, and of a card.
+pub(crate) const SMALL: f32 = 4.;
+pub(crate) const CONTROL: f32 = 8.;
+pub(crate) const CARD: f32 = 12.;
+/// The height of a button, a field and a row in a list, and of what is smaller: a chip, a round button.
+pub(crate) const HEIGHT: f32 = 32.;
+pub(crate) const LOW: f32 = 28.;
+/// What the scroll bar of a list needs beside the rows.
+pub(crate) const GUTTER: f32 = 16.;
+/// The bars at the top and the bottom of the window.
+pub(crate) const BAR: f32 = 48.;
+/// The width of the conversation.
 pub(crate) const COLUMN: f32 = 760.;
 
 pub trait Type: Styled + Sized {
@@ -42,6 +50,11 @@ pub trait Type: Styled + Sized {
     fn bold(self) -> Self {
         self.font_weight(FontWeight::SEMIBOLD)
     }
+    /// For numbers that tick or stand in a column. In Inter it widens the hyphen too, so it is not for words.
+    fn figures(self) -> Self {
+        self.font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+    }
+    /// One line that ends in an ellipsis when there is no room.
     fn cut(self) -> Self {
         self.min_w_0().truncate()
     }
@@ -49,25 +62,41 @@ pub trait Type: Styled + Sized {
 impl<T: Styled> Type for T {}
 
 pub struct Palette {
-    pub display: Hsla,
     pub sidebar: Hsla,
+    /// Under the conversation.
+    pub display: Hsla,
+    /// What lies deeper than the text around it: code, output, a key cap.
     pub well: Hsla,
+    /// Behind code within a sentence.
+    pub code: Hsla,
+    /// A card in the conversation.
     pub panel: Hsla,
-    pub panel_hover: Hsla,
+    /// What floats: the composer, popovers, dialogs.
     pub raised: Hsla,
-    pub raised_hover: Hsla,
+    /// A control at rest, and a row under the pointer.
+    pub fill: Hsla,
+    pub fill_hover: Hsla,
+    pub selected: Hsla,
     pub line: Hsla,
-    pub line_strong: Hsla,
+    /// The edge of a control that has no other sign.
+    pub edge: Hsla,
+    pub thumb: Hsla,
     pub scrim: Hsla,
     pub text: Hsla,
     pub text_2: Hsla,
     pub text_3: Hsla,
-    pub primary: Hsla,
-    pub on_primary: Hsla,
     pub focus: Hsla,
-    pub selected: Hsla,
+    pub primary: Hsla,
+    pub primary_hover: Hsla,
+    pub primary_press: Hsla,
+    pub on_primary: Hsla,
+    /// Of text. It can lie over the letters.
     pub selection: Hsla,
     pub ask: Hsla,
+    pub working: Hsla,
+    pub background: Hsla,
+    pub done: Hsla,
+    pub limit: Hsla,
     pub fault: Hsla,
     pub fault_ground: Hsla,
     pub add: Hsla,
@@ -76,8 +105,11 @@ pub struct Palette {
     pub del: Hsla,
     pub del_ground: Hsla,
     pub del_word: Hsla,
-    projects: [(Hsla, Hsla); 8],
+    projects: [(Hsla, Hsla); TINTS],
 }
+
+/// How many colours there are for projects.
+pub(crate) const TINTS: usize = 8;
 
 impl Global for Palette {}
 
@@ -85,37 +117,46 @@ impl Palette {
     fn new(mode: ThemeMode) -> Self {
         let dark = mode.is_dark();
         let pair = |night, day| Hsla::from(rgb(if dark { night } else { day }));
-        let focus = pair(0x77acff, 0x185cd5);
-        let fault = pair(0xff908b, 0xae2927);
-        let fault_ground = pair(0x361f20, 0xffedec);
+        let focus = pair(0x7aa2f7, 0x185cd5);
+        let text_3 = pair(0xa1a7ba, 0x606060);
+        let green = pair(0x70d7ac, 0x076945);
+        let red = pair(0xff908b, 0xae2927);
         Self {
-            display: pair(0x101010, 0xffffff),
-            sidebar: pair(0x161616, 0xf8f8f8),
-            well: pair(0x1a1a1a, 0xf6f6f6),
-            panel: pair(0x222222, 0xeeeeee),
-            panel_hover: pair(0x2c2c2c, 0xe6e6e6),
-            raised: pair(0x242424, 0xffffff),
-            raised_hover: pair(0x323232, 0xeaeaea),
-            line: pair(0x343434, 0xdedede),
-            line_strong: pair(0x838383, 0x808080),
-            scrim: Hsla::from(rgb(0)).opacity(if dark { 0.57 } else { 0.30 }),
-            text: pair(0xeeeeee, 0x191919),
-            text_2: pair(0xbcbcbc, 0x505050),
-            text_3: pair(0xa2a2a2, 0x606060),
-            primary: pair(0x2e6fe5, 0x205fd7),
-            on_primary: rgb(0xffffff).into(),
+            sidebar: pair(0x101116, 0xf8f8f8),
+            display: pair(0x191b22, 0xffffff),
+            well: pair(0x111218, 0xf6f6f6),
+            code: pair(0x282b36, 0xececec),
+            panel: pair(0x23252f, 0xeeeeee),
+            raised: pair(0x23252f, 0xffffff),
+            fill: pair(0x2e313d, 0xe6e6e6),
+            fill_hover: pair(0x3a3e4c, 0xdadada),
+            selected: pair(0x24304b, 0xe2edff),
+            line: pair(0x363944, 0xdedede),
+            edge: pair(0x83889a, 0x808080),
+            thumb: pair(0x6b7082, 0x888888),
+            scrim: pair(0x07080c, 0x000000).opacity(if dark { 0.60 } else { 0.30 }),
+            text: pair(0xedeef4, 0x191919),
+            text_2: pair(0xb8bdcc, 0x505050),
+            text_3,
             focus,
-            selected: pair(0x1d2c43, 0xe2edff),
+            primary: pair(0x3a70e2, 0x205fd7),
+            primary_hover: pair(0x2f61cc, 0x1d56c2),
+            primary_press: pair(0x2b59bd, 0x1a4eb0),
+            on_primary: rgb(0xffffff).into(),
             selection: focus.opacity(0.28),
             ask: pair(0xf1bd61, 0x885100),
-            fault,
-            fault_ground,
-            add: pair(0x70d7ac, 0x076945),
-            add_ground: pair(0x153124, 0xe1f6eb),
-            add_word: pair(0x1d4631, 0xb7e9cd),
-            del: fault,
-            del_ground: fault_ground,
-            del_word: pair(0x50272a, 0xffc9c6),
+            working: pair(0x7dcfff, 0x0b6280),
+            background: text_3,
+            done: green,
+            limit: pair(0xc6afff, 0x6741a6),
+            fault: red,
+            fault_ground: pair(0x38212c, 0xffedec),
+            add: green,
+            add_ground: pair(0x15332e, 0xe1f6eb),
+            add_word: pair(0x225044, 0xb7e9cd),
+            del: red,
+            del_ground: pair(0x40232e, 0xffedec),
+            del_word: pair(0x612a39, 0xffc9c6),
             projects: [
                 (pair(0x99cefa, 0x225179), pair(0x203347, 0xdbeeff)),
                 (pair(0xaedcaa, 0x385c2c), pair(0x253826, 0xe0f3da)),
@@ -129,11 +170,9 @@ impl Palette {
         }
     }
 
-    pub(crate) fn project(&self, name: &str) -> (Hsla, Hsla) {
-        let hash = name
-            .bytes()
-            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
-        self.projects[(hash ^ (hash >> 16)) as usize % self.projects.len()]
+    /// The ink and the ground of a project's tile.
+    pub(crate) fn project(&self, tint: usize) -> (Hsla, Hsla) {
+        self.projects[tint % TINTS]
     }
 
     fn component_colors(&self, mode: ThemeMode) -> ThemeColor {
@@ -146,19 +185,19 @@ impl Palette {
         c.foreground = self.text;
         c.muted = self.well;
         c.muted_foreground = self.text_3;
-        c.accent = self.panel;
+        c.accent = self.fill;
         c.accent_foreground = self.text;
         c.popover = self.raised;
         c.popover_foreground = self.text;
         c.border = self.line;
-        c.input = self.line_strong;
+        c.input = self.edge;
         c.ring = self.focus;
         c.window_border = self.line;
         c.caret = self.text;
         c.selection = self.selection;
         c.scrollbar = transparent_black();
-        c.scrollbar_thumb = self.line_strong;
-        c.scrollbar_thumb_hover = self.text_2;
+        c.scrollbar_thumb = self.thumb;
+        c.scrollbar_thumb_hover = self.text_3;
         c
     }
 }
@@ -208,43 +247,74 @@ mod tests {
             0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b) + 0.05
         };
         let ratio = luminance(a) / luminance(b);
-        assert!(ratio.max(1. / ratio) >= minimum, "{a:?} on {b:?}");
+        let ratio = ratio.max(1. / ratio);
+        assert!(ratio >= minimum, "{ratio} for {a:?} on {b:?}");
     }
 
     #[test]
     fn contrast_in_both_modes() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = Palette::new(mode);
-            for ground in [
-                p.display,
-                p.sidebar,
-                p.well,
-                p.panel,
-                p.panel_hover,
-                p.raised,
-                p.raised_hover,
-                p.selected,
-                p.add_ground,
-                p.del_ground,
-            ] {
-                for text in [p.text, p.text_2, p.text_3] {
+            let grounds = [
+                p.sidebar, p.display, p.well, p.code, p.panel, p.raised, p.fill, p.selected,
+            ];
+            // The states are words too, not only marks.
+            let states = [p.ask, p.working, p.background, p.done, p.limit, p.fault];
+            for ground in grounds {
+                for text in [p.text, p.text_2, p.text_3].into_iter().chain(states) {
                     check(text, ground, 4.5);
                 }
-                for mark in [p.focus, p.line_strong, p.ask, p.fault, p.add] {
+                for mark in [p.focus, p.edge] {
                     check(mark, ground, 3.);
                 }
             }
-            for (ink, bg) in p.projects {
-                check(ink, bg, 4.5);
+            for ground in [p.sidebar, p.display, p.well, p.panel, p.raised] {
+                check(p.thumb, ground, 3.);
             }
-            for bg in [p.panel, p.well, p.selected, p.panel_hover] {
-                check(p.primary, bg, 3.);
+            for text in [p.text, p.text_2] {
+                check(text, p.fill_hover, 4.5);
             }
-            check(p.on_primary, p.primary, 4.5);
-            check(p.text, p.add_word, 4.5);
-            check(p.text, p.del_word, 4.5);
-            check(p.add, p.add_ground, 4.5);
-            check(p.del, p.del_ground, 4.5);
+            for text in [p.text, p.text_2, p.fault] {
+                check(text, p.fault_ground, 4.5);
+            }
+            for (ink, ground, word) in [
+                (p.add, p.add_ground, p.add_word),
+                (p.del, p.del_ground, p.del_word),
+            ] {
+                for text in [ink, p.text, p.text_2] {
+                    check(text, ground, 4.5);
+                }
+                check(p.text, word, 4.5);
+            }
+            for ground in [p.primary, p.primary_hover, p.primary_press] {
+                check(p.on_primary, ground, 4.5);
+            }
+            for ground in [p.display, p.panel, p.raised] {
+                check(p.primary, ground, 3.);
+            }
+            for (ink, ground) in p.projects {
+                check(ink, ground, 4.5);
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_states_look_the_same() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::new(mode);
+            let all = [
+                p.ask,
+                p.working,
+                p.background,
+                p.done,
+                p.limit,
+                p.fault,
+                p.focus,
+                p.primary,
+            ];
+            for (i, a) in all.iter().enumerate() {
+                assert!(all[i + 1..].iter().all(|b| a != b));
+            }
         }
     }
 }

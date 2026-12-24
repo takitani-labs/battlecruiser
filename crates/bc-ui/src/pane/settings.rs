@@ -1,6 +1,6 @@
 use super::{Pane, Setting, Showing, now};
 use crate::format::{clock, counted};
-use crate::picker::{Choice, Picker, PickerEvent};
+use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::Store;
 use bc_proto::{Account, Call, Config, Failure, Model, Outcome, Place, Reply, State};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
@@ -37,7 +37,13 @@ pub(super) fn limit(account: &Account, now: i64) -> Option<String> {
     Some(format!("limit until {}", clock(until, now)))
 }
 
-fn normalize(config: &mut Config, account: &Account, previous: Option<&Account>) -> Option<String> {
+/// `label` names the account.
+fn normalize(
+    config: &mut Config,
+    account: &Account,
+    label: &str,
+    previous: Option<&Account>,
+) -> Option<String> {
     let mut fallback = None;
     if let Some(id) = &config.model
         && model(account, config).is_none()
@@ -46,15 +52,14 @@ fn normalize(config: &mut Config, account: &Account, previous: Option<&Account>)
             .and_then(|a| model(a, config))
             .map_or(id, |m| &m.name);
         fallback = Some(format!(
-            "{} has no {name}. The next message runs on its default model.",
-            account.name
+            "{label} has no {name}. The next message runs on its default model."
         ));
         config.model = None;
     }
     if let Some(effort) = &config.effort {
         let model = model(account, config);
         if !model.is_some_and(|m| m.efforts.contains(effort)) {
-            let name = model.map_or(&account.name, |m| &m.name);
+            let name = model.map_or(label, |m| &m.name);
             fallback.get_or_insert_with(|| {
                 format!(
                     "{name} has no {effort} effort. The next message runs on its default effort."
@@ -77,15 +82,12 @@ fn choices(
     let mut add = |value: Config, label: &str, detail: String| {
         let current = Some(&value) == config;
         choices.push(Choice {
-            symbol: if what == Setting::Account {
-                crate::picker::Symbol::Account
-            } else {
-                crate::picker::Symbol::None
-            },
+            symbol: Symbol::None,
             value,
             label: label.to_owned().into(),
             detail: detail.into(),
-            note: if current { "current" } else { "" }.into(),
+            note: "".into(),
+            current,
             off: busy,
         });
     };
@@ -97,7 +99,10 @@ fn choices(
         {
             *working.entry(thread.config.account).or_insert(0_u64) += 1;
         }
-        for account in store.accounts().filter(|a| a.present) {
+        let mut accounts: Vec<_> = store.accounts().filter(|a| a.present).collect();
+        // Those of one agent stand together.
+        accounts.sort_by_cached_key(|a| store.accounts().position(|b| b.agent == a.agent));
+        for account in accounts {
             let work = working
                 .get(&account.id)
                 .map(|n| format!("{} working", counted(*n, "thread")));
@@ -108,7 +113,7 @@ fn choices(
                 .join(", ");
             let mut value = config.cloned().unwrap_or_else(|| default_config(account));
             value.account = account.id;
-            add(value, &account.name, detail);
+            add(value, &store.label(account), detail);
         }
     } else if let Some(config) = config
         && let Some(account) = store.account(config.account)
@@ -141,12 +146,12 @@ fn choices(
     choices
 }
 
-fn note(busy: bool, background: usize) -> String {
+fn note(agent: &str, busy: bool, background: usize) -> String {
     if busy {
-        "Claude is working. Stop the turn or wait for it to end.".into()
+        format!("{agent} is working. Stop the turn or wait for it to end.")
     } else if background > 0 {
         format!(
-            "This ends {} that Claude left running.",
+            "This ends {} that {agent} left running.",
             counted(background as u64, "thing")
         )
     } else {
@@ -159,12 +164,18 @@ impl Pane {
         let store = self.store.read(cx);
         let local = self.current()?;
         let saved = match self.showing? {
-            Showing::Thread(id) => Some(&store.thread(id)?.config),
-            Showing::New(id) => local.chosen.as_ref().or(store.project(id)?.config.as_ref()),
+            Showing::Thread(id) => vec![Some(&store.thread(id)?.config)],
+            // A project without threads begins with what was used last anywhere.
+            Showing::New(id) => vec![
+                local.chosen.as_ref(),
+                store.project(id)?.config.as_ref(),
+                store.newest(None).map(|t| &t.config),
+            ],
         };
-        if let Some(config) = saved
-            && store.account(config.account).is_some_and(|a| a.present)
-        {
+        let mut saved = saved.into_iter().flatten().peekable();
+        let first = saved.peek().copied();
+        let present = |c: &&Config| store.account(c.account).is_some_and(|a| a.present);
+        if let Some(config) = saved.find(present) {
             return Some(config.clone());
         }
         let mut accounts = store.accounts().filter(|a| a.present);
@@ -172,13 +183,20 @@ impl Pane {
         accounts
             .next()
             .is_none()
-            .then(|| match (self.showing, saved) {
+            .then(|| match (self.showing, first) {
                 (Some(Showing::Thread(_)), Some(config)) => Config {
                     account: only.id,
                     ..config.clone()
                 },
                 _ => default_config(only),
             })
+    }
+
+    /// Who reads the next message. Without an account nobody knows yet.
+    pub(super) fn agent(&self, cx: &App) -> String {
+        let account = self.config(cx).map(|c| c.account);
+        let account = account.and_then(|id| self.store.read(cx).account(id));
+        account.map_or("the agent".into(), |a| a.agent.clone())
     }
 
     pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,15 +208,21 @@ impl Pane {
             .filter_map(|a| a.limited_until)
             .filter(|at| *at > now())
             .min();
-        let mut prompt = match self.showing {
+        let agent = self.agent(cx);
+        let label = account.map(|a| store.label(a));
+        let (mut prompt, label) = match self.showing {
             Some(Showing::New(id)) if let Some(project) = store.project(id) => {
-                format!("Start a thread in {}", project.name)
+                (format!("Start a thread in {}", project.name), label)
             }
-            _ => "Message Claude".into(),
+            // An account without a name of its own is called like its agent.
+            _ => (
+                format!("Message {agent}"),
+                label.filter(|label| *label != agent),
+            ),
         };
-        if let Some(account) = account {
+        if let Some(label) = label {
             prompt.push_str(" as ");
-            prompt.push_str(&account.name);
+            prompt.push_str(&label);
         }
         if self.placeholder != prompt {
             self.placeholder = prompt.clone();
@@ -252,6 +276,7 @@ impl Pane {
         let background = self.conversation(cx).map_or(0, |t| t.live.background.len());
         let disabled = busy || local.configuring || local.draft.locked();
         let store = self.store.read(cx);
+        let agent = self.agent(cx);
         let base = config.as_ref().or_else(|| match self.showing {
             Some(Showing::Thread(id)) => Some(&store.thread(id)?.config),
             _ => None,
@@ -267,7 +292,8 @@ impl Pane {
             Setting::Effort => ("Effort", 320.),
         };
         let picker = cx.new(|cx| {
-            Picker::new(title, width, choices, current, window, cx).note(note(busy, background))
+            Picker::new(title, width, choices, current, window, cx)
+                .note(note(&agent, busy, background))
         });
         let events = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             this.focus_composer(window, cx);
@@ -309,7 +335,7 @@ impl Pane {
         }
         let previous = self.config(cx).and_then(|c| store.account(c.account));
         let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
-        let fallback = normalize(&mut config, account, previous)
+        let fallback = normalize(&mut config, account, &store.label(account), previous)
             .map(|text| (config.clone(), turn.map(|t| t.id), text));
         let failed = matches!(
             turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome),

@@ -365,7 +365,7 @@ fn clicks_select_hidden_and_garbled_names_and_no_match_does_nothing(cx: &mut Tes
     let (app, cx) = setup(cx, snapshot(0));
     let (add, id) = open(&app, cx);
     app.reply(id, folder("/work", &[".private", "bad", "link"]), cx);
-    click(cx, 460., 418.);
+    click(cx, 460., 182.);
     key(cx, "enter tab");
     assert_eq!(add.read_with(cx, |s, cx| s.action(cx)), Enter::Garbled);
     key(cx, "z enter");
@@ -481,12 +481,12 @@ fn scrolling_and_clicking_the_last_folder(cx: &mut TestAppContext) {
         cx,
     );
     cx.simulate_event(ScrollWheelEvent {
-        position: point(px(450.), px(320.)),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-300_000.))),
+        position: point(px(450.), px(220.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-400_000.))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
     });
-    click(cx, 450., 589.);
+    click(cx, 450., 554.);
     assert_eq!(add.read_with(cx, |s, _| s.cursor), Some(9999));
     assert_eq!(
         app.call().1,

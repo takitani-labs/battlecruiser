@@ -1,6 +1,6 @@
-use super::{Draw, Kind, now};
+use super::{Draw, Key, Kind, now};
 use crate::format::{count, running, took};
-use crate::marks::{self, Mark};
+use crate::marks::{Mark, mark};
 use crate::theme::{CONTROL, Type as _};
 use crate::widgets::icon;
 use bc_proto::{Status, ToolKind};
@@ -10,6 +10,17 @@ use gpui::{
 };
 
 impl Draw<'_, '_> {
+    /// Its turn is over.
+    fn left_running(&self) -> bool {
+        let Key::Call(id) = self.row.key else {
+            return false;
+        };
+        let open = self.view.conversation().map(|open| open.read(self.cx));
+        let turns = open.and_then(|open| Some(&open.transcript()?.page.turns));
+        let turn = turns.and_then(|turns| turns.iter().rfind(|t| t.id.0 < id.0));
+        turn.is_some_and(|turn| turn.end.is_some())
+    }
+
     pub(super) fn call(&self) -> Div {
         let p = self.p;
         let key = self.row.key;
@@ -19,17 +30,17 @@ impl Draw<'_, '_> {
             .flex_none()
             .gap(px(12.))
             .t12()
+            .figures()
             .text_color(p.text_3);
-        let mut mark = None;
+        let mut sign = None;
+        let mut failures = 0;
         let (label, detail, path, agent) = match &self.row.kind {
             Kind::Fold {
                 label,
                 detail,
                 failed,
             } => {
-                if *failed > 0 {
-                    right = right.child(format!("{} failed", count(*failed as u64)));
-                }
+                failures = *failed;
                 (
                     label.clone(),
                     detail.clone(),
@@ -55,13 +66,13 @@ impl Draw<'_, '_> {
                 };
                 let failed = *status == Status::Failed;
                 let running_call = *status == Status::Running;
-                mark = if failed {
-                    Some(marks::mark(Mark::Cross, p.fault))
-                } else if running_call {
-                    Some(marks::mark(Mark::Ring, p.add))
-                } else {
-                    None
+                sign = match status {
+                    Status::Failed => Some(Mark::Failed),
+                    Status::Running if self.left_running() => Some(Mark::Background),
+                    Status::Running => Some(Mark::Working),
+                    _ => None,
                 };
+                right = right.children(sign.map(|sign| mark(sign, self.cx)));
                 if !tool.note.is_empty() {
                     right = right.child(
                         div()
@@ -97,6 +108,20 @@ impl Draw<'_, '_> {
         } else {
             "icons/chevron-right.svg"
         };
+        let failed = sign == Some(Mark::Failed);
+        let ink = if failed { p.fault } else { p.text_2 };
+        let hover = if agent { p.fill } else { p.panel };
+        let group = matches!(key, Key::Group(_));
+        let counted = failures > 0 && !group;
+        let failures = || {
+            (failures > 0).then(|| {
+                div()
+                    .debug_selector(|| "failed".into())
+                    .flex_none()
+                    .text_color(p.fault)
+                    .child(format!("{} failed", count(failures as u64)))
+            })
+        };
         div().when(agent, |d| d.py(px(4.))).child(
             div()
                 .id("toggle")
@@ -109,8 +134,8 @@ impl Draw<'_, '_> {
                 .flex()
                 .items_center()
                 .rounded(px(CONTROL))
-                .when(agent, |d| d.bg(p.well).border_1().border_color(p.line))
-                .hover(|s| s.bg(p.panel))
+                .when(agent, |d| d.bg(p.panel))
+                .hover(move |s| s.bg(hover))
                 .on_click(
                     self.cx
                         .listener(move |this, _, _, cx| this.activate(key, cx)),
@@ -122,21 +147,28 @@ impl Draw<'_, '_> {
                         .items_center()
                         .justify_center()
                         .when(agent, |d| {
-                            d.size(px(32.)).bg(p.panel_hover).rounded(px(CONTROL))
+                            d.size(px(32.)).bg(p.fill_hover).rounded(px(CONTROL))
                         })
-                        .child(icon(path, if agent { 18. } else { 16. }, p.text_2)),
+                        .child(icon(path, if agent { 18. } else { 16. }, ink)),
                 )
                 .child(
                     div()
                         .cut()
                         .medium()
+                        .when(failed, |d| d.text_color(p.text))
                         .when(agent, |d| d.t14().bold().text_color(p.text))
                         .child(label),
                 )
+                // Right behind how many calls there were.
+                .when(group, |d| d.children(failures()))
                 .child(
                     div()
+                        .debug_selector(|| "counted".into())
                         .cut()
-                        .flex_1()
+                        .map(|d| match counted {
+                            true => d.flex_none(),
+                            false => d.flex_1(),
+                        })
                         .when(!agent && matches!(self.row.kind, Kind::Call { .. }), |d| {
                             d.mono()
                         })
@@ -144,8 +176,8 @@ impl Draw<'_, '_> {
                         .when(agent, |d| d.t12().text_color(p.text_2))
                         .child(detail),
                 )
-                .children(mark)
-                .child(right.items_center())
+                .when(!group, |d| d.children(failures()))
+                .child(right.ml_auto().items_center())
                 .child(icon(chevron, 16., p.text_3)),
         )
     }

@@ -6,6 +6,7 @@ use super::body::Content;
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count};
+use crate::marks::Mark;
 use crate::previews::View;
 use crate::theme::{CARD, COLUMN, CONTROL, Palette, Themed as _};
 use crate::widgets::{self, Type as _, icon};
@@ -14,6 +15,9 @@ use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
+
+/// How far the title of an agent stands in, and all that belongs to it.
+const AGENT: f32 = 40.;
 
 struct Draw<'a, 'b> {
     view: &'a Transcript,
@@ -91,33 +95,30 @@ impl Draw<'_, '_> {
                 last,
                 columns,
             } => match content.as_ref() {
-                Content::Markdown(segment) => div()
-                    .bg(p.well)
-                    .px(px(8.))
-                    .when(*first, |d| d.pt(px(4.)).rounded_t(px(CONTROL)))
-                    .when(*last, |d| d.pb(px(8.)).rounded_b(px(CONTROL)))
-                    .child(self.markdown(segment, false, *last)),
+                Content::Markdown(segment) => self.markdown(segment, false, *last),
                 Content::Text(line) => self.part(line, *first, *last, *columns),
             },
             Kind::More(lines) => {
                 let Key::More(id, _) = key else { return div() };
                 let all = self.view.model.open.contains(&Key::More(id, false));
-                let diff = self
-                    .view
-                    .model
-                    .bodies
-                    .get(&id)
-                    .is_some_and(|(part, _)| part.format == bc_proto::Format::Diff);
+                let bodies = &self.view.model.bodies;
+                let format = bodies.get(&id).map(|(part, _)| part.format);
+                // It begins where the text of its lines does.
+                let (indent, ground) = match format {
+                    Some(bc_proto::Format::Diff) => (98., p.well),
+                    Some(bc_proto::Format::Markdown) => (AGENT, gpui::transparent_black()),
+                    _ => (12., p.well),
+                };
                 let text = if all {
                     "Show 40 lines".to_string()
                 } else {
                     format!("Show all {} lines", count(*lines as u64))
                 };
-                div().pl(px(8.)).child(
+                div().px(px(8.)).child(
                     div()
                         .id("more")
-                        .bg(p.well)
-                        .pl(px(if diff { 98. } else { 12. }))
+                        .bg(ground)
+                        .pl(px(indent))
                         .pr(px(12.))
                         .flex()
                         .items_center()
@@ -147,7 +148,7 @@ impl Draw<'_, '_> {
                 .gap(px(12.))
                 .t12()
                 .text_color(p.text_3)
-                .child(clock(*at, now()))
+                .child(div().figures().child(clock(*at, now())))
                 .when(answer.is_some(), |d| {
                     d.child(
                         div()
@@ -171,7 +172,8 @@ impl Draw<'_, '_> {
                         .h(px(24.))
                         .flex()
                         .items_center()
-                        .gap(px(12.))
+                        .gap(px(8.))
+                        .pl(px(8.))
                         .pr(px(12.))
                         .t12()
                         .text_color(p.text_2)
@@ -189,6 +191,7 @@ impl Draw<'_, '_> {
                         .child(
                             div()
                                 .flex_none()
+                                .figures()
                                 .text_color(p.text_3)
                                 .child(clock(*at, now())),
                         ),
@@ -199,13 +202,13 @@ impl Draw<'_, '_> {
                 .pr(px(12.))
                 .py(px(3.))
                 .t12()
-                .text_color(p.text_2)
-                .when(*warning, |d| d.text_color(p.ask))
+                .text_color(if *warning { p.text } else { p.text_2 })
                 .child(self.plain()),
             Kind::Failure {
                 title,
                 mono,
                 limit,
+                last,
                 choose,
                 command,
                 ..
@@ -232,7 +235,7 @@ impl Draw<'_, '_> {
                         self.range(*mono..self.row.text().len())
                             .mono()
                             .rounded(px(CONTROL))
-                            .bg(p.panel)
+                            .bg(p.well)
                             .mt(px(4.))
                             .px(px(8.))
                             .py(px(4.)),
@@ -270,21 +273,19 @@ impl Draw<'_, '_> {
                         );
                     body = body.child(buttons);
                 }
-                if matches!(key, Key::Failure(_, 0)) {
-                    let kind = if *limit {
-                        widgets::Notice::Limit
-                    } else {
-                        widgets::Notice::Error
-                    };
-                    div().pt(px(8.)).child(widgets::notice(kind, body, cx))
+                let first = matches!(key, Key::Failure(_, 0));
+                let sign = if *limit { Mark::Limit } else { Mark::Failed };
+                let card = if first {
+                    widgets::notice(sign, body, cx)
                 } else {
-                    div()
-                        .pl(px(8.))
-                        .pr(px(12.))
-                        .pb(px(10.))
-                        .bg(p.well)
-                        .child(body)
-                }
+                    div().pl(px(48.)).pr(px(16.)).child(body)
+                };
+                let card = card
+                    .bg(p.panel)
+                    .when(first, |d| d.rounded_t(px(CARD)))
+                    .pb(px(if *last { 12. } else { 0. }))
+                    .when(*last, |d| d.rounded_b(px(CARD)));
+                div().when(first, |d| d.pt(px(8.))).child(card)
             }
         }
     }
@@ -415,7 +416,7 @@ impl Draw<'_, '_> {
                                 .id("take-back")
                                 .text_color(p.text)
                                 .underline()
-                                .hover(|s| s.bg(p.text.opacity(0.08)))
+                                .hover(|s| s.text_color(p.text_2))
                                 .child("Take back")
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.emit(TranscriptEvent::TakeBack(request))

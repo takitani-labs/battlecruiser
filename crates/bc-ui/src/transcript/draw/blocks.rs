@@ -1,5 +1,5 @@
-use super::Draw;
-use crate::theme::{COLUMN, CONTROL};
+use super::{AGENT, Draw};
+use crate::theme::{COLUMN, CONTROL, SMALL, UI_FONT};
 use crate::transcript::body::Line;
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind};
@@ -21,6 +21,9 @@ impl Draw<'_, '_> {
             _ => return div(),
         };
         let first = index == segment.block;
+        // What an agent was asked and wrote is quieter than the conversation.
+        let part = matches!(self.row.key, Key::Body(..));
+        let height = if part { 20. } else { 24. };
 
         let content = match &segment.shape {
             Shape::Rule => div().my(px(6.)).h(px(1.)).bg(p.line),
@@ -30,7 +33,7 @@ impl Draw<'_, '_> {
                     2 => 18.,
                     _ => 16.,
                 };
-                self.plain().min_h(px(24.)).when(*level > 0, |d| {
+                self.plain().min_h(px(height)).when(*level > 0, |d| {
                     d.bold().text_size(px(size)).line_height(px(size * 1.5))
                 })
             }
@@ -95,9 +98,9 @@ impl Draw<'_, '_> {
                 Marker::Number(n) => div().flex_none().child(format!("{n}.")),
                 Marker::Task(checked) => div()
                     .size(px(16.))
-                    .rounded(px(4.))
+                    .rounded(px(SMALL))
                     .border_1()
-                    .border_color(p.line_strong)
+                    .border_color(p.edge)
                     .when(*checked, |d| {
                         d.child(crate::widgets::icon("icons/check.svg", 14., p.text))
                     }),
@@ -105,7 +108,7 @@ impl Draw<'_, '_> {
             body = body.child(
                 div()
                     .w(px(indent))
-                    .h(px(24.))
+                    .h(px(height))
                     .pr(px(6.))
                     .flex_none()
                     .flex()
@@ -137,15 +140,14 @@ impl Draw<'_, '_> {
                     .bottom_0()
                     .left(px(x))
                     .w(px(2.))
-                    .bg(p.line_strong),
+                    .bg(p.edge),
             );
         }
         let prose = matches!(segment.shape, Shape::Prose(_) | Shape::Rule);
-        div()
-            .pl(px(8.))
-            .pr(px(8.))
+        let text = div()
+            .px(px(8.))
             .prose()
-            .when(thinking, |d| d.text_color(p.text_2))
+            .when(thinking || segment.quotes > 0, |d| d.text_color(p.text_2))
             .pt(px(if index == 0 {
                 8.
             } else if segment.gap {
@@ -154,7 +156,14 @@ impl Draw<'_, '_> {
                 0.
             }))
             .when(last, |d| d.pb(px(4.)))
-            .child(div().when(prose, |d| d.max_w(px(720.))).child(body))
+            .child(div().when(prose, |d| d.max_w(px(720.))).child(body));
+        if !part {
+            return text;
+        }
+        // The line begins under the middle of the agent's icon.
+        let text = text.t13().text_color(p.text_2);
+        let text = text.pl(px(AGENT - 17.)).border_l_1().border_color(p.edge);
+        div().pl(px(24.)).when(last, |d| d.pb(px(12.))).child(text)
     }
 
     pub(super) fn part(&self, line: &Line, first: bool, last: bool, columns: usize) -> Div {
@@ -239,17 +248,17 @@ impl Draw<'_, '_> {
         }
         let button = div()
             .id("copy-text")
-            .rounded(px(4.))
+            .rounded(px(SMALL))
             .py(px(4.))
             .absolute()
             .top(px(2.))
             .right(px(4.))
             .px(px(6.))
-            .font_family(crate::theme::UI_FONT)
+            .font_family(UI_FONT)
             .t12()
             .text_color(self.p.text_2)
             .bg(self.p.raised)
-            .hover(|s| s.underline())
+            .hover(|s| s.text_color(self.p.text))
             .child("Copy")
             .on_click(
                 self.cx

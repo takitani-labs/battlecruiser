@@ -3,7 +3,7 @@ use crate::format::counted;
 use crate::link::Down;
 use crate::marks::{Mark, mark};
 use crate::store::Link;
-use crate::widgets::{Look, action, icon, keycap};
+use crate::widgets::{Look, action, icon, keycap_on_primary};
 use gpui::StatefulInteractiveElement as _;
 
 const UNREACHABLE: &str = "Can't reach the daemon";
@@ -95,12 +95,12 @@ impl Shell {
             Start::Waiting => return div(),
             Start::Unreachable(why, _) => (UNREACHABLE, why),
             Start::NoAccounts => (
-                "No Claude account found",
-                "Sign in with claude in a terminal, or put a profile folder in ~/.claude-profiles. Then open this window again.",
+                "No account found",
+                "Sign in to an agent in a terminal, for example with claude, or put a profile folder in ~/.claude-profiles. Then open this window again.",
             ),
             Start::NoProjects => (
                 "Add a project to start",
-                "Pick a folder and Claude Code runs there. Threads from every project share the list on the left.",
+                "Pick a folder and your agents run there. Threads from every project share the list on the left.",
             ),
             Start::NoThread => ("No thread open", ""),
         };
@@ -148,12 +148,7 @@ impl Shell {
                         .px(px(16.))
                         .child(icon("icons/plus.svg", 16., p.on_primary))
                         .child(label)
-                        .child(
-                            keycap(shortcut, cx)
-                                .bg(p.primary)
-                                .border_color(p.on_primary.opacity(0.45))
-                                .text_color(p.on_primary),
-                        )
+                        .child(keycap_on_primary(shortcut, cx))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             if bare {
                                 s.add_project(w, cx)
@@ -175,17 +170,12 @@ impl Shell {
                         if let Start::Unreachable(_, log) = screen {
                             d.children(log.map(its_log))
                         } else {
-                            d.child(mark(
-                                Mark::Disc,
-                                if *store.link() == Link::Online {
-                                    p.add
-                                } else {
-                                    p.text_2
-                                },
-                            ))
-                            .child(state)
-                            .child(div().mx(px(4.)).w(px(1.)).h(px(12.)).bg(p.line_strong))
-                            .child(format!("{} found", counted(accounts as u64, "account")))
+                            let online = *store.link() == Link::Online;
+                            let sign = if online { Mark::Done } else { Mark::Background };
+                            d.child(mark(sign, cx))
+                                .child(state)
+                                .child(div().mx(px(4.)).w(px(1.)).h(px(12.)).bg(p.line))
+                                .child(format!("{} found", counted(accounts as u64, "account")))
                         }
                     }),
             );

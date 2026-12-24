@@ -1,7 +1,8 @@
 use super::threads::Move;
 use super::*;
 use crate::format::count;
-use crate::widgets::{Look, action, button, icon, input, keycap};
+use crate::theme::{BAR, HEIGHT};
+use crate::widgets::{Look, action, button, field, icon, input, keycap};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 
 impl Shell {
@@ -19,7 +20,7 @@ impl Shell {
     pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let header = div()
-            .h(px(56.))
+            .h(px(BAR))
             .flex_none()
             .flex()
             .items_center()
@@ -42,39 +43,37 @@ impl Shell {
             .pr(px(12.))
             .pb(px(8.))
             .child(
-                div()
+                field(self.filter.focus_handle(cx).is_focused(window), cx)
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .h(px(36.))
+                    .h(px(HEIGHT))
                     .px(px(8.))
                     .bg(p.display)
-                    .rounded(px(crate::theme::CONTROL))
-                    .border_1()
-                    .border_color(p.line_strong)
-                    .when(self.filter.focus_handle(cx).is_focused(window), |d| {
-                        d.border_color(p.focus)
-                    })
                     .child(icon("icons/search.svg", 16., p.text_3))
                     .child(
                         div()
                             .debug_selector(|| "filter".into())
                             .flex_1()
                             .min_w_0()
-                            .child(
-                                input(&self.filter, false, cx)
-                                    .text_size(px(13.))
-                                    .line_height(px(20.)),
-                            ),
+                            .child(input(&self.filter, false, cx).t13()),
                     )
                     .child(keycap("Ctrl+K", cx)),
             )
             .when(!query.is_empty(), |d| {
-                d.child(div().pt(px(4.)).t12().text_color(p.text_2).child(format!(
-                    "{} of {}",
-                    count(list.shown.len() as u64),
-                    count(list.order.len() as u64)
-                )))
+                d.child(
+                    div()
+                        .pt(px(4.))
+                        .pl(px(8.))
+                        .t12()
+                        .figures()
+                        .text_color(p.text_2)
+                        .child(format!(
+                            "{} of {}",
+                            count(list.shown.len() as u64),
+                            count(list.order.len() as u64)
+                        )),
+                )
             });
         let store = self.store.read(cx);
         let bare = store.projects().next().is_none();
@@ -94,7 +93,7 @@ impl Shell {
             .child(keycap("Ctrl+/", cx))
             .on_click(cx.listener(|s, _, w, cx| s.keys(w, cx)));
         let footer = div()
-            .h(px(52.))
+            .h(px(BAR))
             .flex_none()
             .flex()
             .items_center()
