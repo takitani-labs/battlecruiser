@@ -1,0 +1,57 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"d3128d0e-bcf2-4135-99bd-7b53b9c4ec44","text":"SCENE RUN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55ac6efcffeew0JQ4352U4oLj","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
+Session("ses_d55ac6efcffeew0JQ4352U4oLj")
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
+TurnStarted { by_agent: false }
+Read(d3128d0e-bcf2-4135-99bd-7b53b9c4ec44)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running shell Command "Run" "" ""
+#3 Running shell Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#3 Done shell Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)
+< {"message":"67865d7a-771d-43a3-8b93-a1b20b38c2db","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d55ac6efcffeew0JQ4352U4oLj","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+TurnStarted { by_agent: false }
+Read(67865d7a-771d-43a3-8b93-a1b20b38c2db)
+#5 Running read Read "Read" "" ""
+#5 Running read Read "Read notes.txt" "" ""
+#5 Done read Read "Read notes.txt" "" "" | Plain "Read file /home/me/project/notes.txt, lines 1-3\n1: alpha\n2: beta\n3: gamma"
+#6 Running edit Edit "Edit" "" ""
+#6 Running edit Edit "Edit notes.txt" "" ""
+#6 Done edit Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+#7 Running Text("I ")
++7 "changed `beta` to `BETA`."
+#7 Done Text("I changed `beta` to `BETA`.")
+TurnEnded(Completed)
+< {"message":"7980f701-2ee3-4dad-b142-75a7b368da48","text":"SCENE WRITE please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"ses_d55ac6efcffeew0JQ4352U4oLj","prompt":[{"type":"text","text":"SCENE WRITE please"}]}}
+TurnStarted { by_agent: false }
+Read(7980f701-2ee3-4dad-b142-75a7b368da48)
+#8 Running write Edit "Edit" "" ""
+#8 Running write Edit "Write new.txt" "" ""
+#8 Done write Edit "Write new.txt" "" "2 lines" | Source { from: 1 } "one\ntwo\n"
+#9 Running Text("I ")
++9 "wrote two lines."
+#9 Done Text("I wrote two lines.")
+TurnEnded(Completed)
+< {"message":"1f99748f-ecf2-4b06-842c-ed04da881b18","text":"SCENE FAIL please","pictures":[]}
+> {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"ses_d55ac6efcffeew0JQ4352U4oLj","prompt":[{"type":"text","text":"SCENE FAIL please"}]}}
+TurnStarted { by_agent: false }
+Read(1f99748f-ecf2-4b06-842c-ed04da881b18)
+#10 Running shell Command "Run" "" ""
+#10 Running shell Command "Run" "echo no such thing >&2; exit 3" "" | Command "echo no such thing >&2; exit 3"
+#10 Failed shell Command "Run" "echo no such thing >&2; exit 3" "exit 3" | Command "echo no such thing >&2; exit 3" | Output "no such thing\nExit code: 3"
+#11 Running Text("That ")
++11 "failed."
+#11 Done Text("That failed.")
+TurnEnded(Completed)

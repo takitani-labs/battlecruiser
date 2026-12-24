@@ -1,0 +1,9 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"27c9340b-104d-4a0c-954b-04265f272ea7","text":"SCENE LIMIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"082d85e6-fa19-4e6b-bbd6-0a02b18208ac","prompt":[{"type":"text","text":"SCENE LIMIT please"}]}}
+Session("082d85e6-fa19-4e6b-bbd6-0a02b18208ac")
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
+TurnStarted { by_agent: false }
+Read(27c9340b-104d-4a0c-954b-04265f272ea7)
+TurnEnded(Failed(Limit { name: "usage limit", until: None }))

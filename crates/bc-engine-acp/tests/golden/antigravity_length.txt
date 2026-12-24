@@ -1,0 +1,23 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"8b766e43-82cc-45f5-b884-89d81e21a662","text":"SCENE LENGTH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"d985d50e-db89-4a87-8aeb-56086a97d90c","prompt":[{"type":"text","text":"SCENE LENGTH please"}]}}
+Session("d985d50e-db89-4a87-8aeb-56086a97d90c")
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
+TurnStarted { by_agent: false }
+Read(8b766e43-82cc-45f5-b884-89d81e21a662)
+#1 Running Text("This ")
++1 "is cut"
+#1 Done Text("This is cut")
+#2 Running Text("This ")
++2 "is cut"
+#2 Done Text("This is cut")
+#3 Running Text("This ")
++3 "is cut"
+#3 Done Text("This is cut")
+#4 Running Text("This ")
++4 "is cut"
+#4 Done Text("This is cut")
+#5 Running Text("This is cut")
+#5 Done Text("This is cut")
+TurnEnded(Failed(Agent { message: "generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit\nOutput retries exhausted after 4 attempts" }))

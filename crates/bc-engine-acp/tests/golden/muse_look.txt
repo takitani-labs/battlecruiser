@@ -1,0 +1,36 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"278be85b-7734-45e0-a8b5-6d3ec9eff9ff","text":"SCENE SEARCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa58-e04f-7563-8461-b2440e317099"}}
+Session("01a2aa58-e04f-7563-8461-b2440e317099")
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa58-e04f-7563-8461-b2440e317099","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+TurnStarted { by_agent: false }
+Read(278be85b-7734-45e0-a8b5-6d3ec9eff9ff)
+#1 Running search Search "Search" "alpha" ""
+#1 Done search Search "Search" "alpha" "" | Plain "notes.txt:1:alpha"
+#2 Running Text("Found ")
++2 "it."
+#2 Done Text("Found it.")
+TurnEnded(Completed)
+< {"message":"488c19f4-64ec-40eb-8a45-71c6767aad86","text":"SCENE FETCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2aa58-e04f-7563-8461-b2440e317099","prompt":[{"type":"text","text":"SCENE FETCH please"}]}}
+TurnStarted { by_agent: false }
+Read(488c19f4-64ec-40eb-8a45-71c6767aad86)
+#3 Running web_fetch Fetch "Fetch 127.0.0.1" "http://127.0.0.1:8123/page" ""
+#3 Failed web_fetch Fetch "Fetch 127.0.0.1" "http://127.0.0.1:8123/page" "failed" | Plain "tool failed: web_fetch failed: HTTP 404 Not Found"
+#4 Running Text("Fetched.")
+#4 Done Text("Fetched.")
+TurnEnded(Completed)
+< {"message":"82636e90-eaea-49d9-8d83-f1ee3f15b486","text":"SCENE TWO please","pictures":[]}
+> {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"01a2aa58-e04f-7563-8461-b2440e317099","prompt":[{"type":"text","text":"SCENE TWO please"}]}}
+TurnStarted { by_agent: false }
+Read(82636e90-eaea-49d9-8d83-f1ee3f15b486)
+#5 Running bash Command "Look at the notes" "echo one" "" | Command "echo one"
+#5 Done bash Command "Look at the notes" "echo one" "" | Command "echo one" | Output "one\n"
+#6 Running read_file Read "Read notes.txt" "" ""
+#6 Done read_file Read "Read notes.txt" "" "" | Plain "Read text file `/home/me/project/notes.txt`.\n1|alpha\n2|beta\n3|gamma"
+#7 Running Text("Two ")
++7 "at once."
+#7 Done Text("Two at once.")
+TurnEnded(Completed)

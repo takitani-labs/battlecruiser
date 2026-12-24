@@ -1,0 +1,15 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"c718e5eb-051d-44e9-8462-74539e456351","text":"SCENE TALK please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa62-fd12-76b1-af5f-08301bb1bbc7","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
+Session("01a2aa62-fd12-76b1-af5f-08301bb1bbc7")
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+TurnStarted { by_agent: false }
+Read(c718e5eb-051d-44e9-8462-74539e456351)
+#1 Running Text("One ")
+< {"message":"cdeb2036-8247-4280-a8cf-60ac56501140","text":"SCENE HELLO second","pictures":[]}
+< {"take_back":"cdeb2036-8247-4280-a8cf-60ac56501140"}
+Unread(cdeb2036-8247-4280-a8cf-60ac56501140)
++1 "two three four."
+#1 Done Text("One two three four.")
+TurnEnded(Completed)

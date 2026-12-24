@@ -1,0 +1,24 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"d3ce48b2-1b05-4993-a089-e8a785dc627f","text":"SCENE TALK please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa56-c6c3-7721-b137-cc933f561bc0"}}
+Session("01a2aa56-c6c3-7721-b137-cc933f561bc0")
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa56-c6c3-7721-b137-cc933f561bc0","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
+TurnStarted { by_agent: false }
+Read(d3ce48b2-1b05-4993-a089-e8a785dc627f)
+#1 Running Text("One ")
+< {"message":"038c5365-3d63-4d70-8fc3-d1fe99fb41b7","text":"SCENE HELLO second","pictures":[]}
++1 "two "
+#1 Done Text("One two ")
+#2 Running Text("three ")
++2 "four."
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2aa56-c6c3-7721-b137-cc933f561bc0","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+#2 Done Text("three four.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(038c5365-3d63-4d70-8fc3-d1fe99fb41b7)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

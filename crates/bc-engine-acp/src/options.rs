@@ -1,0 +1,123 @@
+use crate::{list, nonempty};
+use bc_proto::Model;
+use serde_json::{Value, json};
+
+/// What a session can be set to.
+pub(crate) enum Setting {
+    Mode(&'static str),
+    Model(String),
+    Effort(String),
+}
+
+/// What it offers. The efforts are those of the model that it runs on now.
+#[derive(Default)]
+pub(crate) struct Offer {
+    models: Choice,
+    efforts: Choice,
+}
+
+#[derive(Default)]
+struct Choice {
+    /// The option that sets it. Models without one have a method of their own.
+    option: Option<String>,
+    current: String,
+    /// Ids and names.
+    values: Vec<(String, String)>,
+}
+
+impl Choice {
+    fn new(option: Option<&Value>, current: &Value, values: &Value, id: &str) -> Self {
+        Self {
+            option: option.and_then(nonempty).map(str::to_owned),
+            current: nonempty(current).unwrap_or_default().into(),
+            values: list(values)
+                .iter()
+                // They can come in groups.
+                .flat_map(|value| match list(&value["options"]) {
+                    [] => std::slice::from_ref(value),
+                    group => group,
+                })
+                .filter_map(|value| {
+                    let id = nonempty(&value[id])?;
+                    let name = nonempty(&value["name"]).unwrap_or(id);
+                    Some((id.into(), name.into()))
+                })
+                .collect(),
+        }
+    }
+
+    fn set(&self, value: &str) -> Result<Option<(&'static str, Value)>, ()> {
+        if self.current == value {
+            return Ok(None);
+        }
+        if self.values.iter().all(|(id, _)| id != value) {
+            return Err(());
+        }
+        Ok(Some(match &self.option {
+            Some(option) => (
+                "session/set_config_option",
+                json!({"configId":option,"value":value}),
+            ),
+            None => ("session/set_model", json!({"modelId":value})),
+        }))
+    }
+}
+
+impl Offer {
+    pub fn read(session: &Value) -> Self {
+        let option = |category: &str| {
+            list(&session["configOptions"])
+                .iter()
+                .find(|option| option["category"] == category)
+                .map(|o| Choice::new(Some(&o["id"]), &o["currentValue"], &o["options"], "value"))
+        };
+        Self {
+            models: option("model").unwrap_or_else(|| {
+                let models = &session["models"];
+                let current = &models["currentModelId"];
+                Choice::new(None, current, &models["availableModels"], "modelId")
+            }),
+            efforts: option("thought_level").unwrap_or_default(),
+        }
+    }
+
+    /// The one it runs on comes first.
+    pub fn models(&self) -> Vec<Model> {
+        let efforts: Vec<_> = self
+            .efforts
+            .values
+            .iter()
+            .map(|(id, _)| id.clone())
+            // No choice says the same.
+            .filter(|id| id != "default")
+            .collect();
+        let (mut models, others): (Vec<_>, Vec<_>) = self
+            .models
+            .values
+            .iter()
+            .map(|(id, name)| Model {
+                id: id.clone(),
+                name: name.clone(),
+                efforts: efforts.clone(),
+            })
+            .partition(|model| model.id == self.models.current);
+        models.extend(others);
+        models
+    }
+
+    /// The request for it, or none when it is so already. An error when that is not offered.
+    pub fn request(&self, setting: &Setting) -> Result<Option<(&'static str, Value)>, ()> {
+        match setting {
+            Setting::Mode(id) => Ok(Some(("session/set_mode", json!({"modeId":id})))),
+            Setting::Model(id) => self.models.set(id),
+            Setting::Effort(id) => self.efforts.set(id),
+        }
+    }
+
+    /// The agent answered a request. What it offers can depend on the model.
+    pub fn answered(&mut self, answer: &Value) {
+        if answer["configOptions"].is_array() {
+            *self = Self::read(answer);
+        }
+    }
+}

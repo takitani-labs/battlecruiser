@@ -1,0 +1,25 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"eafa1746-ce8d-4c5e-8f00-de31a5fb7cfe","text":"SCENE SLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa50-4a7f-7133-b2e5-e478b9171078","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Session("01a2aa50-4a7f-7133-b2e5-e478b9171078")
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+TurnStarted { by_agent: false }
+Read(eafa1746-ce8d-4c5e-8f00-de31a5fb7cfe)
+#1 Running Text("This ")
++1 "takes a while."
+< "interrupt"
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"01a2aa50-4a7f-7133-b2e5-e478b9171078"}}
+#1 Done Text("This takes a while.")
+#2 Running run_terminal_command Other "run_terminal_command" "Sleep" "" | Plain "{\n  \"command\": \"sleep 20; echo slept\",\n  \"description\": \"Sleep\"\n}"
+#2 Running run_terminal_command Command "Sleep" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+#2 Stopped run_terminal_command Command "Sleep" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+TurnEnded(Stopped)
+< {"message":"e3fe1a00-3226-4d4d-9bff-8c40ab23e47b","text":"SCENE HELLO again","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa50-4a7f-7133-b2e5-e478b9171078","prompt":[{"type":"text","text":"SCENE HELLO again"}]}}
+TurnStarted { by_agent: false }
+Read(e3fe1a00-3226-4d4d-9bff-8c40ab23e47b)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

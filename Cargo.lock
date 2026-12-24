@@ -681,6 +681,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bc-engine-acp"
+version = "0.1.0"
+dependencies = [
+ "bc-engine",
+ "bc-proto",
+ "chrono",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "bc-engine-claude"
 version = "0.1.0"
 dependencies = [

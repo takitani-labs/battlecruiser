@@ -1,0 +1,39 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"5894a0db-1a78-4dd4-a77d-fcdea8c1c0ec","text":"SCENE SEARCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa57-c15a-7542-b9f5-86f7ee92cf68","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Session("01a2aa57-c15a-7542-b9f5-86f7ee92cf68")
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+TurnStarted { by_agent: false }
+Read(5894a0db-1a78-4dd4-a77d-fcdea8c1c0ec)
+#1 Running grep Other "grep" "" "" | Plain "{\n  \"pattern\": \"alpha\"\n}"
+#1 Running grep Search "Search" "alpha" ""
+#1 Done grep Search "Search" "alpha" "" | Plain "found 1 matches"
+#2 Running Text("Found ")
++2 "it."
+#2 Done Text("Found it.")
+TurnEnded(Completed)
+< {"message":"138b535f-8648-4934-988e-8d4126046e4a","text":"SCENE FETCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa57-c15a-7542-b9f5-86f7ee92cf68","prompt":[{"type":"text","text":"SCENE FETCH please"}]}}
+TurnStarted { by_agent: false }
+Read(138b535f-8648-4934-988e-8d4126046e4a)
+#3 Running search_tool Other "search_tool" "http://127.0.0.1:8123/page" "" | Plain "{\n  \"query\": \"http://127.0.0.1:8123/page\"\n}"
+#3 Running search_tool Other "Search tools: \"http://127.0.0.1:8123/page\"" "" "" | Plain "{\n  \"variant\": \"SearchTool\",\n  \"query\": \"http://127.0.0.1:8123/page\",\n  \"limit\": 5\n}"
+#3 Done search_tool Other "Search tools: \"http://127.0.0.1:8123/page\"" "" "" | Plain "{\n  \"variant\": \"SearchTool\",\n  \"query\": \"http://127.0.0.1:8123/page\",\n  \"limit\": 5\n}" | Plain "{\n  \"results\": [],\n  \"total_hidden_tools\": 0,\n  \"status\": \"ready\",\n  \"note\": \"No MCP tools are available in this session. Connect MCP servers here, or if this is a subagent, check the agent's mcpInheritance.\"\n}"
+#4 Running Text("Fetched.")
+#4 Done Text("Fetched.")
+TurnEnded(Completed)
+< {"message":"7acc6b30-9796-4ff5-904d-c37395c676ca","text":"SCENE TWO please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2aa57-c15a-7542-b9f5-86f7ee92cf68","prompt":[{"type":"text","text":"SCENE TWO please"}]}}
+TurnStarted { by_agent: false }
+Read(7acc6b30-9796-4ff5-904d-c37395c676ca)
+#5 Running run_terminal_command Other "run_terminal_command" "Look at the notes" "" | Plain "{\n  \"command\": \"echo one\",\n  \"description\": \"Look at the notes\"\n}"
+#5 Running run_terminal_command Command "Look at the notes" "echo one" "" | Command "echo one"
+#6 Running read_file Other "read_file" "" "" | Plain "{\n  \"target_file\": \"/home/me/project/notes.txt\"\n}"
+#6 Running read_file Read "Read notes.txt" "" ""
+#6 Done read_file Read "Read notes.txt" "" "" | Plain "1→alpha\nbeta\ngamma\n"
+#5 Done run_terminal_command Command "Look at the notes" "echo one" "" | Command "echo one" | Output "one\n"
+#7 Running Text("Two ")
++7 "at once."
+#7 Done Text("Two at once.")
+TurnEnded(Completed)

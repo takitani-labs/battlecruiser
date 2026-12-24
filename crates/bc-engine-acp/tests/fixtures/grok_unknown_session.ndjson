@@ -1,0 +1,10 @@
+{"open":{"agent":"grok","resume":"00000000-0000-4000-8000-000000000000","model":null,"effort":null}}
+{"in":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}}
+{"do":{"message":"455841b5-ae99-4554-80e8-a6190d3f0da5","text":"SCENE HELLO x","pictures":[]}}
+{"out":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":true},"sessionCapabilities":{"list":{},"resume":{},"close":{}},"auth":{}},"authMethods":[{"id":"xai.api_key","name":"xai.api_key","description":"XAI_API_KEY or api_key/env_key in config.toml"},{"id":"grok.com","name":"Grok","description":"Sign in with Grok"}]}}}
+{"in":{"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"00000000-0000-4000-8000-000000000000","cwd":"/home/me/project","mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","method":"_x.ai/mcp/servers_updated","params":{"mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Path not found.","data":{"detail":"No such file or directory (os error 2)","code":"FS_NOT_FOUND"}}}}
+{"in":{"jsonrpc":"2.0","id":3,"method":"session/load","params":{"sessionId":"00000000-0000-4000-8000-000000000000","cwd":"/home/me/project","mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"Path not found.","data":{"detail":"No such file or directory (os error 2)","code":"FS_NOT_FOUND"}}}}
+{"exit":0}

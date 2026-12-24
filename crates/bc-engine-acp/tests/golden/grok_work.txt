@@ -1,0 +1,57 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"2aa4a7ea-2610-4222-8a5b-c3ed97dcfd0e","text":"SCENE RUN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa50-33f4-7fe3-8fb1-1cb565deaa34","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
+Session("01a2aa50-33f4-7fe3-8fb1-1cb565deaa34")
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+TurnStarted { by_agent: false }
+Read(2aa4a7ea-2610-4222-8a5b-c3ed97dcfd0e)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running run_terminal_command Other "run_terminal_command" "Look at the notes" "" | Plain "{\n  \"command\": \"wc -l notes.txt\",\n  \"description\": \"Look at the notes\"\n}"
+#3 Running run_terminal_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#3 Done run_terminal_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)
+< {"message":"be46d36e-bc40-438d-ae34-80b3178fa196","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa50-33f4-7fe3-8fb1-1cb565deaa34","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+TurnStarted { by_agent: false }
+Read(be46d36e-bc40-438d-ae34-80b3178fa196)
+#5 Running read_file Other "read_file" "" "" | Plain "{\n  \"target_file\": \"/home/me/project/notes.txt\"\n}"
+#5 Running read_file Read "Read notes.txt" "" ""
+#5 Done read_file Read "Read notes.txt" "" "" | Plain "1→alpha\nbeta\ngamma\n"
+#6 Running search_replace Other "search_replace" "" "" | Plain "{\n  \"file_path\": \"/home/me/project/notes.txt\",\n  \"old_string\": \"beta\",\n  \"new_string\": \"BETA\"\n}"
+#6 Running search_replace Edit "Edit notes.txt" "" ""
+#6 Done search_replace Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,1 +1,1 @@\n-beta\n+BETA\n"
+#7 Running Text("I ")
++7 "changed `beta` to `BETA`."
+#7 Done Text("I changed `beta` to `BETA`.")
+TurnEnded(Completed)
+< {"message":"a2c753f8-86c2-4173-9d7a-e47050211b5b","text":"SCENE WRITE please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2aa50-33f4-7fe3-8fb1-1cb565deaa34","prompt":[{"type":"text","text":"SCENE WRITE please"}]}}
+TurnStarted { by_agent: false }
+Read(a2c753f8-86c2-4173-9d7a-e47050211b5b)
+#8 Running write Other "write" "" "" | Plain "{\n  \"file_path\": \"/home/me/project/new.txt\",\n  \"content\": \"one\\ntwo\\n\"\n}"
+#8 Running write Edit "Write new.txt" "" ""
+#8 Done write Edit "Create new.txt" "" "2 lines" | Source { from: 1 } "one\ntwo\n"
+#9 Running Text("I ")
++9 "wrote two lines."
+#9 Done Text("I wrote two lines.")
+TurnEnded(Completed)
+< {"message":"3a85f8a2-7cd7-4f14-9389-ab3a62d8c45d","text":"SCENE FAIL please","pictures":[]}
+> {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"01a2aa50-33f4-7fe3-8fb1-1cb565deaa34","prompt":[{"type":"text","text":"SCENE FAIL please"}]}}
+TurnStarted { by_agent: false }
+Read(3a85f8a2-7cd7-4f14-9389-ab3a62d8c45d)
+#10 Running run_terminal_command Other "run_terminal_command" "Look at the notes" "" | Plain "{\n  \"command\": \"echo no such thing >&2; exit 3\",\n  \"description\": \"Look at the notes\"\n}"
+#10 Running run_terminal_command Command "Look at the notes" "echo no such thing >&2; exit 3" "" | Command "echo no such thing >&2; exit 3"
+#10 Failed run_terminal_command Command "Look at the notes" "echo no such thing >&2; exit 3" "exit 3" | Command "echo no such thing >&2; exit 3" | Output "no such thing\n"
+#11 Running Text("That ")
++11 "failed."
+#11 Done Text("That failed.")
+TurnEnded(Completed)

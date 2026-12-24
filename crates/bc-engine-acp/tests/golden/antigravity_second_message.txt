@@ -1,0 +1,20 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"7d8157a3-dc2a-4210-9b49-3ff755f8df3e","text":"SCENE TALK please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"130124d9-8435-4c86-8ad2-366dc3a4b4cc","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
+Session("130124d9-8435-4c86-8ad2-366dc3a4b4cc")
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
+TurnStarted { by_agent: false }
+Read(7d8157a3-dc2a-4210-9b49-3ff755f8df3e)
+#1 Running Text("One two ")
+< {"message":"fdaf304b-7e40-446b-a9ab-ae5eaf1a11fd","text":"SCENE HELLO second","pictures":[]}
++1 "three four."
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"130124d9-8435-4c86-8ad2-366dc3a4b4cc","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+#1 Done Text("One two three four.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(fdaf304b-7e40-446b-a9ab-ae5eaf1a11fd)
+#2 Running Text("Hello ")
++2 "there."
+#2 Done Text("Hello there.")
+TurnEnded(Completed)

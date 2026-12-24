@@ -1,0 +1,19 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"fe0d6928-e1a3-4bc1-802e-2a27ebc3cc18","text":"SCENE RUN again","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"db6f1b75-fd21-46d6-b259-45ce0034a61e","cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"db6f1b75-fd21-46d6-b259-45ce0034a61e","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
+Session("db6f1b75-fd21-46d6-b259-45ce0034a61e")
+TurnStarted { by_agent: false }
+Read(fe0d6928-e1a3-4bc1-802e-2a27ebc3cc18)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running run_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#3 Done run_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "Command exited with code 0.\n\nCommand output:\n3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)

@@ -1,0 +1,13 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"055c08b6-5891-4680-b1ce-a74327b3425d","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_model","params":{"modelId":"gemini-2.5-pro","sessionId":"d7f41f9d-9fe6-4261-b587-4f4418760e6e"}}
+Session("d7f41f9d-9fe6-4261-b587-4f4418760e6e")
+Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"d7f41f9d-9fe6-4261-b587-4f4418760e6e","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
+TurnStarted { by_agent: false }
+Read(055c08b6-5891-4680-b1ce-a74327b3425d)
+#1 Running Text("Hello ")
++1 "there."
+#1 Done Text("Hello there.")
+TurnEnded(Completed)

@@ -1,0 +1,240 @@
+#![cfg(test)]
+
+use bc_engine::{Cx, Engine, Event, Spec};
+use bc_proto::{Failure, Outcome};
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+fn engine(name: &str) -> Box<dyn Engine> {
+    let mut engines = bc_engine_acp::engines().into_iter();
+    engines.find(|engine| engine.name() == name).unwrap()
+}
+
+fn write(path: impl AsRef<Path>) {
+    let path = path.as_ref();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "").unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn accounts(agent: &str, person: &Path) -> Vec<(String, String)> {
+    let found = engine(agent).accounts(person);
+    assert!(found.iter().all(|a| a.models.is_empty()));
+    let home = |a: &bc_engine::Found| a.home.strip_prefix(person).unwrap().display().to_string();
+    found.iter().map(|a| (a.name.clone(), home(a))).collect()
+}
+
+#[test]
+fn an_account_is_there_when_somebody_signed_in() {
+    for (agent, home, file) in [
+        ("kimi", ".kimi-code", "credentials/kimi-code.json"),
+        ("grok", ".grok", "auth.json"),
+        (
+            "antigravity",
+            ".gemini/antigravity-cli",
+            "antigravity-oauth-token",
+        ),
+        ("gemini", ".gemini", "oauth_creds.json"),
+        ("opencode", ".local/share/opencode", "auth.json"),
+        ("muse", ".config/muse", "auth.json"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let home_path = temp.path().join(home);
+        assert_eq!(accounts(agent, temp.path()), [], "{agent}");
+        write(home_path.join("settings.json"));
+        fs::create_dir_all(home_path.join(file).parent().unwrap()).unwrap();
+        assert_eq!(accounts(agent, temp.path()), [], "{agent}");
+        write(home_path.join(file));
+        assert_eq!(
+            accounts(agent, temp.path()),
+            [("default".into(), home.into())],
+            "{agent}"
+        );
+    }
+}
+
+#[test]
+fn antigravity_can_keep_its_token_in_the_keyring() {
+    let temp = tempfile::tempdir().unwrap();
+    write(temp.path().join(".gemini/antigravity-cli/settings.json"));
+    write(
+        temp.path()
+            .join(".config/antigravity/credential-user-scope"),
+    );
+    assert_eq!(accounts("antigravity", temp.path()).len(), 1);
+}
+
+#[test]
+fn every_folder_of_kimi_profiles_is_an_account() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    for n in 0..300 {
+        write(person.join(format!(
+            ".kimi-code-profiles/client-{n:03}/credentials/me.json"
+        )));
+    }
+    write(person.join(".kimi-code-profiles/signed-out/config.toml"));
+    fs::create_dir_all(person.join(".kimi-code-profiles/signed-out/credentials")).unwrap();
+    write(person.join(".kimi-code-profiles/a-file"));
+    write(person.join(".kimi-code/credentials/me.json"));
+    let found = accounts("kimi", person);
+    assert_eq!(found.len(), 301);
+    let names = found.iter().map(|(name, _)| name.as_str());
+    assert!(names.is_sorted_by_key(|name| (name == "default", name.to_owned())));
+    assert_eq!(found[7].1, ".kimi-code-profiles/client-007");
+}
+
+fn spec(person: &Path, home: &str) -> Spec {
+    Spec {
+        home: person.join(home),
+        cwd: person.join("project"),
+        resume: None,
+        model: None,
+        effort: None,
+        env: vec![
+            ("HOME".into(), person.into()),
+            ("PATH".into(), person.join("bin").into()),
+        ],
+    }
+}
+
+#[test]
+fn arguments_and_environment_of_every_agent() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    for (agent, home, program, args, theirs, set) in [
+        (
+            "kimi",
+            ".kimi-code",
+            "bin/kimi",
+            "acp",
+            "KIMI_CODE_HOME",
+            vec![("KIMI_CODE_NO_AUTO_UPDATE", "1")],
+        ),
+        (
+            "grok",
+            ".grok",
+            "bin/grok",
+            "agent --always-approve stdio",
+            "XAI_API_KEY",
+            vec![("GROK_DISABLE_AUTOUPDATER", "1")],
+        ),
+        (
+            "antigravity",
+            ".gemini/antigravity-cli",
+            "bin/agy",
+            "acp --dangerously-skip-permissions",
+            "GEMINI_API_KEY",
+            vec![("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
+        ),
+        (
+            "gemini",
+            ".gemini",
+            "bin/gemini",
+            "--acp --approval-mode yolo --skip-trust",
+            "GOOGLE_API_KEY",
+            vec![],
+        ),
+        (
+            "opencode",
+            ".local/share/opencode",
+            "bin/opencode",
+            "acp",
+            "OPENCODE_CONFIG",
+            vec![
+                ("OPENCODE_CONFIG_CONTENT", r#"{"permission":"allow"}"#),
+                ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
+            ],
+        ),
+        (
+            "muse",
+            ".config/muse",
+            "bin/muse",
+            "acp --disable-sandbox --trust-workspace",
+            "META_API_KEY",
+            vec![],
+        ),
+    ] {
+        write(person.join(program));
+        // An old conversation is opened over the protocol, not with an argument.
+        for resume in [None, Some("abc".to_owned())] {
+            let mut spec = spec(person, home);
+            spec.resume = resume;
+            let mut expected = spec.env.clone();
+            spec.env.push((theirs.into(), "remove".into()));
+            spec.env
+                .push(("BATTLECRUISER_HOME".into(), "remove".into()));
+            expected.extend(set.iter().map(|(k, v)| (k.into(), v.into())));
+            let launch = engine(agent).session(spec).unwrap().launch;
+            assert_eq!(launch.program, person.join(program));
+            let args: Vec<OsString> = args.split(' ').map(Into::into).collect();
+            assert_eq!(launch.args, args, "{agent}");
+            assert_eq!(launch.cwd, person.join("project"));
+            assert_eq!(launch.env, expected, "{agent}");
+        }
+    }
+}
+
+#[test]
+fn a_launcher_that_updates_itself_is_passed_by() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let program = |agent: &str, home: &str| {
+        let session = engine(agent).session(spec(person, home));
+        session.map(|s| s.launch.program).map_err(|e| e.to_owned())
+    };
+    write(person.join("bin/kimi"));
+    write(person.join("bin/muse"));
+    write(person.join(".kimi-code/bin/kimi"));
+    assert_eq!(
+        program("kimi", ".kimi-code"),
+        Ok(person.join(".kimi-code/bin/kimi"))
+    );
+    assert_eq!(program("muse", ".config/muse"), Ok(person.join("bin/muse")));
+    write(person.join(".local/bin/muse-bin-1.5.5-R1"));
+    fs::write(person.join(".local/bin/.muse-version"), "1.5.5-R1\n").unwrap();
+    assert_eq!(
+        program("muse", ".config/muse"),
+        Ok(person.join(".local/bin/muse-bin-1.5.5-R1"))
+    );
+    assert!(matches!(
+        program("grok", ".grok"),
+        Err(Failure::NoProgram { .. })
+    ));
+}
+
+#[test]
+fn each_account_of_kimi_has_its_own_home_and_sign_in() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    write(person.join("bin/kimi"));
+    for (home, set, command) in [
+        (".kimi-code", false, "env -u KIMI_CODE_HOME kimi login"),
+        (
+            ".kimi-code-profiles/client",
+            true,
+            "KIMI_CODE_HOME=~/.kimi-code-profiles/client kimi login",
+        ),
+    ] {
+        let mut session = engine("kimi").session(spec(person, home)).unwrap();
+        let value = session
+            .launch
+            .env
+            .iter()
+            .find(|(name, _)| name == "KIMI_CODE_HOME")
+            .map(|(_, value)| value.clone());
+        assert_eq!(value, set.then(|| person.join(home).into()));
+        let mut cx = Cx::default();
+        session.protocol.open(&mut cx);
+        let answer = br#"{"id":1,"error":{"code":-32000,"message":"Authentication required"}}"#;
+        session.protocol.line(answer, &mut cx);
+        assert_eq!(
+            cx.events,
+            [Event::TurnEnded(Outcome::Failed(Failure::SignedOut {
+                command: command.into()
+            }))]
+        );
+    }
+}

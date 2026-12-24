@@ -1,0 +1,9 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"3a79f323-8a66-460b-a98a-a93f8ed0f144","text":"SCENE AUTH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"2183ce77-caa5-4c0d-b77d-52825dec8ca7","prompt":[{"type":"text","text":"SCENE AUTH please"}]}}
+Session("2183ce77-caa5-4c0d-b77d-52825dec8ca7")
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
+TurnStarted { by_agent: false }
+Read(3a79f323-8a66-460b-a98a-a93f8ed0f144)
+TurnEnded(Failed(SignedOut { command: "agy login" }))

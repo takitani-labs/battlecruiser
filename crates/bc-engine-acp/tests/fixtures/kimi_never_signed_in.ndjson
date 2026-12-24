@@ -1,0 +1,8 @@
+{"open":{"agent":"kimi","resume":null,"model":null,"effort":null}}
+{"in":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}}
+{"do":{"message":"779c35bb-3782-4e19-b6eb-6142561b7856","text":"SCENE HELLO x","pictures":[]}}
+{"out":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"sessionCapabilities":{"list":{},"resume":{},"close":{},"delete":{},"fork":{},"additionalDirectories":{}},"mcpCapabilities":{"http":true,"sse":true},"auth":{"logout":{}}},"authMethods":[{"id":"login","type":"terminal","name":"Login with Kimi account","description":"Open the device-code login flow in a terminal.","args":["--login"],"env":{}}],"agentInfo":{"name":"Kimi Code CLI","version":"2.10.2"}}}}
+{"in":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}}
+{"err":"{\"level\":\"info\",\"msg\":\"acp: auth readiness probe failed, trying the OAuth summary\",\"error\":\"no provider configured; complete onboarding via /login or the provid"}
+{"out":{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}}
+{"exit":0}

@@ -1,0 +1,5 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"779c35bb-3782-4e19-b6eb-6142561b7856","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+TurnEnded(Failed(SignedOut { command: "KIMI_CODE_HOME=~/.agent kimi login" }))
+Unread(779c35bb-3782-4e19-b6eb-6142561b7856)

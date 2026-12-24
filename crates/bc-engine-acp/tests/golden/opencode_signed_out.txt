@@ -1,0 +1,9 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"779e0f59-a1ae-443f-a74b-43b28a773f51","text":"SCENE AUTH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a47260ffeMsSJL6uMI6WM8A","prompt":[{"type":"text","text":"SCENE AUTH please"}]}}
+Session("ses_d55a47260ffeMsSJL6uMI6WM8A")
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
+TurnStarted { by_agent: false }
+Read(779e0f59-a1ae-443f-a74b-43b28a773f51)
+TurnEnded(Failed(SignedOut { command: "opencode auth login" }))

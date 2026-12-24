@@ -12,6 +12,7 @@ publish = false
 bc-proto = { path = "crates/bc-proto" }
 bc-engine = { path = "crates/bc-engine" }
 bc-engine-claude = { path = "crates/bc-engine-claude" }
+bc-engine-acp = { path = "crates/bc-engine-acp" }
 
 anyhow = "1"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }

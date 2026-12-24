@@ -1,0 +1,362 @@
+#![cfg(test)]
+
+mod common;
+#[path = "common/talk.rs"]
+mod talk;
+
+use bc_engine::{Event, Key, NewPart};
+use bc_proto::{Changed, Content, Format, Status, Tool, ToolKind};
+use serde_json::{Value, json};
+use talk::Talk;
+
+/// Nothing here was recorded: the frames are what the protocol allows.
+mod from_the_protocol {
+    use super::*;
+
+    fn shown(events: Vec<Event>) -> (Key, Status, Tool, Vec<NewPart>) {
+        let [
+            Event::Item {
+                key,
+                parent: None,
+                status,
+                content: Content::Tool(tool),
+                parts: Some(parts),
+            },
+        ] = &events[..]
+        else {
+            panic!("{events:?}")
+        };
+        (*key, *status, tool.clone(), parts.clone())
+    }
+
+    /// A call that is told at once and has ended.
+    fn ended(mut call: Value) -> (Status, Tool, Vec<NewPart>) {
+        call["sessionUpdate"] = "tool_call".into();
+        call["toolCallId"] = "c".into();
+        if call["status"].is_null() {
+            call["status"] = "completed".into();
+        }
+        let (_, status, tool, parts) = shown(Talk::turn("gemini").update(call));
+        (status, tool, parts)
+    }
+
+    fn text(text: &str) -> Value {
+        json!({"type":"content","content":{"type":"text","text":text}})
+    }
+
+    fn part(format: Format, text: &str) -> NewPart {
+        NewPart {
+            format,
+            text: text.into(),
+            total: None,
+            file: None,
+        }
+    }
+
+    #[test]
+    fn a_row_says_what_the_call_does_and_says_it_once() {
+        use ToolKind::*;
+        let at = |path: &str| json!([{"path":path}]);
+        for (call, kind, label, detail) in [
+            (
+                json!({"kind":"execute","title":"cargo test"}),
+                Command,
+                "Run",
+                "cargo test",
+            ),
+            (
+                json!({"kind":"execute","title":"Running: cargo test","rawInput":{"command":"cargo test"}}),
+                Command,
+                "Run",
+                "cargo test",
+            ),
+            (
+                json!({"kind":"execute","title":"Run the tests","rawInput":{"CommandLine":"cargo test\nls"}}),
+                Command,
+                "Run the tests",
+                "cargo test",
+            ),
+            (
+                json!({"kind":"read","title":"x","locations":at("/home/me/project/src/lib.rs")}),
+                Read,
+                "Read lib.rs",
+                "src",
+            ),
+            (
+                json!({"kind":"read","title":"x","rawInput":{"absolutePath":"/home/me/other/a.rs"}}),
+                Read,
+                "Read a.rs",
+                "~/other",
+            ),
+            (
+                json!({"kind":"read","title":"Look at the page"}),
+                Read,
+                "Look at the page",
+                "",
+            ),
+            (
+                json!({"kind":"delete","title":"x","locations":at("/home/me/project/a.rs")}),
+                Edit,
+                "Delete a.rs",
+                "",
+            ),
+            (
+                json!({"kind":"move","title":"x","locations":at("/home/me/project/a.rs")}),
+                Edit,
+                "Move a.rs",
+                "",
+            ),
+            (json!({"kind":"edit","title":"patch"}), Edit, "Edit", ""),
+            (
+                json!({"kind":"search","title":"x","rawInput":{"pattern":"fn main","path":"/home/me/project/src"}}),
+                Search,
+                "Search",
+                "fn main in src",
+            ),
+            (
+                json!({"kind":"search","title":"x","rawInput":{"query":"main","include":"*.rs"}}),
+                Search,
+                "Search",
+                "main in *.rs",
+            ),
+            (
+                json!({"kind":"search","title":"Find 'main'"}),
+                Search,
+                "Search",
+                "Find 'main'",
+            ),
+            (
+                json!({"kind":"fetch","title":"x","rawInput":{"url":"https://example.com/a"}}),
+                Fetch,
+                "Fetch example.com",
+                "https://example.com/a",
+            ),
+            (
+                json!({"kind":"fetch","title":"x","rawInput":{"query":"weather"}}),
+                Fetch,
+                "Search the web",
+                "weather",
+            ),
+            (
+                json!({"kind":"think","title":"Look around","rawInput":{"prompt":"Go","subagent_type":"explore","description":"Look around"}}),
+                Agent,
+                "Agent: Look around",
+                "explore",
+            ),
+            (
+                json!({"kind":"switch_mode","title":"Plan first"}),
+                Other,
+                "Plan first",
+                "",
+            ),
+            (
+                json!({"title":"tracker: list","rawInput":{"query":"open"}}),
+                Other,
+                "tracker: list",
+                "open",
+            ),
+            (
+                json!({"kind":"new","title":"Open open","rawInput":{"query":"open"}}),
+                Other,
+                "Open open",
+                "",
+            ),
+            (json!({"kind":7,"title":[]}), Other, "Tool", ""),
+        ] {
+            let (status, tool, _) = ended(call.clone());
+            assert_eq!(status, Status::Done);
+            assert_eq!(
+                (tool.kind, &*tool.label, &*tool.detail, &*tool.note),
+                (kind, label, detail, ""),
+                "{call}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_edit_shows_what_changed_in_each_file() {
+        let diff = |path: &str, old: Value, new: &str| json!({"type":"diff","path":path,"oldText":old,"newText":new});
+        let (_, tool, parts) = ended(json!({"kind":"edit","title":"x","content":[
+            diff("/home/me/project/a.rs", "one\ntwo\n".into(), "one\n2\n"),
+            diff("/home/me/project/src/b.rs", "x\n".into(), "x\ny\n"),
+            diff("/home/me/project/a.rs", "three\n".into(), "3\n"),
+        ]}));
+        assert_eq!(tool.label, "Edit 2 files");
+        assert_eq!(
+            tool.changed,
+            Some(Changed {
+                added: 3,
+                removed: 2
+            })
+        );
+        assert_eq!(
+            parts,
+            [
+                part(Format::Plain, "a.rs"),
+                part(
+                    Format::Diff,
+                    "@@ -1,2 +1,2 @@\n one\n-two\n+2\n@@ -1,1 +1,1 @@\n-three\n+3\n"
+                ),
+                part(Format::Plain, "src/b.rs"),
+                part(Format::Diff, "@@ -1,1 +1,2 @@\n x\n+y\n"),
+            ]
+        );
+
+        let new = diff("/home/me/project/a.rs", Value::Null, "one\ntwo\n");
+        let (_, tool, parts) = ended(json!({"kind":"edit","title":"x","content":[new]}));
+        assert_eq!((&*tool.label, &*tool.note), ("Create a.rs", "2 lines"));
+        assert_eq!(parts, [part(Format::Source { from: 1 }, "one\ntwo\n")]);
+
+        let same = diff("/home/me/project/a.rs", "one\n".into(), "one\n");
+        let (_, tool, parts) =
+            ended(json!({"kind":"edit","title":"x","content":[same,text("Nothing to do.")]}));
+        assert_eq!(tool.changed, None);
+        assert_eq!(parts, [part(Format::Plain, "Nothing to do.")]);
+    }
+
+    #[test]
+    fn a_failed_call_says_why() {
+        for (output, words, note) in [
+            (json!({"exit_code":3}), "no such thing", "exit 3"),
+            (json!({"metadata":{"exit":3}}), "no such thing", "exit 3"),
+            (
+                Value::Null,
+                "no such thing\nThe command ended with exit code: 3.",
+                "exit 3",
+            ),
+            (
+                Value::Null,
+                "exit code 99999999999999999999",
+                "exit 999999999",
+            ),
+            (Value::Null, "timed out", "failed"),
+        ] {
+            let (status, tool, parts) = ended(json!({
+                "kind":"execute","title":"true","status":"failed","rawOutput":output,"content":[text(words)]
+            }));
+            assert_eq!((status, &*tool.note), (Status::Failed, note));
+            assert_eq!(
+                parts,
+                [part(Format::Command, "true"), part(Format::Output, words)]
+            );
+        }
+        let (status, tool, parts) = ended(json!({
+            "kind":"edit","title":"x","status":"failed","content":[
+                {"type":"diff","path":"/a.rs","oldText":"a","newText":"b"}, text("It changed since.")
+            ]
+        }));
+        assert_eq!((status, &*tool.note), (Status::Failed, "failed"));
+        assert_eq!(parts, [part(Format::Plain, "It changed since.")]);
+    }
+
+    #[test]
+    fn a_plan_is_one_row_that_changes_in_its_place() {
+        let mut talk = Talk::turn("gemini");
+        let mut plan = |done: usize, steps: usize| {
+            let entries: Vec<_> = (0..steps)
+                .map(|n| {
+                    let status = if n < done { "completed" } else { "pending" };
+                    json!({"content":format!("Step\n{n}"),"priority":"low","status":status})
+                })
+                .collect();
+            talk.update(json!({"sessionUpdate":"plan","entries":entries}))
+        };
+        let (key, status, tool, parts) = shown(plan(1, 2));
+        assert_eq!((key, status), (Key(1), Status::Done));
+        assert_eq!((&*tool.label, &*tool.note), ("Plan", "1 of 2"));
+        let steps = "- [x] Step 0\n- [ ] Step 1";
+        assert_eq!(parts, [part(Format::Markdown, steps)]);
+        assert_eq!(plan(1, 2), []);
+        assert_eq!(plan(0, 0), []);
+        let (key, _, tool, _) = shown(plan(3000, 5000));
+        assert_eq!((key, &*tool.note), (Key(1), "3000 of 5000"));
+        talk.answer(json!({"stopReason":"end_turn"}));
+        talk.message(2);
+        let plan = json!({"sessionUpdate":"plan","entries":[{"content":"Again"}]});
+        assert_eq!(shown(talk.update(plan)).0, Key(2));
+    }
+
+    #[test]
+    fn thousands_of_calls_keep_their_rows_and_end_with_the_turn() {
+        const CALLS: u64 = 5000;
+        let mut talk = Talk::turn("gemini");
+        let id = |n: u64| format!("call-{n}");
+        for n in 1..=CALLS {
+            let events = talk.update(json!({
+                "sessionUpdate":"tool_call","toolCallId":id(n),"title":format!("echo {n}"),"kind":"execute"
+            }));
+            assert_eq!(shown(events).0, Key(n));
+        }
+        let end =
+            |n| json!({"sessionUpdate":"tool_call_update","toolCallId":id(n),"status":"completed"});
+        for n in (2..=CALLS).step_by(2) {
+            let (key, status, tool, _) = shown(talk.update(end(n)));
+            assert_eq!((key, status), (Key(n), Status::Done));
+            assert_eq!(tool.detail, format!("echo {n}"));
+            // A late word about it is no other row.
+            assert_eq!(talk.update(end(n)), []);
+        }
+        let events = talk.answer(json!({"stopReason":"end_turn"}));
+        let stopped: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Item {
+                    key,
+                    status: Status::Stopped,
+                    ..
+                } => Some(key.0),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stopped, (1..=CALLS).step_by(2).collect::<Vec<_>>());
+        assert_eq!(events.len(), stopped.len() + 1);
+    }
+
+    #[test]
+    fn a_very_large_result_arrives_whole() {
+        let output = "a line of the output\n".repeat(200_000);
+        let (_, _, parts) =
+            ended(json!({"kind":"execute","title":"cat log","content":[text(&output)]}));
+        assert_eq!(parts[1].text.len(), output.len());
+
+        let old: String = (0..60_000).map(|n| format!("line {n}\n")).collect();
+        let new = old.replace("line 30000\n", "another line\n");
+        let (_, tool, parts) = ended(json!({"kind":"edit","title":"x","content":[
+            {"type":"diff","path":"/a.txt","oldText":old,"newText":new}
+        ]}));
+        assert_eq!(
+            tool.changed,
+            Some(Changed {
+                added: 1,
+                removed: 1
+            })
+        );
+        assert!(parts[0].text.starts_with("@@ -29998,7 +29998,7 @@\n"));
+    }
+
+    #[test]
+    fn a_running_call_is_shown_again_only_when_its_row_changes() {
+        let mut talk = Talk::turn("gemini");
+        let call = |more: Value| {
+            let mut call = json!({"sessionUpdate":"tool_call_update","toolCallId":"c"});
+            for (key, value) in more.as_object().unwrap() {
+                call[key] = value.clone();
+            }
+            call
+        };
+        assert_eq!(
+            talk.update(call(json!({"title":"cat log","kind":"execute"})))
+                .len(),
+            1
+        );
+        for n in 0..1000 {
+            let output = json!({"status":"in_progress","content":[text(&format!("line {n}"))]});
+            assert_eq!(talk.update(call(output)), []);
+        }
+        let purpose = json!({"rawInput":{"command":"cat log","description":"Read the log"}});
+        assert_eq!(shown(talk.update(call(purpose))).2.label, "Read the log");
+        let (key, _, _, parts) = shown(talk.update(call(json!({"status":"completed"}))));
+        assert_eq!(key, Key(1));
+        assert_eq!(parts[1], part(Format::Output, "line 999"));
+    }
+}

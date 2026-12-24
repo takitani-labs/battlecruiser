@@ -1,0 +1,35 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"1e50dbe5-f154-41bc-8e90-824ca52102e7","text":"SCENE RUN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"46525db5-fe15-49f7-8490-fbf9c56c95a9","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
+Session("46525db5-fe15-49f7-8490-fbf9c56c95a9")
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
+TurnStarted { by_agent: false }
+Read(1e50dbe5-f154-41bc-8e90-824ca52102e7)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running run_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+Asked { ask: "\"1\"", what: Approval { title: "Run a command", subject: "wc -l notes.txt", reason: "Look at the notes" } }
+< {"answer":"\"1\"","allow":true}
+> {"jsonrpc":"2.0","id":"1","result":{"outcome":{"outcome":"selected","optionId":"allow"}}}
+#3 Done run_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "Command exited with code 0.\n\nCommand output:\n3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)
+< {"message":"60ea269c-1ade-4619-9b77-ba9789ae659d","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"46525db5-fe15-49f7-8490-fbf9c56c95a9","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+TurnStarted { by_agent: false }
+Read(60ea269c-1ade-4619-9b77-ba9789ae659d)
+#5 Running read_file Read "Read notes.txt" "" ""
+#5 Done read_file Read "Read notes.txt" "" "" | Plain "Showing lines 1-3 of 3\nalpha\nbeta\ngamma"
+#6 Running edit_file Edit "Edit notes.txt" "" ""
+Asked { ask: "\"2\"", what: Approval { title: "Edit notes.txt", subject: "/home/me/project/notes.txt", reason: "" } }
+< {"answer":"\"2\"","allow":false}
+> {"jsonrpc":"2.0","id":"2","result":{"outcome":{"outcome":"selected","optionId":"deny"}}}
+#6 Failed edit_file Edit "Edit notes.txt" "" "denied" | Plain "permission check failed for write_file \"/home/me/project/notes.txt\": user denied permission for write_file(/home/me/project/notes.txt)\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."
+TurnEnded(Completed)

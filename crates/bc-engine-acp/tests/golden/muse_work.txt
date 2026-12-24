@@ -1,0 +1,53 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"413995f3-78ee-47e7-adf3-39b7d0c66c9d","text":"SCENE RUN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb"}}
+Session("01a2aa53-83f3-7d70-b616-d7a255a33fcb")
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
+TurnStarted { by_agent: false }
+Read(413995f3-78ee-47e7-adf3-39b7d0c66c9d)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running bash Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#3 Done bash Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)
+< {"message":"a70600e6-6c36-4305-be48-a30d21e90e5c","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+TurnStarted { by_agent: false }
+Read(a70600e6-6c36-4305-be48-a30d21e90e5c)
+#5 Running read_file Read "Read notes.txt" "" ""
+#5 Done read_file Read "Read notes.txt" "" "" | Plain "Read text file `/home/me/project/notes.txt`.\n1|alpha\n2|beta\n3|gamma"
+#6 Running edit_file Edit "Edit notes.txt" "" ""
+#6 Done edit_file Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+#7 Running Text("I ")
++7 "changed `beta` to `BETA`."
+#7 Done Text("I changed `beta` to `BETA`.")
+TurnEnded(Completed)
+< {"message":"aa56c4c4-0c7a-4444-b473-9d4cc05f0fe8","text":"SCENE WRITE please","pictures":[]}
+> {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb","prompt":[{"type":"text","text":"SCENE WRITE please"}]}}
+TurnStarted { by_agent: false }
+Read(aa56c4c4-0c7a-4444-b473-9d4cc05f0fe8)
+#8 Running write_file Edit "Write new.txt" "" ""
+#8 Done write_file Edit "Create new.txt" "" "2 lines" | Source { from: 1 } "one\ntwo"
+#9 Running Text("I ")
++9 "wrote two lines."
+#9 Done Text("I wrote two lines.")
+TurnEnded(Completed)
+< {"message":"16ca796a-c4c1-4281-865c-a69542e09eae","text":"SCENE FAIL please","pictures":[]}
+> {"jsonrpc":"2.0","id":7,"method":"session/prompt","params":{"sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb","prompt":[{"type":"text","text":"SCENE FAIL please"}]}}
+TurnStarted { by_agent: false }
+Read(16ca796a-c4c1-4281-865c-a69542e09eae)
+#10 Running bash Command "Look at the notes" "echo no such thing >&2; exit 3" "" | Command "echo no such thing >&2; exit 3"
+#10 Failed bash Command "Look at the notes" "echo no such thing >&2; exit 3" "exit 3" | Command "echo no such thing >&2; exit 3" | Output "no such thing\nexit code 3"
+#11 Running Text("That ")
++11 "failed."
+#11 Done Text("That failed.")
+TurnEnded(Completed)

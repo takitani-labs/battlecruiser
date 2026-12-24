@@ -1,0 +1,16 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"b13bf8b5-4e25-44ac-9ed9-5317dc1cb8ff","text":"SCENE SLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa50-7c76-75a2-bc92-53726372b41e","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Session("01a2aa50-7c76-75a2-bc92-53726372b41e")
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+TurnStarted { by_agent: false }
+Read(b13bf8b5-4e25-44ac-9ed9-5317dc1cb8ff)
+#1 Running Text("This ")
++1 "takes a while."
+< {"message":"0fd895f7-2ec2-4193-920d-f92d0622c80b","text":"SCENE HELLO second","pictures":[]}
+< "interrupt"
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"01a2aa50-7c76-75a2-bc92-53726372b41e"}}
+Unread(0fd895f7-2ec2-4193-920d-f92d0622c80b)
+#1 Stopped Text("This takes a while.")
+TurnEnded(Stopped)

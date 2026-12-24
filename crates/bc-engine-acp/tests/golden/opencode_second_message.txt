@@ -1,0 +1,20 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"6bec6f96-1a2c-4142-95a5-ad6f87741f2b","text":"SCENE TALK please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d559d1094ffeZG9lUtQXVAJwY3","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
+Session("ses_d559d1094ffeZG9lUtQXVAJwY3")
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
+TurnStarted { by_agent: false }
+Read(6bec6f96-1a2c-4142-95a5-ad6f87741f2b)
+#1 Running Text("One ")
+< {"message":"5987a372-85fe-42d4-9fb8-65dc06bd2289","text":"SCENE HELLO second","pictures":[]}
++1 "two three four."
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d559d1094ffeZG9lUtQXVAJwY3","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+#1 Done Text("One two three four.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(5987a372-85fe-42d4-9fb8-65dc06bd2289)
+#2 Running Text("Hello ")
++2 "there."
+#2 Done Text("Hello there.")
+TurnEnded(Completed)

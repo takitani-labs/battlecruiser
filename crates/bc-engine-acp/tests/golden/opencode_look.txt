@@ -1,0 +1,39 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"a5a154ae-9888-4125-bf75-bd25a0f618b5","text":"SCENE SEARCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a70d3afferv5y2M2S5WyZmd","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Session("ses_d55a70d3afferv5y2M2S5WyZmd")
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
+TurnStarted { by_agent: false }
+Read(a5a154ae-9888-4125-bf75-bd25a0f618b5)
+#1 Running grep Search "Search" "" ""
+#1 Running grep Search "Search" "alpha" ""
+#1 Done grep Search "Search" "alpha" "" | Plain "Found 1 matches\n/home/me/project/notes.txt:\n  Line 1: alpha\n"
+#2 Running Text("Found ")
++2 "it."
+#2 Done Text("Found it.")
+TurnEnded(Completed)
+< {"message":"6c1a6902-c4ef-429f-b712-11918a076f96","text":"SCENE FETCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d55a70d3afferv5y2M2S5WyZmd","prompt":[{"type":"text","text":"SCENE FETCH please"}]}}
+TurnStarted { by_agent: false }
+Read(6c1a6902-c4ef-429f-b712-11918a076f96)
+#3 Running webfetch Fetch "Fetch" "" ""
+#3 Running webfetch Fetch "Fetch 127.0.0.1" "http://127.0.0.1:8123/page" ""
+#3 Failed webfetch Fetch "Fetch 127.0.0.1" "http://127.0.0.1:8123/page" "failed" | Plain "StatusCode: non 2xx status code (404 GET http://127.0.0.1:8123/page)"
+#4 Running Text("Fetched.")
+#4 Done Text("Fetched.")
+TurnEnded(Completed)
+< {"message":"677b2b88-d956-4503-a85f-cf4a643efc85","text":"SCENE TWO please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"ses_d55a70d3afferv5y2M2S5WyZmd","prompt":[{"type":"text","text":"SCENE TWO please"}]}}
+TurnStarted { by_agent: false }
+Read(677b2b88-d956-4503-a85f-cf4a643efc85)
+#5 Running shell Command "Run" "" ""
+#6 Running read Read "Read" "" ""
+#5 Running shell Command "Run" "echo one" "" | Command "echo one"
+#6 Running read Read "Read notes.txt" "" ""
+#6 Done read Read "Read notes.txt" "" "" | Plain "Read file /home/me/project/notes.txt, lines 1-3\n1: alpha\n2: beta\n3: gamma"
+#5 Done shell Command "Run" "echo one" "" | Command "echo one" | Output "one\n"
+#7 Running Text("Two ")
++7 "at once."
+#7 Done Text("Two at once.")
+TurnEnded(Completed)

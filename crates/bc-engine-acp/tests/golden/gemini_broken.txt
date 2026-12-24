@@ -1,0 +1,9 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"ce5c7d9c-6aa7-4fde-a266-fe18b96a0c75","text":"SCENE BROKEN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"61655b1b-1bcd-40cc-82f2-e8262b2d1df3","prompt":[{"type":"text","text":"SCENE BROKEN please"}]}}
+Session("61655b1b-1bcd-40cc-82f2-e8262b2d1df3")
+Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
+TurnStarted { by_agent: false }
+Read(ce5c7d9c-6aa7-4fde-a266-fe18b96a0c75)
+TurnEnded(Failed(Agent { message: "The request is not valid." }))

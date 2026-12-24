@@ -1,0 +1,14 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"6be08f07-367d-43a8-8892-c74b69923516","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa58-ff78-7390-905e-c329c5ac44d2"}}
+Session("01a2aa58-ff78-7390-905e-c329c5ac44d2")
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa58-ff78-7390-905e-c329c5ac44d2","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
+#1 Done Notice(Said { warning: true, text: "Muse has no effort \"high\" for this model, so it runs on its own." })
+TurnStarted { by_agent: false }
+Read(6be08f07-367d-43a8-8892-c74b69923516)
+#2 Running Text("Hello ")
++2 "there."
+#2 Done Text("Hello there.")
+TurnEnded(Completed)
