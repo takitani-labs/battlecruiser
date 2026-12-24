@@ -154,6 +154,9 @@ fn all_folders_and_links() {
     home.write("project/file", "file");
     symlink("file", base.join("to-file")).unwrap();
     fs::create_dir(base.join(OsString::from_vec(vec![0xff]))).unwrap();
+    fs::create_dir(base.join("2/.git")).unwrap();
+    // A worktree has a file there.
+    fs::write(base.join("3/.git"), "gitdir: elsewhere").unwrap();
     fs::set_permissions(base.join("1"), fs::Permissions::from_mode(0o000)).unwrap();
     let Reply::Folder(f) = w.call(Call::ListFolder { path: path.clone() }) else {
         panic!()
@@ -163,6 +166,11 @@ fn all_folders_and_links() {
         assert!(f.folders.iter().any(|e| e.name == name && e.link));
     }
     assert!(f.folders.iter().any(|e| e.garbled));
+    let repos = f.folders.iter().filter(|e| e.repo);
+    let mut repos: Vec<_> = repos.map(|e| e.name.as_str()).collect();
+    repos.sort_unstable();
+    assert_eq!(repos, ["2", "3"]);
+    assert!(!f.repo);
     assert!(f.folders.iter().any(|e| e.name == "1"));
     for (path, code) in [
         (format!("{path}/file"), ErrorCode::NotAFolder),

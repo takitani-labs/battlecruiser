@@ -35,9 +35,9 @@ fn paths_expand_home_and_use_the_last_folder_as_base() {
     assert_eq!(parent("/"), "/");
     assert_eq!(parent("/work/a"), "/work");
     assert_eq!(start([].into_iter(), "/me"), "/me");
-    let mut projects = [project(1, "a"), project(2, "b"), project(3, "c")];
-    projects[0].path = "/else/a".into();
-    assert_eq!(start(projects.iter(), "/me"), "/work");
+    let mut projects = [project(3, "c"), project(1, "a"), project(2, "b")];
+    projects[0].path = "/work/repos/c".into();
+    assert_eq!(start(projects.iter(), "/me"), "/work/repos");
 }
 
 fn entry(name: &str) -> Entry {
@@ -45,48 +45,65 @@ fn entry(name: &str) -> Entry {
         name: name.into(),
         link: false,
         garbled: false,
+        repo: false,
     }
 }
 
 #[test]
-fn no_selection_before_an_edit_cannot_add_the_parent() {
-    let list = Listing::new(Folder {
-        path: "/work".into(),
-        folders: vec![],
-    });
+fn enter_goes_into_a_folder_and_adds_a_repository() {
+    let list = |repo| {
+        Listing::new(Folder {
+            path: "/work".into(),
+            repo,
+            folders: vec![],
+        })
+    };
+    let repo = |name| Entry {
+        repo: true,
+        ..entry(name)
+    };
     let bad = Entry {
         garbled: true,
-        ..entry("wrong")
+        ..repo("wrong")
     };
-    for (selected, touched, text, expected) in [
-        (None, false, "/work/", Enter::None),
-        (None, true, "/work/", Enter::Add("/work".into())),
-        (None, true, "/work/no", Enter::None),
-        (None, true, "", Enter::None),
+    let add = |path: &str| Enter::Add(path.into());
+    let into = |path: &str| Enter::Into(path.into());
+    let known = || Enter::Open(ProjectId(2), "known".into());
+    for (selected, inside, touched, text, expected) in [
         (
             Some(entry("name")),
             false,
+            false,
             "/work/",
-            Enter::Add("/work/name".into()),
+            into("/work/name"),
         ),
         (
-            Some(entry("known")),
-            true,
-            "kn",
-            Enter::Open(ProjectId(2), "known".into()),
+            Some(repo("name")),
+            false,
+            false,
+            "/work/",
+            add("/work/name"),
         ),
-        (Some(bad), true, "wrong", Enter::Garbled),
+        // A folder that was added by mistake must not stand in the way.
+        (Some(entry("known")), false, true, "kn", into("/work/known")),
+        (Some(repo("known")), false, true, "kn", known()),
+        (Some(bad), false, true, "wrong", Enter::Garbled),
+        (None, false, true, "/work/", Enter::None),
+        (None, true, true, "/work/", add("/work")),
+        // Before anything was typed, and while a name matches nothing.
+        (None, true, false, "/work/", Enter::None),
+        (None, true, true, "/work/no", Enter::None),
+        (None, true, true, "", Enter::None),
     ] {
-        assert_eq!(
-            enter(
-                &list,
-                selected.as_ref(),
-                touched,
-                text,
-                [project(2, "known")].iter()
-            ),
-            expected
+        let projects = [project(2, "known")];
+        let action = enter(
+            &list(inside),
+            selected.as_ref(),
+            touched,
+            text,
+            projects.iter(),
         );
+        assert_eq!(action, expected, "{selected:?} {inside} {touched} {text}");
     }
 }
 
@@ -94,6 +111,7 @@ fn no_selection_before_an_edit_cannot_add_the_parent() {
 fn all_folders_count_and_links_stay_in_natural_order() {
     let list = Listing::new(Folder {
         path: "/".into(),
+        repo: false,
         folders: vec![
             entry("v10"),
             entry(".secret"),
@@ -126,6 +144,7 @@ fn all_folders_count_and_links_stay_in_natural_order() {
 fn a_combining_mark_before_a_dot_does_not_hide_a_folder() {
     let list = Listing::new(Folder {
         path: "/".into(),
+        repo: false,
         folders: vec![entry("\u{301}.visible"), entry(".hidden")],
     });
     let shown = list.matches("");

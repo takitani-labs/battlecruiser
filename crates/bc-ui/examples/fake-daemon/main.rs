@@ -685,6 +685,7 @@ fn list(path: &str, extra: usize) -> Result<Reply, CallError> {
             name: entry.file_name().to_string_lossy().into_owned(),
             link: entry.file_type().is_ok_and(|t| t.is_symlink()),
             garbled: entry.file_name().to_str().is_none(),
+            repo: entry.path().join(".git").exists(),
         });
     }
     folders.extend((0..extra).map(|i| {
@@ -693,10 +694,12 @@ fn list(path: &str, extra: usize) -> Result<Reply, CallError> {
             name,
             link: false,
             garbled: false,
+            repo: i % 4 != 0,
         }
     }));
     Ok(Reply::Folder(Folder {
         path: path.trim_end_matches('/').into(),
+        repo: std::path::Path::new(path).join(".git").exists(),
         folders,
     }))
 }

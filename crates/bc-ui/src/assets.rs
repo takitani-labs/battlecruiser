@@ -11,6 +11,7 @@ impl AssetSource for Assets {
             "bc/chev-right.svg" => include_bytes!("../assets/icons/chev-right.svg"),
             "bc/cross.svg" => include_bytes!("../assets/icons/cross.svg"),
             "bc/plus.svg" => include_bytes!("../assets/icons/plus.svg"),
+            "bc/repo.svg" => include_bytes!("../assets/icons/repo.svg"),
             "bc/flag-chequer.svg" => include_bytes!("../assets/icons/flag-chequer.svg"),
             "bc/flag-diagonal.svg" => include_bytes!("../assets/icons/flag-diagonal.svg"),
             "bc/flag-sinister.svg" => include_bytes!("../assets/icons/flag-sinister.svg"),

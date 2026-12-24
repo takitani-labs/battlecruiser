@@ -44,6 +44,7 @@ actions!(
         /// In the add-project dialog.
         Descend,
         Ascend,
+        AddFolder,
     ]
 );
 
@@ -118,14 +119,14 @@ fn watch(cx: &mut App) {
     watch.detach();
 }
 
-/// The view that fills the window hears of it.
+/// For the view that fills the window, which hears of every key.
 pub(crate) fn released(cx: &mut App) {
     if cx.has_global::<Held>() {
         cx.remove_global::<Held>();
     }
 }
 
-/// Whether this press came from a key that is still down. What nobody can take back happens once for each time.
+/// Whether this press comes from a key that stayed down. What nobody can take back happens only with the first.
 pub(crate) fn held(cx: &App) -> bool {
     cx.try_global::<Held>().is_some_and(|h| h.again)
 }
@@ -256,6 +257,7 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", Descend, Some(&path)),
         KeyBinding::new("shift-tab", Ascend, Some(&path)),
+        KeyBinding::new("ctrl-enter", AddFolder, Some(&path)),
     ]);
 }
 
@@ -330,8 +332,9 @@ pub(crate) const SHORTCUTS: &[Group] = &[
     (
         "Add project",
         &[
-            ("Enter", "Add or open the project"),
-            ("Tab", "Open the folder"),
+            ("Enter", "Go into the folder, or add the repository"),
+            ("Ctrl+Enter", "Add the folder"),
+            ("Tab", "Go into any folder"),
             ("Shift+Tab", "Go up one folder"),
         ],
     ),

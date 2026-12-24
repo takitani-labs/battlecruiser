@@ -2,10 +2,10 @@ use super::folders::{Enter, Listing, enter, failure, parent, resolve, start, wit
 use super::*;
 use crate::format::short_path;
 use crate::store::{CallFailed, Link, StoreEvent};
-use crate::widgets::{bar, input};
+use crate::widgets::{Focusable as _, Look, bar, button, input};
 use bc_proto::{Call, Entry, Reply};
 use gpui::{
-    EventEmitter, ScrollStrategy, StatefulInteractiveElement as _, UniformListScrollHandle,
+    EventEmitter, ScrollStrategy, StatefulInteractiveElement as _, UniformListScrollHandle, svg,
     uniform_list,
 };
 use gpui_component::scroll::Scrollbar;
@@ -277,15 +277,33 @@ impl AddProject {
         self.go(&dir, window, cx);
     }
 
-    fn pick(&mut self, cx: &mut Context<Self>) {
+    fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving.is_some() {
             return;
         }
-        let path = match self.action(cx) {
-            Enter::Add(path) => path,
-            Enter::Open(id, _) => return cx.emit(id),
-            _ => return,
-        };
+        match self.action(cx) {
+            Enter::Into(_) => self.descend(window, cx),
+            Enter::Add(path) => self.add(path, cx),
+            Enter::Open(id, _) => cx.emit(id),
+            Enter::None | Enter::Garbled => {}
+        }
+    }
+
+    /// What can be added although it is no repository: the chosen folder, or else the one that is shown.
+    fn target(&self) -> Option<String> {
+        let list = self.listing.as_ref()?;
+        match self.selected() {
+            _ if !matches!(self.read, Read::Ready) => None,
+            Some(entry) if entry.garbled => None,
+            Some(entry) => Some(list.child(entry)),
+            None => self.filter.is_empty().then(|| list.path.clone()),
+        }
+    }
+
+    fn add(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.saving.is_some() {
+            return;
+        }
         let reply = self.store.update(cx, |store, _| {
             store.call(Call::AddProject { path: path.clone() })
         });
@@ -331,21 +349,21 @@ impl AddProject {
         if matches!(self.read, Read::Pending { .. }) {
             return hint;
         }
+        let empty = self.listing.as_ref().is_some_and(|list| list.empty());
         let target = match self.action(cx) {
             Enter::None if !self.filter.is_empty() => {
                 return hint.child(format!("No folder here matches \"{}\".", self.filter));
             }
-            Enter::None => return hint.text_color(p.text_2).child("Choose a folder to add"),
+            Enter::None if empty => return hint.text_color(p.text_2).child("No folders inside."),
+            Enter::None => return hint.text_color(p.text_2).child("Choose a folder"),
             Enter::Garbled => return hint.child("This folder's name is not UTF-8."),
+            Enter::Into(path) => format!("goes into {}", short_path(&path)),
             Enter::Add(path) => format!("adds {}", short_path(&path)),
             Enter::Open(_, name) => format!("opens {name}"),
         };
-        let empty = self.listing.as_ref().is_some_and(|list| list.empty());
-        let target = if empty { format!("{target}.") } else { target };
         hint.cut()
             .flex()
             .gap(px(4.))
-            .when(empty, |d| d.child("No folders inside."))
             .child(div().bold().child("Enter"))
             .child(div().cut().child(target))
     }
@@ -357,6 +375,8 @@ impl AddProject {
         let path = self.listing.as_ref()?.child(entry);
         let added = !entry.garbled && self.store.read(cx).projects().any(|p| p.path == path);
         let note = |s: &'static str| div().t12().flex_none().text_color(p.text_2).child(s);
+        let (repo, dim) = (entry.repo, p.text_3);
+        let icon = move |path: &'static str| svg().path(path).size(px(14.)).text_color(dim);
         Some(
             div()
                 .id(path)
@@ -373,16 +393,23 @@ impl AddProject {
                 .when(matches!(self.read, Read::Ready), |d| {
                     d.hover(move |s| s.bg(hover))
                 })
+                .child(icon(if repo {
+                    "bc/repo.svg"
+                } else {
+                    "icons/folder.svg"
+                }))
                 .child(div().flex_1().cut().child(entry.name.clone()))
                 .when(entry.garbled, |d| d.child(note("name is not UTF-8")))
                 .when(added, |d| d.child(note("added")))
                 .when(entry.link, |d| d.child(note("link")))
+                .when(!repo, |d| d.child(icon("bc/chev-right.svg")))
                 .on_click(
                     cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                         this.focus(window, cx);
-                        this.choose(row, cx);
-                        if event.click_count() == 2 {
-                            this.pick(cx);
+                        // The second click of two lands on what the first one opened.
+                        if event.click_count() == 1 {
+                            this.choose(row, cx);
+                            this.pick(window, cx);
                         }
                     }),
                 ),
@@ -404,14 +431,61 @@ impl Render for AddProject {
         )
         .track_scroll(&self.scroll)
         .size_full();
-        let hints = |text: &'static str| div().t12().text_color(p.text_3).child(text);
+        let hover = p.raised_hover;
+        let up = div()
+            .id("up")
+            .debug_selector(|| "up".into())
+            .focus_stop(cx)
+            .ml(px(-6.))
+            .mr(px(6.))
+            .size(px(28.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(2.))
+            .hover(move |s| s.bg(hover))
+            .child(
+                svg()
+                    .path("icons/arrow-up.svg")
+                    .size(px(14.))
+                    .text_color(p.text_2),
+            )
+            .on_click(cx.listener(|s, _, w, cx| s.ascend(w, cx)));
+        let target = self.target().filter(|_| self.saving.is_none());
+        let known = target
+            .as_ref()
+            .is_some_and(|path| self.store.read(cx).projects().any(|p| p.path == *path));
+        let label = match &target {
+            Some(path) if known => format!("Open {}", short_path(path)),
+            Some(path) => format!("Add {}", short_path(path)),
+            None => "Add the folder".into(),
+        };
+        let look = if target.is_some() {
+            Look::Secondary
+        } else {
+            Look::Off
+        };
+        let add = button("add", label, look, cx)
+            .debug_selector(|| "add".into())
+            .max_w(px(360.))
+            .on_click(cx.listener(|s, _, _, cx| {
+                if let Some(path) = s.target() {
+                    s.add(path, cx)
+                }
+            }));
         div()
             .key_context(context::ADD_PROJECT)
             .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.move_by(-1, cx)))
             .on_action(cx.listener(|s, _: &keys::Down, _, cx| s.move_by(1, cx)))
             .on_action(cx.listener(move |s, _: &keys::PageUp, _, cx| s.move_by(-page, cx)))
             .on_action(cx.listener(move |s, _: &keys::PageDown, _, cx| s.move_by(page, cx)))
-            .on_action(cx.listener(|s, _: &keys::Pick, _, cx| s.pick(cx)))
+            .on_action(cx.listener(|s, _: &keys::Pick, w, cx| s.pick(w, cx)))
+            .on_action(cx.listener(|s, _: &keys::AddFolder, _, cx| {
+                if let Some(path) = s.target() {
+                    s.add(path, cx)
+                }
+            }))
             .on_action(cx.listener(|s, _: &keys::Descend, w, cx| s.descend(w, cx)))
             .on_action(cx.listener(|s, _: &keys::Ascend, w, cx| s.ascend(w, cx)))
             .child(
@@ -422,6 +496,7 @@ impl Render for AddProject {
                     .items_center()
                     .border_b_1()
                     .border_color(p.line)
+                    .child(up)
                     .child(input(&self.field, self.saving.is_some(), cx).text_size(px(14.))),
             )
             .child(
@@ -438,7 +513,8 @@ impl Render for AddProject {
                 d.child(
                     div()
                         .relative()
-                        .mx(px(7.))
+                        .ml(px(7.))
+                        .pr(px(16.))
                         .h(px(ROW * self.shown.len().min(page as usize) as f32))
                         .child(rows)
                         .child(
@@ -453,15 +529,15 @@ impl Render for AddProject {
                 div()
                     .mt(px(7.))
                     .px(px(15.))
-                    .min_h(px(36.))
+                    .min_h(px(44.))
                     .flex()
                     .items_center()
                     .gap(px(16.))
                     .border_t_1()
                     .border_color(p.line)
                     .child(self.footer(cx))
-                    .child(hints("Tab opens the folder"))
-                    .child(hints("Esc closes")),
+                    .child(div().t12().text_color(p.text_3).child("Ctrl+Enter"))
+                    .child(add),
             )
     }
 }

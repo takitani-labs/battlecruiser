@@ -1,8 +1,9 @@
 use crate::core::error;
 use bc_proto::{CallError, Entry, ErrorCode, Folder};
+use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn failure(err: io::Error) -> CallError {
     error(match err.kind() {
@@ -32,8 +33,22 @@ pub fn project(path: &str) -> Result<(String, String), CallError> {
     Ok((path, name))
 }
 
+/// A look into what is mounted takes for ever when its server is gone.
+fn mounts() -> HashSet<PathBuf> {
+    fs::read_to_string("/proc/self/mountinfo")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split(' ').nth(4).map(PathBuf::from))
+        .collect()
+}
+
+fn repo(path: &Path) -> bool {
+    path.join(".git").exists()
+}
+
 pub fn list(path: &str) -> Result<Folder, CallError> {
     let (path, _) = project(path)?;
+    let mounts = mounts();
     let mut folders = vec![];
     for entry in fs::read_dir(&path).map_err(failure)? {
         let entry = entry.map_err(failure)?;
@@ -47,7 +62,12 @@ pub fn list(path: &str) -> Result<Folder, CallError> {
             garbled: name.to_str().is_none(),
             name: name.to_string_lossy().into_owned(),
             link,
+            repo: !mounts.contains(&entry.path()) && repo(&entry.path()),
         });
     }
-    Ok(Folder { path, folders })
+    Ok(Folder {
+        repo: repo(Path::new(&path)),
+        path,
+        folders,
+    })
 }

@@ -2,7 +2,6 @@ use crate::format::{count, counted, short_path};
 use crate::rank;
 use crate::store::CallFailed;
 use bc_proto::{Entry, ErrorCode, Folder, Project, ProjectId};
-use std::collections::BTreeMap;
 use std::path::Path;
 
 pub(super) fn parent(dir: &str) -> &str {
@@ -12,15 +11,12 @@ pub(super) fn parent(dir: &str) -> &str {
         .unwrap_or("/")
 }
 
+/// Beside the project that was added last.
 pub(super) fn start<'a>(projects: impl Iterator<Item = &'a Project>, home: &'a str) -> &'a str {
-    let mut parents = BTreeMap::new();
-    for project in projects.filter(|p| p.path.starts_with('/')) {
-        *parents.entry(parent(&project.path)).or_insert(0usize) += 1;
-    }
-    parents
-        .into_iter()
-        .max_by_key(|(_, n)| *n)
-        .map_or(home, |(dir, _)| dir)
+    projects
+        .filter(|p| p.path.starts_with('/'))
+        .max_by_key(|p| p.id)
+        .map_or(home, |p| parent(&p.path))
 }
 
 pub(super) fn with_slash(dir: &str) -> String {
@@ -57,6 +53,7 @@ pub(super) fn resolve(text: &str, base: &str, home: &str) -> (String, String) {
 
 pub(super) struct Listing {
     pub path: String,
+    repo: bool,
     entries: Vec<Entry>,
     names: Vec<String>,
     hidden: usize,
@@ -79,6 +76,7 @@ impl Listing {
             } else {
                 path.into()
             },
+            repo: folder.repo,
             entries,
             names,
             hidden,
@@ -130,6 +128,7 @@ impl Listing {
 pub(super) enum Enter {
     None,
     Garbled,
+    Into(String),
     Open(ProjectId, String),
     Add(String),
 }
@@ -143,13 +142,11 @@ pub(super) fn enter<'a>(
 ) -> Enter {
     let path = match selected {
         Some(e) if e.garbled => return Enter::Garbled,
+        Some(e) if !e.repo => return Enter::Into(listing.child(e)),
         Some(e) => listing.child(e),
-        None if edited && text.ends_with('/') => listing.path.clone(),
+        None if listing.repo && edited && text.ends_with('/') => listing.path.clone(),
         None => return Enter::None,
     };
-    if !path.starts_with('/') {
-        return Enter::None;
-    }
     match projects.find(|p| p.path == path) {
         Some(project) => Enter::Open(project.id, project.name.clone()),
         None => Enter::Add(path),

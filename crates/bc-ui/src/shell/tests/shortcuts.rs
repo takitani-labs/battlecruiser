@@ -46,7 +46,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Toggle a choice", &Toggle);
     check("Open or expand", &Pick);
     check("Answer", &Pick);
-    check("Add or open the project", &Pick);
+    check("Go into the folder, or add the repository", &Pick);
     check("Stop when empty", &Back);
     for (label, shift) in [("Send", false), ("New line", true)] {
         check(
@@ -57,7 +57,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
             },
         );
     }
-    check("Open the folder", &Descend);
+    check("Go into any folder", &Descend);
+    check("Add the folder", &AddFolder);
     check("Go up one folder", &Ascend);
     for (label, key, action) in [
         (

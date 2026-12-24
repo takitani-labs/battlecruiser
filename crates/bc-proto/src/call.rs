@@ -147,6 +147,8 @@ pub struct Shell {
 pub struct Folder {
     /// The absolute path that was read, with links resolved.
     pub path: String,
+    #[serde(default)]
+    pub repo: bool,
     pub folders: Vec<Entry>,
 }
 
@@ -156,4 +158,7 @@ pub struct Entry {
     pub link: bool,
     /// The name is not UTF-8, so `name` is only close to it and the folder cannot be added.
     pub garbled: bool,
+    /// It has a `.git`. Any other folder is rather a place to look for projects than one itself.
+    #[serde(default)]
+    pub repo: bool,
 }
