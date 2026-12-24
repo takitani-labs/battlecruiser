@@ -223,9 +223,7 @@ impl Items {
         } else if old.is_some() {
             return;
         }
-        if let Some(agent) = self.agents.get_mut(thread) {
-            agent.calls = agent.calls.saturating_add(1);
-        }
+        self.count(thread);
         let key = self.key();
         let Shown {
             tool,

@@ -68,12 +68,12 @@ fn a_conversation_goes_on_in_a_new_process_and_with_another_account() {
     process_ended(&home, 1);
 
     home.write(&format!("{PERSONAL}/fixture"), "resume");
-    let config = Config {
-        account: AccountId(1),
-        model: Some("gpt-6.2-sol".into()),
-        effort: Some("high".into()),
-    };
-    w.call(Call::Configure { thread: T, config });
+    let mut chosen = config(1);
+    (chosen.model, chosen.effort) = (Some("gpt-6.2-sol".into()), Some("high".into()));
+    w.call(Call::Configure {
+        thread: T,
+        config: chosen,
+    });
     w.call(send(2, 1));
     assert_eq!(said(&w.ended()), ["m1", "One.", "m2", "I remember."]);
     let resumed = told(&home, PERSONAL, "thread/resume").remove(0);
@@ -84,8 +84,10 @@ fn a_conversation_goes_on_in_a_new_process_and_with_another_account() {
     process_ended(&home, 2);
 
     home.write(&format!("{CLIENT}/fixture"), "other_account");
-    let config = config(2);
-    w.call(Call::Configure { thread: T, config });
+    w.call(Call::Configure {
+        thread: T,
+        config: config(2),
+    });
     w.call(send(3, 2));
     let t = w.ended();
     assert_eq!(
@@ -163,8 +165,10 @@ fn stop() -> Call {
 fn a_stop_ends_the_command_too_and_the_conversation_goes_on() {
     let (mut home, mut w) = start("stop_command");
     let mut t = w.open(T);
-    let tool = |t: &Transcript| matches!(&t.page.items.last().unwrap().content, Content::Tool(_));
-    w.fold(&mut t, tool);
+    w.fold(&mut t, |t| {
+        let last = t.page.items.last();
+        last.is_some_and(|i| matches!(i.content, Content::Tool(_)))
+    });
     w.call(stop());
     let t = w.ended();
     assert_eq!(outcome(&t), &Outcome::Stopped);
@@ -183,8 +187,8 @@ fn a_stop_ends_the_command_too_and_the_conversation_goes_on() {
 fn a_stop_gives_back_the_message_that_codex_had_not_read() {
     let (mut home, mut w) = start("stop_text");
     let writing = |t: &Transcript| {
-        let last = t.page.items.last().unwrap();
-        last.status == Status::Running && matches!(last.content, Content::Text(_))
+        let last = t.page.items.last();
+        last.is_some_and(|i| i.status == Status::Running && matches!(i.content, Content::Text(_)))
     };
     let mut t = w.open(T);
     w.fold(&mut t, writing);

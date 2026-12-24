@@ -50,15 +50,10 @@ impl Row {
         let Tool { label, detail, .. } = &self.tool;
         match self.tool.kind {
             ToolKind::Command => detail.clone(),
-            ToolKind::Agent => name(label).into(),
+            ToolKind::Agent => label.strip_prefix("Agent: ").unwrap_or(label).into(),
             _ => format!("{label} {detail}").trim_end().into(),
         }
     }
-}
-
-/// Of an agent, from the label of its row.
-pub(crate) fn name(label: &str) -> &str {
-    label.strip_prefix("Agent: ").unwrap_or(label)
 }
 
 impl Items {

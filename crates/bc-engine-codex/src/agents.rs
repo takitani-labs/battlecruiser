@@ -99,6 +99,13 @@ impl Items {
         }
     }
 
+    /// One more call that the agent in this thread made.
+    pub fn count(&mut self, thread: &str) {
+        if let Some(agent) = self.agents.get_mut(thread) {
+            agent.calls = agent.calls.saturating_add(1);
+        }
+    }
+
     fn message(&mut self, thread: &str, to: &str, words: &str, cx: &mut Cx) {
         let tool = tools::tool("send_message", ToolKind::Other, "Message", to);
         self.row(thread, tool, Status::Done, words, cx);
@@ -108,6 +115,7 @@ impl Items {
         let Some(parent) = self.place(thread) else {
             return;
         };
+        self.count(thread);
         let mut parts = vec![];
         add(&mut parts, Format::Markdown, words.into());
         cx.events.push(Event::Item {
@@ -123,6 +131,7 @@ impl Items {
         let Some(parent) = self.place(thread) else {
             return;
         };
+        self.count(thread);
         if self.place(child).is_none() {
             let agent = Agent::new(thread, parent, name, task);
             self.begin(child, agent, cx);

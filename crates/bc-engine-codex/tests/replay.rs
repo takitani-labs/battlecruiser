@@ -242,8 +242,8 @@ fn turns_alternate_and_only_background_work_outlives_a_turn() {
         let mut running = BTreeMap::new();
         let (mut ends, mut ended) = (0, 0);
         let steps = replay(&name, &Mode::Normal);
-        let main = steps.iter().map(|s| &s.frame["result"]["thread"]["id"]);
-        let main = main.filter(|id| id.is_string()).last().cloned();
+        let mut main = steps.iter().map(|s| &s.frame["result"]["thread"]["id"]);
+        let main = main.rfind(|id| id.is_string()).cloned();
         for step in steps {
             let (frame, params) = (&step.frame, &step.frame["params"]);
             if frame["method"] == "turn/completed" && Some(&params["threadId"]) == main.as_ref() {

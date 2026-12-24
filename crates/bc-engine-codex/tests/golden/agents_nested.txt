@@ -1,0 +1,23 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa6b-78b3-7c33-b391-002aef1c0316")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa6b-78b3-7c33-b391-002aef1c0316","input":[{"type":"text","text":"Delegate"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running spawn_agent Agent ("Agent: outer", "", "") |
+#2 in #1 Running spawn_agent Agent ("Agent: inner", "", "") |
+#3 in #2 Running commandExecution Command ("Run", "wc -l notes.txt", "") | Command "wc -l notes.txt"
+#3 in #2 Done commandExecution Command ("Run", "wc -l notes.txt", "") | Command "wc -l notes.txt" Output "3 notes.txt\n"
+#4 in #2 Running Text("3")
+#4 in #2 Done Text("3")
+#2 in #1 Done spawn_agent Agent ("Agent: inner", "", "1 call") | Markdown "3"
+#5 in #1 Running Text("Inner says 3")
++5 "."
+#5 in #1 Done Text("Inner says 3.")
+#1 Done spawn_agent Agent ("Agent: outer", "", "1 call") | Markdown "Inner says 3."
+#6 Running Text("Good.")
+#6 Done Text("Good.")
+TurnEnded(Completed)
