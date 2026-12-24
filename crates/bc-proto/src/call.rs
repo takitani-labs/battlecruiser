@@ -87,6 +87,12 @@ pub enum Call {
     AddProject { path: String },
     /// `Done`. `Busy` while the project has threads.
     RemoveProject { project: ProjectId },
+
+    /// About the shell of a thread. `terminal::Call` names the replies.
+    Terminal {
+        thread: ThreadId,
+        call: terminal::Call,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -112,6 +118,8 @@ pub enum Reply {
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
+    Terminal(terminal::Update),
+    Lines(terminal::Lines),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

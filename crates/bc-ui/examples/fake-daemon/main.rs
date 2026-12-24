@@ -376,6 +376,7 @@ impl World {
                     Ok(Reply::Done)
                 }
             }
+            Call::Terminal { .. } => Err(error(ErrorCode::Gone, "There are no shells here.")),
         };
         (result, then)
     }

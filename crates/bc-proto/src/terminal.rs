@@ -1,0 +1,244 @@
+//! The shell of a thread. The daemon runs it and the emulator, and a client draws a `Screen`: it never sees an escape
+//! sequence and never makes one.
+
+use serde::{Deserialize, Serialize};
+
+/// Each thread has one shell at most, and all clients share it. The comment names what a successful call gets. `Gone`
+/// says that there is no shell, or that the client has not opened it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Call {
+    /// `Terminal`, about an empty `Screen`. Starts the person's shell in the folder of the thread, unless it runs
+    /// already: then that one takes the size.
+    Open(Size),
+    /// `Terminal`: what is different from what the client has, once something is, and 8 ms after the last at the
+    /// soonest. The client asks again when it has dealt with that. It gets the newest state then, not all in between.
+    Next,
+    /// `Lines`: what the scrollback has of `from..to`.
+    Lines { from: u64, to: u64 },
+    /// `Done`, or `Busy` when the program does not read what it was sent before.
+    Input(Input),
+    /// `Done`. For all clients.
+    Resize(Size),
+    /// `Done`. The shell stays.
+    Close,
+    /// `Done`. Ends the shell and what it runs, as closing the window of a terminal does.
+    End,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Size {
+    pub columns: u16,
+    pub rows: u16,
+}
+
+/// What the person did. The daemon turns it into what the program expects.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Input {
+    /// Typed, as the layout or the input method made it.
+    Text(String),
+    Key {
+        key: Key,
+        #[serde(default)]
+        mods: Mods,
+    },
+    /// From the clipboard. Its control characters do not reach the program, so it cannot press keys.
+    Paste(String),
+    /// Only a full-screen program gets it. Elsewhere the wheel moves through the scrollback, which is up to the client.
+    Wheel { up: bool, lines: u16 },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    /// With `ctrl` or `alt`. Without them `Text` does the same.
+    Char(char),
+    Enter,
+    Tab,
+    Backspace,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Delete,
+    /// 1 to 12.
+    F(u8),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Mods {
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+}
+
+/// A terminal as a client holds it. Applying every `Update` in order gives what `Call::Open` would return.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Screen {
+    pub frame: Frame,
+    /// One for each row of `frame.size`, from the top.
+    pub rows: Vec<Row>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Update {
+    pub frame: Frame,
+    /// The rows that changed, by their place on the screen.
+    pub rows: Vec<(u16, Row)>,
+}
+
+/// All of a screen but its rows.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Frame {
+    pub size: Size,
+    /// The number of the first row. A line keeps its number while it moves up, and no later line gets the same. After a
+    /// new size all of them have new ones.
+    pub top: u64,
+    /// `oldest..top` is the scrollback. What is there does not change any more.
+    pub oldest: u64,
+    /// `None` when the program hides it.
+    pub cursor: Option<Cursor>,
+    /// A full-screen program covers the lines, and its rows borrow their numbers. It has no scrollback, and the wheel is
+    /// its own.
+    pub alternate: bool,
+    /// The shell is gone. This is the last of it, and `Call::Open` starts a new one.
+    pub ended: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cursor {
+    pub row: u16,
+    pub column: u16,
+    pub shape: Shape,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    Block,
+    Underline,
+    Beam,
+}
+
+/// Lines of the scrollback. The first one has the number `from`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Lines {
+    pub from: u64,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct Row {
+    /// From the first column on, without a gap. What is right of the last one is blank.
+    pub runs: Vec<Run>,
+    /// It goes on with the row above, which had no more room. Copied text has no line break there.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub continues: bool,
+}
+
+/// Text in one style. A character with combining marks is a run of its own. In every other run each character takes one
+/// column, or two if it is `wide`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub text: String,
+    /// All columns it takes.
+    pub columns: u16,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wide: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub style: Style,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Style {
+    /// `None` is the client's own colour, here and for `back`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub fore: Option<Color>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub back: Option<Color>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub bold: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub dim: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub italic: bool,
+    /// Drawn with `fore` and `back` exchanged.
+    #[serde(skip_serializing_if = "is_default")]
+    pub inverse: bool,
+    /// Takes its place but is not drawn, for example a password.
+    #[serde(skip_serializing_if = "is_default")]
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub strike: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub underline: Option<Underline>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Underline {
+    pub wavy: bool,
+    /// `None` is the colour of the text.
+    pub color: Option<Color>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Color {
+    /// One of xterm's 256. The first 16 belong to the client's theme.
+    Palette(u8),
+    Rgb(u8, u8, u8),
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+impl Screen {
+    pub fn apply(&mut self, update: Update) {
+        let rows = 0..update.frame.size.rows;
+        let kept = rows.map(|row| self.line(&update.frame, row).cloned());
+        self.rows = kept.map(Option::unwrap_or_default).collect();
+        for (at, row) in update.rows {
+            if let Some(old) = self.rows.get_mut(usize::from(at)) {
+                *old = row;
+            }
+        }
+        self.frame = update.frame;
+    }
+
+    /// What makes `old` into this one. `None` if that is nothing.
+    pub fn since(&self, old: &Self) -> Option<Update> {
+        let rows = self.rows.iter().enumerate();
+        let rows = rows.map(|(at, row)| (at as u16, row));
+        let changed = rows.filter(|(at, row)| old.line(&self.frame, *at).unwrap_or(&BLANK) != *row);
+        let update = Update {
+            frame: self.frame,
+            rows: changed.map(|(at, row)| (at, row.clone())).collect(),
+        };
+        (update.frame != old.frame || !update.rows.is_empty()).then_some(update)
+    }
+
+    /// The line that has the same number as this row of another frame.
+    fn line(&self, frame: &Frame, row: u16) -> Option<&Row> {
+        let number = frame.top.checked_add(u64::from(row))?;
+        let at = number.checked_sub(self.frame.top)?;
+        self.rows.get(usize::try_from(at).ok()?)
+    }
+}
+
+const BLANK: Row = Row {
+    runs: vec![],
+    continues: false,
+};
+
+#[cfg(test)]
+mod tests;

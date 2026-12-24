@@ -6,6 +6,7 @@ mod call;
 pub mod home;
 mod model;
 mod prompt;
+pub mod terminal;
 mod transcript;
 
 pub use call::*;
