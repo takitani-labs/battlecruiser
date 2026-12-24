@@ -131,18 +131,18 @@ impl Fixture {
         }
         let (id, call) = next_call(&self.sent);
         assert!(matches!(call, Call::Draft { .. }));
-        self.reply(id, Reply::Draft(String::new()), cx);
+        self.reply(id, Reply::Draft(Default::default()), cx);
     }
 
     fn sent(&self, thread: ThreadId, expected: &str) {
         let Call::Send {
-            thread: id, text, ..
+            thread: id, prompt, ..
         } = self.call().1
         else {
             panic!()
         };
         assert_eq!(id, thread);
-        assert_eq!(text, expected);
+        assert_eq!(prompt.text, expected);
     }
 }
 
@@ -318,7 +318,7 @@ fn space_presses_the_button_with_the_focus(cx: &mut TestAppContext) {
         cx.update(|w, cx| w.focus_next(cx));
     }
     let at = cx.update(|w, cx| w.focused(cx));
-    key(cx, "space");
+    hold(cx, Keystroke::parse("space").unwrap());
     assert_eq!(cx.update(|w, cx| w.focused(cx)), at);
     assert!(!app.dialog(cx));
     cx.simulate_event(gpui::KeyUpEvent {
@@ -368,7 +368,7 @@ fn take_back_returns_to_the_original_field_across_a_thread_switch(cx: &mut TestA
     let mut t = Transcript::default();
     t.live.pending.push(Pending {
         request,
-        text: "original".into(),
+        prompt: "original".into(),
         state: PendingState::Waiting,
     });
     app.opened(ONE, t, cx);
@@ -409,4 +409,22 @@ fn the_caret_is_in_sight_after_a_long_paste_into_any_field(cx: &mut TestAppConte
         assert!(caret.unwrap().right() < window, "{open} {caret:?}");
         key(cx, "escape escape");
     }
+}
+
+#[gpui::test]
+fn a_long_press_goes_on_where_the_key_is_there_to_move(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    app.opened(ONE, Transcript::default(), cx);
+    key(cx, "f6");
+    for thread in 2..=5 {
+        hold(cx, Keystroke::parse("ctrl-tab").unwrap());
+        assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(thread))));
+    }
+    key(cx, "f6");
+    let mut at = Vec::new();
+    for _ in 0..4 {
+        hold(cx, Keystroke::parse("tab").unwrap());
+        at.push(cx.update(|w, cx| w.focused(cx).unwrap()));
+    }
+    assert!(at.windows(2).all(|two| two[0] != two[1]));
 }

@@ -24,7 +24,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Container
-        run: docker build --quiet --file .github/ci/Dockerfile --tag battlecruiser-ci .
+        run: |
+          docker build --quiet --file .github/ci/Dockerfile --tag battlecruiser-ci .
+          # What an older Dockerfile made.
+          docker image prune --force --filter label=battlecruiser-ci
 
       - name: Check
         env:

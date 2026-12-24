@@ -25,6 +25,14 @@ fn account(name: &str) -> Account {
 fn req(n: u128) -> RequestId {
     RequestId::from_u128(n)
 }
+fn picture(n: u8) -> Picture {
+    Picture {
+        id: PictureId([n; 32]),
+        width: 100 + u32::from(n),
+        height: 200,
+        bytes: 300 + u64::from(n),
+    }
+}
 fn config(account: AccountId) -> Config {
     Config {
         account,
@@ -37,8 +45,8 @@ fn start() -> Call {
         request: req(1),
         project: P,
         config: config(A),
-        was: String::new(),
-        text: "  \n  /test is a command\nmore".into(),
+        was: Prompt::default(),
+        prompt: "  \n  /test is a command\nmore".into(),
     }
 }
 fn send(n: u128, account: AccountId) -> Call {
@@ -46,8 +54,8 @@ fn send(n: u128, account: AccountId) -> Call {
         thread: T,
         account,
         request: req(n),
-        was: String::new(),
-        text: format!("m{n}"),
+        was: Prompt::default(),
+        prompt: format!("m{n}").into(),
     }
 }
 fn configure(a: AccountId) -> Call {

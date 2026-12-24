@@ -39,7 +39,7 @@ fn users(t: &Transcript) -> Vec<&str> {
         .items
         .iter()
         .filter_map(|i| match &i.content {
-            Content::User(text) => Some(text.as_str()),
+            Content::User(prompt) => Some(prompt.text.as_str()),
             _ => None,
         })
         .collect()
@@ -391,3 +391,40 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
 }
 
 mod store;
+
+#[test]
+fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {
+    let mut home = accounts("image_only", "resume_other_account");
+    let mut w = launch(&mut home);
+    let expected = include_str!("../../../bc-engine-claude/tests/fixtures/image_only.ndjson")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|row| row["in"]["type"] == "user")
+        .unwrap()["in"]
+        .clone();
+    let data = expected["message"]["content"][0]["source"]["data"]
+        .as_str()
+        .unwrap();
+    let prompt = Prompt {
+        text: String::new(),
+        pictures: vec![w.keep(data, None)],
+    };
+    let project = w.project(&home);
+    assert_eq!(
+        w.call(Call::Start {
+            request: expected["uuid"].as_str().unwrap().parse().unwrap(),
+            project,
+            config: config(1),
+            was: Prompt::default(),
+            prompt: prompt.clone(),
+        }),
+        Reply::Thread(T)
+    );
+    let t = w.ended();
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert_eq!(told(&home, WORK), [expected]);
+    assert_eq!(t.page.items[0].content, Content::User(prompt));
+    assert_eq!(super::text(&t), "I see one picture.");
+    assert!(t.live.pending.is_empty());
+    home.stop(true);
+}

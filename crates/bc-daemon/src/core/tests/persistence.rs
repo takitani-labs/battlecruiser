@@ -77,8 +77,8 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
         project: P,
         request: req(2),
         config: config(B),
-        was: String::new(),
-        text: "second".into(),
+        was: Prompt::default(),
+        prompt: "second".into(),
     });
     let mut new = config(A);
     new.model = Some("m".into());
@@ -310,8 +310,8 @@ fn a_constraint_only_reverts_its_own_step() {
         project: P,
         request: req(2),
         config: config(A),
-        was: String::new(),
-        text: "second".into(),
+        was: Prompt::default(),
+        prompt: "second".into(),
     }) else {
         panic!()
     };
@@ -397,4 +397,47 @@ fn a_conversation_that_cannot_be_read_fails_alone() {
     assert_eq!(c.err(send(3, A)), ErrorCode::Internal);
     assert!(c.active.is_empty());
     assert!(matches!(c.ok(Call::Watch), Reply::Shell(_)));
+}
+
+#[test]
+fn a_change_of_pictures_alone_replaces_the_draft_in_other_windows() {
+    let mut c = empty();
+    let place = Place::NewIn(P);
+    let first = Prompt {
+        pictures: vec![picture(2)],
+        ..Prompt::default()
+    };
+    let second = Prompt {
+        pictures: vec![picture(3), picture(1)],
+        ..Prompt::default()
+    };
+    let save = |was: &Prompt, prompt: &Prompt| Call::SaveDraft {
+        place,
+        was: was.clone(),
+        prompt: prompt.clone(),
+    };
+    let blank = Prompt::default();
+    assert_eq!(c.ok(save(&blank, &first)), Reply::Done);
+    let mut c = Core::new(c.db, "again".into(), 3).unwrap();
+    for client in [1, 2] {
+        c.apply(Input::Hello(client, PROTO));
+        c.apply(Input::Call(Token(client, 1), Call::Watch));
+    }
+    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(first.clone()));
+    let out = c.call_as(2, save(&first, &second));
+    assert!(matches!(&out[..], [Out::Send(to, msg), _]
+        if to == &[2] && **msg == ServerMsg::Draft {place, prompt: second.clone()}));
+    assert_eq!(reply(out, 2), Ok(Reply::Done));
+    let stale = c.apply(Input::Call(Token(2, 3), save(&first, &blank)));
+    assert_eq!(stale.len(), 1);
+    assert_eq!(reply(stale, 3), Ok(Reply::Draft(second.clone())));
+    let spaces = Prompt::from("  ");
+    assert_eq!(c.ok(save(&second, &spaces)), Reply::Done);
+    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(spaces.clone()));
+    assert_eq!(c.ok(save(&spaces, &blank)), Reply::Done);
+    assert_eq!(
+        c.db.query_row("SELECT count(*) FROM drafts", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }

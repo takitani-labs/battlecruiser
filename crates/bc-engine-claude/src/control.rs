@@ -31,15 +31,33 @@ impl Control {
 
     pub fn command(&mut self, command: Command, cx: &mut Cx) {
         match command {
-            Command::Message { request, text } => {
+            Command::Message {
+                request,
+                text,
+                pictures,
+            } => {
                 self.pending.insert(request);
-                cx.lines.push(
-                    json!({
-                        "type":"user", "uuid":request, "parent_tool_use_id":null,
-                        "message":{"role":"user","content":[{"type":"text","text":text}]}
-                    })
-                    .to_string(),
-                );
+                // Claude looks for a "/name" command only in the last block, and numbers the pictures itself.
+                let mut content = Vec::with_capacity(pictures.len() + 1);
+                for picture in pictures {
+                    let mut block = json!({"type":"image","source":{
+                        "type":"base64","media_type":picture.media_type
+                    }});
+                    block["source"]["data"] = Value::String(picture.base64);
+                    content.push(block);
+                }
+                if content.is_empty() || !text.trim().is_empty() {
+                    let mut block = json!({"type":"text"});
+                    block["text"] = Value::String(text);
+                    content.push(block);
+                }
+                // Passing content through json! would copy every picture again.
+                let mut line = json!({
+                    "type":"user", "uuid":request, "parent_tool_use_id":null,
+                    "message":{"role":"user"}
+                });
+                line["message"]["content"] = Value::Array(content);
+                cx.lines.push(line.to_string());
             }
             Command::TakeBack(id) => self.send(
                 json!({"subtype":"cancel_async_message","message_uuid":id}),

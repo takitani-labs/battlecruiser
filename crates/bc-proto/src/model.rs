@@ -1,3 +1,4 @@
+use crate::Prompt;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 
@@ -182,7 +183,7 @@ pub enum Status {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Content {
-    User(String),
+    User(Prompt),
     /// Markdown.
     Text(String),
     Thinking(String),
@@ -304,7 +305,7 @@ pub enum Activity {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Pending {
     pub request: RequestId,
-    pub text: String,
+    pub prompt: Prompt,
     pub state: PendingState,
 }
 

@@ -2,20 +2,20 @@
 //! For example, `open:10,load:10,key:shift-f6:1,wait:500,scroll:600:300:300:160,idle:10000`.
 //! `load` fetches every page. `scroll` sends a wheel event per frame at x:y, count times,
 //! by dy pixels. `key:ctrl-k:1` presses a key per frame, count times. With `BC_BENCH_FAKE=1`,
-//! `send:8` measures a complete answer in thread 8.
+//! `send:8` measures a complete answer in thread 8, and `paste:8` sends the picture on the clipboard there.
 //! `launch` alone reports the renderer and leaves the window up for memory sampling.
 
 use crate::pane::Showing;
 use crate::shell::Shell;
 use crate::store::{ConversationEvent, Loaded, Store};
-use bc_proto::{Call, Outcome, Reply, RequestId, ThreadId, home};
+use bc_proto::{Call, Content, Outcome, Prompt, Reply, RequestId, ThreadId, Transcript, home};
 use gpui::profiler::{FrameTimingCollector, set_frame_trace_enabled};
 use gpui::{
     App, AsyncWindowContext, Entity, Keystroke, Modifiers, PlatformInput, ScrollDelta,
     ScrollWheelEvent, TouchPhase, Window, point, px,
 };
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub fn run_if_asked(shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
     let Ok(script) = std::env::var("BC_BENCH") else {
@@ -123,6 +123,11 @@ async fn do_step(
             stream(ThreadId(id.parse().ok()?), store, cx).await?;
             "send"
         }
+        ["paste", id] => {
+            let ms = paste(ThreadId(id.parse().ok()?), store, cx).await?;
+            println!("{}", json!({"step":"paste", "ms":ms}));
+            return Some(());
+        }
         _ => return None,
     };
     let mut draws: Vec<f64> = frames
@@ -193,8 +198,8 @@ async fn stream(
             request: RequestId::new_v4(),
             thread,
             account,
-            was: String::new(),
-            text: "How does the retry work?".into(),
+            was: Prompt::default(),
+            prompt: "How does the retry work?".into(),
         })
     });
     if !matches!(sent.await, Ok(Reply::Done)) || !done.recv().await.ok()? {
@@ -202,6 +207,39 @@ async fn stream(
     }
     next_frame(cx).await;
     Some(())
+}
+
+/// From Ctrl+V, with Enter right behind it, until the message is in the conversation with its picture.
+async fn paste(
+    thread: ThreadId,
+    store: &Entity<Store>,
+    cx: &mut AsyncWindowContext,
+) -> Option<f64> {
+    let open = store.update(cx, |store, cx| store.conversation(thread, cx));
+    let known = open.read_with(cx, |open, _| open.transcript().map(pictures))?;
+    let start = Instant::now();
+    for key in ["ctrl-v", "enter"] {
+        let key = Keystroke::parse(key).ok()?;
+        cx.update(|window, cx| window.dispatch_keystroke(key, cx))
+            .ok()?;
+    }
+    while open.read_with(cx, |open, _| open.transcript().map(pictures))? == known {
+        if start.elapsed() > Duration::from_secs(5) {
+            return None;
+        }
+        pause(1, cx).await;
+    }
+    Some(start.elapsed().as_secs_f64() * 1e3)
+}
+
+fn pictures(t: &Transcript) -> usize {
+    let said = t.page.items.iter().filter_map(|item| match &item.content {
+        Content::User(prompt) => Some(prompt),
+        _ => None,
+    });
+    said.chain(t.live.pending.iter().map(|p| &p.prompt))
+        .map(|prompt| prompt.pictures.len())
+        .sum()
 }
 
 fn answer(event: &ConversationEvent, streamed: &mut bool) -> Option<bool> {

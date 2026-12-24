@@ -8,9 +8,9 @@ fn serve(ui: &mut Ui<'_>) -> Vec<(Place, String)> {
         let (id, call) = ui.next();
         let reply = match call {
             Call::Open { .. } => Reply::Opened(Default::default()),
-            Call::Draft { .. } => Reply::Draft(String::new()),
-            Call::SaveDraft { place, text, .. } => {
-                saved.push((place, text));
+            Call::Draft { .. } => Reply::Draft(Default::default()),
+            Call::SaveDraft { place, prompt, .. } => {
+                saved.push((place, prompt.text));
                 Reply::Done
             }
             Call::Close { .. } | Call::Seen { .. } => Reply::Done,
@@ -366,8 +366,8 @@ fn two_windows_share_a_draft(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     let place = Place::Thread(ONE);
     let said = |ui: &mut Ui<'_>, place, text: &str| {
-        let text = text.into();
-        ui.push(ServerMsg::Draft { place, text });
+        let prompt = text.into();
+        ui.push(ServerMsg::Draft { place, prompt });
     };
     said(&mut ui, place, "a");
     said(&mut ui, NEW.place(), "elsewhere");
@@ -431,12 +431,12 @@ fn the_answer_to_an_earlier_load_leaves_a_save_alone(cx: &mut TestAppContext) {
     ui.show(Showing::Thread(ONE));
     ui.opened(Default::default());
     let (last, _) = ui.next();
-    ui.reply(loads[0], Ok(Reply::Draft(String::new())));
+    ui.reply(loads[0], Ok(Reply::Draft(Default::default())));
     ui.keys("a");
     ui.tick(500);
     let save = ui.saves(place, "a");
     for load in [loads[1], last] {
-        ui.reply(load, Ok(Reply::Draft(String::new())));
+        ui.reply(load, Ok(Reply::Draft(Default::default())));
         ui.keys("b");
         ui.tick(500);
         assert!(ui.calls.is_empty());
@@ -458,7 +458,7 @@ fn a_message_replaces_the_draft_whose_save_was_cut_off(cx: &mut TestAppContext) 
     assert!(matches!(ui.next().1, Call::Draft { .. }));
     let call = ui.next().1;
     assert!(
-        matches!(&call, Call::Send { was, .. } if was == "a"),
+        matches!(&call, Call::Send { was, .. } if was.text == "a"),
         "{call:?}"
     );
 }
@@ -499,7 +499,7 @@ fn text_that_comes_in_front_leaves_the_caret_in_its_place(cx: &mut TestAppContex
     ui.keys("a b left");
     ui.push(ServerMsg::Draft {
         place: Place::Thread(ONE),
-        text: "new".into(),
+        prompt: "new".into(),
     });
     ui.keys("x");
     assert_eq!(ui.text(), "new\n\naxb");
@@ -530,13 +530,13 @@ fn another_text_starts_with_the_caret_at_its_end(cx: &mut TestAppContext) {
     for text in ["ab", "éé"] {
         ui.push(ServerMsg::Draft {
             place: Place::Thread(ONE),
-            text: text.into(),
+            prompt: text.into(),
         });
         ui.keys("left");
     }
     ui.push(ServerMsg::Draft {
         place: Place::Thread(ONE),
-        text: "ab".into(),
+        prompt: "ab".into(),
     });
     ui.keys("x");
     assert_eq!(ui.text(), "abx");

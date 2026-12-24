@@ -20,7 +20,7 @@ fn a_window_can_open_one_turn_larger_than_the_queue_limit() {
     w.start(&home);
     w.ended();
     home.stop(true);
-    let large = Content::Text("x".repeat(16 * 1024 * 1024));
+    let large = Content::Text("x".repeat(2 * MAX_CALL_BYTES + 1));
     Connection::open(home.path("state/state.db"))
         .unwrap()
         .execute(
@@ -44,7 +44,7 @@ fn unresponsive_window_does_not_delay_a_reader() {
     fast.call(Call::Watch);
     let start = Instant::now();
     for i in 0..80 {
-        let title = format!("{i}{}", "a".repeat(256 * 1024));
+        let title = format!("{i}{}", "a".repeat(1024 * 1024));
         fast.request(Call::Rename {
             thread: T,
             title: title.clone(),

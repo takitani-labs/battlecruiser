@@ -1,7 +1,8 @@
 //! Every key of the window. A key goes to the deepest context that has it, and to the last binding within one context.
 
-use gpui::{Action, App, KeyBinding, Window, actions};
+use gpui::{Action, App, Global, KeyBinding, WeakFocusHandle, Window, actions};
 use gpui_component::input;
+use std::time::{Duration, Instant};
 
 actions!(
     bc,
@@ -26,6 +27,9 @@ actions!(
         ShowKeys,
         /// In a list: move, and act on the row.
         Up,
+        Left,
+        Right,
+        Remove,
         Down,
         PageUp,
         PageDown,
@@ -68,6 +72,8 @@ pub(crate) mod context {
     pub const PICKER: &str = "Picker";
     pub const RENAME: &str = "Rename";
     pub const ADD_PROJECT: &str = "AddProject";
+    pub const TILES: &str = "Tiles";
+    pub const PHOTO: &str = "Photo";
     pub const KEYS: &str = "Keys";
 }
 
@@ -76,8 +82,57 @@ pub(crate) fn in_part(window: &Window, part: &str) -> bool {
     window.context_stack().iter().any(|c| c.contains(part))
 }
 
+/// The key that is down. It goes on sending presses, and by then something else may be there to take them: the next
+/// question, the next picture, or the running turn behind a dialog that the first press closed.
+struct Held {
+    key: String,
+    focus: Option<WeakFocusHandle>,
+    last: Instant,
+    again: bool,
+}
+impl Global for Held {}
+
+/// Lets it act only where it was pressed. When a release got lost, a second without a press ends it too.
+fn watch(cx: &mut App) {
+    let watch = cx.intercept_keystrokes(|event, window, cx| {
+        let key = event.keystroke.key.clone();
+        let last = cx.background_executor().now();
+        let here = window.focused(cx).map(|focus| focus.downgrade());
+        let before = cx
+            .try_global::<Held>()
+            .filter(|h| h.key == key && last.duration_since(h.last) < Duration::from_secs(1))
+            .map(|h| h.focus.clone());
+        let again = before.is_some();
+        let focus = before.unwrap_or_else(|| here.clone());
+        // Tab is there to move the focus.
+        if focus != here && key != "tab" {
+            cx.stop_propagation();
+        }
+        cx.set_global(Held {
+            key,
+            focus,
+            last,
+            again,
+        });
+    });
+    watch.detach();
+}
+
+/// The view that fills the window hears of it.
+pub(crate) fn released(cx: &mut App) {
+    if cx.has_global::<Held>() {
+        cx.remove_global::<Held>();
+    }
+}
+
+/// Whether this press came from a key that is still down. What nobody can take back happens once for each time.
+pub(crate) fn held(cx: &App) -> bool {
+    cx.try_global::<Held>().is_some_and(|h| h.again)
+}
+
 /// Once, after `gpui_component::init`: at equal depth the later binding wins.
 pub fn bind(cx: &mut App) {
+    watch(cx);
     // The terminal of a later milestone gets these keys for itself.
     let global = Some("!Terminal && !Picker");
     cx.bind_keys([
@@ -132,9 +187,32 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&n.to_string(), Choose(n - 1), Some(&card))));
 
+    let tiles = Some(context::TILES);
+    let photo = Some(context::PHOTO);
+    cx.bind_keys([
+        KeyBinding::new("left", Left, tiles),
+        KeyBinding::new("right", Right, tiles),
+        KeyBinding::new("down", Back, tiles),
+        KeyBinding::new("escape", Back, tiles),
+        KeyBinding::new("delete", Remove, tiles),
+        KeyBinding::new("backspace", Remove, tiles),
+        KeyBinding::new("enter", Pick, tiles),
+        KeyBinding::new("space", Pick, tiles),
+        KeyBinding::new("left", Left, photo),
+        KeyBinding::new("right", Right, photo),
+        KeyBinding::new("up", Up, photo),
+        KeyBinding::new("down", Down, photo),
+        KeyBinding::new("pageup", PageUp, photo),
+        KeyBinding::new("pagedown", PageDown, photo),
+        KeyBinding::new("ctrl-w", Back, photo),
+    ]);
+
     // The component library binds these for macOS only.
     let text = Some("Input");
     cx.bind_keys([
+        KeyBinding::new("shift-insert", input::Paste, text),
+        // Again, for the menu names the last key of an action.
+        KeyBinding::new("ctrl-v", input::Paste, text),
         KeyBinding::new("ctrl-home", input::MoveToStart, text),
         KeyBinding::new("ctrl-end", input::MoveToEnd, text),
         KeyBinding::new("ctrl-shift-home", input::SelectToStart, text),
@@ -218,6 +296,25 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Shift+Enter", "New line"),
             ("Esc", "Stop when empty"),
             ("Ctrl+.", "Stop the turn"),
+        ],
+    ),
+    (
+        "Pictures",
+        &[
+            ("Ctrl+V, Shift+Insert", "Paste text or pictures"),
+            (
+                "Up, Backspace",
+                "Go to pictures from the first line or start",
+            ),
+            ("Tab", "Focus the picture row"),
+            ("Left, Right", "Previous or next picture"),
+            ("Delete, Backspace", "Remove a picture"),
+            ("Enter, Space", "Open a picture"),
+            ("Down, Esc", "Return to the composer"),
+            ("Esc", "Cancel a send waiting for pictures"),
+            ("Up, Down", "Scroll a long picture"),
+            ("PageUp, PageDown", "Scroll a page"),
+            ("Esc, Ctrl+W", "Close a picture"),
         ],
     ),
     (

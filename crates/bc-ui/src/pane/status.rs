@@ -147,6 +147,7 @@ pub(super) struct StatusLine {
     field: Entity<InputState>,
     card: FocusHandle,
     line: Line,
+    pub tiles: bool,
     clock: Clock,
 }
 
@@ -159,6 +160,7 @@ impl StatusLine {
             card,
             clock: Clock::default(),
             line: Line::Idle,
+            tiles: false,
         }
     }
 }
@@ -178,8 +180,9 @@ impl Render for StatusLine {
         if self.line == Line::Idle {
             return div();
         }
-        let escape =
-            self.field.focus_handle(cx).is_focused(window) && self.field.read(cx).text().len() == 0;
+        let escape = !self.tiles
+            && self.field.focus_handle(cx).is_focused(window)
+            && self.field.read(cx).text().len() == 0;
         let p = cx.palette();
         let ring = match self.line {
             Line::Background(_) => Some(Mark::ThinRing),
@@ -296,6 +299,8 @@ impl Pane {
         };
         let place = Place::Thread(thread);
         let local = self.local.entry(place).or_default();
+        local.draft.hold = None;
+        cx.notify();
         // With those that an earlier stop has not brought back yet.
         let mut waiting = local
             .stopping
@@ -354,7 +359,7 @@ impl Pane {
             if stop.waiting.contains(&p.request) {
                 match p.state {
                     PendingState::Waiting => return,
-                    PendingState::NotSent => unread.push((p.request, p.text.clone())),
+                    PendingState::NotSent => unread.push((p.request, p.prompt.clone())),
                     PendingState::Unsure => {}
                 }
             }
@@ -369,7 +374,7 @@ impl Pane {
     pub(super) fn take_back(
         &mut self,
         thread: ThreadId,
-        messages: Vec<(RequestId, String)>,
+        messages: Vec<(RequestId, bc_proto::Prompt)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -393,16 +398,18 @@ impl Pane {
             answers
         };
         self.when_back(answers, window, cx, move |this, answers, window, cx| {
-            let mut texts = Vec::new();
+            let mut prompt = bc_proto::Prompt::default();
             for (request, text) in answers {
                 this.asked_back.remove(&request);
-                texts.extend(text);
+                if let Some(next) = text {
+                    prompt = super::message::combine(&prompt, &next);
+                }
             }
             let place = Place::Thread(thread);
-            this.return_text(place, &texts.join("\n\n"), window, cx);
+            this.return_prompt(place, &prompt, window, cx);
             // The person may have gone on with something else.
             let waits = this.transcript.read(cx).is_focused(window);
-            if waits && !texts.is_empty() && this.place() == Some(place) {
+            if waits && !prompt.is_empty() && this.place() == Some(place) {
                 this.focus_composer(window, cx);
             }
         });

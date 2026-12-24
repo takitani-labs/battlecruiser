@@ -91,6 +91,14 @@ impl Transcript {
         }
     }
 
+    pub(super) fn open_picture(&self, key: Key, index: usize, cx: &mut Context<Self>) {
+        if let Some(Kind::Message { pictures, .. }) = self.index(key).map(|ix| &self.rows[ix].kind)
+            && index < pictures.len()
+        {
+            cx.emit(TranscriptEvent::Pictures(pictures.to_vec(), index));
+        }
+    }
+
     pub(super) fn activate(&mut self, key: Key, cx: &mut Context<Self>) {
         let Some(ix) = self.index(key) else {
             return;
@@ -101,6 +109,9 @@ impl Transcript {
             (Kind::Fold { .. } | Kind::Call { .. }, _) => key,
             (Kind::Message { .. }, Key::Pending(request, _)) => {
                 return cx.emit(TranscriptEvent::TakeBack(request));
+            }
+            (Kind::Message { pictures, .. }, Key::Message(..)) if !pictures.is_empty() => {
+                return self.open_picture(key, 0, cx);
             }
             (Kind::Message { lines, .. }, Key::Message(id, _)) if *lines > 8 => Key::Message(id, 0),
             (Kind::More(_), Key::More(id, _)) => Key::More(id, false),
@@ -245,7 +256,7 @@ impl Transcript {
 
     pub(super) fn copy_key(&self, key: Key, cx: &mut Context<Self>) {
         if let Some(row) = self.index(key).and_then(|i| self.rows.get(i))
-            && let Some(text) = self.source(row, cx)
+            && let Some(text) = self.source(row, cx).filter(|s| !s.is_empty())
         {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
@@ -279,6 +290,7 @@ impl Transcript {
                         .pending
                         .iter()
                         .find(|p| p.request == request)?
+                        .prompt
                         .text
                         .clone(),
                 );
@@ -295,7 +307,8 @@ impl Transcript {
         };
         let item = data.page.items.iter().find(|i| i.id == id)?;
         match &item.content {
-            Content::Text(s) | Content::User(s) | Content::Thinking(s) => Some(s.clone()),
+            Content::User(prompt) => Some(prompt.text.clone()),
+            Content::Text(s) | Content::Thinking(s) => Some(s.clone()),
             Content::Tool(tool) => Some(tool.detail.clone()),
             _ => None,
         }

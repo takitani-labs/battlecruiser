@@ -46,6 +46,7 @@ struct Limits {
     first_frame_p50_ms: f64,
     total_rss_p50_mb: f64,
     draw_p95_ms: Option<f64>,
+    paste_ms: f64,
     idle_draws: usize,
 }
 
@@ -53,6 +54,7 @@ const GPU: Limits = Limits {
     first_frame_p50_ms: 200.,
     total_rss_p50_mb: 150.,
     draw_p95_ms: Some(5.5),
+    paste_ms: 100.,
     idle_draws: 0,
 };
 
@@ -60,6 +62,7 @@ const SOFTWARE: Limits = Limits {
     first_frame_p50_ms: 400.,
     total_rss_p50_mb: 230.,
     draw_p95_ms: None,
+    paste_ms: 1000.,
     idle_draws: 0,
 };
 
@@ -67,6 +70,8 @@ pub struct Draws {
     rows: u64,
     idle_seconds: usize,
     frames: [(&'static str, Frames); 5],
+    /// From the key press until a sent screenshot is in the conversation.
+    paste_ms: f64,
 }
 
 impl Draws {
@@ -90,6 +95,9 @@ impl Draws {
         ensure!(rows >= 10_000, "thread 10 only loaded {rows} items");
         let thread = Frames::parse(next()?, "scroll").context("thread scroll")?;
         let stream = Frames::parse(next()?, "send")?;
+        let paste: serde_json::Value = serde_json::from_str(next()?)?;
+        ensure!(paste["step"] == "paste", "expected a pasted picture");
+        let paste_ms = paste["ms"].as_f64().context("missing time of the paste")?;
         ensure!(lines.next().is_none(), "unexpected benchmark output");
         Ok(Self {
             rows,
@@ -101,6 +109,7 @@ impl Draws {
                 ("stream", stream),
                 ("idle", idle),
             ],
+            paste_ms,
         })
     }
 }
@@ -177,6 +186,7 @@ impl Report {
         let Some(draws) = &self.draws else {
             return failures;
         };
+        check("pasted picture", draws.paste_ms, limits.paste_ms, "ms");
         for (name, frames) in &draws.frames {
             if frames.step == "idle" && frames.draws > limits.idle_draws {
                 failures.push(format!(
@@ -209,6 +219,7 @@ impl Report {
                 "thread_items": d.rows,
                 "idle_seconds": d.idle_seconds,
                 "frames": frames,
+                "paste_ms": d.paste_ms,
             })
         });
         let text = serde_json::to_string_pretty(&json!({
@@ -264,6 +275,10 @@ impl Report {
                     ms(times.max_ms)
                 );
             }
+            eprintln!(
+                "A pasted screenshot was sent after {:.1} ms",
+                draws.paste_ms
+            );
         }
         ensure!(
             failures.is_empty(),

@@ -5,14 +5,10 @@ use crate::link::Down;
 use crate::picker::{Choice, Picker, PickerEvent};
 use crate::rank;
 use crate::store::{CallFailed, Link};
-use crate::widgets::{Look, button, dialog};
+use crate::widgets::{Look, button, dialog, input};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
-use gpui_component::{
-    FocusTrapElement as _,
-    input::{Input, SelectAll},
-    scroll::ScrollableElement as _,
-};
+use gpui_component::{FocusTrapElement as _, input::SelectAll, scroll::ScrollableElement as _};
 
 pub(super) struct Layer {
     pub content: Dialog,
@@ -31,6 +27,7 @@ pub(super) enum Dialog {
         select: Option<Subscription>,
     },
     Keys(ScrollHandle),
+    Pictures(Box<super::pictures::Viewer>),
     Version {
         running: Option<u32>,
         restarting: bool,
@@ -38,8 +35,12 @@ pub(super) enum Dialog {
 }
 
 impl Shell {
-    fn present(&mut self, content: Dialog, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = cx.focus_handle();
+    pub(super) fn present(&mut self, content: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_picture(window, cx);
+        // The others have something for Tab to stop at.
+        let focus = cx
+            .focus_handle()
+            .tab_stop(matches!(content, Dialog::Pictures(_)));
         let previous = self
             .layer
             .take()
@@ -52,7 +53,9 @@ impl Shell {
                 let handle = field.focus_handle(cx);
                 window.focus(&handle, cx);
             }
-            Dialog::Keys(_) | Dialog::Version { .. } => focus.focus(window, cx),
+            Dialog::Pictures(_) | Dialog::Keys(_) | Dialog::Version { .. } => {
+                focus.focus(window, cx)
+            }
         }
         self.layer = Some(Layer {
             content,
@@ -73,6 +76,7 @@ impl Shell {
     }
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_picture(window, cx);
         if let Some(previous) = self.layer.take().and_then(|l| l.previous) {
             previous.focus(window, cx);
         } else {
@@ -280,13 +284,7 @@ impl Shell {
                             .border_1()
                             .border_color(p.line_strong)
                             .rounded(px(2.))
-                            .child(
-                                Input::new(field)
-                                    .appearance(false)
-                                    .p_0()
-                                    .text_size(px(14.))
-                                    .disabled(saving.is_some()),
-                            ),
+                            .child(input(field, saving.is_some(), cx).text_size(px(14.))),
                     )
                     .children(
                         error
@@ -308,6 +306,9 @@ impl Shell {
                             ),
                     );
                 (480., form)
+            }
+            Dialog::Pictures(viewer) => {
+                return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }
             Dialog::Keys(scroll) => (824., self.key_sheet(scroll, window, cx)),
             Dialog::Version {

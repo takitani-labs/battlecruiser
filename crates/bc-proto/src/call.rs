@@ -24,8 +24,8 @@ pub enum Call {
         request: RequestId,
         project: ProjectId,
         config: Config,
-        was: String,
-        text: String,
+        was: Prompt,
+        prompt: Prompt,
     },
     /// `Done` once the message is on disk. A thread that works takes it into the running turn.
     /// `account` is the one the person saw while writing: the daemon refuses any other.
@@ -34,10 +34,10 @@ pub enum Call {
         request: RequestId,
         thread: ThreadId,
         account: AccountId,
-        was: String,
-        text: String,
+        was: Prompt,
+        prompt: Prompt,
     },
-    /// `Done` once the message is certainly not read, for the first who asked: the text is theirs. `Gone` for the
+    /// `Done` once the message is certainly not read, for the first who asked: the message is theirs. `Gone` for the
     /// others, and if it was read.
     TakeBack {
         thread: ThreadId,
@@ -59,14 +59,25 @@ pub enum Call {
     /// `Done`. The person saw the end of this turn in a focused window.
     Seen { thread: ThreadId, turn: TurnId },
 
-    /// `Draft`: the text that was not sent yet, one for all clients.
+    /// `Draft`: what was not sent yet, one for all clients.
     Draft { place: Place },
     /// `Done`. When the draft is no longer `was`, it stays, and the answer is `Draft` with it.
     SaveDraft {
         place: Place,
-        was: String,
-        text: String,
+        was: Prompt,
+        prompt: Prompt,
     },
+
+    /// `Picture`, once it is on disk: from then on a draft or a message can hold it. `data` is a PNG, JPEG, GIF or WebP
+    /// file in base64, and `small` a version of it for lists, unless it is small itself.
+    KeepPicture {
+        data: String,
+        small: Option<String>,
+        width: u32,
+        height: u32,
+    },
+    /// `Data`: its file, or the version for lists, in base64.
+    Picture { id: PictureId, small: bool },
 
     /// `Folder`: every folder inside `path`.
     ListFolder { path: String },
@@ -76,7 +87,7 @@ pub enum Call {
     RemoveProject { project: ProjectId },
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     Thread(ThreadId),
@@ -93,7 +104,9 @@ pub enum Reply {
     Older(Page),
     Body(String),
     Thread(ThreadId),
-    Draft(String),
+    Draft(Prompt),
+    Picture(Picture),
+    Data(String),
     Folder(Folder),
     Project(ProjectId),
 }
@@ -110,6 +123,7 @@ pub enum ErrorCode {
     /// No such thread, item, project, account or path.
     NotFound,
     NotAFolder,
+    NotAPicture,
     Denied,
     Busy,
     /// Already read, already answered, or no longer asked.

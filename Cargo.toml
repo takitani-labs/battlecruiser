@@ -15,18 +15,25 @@ bc-engine-claude = { path = "crates/bc-engine-claude" }
 
 anyhow = "1"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# No format of its own beyond these: GPUI turns all of them on for the whole graph.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 libc = "0.2"
 pulldown-cmark = { version = "0.13", default-features = false }
+rustix = { version = "1", features = ["event"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 # GPUI turns `preserve_order` on for the whole graph. Without it here a crate built alone would order keys differently.
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 smol = "2"
 tempfile = "3"
 tokio = { version = "1.52", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 unicode-width = "0.2"
 uuid = { version = "1", features = ["serde", "v4"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 # One Zed revision for the whole graph: the one gpui-component pins.
 gpui = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe" }

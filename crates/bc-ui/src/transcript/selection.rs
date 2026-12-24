@@ -150,6 +150,10 @@ impl Selection {
             ) {
                 continue;
             }
+            if matches!(&row.kind, Kind::Message { pictures, text, .. } if !pictures.is_empty() && text.is_empty())
+            {
+                continue;
+            }
             if !first && !row.continued() {
                 result.push('\n');
             }

@@ -4,7 +4,7 @@ use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
 use crate::marks::flag;
 use crate::rank::{fold, rank};
 use crate::theme::Themed as _;
-use crate::widgets::{Type as _, bar};
+use crate::widgets::{Type as _, bar, input};
 use bc_proto::AccountId;
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
@@ -12,7 +12,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, prelude::FluentBuilder as _, px, uniform_list,
 };
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::input::{InputEvent, InputState};
 
 const ROW: f32 = 28.;
 const VISIBLE: usize = 12;
@@ -173,12 +173,7 @@ impl<T: Clone + 'static> Render for Picker<T> {
             .border_b_1()
             .border_color(p.line)
             .t13()
-            .child(
-                Input::new(&self.filter)
-                    .appearance(false)
-                    .p_0()
-                    .text_size(px(13.)),
-            );
+            .child(input(&self.filter, false, cx).text_size(px(13.)));
         let note = div()
             .px(px(8.))
             .py(px(6.))

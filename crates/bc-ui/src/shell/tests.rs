@@ -149,9 +149,15 @@ pub(super) fn key(cx: &mut VisualTestContext, key: &str) {
         if key == "enter" {
             stroke.key_char = None;
         }
-        cx.update(|w, cx| w.dispatch_keystroke(stroke, cx));
-        cx.run_until_parked();
+        hold(cx, stroke.clone());
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
     }
+}
+
+/// It is still down after that.
+pub(super) fn hold(cx: &mut VisualTestContext, key: Keystroke) {
+    cx.update(|w, cx| w.dispatch_keystroke(key, cx));
+    cx.run_until_parked();
 }
 
 pub(super) fn click(cx: &mut VisualTestContext, x: f32, y: f32) {
@@ -420,6 +426,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(3))));
 }
 
+mod pictures;
 mod shortcuts;
 
 #[gpui::test]

@@ -1,6 +1,6 @@
 > {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
 Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
-> {"type":"user","uuid":"2fbb883f-60a5-44a6-82f3-a8dcc89b7fd3","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"what is this"}]}}
+> {"type":"user","uuid":"2fbb883f-60a5-44a6-82f3-a8dcc89b7fd3","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"… (184 bytes)"}},{"type":"text","text":"what is this"}]}}
 TurnStarted { by_agent: false }
 Read(2fbb883f-60a5-44a6-82f3-a8dcc89b7fd3)
 Session("08e8a6a2-fd17-43b0-b3ac-a0d6f2f39f3d")

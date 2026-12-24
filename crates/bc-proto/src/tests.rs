@@ -182,3 +182,64 @@ fn a_reply_survives_the_wire() {
         assert_eq!(serde_json::from_slice::<ServerMsg>(&line).unwrap(), msg);
     }
 }
+
+#[test]
+fn picture_ids_are_exactly_64_lowercase_hex_digits() {
+    let id = PictureId(std::array::from_fn(|i| i as u8));
+    let hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    assert_eq!(id.to_string(), hex);
+    assert_eq!(
+        serde_json::from_slice::<PictureId>(&encode(&id)).unwrap(),
+        id
+    );
+    for bad in [
+        hex[..63].into(),
+        format!("{hex}0"),
+        "../".into(),
+        format!("../{}", &hex[3..]),
+        "é".repeat(32),
+        hex.to_uppercase(),
+        "g".repeat(64),
+    ] {
+        assert!(
+            serde_json::from_slice::<PictureId>(&encode(&bad)).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(serde_json::from_str::<PictureId>("123").is_err());
+}
+
+#[test]
+fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
+    assert_eq!(
+        encode(&Prompt::from("hi")),
+        b"{\"text\":\"hi\",\"pictures\":[]}\n"
+    );
+    let message = ClientMsg::Call {
+        id: 7,
+        call: Call::Send {
+            request: RequestId::from_u128(1),
+            thread: ThreadId(2),
+            account: AccountId(3),
+            was: Prompt::default(),
+            prompt: Prompt {
+                text: "look".into(),
+                pictures: vec![Picture {
+                    id: PictureId([0xab; 32]),
+                    width: 4,
+                    height: 5,
+                    bytes: 6,
+                }],
+            },
+        },
+    };
+    let line = concat!(
+        r#"{"call":{"id":7,"call":{"send":{"request":"00000000-0000-0000-0000-000000000001","#,
+        r#""thread":2,"account":3,"was":{"text":"","pictures":[]},"prompt":{"text":"look","#,
+        r#""pictures":[{"id":"abababababababababababababababababababababababababababababababab","#,
+        r#""width":4,"height":5,"bytes":6}]}}}}}"#,
+        "\n"
+    );
+    assert_eq!(encode(&message), line.as_bytes());
+    assert_eq!(serde_json::from_str::<ClientMsg>(line).unwrap(), message);
+}

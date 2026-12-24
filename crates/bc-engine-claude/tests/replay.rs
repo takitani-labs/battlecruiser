@@ -4,7 +4,7 @@ mod common;
 #[path = "replay/golden.rs"]
 mod golden;
 
-use bc_engine::{Command, Cx, Event, Key, NewPart};
+use bc_engine::{Command, Cx, Event, Image, Key, NewPart};
 use bc_proto::{Answer, Content, Failure, Outcome, RequestId, Status};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -18,7 +18,7 @@ fn fixtures() -> Vec<String> {
         .map(|p| p.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 64);
+    assert!(files.len() >= 72);
     files
 }
 
@@ -73,13 +73,10 @@ fn replay(name: &str, mode: Mode) -> Vec<Step> {
                 assert_eq!(cx.lines.len(), 1, "{name}");
                 let sent: Value = serde_json::from_str(&cx.lines[0]).unwrap();
                 if input["type"] == "user" {
-                    let text = input["message"]["content"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter_map(|v| v["text"].as_str())
-                        .collect::<String>();
-                    assert_eq!(sent["message"]["content"][0]["text"], text);
+                    assert_eq!(
+                        sent["message"]["content"], input["message"]["content"],
+                        "{name}"
+                    );
                 }
                 if input["type"] == "control_request" {
                     ids.insert(input["request_id"].clone(), sent["request_id"].clone());
@@ -113,15 +110,32 @@ fn request(value: &Value) -> RequestId {
 
 fn command(input: &Value) -> Option<Command> {
     Some(match input["type"].as_str().unwrap() {
-        "user" => Command::Message {
-            request: request(&input["uuid"]),
-            text: input["message"]["content"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter_map(|v| v["text"].as_str())
-                .collect(),
-        },
+        "user" => {
+            let mut text = String::new();
+            let mut pictures = vec![];
+            for block in input["message"]["content"].as_array().unwrap() {
+                match block["type"].as_str().unwrap() {
+                    "text" => text.push_str(block["text"].as_str().unwrap()),
+                    "image" => {
+                        let source = &block["source"];
+                        let media_type = ["image/png", "image/jpeg", "image/gif", "image/webp"]
+                            .into_iter()
+                            .find(|kind| source["media_type"] == *kind)
+                            .unwrap();
+                        pictures.push(Image {
+                            media_type,
+                            base64: source["data"].as_str().unwrap().into(),
+                        });
+                    }
+                    other => panic!("unknown block {other}"),
+                }
+            }
+            Command::Message {
+                request: request(&input["uuid"]),
+                text,
+                pictures,
+            }
+        }
         "control_request" => match input["request"]["subtype"].as_str().unwrap() {
             "interrupt" => Command::Interrupt,
             "cancel_async_message" => Command::TakeBack(request(&input["request"]["message_uuid"])),
@@ -395,5 +409,60 @@ fn garbage_between_every_pair_of_lines_has_no_effect() {
             replay(&name, Mode::Garbage),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn picture_turns_match_the_recorded_messages_errors_and_removals() {
+    for name in [
+        "image",
+        "image_only",
+        "image_refused",
+        "image_poisoned",
+        "image_too_large",
+        "image_take_back",
+        "image_steer",
+    ] {
+        let mut read = vec![];
+        let mut cancelled = vec![];
+        let mut unread = vec![];
+        let mut warnings = 0;
+        for step in replay(name, Mode::Normal) {
+            for line in step.lines {
+                let sent: Value = serde_json::from_str(&line).unwrap();
+                if sent["request"]["subtype"] == "cancel_async_message" {
+                    cancelled.push(request(&sent["request"]["message_uuid"]));
+                }
+            }
+            for event in step.events {
+                match event {
+                    Event::Read(id) => read.push(id),
+                    Event::Unread(id) => unread.push(id),
+                    Event::Item {
+                        content: Content::Notice(bc_proto::Notice::Said { warning: true, .. }),
+                        ..
+                    } => {
+                        assert_eq!(step.frame["api_error"], "media_removed", "{name}");
+                        warnings += 1;
+                    }
+                    Event::TurnEnded(outcome) => {
+                        let ids = step.frame["user_message_uuids"].as_array().unwrap();
+                        assert!(read.drain(..).eq(ids.iter().map(request)), "{name}");
+                        let expected = if step.frame["is_error"] == true {
+                            Outcome::Failed(Failure::Agent {
+                                message: step.frame["result"].as_str().unwrap().into(),
+                            })
+                        } else {
+                            Outcome::Completed
+                        };
+                        assert_eq!(outcome, expected, "{name}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(read.is_empty(), "{name}");
+        assert_eq!(unread, cancelled, "{name}");
+        assert_eq!(warnings, usize::from(name == "image_refused"), "{name}");
     }
 }

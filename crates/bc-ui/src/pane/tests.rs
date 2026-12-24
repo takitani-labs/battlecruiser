@@ -18,6 +18,7 @@ use std::time::Duration;
 
 mod cards;
 mod drafts;
+mod pictures;
 mod sending;
 mod settings;
 mod stopping;
@@ -114,6 +115,7 @@ impl Render for TestShell {
         div()
             .size_full()
             .key_context(keys::context::SHELL)
+            .capture_key_up(|_, _, cx| keys::released(cx))
             .on_key_down(cx.listener(|s, event, w, cx| {
                 if !keys::in_part(w, "Input") {
                     s.0.update(cx, |p, cx| p.type_in_composer(event, w, cx))
@@ -149,9 +151,12 @@ struct Ui<'a> {
 impl<'a> Ui<'a> {
     fn new(cx: &'a mut TestAppContext, shell: Shell) -> Self {
         cx.update(|cx| {
-            gpui_component::init(cx);
+            // Some tests go through several windows.
+            if !cx.has_global::<gpui_component::Theme>() {
+                gpui_component::init(cx);
+                keys::bind(cx);
+            }
             crate::theme::apply(ThemeMode::Dark, cx);
-            keys::bind(cx);
         });
         let mut calls = None;
         let store = cx.new(|cx| {
@@ -253,7 +258,18 @@ impl<'a> Ui<'a> {
     }
 
     fn keys(&mut self, keys: &str) {
-        self.cx.simulate_keystrokes(keys);
+        for key in keys.split(' ') {
+            self.hold(key, 1);
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            self.cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        }
+    }
+
+    /// It is still down after that.
+    fn hold(&mut self, key: &str, times: usize) {
+        for _ in 0..times {
+            self.cx.simulate_keystrokes(key);
+        }
     }
 
     fn click(&mut self, selector: &'static str) {
@@ -287,18 +303,18 @@ impl<'a> Ui<'a> {
 
     /// The field is closed in the meantime.
     fn sending(&mut self) -> bool {
-        self.update(|pane, _, _| pane.current().unwrap().draft.sending().is_some())
+        self.update(|pane, _, _| pane.current().unwrap().draft.locked())
     }
 
     fn saves(&self, place: Place, expected: &str) -> u64 {
         let (id, call) = self.next();
         let Call::SaveDraft {
-            place: at, text, ..
+            place: at, prompt, ..
         } = call
         else {
             panic!("{call:?}")
         };
-        assert_eq!((at, text.as_str()), (place, expected));
+        assert_eq!((at, prompt.text.as_str()), (place, expected));
         id
     }
 
@@ -312,14 +328,14 @@ impl<'a> Ui<'a> {
         let Call::Send {
             thread,
             request,
-            text,
+            prompt,
             ..
         } = call
         else {
             panic!("{call:?}")
         };
         assert_eq!(thread, ONE);
-        assert_eq!(text, expected);
+        assert_eq!(prompt.text, expected);
         (id, request)
     }
 }

@@ -98,7 +98,7 @@ fn changed_in_another_window(cx: &mut TestAppContext) {
             account: AccountId(2),
             thread: ONE,
             was: "a".into(),
-            text: "a".into()
+            prompt: "a".into()
         }
     );
 }
@@ -196,13 +196,15 @@ fn typing_and_pasting_from_the_transcript(cx: &mut TestAppContext) {
     ui.cx
         .write_to_clipboard(ClipboardItem::new_image(&Image::empty()));
     ui.keys("ctrl-v");
-    assert_eq!(
-        ui.fault().unwrap(),
-        "Pictures can't be pasted yet. Save the picture to a file and paste its path."
-    );
+    assert_eq!(ui.fault().unwrap(), "The picture is empty. Copy it again.");
     assert_eq!(ui.text(), "aé\nline");
     ui.keys("b");
     assert_eq!(ui.text(), "b");
+    assert!(ui.fault().is_some());
+    ui.cx
+        .write_to_clipboard(ClipboardItem::new_string("c".into()));
+    ui.keys("ctrl-v");
+    assert_eq!(ui.text(), "bc");
     assert!(ui.fault().is_none());
 }
 
@@ -330,7 +332,7 @@ fn the_draft_tells_whether_a_message_arrived(cx: &mut TestAppContext) {
         assert_eq!(ui.fault().is_some(), found == "x");
         ui.push(ServerMsg::Draft {
             place: Place::Thread(ONE),
-            text: later.into(),
+            prompt: later.into(),
         });
         ui.tick(500);
         assert_eq!((ui.text().as_str(), ui.fault()), (later, None));

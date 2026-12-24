@@ -7,7 +7,10 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
 use std::time::Duration;
 
-const MIGRATIONS: &[&str] = &[include_str!("db/schema.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("db/schema.sql"),
+    include_str!("db/pictures.sql"),
+];
 pub const VERSION: usize = MIGRATIONS.len();
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
@@ -36,6 +39,13 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     db.pragma_update(None, "journal_size_limit", 16 * 1024 * 1024)?;
     if version > 0 && version < VERSION {
         let backup = path.with_extension(format!("v{version}.bak"));
+        // SQLite only fills an empty file, and a start that was cut short leaves half a copy.
+        std::fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&backup)?;
         db.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
     }
     migrate(&mut db, version)?;
@@ -182,12 +192,12 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
 }
 
 pub fn pending(db: &Connection, id: ThreadId) -> Result<Vec<Pending>> {
-    db.prepare_cached("SELECT request,text,state FROM pending WHERE thread=? ORDER BY id")?
+    db.prepare_cached("SELECT request,state,text,pictures FROM pending WHERE thread=? ORDER BY id")?
         .query_map([id.0], |r| {
             Ok(Pending {
                 request: RequestId::from_bytes(r.get(0)?),
-                text: r.get(1)?,
-                state: read(r, 2)?,
+                state: read(r, 1)?,
+                prompt: prompt(r, 2)?,
             })
         })?
         .collect()
@@ -202,20 +212,29 @@ pub fn known(db: &Connection, request: RequestId) -> Result<Option<ThreadId>> {
     .optional()
 }
 
-pub fn draft(db: &Connection, place: Place) -> Result<String> {
-    db.prepare_cached("SELECT text FROM drafts WHERE place=?")?
-        .query_row([json(&place)?], |r| r.get(0))
+/// Its text and its pictures are two columns, one after the other.
+fn prompt(r: &Row<'_>, i: usize) -> Result<Prompt> {
+    Ok(Prompt {
+        text: r.get(i)?,
+        pictures: read(r, i + 1)?,
+    })
+}
+
+pub fn draft(db: &Connection, place: Place) -> Result<Prompt> {
+    db.prepare_cached("SELECT text,pictures FROM drafts WHERE place=?")?
+        .query_row([json(&place)?], |r| prompt(r, 0))
         .optional()
         .map(Option::unwrap_or_default)
 }
 
-pub fn save_draft(db: &Connection, place: Place, text: &str) -> Result<()> {
-    if text.is_empty() {
+pub fn save_draft(db: &Connection, place: Place, prompt: &Prompt) -> Result<()> {
+    let place = json(&place)?;
+    if prompt.is_empty() {
         db.prepare_cached("DELETE FROM drafts WHERE place=?")?
-            .execute([json(&place)?])?;
+            .execute([place])?;
     } else {
-        db.prepare_cached("INSERT OR REPLACE INTO drafts VALUES(?,?)")?
-            .execute([&json(&place)?, text])?;
+        db.prepare_cached("INSERT OR REPLACE INTO drafts(place,text,pictures) VALUES(?,?,?)")?
+            .execute(params![place, prompt.text, json(&prompt.pictures)?])?;
     }
     Ok(())
 }
@@ -230,7 +249,7 @@ fn pragmas_and_version_guard() {
         .unwrap();
     assert_eq!(mode, "wal");
     for (key, value) in [
-        ("user_version", 1),
+        ("user_version", 2),
         ("auto_vacuum", 2),
         ("synchronous", 2),
         ("foreign_keys", 1),
@@ -245,4 +264,100 @@ fn pragmas_and_version_guard() {
     db.pragma_update(None, "user_version", 999).unwrap();
     drop(db);
     assert!(open(&path).is_err());
+}
+
+#[test]
+fn version_one_keeps_every_item_and_adds_empty_picture_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut connection = Connection::open(&path).unwrap();
+    let old = connection.transaction().unwrap();
+    old.execute_batch(include_str!("db/schema.sql")).unwrap();
+    old.execute_batch(
+        r#"
+        PRAGMA user_version=1;
+        INSERT INTO accounts VALUES(1,'test','/a','{}');
+        INSERT INTO projects VALUES(1,'/p','project');
+        INSERT INTO threads(id,project,cwd,title,account,outcome_state,since,returned,unseen)
+            VALUES(1,1,'/p','title',1,'"idle"',0,0,0);
+        INSERT INTO turns VALUES(2,1,1,0,1,2,'"completed"');
+    "#,
+    )
+    .unwrap();
+    let place = Place::Thread(ThreadId(1));
+    let request = RequestId::from_u128(9);
+    let tricky = "quote \" backslash \\ newline\nNUL \0 and 🍪 {\"user\":\"x\"}";
+    old.execute(
+        "INSERT INTO drafts VALUES(?,?)",
+        params![json(&place).unwrap(), tricky],
+    )
+    .unwrap();
+    old.execute(
+        r#"INSERT INTO pending(thread,request,text,state) VALUES(1,?,?,'"waiting"')"#,
+        params![request.as_bytes(), tricky],
+    )
+    .unwrap();
+
+    let contents = [
+        Content::Tool(Tool {
+            name: "Agent".into(),
+            kind: ToolKind::Agent,
+            label: "look".into(),
+            detail: tricky.into(),
+            note: String::new(),
+            changed: None,
+        }),
+        Content::User(tricky.into()),
+        Content::User("".into()),
+        Content::Text(tricky.into()),
+        Content::Thinking(tricky.into()),
+        Content::Notice(Notice::Said {
+            warning: false,
+            text: tricky.into(),
+        }),
+    ];
+    let mut expected = vec![];
+    for parent in [None, Some(3)] {
+        for content in &contents {
+            let stored = match content {
+                Content::User(prompt) => serde_json::json!({"user":prompt.text}).to_string(),
+                other => json(other).unwrap(),
+            };
+            let id = ItemId(3 + expected.len() as i64);
+            old.execute(
+                r#"INSERT INTO items VALUES(?,1,2,?,NULL,1,2,'"done"',?,'[]')"#,
+                params![id.0, parent, stored],
+            )
+            .unwrap();
+            expected.push((id, content, stored));
+        }
+    }
+    old.commit().unwrap();
+    drop(connection);
+    let backup = path.with_extension("v1.bak");
+    std::fs::write(&backup, "half a copy").unwrap();
+
+    let db = open(&path).unwrap();
+    assert_eq!(draft(&db, place).unwrap(), Prompt::from(tricky));
+    assert_eq!(
+        pending(&db, ThreadId(1)).unwrap(),
+        [Pending {
+            request,
+            prompt: tricky.into(),
+            state: PendingState::Waiting,
+        }]
+    );
+    let old = Connection::open(backup).unwrap();
+    assert_eq!(
+        old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    for (id, content, stored) in expected {
+        assert_eq!(&item(&db, id).unwrap().unwrap().content, content);
+        let original: String = old
+            .query_row("SELECT content FROM items WHERE id=?", [id.0], |r| r.get(0))
+            .unwrap();
+        assert_eq!(original, stored);
+    }
 }

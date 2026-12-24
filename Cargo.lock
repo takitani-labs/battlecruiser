@@ -640,6 +640,7 @@ name = "bc-daemon"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "bc-engine",
  "bc-engine-claude",
  "bc-proto",
@@ -647,6 +648,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]
@@ -656,6 +658,7 @@ name = "bc-e2e"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "bc-daemon",
  "bc-engine",
  "bc-engine-claude",
@@ -700,18 +703,24 @@ name = "bc-ui"
 version = "0.1.0"
 dependencies = [
  "ashpd",
+ "base64",
  "bc-proto",
  "chrono",
  "gpui",
  "gpui-component",
  "gpui-component-assets",
  "gpui_platform",
+ "image",
  "libc",
  "pulldown-cmark",
+ "rustix 1.1.4",
  "serde_json",
+ "sha2",
  "smol",
  "tempfile",
  "unicode-width",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]

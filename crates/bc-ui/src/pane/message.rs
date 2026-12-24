@@ -1,19 +1,22 @@
+use super::tiles::{Tile, merge, put_first};
 use super::{Close, Pane, PaneEvent, Setting, Showing};
+use crate::clipboard::{self, Pasted};
 use crate::format;
-use crate::keys::{context, in_part};
+use crate::keys::{self, context, in_part};
 use crate::store::{Answered, CallFailed, DraftNews};
-use bc_proto::{Call, Config, ErrorCode, Place, Reply, RequestId, State};
-use gpui::{
-    App, ClipboardEntry, Context, Entity, EntityInputHandler as _, Focusable as _, KeyDownEvent,
-    Window,
+use bc_proto::{
+    Call, Config, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture, Place, Prompt, Reply,
+    RequestId, State,
 };
+use gpui::{App, Context, Entity, EntityInputHandler as _, Focusable as _, KeyDownEvent, Window};
 use gpui_component::input::{InputState, Rope};
 use std::time::Duration;
 
 /// Of a message and of a draft. A call holds two such texts at most.
 pub(super) const MAX_TEXT: usize = 1024 * 1024;
-const PICTURE: &str =
-    "Pictures can't be pasted yet. Save the picture to a file and paste its path.";
+pub(super) const ANSWER: &str =
+    "An answer can't hold pictures. They stay here for your next message.";
+pub(super) const CHANGED: &str = "The message changed before it was sent. Press Enter to send it.";
 
 #[derive(Default, Clone, Copy)]
 enum Delivery {
@@ -27,22 +30,28 @@ enum Delivery {
 #[derive(Default)]
 pub(super) struct Draft {
     pub text: Rope,
+    pub tiles: Vec<Tile>,
+    /// Enter was pressed. It goes out by itself as soon as the daemon has all of its pictures.
+    pub hold: Option<Config>,
     pub revision: u64,
     pub error: Option<String>,
+    /// Why what was pasted is not there. Whoever goes on typing meanwhile must see it too, so only the next paste and the
+    /// message that goes out take it away.
+    pub missing: Option<String>,
     delivery: Delivery,
     /// Some of it is only here, as far as this window knows.
     pub dirty: bool,
     refused: Option<String>,
-    /// The daemon's text, as far as this window knows.
-    stored: Rope,
+    /// The daemon's prompt, as far as this window knows.
+    stored: Prompt,
     /// On its way there.
-    saving: Option<Rope>,
+    saving: Option<Prompt>,
     /// The connection broke while this was on its way. The next load tells whether it arrived.
-    lost: Option<Rope>,
+    lost: Option<Prompt>,
     pub loaded: bool,
     loading: bool,
     /// What came back while a message was on its way.
-    returned: String,
+    returned: Prompt,
 }
 
 impl Draft {
@@ -53,6 +62,48 @@ impl Draft {
         }
     }
 
+    pub fn locked(&self) -> bool {
+        self.sending().is_some() || self.hold.is_some()
+    }
+
+    pub fn pending(&self) -> bool {
+        self.tiles.iter().any(|tile| tile.kept().is_none())
+    }
+
+    fn pictures(&self) -> impl Iterator<Item = Picture> + '_ {
+        self.tiles.iter().filter_map(Tile::kept)
+    }
+
+    pub fn prompt(&self) -> Prompt {
+        Prompt {
+            text: self.text.to_string(),
+            pictures: self.pictures().collect(),
+        }
+    }
+
+    fn matches(&self, prompt: &Prompt) -> bool {
+        self.text == prompt.text.as_str() && self.pictures().eq(prompt.pictures.iter().copied())
+    }
+
+    /// Asked again when the message goes out. What is still being read may be here already.
+    fn limit(&self) -> Option<String> {
+        let pictures: Vec<_> = self.tiles.iter().filter_map(Tile::picture).collect();
+        let count = pictures.len();
+        if count > MAX_PICTURES {
+            return Some(format!(
+                "A message can hold {MAX_PICTURES} pictures. This one has {count}."
+            ));
+        }
+        let bytes = pictures.iter().fold(0u64, |n, p| n.saturating_add(p.bytes));
+        (bytes > MAX_PICTURES_BYTES).then(|| {
+            format!(
+                "A message can hold {} MB of pictures. This one has {} MB.",
+                MAX_PICTURES_BYTES / 1_000_000,
+                bytes.div_ceil(1_000_000)
+            )
+        })
+    }
+
     /// Why the daemon does not have all of it.
     pub fn unsaved(&self) -> Option<&String> {
         self.refused.as_ref().filter(|_| self.dirty)
@@ -60,7 +111,10 @@ impl Draft {
 
     /// What the person sees above it.
     pub fn fault(&self) -> Option<String> {
-        self.error.as_ref().or(self.unsaved()).cloned()
+        (self.error.as_ref())
+            .or(self.missing.as_ref())
+            .or(self.unsaved())
+            .cloned()
     }
 
     /// Nobody knows whether the daemon has this message. It is better to see it twice than to lose it.
@@ -75,63 +129,102 @@ impl Draft {
             return;
         }
         self.text = text;
-        self.dirty = true;
+        self.changed();
+    }
+
+    pub fn changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
+        // Enter was pressed for something else.
+        self.error = self.hold.take().map(|_| CHANGED.into());
+        self.needs_save();
+    }
+
+    pub fn needs_save(&mut self) {
+        self.dirty = true;
         self.delivery = Delivery::Editing;
-        self.error = None;
         self.refused = None;
     }
 
     pub fn discard_if_clean(&mut self) {
-        if !self.dirty && matches!(self.delivery, Delivery::Editing) {
+        if !self.dirty
+            && !self.pending()
+            && self.hold.is_none()
+            && self.error.is_none()
+            && self.missing.is_none()
+            && matches!(self.delivery, Delivery::Editing)
+        {
             *self = Self::default();
         }
     }
 
     /// A message takes the draft that it names with it, so the first load after the connection broke can tell whether
     /// it arrived.
-    fn settle(&mut self, text: &str) {
-        if !matches!(self.delivery, Delivery::Unanswered(_)) {
-        } else if self.stored != text {
-            // Its text was in the draft. What is there now came after it, also when another window wrote it.
-            if self.text == self.stored {
-                self.delivery = Delivery::Editing;
+    fn settle(&mut self, prompt: &Prompt) {
+        if matches!(self.delivery, Delivery::Unanswered(_)) {
+            if self.stored != *prompt {
+                if self.matches(&self.stored) {
+                    self.delivery = Delivery::Editing;
+                }
+            } else if !prompt.is_empty() {
+                self.keep_unanswered();
             }
-        } else if !text.is_empty() {
-            self.keep_unanswered();
         }
     }
 
-    /// The daemon has this text. When it is news, what is unsaved here stays below it.
-    fn take(&mut self, text: &str) {
+    /// The daemon has this now. Each part that is news is joined with what was changed here since the last news.
+    fn take(&mut self, news: &Prompt) {
         if self.sending().is_some() {
             // The message may remove it. The next load is answered after that.
             self.loaded = false;
-        } else if self.stored != text {
-            self.stored = Rope::from(text);
-            let unsaved = self.dirty || matches!(self.delivery, Delivery::Unanswered(_));
-            if unsaved && self.text != self.stored {
-                self.prepend(text);
-            } else {
-                self.edit(self.stored.clone());
-                self.dirty = false;
-            }
+            return;
         }
+        if self.stored == *news {
+            return;
+        }
+        let before = self.prompt();
+        // A message without an answer may never have arrived, so all of it counts as written here.
+        let was = match self.delivery {
+            Delivery::Unanswered(_) => Prompt::default(),
+            _ => self.stored.clone(),
+        };
+        let sent = self.saving.as_ref().or(self.lost.as_ref());
+        let known = |same: fn(&Prompt, &Prompt) -> bool| {
+            same(&self.stored, news) || sent.is_some_and(|sent| same(sent, news))
+        };
+        let same_text = known(|a, b| a.text == b.text);
+        let same_pictures = known(|a, b| a.pictures == b.pictures);
+        if !same_text && before.text != news.text {
+            self.text = if before.text == was.text {
+                Rope::from(news.text.as_str())
+            } else {
+                Rope::from(join(&news.text, &before.text).as_str())
+            };
+        }
+        if !same_pictures {
+            merge(&mut self.tiles, &was.pictures, &news.pictures);
+        }
+        if self.prompt() != before {
+            self.changed();
+        }
+        self.saved(news.clone());
     }
 
-    /// The daemon has this text, which was on its way from here.
-    fn saved(&mut self, text: Rope) {
-        self.dirty = self.text != text || !self.returned.is_empty();
+    fn saved(&mut self, prompt: Prompt) {
+        self.dirty = !self.matches(&prompt) || !self.returned.is_empty();
         self.refused = None;
-        self.stored = text;
+        self.stored = prompt;
     }
 
-    fn prepend(&mut self, text: &str) {
+    fn prepend(&mut self, prompt: &Prompt) {
         if self.sending().is_some() {
-            self.returned = join(text, &self.returned);
+            self.returned = combine(prompt, &self.returned);
             self.dirty = true;
         } else {
-            self.edit(Rope::from(join(text, &self.text.to_string()).as_str()));
+            if !prompt.text.is_empty() {
+                self.text = Rope::from(join(&prompt.text, &self.text.to_string()).as_str());
+            }
+            put_first(&mut self.tiles, &prompt.pictures);
+            self.changed();
         }
     }
 
@@ -147,8 +240,8 @@ impl Draft {
         if self.text.len() > MAX_TEXT {
             return None;
         }
-        let text = self.text.to_string();
-        if text.trim().is_empty() {
+        let prompt = self.prompt();
+        if self.pending() || prompt.is_blank() {
             return None;
         }
         let request = match self.delivery {
@@ -158,21 +251,21 @@ impl Draft {
         };
         self.delivery = Delivery::Sending(request);
         let last = self.saving.as_ref().or(self.lost.as_ref());
-        let was = last.unwrap_or(&self.stored).to_string();
+        let was = last.unwrap_or(&self.stored).clone();
         Some(match place {
             Place::Thread(thread) => Call::Send {
                 request,
                 thread,
                 account: config.account,
                 was,
-                text,
+                prompt,
             },
             Place::NewIn(project) => Call::Start {
                 request,
                 project,
                 config,
                 was,
-                text,
+                prompt,
             },
         })
     }
@@ -182,6 +275,23 @@ pub(super) fn composing(field: &Entity<InputState>, window: &mut Window, cx: &mu
     field.update(cx, |input, cx| {
         input.marked_text_range(window, cx).is_some()
     })
+}
+
+fn extend(first: &mut Vec<Picture>, rest: impl Iterator<Item = Picture>) {
+    for p in rest {
+        if !first.iter().any(|other| other.id == p.id) {
+            first.push(p);
+        }
+    }
+}
+
+pub(super) fn combine(first: &Prompt, second: &Prompt) -> Prompt {
+    let mut pictures = first.pictures.clone();
+    extend(&mut pictures, second.pictures.iter().copied());
+    Prompt {
+        text: join(&first.text, &second.text),
+        pictures,
+    }
 }
 
 pub(super) fn join(first: &str, second: &str) -> String {
@@ -235,25 +345,25 @@ impl Pane {
         let draft = &mut local.draft;
         let before = draft.revision;
         match news {
-            DraftNews::Changed(text) => draft.take(text),
+            DraftNews::Changed(prompt) => draft.take(prompt),
             DraftNews::Loaded(result) => {
                 draft.loading = false;
                 if matches!(result, Err(CallFailed::Unanswered)) {
                     return;
                 }
                 draft.loaded = true;
-                let lost = draft.lost.take();
-                if let Ok(Reply::Draft(text)) = result {
-                    if let Some(arrived) = lost.filter(|lost| lost == text) {
-                        draft.saved(arrived);
+                if let Ok(Reply::Draft(prompt)) = result {
+                    if draft.lost.as_ref() == Some(prompt) {
+                        draft.saved(prompt.clone());
                     }
-                    draft.settle(text);
-                    draft.take(text);
+                    draft.settle(prompt);
+                    draft.take(prompt);
                 }
+                draft.lost = None;
             }
-            DraftNews::Saved(Ok(Reply::Draft(text))) => {
+            DraftNews::Saved(Ok(Reply::Draft(prompt))) => {
+                draft.take(prompt);
                 draft.saving = None;
-                draft.take(text);
             }
             DraftNews::Saved(Ok(_)) => {
                 if let Some(text) = draft.saving.take() {
@@ -277,9 +387,10 @@ impl Pane {
             draft.discard_if_clean();
         } else {
             if draft.revision != before {
+                self.check_tile_focus(window, cx);
                 self.restore_field(window, cx);
             }
-            cx.notify();
+            self.refresh(window, cx);
         }
         if !here || self.debounce.is_none() {
             self.sync_draft(place, cx);
@@ -320,16 +431,17 @@ impl Pane {
         if bytes > MAX_TEXT {
             return self.not_saved(place, too_long(bytes), cx);
         }
+        let prompt = draft.prompt();
         let call = Call::SaveDraft {
             place,
-            was: draft.stored.to_string(),
-            text: draft.text.to_string(),
+            was: draft.stored.clone(),
+            prompt: prompt.clone(),
         };
         if self
             .store
             .update(cx, |store, _| store.draft(place, call, DraftNews::Saved))
         {
-            draft.saving = Some(draft.text.clone());
+            draft.saving = Some(prompt);
         }
     }
 
@@ -348,17 +460,31 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if text.is_empty() {
+        if !text.is_empty() {
+            self.return_prompt(place, &text.into(), window, cx);
+        }
+    }
+
+    pub(super) fn return_prompt(
+        &mut self,
+        place: Place,
+        prompt: &Prompt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if prompt.is_empty() {
             return;
         }
         let draft = &mut self.local.entry(place).or_default().draft;
-        draft.prepend(text);
+        draft.prepend(prompt);
         if draft.sending().is_none() {
             self.forget_refusal();
             if self.place() == Some(place) {
                 // At once: until it is stored, this window alone has it.
                 self.debounce = None;
+                self.check_tile_focus(window, cx);
                 self.restore_field(window, cx);
+                self.sync_settings(window, cx);
             }
             self.sync_draft(place, cx);
             cx.notify();
@@ -380,7 +506,7 @@ impl Pane {
         if composing(&self.field, window, cx)
             || self
                 .current()
-                .is_none_or(|s| s.draft.sending().is_some() || s.configuring)
+                .is_none_or(|s| s.draft.locked() || s.configuring)
         {
             return;
         }
@@ -393,6 +519,13 @@ impl Pane {
         if self.move_to_answer(window, cx) {
             return;
         }
+        let draft = &mut self.local.entry(place).or_default().draft;
+        if let Some(why) = draft.limit() {
+            draft.error = Some(why);
+            cx.notify();
+            return;
+        }
+        let has_tiles = !draft.tiles.is_empty();
         let Some(config) = self.config(cx) else {
             self.pick(Setting::Account, window, cx);
             return;
@@ -406,11 +539,37 @@ impl Pane {
                 .is_some_and(|t| !t.live.background.is_empty())
             {
                 self.pick(Setting::Account, window, cx);
-            } else if bytes > 0 {
+            } else if bytes > 0 || has_tiles {
                 self.configure(config, true, window, cx);
             }
             return;
         }
+        let draft = &mut self.local.entry(place).or_default().draft;
+        if draft.pending() {
+            draft.hold = Some(config);
+            self.debounce = None;
+            self.sync_draft(place, cx);
+        } else {
+            self.submit(place, config, cx);
+        }
+        self.focus_composer(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn release_hold(&mut self, place: Place, cx: &mut Context<Self>) {
+        let draft = &mut self.local.entry(place).or_default().draft;
+        if !draft.pending()
+            && let Some(config) = draft.hold.take()
+        {
+            if let Some(why) = draft.limit() {
+                draft.error = Some(why);
+            } else {
+                self.submit(place, config, cx);
+            }
+        }
+    }
+
+    fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
         let draft = &mut self.local.entry(place).or_default().draft;
         let previous = draft.delivery;
         let Some(call) = draft.begin(place, config) else {
@@ -423,9 +582,9 @@ impl Pane {
             draft.delivery = previous;
             draft.error = Some(format!("Not sent. {}", CallFailed::Offline));
         }
-        self.debounce = None;
-        self.focus_composer(window, cx);
-        cx.notify();
+        if self.place() == Some(place) {
+            self.debounce = None;
+        }
     }
 
     fn sent(
@@ -446,7 +605,6 @@ impl Pane {
                 *draft = Draft::default();
                 if here {
                     self.show(Some(Showing::Thread(*id)), window, cx);
-                    self.focus_composer(window, cx);
                     cx.emit(PaneEvent::Started(*id));
                 }
                 self.local.remove(&place);
@@ -484,7 +642,8 @@ impl Pane {
                             account.name
                         )
                     }
-                    CallFailed::Unanswered => {
+                    // With what comes back it is another message.
+                    CallFailed::Unanswered if returned.is_empty() => {
                         format!("{error} Press Enter to send it again. It is never sent twice.")
                     }
                     _ => error.to_string(),
@@ -494,35 +653,49 @@ impl Pane {
                 }
             }
         }
-        self.return_text(place, &returned, window, cx);
+        if !returned.is_empty() {
+            let error = self
+                .local
+                .get_mut(&place)
+                .and_then(|s| s.draft.error.take());
+            self.return_prompt(place, &returned, window, cx);
+            self.local.entry(place).or_default().draft.error = error;
+        }
         self.close_if_saved(window, cx);
-        cx.notify();
+        self.refresh(window, cx);
     }
 
     pub(super) fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        let Some(item) = cx.read_from_clipboard() else {
-            return;
-        };
         let Some(place) = self.place() else { return };
         let own = self.answer.focus_handle(cx).is_focused(window);
         let draft = &mut self.local.entry(place).or_default().draft;
-        if draft.sending().is_some() && !own {
+        if draft.locked() && !own {
             return;
         }
-        if item
-            .entries()
-            .iter()
-            .any(|e| matches!(e, ClipboardEntry::Image(_)))
-        {
-            draft.error = Some(PICTURE.into());
-            cx.notify();
-        } else if let Some(text) = item.text().filter(|s| !s.is_empty()) {
-            let target = if own { &self.answer } else { &self.field };
-            target.update(cx, |input, cx| {
-                input.replace_text_in_range(None, &text, window, cx)
-            });
-            self.reveal = Some(target.clone());
+        let pasted = clipboard::paste(cx);
+        // A long press repeats words, as in every field, and nothing else.
+        if keys::held(cx) && !matches!(pasted, Pasted::Text(_)) {
+            return;
+        }
+        draft.missing = None;
+        match pasted {
+            Pasted::Text(text) => {
+                let target = if own { &self.answer } else { &self.field };
+                target.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, &text, window, cx)
+                });
+                self.reveal = Some(target.clone());
+            }
+            Pasted::Nothing(why) => {
+                draft.error = None;
+                draft.missing = Some(why);
+                cx.notify();
+            }
+            Pasted::Pictures(sources) if !draft.locked() => {
+                self.attach(place, sources, own, window, cx);
+            }
+            _ => {}
         }
     }
 
@@ -533,10 +706,15 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
-        if key.key == "space" && in_part(window, context::BUTTON) {
+        if key.key == "space"
+            && (in_part(window, context::BUTTON) || in_part(window, context::TILES))
+        {
             return;
         }
-        if key.modifiers.control && key.key == "v" && !key.modifiers.alt && !key.modifiers.platform
+        if ((key.modifiers.control && key.key == "v")
+            || (key.modifiers.shift && key.key == "insert"))
+            && !key.modifiers.alt
+            && !key.modifiers.platform
         {
             self.focus_composer(window, cx);
             self.paste(window, cx);
@@ -549,7 +727,7 @@ impl Pane {
         {
             cx.stop_propagation();
             self.focus_composer(window, cx);
-            if self.current().is_some_and(|s| s.draft.sending().is_none()) {
+            if self.current().is_some_and(|s| !s.draft.locked()) {
                 self.field.update(cx, |input, cx| {
                     input.replace_text_in_range(None, text, window, cx)
                 });

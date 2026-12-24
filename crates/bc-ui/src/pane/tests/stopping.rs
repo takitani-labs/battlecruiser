@@ -4,7 +4,7 @@ use bc_proto::{End, Outcome, Pending, PendingState, RequestId, Transcript};
 fn pending(n: u128, state: PendingState) -> Pending {
     Pending {
         request: RequestId::from_u128(n),
-        text: format!("word{n}"),
+        prompt: format!("word{n}").into(),
         state,
     }
 }
@@ -238,7 +238,7 @@ fn stop_also_recovers_a_send_whose_ack_is_in_flight(cx: &mut TestAppContext) {
     ui.live(Live {
         pending: vec![Pending {
             request,
-            text: "a".into(),
+            prompt: "a".into(),
             state: PendingState::NotSent,
         }],
         ..Default::default()
@@ -403,4 +403,19 @@ fn a_stop_that_fails_does_not_speak_of_a_message(cx: &mut TestAppContext) {
         ui.fault().unwrap(),
         "The connection was lost before the daemon answered."
     );
+}
+
+#[gpui::test]
+fn a_long_press_of_escape_drops_an_accent_and_does_not_stop_the_turn(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, running(Live::default()));
+    ui.update(|p, w, cx| {
+        p.field.update(cx, |field, cx| {
+            field.replace_and_mark_text_in_range(None, "~", None, w, cx);
+        })
+    });
+    ui.hold("escape", 5);
+    assert_eq!(ui.text(), "");
+    assert!(ui.calls.is_empty());
+    ui.keys("a backspace escape");
+    assert!(matches!(ui.next().1, Call::Stop { .. }));
 }

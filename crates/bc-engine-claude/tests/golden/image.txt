@@ -1,0 +1,10 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"9580d6cf-3feb-4c80-907b-5bba816563c3","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"… (116 bytes)"}},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"… (384 bytes)"}},{"type":"text","text":"Compare the two pictures"}]}}
+TurnStarted { by_agent: false }
+Read(9580d6cf-3feb-4c80-907b-5bba816563c3)
+Session("1f392c76-1ef5-4a44-9182-b14cbaeca29c")
+#1 Running Text("I ")
++1 "see 2 pictures."
+#1 Done Text("I see 2 pictures.")
+TurnEnded(Completed)

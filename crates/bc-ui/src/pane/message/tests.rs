@@ -1,5 +1,5 @@
 use super::*;
-use bc_proto::{AccountId, ProjectId, ThreadId};
+use bc_proto::{AccountId, ProjectId, Prompt, ThreadId};
 
 #[test]
 fn draft_and_delivery_transitions() {
@@ -36,15 +36,15 @@ fn draft_and_delivery_transitions() {
                         thread,
                         request,
                         account: config.account,
-                        was: String::new(),
-                        text: text.into()
+                        was: Prompt::default(),
+                        prompt: text.into()
                     },
                     Place::NewIn(project) => Call::Start {
                         project,
                         request,
                         config: config.clone(),
-                        was: String::new(),
-                        text: text.into()
+                        was: Prompt::default(),
+                        prompt: text.into()
                     },
                 }
             );

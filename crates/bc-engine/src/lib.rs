@@ -79,6 +79,8 @@ pub enum Command {
     Message {
         request: RequestId,
         text: String,
+        /// In the person's order. The agent gets them before the text.
+        pictures: Vec<Image>,
     },
     /// `Event::Unread` follows if the agent had not read it.
     TakeBack(RequestId),
@@ -88,6 +90,14 @@ pub enum Command {
         ask: String,
         answer: Answer,
     },
+}
+
+/// A whole picture file, as the vendors' protocols take one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub media_type: &'static str,
+    pub base64: String,
 }
 
 /// An item as the protocol numbers it. Good for the life of the process.

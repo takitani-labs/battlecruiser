@@ -6,6 +6,7 @@ use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count, running, took};
 use crate::marks::{self, Mark};
+use crate::previews::View;
 use crate::theme::{Palette, Themed as _};
 use crate::widgets::{self, Type as _};
 use bc_proto::{AccountId, PendingState, Status};
@@ -65,12 +66,13 @@ impl Draw<'_, '_> {
         let key = self.row.key;
         match &self.row.kind {
             Kind::Message {
+                pictures,
                 account,
                 pending,
                 last,
                 lines,
                 ..
-            } => self.message(*account, *pending, *last, *lines),
+            } => self.message(pictures, *account, *pending, *last, *lines),
             Kind::Markdown {
                 segment,
                 thinking,
@@ -272,6 +274,7 @@ impl Draw<'_, '_> {
 
     fn message(
         &self,
+        pictures: &[bc_proto::Picture],
         account: AccountId,
         pending: Option<PendingState>,
         last: bool,
@@ -292,7 +295,44 @@ impl Draw<'_, '_> {
             .when(first, |d| d.pt(px(5.)))
             .when(last, |d| d.pb(px(6.)))
             .t14()
-            .child(self.plain().max_w(px(664.)));
+            .when(!pictures.is_empty(), |d| {
+                let photos = pictures.iter().enumerate().map(|(index, picture)| {
+                    let (width, height) = crate::picture::small_size(picture.width, picture.height);
+                    div()
+                        .id(("picture", index))
+                        .debug_selector(move || format!("picture-{index}"))
+                        .w(px(width as f32 * 0.8))
+                        .h(px(height as f32 * 0.8))
+                        .max_w_full()
+                        .flex_none()
+                        .cursor_pointer()
+                        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.open_picture(key, index, cx)),
+                        )
+                        .child(self.view.previews.read(cx).show(
+                            View::Transcript,
+                            (*picture).into(),
+                            gpui::ObjectFit::Contain,
+                            cx,
+                        ))
+                });
+                d.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .children(photos)
+                        .when(!self.row.text().is_empty(), |d| d.pb(px(6.))),
+                )
+            })
+            .when(pictures.is_empty() || !self.row.text().is_empty(), |d| {
+                d.child(self.plain().max_w(px(664.)))
+            });
         if lines > 8 && last {
             let label = if expanded {
                 "Show 8 lines".into()
@@ -333,6 +373,7 @@ impl Draw<'_, '_> {
                 };
                 block = block.child(
                     div()
+                        .debug_selector(|| "pending".into())
                         .pr(px(12.))
                         .pt(px(6.))
                         .max_w(px(240.))

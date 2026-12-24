@@ -3,6 +3,7 @@
 mod add_project;
 mod dialog;
 mod folders;
+mod pictures;
 mod sidebar;
 mod start;
 #[cfg(test)]
@@ -17,8 +18,8 @@ use crate::widgets::{Look, Type as _, button, reveal_caret};
 use bc_proto::{ProjectId, Thread, ThreadId};
 use dialog::Layer;
 use gpui::{
-    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -66,11 +67,22 @@ impl Shell {
             cx.subscribe_in(&threads, window, |this, _, id, window, cx| {
                 this.open(Showing::Thread(*id), window, cx);
             }),
-            cx.subscribe(&pane, |this, _, event, cx| {
-                let PaneEvent::Started(id) = event;
-                this.threads
-                    .update(cx, |list, cx| list.select(Some(*id), false, cx));
-                cx.notify();
+            cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
+                PaneEvent::Started(id) => {
+                    this.threads
+                        .update(cx, |list, cx| list.select(Some(*id), false, cx));
+                    cx.notify();
+                }
+                PaneEvent::Pictures(photos, index) => {
+                    this.pictures(photos.clone(), *index, window, cx)
+                }
+            }),
+            cx.subscribe(&store, |this, store, event, cx| {
+                if *event == crate::store::StoreEvent::Link
+                    && *store.read(cx).link() == crate::store::Link::Online
+                {
+                    this.reconnect_picture(cx);
+                }
             }),
             cx.subscribe(&filter, |this, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -365,6 +377,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.load_picture(window, cx);
         if std::mem::take(&mut self.pasted) {
             reveal_caret(window.focused_input(cx), window, cx);
         }
@@ -414,9 +427,23 @@ impl Render for Shell {
             .t13()
             .key_context(context::SHELL)
             .track_focus(&self.focus)
-            .capture_action(cx.listener(|s, _: &Paste, _, cx| {
-                s.pasted = true;
-                cx.notify();
+            .capture_key_up(|_, _, cx| keys::released(cx))
+            .capture_action(cx.listener(|s, _: &Paste, window, cx| {
+                if in_part(window, context::COMPOSER) || in_part(window, context::CARD) {
+                    return;
+                }
+                cx.stop_propagation();
+                // Every other field has one line.
+                let text = crate::clipboard::text(cx).map(|text| text.replace('\n', ""));
+                if let Some(text) = text.filter(|text| !text.is_empty())
+                    && let Some(field) = window.focused_input(cx)
+                {
+                    field.update(cx, |field, cx| {
+                        field.replace_text_in_range(None, &text, window, cx)
+                    });
+                    s.pasted = true;
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(|s, _: &keys::StopTurn, _, cx| {

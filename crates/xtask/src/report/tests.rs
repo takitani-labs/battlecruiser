@@ -6,7 +6,8 @@ const LOG: &str = r#"{"step":"key","draws":1,"p50_ms":1.2,"p95_ms":1.2,"max_ms":
 {"step":"scroll","draws":200,"p50_ms":1.5,"p95_ms":3.2,"max_ms":4.0}
 {"step":"load","thread":10,"items":10002,"threads":1000}
 {"step":"scroll","draws":300,"p50_ms":1.5,"p95_ms":3.3,"max_ms":5.0}
-{"step":"send","draws":180,"p50_ms":1.5,"p95_ms":3.4,"max_ms":6.0}"#;
+{"step":"send","draws":180,"p50_ms":1.5,"p95_ms":3.4,"max_ms":6.0}
+{"step":"paste","ms":40.5}"#;
 
 fn launch(software: bool, first_frame_ms: f64, window_mb: f64, daemon_mb: f64) -> Launch {
     Launch {
@@ -75,6 +76,8 @@ fn frame_lists_keep_both_directions_and_require_the_whole_workload() {
         LOG.replace("3.4", "null"),
         LOG.replace("3.4", "8"),
         LOG.replace("180", "0"),
+        LOG.replace("40.5", "null"),
+        LOG.replace("paste", "send"),
         format!("{LOG}\n{{}}"),
         "no frames".into(),
     ] {
@@ -108,6 +111,17 @@ fn both_renderers_gate_launch_memory_and_idle() {
         r.first_frame_ms = launch;
         r.total_mb = rss;
         assert_eq!(r.failures().len(), 3);
+    }
+}
+
+#[test]
+fn a_paste_has_a_limit_on_both_renderers() {
+    for (software, limit) in [(false, 100.), (true, 1000.)] {
+        let mut r = report(software, LOG).unwrap();
+        r.draws.as_mut().unwrap().paste_ms = limit;
+        let failures = r.failures();
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].contains("pasted picture"));
     }
 }
 

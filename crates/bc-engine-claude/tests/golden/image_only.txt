@@ -1,0 +1,10 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"28f9ebda-1384-458d-bb02-5fa3b633c14b","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"… (116 bytes)"}}]}}
+TurnStarted { by_agent: false }
+Read(28f9ebda-1384-458d-bb02-5fa3b633c14b)
+Session("999b638e-b896-450f-8db7-2cbeabd6238e")
+#1 Running Text("I ")
++1 "see one picture."
+#1 Done Text("I see one picture.")
+TurnEnded(Completed)

@@ -16,7 +16,8 @@ struct Walk {
     handed: HashSet<RequestId>,
     stopped: HashSet<RequestId>,
     outstanding: HashMap<Token, Option<RequestId>>,
-    messages: HashSet<RequestId>,
+    messages: HashMap<RequestId, Prompt>,
+    read: Vec<RequestId>,
     finished: BTreeMap<TurnId, End>,
     key: u64,
     number: u64,
@@ -46,7 +47,7 @@ impl Walk {
                                         self.windows.insert(id, t);
                                     }
                                     Ok(Reply::Done) if back.is_some() => {
-                                        self.messages.remove(&back.unwrap());
+                                        assert!(self.messages.remove(&back.unwrap()).is_some());
                                     }
                                     _ => {}
                                 }
@@ -69,8 +70,10 @@ impl Walk {
                 Out::Control(_, control) => {
                     assert!(self.agent.up);
                     match control {
-                        Control::Command(Command::Message { request, .. }) => {
+                        Control::Message { request, prompt } => {
+                            assert_eq!(prompt, self.messages[&request]);
                             assert!(self.handed.insert(request));
+                            assert!(self.agent.queue.iter().all(|earlier| *earlier < request));
                             assert!(!self.stopped.contains(&request) && !self.agent.leaving);
                             self.agent.queue.push(request);
                         }
@@ -84,14 +87,31 @@ impl Walk {
         }
     }
 
+    fn message(&mut self, c: &mut Core, client: Client, mut call: Call, random: u64) {
+        let (Call::Start {
+            request, prompt, ..
+        }
+        | Call::Send {
+            request, prompt, ..
+        }) = &mut call
+        else {
+            unreachable!()
+        };
+        let first = (random >> 24) as u8;
+        let count = (random >> 32) as u8 % 4;
+        prompt.pictures = (0..count).map(|i| picture(first.wrapping_sub(i))).collect();
+        if count > 0 && random & 256 != 0 {
+            prompt.text.clear();
+        }
+        assert!(self.messages.insert(*request, prompt.clone()).is_none());
+        self.call(c, client, call);
+    }
+
     fn call(&mut self, c: &mut Core, client: Client, call: Call) {
         self.number += 1;
         let token = Token(client, self.number);
         let mut back = None;
         match call {
-            Call::Start { request, .. } | Call::Send { request, .. } => {
-                self.messages.insert(request);
-            }
             Call::Stop { .. } => {
                 for p in &self.windows[&1].live.pending {
                     self.stopped.insert(p.request);
@@ -106,6 +126,9 @@ impl Walk {
 
     fn event(&mut self, c: &mut Core, event: Event) {
         if !self.agent.leaving {
+            if let Event::Read(id) = event {
+                self.read.push(id);
+            }
             match event {
                 Event::Read(id) | Event::Unread(id) => self.agent.queue.retain(|r| *r != id),
                 Event::TurnStarted { .. } => self.agent.active = true,
@@ -183,22 +206,22 @@ impl Walk {
         let mut places = HashSet::new();
         for p in &all.live.pending {
             assert!(places.insert(p.request));
+            assert_eq!(p.prompt, self.messages[&p.request]);
             if p.state == PendingState::Waiting {
                 assert!(all.page.turns.last().unwrap().end.is_none());
                 assert!(self.agent.leaving || self.agent.queue.contains(&p.request));
             }
         }
+        let mut read = self.read.iter();
         for i in &all.page.items {
-            if let Content::User(s) = &i.content {
-                let n = if let Some(num) = s.strip_prefix('m') {
-                    num.parse().unwrap()
-                } else {
-                    1
-                };
-                assert!(places.insert(req(n)));
+            if let Content::User(said) = &i.content {
+                let request = read.next().unwrap();
+                assert!(places.insert(*request));
+                assert_eq!(said, &self.messages[request]);
             }
         }
-        assert_eq!(places, self.messages);
+        assert_eq!(read.next(), None);
+        assert_eq!(places.len(), self.messages.len());
         for turn in &all.page.turns {
             if let Some(end) = &turn.end {
                 assert_eq!(
@@ -256,7 +279,8 @@ impl Walk {
                         agent.up = true;
                     }
                     Out::Control(_, Control::Retire { .. }) => agent.leaving = true,
-                    Out::Control(_, Control::Command(Command::Message { request, .. })) => {
+                    Out::Control(_, Control::Message { request, prompt }) => {
+                        assert_eq!(prompt, self.messages[&request]);
                         assert!(
                             !self.handed.contains(&request) && !self.stopped.contains(&request)
                         );
@@ -375,7 +399,7 @@ impl Walk {
                     self.event(c, Event::Read(a.queue[0]))
                 }
             }
-            _ => self.call(c, client, send(n, account)),
+            _ => self.message(c, client, send(n, account), x),
         }
     }
 }
@@ -393,7 +417,7 @@ fn simulate(seed: u64) {
         for _ in 0..20 {
             let mut w = Walk::default();
             c.page_size = 8;
-            w.call(&mut c, 1, start());
+            w.message(&mut c, 1, start(), random);
             for id in 1..=2 {
                 w.call(&mut c, id, Call::Open { thread: T });
             }

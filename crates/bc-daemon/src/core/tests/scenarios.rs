@@ -7,10 +7,10 @@ fn start_send_read_and_idempotence() {
     assert_eq!(launches(&out)[0].cwd, "/p");
     assert_eq!(
         commands(&out),
-        [&Control::Command(Command::Message {
+        [&Control::Message {
             request: req(1),
-            text: "  \n  /test is a command\nmore".into()
-        })]
+            prompt: "  \n  /test is a command\nmore".into()
+        }]
     );
     assert_eq!(reply(out, 1), Ok(Reply::Thread(T)));
     assert_eq!(c.row().title, "/test is a command");
@@ -21,10 +21,10 @@ fn start_send_read_and_idempotence() {
     let out = c.call_as(1, send(2, A));
     assert_eq!(
         commands(&out),
-        [&Control::Command(Command::Message {
+        [&Control::Message {
             request: req(2),
-            text: "m2".into()
-        })]
+            prompt: "m2".into()
+        }]
     );
     assert!(launches(&out).is_empty());
     assert_eq!(reply(out, 1), Ok(Reply::Done));
@@ -62,8 +62,8 @@ fn title_cuts_at_words_and_at_unicode_boundaries() {
             request: req(9),
             project: P,
             config: config(A),
-            was: String::new(),
-            text,
+            was: Prompt::default(),
+            prompt: text.into(),
         });
         assert_eq!(c.row().title, title);
     }
@@ -448,14 +448,14 @@ fn queued_messages_all_go_once_after_exit() {
     assert_eq!(
         commands(&out),
         [
-            &Control::Command(Command::Message {
+            &Control::Message {
                 request: req(2),
-                text: "m2".into()
-            }),
-            &Control::Command(Command::Message {
+                prompt: "m2".into()
+            },
+            &Control::Message {
                 request: req(4),
-                text: "m4".into()
-            })
+                prompt: "m4".into()
+            }
         ]
     );
 }
@@ -556,24 +556,24 @@ fn a_draft_is_replaced_only_by_a_window_that_knew_it() {
         let save = |was: &str, text: &str| Call::SaveDraft {
             place,
             was: was.into(),
-            text: text.into(),
+            prompt: text.into(),
         };
         let message = |n: u128, was: &str| {
-            let (request, was, text) = (req(n), was.into(), "m".into());
+            let (request, was, prompt) = (req(n), was.into(), "m".into());
             match place {
                 Place::Thread(thread) => Call::Send {
                     request,
                     thread,
                     account: A,
                     was,
-                    text,
+                    prompt,
                 },
                 Place::NewIn(project) => Call::Start {
                     request,
                     project,
                     config: config(A),
                     was,
-                    text,
+                    prompt,
                 },
             }
         };
@@ -590,7 +590,7 @@ fn a_draft_is_replaced_only_by_a_window_that_knew_it() {
             (message(n + 1, "m"), "", Some("")),
         ] {
             let saved = match &call {
-                Call::SaveDraft { text, .. } if text == draft => Some(Reply::Done),
+                Call::SaveDraft { prompt, .. } if prompt.text == draft => Some(Reply::Done),
                 Call::SaveDraft { .. } => Some(Reply::Draft(draft.into())),
                 _ => None,
             };
@@ -599,8 +599,8 @@ fn a_draft_is_replaced_only_by_a_window_that_knew_it() {
                 Out::Send(to, m) if matches!(**m, ServerMsg::Draft { .. }) => Some((&**to, &**m)),
                 _ => None,
             });
-            let text = heard.unwrap_or_default().into();
-            let news = ServerMsg::Draft { place, text };
+            let prompt = heard.unwrap_or_default().into();
+            let news = ServerMsg::Draft { place, prompt };
             assert_eq!(told, heard.map(|_| (&[2][..], &news)));
             if let Some(saved) = saved {
                 assert_eq!(reply(out, 2), Ok(saved));
@@ -649,8 +649,8 @@ fn a_limit_shows_until_a_later_turn_or_another_account() {
         request: req(9),
         project: P,
         config: config(A),
-        was: String::new(),
-        text: "other".into(),
+        was: Prompt::default(),
+        prompt: "other".into(),
     };
     let limit = Event::TurnEnded(Outcome::Failed(Failure::Limit {
         name: "limit".into(),
@@ -673,4 +673,95 @@ fn a_limit_shows_until_a_later_turn_or_another_account() {
     assert_eq!(later, None);
     c.ok(configure(B));
     assert_eq!(c.row().state, State::Idle);
+}
+
+#[test]
+fn pictures_supply_a_title_only_when_text_does_not() {
+    for (text, count, title) in [
+        ("", 1, "Picture"),
+        (" \n", 3, "3 pictures"),
+        ("\n  Compare these  \nplease", 3, "Compare these"),
+    ] {
+        let mut c = empty();
+        let prompt = Prompt {
+            text: text.into(),
+            pictures: (1..=count).rev().map(picture).collect(),
+        };
+        c.ok(Call::Start {
+            request: req(1),
+            project: P,
+            config: config(A),
+            was: Prompt::default(),
+            prompt: prompt.clone(),
+        });
+        assert_eq!(c.row().title, title);
+        assert_eq!(c.current().live.pending[0].prompt, prompt);
+        c.ev(begin());
+        c.ev(Event::Read(req(1)));
+        assert_eq!(c.current().page.items[0].content, Content::User(prompt));
+    }
+}
+
+#[test]
+fn invalid_messages_do_not_start_a_turn_or_clear_the_draft() {
+    let mut c = empty();
+    let draft = Prompt::from("saved");
+    let place = Place::NewIn(P);
+    c.ok(Call::SaveDraft {
+        place,
+        was: Prompt::default(),
+        prompt: draft.clone(),
+    });
+    let start = |prompt| Call::Start {
+        project: P,
+        config: config(A),
+        request: req(1),
+        was: draft.clone(),
+        prompt,
+    };
+    assert_eq!(c.err(start(" \n".into())), ErrorCode::Internal);
+    let mut limit = (0..MAX_PICTURES)
+        .map(|i| picture(i as u8))
+        .collect::<Vec<_>>();
+    let mut too_many = limit.clone();
+    too_many.push(picture(99));
+    for p in &mut limit {
+        p.bytes = MAX_PICTURES_BYTES / MAX_PICTURES as u64;
+    }
+    let mut too_big = limit.clone();
+    too_big[0].bytes += 1;
+    let duplicate = Picture {
+        width: 1,
+        ..picture(7)
+    };
+    for pictures in [too_many, too_big, vec![picture(7), duplicate]] {
+        assert_eq!(
+            c.err(start(Prompt {
+                text: "test".into(),
+                pictures
+            })),
+            ErrorCode::NotAPicture
+        );
+    }
+    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(draft.clone()));
+    assert_eq!(
+        c.ok(start(Prompt {
+            text: String::new(),
+            pictures: limit
+        })),
+        Reply::Thread(T)
+    );
+    let before = c.current();
+    let mut call = send(2, A);
+    if let Call::Send { prompt, .. } = &mut call {
+        prompt.pictures = vec![
+            picture(1),
+            Picture {
+                bytes: u64::MAX,
+                ..picture(2)
+            },
+        ];
+    }
+    assert_eq!(c.err(call), ErrorCode::NotAPicture);
+    assert_eq!(c.current(), before);
 }

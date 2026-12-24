@@ -1,0 +1,191 @@
+//! The pictures that people wrote about, as files named by what is in them. One that is there is whole and never changes.
+
+use base64::{Engine as _, prelude::BASE64_STANDARD};
+use bc_engine::Image;
+use bc_proto::{CallError, ErrorCode, MAX_PICTURE_BYTES, Picture, PictureId};
+use sha2::{Digest as _, Sha256};
+use std::fs::{self, DirBuilder, File};
+use std::io::{self, ErrorKind, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+pub struct Pictures {
+    dir: PathBuf,
+    /// One at a time: two windows can hand over the same picture at once.
+    writing: Mutex<()>,
+}
+
+/// What a file is says its start. Its name or the program it came from can be wrong.
+fn media_type(file: &[u8]) -> Option<&'static str> {
+    match file {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+fn digest(file: &[u8]) -> PictureId {
+    PictureId(Sha256::digest(file).into())
+}
+
+fn no_picture(message: String) -> CallError {
+    CallError {
+        code: ErrorCode::NotAPicture,
+        message,
+    }
+}
+
+fn file(base64: &str) -> Result<Vec<u8>, CallError> {
+    let file = BASE64_STANDARD
+        .decode(base64)
+        .map_err(|_| no_picture("The picture arrived damaged. Try adding it again.".into()))?;
+    if file.len() > MAX_PICTURE_BYTES {
+        let most = MAX_PICTURE_BYTES / 1_000_000;
+        return Err(no_picture(format!("A picture can have {most} MB at most.")));
+    }
+    if media_type(&file).is_none() {
+        return Err(no_picture(
+            "Only PNG, JPEG, GIF and WebP pictures can be sent.".into(),
+        ));
+    }
+    Ok(file)
+}
+
+fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let part = path.with_extension("part");
+    if let Err(error) = fs::remove_file(&part)
+        && error.kind() != ErrorKind::NotFound
+    {
+        return Err(error);
+    }
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&part)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&part, path)
+}
+
+impl Pictures {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            writing: Mutex::default(),
+        }
+    }
+
+    fn path(&self, id: PictureId, small: bool) -> PathBuf {
+        let end = if small { ".small" } else { "" };
+        self.dir.join(format!("{id}{end}"))
+    }
+
+    pub fn keep(
+        &self,
+        data: &str,
+        small: Option<&str>,
+        width: u32,
+        height: u32,
+    ) -> Result<Picture, CallError> {
+        let data = file(data)?;
+        let small = small.map(file).transpose()?;
+        let id = digest(&data);
+        self.write(id, &data, small.as_deref())
+            .map_err(|error| CallError {
+                code: ErrorCode::Internal,
+                message: format!("The picture could not be stored: {error}"),
+            })?;
+        Ok(Picture {
+            id,
+            width,
+            height,
+            bytes: data.len() as u64,
+        })
+    }
+
+    fn write(&self, id: PictureId, data: &[u8], small: Option<&[u8]>) -> io::Result<()> {
+        let path = self.path(id, false);
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let have_original = fs::read(&path).is_ok_and(|kept| kept == data);
+        let small = small.filter(|_| !self.path(id, true).is_file());
+        if have_original && small.is_none() {
+            return Ok(());
+        }
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.dir)?;
+        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
+        if let Some(small) = small {
+            put(&self.path(id, true), small)?;
+        }
+        if !have_original {
+            put(&path, data)?;
+        }
+        // A message that names the picture may be on disk a moment later.
+        File::open(&self.dir)?.sync_all()
+    }
+
+    /// The version for lists where there is one.
+    fn read(&self, id: PictureId, small: bool) -> io::Result<Vec<u8>> {
+        match fs::read(self.path(id, small)) {
+            Err(error) if small && error.kind() == ErrorKind::NotFound => self.read(id, false),
+            result => result,
+        }
+    }
+
+    pub fn data(&self, id: PictureId, small: bool) -> Result<String, CallError> {
+        match self.read(id, small) {
+            Ok(file) => Ok(BASE64_STANDARD.encode(file)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Err(CallError {
+                code: ErrorCode::NotFound,
+                message: "This picture is no longer there.".into(),
+            }),
+            Err(error) => Err(CallError {
+                code: ErrorCode::Internal,
+                message: format!("This picture can't be read: {error}"),
+            }),
+        }
+    }
+
+    /// In the order in which the message has them.
+    pub fn images(&self, pictures: &[Picture]) -> io::Result<Vec<Image>> {
+        let image = |picture: &Picture| {
+            let file = self.read(picture.id, false)?;
+            // The agent sees what the person sent, or nothing.
+            if digest(&file) != picture.id {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "The file of a picture was changed",
+                ));
+            }
+            let media_type = media_type(&file).ok_or(ErrorKind::InvalidData)?;
+            Ok(Image {
+                media_type,
+                base64: BASE64_STANDARD.encode(file),
+            })
+        };
+        pictures.iter().map(image).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

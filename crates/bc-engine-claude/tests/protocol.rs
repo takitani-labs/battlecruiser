@@ -2,7 +2,7 @@
 
 mod common;
 
-use bc_engine::{Command, Cx, Event, Key, Protocol};
+use bc_engine::{Command, Cx, Event, Image, Key, Protocol};
 use bc_proto::{Answer, Ask, Content, Failure, Model, Outcome, RequestId, Status};
 use serde_json::{Value, json};
 
@@ -34,6 +34,7 @@ fn message(wire: &mut dyn Protocol, id: u128) -> RequestId {
         Command::Message {
             request,
             text: text.into(),
+            pictures: vec![],
         },
     );
     assert_eq!(
@@ -420,4 +421,85 @@ fn half_an_emoji_does_not_lose_its_line() {
         [Event::TurnEnded(Outcome::Completed)]
     );
     assert_eq!(raw(r#"{"type":"result","result":"\ud83"#), []);
+}
+
+#[test]
+fn user_lines_put_pictures_first_and_keep_the_command_last() {
+    let png = Image {
+        media_type: "image/png",
+        base64: "iVBORw0KGgo=".into(),
+    };
+    let jpeg = Image {
+        media_type: "image/jpeg",
+        base64: "/9j/".into(),
+    };
+    let a = r#"{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}"#;
+    let b =
+        r#"{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"/9j/"}}"#;
+    let words = r#"{"type":"text","text":"look\nhere"}"#;
+    let blank = r#"{"type":"text","text":" \t\n"}"#;
+    let compact = r#"{"type":"text","text":"/compact"}"#;
+    for (pictures, text, expected) in [
+        (vec![jpeg, png.clone()], "look\nhere", vec![b, a, words]),
+        (vec![png.clone()], "", vec![a]),
+        (vec![png.clone()], " \t\n", vec![a]),
+        (vec![png], "/compact", vec![a, compact]),
+        (vec![], "look\nhere", vec![words]),
+        (vec![], " \t\n", vec![blank]),
+        (vec![], "", vec![r#"{"type":"text","text":""}"#]),
+    ] {
+        let mut cx = Cx::default();
+        common::wire().command(
+            Command::Message {
+                request: RequestId::from_u128(1),
+                text: text.into(),
+                pictures,
+            },
+            &mut cx,
+        );
+        let head = r#"{"type":"user","uuid":"00000000-0000-0000-0000-000000000001","parent_tool_use_id":null,"message":{"role":"user","content":["#;
+        assert_eq!(cx.lines, [format!("{head}{}]}}}}", expected.join(","))]);
+        assert!(cx.events.is_empty());
+    }
+}
+
+#[test]
+fn a_removed_picture_warns_once_and_never_supplies_an_error_hint() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    let removed = json!({"type":"assistant","is_api_error_message":true,"api_error":"media_removed",
+        "message":{"model":"<synthetic>","content":[]}});
+    let id = message(w, 1);
+    line(w, lifecycle(id, "started"));
+    assert!(matches!(line(w, removed.clone()).as_slice(), [Event::Item {
+        parent: None, status: Status::Done, content: Content::Notice(bc_proto::Notice::Said {
+            warning: true, text
+        }), ..
+    }] if text.contains("picture")));
+    let ends_without_a_hint = |w: &mut dyn Protocol| {
+        let end = json!({"type":"result","subtype":"error","terminal_reason":"disconnected"});
+        let message = "disconnected".into();
+        let failed = Outcome::Failed(Failure::Agent { message });
+        assert_eq!(line(w, end), [Event::TurnEnded(failed)]);
+    };
+    ends_without_a_hint(w);
+    let id = message(w, 2);
+    line(w, lifecycle(id, "started"));
+    assert!(line(w, removed).is_empty());
+    ends_without_a_hint(w);
+    assert!(
+        line(
+            w,
+            json!({"type":"assistant","is_api_error_message":true,
+        "api_error":"usage_limit_reached","message":{"content":[]}})
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        line(w, json!({"type":"result","subtype":"error"})),
+        [Event::TurnEnded(Outcome::Failed(Failure::Limit {
+            name: "usage limit".into(),
+            until: None
+        }))]
+    );
 }

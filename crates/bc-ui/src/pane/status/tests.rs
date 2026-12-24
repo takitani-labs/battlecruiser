@@ -124,7 +124,7 @@ fn the_last_running_call_yields_to_an_unread_message() {
     ] {
         t.live.pending = vec![Pending {
             request: RequestId::nil(),
-            text: String::new(),
+            prompt: Default::default(),
             state,
         }];
         assert_eq!(

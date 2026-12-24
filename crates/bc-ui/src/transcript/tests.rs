@@ -1,4 +1,5 @@
 mod opening;
+mod pictures;
 mod selection;
 mod updates;
 
@@ -119,7 +120,10 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
         store
     });
     let sent = sent.unwrap();
-    let (view, cx) = cx.add_window_view(|window, cx| Transcript::new(store.clone(), window, cx));
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let previews = cx.new(|cx| Previews::new(store.clone(), window, cx));
+        Transcript::new(store.clone(), previews, window, cx)
+    });
     cx.simulate_resize(size(px(900.), px(400.)));
     let open = store.update(cx, |s, cx| s.conversation(THREAD, cx));
     view.update_in(cx, |v, window, cx| {
@@ -130,6 +134,9 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
     store.update(cx, |_, cx| {
         cx.subscribe(&view, move |_, _, event: &TranscriptEvent, _| {
             tx.try_send(match event {
+                TranscriptEvent::Pictures(pictures, index) => {
+                    format!("photo {index}/{}", pictures.len())
+                }
                 TranscriptEvent::TakeBack(request) => request.to_string(),
                 TranscriptEvent::PickAccount => "pick".into(),
                 TranscriptEvent::Leave => "leave".into(),
@@ -336,7 +343,7 @@ fn enter_asks_to_take_a_message_back(cx: &mut TestAppContext) {
     let request = RequestId::new_v4();
     t.live.pending.push(Pending {
         request,
-        text: "follow up".into(),
+        prompt: "follow up".into(),
         state: PendingState::Waiting,
     });
     let (f, cx) = setup(cx, t);

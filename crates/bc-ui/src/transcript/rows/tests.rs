@@ -267,7 +267,7 @@ fn accounts_notices_agent_and_pending() {
         t.live.pending.push(Pending {
             request: RequestId::new_v4(),
             state,
-            text: "later".into(),
+            prompt: "later".into(),
         });
     }
     let rows = build(&mut m, &t);
@@ -295,7 +295,7 @@ fn accounts_notices_agent_and_pending() {
 fn prompt_and_thinking_expand_independently() {
     let mut t = transcript("uhe");
     let mut m = Model::default();
-    t.page.items[0].content = Content::User("**plain**\n".repeat(214));
+    t.page.items[0].content = Content::User("**plain**\n".repeat(214).into());
     let initial = build(&mut m, &t);
     assert_eq!(kinds(&initial), "uh");
     assert_eq!(initial[0].text().lines().count(), 8);

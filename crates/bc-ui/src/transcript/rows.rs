@@ -38,6 +38,7 @@ pub struct Row {
 #[derive(Debug, PartialEq)]
 pub enum Kind {
     Message {
+        pictures: Box<[Picture]>,
         text: SharedString,
         account: AccountId,
         pending: Option<PendingState>,
@@ -224,7 +225,7 @@ impl Model {
         for p in &transcript.live.pending {
             self.message(
                 |i| Key::Pending(p.request, i),
-                &p.text,
+                &p.prompt,
                 account,
                 Some(p.state),
                 rows,
@@ -235,7 +236,9 @@ impl Model {
     fn item(&self, item: &Item, account: AccountId, rows: &mut Vec<Row>) {
         let id = item.id;
         match &item.content {
-            Content::User(text) => self.message(|i| Key::Message(id, i), text, account, None, rows),
+            Content::User(prompt) => {
+                self.message(|i| Key::Message(id, i), prompt, account, None, rows)
+            }
             Content::Text(_) | Content::Thinking(_) => {
                 let thinking = matches!(item.content, Content::Thinking(_));
                 if let Content::Thinking(text) = &item.content {
@@ -328,11 +331,13 @@ impl Model {
     fn message(
         &self,
         key: impl Fn(usize) -> Key,
-        text: &str,
+        prompt: &Prompt,
         account: AccountId,
         pending: Option<PendingState>,
         rows: &mut Vec<Row>,
     ) {
+        let text = prompt.text.as_str();
+        let mut pictures = prompt.pictures.clone().into_boxed_slice();
         let lines = text.lines().count();
         let visible = if lines > 8 && !self.open.contains(&key(0)) {
             text.match_indices('\n')
@@ -346,6 +351,7 @@ impl Model {
             rows.push(Row {
                 key: key(i),
                 kind: Kind::Message {
+                    pictures: std::mem::take(&mut pictures),
                     text: visible[r].into(),
                     account,
                     pending,

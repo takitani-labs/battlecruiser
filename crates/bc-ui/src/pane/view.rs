@@ -8,14 +8,14 @@ use crate::format::short_path;
 use crate::keys::{self, context};
 use crate::marks::flag;
 use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, chip, hoist, popover};
+use crate::widgets::{Look, Type as _, button, chip, hoist, input, popover};
 use bc_proto::{AccountId, Call, Place, ProjectId};
 use gpui::{
     Anchor, AnyView, Context, Div, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::input::{Enter, Escape, Input, Paste};
+use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
 
 impl Pane {
     fn header(&self, cx: &Context<Self>) -> Div {
@@ -167,7 +167,7 @@ impl Pane {
             })
     }
 
-    fn deck(&self, cx: &Context<Self>) -> Div {
+    fn deck(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let store = self.store.read(cx);
         let config = self.config(cx);
@@ -192,7 +192,7 @@ impl Pane {
         let effort = config
             .and_then(|c| c.effort)
             .unwrap_or_else(|| "Default effort".into());
-        let sending = self.current().is_some_and(|s| s.draft.sending().is_some());
+        let sending = self.current().is_some_and(|s| s.draft.locked());
         let off = sending || self.current().is_some_and(|s| s.configuring) || account.is_none();
         let look = if off {
             Look::Off
@@ -226,9 +226,27 @@ impl Pane {
                     this.send(window, cx);
                 }
             }))
+            .capture_action(
+                cx.listener(|this, _: &MoveUp, window, cx| this.focus_tiles(true, window, cx)),
+            )
+            .capture_action(
+                cx.listener(|this, _: &Backspace, window, cx| this.focus_tiles(false, window, cx)),
+            )
             .capture_action(cx.listener(|this, _: &Paste, window, cx| this.paste(window, cx)))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                if composing(&this.field, window, cx) {
+                if let Some(place) = this.place()
+                    && this
+                        .local
+                        .entry(place)
+                        .or_default()
+                        .draft
+                        .hold
+                        .take()
+                        .is_some()
+                {
+                    cx.stop_propagation();
+                    cx.notify();
+                } else if composing(&this.field, window, cx) {
                     this.restore_field(window, cx);
                     cx.stop_propagation();
                 }
@@ -237,12 +255,15 @@ impl Pane {
                 if this.menu.is_some() {
                     this.focus_composer(window, cx);
                 } else if this.field.read(cx).text().len() == 0
+                    && this.current().is_some_and(|s| s.draft.tiles.is_empty())
                     && this
                         .conversation(cx)
                         .is_some_and(|t| t.live.asks.is_empty())
                     && this.running(cx)
                 {
-                    this.stop_turn(cx);
+                    if !keys::held(cx) {
+                        this.stop_turn(cx);
+                    }
                 } else {
                     cx.propagate();
                 }
@@ -253,15 +274,11 @@ impl Pane {
             .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| {
                 this.transcript.update(cx, |t, cx| t.page(true, cx))
             }))
-            .child(
-                Input::new(&self.field)
-                    .appearance(false)
-                    .disabled(sending)
-                    .p_0()
-                    .t14()
-                    .line_height(px(20.)),
-            );
-        let error = self.refusal(cx).or_else(|| self.current()?.draft.fault());
+            .child(input(&self.field, sending, cx).t14().line_height(px(20.)));
+        let error = self.refusal(cx).or_else(|| self.current()?.draft.fault()).or_else(|| {
+            (self.current()?.draft.pending() && *store.link() != crate::store::Link::Online)
+                .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
+        });
         let content = div()
             .flex_1()
             .min_w_0()
@@ -272,6 +289,7 @@ impl Pane {
             .when_some(error, |d, error| {
                 d.child(div().t13().text_color(p.fault).pb(px(4.)).child(error))
             })
+            .children(self.strip(window, cx))
             .child(field)
             .child(div().h(px(6.)))
             .child(controls);
@@ -300,6 +318,13 @@ impl Pane {
 
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.previews.update(cx, |cache, cx| {
+            cache.begin(crate::previews::View::Composer, window, cx)
+        });
+        let tiles = self.current().is_some_and(|s| !s.draft.tiles.is_empty());
+        if self.status.read(cx).tiles != tiles {
+            self.status.update(cx, |status, _| status.tiles = tiles);
+        }
         crate::widgets::reveal_caret(self.reveal.take(), window, cx);
         let Some(showing) = self.showing else {
             return div();
@@ -321,6 +346,6 @@ impl Render for Pane {
             d.child(self.render_card(card, window, cx))
         })
         .child(self.status.clone())
-        .child(self.deck(cx))
+        .child(self.deck(window, cx))
     }
 }

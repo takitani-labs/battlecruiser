@@ -13,6 +13,40 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
     }
 }
 
+fn check_message(prompt: &Prompt) -> Result<(), CallError> {
+    if prompt.is_blank() {
+        return Err(CallError {
+            code: ErrorCode::Internal,
+            message: "Write a message or add a picture.".into(),
+        });
+    }
+    let invalid = |message| CallError {
+        code: ErrorCode::NotAPicture,
+        message,
+    };
+    if prompt.pictures.len() > MAX_PICTURES {
+        return Err(invalid(format!(
+            "A message can have at most {MAX_PICTURES} pictures."
+        )));
+    }
+    let mut bytes = 0u64;
+    for (i, picture) in prompt.pictures.iter().enumerate() {
+        if prompt.pictures[..i].iter().any(|p| p.id == picture.id) {
+            return Err(invalid(
+                "The same picture appears twice in this message.".into(),
+            ));
+        }
+        bytes = bytes.saturating_add(picture.bytes);
+        if bytes > MAX_PICTURES_BYTES {
+            let mb = MAX_PICTURES_BYTES / 1_000_000;
+            return Err(invalid(format!(
+                "The pictures in one message can total at most {mb} MB."
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl Core {
     pub(super) fn call(&mut self, token: Token, call: Call) -> Sql<()> {
         if let Call::Start { request, was, .. } | Call::Send { request, was, .. } = &call
@@ -23,8 +57,14 @@ impl Core {
                 _ => (Place::Thread(id), Reply::Done),
             };
             // The window may have stored it again since then.
-            self.draft(token.0, place, was, String::new())?;
+            self.draft(token.0, place, was, Prompt::default())?;
             self.reply(token, Ok(reply));
+            return Ok(());
+        }
+        if let Call::Start { prompt, .. } | Call::Send { prompt, .. } = &call
+            && let Err(error) = check_message(prompt)
+        {
+            self.reply(token, Err(error));
             return Ok(());
         }
         if let Some(id) = thread(&call) {
@@ -39,14 +79,14 @@ impl Core {
                         request,
                         account,
                         was,
-                        text,
+                        prompt,
                         ..
                     } => {
                         if account != r.row.config.account {
                             result = Some(Err(error(ErrorCode::OtherAccount)));
                         } else {
-                            c.draft(token.0, Place::Thread(id), &was, String::new())?;
-                            r.send(c, request, text)?;
+                            c.draft(token.0, Place::Thread(id), &was, Prompt::default())?;
+                            r.send(c, request, prompt)?;
                         }
                     }
                     Call::Stop { force, .. } => r.stop(c, force)?,
@@ -126,7 +166,7 @@ impl Core {
                 project,
                 config,
                 was,
-                text,
+                prompt,
             } => {
                 let path = self
                     .db
@@ -141,12 +181,12 @@ impl Core {
                         (id,project,cwd,title,account,model,effort,outcome_state,since,returned,unseen)
                         VALUES(?,?,?,?,?,?,?,?,?,?,0)")?
                         .execute(params![
-                            id.0, project.0, cwd, title(&text), config.account.0, config.model,
+                            id.0, project.0, cwd, title(&prompt), config.account.0, config.model,
                             config.effort, db::json(&State::Idle)?, self.now, self.now
                         ])?;
-                    self.draft(token.0, Place::NewIn(project), &was, String::new())?;
+                    self.draft(token.0, Place::NewIn(project), &was, Prompt::default())?;
                     self.push_project(project)?;
-                    self.edit(id, |r, c| r.send(c, request, text))?;
+                    self.edit(id, |r, c| r.send(c, request, prompt))?;
                     Ok(Reply::Thread(id))
                 } else {
                     Err(error(ErrorCode::NotFound))
@@ -155,11 +195,30 @@ impl Core {
             Call::SaveDraft { place, .. } | Call::Draft { place } if !self.exists(place)? => {
                 Err(error(ErrorCode::NotFound))
             }
-            Call::SaveDraft { place, was, text } => {
-                let other = self.draft(token.0, place, &was, text)?;
+            Call::SaveDraft { place, was, prompt } => {
+                let other = self.draft(token.0, place, &was, prompt)?;
                 Ok(other.map_or(Reply::Done, Reply::Draft))
             }
             Call::Draft { place } => Ok(Reply::Draft(db::draft(&self.db, place)?)),
+            Call::KeepPicture {
+                data,
+                small,
+                width,
+                height,
+            } => {
+                self.out.push(Out::Keep {
+                    token,
+                    data,
+                    small,
+                    width,
+                    height,
+                });
+                return Ok(());
+            }
+            Call::Picture { id, small } => {
+                self.out.push(Out::Fetch(token, id, small));
+                return Ok(());
+            }
             Call::ListFolder { path } => {
                 self.out.push(Out::List(token, path));
                 return Ok(());
@@ -183,7 +242,7 @@ impl Core {
                 {
                     Err(error(ErrorCode::NotFound))
                 } else {
-                    db::save_draft(&self.db, Place::NewIn(project), "")?;
+                    db::save_draft(&self.db, Place::NewIn(project), &Prompt::default())?;
                     self.push(None, ServerMsg::ProjectGone(project));
                     Ok(Reply::Done)
                 }
@@ -255,16 +314,22 @@ impl Core {
     }
 
     /// Replaces the draft that the client knew. Any other one stays and is returned.
-    fn draft(&mut self, by: Client, place: Place, was: &str, text: String) -> Sql<Option<String>> {
+    fn draft(
+        &mut self,
+        by: Client,
+        place: Place,
+        was: &Prompt,
+        prompt: Prompt,
+    ) -> Sql<Option<Prompt>> {
         let now = db::draft(&self.db, place)?;
-        if now != was {
+        if now != *was {
             return Ok(Some(now));
         }
-        if now != text {
-            db::save_draft(&self.db, place, &text)?;
+        if now != prompt {
+            db::save_draft(&self.db, place, &prompt)?;
             let others = (self.clients.iter()).filter(|(id, s)| **id != by && s.watching);
             let others = others.map(|(id, _)| *id).collect();
-            self.send(others, ServerMsg::Draft { place, text });
+            self.send(others, ServerMsg::Draft { place, prompt });
         }
         Ok(None)
     }
@@ -316,12 +381,15 @@ impl Core {
     }
 }
 
-fn title(text: &str) -> String {
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|s| !s.is_empty())
-        .unwrap_or_default();
+fn title(prompt: &Prompt) -> String {
+    let mut lines = prompt.text.lines().map(str::trim);
+    let Some(line) = lines.find(|s| !s.is_empty()) else {
+        return match prompt.pictures.len() {
+            0 => String::new(),
+            1 => "Picture".into(),
+            n => format!("{n} pictures"),
+        };
+    };
     if line.chars().nth(80).is_none() {
         return line.into();
     }

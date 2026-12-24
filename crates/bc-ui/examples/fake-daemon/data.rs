@@ -1,4 +1,4 @@
-use crate::{World, now};
+use crate::{World, now, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
 
@@ -121,18 +121,26 @@ struct Pen<'a> {
 
 impl Pen<'_> {
     fn turn(&mut self, text: &str) {
+        self.message(text, vec![]);
+    }
+
+    fn message(&mut self, text: &str, pictures: Vec<Picture>) {
+        let prompt = Prompt {
+            text: text.into(),
+            pictures,
+        };
         self.world.last_id += 1;
         let id = TurnId(self.world.last_id);
         let (account, at) = (self.account, self.at);
         self.page.turns.push(Turn {
             id,
             account,
-            by_agent: text.is_empty(),
+            by_agent: prompt.is_empty(),
             at,
             end: None,
         });
-        if !text.is_empty() {
-            self.item(Content::User(text.into()), Status::Done, 0);
+        if !prompt.is_empty() {
+            self.item(Content::User(prompt), Status::Done, 0);
         }
     }
 
@@ -280,6 +288,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
         transcripts: HashMap::new(),
         bodies: HashMap::new(),
         drafts: HashMap::new(),
+        pictures: HashMap::new(),
         last_id: 1000,
         folders,
         hurry: false,
@@ -562,11 +571,14 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
             );
             pen.live.activity = Activity::Working;
             let request = RequestId::from_u128(7);
-            let text = "Also cover the date form of the header.".into();
+            let prompt = Prompt {
+                text: "Also cover the date form of the header.".into(),
+                pictures: vec![sample(8)],
+            };
             let state = PendingState::Waiting;
             pen.live.pending.push(Pending {
                 request,
-                text,
+                prompt,
                 state,
             });
         }
@@ -642,6 +654,18 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
                 error,
             }));
         }
+        8 => {
+            for (words, photos) in [
+                ("Keep the terminal this size.", vec![sample(1)]),
+                ("", vec![sample(2)]),
+                ("Compare the three windows.", (3..=5).map(sample).collect()),
+                ("The widest and the longest.", vec![sample(6), sample(7)]),
+            ] {
+                pen.message(words, photos);
+                pen.text("I will check the layout.");
+                pen.end(Outcome::Completed);
+            }
+        }
         9 => {
             let failures = [
                 Failure::NoProgram {
@@ -707,10 +731,13 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
             pen.end(Outcome::Completed);
             for state in [PendingState::NotSent, PendingState::Unsure] {
                 let request = RequestId::from_u128(pen.live.pending.len() as u128 + 1);
-                let text = format!("A message that is {state:?}.");
+                let mut prompt = Prompt::from(format!("A message that is {state:?}."));
+                if state == PendingState::NotSent {
+                    prompt.pictures.push(sample(9));
+                }
                 pen.live.pending.push(Pending {
                     request,
-                    text,
+                    prompt,
                     state,
                 });
             }
@@ -718,7 +745,11 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
         10 => {
             while pen.page.items.len() < rows {
                 let n = pen.page.turns.len();
-                pen.turn(&format!("Message {n} of a long thread."));
+                let pictures = (n % 5 == 4).then(|| sample(n as u64 + 100));
+                pen.message(
+                    &format!("Message {n} of a long thread."),
+                    pictures.into_iter().collect(),
+                );
                 for _ in 0..n % 7 {
                     pen.command("List the tests", "ls tests", "conftest.py\ntest_retry.py");
                 }

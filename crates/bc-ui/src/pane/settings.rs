@@ -10,7 +10,7 @@ pub(super) struct Menu {
     pub what: Setting,
     pub picker: Entity<Picker<Config>>,
     config: Option<Config>,
-    disabled: bool,
+    pub disabled: bool,
     background: usize,
     _events: Subscription,
 }
@@ -220,7 +220,10 @@ impl Pane {
         if let Some(menu) = &self.menu
             && (menu.config != config
                 || menu.disabled
-                    != (self.running(cx) || self.current().is_some_and(|s| s.configuring))
+                    != (self.running(cx)
+                        || self
+                            .current()
+                            .is_some_and(|s| s.configuring || s.draft.locked()))
                 || menu.background != self.conversation(cx).map_or(0, |t| t.live.background.len()))
         {
             self.refresh_picker(window, cx);
@@ -243,7 +246,7 @@ impl Pane {
         };
         let busy = self.running(cx);
         let background = self.conversation(cx).map_or(0, |t| t.live.background.len());
-        let disabled = busy || local.configuring;
+        let disabled = busy || local.configuring || local.draft.locked();
         let store = self.store.read(cx);
         let base = config.as_ref().or_else(|| match self.showing {
             Some(Showing::Thread(id)) => Some(&store.thread(id)?.config),
@@ -293,7 +296,11 @@ impl Pane {
         let Some(account) = store.account(config.account).filter(|a| a.present) else {
             return;
         };
-        if self.running(cx) || self.current().is_some_and(|s| s.configuring) {
+        if self.running(cx)
+            || self
+                .current()
+                .is_some_and(|s| s.configuring || s.draft.locked())
+        {
             return;
         }
         let previous = self.config(cx).and_then(|c| store.account(c.account));
@@ -335,7 +342,8 @@ impl Pane {
                         if resume
                             && local.draft.loaded
                             && local.draft.text.len() == 0
-                            && local.draft.sending().is_none()
+                            && local.draft.tiles.is_empty()
+                            && !local.draft.locked()
                         {
                             this.return_text(place, "Continue.", window, cx);
                         }

@@ -1,6 +1,7 @@
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use bc_proto::home;
 use bc_ui::assets::{Assets, add_fonts};
+use bc_ui::clipboard::Direct;
 use bc_ui::link::Daemon;
 use bc_ui::shell::Shell;
 use bc_ui::store::Store;
@@ -36,6 +37,7 @@ fn main() -> ExitCode {
             gpui_component::init(cx);
             theme::apply(mode, cx);
             bind_keys(cx);
+            cx.set_global(Direct);
             let store = cx.new(|cx| {
                 Store::new(
                     move || match std::env::current_exe() {

@@ -3,7 +3,7 @@
 use crate::link::{self, Daemon, Down, Event};
 use bc_proto::{
     Account, AccountId, Append, Call, CallError, Change, ClientMsg, Page, Place, Project,
-    ProjectId, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
+    ProjectId, Prompt, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -24,7 +24,7 @@ pub struct Store {
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
 
     send: Option<Sender<Vec<u8>>>,
-    waiting: HashMap<u64, Waiting>,
+    waiting: BTreeMap<u64, Waiting>,
     last_call: u64,
     restart: Sender<()>,
     _link: Task<()>,
@@ -52,7 +52,7 @@ pub(crate) enum StoreEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DraftNews {
     /// Another window wrote this.
-    Changed(String),
+    Changed(Prompt),
     Loaded(Answered),
     Saved(Answered),
     Sent(Answered),
@@ -120,7 +120,7 @@ impl Store {
             threads: HashMap::new(),
             open: HashMap::new(),
             send: None,
-            waiting: HashMap::new(),
+            waiting: BTreeMap::new(),
             last_call: 0,
             restart,
             _link: link,
@@ -173,6 +173,25 @@ impl Store {
                 false => Err(CallFailed::Offline),
             }
         }
+    }
+
+    pub(crate) fn keep_picture<F: FnOnce() -> Call + Send + 'static>(
+        &mut self,
+        make: F,
+        cx: &Context<Self>,
+    ) -> impl Future<Output = Answered> + use<F> {
+        let (tell, answer) = bounded(1);
+        if let Some(send) = self.send.clone() {
+            self.last_call += 1;
+            let id = self.last_call;
+            self.waiting.insert(id, Waiting::Caller(tell));
+            cx.background_spawn(async move {
+                let line = encode(&ClientMsg::Call { id, call: make() });
+                let _ = send.send(line).await;
+            })
+            .detach();
+        }
+        async move { answer.recv().await.unwrap_or(Err(CallFailed::Offline)) }
     }
 
     /// `StoreEvent::Draft` brings the answer. `false`: there is no connection, so none comes.
@@ -242,7 +261,7 @@ impl Store {
                     self.send = None;
                     self.link = Link::Down(down);
                     // A new connection asks for the rest again.
-                    for (_, waiting) in self.waiting.drain() {
+                    for waiting in std::mem::take(&mut self.waiting).into_values() {
                         match waiting {
                             Waiting::Draft(place, news) => {
                                 let news = news(Err(CallFailed::Unanswered));
@@ -298,8 +317,8 @@ impl Store {
                 self.threads.insert(thread.id, thread);
                 Some(StoreEvent::Threads)
             }
-            ServerMsg::Draft { place, text } => {
-                cx.emit(StoreEvent::Draft(place, DraftNews::Changed(text)));
+            ServerMsg::Draft { place, prompt } => {
+                cx.emit(StoreEvent::Draft(place, DraftNews::Changed(prompt)));
                 None
             }
             ServerMsg::Change(change) => {

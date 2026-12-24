@@ -15,6 +15,7 @@ libc.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 
 [dev-dependencies]
+base64.workspace = true
 bc-ui = { path = "../bc-ui" }
 gpui = { workspace = true, features = ["test-support"] }
 rusqlite.workspace = true

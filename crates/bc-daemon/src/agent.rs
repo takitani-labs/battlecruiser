@@ -2,14 +2,17 @@ mod lines;
 
 use crate::core::{Control, Input, Start};
 use crate::hub::{Engines, Sender};
-use bc_engine::{Command, Cx, Event, Key, Launch, Session, Spec};
+use crate::pictures::Pictures;
+use bc_engine::{Command, Cx, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command as Program};
@@ -86,8 +89,49 @@ fn spawn(l: &Launch) -> io::Result<Child> {
     cmd.spawn()
 }
 
+/// One agent waits for its own line, including the protocol's encoding of the pictures.
+async fn tell(
+    mut protocol: Box<dyn Protocol>,
+    what: Control,
+    pictures: &Arc<Pictures>,
+    mut cx: Cx,
+) -> (Box<dyn Protocol>, Cx) {
+    match what {
+        Control::Command(command) => protocol.command(command, &mut cx),
+        Control::Message { request, prompt } => {
+            let has_pictures = !prompt.pictures.is_empty();
+            let pictures = pictures.clone();
+            let send = move || {
+                match pictures.images(&prompt.pictures) {
+                    Ok(pictures) => protocol.command(
+                        Command::Message {
+                            request,
+                            text: prompt.text,
+                            pictures,
+                        },
+                        &mut cx,
+                    ),
+                    Err(error) => {
+                        log!("Could not read pictures for message {request}: {error}");
+                        cx.events.push(Event::Unread(request));
+                    }
+                }
+                (protocol, cx)
+            };
+            if !has_pictures {
+                return send();
+            }
+            let sent = tokio::task::spawn_blocking(send).await;
+            return sent.unwrap_or_else(|error| resume_unwind(error.into_panic()));
+        }
+        Control::Retire { .. } | Control::Force => {}
+    }
+    (protocol, cx)
+}
+
 pub async fn run(
     engines: Engines,
+    pictures: Arc<Pictures>,
     id: ThreadId,
     start: Start,
     mut commands: mpsc::UnboundedReceiver<Control>,
@@ -104,7 +148,7 @@ pub async fn run(
     let mut pending = Vec::new();
     loop {
         match commands.try_recv() {
-            Ok(Control::Command(cmd)) => pending.push(cmd),
+            Ok(what @ (Control::Command(_) | Control::Message { .. })) => pending.push(what),
             Err(mpsc::error::TryRecvError::Empty) => break,
             _ => {
                 return Failure::Exited {
@@ -117,7 +161,10 @@ pub async fn run(
     }
     let exit = match prepared {
         Ok(Ok(session)) => match spawn(&session.launch) {
-            Ok(child) => supervise(child, session, pending, commands, &mut events, &engine).await,
+            Ok(child) => {
+                let agent = (child, session, pictures);
+                supervise(agent, pending, commands, &mut events, &engine).await
+            }
             Err(error) => not_started(&session.launch.program, &error),
         },
         Ok(Err(failure)) => failure,
@@ -242,9 +289,8 @@ fn kill(process: &OwnedFd, sig: i32) -> bool {
 }
 
 async fn supervise(
-    mut child: Child,
-    session: Session,
-    pending: Vec<Command>,
+    (mut child, session, pictures): (Child, Session, Arc<Pictures>),
+    pending: Vec<Control>,
     mut commands: mpsc::UnboundedReceiver<Control>,
     events: &mut Events,
     engine: &str,
@@ -288,8 +334,8 @@ async fn supervise(
     let mut cx = Cx::default();
     let mut protocol = session.protocol;
     protocol.open(&mut cx);
-    for cmd in pending {
-        protocol.command(cmd, &mut cx);
+    for what in pending {
+        (protocol, cx) = tell(protocol, what, &pictures, cx).await;
     }
     loop {
         for line in cx.lines.drain(..) {
@@ -323,8 +369,10 @@ async fn supervise(
                 _ => err_open = false,
             },
             cmd = commands.recv(), if !matches!(stage, Stage::Killed | Stage::Draining) => match cmd {
-                Some(Control::Command(cmd)) if stage == Stage::Running => {
-                    protocol.command(cmd, &mut cx);
+                Some(what @ (Control::Command(_) | Control::Message { .. }))
+                    if stage == Stage::Running =>
+                {
+                    (protocol, cx) = tell(protocol, what, &pictures, cx).await;
                 }
                 Some(Control::Force) => {
                     agent.iter_mut().for_each(Agent::find_commands);
@@ -387,6 +435,35 @@ async fn supervise(
         signal: status.and_then(|s| s.signal()),
         error: String::from_utf8_lossy(&tail).into_owned(),
     }
+}
+
+#[tokio::test]
+async fn encoding_a_picture_line_runs_off_the_socket_thread() {
+    use bc_proto::{Prompt, RequestId};
+    use std::thread;
+
+    struct Check(thread::ThreadId);
+    impl Protocol for Check {
+        fn open(&mut self, _: &mut Cx) {}
+        fn line(&mut self, _: &[u8], _: &mut Cx) {}
+        fn command(&mut self, command: Command, cx: &mut Cx) {
+            assert_ne!(thread::current().id(), self.0);
+            assert!(matches!(command, Command::Message { pictures, .. } if pictures.len() == 1));
+            cx.lines.push("encoded".into());
+        }
+    }
+    let home = tempfile::tempdir().unwrap();
+    let store = Arc::new(Pictures::new(home.path().join("pictures")));
+    let what = Control::Message {
+        request: RequestId::from_u128(1),
+        prompt: Prompt {
+            text: String::new(),
+            pictures: vec![store.keep("/9j/", None, 1, 1).unwrap()],
+        },
+    };
+    let protocol = Box::new(Check(thread::current().id()));
+    let (_, cx) = tell(protocol, what, &store, Cx::default()).await;
+    assert_eq!(cx.lines, ["encoded"]);
 }
 
 #[tokio::test]

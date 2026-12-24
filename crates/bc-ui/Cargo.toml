@@ -15,17 +15,23 @@ test = true
 
 [dependencies]
 ashpd.workspace = true
+base64.workspace = true
 bc-proto.workspace = true
 chrono.workspace = true
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["wayland"] }
 gpui-component.workspace = true
 gpui-component-assets.workspace = true
+image.workspace = true
 libc.workspace = true
 pulldown-cmark.workspace = true
+rustix.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 smol.workspace = true
 unicode-width.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

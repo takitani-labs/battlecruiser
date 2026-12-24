@@ -96,8 +96,8 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
             thread: T,
             account: AccountId(1),
             request: RequestId::from_u128(n),
-            was: String::new(),
-            text,
+            was: Prompt::default(),
+            prompt: text.into(),
         });
         w.ended();
     }
@@ -114,8 +114,8 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
         request: RequestId::new_v4(),
         project,
         config: config(2),
-        was: String::new(),
-        text: "Ask me".into(),
+        was: Prompt::default(),
+        prompt: "Ask me".into(),
     }) else {
         panic!()
     };
@@ -165,8 +165,8 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
         thread: second,
         account: AccountId(2),
         request: RequestId::new_v4(),
-        was: String::new(),
-        text: "Start work".into(),
+        was: Prompt::default(),
+        prompt: "Start work".into(),
     });
     wait(cx, |cx| {
         open[1].read_with(cx, |c, _| {

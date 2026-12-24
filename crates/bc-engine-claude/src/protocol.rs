@@ -10,6 +10,9 @@ use bc_proto::{Failure, Notice, Outcome};
 use serde_json::Value;
 use std::time::Duration;
 
+/// The turn goes on without it, and Claude's own words are about files.
+const DROPPED: &str = "Claude could not use a picture in this conversation and dropped it. It may no longer see the other pictures that came with it.";
+
 pub(crate) struct Wire {
     paths: Paths,
     login: String,
@@ -17,6 +20,8 @@ pub(crate) struct Wire {
     session: Option<String>,
     turn: bool,
     paused: bool,
+    /// Said once: some refusals come back whenever the conversation is resumed.
+    dropped_picture: bool,
     error: ErrorHint,
     blocks: Blocks,
     calls: Calls,
@@ -31,6 +36,7 @@ impl Wire {
             session: None,
             turn: false,
             paused: false,
+            dropped_picture: false,
             error: ErrorHint::default(),
             blocks: Blocks::default(),
             calls: Calls::default(),
@@ -145,8 +151,21 @@ impl Wire {
         } else if frame["is_api_error_message"] == true || message["model"] == "<synthetic>" {
             self.blocks.discard(parent, cx);
             if frame["is_api_error_message"] == true {
-                if parent.is_none() {
+                if parent.is_some() {
+                    return;
+                }
+                if frame["api_error"] != "media_removed" {
                     self.error = ErrorHint::from_frame(frame);
+                } else if !self.dropped_picture {
+                    self.dropped_picture = true;
+                    self.blocks.notice(
+                        None,
+                        Notice::Said {
+                            warning: true,
+                            text: DROPPED.into(),
+                        },
+                        cx,
+                    );
                 }
             } else {
                 self.blocks.notice(

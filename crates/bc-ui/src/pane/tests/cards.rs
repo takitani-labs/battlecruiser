@@ -649,3 +649,21 @@ fn words_that_the_answer_leaves_out_go_back_to_the_composer(cx: &mut TestAppCont
     ui.reply(id, Ok(Reply::Done));
     assert_eq!(ui.text(), "Bulk");
 }
+
+#[gpui::test]
+fn a_long_press_answers_one_question(cx: &mut TestAppContext) {
+    let three = ask(1, Ask::Questions(vec![question(false); 3]));
+    let mut ui = Ui::open(cx, running(asks(vec![three, approval(2)])));
+    ui.keys("ctrl-j");
+    ui.hold("enter", 10);
+    ui.keys("down enter");
+    assert!(ui.calls.is_empty());
+    ui.hold("enter", 10);
+    let answer = ["Bulk", "Rows", "Bulk"].map(|label| vec![label.into()]);
+    answered(&ui, 1, Answer::Choices(answer.to_vec()));
+    ui.keys("ctrl-j");
+    ui.hold("y", 10);
+    answered(&ui, 2, Answer::Allow);
+    assert!(ui.calls.is_empty() && ui.focused());
+    assert_eq!(ui.text(), "");
+}

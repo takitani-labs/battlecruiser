@@ -1,9 +1,8 @@
 use super::threads::Move;
 use super::*;
 use crate::format::count;
-use crate::widgets::{Focusable as _, Look, button};
+use crate::widgets::{Focusable as _, Look, button, input};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement, svg};
-use gpui_component::input::Input;
 
 impl Shell {
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
@@ -67,9 +66,7 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Input::new(&self.filter)
-                                    .appearance(false)
-                                    .p_0()
+                                input(&self.filter, false, cx)
                                     .text_size(px(13.))
                                     .line_height(px(20.)),
                             ),

@@ -8,21 +8,29 @@ impl Run {
             .filter(|p| p.state == PendingState::Waiting)
     }
 
-    pub(super) fn send(&mut self, c: &mut Core, request: RequestId, text: String) -> Sql<()> {
+    pub(super) fn send(&mut self, c: &mut Core, request: RequestId, prompt: Prompt) -> Sql<()> {
         let id = self.row.id;
         let state = PendingState::Waiting;
-        c.db.prepare_cached("INSERT INTO pending(thread,request,text,state) VALUES(?,?,?,?)")?
-            .execute(params![id.0, request.as_bytes(), text, db::json(&state)?])?;
+        c.db.prepare_cached(
+            "INSERT INTO pending(thread,request,text,pictures,state) VALUES(?,?,?,?,?)",
+        )?
+        .execute(params![
+            id.0,
+            request.as_bytes(),
+            prompt.text,
+            db::json(&prompt.pictures)?,
+            db::json(&state)?
+        ])?;
         self.row.returned = c.now;
         self.live.pending.push(Pending {
             request,
-            text: text.clone(),
+            prompt: prompt.clone(),
             state,
         });
         self.changed();
         self.open(c, false)?;
         match self.process {
-            Process::Up => self.command(c, Command::Message { request, text }),
+            Process::Up => self.tell(c, Control::Message { request, prompt }),
             Process::None => self.start(c)?,
             Process::Leaving => {}
         }
@@ -53,11 +61,11 @@ impl Run {
             },
         ));
         for p in self.waiting() {
-            self.command(
+            self.tell(
                 c,
-                Command::Message {
+                Control::Message {
                     request: p.request,
-                    text: p.text.clone(),
+                    prompt: p.prompt.clone(),
                 },
             );
         }
@@ -106,9 +114,9 @@ impl Run {
         let mut back = self.back.remove(&request).unwrap_or_default();
         back.retain(|token| c.clients.contains_key(&token.0));
         if read {
-            let text = std::mem::take(&mut p.text);
+            let prompt = std::mem::take(&mut p.prompt);
             self.remove(c, request)?;
-            self.insert(c, Content::User(text), Some(request))?;
+            self.insert(c, Content::User(prompt), Some(request))?;
         } else if !back.is_empty() {
             self.remove(c, request)?;
         } else {
@@ -120,7 +128,7 @@ impl Run {
         for (n, token) in back.into_iter().enumerate() {
             self.resolved.push((
                 token,
-                // The text goes to one window only.
+                // The message goes to one window only.
                 if read || n > 0 {
                     Err(error(ErrorCode::Gone))
                 } else {

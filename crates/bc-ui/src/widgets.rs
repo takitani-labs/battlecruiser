@@ -10,8 +10,27 @@ use gpui::{
     StatefulInteractiveElement, Styled, Task, Window, anchored, deferred, div, point,
     prelude::FluentBuilder as _, px, svg,
 };
-use gpui_component::input::InputState;
+use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
+use gpui_component::native_menu::NativeMenu;
 use std::time::Duration;
+
+/// What a frame of our own surrounds. The menu that an `Input` brings along reads the whole clipboard to see whether there
+/// is anything to paste, and waits for the program that holds it.
+pub fn input(state: &Entity<InputState>, disabled: bool, cx: &App) -> Input {
+    let none = state.read(cx).selected_range().is_empty();
+    let menu = move |menu: NativeMenu, _: &mut Window, _: &mut App| {
+        menu.menu_with_disabled("Cut", none || disabled, Box::new(Cut))
+            .menu_with_disabled("Copy", none, Box::new(Copy))
+            .menu_with_disabled("Paste", disabled, Box::new(Paste))
+            .separator()
+            .menu("Select all", Box::new(SelectAll))
+    };
+    Input::new(state)
+        .appearance(false)
+        .p_0()
+        .disabled(disabled)
+        .context_menu(menu)
+}
 
 /// The type scale: size and line height always go together.
 pub trait Type: Styled + Sized {

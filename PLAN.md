@@ -35,7 +35,7 @@ Each milestone ends with something usable. Do them in order. Milestones 0 and 1 
 | # | Delivers | Done when |
 |---|---|---|
 | 0 | Workspace, CI that runs tests and the performance checks, a GPUI window connected to the daemon | The window opens and shows what the daemon knows |
-| 1 | Threads with Claude over `stream-json` on several accounts; the sidebar of all threads, virtualized, with a filter; adding any folder as a project | I can chat, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
+| 1 | Threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; adding any folder as a project | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
 | 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
 | 3 | Subagent panel per thread | The subagent tree updates live |
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
@@ -51,13 +51,14 @@ Each milestone ends with something usable. Do them in order. Milestones 0 and 1 
 
 ## Performance budgets
 
-`cargo xtask perf` checks them on a release build in a headless Wayland session of its own, on Linux. It launches the window with the real daemon. With `--daemon fake` it launches it with sample data and then scrolls, streams and idles. CI has no GPU, so it renders in software. It takes the build that the tests use, and `--quick`: 3 launches, shorter scrolls and 3 idle seconds.
+`cargo xtask perf` checks them on a release build in a headless Wayland session of its own, on Linux. It launches the window with the real daemon. With `--daemon fake` it launches it with sample data and then idles, scrolls, streams, and pastes and sends a screenshot that another program put on the clipboard. CI has no GPU, so it renders in software. It takes the build that the tests use, and `--quick`: 3 launches, shorter scrolls and 3 idle seconds.
 
 | Check | GPU | Software |
 |---|---|---|
 | First frame after spawning the window, median | < 200 ms | < 400 ms |
 | Idle RSS of window and daemon combined, median | < 150 MB | < 230 MB |
 | Draw time, p95 for each scroll direction, transcript and streamed answer | <= 5.5 ms | Report only |
+| Pasted screenshot sent and in the conversation, from the key press | < 100 ms | < 1000 ms |
 | Draws during 10 seconds with transcript focus | 0 | 0 |
 
 The medians use 20 launches after two warmups. Sway reports the first frame. RSS is sampled one second later. The sidebar has 1,000 threads and the open transcript loads at least 10,000 items. Every measured action must draw, and the streamed turn must append text and complete.
@@ -81,6 +82,7 @@ Importing old sessions, scheduled tasks, workflows, issue trackers, in-app pull 
 
 - GPUI comes from the Zed revision that the `takitani-labs/gpui-component` fork uses. Fallback: the `gpui-pre` crate, as monocode does.
 - Persistence is SQLite through `rusqlite`.
+- A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Linux and Wayland first. Other platforms only after milestone 6.
 - Code and docs are in English.
 

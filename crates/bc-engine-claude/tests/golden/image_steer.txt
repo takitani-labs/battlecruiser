@@ -1,0 +1,15 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"5014f1f6-5f15-4530-b2a0-fda791e01951","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN first"}]}}
+TurnStarted { by_agent: false }
+Read(5014f1f6-5f15-4530-b2a0-fda791e01951)
+Session("4a116a4f-104a-4a09-885a-30fada09abfd")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept"
+> {"type":"user","uuid":"fdc6137f-ce69-4fa9-ae42-a19f31c4c308","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"… (116 bytes)"}},{"type":"text","text":"It should look like this"}]}}
+#1 Done Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept" Output "slept"
+Read(fdc6137f-ce69-4fa9-ae42-a19f31c4c308)
+#2 Running Text("I ")
++2 "see one picture."
+#2 Done Text("I see one picture.")
+TurnEnded(Completed)

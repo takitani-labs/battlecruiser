@@ -129,8 +129,12 @@ impl Run {
         Ok(())
     }
 
+    pub(super) fn tell(&self, c: &mut Core, what: Control) {
+        c.out.push(Out::Control(self.row.id, what));
+    }
+
     pub(super) fn command(&self, c: &mut Core, cmd: Command) {
-        c.out.push(Out::Control(self.row.id, Control::Command(cmd)));
+        self.tell(c, Control::Command(cmd));
     }
 
     pub(super) fn open(&mut self, c: &mut Core, by_agent: bool) -> Sql<()> {

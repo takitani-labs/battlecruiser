@@ -4,12 +4,14 @@ mod card;
 mod message;
 mod settings;
 mod status;
+mod tiles;
 mod view;
 
 #[cfg(test)]
 mod tests;
 
 use crate::format::now;
+use crate::previews::{Photo, Previews};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Transcript, TranscriptEvent};
 use bc_proto::{Call, Config, Place, ProjectId, RequestId, ThreadId, TurnId};
@@ -22,7 +24,8 @@ use gpui_component::input::{InputEvent, InputState, RopeExt as _};
 use message::Draft;
 use settings::Menu;
 use status::{Press, StatusLine, Stopping};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Showing {
@@ -41,6 +44,7 @@ impl Showing {
 
 pub enum PaneEvent {
     Started(ThreadId),
+    Pictures(Vec<Photo>, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,19 +68,27 @@ struct Local {
 
 enum Close {
     Open,
-    /// Until every text is back and saved, or this timer ends.
+    /// Until every message is back and saved, or this timer ends.
     Waiting {
         _timer: Task<()>,
     },
-    /// A text is not saved, and the person was told. The next close drops it.
+    /// A draft is not saved, and the person was told. The next close drops it.
     Refused,
+    PictureFailed(String),
 }
 
 pub struct Pane {
     store: Entity<Store>,
     showing: Option<Showing>,
-    local: HashMap<Place, Local>,
+    local: BTreeMap<Place, Local>,
     transcript: Entity<Transcript>,
+    pub(crate) previews: Entity<Previews>,
+    tile_focus: FocusHandle,
+    tile_scroll: ScrollHandle,
+    /// Its place and its key.
+    chosen: (usize, u64),
+    /// One after the other: a photo takes some hundred megabytes for a moment.
+    pub decoding: Arc<smol::lock::Mutex<()>>,
     open: Option<(Entity<Conversation>, Subscription)>,
     status: Entity<StatusLine>,
     field: Entity<InputState>,
@@ -102,7 +114,8 @@ impl EventEmitter<PaneEvent> for Pane {}
 
 impl Pane {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let transcript = cx.new(|cx| Transcript::new(store.clone(), window, cx));
+        let previews = cx.new(|cx| Previews::new(store.clone(), window, cx));
+        let transcript = cx.new(|cx| Transcript::new(store.clone(), previews.clone(), window, cx));
         let mut input = |rows, cx: &mut Context<InputState>| {
             InputState::new(window, cx)
                 .auto_grow(1, rows)
@@ -111,8 +124,11 @@ impl Pane {
         let field = cx.new(|cx| input(12, cx));
         let answer = cx.new(|cx| input(6, cx).placeholder("Type your own answer"));
         let card_focus = cx.focus_handle();
+        let tile_focus = cx.focus_handle().tab_stop(true);
         let status = cx.new(|_| StatusLine::new(field.clone(), card_focus.clone()));
         let subscriptions = vec![
+            cx.observe(&previews, |_, _, cx| cx.notify()),
+            cx.on_focus(&tile_focus, window, |this, _, cx| this.show_chosen(cx)),
             cx.subscribe_in(&store, window, Self::store_changed),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.restore_caret(this.field.clone(), window, cx);
@@ -122,6 +138,10 @@ impl Pane {
                 &transcript,
                 window,
                 |this, _, event, window, cx| match event {
+                    TranscriptEvent::Pictures(pictures, index) => cx.emit(PaneEvent::Pictures(
+                        pictures.iter().copied().map(Photo::from).collect(),
+                        *index,
+                    )),
                     TranscriptEvent::Leave => this.focus_composer(window, cx),
                     TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
                     TranscriptEvent::TakeBack(request) => {
@@ -129,7 +149,7 @@ impl Pane {
                             && let Some(t) = this.conversation(cx)
                             && let Some(p) = t.live.pending.iter().find(|p| p.request == *request)
                         {
-                            this.take_back(thread, vec![(p.request, p.text.clone())], window, cx);
+                            this.take_back(thread, vec![(p.request, p.prompt.clone())], window, cx);
                         }
                     }
                 },
@@ -170,8 +190,13 @@ impl Pane {
         Self {
             store,
             showing: None,
-            local: HashMap::new(),
+            local: BTreeMap::new(),
             transcript,
+            previews,
+            tile_focus,
+            tile_scroll: ScrollHandle::new(),
+            chosen: (0, 0),
+            decoding: Default::default(),
             open: None,
             status,
             field,
@@ -194,7 +219,11 @@ impl Pane {
     }
 
     fn saved(&self) -> bool {
-        self.returning == 0 && !self.local.values().any(|local| local.draft.dirty)
+        self.returning == 0
+            && !self
+                .local
+                .values()
+                .any(|local| local.draft.dirty || local.draft.pending())
     }
 
     /// Runs `then` with an answer that can bring text back, also when the window is about to close.
@@ -224,7 +253,7 @@ impl Pane {
         }
     }
 
-    /// Says no at first when text would be lost. It closes by itself once all is saved, or shows why it does not.
+    /// Says no at first when a draft would be lost. It closes by itself once all is saved, or shows why it does not.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !matches!(self.close, Close::Open) {
             return true;
@@ -234,7 +263,9 @@ impl Pane {
             return true;
         }
         cx.notify();
-        if self.store.read(cx).link() != &Link::Online {
+        if self.store.read(cx).link() != &Link::Online
+            && !self.local.values().any(|s| s.draft.pending())
+        {
             self.close = Close::Refused;
             return false;
         }
@@ -253,23 +284,28 @@ impl Pane {
 
     /// Why the window did not close.
     pub fn refusal(&self, cx: &App) -> Option<String> {
+        if let Close::PictureFailed(why) = &self.close {
+            return Some(format!("{why} Close the window again to drop it."));
+        }
         if !matches!(self.close, Close::Refused) {
             return None;
         }
         let mut drafts = self.local.values().map(|local| &local.draft);
         let why = if self.store.read(cx).link() != &Link::Online {
-            "There is no connection to the daemon, so what you typed is not saved."
-        } else if let Some(why) = drafts.find_map(Draft::unsaved) {
+            "There is no connection to the daemon, so your draft is not saved."
+        } else if let Some(why) = drafts.clone().find_map(Draft::unsaved) {
             why
+        } else if drafts.any(|draft| draft.tiles.iter().any(|t| t.picture().is_none())) {
+            "A picture is still being read."
         } else {
-            "The daemon does not answer, so what you typed is not saved."
+            "The daemon does not answer, so your draft is not saved."
         };
         Some(format!("{why} Close the window again to drop it."))
     }
 
     /// What the next close would drop is not what the person was told.
     fn forget_refusal(&mut self) {
-        if matches!(self.close, Close::Refused) {
+        if matches!(self.close, Close::Refused | Close::PictureFailed(_)) {
             self.close = Close::Open;
         }
     }
@@ -280,7 +316,7 @@ impl Pane {
             // What was typed into a card since then, or came back with one.
             self.keep_answers(window, cx);
         }
-        if self.saved() && !matches!(self.close, Close::Open) {
+        if self.saved() && (waiting || matches!(self.close, Close::Refused)) {
             self.close = Close::Open;
             cx.notify();
             if waiting {
@@ -326,10 +362,17 @@ impl Pane {
         self.closing = None;
         self.awaiting = false;
         self.showing = what;
+        self.chosen = (0, 0);
+        self.tile_scroll = ScrollHandle::new();
         self.open = match what {
             Some(Showing::Thread(thread)) => Some(self.open_thread(thread, window, cx)),
             _ => None,
         };
+        if self.open.is_none() {
+            self.previews.update(cx, |cache, cx| {
+                cache.begin(crate::previews::View::Transcript, window, cx)
+            });
+        }
         self.transcript.update(cx, |view, cx| {
             view.show(self.open.as_ref().map(|(open, _)| open.clone()), cx)
         });
@@ -393,6 +436,7 @@ impl Pane {
                 local.draft.loaded = false;
             }
             self.sync_drafts(cx);
+            self.keep_tiles(window, cx);
         }
         if *event == StoreEvent::Accounts {
             self.refresh_picker(window, cx);

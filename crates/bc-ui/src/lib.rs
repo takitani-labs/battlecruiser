@@ -2,12 +2,15 @@
 
 pub mod assets;
 pub mod bench;
+pub mod clipboard;
 mod format;
 mod keys;
 pub mod link;
 mod marks;
 mod pane;
 mod picker;
+mod picture;
+mod previews;
 mod rank;
 pub mod shell;
 pub mod store;

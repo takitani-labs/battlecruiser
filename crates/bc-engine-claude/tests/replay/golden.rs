@@ -30,8 +30,16 @@ fn listing(steps: Vec<Step>) -> String {
             flush(&mut out, &mut append);
             let mut sent: Value = serde_json::from_str(&line).unwrap();
             if sent["type"] == "user" {
-                let text = &mut sent["message"]["content"][0]["text"];
-                *text = Value::String(preview(text.as_str().unwrap()));
+                for block in sent["message"]["content"].as_array_mut().unwrap() {
+                    if block["type"] == "image" {
+                        let data = &mut block["source"]["data"];
+                        *data =
+                            Value::String(format!("… ({} bytes)", data.as_str().unwrap().len()));
+                    } else {
+                        let text = &mut block["text"];
+                        *text = Value::String(preview(text.as_str().unwrap()));
+                    }
+                }
             }
             writeln!(out, "> {sent}").unwrap();
         }

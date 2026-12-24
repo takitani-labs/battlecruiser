@@ -106,7 +106,7 @@ fn the_last_line_opens_into_sight(cx: &mut TestAppContext) {
 
     let said = Item {
         id: ItemId(14),
-        ..item(Content::User("line\n".repeat(9)))
+        ..item(Content::User("line\n".repeat(9).into()))
     };
     f.push(change(vec![], vec![said], vec![]), cx);
     cx.simulate_keystrokes("end enter");
@@ -124,7 +124,7 @@ fn a_line_that_opens_moves_only_for_what_it_holds(cx: &mut TestAppContext) {
     };
     let said = Item {
         id: ItemId(5),
-        ..item(Content::User("line\n".repeat(8)))
+        ..item(Content::User("line\n".repeat(8).into()))
     };
     t.page.items.splice(0..0, [said, call]);
     let (f, cx) = setup(cx, t);
@@ -155,7 +155,7 @@ fn a_fold_opens_into_sight(cx: &mut TestAppContext) {
 
     let mut turn = ended("answer");
     turn.page.items[0].id = ItemId(20);
-    let said = done(5, item(Content::User("line\n".repeat(8))));
+    let said = done(5, item(Content::User("line\n".repeat(8).into())));
     let more = done(13, item(Content::User("and this".into())));
     let mut items = vec![said, done(12, question("- [x] Tabs\n")), more];
     for id in [14, 16] {
@@ -186,7 +186,7 @@ fn a_long_text_opens_where_it_was_clicked(cx: &mut TestAppContext) {
         let paragraph = "A sentence about the plan and its parts. ".repeat(sentences) + "\n\n";
         Content::Thinking(paragraph.repeat(8))
     };
-    let log = Content::User("a line of a log\n".repeat(100));
+    let log = Content::User("a line of a log\n".repeat(100).into());
     for (content, key, y, stays) in [
         (thought(20), Key::Thinking(ITEM), 400., true),
         (log, Key::Message(ITEM, 0), 400., true),
@@ -217,13 +217,13 @@ fn a_message_of_long_lines_opens_where_it_ends(cx: &mut TestAppContext) {
     let mut t = data("");
     t.page.items = vec![
         text(5, &"before\n\n".repeat(60)),
-        done(11, item(Content::User(long.clone()))),
+        done(11, item(Content::User(long.clone().into()))),
         text(20, &"after\n\n".repeat(60)),
     ];
     let request = RequestId::from_u128(1);
     t.live.pending.push(Pending {
         request,
-        text: long,
+        prompt: long.into(),
         state: PendingState::Waiting,
     });
     let (f, cx) = setup(cx, t);

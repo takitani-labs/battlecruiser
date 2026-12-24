@@ -221,8 +221,8 @@ pub fn send(n: u128, account: i64) -> Call {
         request: RequestId::from_u128(n),
         thread: T,
         account: AccountId(account),
-        was: String::new(),
-        text: format!("m{n}"),
+        was: Prompt::default(),
+        prompt: format!("m{n}").into(),
     }
 }
 
@@ -261,6 +261,17 @@ impl Window {
     pub fn call(&mut self, call: Call) -> Reply {
         self.result(call).unwrap()
     }
+    pub fn keep(&mut self, data: &str, small: Option<&str>) -> Picture {
+        let Reply::Picture(picture) = self.call(Call::KeepPicture {
+            data: data.into(),
+            small: small.map(str::to_owned),
+            width: 16,
+            height: 16,
+        }) else {
+            panic!("expected a picture")
+        };
+        picture
+    }
     pub fn project(&mut self, home: &Home) -> ProjectId {
         let path = home.path("project").display().to_string();
         let Reply::Project(id) = self.call(Call::AddProject { path }) else {
@@ -275,8 +286,8 @@ impl Window {
                 request: RequestId::from_u128(1),
                 project,
                 config: config(1),
-                was: String::new(),
-                text: "m1".into()
+                was: Prompt::default(),
+                prompt: "m1".into()
             }),
             Reply::Thread(T)
         );

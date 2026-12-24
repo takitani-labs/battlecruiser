@@ -272,6 +272,10 @@ impl Pane {
             self.edit(place, Rope::default(), cx);
             self.restore_field(window, cx);
         }
+        let draft = &mut self.local.entry(place).or_default().draft;
+        if !draft.tiles.is_empty() {
+            draft.error = Some(super::message::ANSWER.into());
+        }
         self.focus_answer(window, cx);
         cx.notify();
         true

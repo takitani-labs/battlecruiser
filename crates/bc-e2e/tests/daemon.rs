@@ -1,6 +1,7 @@
 #![cfg(test)]
 mod budgets;
 mod claude;
+mod pictures;
 mod support;
 use bc_proto::*;
 use std::fs;
@@ -294,8 +295,8 @@ fn orderly_sigterm_cancels_a_blocked_stdin_write() {
         request: RequestId::from_u128(2),
         thread: T,
         account: AccountId(1),
-        was: String::new(),
-        text: "x".repeat(1024 * 1024),
+        was: Prompt::default(),
+        prompt: "x".repeat(1024 * 1024).into(),
     });
     let mut stop = home.greet(ClientMsg::Stop { if_idle: false });
     assert_eq!(stop.message(), ServerMsg::Stopping);
@@ -475,12 +476,20 @@ fn bad_client_frames_are_dropped_without_logging_text() {
         call: Call::Watch,
     });
     bad.eof();
-    for line in [b"secret prompt\n".to_vec(), vec![b'x'; MAX_CALL_BYTES + 1]] {
+    let mut oversized = encode(&ClientMsg::Call {
+        id: 1,
+        call: Call::Watch,
+    });
+    oversized.pop();
+    oversized.resize(MAX_CALL_BYTES, b' ');
+    oversized.push(b'\n');
+    for line in [b"secret prompt\n".to_vec(), oversized] {
         let mut w = home.window();
         w.reader.get_mut().write_all(&line).unwrap();
         w.eof();
     }
     assert!(!home.read("log").contains("secret prompt"));
+    assert!(home.read("log").contains("oversized line"));
     home.stop(false);
 }
 
@@ -505,8 +514,8 @@ fn folder_session_and_spawn_failures() {
             request: RequestId::nil(),
             project,
             config,
-            was: String::new(),
-            text: "test".into(),
+            was: Prompt::default(),
+            prompt: "test".into(),
         });
         let t = w.ended();
         assert_eq!(t.live.pending[0].state, PendingState::NotSent);

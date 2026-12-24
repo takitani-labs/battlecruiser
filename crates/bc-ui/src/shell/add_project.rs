@@ -2,13 +2,12 @@ use super::folders::{Enter, Listing, enter, failure, parent, resolve, start, wit
 use super::*;
 use crate::format::short_path;
 use crate::store::{CallFailed, Link, StoreEvent};
-use crate::widgets::bar;
+use crate::widgets::{bar, input};
 use bc_proto::{Call, Entry, Reply};
 use gpui::{
     EventEmitter, ScrollStrategy, StatefulInteractiveElement as _, UniformListScrollHandle,
     uniform_list,
 };
-use gpui_component::input::Input;
 use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -423,13 +422,7 @@ impl Render for AddProject {
                     .items_center()
                     .border_b_1()
                     .border_color(p.line)
-                    .child(
-                        Input::new(&self.field)
-                            .appearance(false)
-                            .p_0()
-                            .text_size(px(14.))
-                            .disabled(self.saving.is_some()),
-                    ),
+                    .child(input(&self.field, self.saving.is_some(), cx).text_size(px(14.))),
             )
             .child(
                 div()

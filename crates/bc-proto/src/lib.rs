@@ -5,19 +5,28 @@
 mod call;
 pub mod home;
 mod model;
+mod prompt;
 mod transcript;
 
 pub use call::*;
 pub use model::*;
+pub use prompt::*;
 pub use transcript::*;
 
 use serde::{Deserialize, Serialize};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 1;
+pub const PROTO: u32 = 2;
 
-/// The longest line the daemon reads from a client.
-pub const MAX_CALL_BYTES: usize = 16 * 1024 * 1024;
+/// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
+pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
+
+/// The largest picture that the daemon keeps.
+pub const MAX_PICTURE_BYTES: usize = 20 * 1000 * 1000;
+
+/// What one message may hold.
+pub const MAX_PICTURES: usize = 20;
+pub const MAX_PICTURES_BYTES: u64 = 100 * 1000 * 1000;
 
 /// `Hello` and `Stop` are what two different versions say to each other, so they never change shape. `build` comes from
 /// `home::build_of`.
@@ -62,7 +71,7 @@ pub enum ServerMsg {
     /// Another client changed the draft of this place.
     Draft {
         place: Place,
-        text: String,
+        prompt: Prompt,
     },
 
     // After `Call::Open`, for that thread.

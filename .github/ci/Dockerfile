@@ -1,11 +1,13 @@
-FROM ubuntu:24.04
+# Its sway is new enough for ext-data-control, which the window reads the clipboard with.
+FROM ubuntu:26.04
+LABEL battlecruiser-ci=
 
 # The last line is what it takes to show a window: a compositor, a software Vulkan driver, and one
-# of the fonts gpui falls back to. It panics when it finds none.
+# of the fonts gpui falls back to. It panics when it finds none. wl-clipboard has the picture that is pasted.
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
     ca-certificates curl gcc git jq libc6-dev pkg-config \
     libfontconfig-dev libxkbcommon-x11-dev \
-    fonts-dejavu-core libvulkan1 mesa-vulkan-drivers sway wtype
+    fonts-dejavu-core libvulkan1 mesa-vulkan-drivers sway wl-clipboard wtype
 
 ENV RUSTUP_HOME=/opt/rustup PATH=/opt/cargo/bin:$PATH
 COPY rust-toolchain.toml /opt/

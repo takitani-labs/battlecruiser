@@ -1,9 +1,13 @@
-use crate::core::{Client, Control, Core, Input, Out};
+use crate::core::{Client, Control, Core, Input, Out, Token};
+use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::{agent, db, folders, socket};
 use anyhow::{Result, anyhow};
 use bc_engine::Engine;
-use bc_proto::{Account, AccountId, Failure, Millis, ServerMsg, ThreadId, encode, home};
+use bc_proto::{
+    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, Reply, ServerMsg, ThreadId,
+    encode, home,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -14,6 +18,10 @@ use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Mutex, mpsc, oneshot};
+
+/// A window that does not read this much stands still. One picture must not fill it: the next message would end the
+/// connection.
+const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
 
 pub type Sender = mpsc::Sender<Incoming>;
 pub type Engines = Arc<Vec<Box<dyn Engine>>>;
@@ -75,6 +83,7 @@ pub async fn serve(
         tx: tx.clone(),
         rt: Handle::current(),
         engines,
+        pictures: Arc::new(Pictures::new(dir.join("pictures"))),
         exe,
         build,
         peers: HashMap::new(),
@@ -124,6 +133,7 @@ struct Hub {
     tx: Sender,
     rt: Handle,
     engines: Engines,
+    pictures: Arc<Pictures>,
     exe: PathBuf,
     build: String,
     peers: HashMap<Client, Peer>,
@@ -203,6 +213,10 @@ impl Hub {
         });
     }
 
+    fn answer(&self, token: Token, f: impl FnOnce() -> Result<Reply, CallError> + Send + 'static) {
+        self.blocking(move || Some(Input::Answer(token, f())))
+    }
+
     fn perform(&mut self, out: Out) {
         match out {
             Out::Send(clients, msg) => {
@@ -223,7 +237,7 @@ impl Hub {
                             }
                         }
                         Some(Peer::Window { tx, queued, .. }) => {
-                            if queued.fetch_add(line.len(), Relaxed) > 16 * 1024 * 1024 {
+                            if queued.fetch_add(line.len(), Relaxed) > MAX_QUEUED {
                                 self.disconnect(id);
                             } else {
                                 let _ = tx.send(line.clone());
@@ -238,7 +252,8 @@ impl Hub {
                 let (tx, commands) = mpsc::unbounded_channel();
                 self.agents.insert(id, tx);
                 let hub = self.tx.clone();
-                let agent = agent::run(self.engines.clone(), id, start, commands, hub.clone());
+                let (engines, pictures) = (self.engines.clone(), self.pictures.clone());
+                let agent = agent::run(engines, pictures, id, start, commands, hub.clone());
                 let agent = self.rt.spawn(agent);
                 self.rt.spawn(async move {
                     // What an engine makes of its agent's output can panic.
@@ -257,7 +272,24 @@ impl Hub {
                 self.blocking(move || Some(Input::Project(token, folders::project(&path))))
             }
             Out::List(token, path) => {
-                self.blocking(move || Some(Input::Folder(token, folders::list(&path))))
+                self.answer(token, move || folders::list(&path).map(Reply::Folder))
+            }
+            Out::Keep {
+                token,
+                data,
+                small,
+                width,
+                height,
+            } => {
+                let pictures = self.pictures.clone();
+                self.answer(token, move || {
+                    let kept = pictures.keep(&data, small.as_deref(), width, height);
+                    kept.map(Reply::Picture)
+                })
+            }
+            Out::Fetch(token, id, small) => {
+                let pictures = self.pictures.clone();
+                self.answer(token, move || pictures.data(id, small).map(Reply::Data))
             }
             Out::Scan => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());

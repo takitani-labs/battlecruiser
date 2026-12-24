@@ -12,6 +12,7 @@ mod update;
 
 use crate::format::now;
 use crate::keys::{self, context};
+use crate::previews::{Previews, View};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
 use crate::theme::Themed as _;
 use crate::widgets::{self, Type as _};
@@ -32,7 +33,8 @@ use std::time::Duration;
 pub struct Transcript {
     store: Entity<Store>,
     open: Option<(Entity<Conversation>, Subscription)>,
-    _subscriptions: [Subscription; 2],
+    previews: Entity<Previews>,
+    _subscriptions: [Subscription; 3],
     focus: FocusHandle,
     rows: Vec<Row>,
     model: Model,
@@ -69,6 +71,7 @@ pub enum TranscriptEvent {
     PickAccount,
     /// The message goes back into the composer.
     TakeBack(RequestId),
+    Pictures(Vec<bc_proto::Picture>, usize),
     /// Escape: back to the composer.
     Leave,
 }
@@ -76,7 +79,12 @@ pub enum TranscriptEvent {
 impl EventEmitter<TranscriptEvent> for Transcript {}
 
 impl Transcript {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<Store>,
+        previews: Entity<Previews>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.seeing = None;
@@ -111,7 +119,12 @@ impl Transcript {
         Self {
             store,
             open: None,
-            _subscriptions: [active, changed],
+            _subscriptions: [
+                active,
+                changed,
+                cx.observe(&previews, |_, _, cx| cx.notify()),
+            ],
+            previews,
             focus: cx.focus_handle(),
             list,
             rows: vec![],
@@ -337,6 +350,8 @@ impl Transcript {
 
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.previews
+            .update(cx, |cache, cx| cache.begin(View::Transcript, window, cx));
         let metrics = (window.rem_size(), window.scale_factor());
         if self
             .metrics

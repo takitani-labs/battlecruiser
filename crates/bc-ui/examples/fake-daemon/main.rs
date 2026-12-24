@@ -2,14 +2,18 @@
 //! that answers with canned text. It keeps nothing.
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
-//!     [--folders N] [--bare] [--no-accounts] [--hurry]
+//!     [--folders N] [--bare] [--no-accounts] [--hurry] [--picture FILE]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. Thread 11 stops only by force. With `--hurry` the
-//! agent answers in a second.
+//! agent answers in a second. `--picture` only writes a screenshot to paste.
 
 mod data;
+mod pictures;
 
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::*;
+use pictures::sample;
+use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -25,7 +29,9 @@ struct World {
     transcripts: HashMap<ThreadId, Transcript>,
     /// The text behind `Item::parts`, by item.
     bodies: HashMap<ItemId, Vec<String>>,
-    drafts: HashMap<Place, String>,
+    drafts: HashMap<Place, Prompt>,
+    /// The file and its version for lists, in base64.
+    pictures: HashMap<PictureId, (String, Option<String>)>,
     last_id: i64,
     /// What `ListFolder` pretends to find, besides what is there.
     folders: usize,
@@ -48,6 +54,14 @@ fn main() -> std::io::Result<()> {
         let at = args.iter().position(|a| a == name)?;
         args.get(at + 1)?.parse().ok()
     };
+    if let Some(at) = args.iter().position(|a| a == "--picture") {
+        let (Some(file), Some(png)) = (args.get(at + 1), pictures::draw(sample(1).id, false))
+        else {
+            eprintln!("--picture needs a file");
+            std::process::exit(1);
+        };
+        return std::fs::write(file, png);
+    }
     let Some(home) = std::env::var_os(home::HOME_VAR).map(std::path::PathBuf::from) else {
         eprintln!("set {} to a directory of your own", home::HOME_VAR);
         std::process::exit(1);
@@ -123,9 +137,9 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 let (result, then) = state.call(client, call);
                 let _ = send.send(encode(&ServerMsg::Reply { id, result }));
                 drop(state);
-                if let Some((thread, text)) = then {
+                if let Some((thread, prompt)) = then {
                     let world = world.clone();
-                    thread::spawn(move || answer(&world, thread, &text));
+                    thread::spawn(move || answer(&world, thread, &prompt));
                 }
             }
         }
@@ -141,7 +155,7 @@ fn now() -> Millis {
 }
 
 /// A message that the agent will answer.
-type Then = Option<(ThreadId, String)>;
+type Then = Option<(ThreadId, Prompt)>;
 
 impl World {
     fn next_id(&mut self) -> i64 {
@@ -192,20 +206,26 @@ impl World {
                 request,
                 project,
                 config,
-                text,
-                ..
+                prompt,
+                was,
             } => {
                 let Some(known) = self.projects.iter_mut().find(|p| p.id == project) else {
                     return (Err(not_found("project")), None);
                 };
                 known.config = Some(config.clone());
                 let known = known.clone();
-                self.drafts.remove(&Place::NewIn(project));
+                self.save(Place::NewIn(project), was, Prompt::default());
                 let id = ThreadId(self.next_id());
                 let thread = Thread {
                     id,
                     project,
-                    title: text.lines().next().unwrap_or("").into(),
+                    title: prompt
+                        .text
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("Picture")
+                        .into(),
                     config,
                     state: State::Idle,
                     since: now(),
@@ -215,25 +235,25 @@ impl World {
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
                 self.tell(ServerMsg::Project(known), None);
-                self.receive(id, request, &text);
-                then = Some((id, text));
+                self.receive(id, request, &prompt);
+                then = Some((id, prompt));
                 Ok(Reply::Thread(id))
             }
             Call::Send {
                 request,
                 thread,
-                text,
+                prompt,
                 account,
-                ..
+                was,
             } => {
                 if self
                     .threads
                     .get(&thread)
                     .is_some_and(|t| t.config.account == account)
                 {
-                    self.drafts.remove(&Place::Thread(thread));
-                    if self.receive(thread, request, &text) {
-                        then = Some((thread, text));
+                    self.save(Place::Thread(thread), was, Prompt::default());
+                    if self.receive(thread, request, &prompt) {
+                        then = Some((thread, prompt));
                     }
                     Ok(Reply::Done)
                 } else {
@@ -302,10 +322,32 @@ impl World {
             Call::Draft { place } => Ok(Reply::Draft(
                 self.drafts.get(&place).cloned().unwrap_or_default(),
             )),
-            Call::SaveDraft { place, text, .. } => {
-                self.drafts.insert(place, text);
-                Ok(Reply::Done)
+            Call::SaveDraft { place, was, prompt } => Ok(self.save(place, was, prompt)),
+            Call::KeepPicture {
+                data,
+                small,
+                width,
+                height,
+            } => {
+                let Ok(file) = BASE64_STANDARD.decode(&data) else {
+                    return (Err(error(ErrorCode::NotAPicture, "Invalid picture.")), None);
+                };
+                let picture = Picture {
+                    id: PictureId(Sha256::digest(&file).into()),
+                    width,
+                    height,
+                    bytes: file.len() as u64,
+                };
+                self.pictures.insert(picture.id, (data, small));
+                Ok(Reply::Picture(picture))
             }
+            Call::Picture { id, small } => match self.pictures.get(&id) {
+                Some((_, Some(data))) if small => Ok(Reply::Data(data.clone())),
+                Some((data, _)) => Ok(Reply::Data(data.clone())),
+                None => pictures::draw(id, small)
+                    .map(|png| Reply::Data(BASE64_STANDARD.encode(png)))
+                    .ok_or_else(|| not_found("picture")),
+            },
             Call::ListFolder { path } => list(&path, self.folders),
             Call::AddProject { path } => {
                 let known = self.projects.iter().find(|p| p.path == path).map(|p| p.id);
@@ -335,6 +377,23 @@ impl World {
             }
         };
         (result, then)
+    }
+
+    fn save(&mut self, place: Place, was: Prompt, prompt: Prompt) -> Reply {
+        let stored = self.drafts.entry(place).or_default();
+        if *stored != was {
+            return Reply::Draft(stored.clone());
+        }
+        if *stored != prompt {
+            *stored = prompt.clone();
+            let line = encode(&ServerMsg::Draft { place, prompt });
+            for (id, client) in &self.clients {
+                if *id != thread::current().id() && client.watches {
+                    let _ = client.send.send(line.clone());
+                }
+            }
+        }
+        Reply::Done
     }
 
     /// To every client that watches, or to those that have the thread open.
@@ -382,16 +441,16 @@ impl World {
     }
 
     /// Whether the agent has to be woken up for it.
-    fn receive(&mut self, thread: ThreadId, request: RequestId, text: &str) -> bool {
+    fn receive(&mut self, thread: ThreadId, request: RequestId, prompt: &Prompt) -> bool {
         let idle = self.transcripts[&thread].live.activity == Activity::Resting;
         let account = self.threads[&thread].config.account;
         let turn = TurnId(self.next_id());
-        let text = text.to_owned();
+        let prompt = prompt.clone();
         self.change(thread, |t| {
             let state = PendingState::Waiting;
             t.live.pending.push(Pending {
                 request,
-                text,
+                prompt,
                 state,
             });
             if idle {
@@ -475,13 +534,13 @@ impl World {
         let waiting = |p: &mut Pending| p.state == PendingState::Waiting;
         let read: Vec<Pending> = t.live.pending.extract_if(.., waiting).collect();
         for message in read {
-            self.add(thread, Content::User(message.text), Status::Done);
+            self.add(thread, Content::User(message.prompt), Status::Done);
         }
     }
 }
 
 /// The agent: a sentence, a command, a longer text, and a second one for what was said in the meantime.
-fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, text: &str) {
+fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, prompt: &Prompt) {
     let (turn, hurry) = {
         let world = lock(world);
         (world.turn(thread), world.hurry)
@@ -572,8 +631,9 @@ fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, text: &str) {
         world.read(thread);
     }
     let reply = format!(
-        "You wrote {} characters.\n\n{}",
-        text.chars().count(),
+        "You wrote {} characters and attached {} pictures.\n\n{}",
+        prompt.text.chars().count(),
+        prompt.pictures.len(),
         data::RICH
     );
     if words(world, &reply) {

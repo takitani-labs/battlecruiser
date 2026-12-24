@@ -1,5 +1,5 @@
 use bc_engine::*;
-use bc_proto::{Content, Failure, Outcome, RequestId, Status};
+use bc_proto::{Ask, Content, Failure, Outcome, RequestId, Status};
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -68,9 +68,16 @@ impl Protocol for Script {
     fn open(&mut self, _: &mut Cx) {}
     fn command(&mut self, command: Command, cx: &mut Cx) {
         cx.lines.push(match command {
-            Command::Message { request, text } => {
+            Command::Message {
+                request,
+                text,
+                pictures,
+            } => {
                 self.waiting.push_back(request);
-                text
+                let pictures = pictures
+                    .iter()
+                    .map(|p| format!("{} {}, ", p.media_type, p.base64));
+                pictures.chain([text]).collect()
             }
             Command::Interrupt => "interrupt".into(),
             Command::Answer { .. } => "answer".into(),
@@ -85,6 +92,10 @@ impl Protocol for Script {
             "begin" => Event::TurnStarted { by_agent: false },
             "wake" => Event::TurnStarted { by_agent: true },
             "session" => Event::Session("conversation".into()),
+            "ask" => Event::Asked {
+                ask: "question".into(),
+                what: Ask::Questions(vec![]),
+            },
             "read" => match self.waiting.pop_front() {
                 Some(id) => Event::Read(id),
                 None => return,

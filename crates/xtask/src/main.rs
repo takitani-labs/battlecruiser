@@ -77,7 +77,7 @@ impl Options {
             "open:9,wait:300,key:shift-f6:1,wait:1000,idle:{idle},\
              scroll:120:300:{sidebar}:-240,scroll:120:300:{sidebar}:240,\
              open:10,load:10,wait:500,scroll:600:300:{thread}:160,\
-             open:8,wait:500,send:8"
+             open:8,wait:500,send:8,paste:8"
         )
     }
 }
@@ -179,6 +179,7 @@ fn measure(options: &Options, dir: &Path) -> Result<Report> {
     let mut draws = None;
     if let Some(fake) = &mut fake {
         fake.running()?;
+        let _clipboard = copy_picture(&bin, dir, &sway.display)?;
         let output = dir.join("draws.jsonl");
         let mut window = Process::start(
             isolated(&bin.join("battlecruiser"), dir)
@@ -223,6 +224,22 @@ fn start_fake(options: &Options, bin: &Path, dir: &Path, home: &Path) -> Result<
         pause(Duration::from_millis(5))?;
     }
     Ok(daemon)
+}
+
+/// Another program has a screenshot on the clipboard for as long as this lives.
+fn copy_picture(bin: &Path, dir: &Path, display: &str) -> Result<Process> {
+    let picture = dir.join("picture.png");
+    let made = isolated(&bin.join("examples/fake-daemon"), dir)
+        .arg("--picture")
+        .arg(&picture)
+        .status()?;
+    ensure!(made.success(), "the fake daemon made no picture");
+    Process::start(
+        isolated(Path::new("sh"), dir)
+            .env("WAYLAND_DISPLAY", display)
+            .args(["-c", "exec wl-copy --foreground --type image/png <\"$0\""])
+            .arg(picture),
+    )
 }
 
 fn daemon_pid(dir: &Path) -> Result<u32> {

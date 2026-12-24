@@ -20,7 +20,8 @@ pub enum Input {
     Gone(Client),
     Call(Token, Call),
     Accounts(Vec<Account>),
-    Folder(Token, Result<Folder, CallError>),
+    /// The answer to a call that needed more than the database.
+    Answer(Token, Result<Reply, CallError>),
     Project(Token, Result<(String, String), CallError>),
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
@@ -39,8 +40,15 @@ pub struct Start {
 
 #[derive(Debug, PartialEq)]
 pub enum Control {
+    /// `Command::Message`, before its pictures are read.
+    Message {
+        request: RequestId,
+        prompt: Prompt,
+    },
     Command(Command),
-    Retire { interrupt: bool },
+    Retire {
+        interrupt: bool,
+    },
     Force,
 }
 
@@ -51,6 +59,14 @@ pub enum Out {
     Control(ThreadId, Control),
     List(Token, String),
     Add(Token, String),
+    Keep {
+        token: Token,
+        data: String,
+        small: Option<String>,
+        width: u32,
+        height: u32,
+    },
+    Fetch(Token, PictureId, bool),
     Scan,
     CheckBuild,
     Stopping,
@@ -239,9 +255,7 @@ impl Core {
                 self.clients.remove(&id);
             }
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
-            Input::Folder(token, result) if self.accept(token) => {
-                self.reply(token, result.map(Reply::Folder))
-            }
+            Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
             Input::Project(token, result) if self.accept(token) => self.project(token, result)?,
             Input::Accounts(found) if !self.stopping => self.accounts(found)?,
             Input::Agent(id, event)
@@ -378,6 +392,7 @@ pub fn error(code: ErrorCode) -> CallError {
     let message = match code {
         ErrorCode::NotFound => "Not found.",
         ErrorCode::NotAFolder => "Not a folder.",
+        ErrorCode::NotAPicture => "Not a picture.",
         ErrorCode::Denied => "Permission denied.",
         ErrorCode::Busy => "Still in use.",
         ErrorCode::Gone => "No longer available.",

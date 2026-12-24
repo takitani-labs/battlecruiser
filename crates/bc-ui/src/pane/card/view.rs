@@ -1,13 +1,13 @@
 use super::{Answer, Ask, Card, Pane, Question};
 use crate::keys::{self, context};
 use crate::theme::Themed as _;
-use crate::widgets::{Look, Notice, Type as _, button, focus_ring, notice};
+use crate::widgets::{Look, Notice, Type as _, button, focus_ring, input, notice};
 use gpui::{
     ClipboardItem, Context, Div, Focusable as _, HighlightStyle, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledText, Window, div, prelude::FluentBuilder as _, px, relative,
 };
-use gpui_component::input::{Escape, Input, Paste};
+use gpui_component::input::{Escape, Paste};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Block {
@@ -249,13 +249,7 @@ impl Card {
             .px(px(10.))
             .py(px(5.))
             .debug_selector(|| "own-answer".into())
-            .child(
-                Input::new(&pane.answer)
-                    .appearance(false)
-                    .p_0()
-                    .t14()
-                    .line_height(px(20.)),
-            );
+            .child(input(&pane.answer, false, cx).t14().line_height(px(20.)));
         rows.push(
             div()
                 .flex_none()
@@ -383,14 +377,20 @@ impl Pane {
                 cx.listener(|pane, _: &keys::Down, window, cx| pane.move_cursor(1, window, cx)),
             )
             .on_action(cx.listener(|pane, action: &keys::Choose, window, cx| {
-                pane.choose(action.0, true, window, cx)
+                if !keys::held(cx) {
+                    pane.choose(action.0, true, window, cx)
+                }
             }))
-            .on_action(
-                cx.listener(|pane, _: &keys::Toggle, window, cx| pane.move_cursor(0, window, cx)),
-            )
-            .on_action(
-                cx.listener(|pane, _: &keys::Pick, window, cx| pane.advance(false, window, cx)),
-            )
+            .on_action(cx.listener(|pane, _: &keys::Toggle, window, cx| {
+                if !keys::held(cx) {
+                    pane.move_cursor(0, window, cx)
+                }
+            }))
+            .on_action(cx.listener(|pane, _: &keys::Pick, window, cx| {
+                if !keys::held(cx) {
+                    pane.advance(false, window, cx)
+                }
+            }))
             .on_action(cx.listener(|pane, _: &keys::Allow, window, cx| {
                 pane.approval(Answer::Allow, window, cx)
             }))

@@ -150,7 +150,7 @@ fn a_new_project_needs_an_explicit_choice(cx: &mut TestAppContext) {
     let Call::Start {
         project,
         config,
-        text,
+        prompt,
         ..
     } = call
     else {
@@ -165,11 +165,13 @@ fn a_new_project_needs_an_explicit_choice(cx: &mut TestAppContext) {
         }
     );
     assert_eq!(project, PROJECT);
-    assert_eq!(text, "a");
+    assert_eq!(prompt.text, "a");
     let (tx, rx) = smol::channel::unbounded();
     let listener = ui.cx.update(|_, cx| {
         cx.subscribe(&ui.pane, move |_, event, _| {
-            let PaneEvent::Started(id) = event;
+            let PaneEvent::Started(id) = event else {
+                return;
+            };
             tx.try_send(*id).unwrap();
         })
     });
