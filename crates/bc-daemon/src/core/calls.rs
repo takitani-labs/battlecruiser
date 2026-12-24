@@ -8,7 +8,8 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
         | Call::Answer { thread, .. }
         | Call::Configure { thread, .. }
         | Call::Rename { thread, .. }
-        | Call::Seen { thread, .. } => Some(*thread),
+        | Call::Seen { thread, .. }
+        | Call::RemoveWorktree { thread } => Some(*thread),
         _ => None,
     }
 }
@@ -59,6 +60,11 @@ impl Core {
             // The window may have stored it again since then.
             self.draft(token.0, place, was, Prompt::default())?;
             self.reply(token, Ok(reply));
+            return Ok(());
+        }
+        if let Call::Start { request, .. } = &call
+            && self.joins(token, *request)
+        {
             return Ok(());
         }
         if let Call::Start { prompt, .. } | Call::Send { prompt, .. } = &call
@@ -113,6 +119,7 @@ impl Core {
                     Call::Seen { turn, .. } if r.last.is_some_and(|(t, _)| t == turn) => {
                         r.row.unseen = false
                     }
+                    Call::RemoveWorktree { .. } => result = r.remove_worktree(c, token)?,
                     _ => {}
                 }
                 Ok(())
@@ -139,7 +146,10 @@ impl Core {
                 self.out.push(Out::Scan);
                 Ok(Reply::Shell(shell))
             }
-            Call::Open { thread } | Call::Older { thread, .. }
+            Call::Open { thread }
+            | Call::Older { thread, .. }
+            | Call::Changes { thread }
+            | Call::Diff { thread, .. }
                 if !self.exists(Place::Thread(thread))? =>
             {
                 Err(error(ErrorCode::NotFound))
@@ -167,6 +177,7 @@ impl Core {
                 config,
                 was,
                 prompt,
+                worktree,
             } => {
                 let path = self
                     .db
@@ -176,22 +187,18 @@ impl Core {
                 if let Some(cwd) = path
                     && db::account(&self.db, config.account)?.is_some_and(|a| a.present)
                 {
-                    let id = ThreadId(self.id()?);
-                    self.db.prepare_cached("INSERT INTO threads
-                        (id,project,cwd,title,account,model,effort,outcome_state,since,returned,unseen)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,0)")?
-                        .execute(params![
-                            id.0, project.0, cwd, title(&prompt), config.account.0, config.model,
-                            config.effort, db::json(&State::Idle)?, self.now, self.now
-                        ])?;
-                    self.draft(token.0, Place::NewIn(project), &was, Prompt::default())?;
-                    self.push_project(project)?;
-                    self.edit(id, |r, c| r.send(c, request, prompt))?;
+                    let (place, message) = ((project, cwd), (was, prompt));
+                    if worktree {
+                        return self.start_in_worktree(token, request, place, config, message);
+                    }
+                    let id = self.begin(token.0, request, place, config, message, None)?;
                     Ok(Reply::Thread(id))
                 } else {
                     Err(error(ErrorCode::NotFound))
                 }
             }
+            Call::Changes { thread } => return self.changes(token, thread),
+            Call::Diff { thread, path, from } => return self.diff(token, thread, path, from),
             Call::SaveDraft { place, .. } | Call::Draft { place } if !self.exists(place)? => {
                 Err(error(ErrorCode::NotFound))
             }
@@ -237,7 +244,7 @@ impl Core {
                     [project.0],
                     |r| r.get(0),
                 )?;
-                if busy {
+                if busy || self.starting.values().any(|s| s.project == project) {
                     Err(error(ErrorCode::Busy))
                 } else if self
                     .db
@@ -255,6 +262,42 @@ impl Core {
         };
         self.reply(token, result);
         Ok(())
+    }
+
+    /// `project` with the folder to work in, and what was in the draft with the message.
+    pub(super) fn begin(
+        &mut self,
+        by: Client,
+        request: RequestId,
+        (project, cwd): (ProjectId, String),
+        config: Config,
+        (was, prompt): (Prompt, Prompt),
+        worktree: Option<&Worktree>,
+    ) -> Sql<ThreadId> {
+        let id = ThreadId(self.id()?);
+        self.db
+            .prepare_cached(
+                "INSERT INTO threads
+            (id,project,cwd,title,account,model,effort,outcome_state,since,returned,unseen,worktree)
+            VALUES(?,?,?,?,?,?,?,?,?,?,0,?)",
+            )?
+            .execute(params![
+                id.0,
+                project.0,
+                cwd,
+                title(&prompt),
+                config.account.0,
+                config.model,
+                config.effort,
+                db::json(&State::Idle)?,
+                self.now,
+                self.now,
+                worktree.map(db::json).transpose()?
+            ])?;
+        self.draft(by, Place::NewIn(project), &was, Prompt::default())?;
+        self.push_project(project)?;
+        self.edit(id, |r, c| r.send(c, request, prompt))?;
+        Ok(id)
     }
 
     fn exists(&self, place: Place) -> Sql<bool> {
@@ -385,7 +428,7 @@ impl Core {
     }
 }
 
-fn title(prompt: &Prompt) -> String {
+pub(super) fn title(prompt: &Prompt) -> String {
     let mut lines = prompt.text.lines().map(str::trim);
     let Some(line) = lines.find(|s| !s.is_empty()) else {
         return match prompt.pictures.len() {

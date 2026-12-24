@@ -266,6 +266,7 @@ impl Draft {
                 config,
                 was,
                 prompt,
+                worktree: false,
             },
         })
     }

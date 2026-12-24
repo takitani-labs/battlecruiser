@@ -1,4 +1,4 @@
-use crate::Prompt;
+use crate::{Prompt, Worktree};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 
@@ -77,6 +77,9 @@ pub struct Thread {
     pub returned: Millis,
     /// Its last turn ended by itself and nobody has seen that yet.
     pub unseen: bool,
+    /// `None` when it works in the folder of its project.
+    #[serde(default)]
+    pub worktree: Option<Worktree>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -224,7 +227,7 @@ pub enum ToolKind {
     Other,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Changed {
     pub added: u32,
     pub removed: u32,

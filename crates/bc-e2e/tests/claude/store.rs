@@ -116,6 +116,7 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
         config: config(2),
         was: Prompt::default(),
         prompt: "Ask me".into(),
+        worktree: false,
     }) else {
         panic!()
     };

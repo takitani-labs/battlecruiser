@@ -118,6 +118,7 @@ fn threads_that_need_the_person_come_first() {
         since: 0,
         returned,
         unseen: false,
+        worktree: None,
     };
     let mut threads = [
         thread(1, State::Idle, 30),

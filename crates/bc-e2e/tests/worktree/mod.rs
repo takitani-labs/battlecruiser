@@ -1,0 +1,248 @@
+use crate::support::*;
+use bc_proto::*;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
+const TITLE: &str = "Arruma o login, já";
+
+/// As the person has it.
+fn git(home: &Home, at: &str, args: &[&str]) -> String {
+    let mut git = home.program("git".as_ref());
+    let out = git.args(args).current_dir(home.path(at)).output().unwrap();
+    assert!(out.status.success(), "{args:?}: {}", home.read("log"));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// Its project is a repository that ignores what the test agent leaves behind.
+fn repository(script: &str) -> Home {
+    let home = Home::new(script);
+    home.write(".gitconfig", "[user]\nname=Me\nemail=me@example.com\n");
+    home.write("project/.gitignore", "order\npid-*\n");
+    git(
+        &home,
+        "project",
+        &["init", "--quiet", "--initial-branch=master"],
+    );
+    git(&home, "project", &["add", "--all"]);
+    git(&home, "project", &["commit", "--quiet", "-m", "first"]);
+    home
+}
+
+fn start(n: u128, project: ProjectId) -> Call {
+    Call::Start {
+        request: RequestId::from_u128(n),
+        project,
+        config: config(1),
+        was: TITLE.into(),
+        prompt: TITLE.into(),
+        worktree: true,
+    }
+}
+
+fn shell(w: &mut Window) -> Shell {
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    shell
+}
+
+/// What happened to each file, and all lines added.
+fn changes(w: &mut Window) -> (Vec<(String, ChangeKind)>, u32) {
+    let Reply::Changes(Some(changes)) = w.call(Call::Changes { thread: T }) else {
+        panic!()
+    };
+    let files = changes.files.iter().map(|f| (f.path.to_string(), f.kind));
+    (files.collect(), changes.lines.added)
+}
+
+#[test]
+fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
+    let first = format!(
+        "in {TITLE}\nout begin\nout read\nrun echo hello > part; mv part written\ngate written\nout done\neof"
+    );
+    let mut home = repository(&first);
+    let mut w = home.start();
+    let project = w.project(&home);
+    assert_eq!(w.call(start(1, project)), Reply::Thread(T));
+    w.ended();
+    let folder = "project--worktrees/arruma-o-login-ja";
+    let mut worktree = Worktree {
+        branch: "arruma-o-login-ja".into(),
+        folder: home.path(folder).display().to_string(),
+        removed: false,
+    };
+    assert_eq!(shell(&mut w).threads[0].worktree, Some(worktree.clone()));
+    assert_eq!(home.read(&format!("{folder}/written")), "hello\n");
+    assert!(!home.path("project/written").exists());
+
+    let written = (vec![("written".into(), ChangeKind::Added)], 1);
+    assert_eq!(changes(&mut w), written);
+    let diff = Call::Diff {
+        thread: T,
+        path: FilePath::Text("written".into()),
+        from: None,
+    };
+    let hunk = "@@ -0,0 +1 @@\n+hello\n";
+    let expected = Reply::Diff {
+        part: Part {
+            format: Format::Diff,
+            bytes: hunk.len() as u64,
+            total: hunk.len() as u64,
+            file: None,
+        },
+        text: hunk.into(),
+    };
+    assert_eq!(w.call(diff.clone()), expected);
+
+    // The agent still waits for a message, and has to leave first.
+    let agent = home.read(&format!("{folder}/pid-a")).parse().unwrap();
+    assert!(!gone(agent));
+    let error = w.result(Call::RemoveWorktree { thread: T }).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Busy);
+    assert_eq!(error.message, "Some of it is not committed: written.");
+    assert!(gone(agent));
+    git(&home, folder, &["add", "--all"]);
+    git(&home, folder, &["commit", "--quiet", "-m", "work"]);
+    assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
+    worktree.removed = true;
+    assert_eq!(shell(&mut w).threads[0].worktree, Some(worktree.clone()));
+    assert!(!home.path(folder).exists());
+    let branches = ["branch", "--format=%(refname:short)"];
+    assert_eq!(
+        git(&home, "project", &branches),
+        "arruma-o-login-ja\nmaster\n"
+    );
+    assert_eq!(changes(&mut w), written);
+    assert_eq!(w.call(diff), expected);
+
+    home.write("a/script", "in m2\nout begin\nout read\nout done\neof");
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let t = w.ended();
+    assert_eq!(
+        t.page.turns[1].end.as_ref().unwrap().outcome,
+        Outcome::Completed
+    );
+    worktree.removed = false;
+    assert_eq!(shell(&mut w).threads[0].worktree, Some(worktree));
+    assert_eq!(home.read(&format!("{folder}/written")), "hello\n");
+    assert_eq!(home.read(&format!("{folder}/order")), "start a\ninput\n");
+
+    // Without its branch there is nothing to come back from, and the message is not lost.
+    w.call(Call::RemoveWorktree { thread: T });
+    git(&home, "project", &["branch", "-D", "arruma-o-login-ja"]);
+    w.call(send(3, 1));
+    let t = w.ended();
+    let Some(End {
+        outcome: Outcome::Failed(Failure::Exited { error, .. }),
+        ..
+    }) = &t.page.turns[2].end
+    else {
+        panic!("{:?}", t.page.turns[2])
+    };
+    let gone = "The worktree of this thread is gone, and so is its branch arruma-o-login-ja.";
+    assert_eq!(error, gone);
+    assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+    home.stop(true);
+}
+
+#[test]
+fn many_that_start_at_once_get_one_worktree_each() {
+    let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
+    let mut w = home.start();
+    let project = w.project(&home);
+    // Two windows that do not wait, and each asks for the same two threads.
+    let mut other = home.window();
+    for window in [&mut w, &mut other] {
+        window.request(start(1, project));
+        window.request(start(2, project));
+    }
+    let mut threads = [&mut w, &mut other].map(|window| {
+        let mut threads = vec![];
+        while threads.len() < 2 {
+            if let ServerMsg::Reply { result, .. } = window.message() {
+                let Reply::Thread(thread) = result.unwrap() else {
+                    panic!()
+                };
+                threads.push(thread);
+            }
+        }
+        threads.sort();
+        threads
+    });
+    assert_eq!(threads[0], threads[1]);
+    threads[0].dedup();
+    assert_eq!(threads[0].len(), 2);
+    let mut branches: Vec<_> = shell(&mut w)
+        .threads
+        .into_iter()
+        .map(|t| t.worktree.unwrap().branch)
+        .collect();
+    branches.sort();
+    assert_eq!(branches, ["arruma-o-login-ja", "arruma-o-login-ja-2"]);
+    assert_eq!(
+        fs::read_dir(home.path("project--worktrees"))
+            .unwrap()
+            .count(),
+        2
+    );
+    for thread in &threads[0] {
+        let mut t = w.open(*thread);
+        w.fold(&mut t, |t| t.page.turns.last().unwrap().end.is_some());
+    }
+    home.stop(true);
+}
+
+#[test]
+fn a_start_that_fails_leaves_the_draft_and_nothing_else() {
+    let mut home = Home::new("");
+    let mut w = home.start();
+    let project = w.project(&home);
+    let place = Place::NewIn(project);
+    w.call(Call::SaveDraft {
+        place,
+        was: Prompt::default(),
+        prompt: TITLE.into(),
+    });
+    let error = w.result(start(1, project)).unwrap_err();
+    let folder = home.path("project").display().to_string();
+    let none = format!("{folder} is in no git repository, so it can't have a worktree.");
+    assert_eq!(error.message, none);
+    git(&home, "project", &["init", "--quiet"]);
+    let error = w.result(start(1, project)).unwrap_err();
+    assert!(
+        error
+            .message
+            .starts_with("This repository has no commit yet"),
+        "{error:?}"
+    );
+    assert_eq!(shell(&mut w).threads, []);
+    assert_eq!(w.call(Call::Draft { place }), Reply::Draft(TITLE.into()));
+    assert!(!home.path("project--worktrees").exists());
+    home.stop(true);
+}
+
+#[test]
+fn nobody_waits_for_a_git_that_hangs() {
+    let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
+    fs::create_dir(home.path("bin")).unwrap();
+    home.write(
+        "bin/git",
+        "#!/bin/sh\necho $$ >> \"$HOME/git\"\nexec /bin/sleep 1000\n",
+    );
+    fs::set_permissions(home.path("bin/git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let mut daemon = home.command();
+    daemon.env("PATH", home.path("bin"));
+    let mut w = home.spawn(daemon);
+    w.start(&home);
+    w.ended();
+    w.request(Call::Changes { thread: T });
+    let hangs = until(WAIT, || {
+        let pid = fs::read_to_string(home.path("git")).ok()?;
+        pid.lines().next()?.parse().ok()
+    });
+    // The next call is answered, and the daemon goes when it is told to.
+    assert_eq!(shell(&mut w).threads.len(), 1);
+    assert!(!gone(hangs));
+    home.stop(true);
+    until(WAIT, || gone(hangs).then_some(()));
+}

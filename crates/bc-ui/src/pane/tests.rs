@@ -49,6 +49,7 @@ fn thread(id: ThreadId) -> Thread {
         since: 0,
         returned: 0,
         unseen: false,
+        worktree: None,
     }
 }
 

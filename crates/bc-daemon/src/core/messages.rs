@@ -49,6 +49,7 @@ impl Run {
             .query_row(params![account.engine, self.row.id.0], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })?;
+        let (_, worktree) = db::worktree(&c.db, self.row.id)?;
         self.process = Process::Up;
         c.out.push(Out::Start(
             self.row.id,
@@ -58,6 +59,7 @@ impl Run {
                 cwd,
                 resume,
                 config,
+                worktree,
             },
         ));
         for p in self.waiting() {

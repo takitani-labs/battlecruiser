@@ -301,6 +301,7 @@ impl Hub {
                 let pictures = self.pictures.clone();
                 self.answer(token, move || pictures.data(id, small).map(Reply::Data))
             }
+            Out::Git(job) => self.blocking(move || Some(job.run())),
             Out::Scan => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 let scanning = self.scanning.clone();

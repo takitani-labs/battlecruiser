@@ -1,4 +1,5 @@
 mod page;
+mod worktree;
 
 use bc_proto::*;
 pub(crate) use page::{body, item, page, save_item};
@@ -6,10 +7,12 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
 use std::time::Duration;
+pub(crate) use worktree::{save_worktree, taken, worktree};
 
 const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
     include_str!("db/pictures.sql"),
+    include_str!("db/worktree.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -156,11 +159,11 @@ fn row(r: &Row<'_>) -> Result<Thread> {
         since: r.get(7)?,
         returned: r.get(8)?,
         unseen: r.get(9)?,
+        worktree: worktree::shown(r, 10)?,
     })
 }
 
-const ROWS: &str =
-    "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     db.prepare_cached(ROWS)?.query_map([], row)?.collect()
@@ -249,7 +252,7 @@ fn pragmas_and_version_guard() {
         .unwrap();
     assert_eq!(mode, "wal");
     for (key, value) in [
-        ("user_version", 2),
+        ("user_version", VERSION as i64),
         ("auto_vacuum", 2),
         ("synchronous", 2),
         ("foreign_keys", 1),

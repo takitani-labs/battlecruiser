@@ -44,7 +44,8 @@ fn draft_and_delivery_transitions() {
                         request,
                         config: config.clone(),
                         was: Prompt::default(),
-                        prompt: text.into()
+                        prompt: text.into(),
+                        worktree: false,
                     },
                 }
             );

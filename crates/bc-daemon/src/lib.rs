@@ -14,6 +14,7 @@ mod hub;
 mod pictures;
 mod recent;
 mod socket;
+mod worktree;
 
 use anyhow::{Context, Result, bail, ensure};
 use bc_engine::Engine;

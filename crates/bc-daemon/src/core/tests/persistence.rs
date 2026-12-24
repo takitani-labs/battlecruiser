@@ -79,6 +79,7 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
         config: config(B),
         was: Prompt::default(),
         prompt: "second".into(),
+        worktree: false,
     });
     let mut new = config(A);
     new.model = Some("m".into());
@@ -312,6 +313,7 @@ fn a_constraint_only_reverts_its_own_step() {
         config: config(A),
         was: Prompt::default(),
         prompt: "second".into(),
+        worktree: false,
     }) else {
         panic!()
     };

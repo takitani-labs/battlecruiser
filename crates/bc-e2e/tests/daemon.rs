@@ -3,6 +3,7 @@ mod budgets;
 mod claude;
 mod pictures;
 mod support;
+mod worktree;
 use bc_proto::*;
 use std::fs;
 use std::io::Write;
@@ -516,6 +517,7 @@ fn folder_session_and_spawn_failures() {
             config,
             was: Prompt::default(),
             prompt: "test".into(),
+            worktree: false,
         });
         let t = w.ended();
         assert_eq!(t.live.pending[0].state, PendingState::NotSent);

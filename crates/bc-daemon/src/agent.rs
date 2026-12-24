@@ -3,6 +3,7 @@ mod lines;
 use crate::core::{Control, Input, Start};
 use crate::hub::{Engines, Sender};
 use crate::pictures::Pictures;
+use crate::worktree;
 use bc_engine::{Command, Cx, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
@@ -20,6 +21,13 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
 fn session(engines: Engines, start: Start) -> Result<Session, Failure> {
+    if let Some(worktree) = &start.worktree {
+        worktree::bring_back(worktree).map_err(|error| Failure::Exited {
+            code: None,
+            signal: None,
+            error,
+        })?;
+    }
     let cwd = PathBuf::from(&start.cwd);
     // The dot asks for the right to enter it too.
     if let Err(error) = cwd.join(".").metadata() {

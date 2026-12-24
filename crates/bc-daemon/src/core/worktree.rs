@@ -1,0 +1,210 @@
+use super::*;
+use crate::worktree::{Job, Worktree};
+
+const WORKS: &str = "An agent still works in this worktree.";
+
+/// A thread that waits for its worktree. The database has nothing of it yet.
+pub(super) struct Starting {
+    /// The one that sent it last comes last.
+    tokens: Vec<Token>,
+    pub project: ProjectId,
+    config: Config,
+    was: Prompt,
+    prompt: Prompt,
+}
+
+impl Core {
+    /// Whether this request waits for its worktree already.
+    pub(super) fn joins(&mut self, token: Token, request: RequestId) -> bool {
+        let known = self.starting.get_mut(&request);
+        known.map(|start| start.tokens.push(token)).is_some()
+    }
+
+    pub(super) fn start_in_worktree(
+        &mut self,
+        token: Token,
+        request: RequestId,
+        project: (ProjectId, String),
+        config: Config,
+        (was, prompt): (Prompt, Prompt),
+    ) -> Sql<()> {
+        self.out.push(Out::Git(Job::Make {
+            request,
+            project: project.1,
+            title: calls::title(&prompt),
+            taken: db::taken(&self.db)?,
+        }));
+        let start = Starting {
+            tokens: vec![token],
+            project: project.0,
+            config,
+            was,
+            prompt,
+        };
+        self.starting.insert(request, start);
+        Ok(())
+    }
+
+    pub(super) fn made(
+        &mut self,
+        request: RequestId,
+        made: Result<(String, Worktree), CallError>,
+    ) -> Sql<()> {
+        let Some(start) = self.starting.remove(&request) else {
+            return Ok(());
+        };
+        let result = match made {
+            Ok((cwd, worktree)) => {
+                let by = start.tokens.last().map_or(0, |token| token.0);
+                let id = self.begin(
+                    by,
+                    request,
+                    (start.project, cwd),
+                    start.config,
+                    (start.was, start.prompt),
+                    Some(&worktree),
+                )?;
+                if self.stopping {
+                    self.edit(id, |r, c| {
+                        r.release(c, Outcome::Failed(Failure::DaemonStopped), false)
+                    })?;
+                }
+                Ok(Reply::Thread(id))
+            }
+            Err(error) => Err(error),
+        };
+        for token in start.tokens {
+            self.reply(token, result.clone());
+        }
+        Ok(())
+    }
+
+    pub(super) fn changes(&mut self, token: Token, thread: ThreadId) -> Sql<()> {
+        let (folder, worktree) = db::worktree(&self.db, thread)?;
+        self.out.push(Out::Git(Job::Changes {
+            token,
+            folder,
+            worktree,
+        }));
+        Ok(())
+    }
+
+    pub(super) fn diff(
+        &mut self,
+        token: Token,
+        thread: ThreadId,
+        path: FilePath,
+        from: Option<FilePath>,
+    ) -> Sql<()> {
+        let (folder, worktree) = db::worktree(&self.db, thread)?;
+        self.out.push(Out::Git(Job::Diff {
+            token,
+            folder,
+            worktree,
+            path,
+            from,
+        }));
+        Ok(())
+    }
+
+    /// Whether an agent of another thread works in this folder, or below it.
+    fn others_work_in(&self, folder: &str, id: ThreadId) -> Sql<bool> {
+        let mut inside = self.db.prepare_cached(
+            "SELECT id FROM threads WHERE id<>?1 AND (cwd=?2 OR substr(cwd,1,length(?2)+1)=?2||'/')",
+        )?;
+        let mut inside = inside.query_map(params![id.0, folder], |r| r.get(0).map(ThreadId))?;
+        inside.try_fold(false, |busy, id| {
+            Ok(busy || self.active.get(&id?).is_some_and(Run::busy))
+        })
+    }
+}
+
+fn busy(message: &str) -> Result<Reply, CallError> {
+    Err(CallError {
+        code: ErrorCode::Busy,
+        message: message.into(),
+    })
+}
+
+impl Run {
+    /// Its agent leaves first. Until the folder is gone, a message waits like it does for an agent that leaves.
+    pub(super) fn remove_worktree(
+        &mut self,
+        c: &mut Core,
+        token: Token,
+    ) -> Sql<Option<Result<Reply, CallError>>> {
+        if self.row.worktree.is_none() {
+            return Ok(Some(Err(CallError {
+                code: ErrorCode::NotFound,
+                message: "This thread has no worktree of its own.".into(),
+            })));
+        }
+        if self.removing.is_some() {
+            return Ok(Some(busy("This worktree is already being removed.")));
+        }
+        if self.busy() {
+            return Ok(Some(busy(WORKS)));
+        }
+        self.release(c, Outcome::Stopped, false)?;
+        self.removing = Some(token);
+        if self.process == Process::None {
+            self.left(c)?;
+        }
+        Ok(None)
+    }
+
+    /// Its agent works in the folder no more.
+    pub(super) fn left(&mut self, c: &mut Core) -> Sql<()> {
+        self.process = Process::None;
+        if self.removing.is_some()
+            && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
+        {
+            if !c.others_work_in(&worktree.path, self.row.id)? {
+                self.process = Process::Leaving;
+                c.out.push(Out::Git(Job::Remove {
+                    thread: self.row.id,
+                    worktree,
+                }));
+                return Ok(());
+            }
+            let token = self.removing.take();
+            self.resolved
+                .extend(token.map(|token| (token, busy(WORKS))));
+        }
+        if self.waiting().next().is_some() {
+            self.start(c)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn worktree_removed(
+        &mut self,
+        c: &mut Core,
+        branch: Option<String>,
+        result: Result<Reply, CallError>,
+    ) -> Sql<()> {
+        if let Some(branch) = branch {
+            self.set_worktree(c, |worktree| {
+                worktree.branch = branch;
+                worktree.removed = true;
+            })?;
+        }
+        let token = self.removing.take();
+        self.resolved.extend(token.map(|token| (token, result)));
+        self.left(c)
+    }
+
+    pub(super) fn set_worktree(&mut self, c: &Core, set: impl FnOnce(&mut Worktree)) -> Sql<()> {
+        let (folder, Some(mut worktree)) = db::worktree(&c.db, self.row.id)? else {
+            return Ok(());
+        };
+        set(&mut worktree);
+        db::save_worktree(&c.db, self.row.id, &worktree)?;
+        self.row.worktree = Some(bc_proto::Worktree {
+            branch: worktree.branch,
+            folder,
+            removed: worktree.removed,
+        });
+        Ok(())
+    }
+}

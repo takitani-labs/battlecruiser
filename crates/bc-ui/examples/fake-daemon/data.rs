@@ -460,6 +460,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
             since,
             returned: since,
             unseen,
+            worktree: None,
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows);

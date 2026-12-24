@@ -23,6 +23,7 @@ pub(super) fn thread(i: i64) -> Thread {
         since: 0,
         returned: -i,
         unseen: false,
+        worktree: None,
     }
 }
 

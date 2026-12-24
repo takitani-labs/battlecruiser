@@ -208,6 +208,7 @@ impl World {
                 config,
                 prompt,
                 was,
+                ..
             } => {
                 let Some(known) = self.projects.iter_mut().find(|p| p.id == project) else {
                     return (Err(not_found("project")), None);
@@ -231,6 +232,7 @@ impl World {
                     since: now(),
                     returned: now(),
                     unseen: false,
+                    worktree: None,
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
@@ -349,6 +351,9 @@ impl World {
                     .ok_or_else(|| not_found("picture")),
             },
             Call::ListFolder { path } => list(&path, self.folders),
+            Call::RemoveWorktree { .. } | Call::Changes { .. } | Call::Diff { .. } => {
+                Err(not_found("worktree"))
+            }
             Call::Recent => Ok(Reply::Recent(data::recent())),
             Call::AddProject { path } => {
                 let known = self.projects.iter().find(|p| p.path == path).map(|p| p.id);

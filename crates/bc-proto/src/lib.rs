@@ -7,11 +7,13 @@ pub mod home;
 mod model;
 mod prompt;
 mod transcript;
+mod worktree;
 
 pub use call::*;
 pub use model::*;
 pub use prompt::*;
 pub use transcript::*;
+pub use worktree::*;
 
 use serde::{Deserialize, Serialize};
 
