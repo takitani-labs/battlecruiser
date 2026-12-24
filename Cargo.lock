@@ -676,6 +676,8 @@ name = "bc-engine"
 version = "0.1.0"
 dependencies = [
  "bc-proto",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,5 +1,8 @@
-use crate::{launch::Paths, list, nonempty, result, string, tools};
-use bc_engine::{Cx, Event, Key, NewPart};
+use crate::{list, nonempty, result, string, tools};
+use bc_engine::{
+    Cx, Event, Key, NewPart,
+    rows::{self, Paths},
+};
 use bc_proto::{Content, Format, Status, Tool, ToolKind};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -170,14 +173,14 @@ impl Calls {
                 if call.tool.name == "Workflow"
                     && let Some(name) = nonempty(&frame["workflow_name"])
                 {
-                    call.tool.detail = tools::line(name);
+                    call.tool.detail = rows::line(name);
                     call.show(key, Status::Running, None, cx);
                 }
             }
             "task_progress"
                 if call.phase != Phase::Missing && call.tool.kind == ToolKind::Agent =>
             {
-                let detail = tools::line(string(frame, "description"));
+                let detail = rows::line(string(frame, "description"));
                 if !detail.is_empty() && detail != call.tool.detail {
                     call.tool.detail = detail;
                     call.show(key, Status::Running, None, cx);
@@ -270,10 +273,10 @@ impl Call {
         let mut parts = None;
         if self.tool.kind == ToolKind::Agent {
             if let Some(n) = frame["usage"]["tool_uses"].as_u64() {
-                self.tool.note = result::call_count(n);
+                self.tool.note = rows::call_count(n);
             }
             if frame["summary_is_report"] == true {
-                tools::add(&mut self.parts, Format::Markdown, summary.into());
+                rows::add(&mut self.parts, Format::Markdown, summary.into());
                 parts = Some(std::mem::take(&mut self.parts));
             }
         }

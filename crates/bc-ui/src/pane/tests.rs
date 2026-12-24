@@ -58,6 +58,7 @@ pub(super) fn shell() -> Shell {
         name: name.into(),
         home: String::new(),
         engine: "claude".into(),
+        agent: "Claude".into(),
         present: id != 3,
         models: vec![
             Model {

@@ -59,6 +59,7 @@ fn accounts(engines: &Engines) -> Vec<Account> {
             out.push(Account {
                 id: AccountId(0),
                 engine: engine.name().into(),
+                agent: engine.title().into(),
                 name: found.name,
                 home,
                 present: true,

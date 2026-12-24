@@ -296,6 +296,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
     let account = |(i, name): (usize, &&str)| Account {
         id: AccountId(i as i64 + 1),
         engine: "claude".into(),
+        agent: "Claude".into(),
         name: name.to_string(),
         home: format!("/home/me/.claude-profiles/{name}"),
         present: *name != "team-max",

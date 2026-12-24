@@ -1,27 +1,8 @@
-use crate::{
-    nonempty, questions, string, texts,
-    tools::{add, line},
-};
-use bc_engine::{NewPart, plain_output};
+use crate::{nonempty, questions, string, texts};
+use bc_engine::{NewPart, plain_output, rows::*};
 use bc_proto::{Changed, Format, Status, Tool, ToolKind};
 use serde_json::Value;
 use std::fmt::Write;
-
-pub(crate) fn call_count(n: u64) -> String {
-    if n == 1 {
-        "1 call".into()
-    } else {
-        format!("{n} calls")
-    }
-}
-
-fn line_count(n: usize) -> String {
-    if n == 1 {
-        "1 line".into()
-    } else {
-        format!("{n} lines")
-    }
-}
 
 pub(crate) fn exit_code(text: &str) -> Option<u32> {
     let digits: String = text

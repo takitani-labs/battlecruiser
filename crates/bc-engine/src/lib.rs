@@ -1,7 +1,10 @@
 //! What the daemon knows about a vendor. Nothing here names one, and nothing here runs one: an engine says how to
 //! start a session and translates its lines, and the daemon owns the process.
 
+mod launch;
 mod output;
+pub mod rows;
+pub use launch::*;
 pub use output::plain_output;
 
 use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Status};
@@ -12,6 +15,9 @@ use std::time::Duration;
 pub trait Engine: Send + Sync {
     /// Stored with accounts and threads, so it never changes.
     fn name(&self) -> &'static str;
+
+    /// What people call the agent, as in "Message Claude".
+    fn title(&self) -> &'static str;
 
     /// The accounts under this person's home directory, in the order to show them. Only reads.
     fn accounts(&self, person: &Path) -> Vec<Found>;

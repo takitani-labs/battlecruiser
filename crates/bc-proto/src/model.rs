@@ -24,6 +24,9 @@ pub struct Account {
     /// Counts from 1 and is never reused: clients draw the account's mark from it.
     pub id: AccountId,
     pub engine: String,
+    /// What people call the engine's agent, as in "Message Claude".
+    #[serde(default)]
+    pub agent: String,
     pub name: String,
     pub home: String,
     /// The home directory is still there.

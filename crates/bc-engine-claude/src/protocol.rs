@@ -2,10 +2,9 @@ use crate::{
     blocks::Blocks,
     calls::Calls,
     control::{Control, uuid},
-    launch::Paths,
     nonempty, string, texts,
 };
-use bc_engine::{Command, Cx, Event, Protocol};
+use bc_engine::{Command, Cx, Event, Protocol, rows::Paths};
 use bc_proto::{Failure, Notice, Outcome};
 use serde_json::Value;
 use std::time::Duration;

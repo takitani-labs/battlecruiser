@@ -1,5 +1,8 @@
-use crate::{launch::Paths, list, nonempty, questions, string, tools};
-use bc_engine::{Command, Cx, Event};
+use crate::{list, nonempty, questions, string, tools};
+use bc_engine::{
+    Command, Cx, Event,
+    rows::{Paths, file_label, pretty},
+};
 use bc_proto::{Answer, Ask, Model, RequestId, ToolKind};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -146,9 +149,9 @@ impl Control {
                 ToolKind::Command => ("Run a command".into(), string(input, "command").into()),
                 ToolKind::Edit => {
                     let path = tools::file_path(input);
-                    (tools::file_label("Edit", path), path.into())
+                    (file_label("Edit", path), path.into())
                 }
-                _ => (format!("Use {}", tool.label), tools::pretty(input)),
+                _ => (format!("Use {}", tool.label), pretty(input)),
             };
             let reason =
                 nonempty(&request["decision_reason"]).unwrap_or(string(request, "description"));

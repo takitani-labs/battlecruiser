@@ -9,6 +9,9 @@ impl Engine for Test {
     fn name(&self) -> &'static str {
         "test"
     }
+    fn title(&self) -> &'static str {
+        "Test"
+    }
     fn accounts(&self, person: &Path) -> Vec<Found> {
         ["a", "b"]
             .into_iter()

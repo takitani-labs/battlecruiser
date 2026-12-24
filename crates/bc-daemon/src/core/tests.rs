@@ -14,6 +14,7 @@ fn account(name: &str) -> Account {
         id: AccountId(0),
         name: name.into(),
         engine: "test".into(),
+        agent: "Test".into(),
         home: format!("/{name}"),
         present: true,
         models: vec![],
