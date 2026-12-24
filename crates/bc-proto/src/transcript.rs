@@ -2,7 +2,7 @@ use crate::*;
 use serde::{Deserialize, Serialize};
 
 /// Whole turns with all their items, plus what happened between them, oldest first.
-/// Work inside a subagent is not here: its call stands for it.
+/// Work inside a subagent is not here: its call stands for it, and `Subagent::thread` opens it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Page {
     pub turns: Vec<Turn>,
@@ -17,6 +17,9 @@ pub struct Page {
 pub struct Transcript {
     pub page: Page,
     pub live: Live,
+    /// All of them, oldest first. Empty in the transcript of a subagent.
+    #[serde(default)]
+    pub subagents: Vec<Subagent>,
 }
 
 /// What became of a thread in one step of the daemon. Apply all of it before drawing.
@@ -105,7 +108,7 @@ impl Page {
     }
 }
 
-fn put<T, K: Ord>(list: &mut Vec<T>, new: T, key: impl Fn(&T) -> K) {
+pub(crate) fn put<T, K: Ord>(list: &mut Vec<T>, new: T, key: impl Fn(&T) -> K) {
     match list.binary_search_by_key(&key(&new), &key) {
         Ok(at) => list[at] = new,
         Err(at) => list.insert(at, new),

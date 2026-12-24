@@ -1,0 +1,49 @@
+use crate::*;
+use serde::{Deserialize, Serialize};
+
+/// One subagent of a thread, however deep. The list of a thread is always whole.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Subagent {
+    /// The item of the call that started it.
+    pub id: ItemId,
+    /// The subagent that started it. `None`: the thread's own agent did.
+    pub parent: Option<ItemId>,
+    /// Such as "check the links".
+    pub title: String,
+    /// Such as "Explore".
+    pub sort: String,
+    pub status: Status,
+    pub at: Millis,
+    pub ended: Option<Millis>,
+    /// How many it has made so far, without those of the subagents it started.
+    pub calls: u32,
+    /// What it does now, or did last: a call, or the first words of a text.
+    pub line: String,
+}
+
+/// The entries of a thread's list that became different, whole.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Subagents {
+    pub thread: ThreadId,
+    pub changed: Vec<Subagent>,
+    pub removed: Vec<ItemId>,
+}
+
+impl Subagent {
+    /// `Call::Open`, `Older` and `Close` take it, and `Change` and `Append` name it. It can only be read.
+    ///
+    /// Its transcript is one turn with the id of the call: what it was asked as a `User` item, everything it did, and
+    /// its report as the last `Text`. The turn and what it was asked come with its oldest page.
+    pub fn thread(&self) -> ThreadId {
+        ThreadId(self.id.0)
+    }
+}
+
+impl Transcript {
+    pub fn apply_subagents(&mut self, news: Subagents) {
+        self.subagents.retain(|s| !news.removed.contains(&s.id));
+        for entry in news.changed {
+            put(&mut self.subagents, entry, |s| s.id);
+        }
+    }
+}

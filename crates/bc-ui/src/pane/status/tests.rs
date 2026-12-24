@@ -45,6 +45,7 @@ fn messages_and_priority() {
                 background: vec!["server".into()],
                 ..Live::default()
             },
+            ..Default::default()
         };
         assert_eq!(describe(&t, ask, None).text(now), text);
     }

@@ -51,7 +51,7 @@ fn data(text: &str) -> proto::Transcript {
             items: vec![item(Content::Text(text.into()))],
             more: false,
         },
-        live: Live::default(),
+        ..Default::default()
     }
 }
 

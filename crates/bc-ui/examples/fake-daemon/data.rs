@@ -280,9 +280,12 @@ impl Pen<'_> {
 
     fn done(self, thread: ThreadId) {
         let (page, live) = (self.page, self.live);
-        self.world
-            .transcripts
-            .insert(thread, Transcript { page, live });
+        let transcript = Transcript {
+            page,
+            live,
+            ..Default::default()
+        };
+        self.world.transcripts.insert(thread, transcript);
     }
 }
 

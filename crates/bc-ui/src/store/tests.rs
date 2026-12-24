@@ -1,5 +1,5 @@
 use super::*;
-use bc_proto::{Content, ErrorCode, Item, ItemId, Live, Status};
+use bc_proto::{Content, ErrorCode, Item, ItemId, Status};
 use gpui::TestAppContext;
 use smol::channel::Receiver;
 
@@ -35,7 +35,7 @@ fn transcript(items: Vec<Item>, more: bool) -> Reply {
     };
     Reply::Opened(Transcript {
         page,
-        live: Live::default(),
+        ..Default::default()
     })
 }
 

@@ -19,6 +19,18 @@ fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<String>) {
         .unzip()
 }
 
+/// What a subagent that is done came back with.
+fn report(item: &Item, new: Option<&[NewPart]>) -> Option<String> {
+    let Content::Tool(tool) = &item.content else {
+        return None;
+    };
+    let [_, .., report] = new? else { return None };
+    (tool.kind == ToolKind::Agent
+        && item.status == Status::Done
+        && report.format == Format::Markdown)
+        .then(|| report.text.clone())
+}
+
 impl Run {
     fn new_item(&self, c: &mut Core, status: Status, content: Content) -> Sql<Item> {
         Ok(Item {
@@ -64,12 +76,14 @@ impl Run {
             i.content = content;
             i
         } else {
-            let i = self.new_item(c, status, content)?;
+            let mut i = self.new_item(c, status, content)?;
             if let Some(k) = parent {
                 let Some(&parent_id) = self.keys.get(&k) else {
                     return Ok(());
                 };
                 self.hidden.insert(i.id, parent_id);
+                i.turn = Some(TurnId(parent_id.0));
+                self.count(c, parent_id, &i.content)?;
             }
             self.keys.insert(key, i.id);
             i
@@ -77,22 +91,26 @@ impl Run {
         if item.status == Status::Running
             && matches!(item.content, Content::Text(_) | Content::Thinking(_))
         {
-            if !self.hidden.contains_key(&item.id) {
-                self.change.items.push(item.clone());
-            }
-            self.streaming.insert(item.id, item);
+            self.streaming.insert(item.id, item.clone());
+            let parent = self.hidden.get(&item.id).copied();
+            self.show(c, parent, item)?;
         } else {
+            let id = item.id;
+            let report = report(&item, new.as_deref());
             let bodies = new.map(|new| {
                 let (meta, bodies) = parts(new);
                 item.parts = meta;
                 bodies
             });
             self.persist(c, item, bodies)?;
+            if let Some(text) = report {
+                self.report(c, id, text)?;
+            }
         }
         Ok(())
     }
 
-    fn persist(&mut self, c: &Core, item: Item, bodies: Option<Vec<String>>) -> Sql<()> {
+    fn persist(&mut self, c: &mut Core, item: Item, bodies: Option<Vec<String>>) -> Sql<()> {
         let parent = self.hidden.get(&item.id).copied();
         db::save_item(&c.db, self.row.id, parent, None, &item)?;
         if let Some(bodies) = bodies {
@@ -103,10 +121,7 @@ impl Run {
                 add.execute(params![item.id.0, index as i64, text])?;
             }
         }
-        if parent.is_none() {
-            self.change.items.push(item);
-        }
-        Ok(())
+        self.show(c, parent, item)
     }
 
     pub(super) fn append(&mut self, c: &mut Core, key: Key, text: String) {
@@ -121,50 +136,40 @@ impl Run {
         };
         let at = current.len() as u64;
         current.push_str(&text);
-        if !self.hidden.contains_key(&item) {
-            let thread = self.row.id;
-            c.push(
-                Some(thread),
-                ServerMsg::Append(Append {
-                    thread,
-                    item,
-                    at,
-                    text,
-                }),
-            );
+        if let Some(call) = self.hidden.get(&item) {
+            c.touched.entry((self.row.id, *call)).or_default();
         }
+        let thread = self.place(item);
+        c.push(
+            Some(thread),
+            ServerMsg::Append(Append {
+                thread,
+                item,
+                at,
+                text,
+            }),
+        );
     }
 
-    pub(super) fn removed(&mut self, c: &Core, key: Key) -> Sql<()> {
-        if let Some(id) = self.keys.remove(&key) {
-            self.streaming.remove(&id);
-            c.db.prepare_cached("DELETE FROM items WHERE id=?")?
-                .execute([id.0])?;
-            if self.hidden.remove(&id).is_none() {
-                self.change.removed.push(id);
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn stop_items(&mut self, c: &Core) -> Sql<()> {
+    pub(super) fn stop_items(&mut self, c: &mut Core) -> Sql<()> {
         for (_, mut item) in std::mem::take(&mut self.streaming) {
             item.status = Status::Stopped;
             item.ended = Some(c.now);
             self.persist(c, item, None)?;
         }
         let id = self.row.id;
-        let mut visible = c.db.prepare_cached(
-            "SELECT id FROM items WHERE thread=? AND ended IS NULL AND parent IS NULL",
-        )?;
-        let ids = visible
-            .query_map([id.0], |r| r.get(0).map(ItemId))?
-            .collect::<Sql<Vec<_>>>()?;
+        let running =
+            c.db.prepare_cached("SELECT id,parent FROM items WHERE thread=? AND ended IS NULL")?
+                .query_map([id.0], |r| {
+                    let parent = r.get::<_, Option<i64>>(1)?;
+                    Ok((ItemId(r.get(0)?), parent.map(ItemId)))
+                })?
+                .collect::<Sql<Vec<_>>>()?;
         c.db.prepare_cached("UPDATE items SET status=?,ended=? WHERE thread=? AND ended IS NULL")?
             .execute(params![db::json(&Status::Stopped)?, c.now, id.0])?;
-        for id in ids {
+        for (id, parent) in running {
             if let Some(i) = db::item(&c.db, id)? {
-                self.change.items.push(i);
+                self.show(c, parent, i)?;
             }
         }
         Ok(())

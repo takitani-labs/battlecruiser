@@ -183,7 +183,11 @@ impl World {
                     client.open.insert(thread);
                     let page = page(&all.page, i64::MAX);
                     let live = all.live.clone();
-                    Ok(Reply::Opened(Transcript { page, live }))
+                    Ok(Reply::Opened(Transcript {
+                        page,
+                        live,
+                        ..Default::default()
+                    }))
                 }
             },
             Call::Close { thread } => {

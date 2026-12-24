@@ -60,7 +60,7 @@ fn a_change_to_a_turn_that_is_not_loaded_is_not_shown() {
     };
     let mut t = Transcript {
         page: newest,
-        live: Live::default(),
+        ..Transcript::default()
     };
     t.apply(change(vec![text(7, 4, Status::Done, "old")]));
     assert_eq!(t.page.items.len(), 1);
@@ -101,6 +101,39 @@ fn removed_items_go() {
         ..change(vec![])
     });
     assert_eq!(t.page.items, [text(6, 4, Status::Running, "b")]);
+}
+
+fn subagent(id: i64, calls: u32) -> Subagent {
+    Subagent {
+        id: ItemId(id),
+        parent: (id > 5).then_some(ItemId(5)),
+        title: "check the links".into(),
+        sort: "Explore".into(),
+        status: Status::Running,
+        at: 1,
+        ended: None,
+        calls,
+        line: "Edit importer.rs".into(),
+    }
+}
+
+#[test]
+fn entries_of_the_list_replace_each_other_and_go() {
+    let mut t = Transcript::default();
+    let mut push = |changed, removed| {
+        t.apply_subagents(Subagents {
+            thread: ThreadId(1),
+            changed,
+            removed,
+        });
+        t.subagents.clone()
+    };
+    push(vec![subagent(9, 0), subagent(5, 1)], vec![]);
+    let all = push(vec![subagent(7, 0), subagent(9, 4)], vec![]);
+    assert_eq!(all, [subagent(5, 1), subagent(7, 0), subagent(9, 4)]);
+    let left = push(vec![subagent(5, 2)], vec![ItemId(9), ItemId(7), ItemId(99)]);
+    assert_eq!(left, [subagent(5, 2)]);
+    assert_eq!(left[0].thread(), ThreadId(5));
 }
 
 #[test]
@@ -169,7 +202,8 @@ fn a_reply_survives_the_wire() {
                 items: vec![text(5, 4, Status::Done, "a\nb")],
                 ..Page::default()
             },
-            live: Live::default(),
+            subagents: vec![subagent(3, 7)],
+            ..Transcript::default()
         })),
         Err(CallError {
             code: ErrorCode::OtherAccount,

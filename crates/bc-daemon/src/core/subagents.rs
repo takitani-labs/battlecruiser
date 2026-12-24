@@ -1,0 +1,239 @@
+use super::*;
+
+impl Core {
+    fn is_open(&self, id: ThreadId) -> bool {
+        self.clients.values().any(|s| s.open.contains(&id))
+    }
+
+    /// Brings what became different in the lists of subagents to who has the thread open.
+    pub(super) fn publish_subagents(&mut self) -> Sql<()> {
+        let mut news: BTreeMap<ThreadId, Subagents> = BTreeMap::new();
+        for ((thread, id), mut changed) in std::mem::take(&mut self.touched) {
+            let none = BTreeMap::new();
+            let running = self.active.get(&thread).map_or(&none, |r| &r.streaming);
+            if let Some(line) = db::last_line(&self.db, thread, id, running)? {
+                changed |= self
+                    .db
+                    .prepare_cached("UPDATE items SET line=?1 WHERE id=?2 AND line<>?1")?
+                    .execute(params![line, id.0])?
+                    > 0;
+            }
+            if !changed || !self.is_open(thread) {
+                continue;
+            }
+            let news = news.entry(thread).or_insert_with(|| Subagents {
+                thread,
+                changed: vec![],
+                removed: vec![],
+            });
+            match db::subagent(&self.db, id)? {
+                Some(entry) => news.changed.push(entry),
+                None => news.removed.push(id),
+            }
+        }
+        for (thread, news) in news {
+            self.push(Some(thread), ServerMsg::Subagents(news));
+        }
+        Ok(())
+    }
+
+    /// Of a thread, or of a subagent.
+    pub(super) fn transcript(&self, id: ThreadId) -> Sql<Option<Transcript>> {
+        if self.exists(Place::Thread(id))? {
+            return self.snapshot(id).map(Some);
+        }
+        let Some((thread, call)) = self.subagent(id)? else {
+            return Ok(None);
+        };
+        Ok(Some(Transcript {
+            page: self.page_inside(thread, &call, i64::MAX)?,
+            live: live(&call),
+            subagents: vec![],
+        }))
+    }
+
+    pub(super) fn older(&self, id: ThreadId, before: i64) -> Sql<Option<Page>> {
+        if self.exists(Place::Thread(id))? {
+            return self.page(id, before).map(Some);
+        }
+        match self.subagent(id)? {
+            Some((thread, call)) => self.page_inside(thread, &call, before).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn subagent(&self, id: ThreadId) -> Sql<Option<(ThreadId, Item)>> {
+        let id = ItemId(id.0);
+        let Some(thread) = db::thread_of(&self.db, id)? else {
+            return Ok(None);
+        };
+        Ok(db::item(&self.db, id)?.map(|call| (thread, call)))
+    }
+
+    fn page_inside(&self, thread: ThreadId, call: &Item, before: i64) -> Sql<Page> {
+        let none = BTreeMap::new();
+        let running = self.active.get(&thread).map_or(&none, |r| &r.streaming);
+        db::page_inside(&self.db, thread, call, before, self.page_size, running)
+    }
+}
+
+fn live(call: &Item) -> Live {
+    Live {
+        activity: if call.status == Status::Running {
+            Activity::Working
+        } else {
+            Activity::Resting
+        },
+        ..Live::default()
+    }
+}
+
+impl Run {
+    /// Where an item belongs: in the thread, or in the subagent whose call is its parent.
+    pub(super) fn place(&self, item: ItemId) -> ThreadId {
+        let parent = self.hidden.get(&item);
+        parent.map_or(self.row.id, |call| ThreadId(call.0))
+    }
+
+    /// The change of the subagent `call`, if anybody has it open.
+    fn inside(&mut self, c: &Core, call: ItemId) -> Option<&mut Change> {
+        let id = ThreadId(call.0);
+        c.is_open(id)
+            .then(|| self.inside.entry(id).or_insert_with(|| run::change(id)))
+    }
+
+    /// Tells everybody who can see it what became of a stored item.
+    pub(super) fn show(&mut self, c: &mut Core, parent: Option<ItemId>, item: Item) -> Sql<()> {
+        if let Content::Tool(tool) = &item.content
+            && tool.kind == ToolKind::Agent
+        {
+            c.db.prepare_cached("UPDATE items SET calls=0,line='' WHERE id=? AND calls IS NULL")?
+                .execute([item.id.0])?;
+            c.touched.insert((self.row.id, item.id), true);
+            let thread = self.row.id;
+            if let Some(change) = self.inside(c, item.id) {
+                let (turn, asked) = db::head(&c.db, thread, &item)?;
+                change.turns.push(turn);
+                change.items.extend(asked);
+                change.live = Some(live(&item));
+            }
+        }
+        match parent {
+            None => self.change.items.push(item),
+            Some(call) => {
+                c.touched.entry((self.row.id, call)).or_default();
+                if let Some(change) = self.inside(c, call) {
+                    change.items.push(item);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A new item in the subagent `call`.
+    pub(super) fn count(&self, c: &mut Core, call: ItemId, content: &Content) -> Sql<()> {
+        if matches!(content, Content::Tool(_)) {
+            let counted = c
+                .db
+                .prepare_cached("UPDATE items SET calls=calls+1 WHERE id=? AND calls<4294967295")?
+                .execute([call.0])?;
+            if counted > 0 {
+                c.touched.insert((self.row.id, call), true);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn progress(&self, c: &mut Core, key: Key, calls: u32, line: String) -> Sql<()> {
+        if let Some(&id) = self.keys.get(&key) {
+            let changed =
+                c.db.prepare_cached(
+                    "UPDATE items SET calls=?2,line=?3 WHERE id=?1 AND (calls<>?2 OR line<>?3)",
+                )?
+                .execute(params![id.0, calls, line])?;
+            if changed > 0 {
+                c.touched.insert((self.row.id, id), true);
+            }
+        }
+        Ok(())
+    }
+
+    /// The report of a subagent is the end of its transcript, also when the agent sent it only with the call.
+    pub(super) fn report(&mut self, c: &mut Core, call: ItemId, text: String) -> Sql<()> {
+        let turn = Some(TurnId(call.0));
+        let thread = self.row.id;
+        let said =
+            c.db.prepare_cached(
+                "SELECT content LIKE '{\"text\":%' FROM items WHERE thread=? AND parent=?
+                 ORDER BY id DESC LIMIT 1",
+            )?
+            .query_row([thread.0, call.0], |r| r.get(0))
+            .optional()?;
+        if said == Some(true) || self.streaming.values().any(|i| i.turn == turn) {
+            return Ok(());
+        }
+        let item = Item {
+            id: ItemId(c.id()?),
+            turn,
+            at: c.now,
+            ended: Some(c.now),
+            status: Status::Done,
+            content: Content::Text(text),
+            parts: vec![],
+        };
+        self.hidden.insert(item.id, call);
+        db::save_item(&c.db, thread, Some(call), None, &item)?;
+        self.show(c, Some(call), item)
+    }
+
+    pub(super) fn removed(&mut self, c: &mut Core, key: Key) -> Sql<()> {
+        let Some(id) = self.keys.remove(&key) else {
+            return Ok(());
+        };
+        let thread = self.row.id;
+        let parent = self.hidden.get(&id).copied();
+        let mut gone = BTreeSet::from([id]);
+        if self.hidden.values().any(|call| *call == id) {
+            // What is inside is newer than the call.
+            let inside: BTreeMap<_, _> = self.hidden.iter().map(|(i, call)| (*i, *call)).collect();
+            for (item, call) in inside {
+                if gone.contains(&call) {
+                    gone.insert(item);
+                }
+            }
+            self.keys.retain(|_, item| !gone.contains(item));
+        }
+        for &item in &gone {
+            self.streaming.remove(&item);
+            self.hidden.remove(&item);
+            let row =
+                c.db.prepare_cached(
+                    "DELETE FROM items WHERE id=? RETURNING calls IS NOT NULL,content LIKE '{\"tool\":%'",
+                )?
+                .query_row([item.0], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)))
+                .optional()?;
+            let (agent, call) = row.unwrap_or_default();
+            if agent {
+                c.touched.insert((thread, item), true);
+            }
+            if item == id
+                && let Some(parent) = parent
+            {
+                c.db.prepare_cached(
+                    "UPDATE items SET calls=max(calls-?,0),line='' WHERE id=? AND calls IS NOT NULL",
+                )?
+                .execute([i64::from(call), parent.0])?;
+                c.touched.insert((thread, parent), true);
+            }
+        }
+        match parent {
+            None => self.change.removed.push(id),
+            Some(call) => {
+                if let Some(change) = self.inside(c, call) {
+                    change.removed.push(id);
+                }
+            }
+        }
+        Ok(())
+    }
+}

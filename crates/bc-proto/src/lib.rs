@@ -6,11 +6,13 @@ mod call;
 pub mod home;
 mod model;
 mod prompt;
+mod subagent;
 mod transcript;
 
 pub use call::*;
 pub use model::*;
 pub use prompt::*;
+pub use subagent::*;
 pub use transcript::*;
 
 use serde::{Deserialize, Serialize};
@@ -77,6 +79,7 @@ pub enum ServerMsg {
     // After `Call::Open`, for that thread.
     Change(Change),
     Append(Append),
+    Subagents(Subagents),
 }
 
 /// One line of the socket, newline included.

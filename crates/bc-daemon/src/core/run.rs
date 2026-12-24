@@ -1,6 +1,6 @@
 use super::*;
 
-fn change(thread: ThreadId) -> Change {
+pub(super) fn change(thread: ThreadId) -> Change {
     Change {
         thread,
         turns: vec![],
@@ -56,6 +56,7 @@ impl Run {
             streaming: BTreeMap::new(),
             hidden: HashMap::new(),
             change: change(id),
+            inside: BTreeMap::new(),
         }))
     }
 
@@ -122,6 +123,9 @@ impl Run {
                 Some(id),
                 ServerMsg::Change(std::mem::replace(delta, change(id))),
             );
+        }
+        for (id, change) in std::mem::take(&mut self.inside) {
+            c.push(Some(id), ServerMsg::Change(change));
         }
         for (token, result) in self.resolved.drain(..) {
             c.reply(token, result);
@@ -379,7 +383,7 @@ impl Run {
                     && !c
                         .db
                         .prepare_cached(
-                            "SELECT EXISTS(SELECT 1 FROM items WHERE thread=? AND id>?)",
+                            "SELECT EXISTS(SELECT 1 FROM items WHERE thread=? AND parent IS NULL AND id>?)",
                         )?
                         .query_row(params![self.row.id.0, t.id.0], |r| r.get::<_, bool>(0))?
                 {
@@ -444,6 +448,7 @@ impl Run {
             } => self.item(c, key, parent, status, content, parts)?,
             Event::Append { key, text } => self.append(c, key, text),
             Event::Removed(key) => self.removed(c, key)?,
+            Event::Progress { key, calls, line } => self.progress(c, key, calls, line)?,
         }
         Ok(())
     }

@@ -10,7 +10,8 @@ pub enum Call {
     /// `Shell`, then every change to an account, a project, a thread or a draft, until the socket closes.
     Watch,
 
-    /// `Opened` with the newest turns, then every `Change` and `Append` of the thread, until `Close`.
+    /// `Opened` with the newest turns, then every `Change`, `Append` and `Subagents` of the thread, until `Close`.
+    /// A subagent opens like a thread: `Subagent::thread`.
     Open { thread: ThreadId },
     /// `Done`
     Close { thread: ThreadId },

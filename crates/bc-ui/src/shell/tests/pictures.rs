@@ -337,6 +337,7 @@ fn a_long_press_of_escape_closes_the_view_and_does_not_stop_the_turn(cx: &mut Te
             activity: Activity::Working,
             ..Default::default()
         },
+        ..Default::default()
     };
     f.reply(open, Reply::Opened(transcript), cx);
     let (draft, _) = next_call(&f.sent);

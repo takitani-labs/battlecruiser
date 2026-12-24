@@ -140,8 +140,15 @@ pub enum Event {
         key: Key,
         text: String,
     },
-    /// The agent gave up on it.
+    /// The agent gave up on it, and on everything in it.
     Removed(Key),
+    /// How far a subagent is, when the agent only counts its calls and does not send them as items.
+    Progress {
+        key: Key,
+        calls: u32,
+        /// What it does now, or did last.
+        line: String,
+    },
 
     /// Open until `Command::Answer`, `AskWithdrawn` or the end of the process.
     Asked {

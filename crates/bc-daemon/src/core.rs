@@ -2,6 +2,7 @@ mod calls;
 mod items;
 mod messages;
 mod run;
+mod subagents;
 #[cfg(test)]
 mod tests;
 
@@ -9,7 +10,7 @@ use crate::db;
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub type Client = u64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -93,6 +94,8 @@ pub struct Core {
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
     limited: HashMap<AccountId, i64>,
+    /// Subagents in which something happened in this batch, and whether that alone makes their entry a different one.
+    touched: BTreeMap<(ThreadId, ItemId), bool>,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -121,6 +124,8 @@ struct Run {
     streaming: BTreeMap<ItemId, Item>,
     hidden: HashMap<ItemId, ItemId>,
     change: Change,
+    /// Of its subagents that somebody has open.
+    inside: BTreeMap<ThreadId, Change>,
 }
 
 impl Core {
@@ -140,6 +145,7 @@ impl Core {
             deadline: false,
             page_size: 200,
             limited: HashMap::new(),
+            touched: BTreeMap::new(),
         })
     }
 
@@ -164,6 +170,7 @@ impl Core {
         for input in inputs {
             self.guarded(input)?;
         }
+        self.publish_subagents()?;
         self.db.prepare_cached("COMMIT")?.execute([])?;
         Ok(std::mem::take(&mut self.out))
     }

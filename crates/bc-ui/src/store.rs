@@ -42,6 +42,7 @@ pub enum Link {
 
 /// Something changed: read it again.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "it is passed on once, not kept")]
 pub(crate) enum StoreEvent {
     Link,
     Accounts,
@@ -351,6 +352,7 @@ impl Store {
                 }
                 None
             }
+            ServerMsg::Subagents(_) => None,
             ServerMsg::Reply { id, result } => {
                 match (self.waiting.remove(&id)?, result) {
                     (Waiting::Watch, Ok(Reply::Shell(shell))) => {
