@@ -20,9 +20,17 @@ fn empty_states_count_only_accounts_still_present(cx: &mut TestAppContext) {
             Start::NoAccounts
         )
     });
-    click(cx, 55., 130.);
-    focused(cx, context::ADD_PROJECT);
-    key(cx, "escape ctrl-n");
+    // The first snapshot opened the dialog. After that it opens when somebody asks for it.
+    for open in [
+        |cx: &mut _| click(cx, 55., 130.),
+        |cx: &mut _| key(cx, "ctrl-n"),
+    ] {
+        focused(cx, context::ADD_PROJECT);
+        key(cx, "escape");
+        app.push(ServerMsg::ProjectGone(ProjectId(1)), cx);
+        focused(cx, context::SHELL);
+        open(cx);
+    }
     focused(cx, context::ADD_PROJECT);
 }
 

@@ -349,6 +349,7 @@ impl World {
                     .ok_or_else(|| not_found("picture")),
             },
             Call::ListFolder { path } => list(&path, self.folders),
+            Call::Recent => Ok(Reply::Recent(data::recent())),
             Call::AddProject { path } => {
                 let known = self.projects.iter().find(|p| p.path == path).map(|p| p.id);
                 let id = known.unwrap_or_else(|| {

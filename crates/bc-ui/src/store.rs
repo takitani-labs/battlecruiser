@@ -3,7 +3,7 @@
 use crate::link::{self, Daemon, Down, Event};
 use bc_proto::{
     Account, AccountId, Append, Call, CallError, Change, ClientMsg, Page, Place, Project,
-    ProjectId, Prompt, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
+    ProjectId, Prompt, Recent, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -21,6 +21,8 @@ pub struct Store {
     accounts: BTreeMap<AccountId, Account>,
     projects: BTreeMap<ProjectId, Project>,
     threads: HashMap<ThreadId, Thread>,
+    /// Until the daemon has looked, nothing.
+    recent: Option<Vec<Recent>>,
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
 
     send: Option<Sender<Vec<u8>>>,
@@ -45,6 +47,7 @@ pub(crate) enum StoreEvent {
     Accounts,
     Projects,
     Threads,
+    Recent,
     Draft(Place, DraftNews),
 }
 
@@ -63,6 +66,7 @@ impl EventEmitter<StoreEvent> for Store {}
 /// Who gets the answer. What has to be in place before the next message is applied does not go through a task.
 enum Waiting {
     Watch,
+    Recent,
     Open(ThreadId),
     Older(ThreadId),
     Draft(Place, fn(Answered) -> DraftNews),
@@ -118,6 +122,7 @@ impl Store {
             accounts: BTreeMap::new(),
             projects: BTreeMap::new(),
             threads: HashMap::new(),
+            recent: None,
             open: HashMap::new(),
             send: None,
             waiting: BTreeMap::new(),
@@ -192,6 +197,16 @@ impl Store {
             .detach();
         }
         async move { answer.recv().await.unwrap_or(Err(CallFailed::Offline)) }
+    }
+
+    /// Where agents worked lately, as of the last look.
+    pub(crate) fn recent(&self) -> Option<&[Recent]> {
+        self.recent.as_deref()
+    }
+
+    /// `StoreEvent::Recent` says when it is done.
+    pub(crate) fn look_for_projects(&mut self) {
+        self.ask(Call::Recent, Waiting::Recent);
     }
 
     /// `StoreEvent::Draft` brings the answer. `false`: there is no connection, so none comes.
@@ -270,7 +285,10 @@ impl Store {
                             Waiting::Caller(tell) => {
                                 let _ = tell.try_send(Err(CallFailed::Unanswered));
                             }
-                            Waiting::Watch | Waiting::Open(_) | Waiting::Older(_) => {}
+                            Waiting::Watch
+                            | Waiting::Recent
+                            | Waiting::Open(_)
+                            | Waiting::Older(_) => {}
                         }
                     }
                     Some(StoreEvent::Link)
@@ -284,6 +302,7 @@ impl Store {
             StoreEvent::Accounts,
             StoreEvent::Projects,
             StoreEvent::Threads,
+            StoreEvent::Recent,
         ] {
             if changed.contains(&event) {
                 cx.emit(event);
@@ -336,8 +355,15 @@ impl Store {
                 match (self.waiting.remove(&id)?, result) {
                     (Waiting::Watch, Ok(Reply::Shell(shell))) => {
                         self.replace(shell);
+                        if self.recent.is_none() {
+                            self.look_for_projects();
+                        }
                         changed.extend([StoreEvent::Accounts, StoreEvent::Projects]);
                         return Some(StoreEvent::Threads);
+                    }
+                    (Waiting::Recent, Ok(Reply::Recent(found))) => {
+                        self.recent = Some(found);
+                        return Some(StoreEvent::Recent);
                     }
                     (Waiting::Open(thread), Ok(Reply::Opened(transcript))) => {
                         self.with_open(thread, cx, |open, cx| open.opened(Ok(transcript), cx));
@@ -358,7 +384,10 @@ impl Store {
                     (Waiting::Caller(tell), result) => {
                         let _ = tell.try_send(result.map_err(CallFailed::Refused));
                     }
-                    (Waiting::Watch | Waiting::Open(_) | Waiting::Older(_), _) => {}
+                    (
+                        Waiting::Watch | Waiting::Recent | Waiting::Open(_) | Waiting::Older(_),
+                        _,
+                    ) => {}
                 }
                 None
             }
@@ -543,7 +572,7 @@ impl Store {
         )
     }
 
-    /// Connected to nobody. Returns what it sends, `Watch` aside; answer with `reply` and push with `push`.
+    /// Connected to nobody. Returns what it sends, apart from what it asks at once. Answer with `reply`, push with `push`.
     pub(crate) fn fake(
         shell: Shell,
         cx: &mut Context<Self>,
@@ -554,6 +583,9 @@ impl Store {
         let (id, call) = next_call(&sent);
         assert_eq!(call, Call::Watch);
         store.reply(id, Ok(Reply::Shell(shell)), cx);
+        let (id, call) = next_call(&sent);
+        assert_eq!(call, Call::Recent);
+        store.reply(id, Ok(Reply::Recent(vec![])), cx);
         (store, sent)
     }
 

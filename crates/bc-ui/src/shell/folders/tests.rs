@@ -169,3 +169,56 @@ fn read_errors_name_the_path_and_cause() {
         assert_eq!(failure("/docs", err), expected);
     }
 }
+
+#[test]
+fn a_word_finds_what_is_new_before_what_is_a_project() {
+    let found = |path: &str, last| Recent {
+        path: path.into(),
+        last,
+        repo: true,
+    };
+    let recent = [
+        found("/work/exato/mantis", 90),
+        found("/work/known", 80),
+        found("/work/lab/Café", 70),
+        found("/other/mantis-web", 60),
+        found("/", 50),
+    ];
+    let mut projects = [
+        project(1, "zebra"),
+        project(2, "known"),
+        project(3, "apple"),
+    ];
+    projects[1].name = "renamed".into();
+    let finder = Finder::new(&recent, projects.iter());
+    let named = |text| {
+        let found = finder.matches(text).into_iter();
+        found
+            .map(|i| finder.all[i].name.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(finder.new, 4);
+    assert_eq!(
+        named(""),
+        [
+            "mantis",
+            "Café",
+            "mantis-web",
+            "/",
+            "renamed",
+            "apple",
+            "zebra"
+        ]
+    );
+    assert_eq!(named(" MANTIS "), ["mantis", "mantis-web"]);
+    assert_eq!(named("web"), ["mantis-web"]);
+    assert_eq!(named("cafe"), ["Café"]);
+    // Words from the path, in any order. The name wins.
+    assert_eq!(named("mantis exato"), ["mantis"]);
+    assert_eq!(named("lab"), ["Café"]);
+    assert_eq!(named("known"), ["renamed"]);
+    assert!(named("nothing").is_empty());
+    let project = &finder.all[4];
+    assert_eq!((project.project, project.last), (Some(ProjectId(2)), 80));
+    assert_eq!(Finder::new(&[], [].iter()).matches(""), [0; 0]);
+}

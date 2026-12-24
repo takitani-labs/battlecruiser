@@ -81,6 +81,8 @@ pub enum Call {
 
     /// `Folder`: every folder inside `path`.
     ListFolder { path: String },
+    /// `Recent`: where agents worked lately, and the repositories beside those, the latest first.
+    Recent,
     /// `Project`, also for a folder that is one already. Never creates a folder.
     AddProject { path: String },
     /// `Done`. `Busy` while the project has threads.
@@ -108,6 +110,7 @@ pub enum Reply {
     Picture(Picture),
     Data(String),
     Folder(Folder),
+    Recent(Vec<Recent>),
     Project(ProjectId),
 }
 
@@ -150,6 +153,15 @@ pub struct Folder {
     #[serde(default)]
     pub repo: bool,
     pub folders: Vec<Entry>,
+}
+
+/// A folder that can become a project.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Recent {
+    pub path: String,
+    /// When an agent last worked there, or else the last commit. 0 when nobody knows.
+    pub last: Millis,
+    pub repo: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

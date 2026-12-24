@@ -1,6 +1,7 @@
 use super::add_project::AddProject;
+use super::folders::Finder;
 use super::*;
-use crate::format::{counted, short_path};
+use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
 use crate::picker::{Choice, Picker, PickerEvent};
 use crate::rank;
@@ -16,8 +17,16 @@ pub(super) struct Layer {
     previous: Option<FocusHandle>,
 }
 
+/// Where a new thread can run.
+#[derive(Clone)]
+pub(super) enum Target {
+    Project(ProjectId),
+    /// It becomes a project.
+    Folder(String),
+}
+
 pub(super) enum Dialog {
-    Projects(Entity<Picker<ProjectId>>, Subscription),
+    Projects(Entity<Picker<Target>>, Subscription),
     Add(Entity<AddProject>, Subscription),
     Rename {
         thread: ThreadId,
@@ -120,42 +129,74 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut choices: Vec<_> = self
-            .store
-            .read(cx)
-            .projects()
-            .map(|project| Choice {
-                value: project.id,
-                account: None,
-                label: project.name.clone().into(),
-                detail: short_path(&project.path).into(),
-                note: "".into(),
-                off: false,
-            })
-            .collect();
-        if choices.is_empty() {
+        let store = self.store.read(cx);
+        let choice = |value, name: &str, path: &str, note: String| Choice {
+            value,
+            account: None,
+            label: name.to_owned().into(),
+            detail: short_path(path).into(),
+            note: note.into(),
+            off: false,
+        };
+        let mut projects: Vec<_> = store.projects().collect();
+        if projects.is_empty() {
             return self.add_project(window, cx);
         }
-        choices.sort_by_cached_key(|c| rank::fold(&c.label));
-        let at = choices
-            .iter()
-            .position(|c| Some(c.value) == current)
-            .unwrap_or(0);
+        projects.sort_by_cached_key(|p| rank::fold(&p.name));
+        let at = projects.iter().position(|p| Some(p.id) == current);
+        let at = at.unwrap_or(0);
+        let projects = projects.into_iter();
+        let projects =
+            projects.map(|p| choice(Target::Project(p.id), &p.name, &p.path, String::new()));
+        let finder = Finder::new(store.recent().unwrap_or_default(), store.projects());
+        let others = finder.all.iter().take(finder.new).map(|k| {
+            let note = if k.last > 0 {
+                age(now() - k.last)
+            } else {
+                String::new()
+            };
+            choice(Target::Folder(k.path.clone()), &k.name, &k.path, note)
+        });
+        let choices = projects.chain(others).collect();
         let picker =
             cx.new(|cx| Picker::new("New thread in project", 558., choices, at, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this, _, event, window, cx| match event {
             PickerEvent::Closed => this.dismiss(window, cx),
-            PickerEvent::Picked(project) => {
+            PickerEvent::Picked(target) => {
                 this.layer = None;
-                if this.store.read(cx).project(*project).is_some() {
-                    this.open(Showing::New(*project), window, cx);
-                } else {
-                    this.restore(window, cx);
-                    cx.notify();
+                match target {
+                    Target::Project(id) if this.store.read(cx).project(*id).is_some() => {
+                        return this.open(Showing::New(*id), window, cx);
+                    }
+                    Target::Project(_) => {}
+                    Target::Folder(path) => this.adopt(path.clone(), window, cx),
                 }
+                this.restore(window, cx);
+                cx.notify();
             }
         });
+        self.store.update(cx, |store, _| store.look_for_projects());
         self.present(Dialog::Projects(picker, sub), window, cx);
+    }
+
+    /// Makes a project of the folder, for a new thread in it.
+    fn adopt(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let call = Call::AddProject { path: path.clone() };
+        let answer = self.store.update(cx, |store, _| store.call(call));
+        let open = cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Ok(Reply::Project(id)) = answer {
+                    return this.open(Showing::New(id), window, cx);
+                }
+                // There it can fail in sight. To add one again changes nothing.
+                this.add_project(window, cx);
+                if let Some(Dialog::Add(add, _)) = this.layer.as_ref().map(|l| &l.content) {
+                    add.update(cx, |add, cx| add.add(path, cx));
+                }
+            });
+        });
+        open.detach();
     }
 
     pub(super) fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {

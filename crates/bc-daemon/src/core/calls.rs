@@ -223,6 +223,10 @@ impl Core {
                 self.out.push(Out::List(token, path));
                 return Ok(());
             }
+            Call::Recent => {
+                self.out.push(Out::Recent(token));
+                return Ok(());
+            }
             Call::AddProject { path } => {
                 self.out.push(Out::Add(token, path));
                 return Ok(());

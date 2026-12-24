@@ -1,7 +1,7 @@
 use crate::core::{Client, Control, Core, Input, Out, Token};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
-use crate::{agent, db, folders, socket};
+use crate::{agent, db, folders, recent, socket};
 use anyhow::{Result, anyhow};
 use bc_engine::Engine;
 use bc_proto::{
@@ -41,13 +41,18 @@ fn now() -> Millis {
         .map_or(0, |d| d.as_millis() as Millis)
 }
 
+fn person() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|s| !s.is_empty())?;
+    Some(home.into())
+}
+
 fn accounts(engines: &Engines) -> Vec<Account> {
-    let Some(person) = std::env::var_os("HOME").filter(|s| !s.is_empty()) else {
+    let Some(person) = person() else {
         return vec![];
     };
     let mut out = vec![];
     for engine in engines.iter() {
-        for found in engine.accounts(Path::new(&person)) {
+        for found in engine.accounts(&person) {
             let Ok(home) = found.home.into_os_string().into_string() else {
                 continue;
             };
@@ -274,6 +279,10 @@ impl Hub {
             Out::List(token, path) => {
                 self.answer(token, move || folders::list(&path).map(Reply::Folder))
             }
+            Out::Recent(token) => self.answer(token, || {
+                let found = person().map(|person| recent::recent(&person));
+                Ok(Reply::Recent(found.unwrap_or_default()))
+            }),
             Out::Keep {
                 token,
                 data,

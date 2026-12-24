@@ -1,12 +1,14 @@
-use super::folders::{Enter, Listing, enter, failure, parent, resolve, start, with_slash};
+use super::folders::{
+    Enter, Finder, Known, Listing, enter, failure, parent, resolve, start, with_slash,
+};
 use super::*;
-use crate::format::short_path;
+use crate::format::{age, count, counted, now, short_path};
 use crate::store::{CallFailed, Link, StoreEvent};
 use crate::widgets::{Focusable as _, Look, bar, button, input};
 use bc_proto::{Call, Entry, Reply};
 use gpui::{
-    EventEmitter, ScrollStrategy, StatefulInteractiveElement as _, UniformListScrollHandle, svg,
-    uniform_list,
+    EventEmitter, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
+    UniformListScrollHandle, svg, uniform_list,
 };
 use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
@@ -32,6 +34,9 @@ pub(super) struct AddProject {
     dir: String,
     filter: String,
     edited: bool,
+    /// What a word in the field looks through. A path shows the folders in it.
+    finder: Finder,
+    searching: bool,
     read: Read,
     cache: HashMap<String, Rc<Listing>>,
     listing: Option<Rc<Listing>>,
@@ -54,7 +59,8 @@ impl AddProject {
             .filter(|s| s.starts_with('/'))
             .unwrap_or_else(|| "/".into());
         let base = start(store.read(cx).projects(), &home).to_owned();
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Path of the project"));
+        let field =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Name of a project, or a path"));
         let typing = cx.subscribe(&field, |this, field, event, cx| {
             if matches!(event, InputEvent::Change) {
                 let text = field.read(cx).value();
@@ -67,15 +73,22 @@ impl AddProject {
                 this.search(&text, cx);
             }
         });
-        let link = cx.subscribe(&store, |this, store, event, cx| {
-            if *event == StoreEvent::Link
-                && *store.read(cx).link() == Link::Online
-                && matches!(this.read, Read::Failed(_))
-            {
-                this.request(cx);
-                cx.notify();
-            }
-        });
+        let link = cx.subscribe_in(
+            &store,
+            window,
+            |this, store, event, window, cx| match event {
+                StoreEvent::Link
+                    if *store.read(cx).link() == Link::Online
+                        && matches!(this.read, Read::Failed(_)) =>
+                {
+                    this.request(cx);
+                    cx.notify();
+                }
+                StoreEvent::Recent => this.suggest(window, cx),
+                _ => {}
+            },
+        );
+        store.update(cx, |store, _| store.look_for_projects());
         let mut this = Self {
             store,
             field,
@@ -84,6 +97,8 @@ impl AddProject {
             dir: String::new(),
             filter: String::new(),
             edited: false,
+            finder: Finder::default(),
+            searching: true,
             read: Read::Ready,
             cache: HashMap::new(),
             listing: None,
@@ -96,8 +111,35 @@ impl AddProject {
             _typing: typing,
             _link: link,
         };
-        this.go(&base, window, cx);
+        this.suggest(window, cx);
         this
+    }
+
+    fn suggest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self.known().map(|known| known.path.clone());
+        let store = self.store.read(cx);
+        self.finder = Finder::new(store.recent().unwrap_or_default(), store.projects());
+        if !self.searching {
+            return;
+        }
+        if self.field.read(cx).value().is_empty() && !self.searches("", cx) {
+            let base = self.base.clone();
+            return self.go(&base, window, cx);
+        }
+        let moved = self.cursor.is_some_and(|row| row > 0);
+        self.refilter();
+        if moved {
+            let mut rows = self.shown.iter().map(|i| self.finder.all.get(*i));
+            let row = rows.position(|k| k.map(|k| &k.path) == chosen.as_ref());
+            self.choose(row.unwrap_or(0), cx);
+        }
+        cx.notify();
+    }
+
+    /// Without anything to suggest, a word looks through the folder that was shown last.
+    fn searches(&self, text: &str, cx: &App) -> bool {
+        let path = text.contains('/') || text.starts_with('~');
+        !path && (self.finder.new > 0 || self.store.read(cx).recent().is_none())
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -105,15 +147,31 @@ impl AddProject {
     }
 
     fn go(&mut self, dir: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let value = with_slash(dir);
+        self.write(&with_slash(dir), window, cx);
+    }
+
+    fn write(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let value = text.to_owned();
         self.field
-            .update(cx, |field, cx| field.set_value(value.clone(), window, cx));
-        self.search(&value, cx);
+            .update(cx, |field, cx| field.set_value(value, window, cx));
+        self.search(text, cx);
+    }
+
+    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let base = self.base.clone();
+        self.go(&base, window, cx);
+        self.focus(window, cx);
     }
 
     fn search(&mut self, text: &str, cx: &mut Context<Self>) {
-        let (dir, filter) = resolve(text, &self.base, &self.home);
         self.error = None;
+        self.searching = self.searches(text, cx);
+        if self.searching {
+            self.filter = text.trim().into();
+            self.refilter();
+            return cx.notify();
+        }
+        let (dir, filter) = resolve(text, &self.base, &self.home);
         self.filter = filter;
         if dir == self.dir {
             if matches!(self.read, Read::Ready) {
@@ -192,18 +250,26 @@ impl AddProject {
         }
         self.listing = Some(list);
         self.read = Read::Ready;
-        self.refilter();
+        if !self.searching {
+            self.refilter();
+        }
     }
 
     fn failed(&mut self, error: String, cx: &mut Context<Self>) {
         self.read = Read::Failed(error);
         self.listing = None;
-        self.shown.clear();
+        if !self.searching {
+            self.shown.clear();
+        }
         cx.notify();
     }
 
     fn refilter(&mut self) {
-        if let Some(list) = &self.listing {
+        if self.searching {
+            self.shown = self.finder.matches(&self.filter);
+            self.cursor = (!self.shown.is_empty()).then_some(0);
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        } else if let Some(list) = &self.listing {
             self.shown = list.matches(&self.filter);
             self.showing_dots = self.filter.starts_with('.');
             self.cursor = (!self.filter.is_empty() && !self.shown.is_empty()).then_some(0);
@@ -211,7 +277,19 @@ impl AddProject {
         }
     }
 
+    fn ready(&self) -> bool {
+        self.saving.is_none() && (self.searching || matches!(self.read, Read::Ready))
+    }
+
+    fn known(&self) -> Option<&Known> {
+        let row = self.cursor.filter(|_| self.searching)?;
+        self.finder.all.get(*self.shown.get(row)?)
+    }
+
     fn entry(&self, row: usize) -> Option<&Entry> {
+        if self.searching {
+            return None;
+        }
         self.listing.as_ref()?.entry(*self.shown.get(row)?)
     }
 
@@ -220,6 +298,20 @@ impl AddProject {
     }
 
     fn action(&self, cx: &App) -> Enter {
+        if self.searching {
+            return match self.known() {
+                Some(Known {
+                    project,
+                    name,
+                    path,
+                    ..
+                }) => match project {
+                    Some(id) => Enter::Open(*id, name.clone()),
+                    None => Enter::Add(path.clone()),
+                },
+                None => Enter::None,
+            };
+        }
         if let (Read::Ready, Some(list)) = (&self.read, &self.listing) {
             return enter(
                 list,
@@ -233,7 +325,7 @@ impl AddProject {
     }
 
     fn choose(&mut self, row: usize, cx: &mut Context<Self>) {
-        if !matches!(self.read, Read::Ready) || self.saving.is_some() || self.shown.is_empty() {
+        if !self.ready() || self.shown.is_empty() {
             return;
         }
         let row = row.min(self.shown.len() - 1);
@@ -252,24 +344,26 @@ impl AddProject {
     }
 
     fn descend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving.is_some() || !matches!(self.read, Read::Ready) {
+        if !self.ready() {
             return;
         }
-        if let (Some(entry), Some(list)) = (self.selected(), &self.listing)
-            && !entry.garbled
-        {
-            let dir = list.child(entry);
-            self.edited = true;
-            self.go(&dir, window, cx);
-        }
+        let dir = match (self.known(), self.selected(), &self.listing) {
+            (Some(known), ..) => known.path.clone(),
+            (_, Some(entry), Some(list)) if !entry.garbled => list.child(entry),
+            _ => return,
+        };
+        self.edited = true;
+        self.go(&dir, window, cx);
     }
 
     fn ascend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving.is_some() {
             return;
         }
-        let dir = match (&self.read, &self.listing) {
-            (Read::Ready, Some(list)) => &list.path,
+        let dir = match (self.known(), &self.read, &self.listing) {
+            (Some(known), ..) => &known.path,
+            _ if self.searching => return self.browse(window, cx),
+            (_, Read::Ready, Some(list)) => &list.path,
             _ => &self.dir,
         };
         let dir = parent(dir).to_owned();
@@ -291,6 +385,9 @@ impl AddProject {
 
     /// What can be added although it is no repository: the chosen folder, or else the one that is shown.
     fn target(&self) -> Option<String> {
+        if self.searching {
+            return self.known().map(|known| known.path.clone());
+        }
         let list = self.listing.as_ref()?;
         match self.selected() {
             _ if !matches!(self.read, Read::Ready) => None,
@@ -300,7 +397,7 @@ impl AddProject {
         }
     }
 
-    fn add(&mut self, path: String, cx: &mut Context<Self>) {
+    pub fn add(&mut self, path: String, cx: &mut Context<Self>) {
         if self.saving.is_some() {
             return;
         }
@@ -322,7 +419,17 @@ impl AddProject {
         cx.notify();
     }
 
-    fn count(&self) -> String {
+    fn count(&self, cx: &App) -> String {
+        if self.searching {
+            return if self.store.read(cx).recent().is_none() {
+                "Looking where your agents worked".into()
+            } else if self.filter.is_empty() {
+                "Where your agents worked lately".into()
+            } else {
+                let all = counted(self.finder.all.len() as u64, "project");
+                format!("{} of {all}", count(self.shown.len() as u64))
+            };
+        }
         match &self.read {
             Read::Pending { slow: true, .. } => format!("Reading {}", short_path(&self.dir)),
             Read::Failed(_) => String::new(),
@@ -337,20 +444,25 @@ impl AddProject {
     fn footer(&self, cx: &App) -> Div {
         let p = cx.palette();
         let hint = div().flex_1().min_w_0();
-        if let Read::Failed(error) = &self.read {
-            return hint.text_color(p.fault).child(error.clone());
-        }
-        if let Some(error) = &self.error {
+        let failed = match &self.read {
+            Read::Failed(error) if !self.searching => Some(error),
+            _ => self.error.as_ref(),
+        };
+        if let Some(error) = failed {
             return hint.text_color(p.fault).child(error.clone());
         }
         if self.saving.is_some() {
             return hint.child("Adding project");
         }
-        if matches!(self.read, Read::Pending { .. }) {
+        if !self.ready() {
             return hint;
         }
         let empty = self.listing.as_ref().is_some_and(|list| list.empty());
         let target = match self.action(cx) {
+            Enter::None if self.searching && self.filter.is_empty() => return hint,
+            Enter::None if self.searching => {
+                return hint.child(format!("No project matches \"{}\".", self.filter));
+            }
             Enter::None if !self.filter.is_empty() => {
                 return hint.child(format!("No folder here matches \"{}\".", self.filter));
             }
@@ -371,38 +483,75 @@ impl AddProject {
     fn row(&self, row: usize, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let p = cx.palette();
         let hover = p.raised_hover;
-        let entry = self.entry(row)?;
-        let path = self.listing.as_ref()?.child(entry);
-        let added = !entry.garbled && self.store.read(cx).projects().any(|p| p.path == path);
-        let note = |s: &'static str| div().t12().flex_none().text_color(p.text_2).child(s);
-        let (repo, dim) = (entry.repo, p.text_3);
-        let icon = move |path: &'static str| svg().path(path).size(px(14.)).text_color(dim);
+        let small = |s: SharedString| div().t12().flex_none().text_color(p.text_2).child(s);
+        let note = |s: &'static str| small(s.into());
+        let dim = p.text_3;
+        let icon =
+            move |path: &'static str| svg().path(path).size(px(14.)).flex_none().text_color(dim);
+        let kind = |repo| {
+            icon(if repo {
+                "bc/repo.svg"
+            } else {
+                "icons/folder.svg"
+            })
+        };
+        let (id, content) = if self.searching {
+            let known = self.finder.all.get(*self.shown.get(row)?)?;
+            let place = short_path(parent(&known.path));
+            let last = match known.last {
+                0 => SharedString::default(),
+                last => age(now() - last).into(),
+            };
+            let line = div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(10.))
+                .child(kind(known.repo))
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(px(280.))
+                        .cut()
+                        .child(known.name.clone()),
+                )
+                .child(div().flex_1().cut().t12().text_color(dim).child(place))
+                .when(known.project.is_some(), |d| d.child(note("added")))
+                .child(small(last));
+            (known.path.clone(), line)
+        } else {
+            let entry = self.entry(row)?;
+            let path = self.listing.as_ref()?.child(entry);
+            let added = !entry.garbled && self.store.read(cx).projects().any(|p| p.path == path);
+            let line = div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(10.))
+                .child(kind(entry.repo))
+                .child(div().flex_1().cut().child(entry.name.clone()))
+                .when(entry.garbled, |d| d.child(note("name is not UTF-8")))
+                .when(added, |d| d.child(note("added")))
+                .when(entry.link, |d| d.child(note("link")))
+                .when(!entry.repo, |d| d.child(icon("bc/chev-right.svg")));
+            (path, line)
+        };
         Some(
             div()
-                .id(path)
+                .id(id)
                 .relative()
                 .h(px(ROW))
                 .w_full()
                 .px(px(8.))
                 .flex()
                 .items_center()
-                .gap(px(10.))
                 .when(self.cursor == Some(row), |d| {
                     d.bg(hover).child(bar(16., cx))
                 })
-                .when(matches!(self.read, Read::Ready), |d| {
-                    d.hover(move |s| s.bg(hover))
-                })
-                .child(icon(if repo {
-                    "bc/repo.svg"
-                } else {
-                    "icons/folder.svg"
-                }))
-                .child(div().flex_1().cut().child(entry.name.clone()))
-                .when(entry.garbled, |d| d.child(note("name is not UTF-8")))
-                .when(added, |d| d.child(note("added")))
-                .when(entry.link, |d| d.child(note("link")))
-                .when(!repo, |d| d.child(icon("bc/chev-right.svg")))
+                .when(self.ready(), |d| d.hover(move |s| s.bg(hover)))
+                .child(content)
                 .on_click(
                     cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                         this.focus(window, cx);
@@ -432,10 +581,11 @@ impl Render for AddProject {
         .track_scroll(&self.scroll)
         .size_full();
         let hover = p.raised_hover;
+        let searching = self.searching;
+        let icon = |path: &'static str| svg().path(path).size(px(14.)).text_color(p.text_2);
         let up = div()
             .id("up")
             .debug_selector(|| "up".into())
-            .focus_stop(cx)
             .ml(px(-6.))
             .mr(px(6.))
             .size(px(28.))
@@ -444,14 +594,23 @@ impl Render for AddProject {
             .items_center()
             .justify_center()
             .rounded(px(2.))
-            .hover(move |s| s.bg(hover))
-            .child(
-                svg()
-                    .path("icons/arrow-up.svg")
-                    .size(px(14.))
-                    .text_color(p.text_2),
-            )
-            .on_click(cx.listener(|s, _, w, cx| s.ascend(w, cx)));
+            .map(|d| match searching {
+                true => d.child(icon("icons/search.svg")),
+                false => d
+                    .focus_stop(cx)
+                    .hover(move |s| s.bg(hover))
+                    .child(icon("icons/arrow-up.svg"))
+                    .on_click(cx.listener(|s, _, w, cx| s.ascend(w, cx))),
+            });
+        let browse = button("browse", "Browse folders", Look::Secondary, cx)
+            .debug_selector(|| "browse".into())
+            .on_click(cx.listener(|s, _, w, cx| s.browse(w, cx)));
+        let back = button("recent", "Recent projects", Look::Ghost, cx)
+            .debug_selector(|| "recent".into())
+            .on_click(cx.listener(|s, _, w, cx| {
+                s.write("", w, cx);
+                s.focus(w, cx);
+            }));
         let target = self.target().filter(|_| self.saving.is_none());
         let known = target
             .as_ref()
@@ -507,7 +666,9 @@ impl Render for AddProject {
                     .items_center()
                     .t12()
                     .text_color(p.text_2)
-                    .child(div().cut().child(self.count())),
+                    .justify_between()
+                    .child(div().cut().child(self.count(cx)))
+                    .when(!searching && self.finder.new > 0, |d| d.child(back)),
             )
             .when(!self.shown.is_empty(), |d| {
                 d.child(
@@ -536,8 +697,12 @@ impl Render for AddProject {
                     .border_t_1()
                     .border_color(p.line)
                     .child(self.footer(cx))
-                    .child(div().t12().text_color(p.text_3).child("Ctrl+Enter"))
-                    .child(add),
+                    .map(|d| match searching {
+                        true => d.child(browse),
+                        false => d
+                            .child(div().t12().text_color(p.text_3).child("Ctrl+Enter"))
+                            .child(add),
+                    }),
             )
     }
 }

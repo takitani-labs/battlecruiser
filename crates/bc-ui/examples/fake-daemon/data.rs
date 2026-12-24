@@ -17,6 +17,33 @@ pub(super) const NAMES: [&str; 9] = [
     "orbit",
     "price-intelligence",
 ];
+/// Where somebody has worked for some weeks.
+pub fn recent() -> Vec<Recent> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let names = [
+        "checkout",
+        "harbor",
+        "ledger-web",
+        "field-notes",
+        "relay",
+        "atlas-maps",
+        "invoices",
+        "tide",
+        "customer-portal",
+        "lantern",
+    ];
+    let place = |i: usize| match i {
+        0..10 => format!("{home}/work/repos/studio/{}", names[i]),
+        _ => format!("{home}/work/repos/lab/{}-{i}", names[i % 10]),
+    };
+    let found = (0..64).map(|i| Recent {
+        path: place(i),
+        last: now() - (i * i * i) as Millis * 9 * MINUTE,
+        repo: i % 11 != 5,
+    });
+    found.collect()
+}
+
 /// This one goes on when it is asked to stop.
 pub const DEAF: ThreadId = ThreadId(11);
 const ACCOUNTS: [&str; 5] = [

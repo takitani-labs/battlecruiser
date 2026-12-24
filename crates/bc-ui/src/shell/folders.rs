@@ -1,7 +1,8 @@
 use crate::format::{count, counted, short_path};
 use crate::rank;
 use crate::store::CallFailed;
-use bc_proto::{Entry, ErrorCode, Folder, Project, ProjectId};
+use bc_proto::{Entry, ErrorCode, Folder, Millis, Project, ProjectId, Recent};
+use std::collections::HashMap;
 use std::path::Path;
 
 pub(super) fn parent(dir: &str) -> &str {
@@ -49,6 +50,93 @@ pub(super) fn resolve(text: &str, base: &str, home: &str) -> (String, String) {
         },
         filter.into(),
     )
+}
+
+/// A folder that a word can find.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Known {
+    pub path: String,
+    pub name: String,
+    /// 0 when nobody knows.
+    pub last: Millis,
+    pub repo: bool,
+    pub project: Option<ProjectId>,
+}
+
+/// The folders that can become a project, the latest first, and behind them the projects.
+#[derive(Default)]
+pub(super) struct Finder {
+    pub all: Vec<Known>,
+    /// How many are no project yet.
+    pub new: usize,
+    names: Vec<String>,
+    paths: Vec<String>,
+}
+
+impl Finder {
+    pub fn new<'a>(recent: &[Recent], projects: impl Iterator<Item = &'a Project>) -> Self {
+        let mut projects: HashMap<&str, &Project> =
+            projects.map(|p| (p.path.as_str(), p)).collect();
+        let (mut all, mut old) = (vec![], vec![]);
+        for found in recent {
+            let project = projects.remove(found.path.as_str());
+            let name = project.map_or_else(|| name(&found.path), |p| p.name.clone());
+            let known = Known {
+                path: found.path.clone(),
+                name,
+                last: found.last,
+                repo: found.repo,
+                project: project.map(|p| p.id),
+            };
+            if project.is_some() {
+                old.push(known)
+            } else {
+                all.push(known)
+            }
+        }
+        let mut rest: Vec<_> = projects.into_values().collect();
+        rest.sort_by_cached_key(|p| rank::fold(&p.name));
+        old.extend(rest.into_iter().map(|p| Known {
+            path: p.path.clone(),
+            name: p.name.clone(),
+            last: 0,
+            repo: false,
+            project: Some(p.id),
+        }));
+        let new = all.len();
+        all.append(&mut old);
+        Self {
+            names: all.iter().map(|k| rank::fold(&k.name)).collect(),
+            paths: all
+                .iter()
+                .map(|k| rank::fold(&short_path(&k.path)))
+                .collect(),
+            new,
+            all,
+        }
+    }
+
+    /// By name, then by words anywhere in the path.
+    pub fn matches(&self, text: &str) -> Vec<usize> {
+        let text = rank::fold(text.trim());
+        let mut found = rank::rank(&text, &self.names);
+        let words: Vec<_> = text.split_whitespace().collect();
+        let mut rest = vec![true; self.all.len()];
+        for i in &found {
+            rest[*i] = false;
+        }
+        let rest = rest.into_iter().zip(&self.paths).enumerate();
+        found.extend(
+            rest.filter(|(_, (new, path))| *new && rank::has_words(&words, path))
+                .map(|(i, _)| i),
+        );
+        found
+    }
+}
+
+fn name(path: &str) -> String {
+    let name = Path::new(path).file_name().and_then(|n| n.to_str());
+    name.unwrap_or(path).into()
 }
 
 pub(super) struct Listing {

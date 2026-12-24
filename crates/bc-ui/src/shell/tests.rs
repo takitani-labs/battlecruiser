@@ -3,7 +3,7 @@ use super::*;
 use crate::link::{Down, Event};
 use crate::store::next_call;
 use bc_proto::{
-    Account, AccountId, Call, Config, Project, Reply, ServerMsg, Shell as Snapshot, State,
+    Account, AccountId, Call, Config, Project, Recent, Reply, ServerMsg, Shell as Snapshot, State,
 };
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, point, size};
 use gpui_component::{Root, theme::ThemeMode};
@@ -69,7 +69,7 @@ impl Fixture {
             let (id, call) = next_call(&self.sent);
             if !matches!(
                 call,
-                Call::Draft { .. } | Call::Open { .. } | Call::Close { .. }
+                Call::Draft { .. } | Call::Open { .. } | Call::Close { .. } | Call::Recent
             ) {
                 return (id, call);
             }
@@ -79,6 +79,27 @@ impl Fixture {
     pub fn reply(&self, id: u64, reply: Reply, cx: &mut VisualTestContext) {
         self.store.update(cx, |s, cx| s.reply(id, Ok(reply), cx));
         cx.run_until_parked();
+    }
+
+    /// As if agents had worked in these folders, there last in the first one.
+    pub fn worked_in(&self, paths: &[&str], cx: &mut VisualTestContext) {
+        self.store.update(cx, |s, _| s.look_for_projects());
+        self.found(paths, cx);
+    }
+
+    /// Answers the look for projects that was asked for first.
+    pub fn found(&self, paths: &[&str], cx: &mut VisualTestContext) {
+        let id = loop {
+            if let (id, Call::Recent) = next_call(&self.sent) {
+                break id;
+            }
+        };
+        let found = paths.iter().enumerate().map(|(i, path)| Recent {
+            path: path.to_string(),
+            last: 1000 - i as i64,
+            repo: true,
+        });
+        self.reply(id, Reply::Recent(found.collect()), cx);
     }
 
     pub fn push(&self, msg: ServerMsg, cx: &mut VisualTestContext) {

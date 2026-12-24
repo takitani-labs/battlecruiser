@@ -12,6 +12,7 @@ mod db;
 mod folders;
 mod hub;
 mod pictures;
+mod recent;
 mod socket;
 
 use anyhow::{Context, Result, bail, ensure};

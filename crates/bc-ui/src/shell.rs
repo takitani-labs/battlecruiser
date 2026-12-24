@@ -39,6 +39,8 @@ pub struct Shell {
     hidden: bool,
     overlay: bool,
     layer: Option<Layer>,
+    /// The first snapshot was looked at.
+    begun: bool,
     starting: bool,
     delay: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -108,6 +110,7 @@ impl Shell {
             hidden: false,
             overlay: false,
             layer: None,
+            begun: false,
             starting: false,
             delay: None,
             _subscriptions: subscriptions,
@@ -146,6 +149,12 @@ impl Shell {
             if missing {
                 let first = self.threads.read(cx).order.first().copied();
                 self.show(first.map(Showing::Thread), false, window, cx);
+            }
+            let store = self.store.read(cx);
+            let bare = store.projects().next().is_none() && store.accounts().any(|a| a.present);
+            // Then there is nothing else to do.
+            if !std::mem::replace(&mut self.begun, true) && bare && self.layer.is_none() {
+                self.add_project(window, cx);
             }
         }
         cx.notify();

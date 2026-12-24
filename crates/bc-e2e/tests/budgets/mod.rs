@@ -181,6 +181,20 @@ fn all_folders_and_links() {
         assert_eq!(w.result(Call::ListFolder { path }).unwrap_err().code, code);
     }
     fs::set_permissions(base.join("1"), fs::Permissions::from_mode(0o700)).unwrap();
+
+    // Where an agent worked comes with all repositories beside it.
+    let session = format!("{{\"payload\":{{\"cwd\":\"{path}/2\"}}}}");
+    fs::create_dir_all(home.path(".codex/sessions/2026/12/24")).unwrap();
+    home.write(".codex/sessions/2026/12/24/a.jsonl", &session);
+    fs::create_dir(base.join("4/.git")).unwrap();
+    let Reply::Recent(found) = w.call(Call::Recent) else {
+        panic!()
+    };
+    let found: Vec<_> = found
+        .iter()
+        .map(|r| r.path.rsplit_once('/').unwrap())
+        .collect();
+    assert_eq!(found, [(path.as_str(), "2"), (path.as_str(), "4")]);
     home.stop(true);
 }
 

@@ -75,15 +75,15 @@ fn ten_thousand_folders_are_reachable_by_page_and_name(cx: &mut TestAppContext) 
     assert!(app.sent.is_empty());
     add.read_with(cx, |s, cx| {
         assert_eq!(s.field.read(cx).cursor(), 6);
-        assert_eq!(s.count(), "10,000 of 10,000 folders");
+        assert_eq!(s.count(cx), "10,000 of 10,000 folders");
         assert_eq!(s.cursor, None);
         assert_eq!(s.entry(9999).unwrap().name, "folder9999");
     });
     key(cx, "down pagedown up");
     assert_eq!(add.read_with(cx, |s, _| s.cursor), Some(11));
     key(cx, "pageup 9 9 9 9");
-    add.read_with(cx, |s, _| {
-        assert_eq!(s.count(), "1 of 10,000 folders");
+    add.read_with(cx, |s, cx| {
+        assert_eq!(s.count(cx), "1 of 10,000 folders");
         assert_eq!(s.selected().unwrap().name, "folder9999");
     });
     key(cx, "enter enter");
@@ -120,10 +120,13 @@ fn stale_lists_are_visible_but_cannot_be_picked_and_late_replies_are_dropped(
     assert!(app.sent.is_empty());
     cx.executor().advance_clock(Duration::from_millis(299));
     cx.run_until_parked();
-    assert_eq!(add.read_with(cx, |s, _| s.count()), "2 of 2 folders");
+    assert_eq!(add.read_with(cx, |s, cx| s.count(cx)), "2 of 2 folders");
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
-    assert_eq!(add.read_with(cx, |s, _| s.count()), "Reading /work/alpha");
+    assert_eq!(
+        add.read_with(cx, |s, cx| s.count(cx)),
+        "Reading /work/alpha"
+    );
     key(cx, "shift-tab b tab");
     let (wanted, call) = app.call();
     assert_eq!(
@@ -134,7 +137,7 @@ fn stale_lists_are_visible_but_cannot_be_picked_and_late_replies_are_dropped(
     );
     app.reply(wanted, folder("/work/beta", &[]), cx);
     app.reply(stale, folder("/work/alpha", &["late"]), cx);
-    assert_eq!(add.read_with(cx, |s, _| s.count()), "0 of 0 folders");
+    assert_eq!(add.read_with(cx, |s, cx| s.count(cx)), "0 of 0 folders");
     key(cx, "enter");
     assert!(app.sent.is_empty());
     key(cx, "ctrl-enter");
@@ -369,7 +372,7 @@ fn clicks_select_hidden_and_garbled_names_and_no_match_does_nothing(cx: &mut Tes
     assert!(add.read_with(cx, |s, _| s.shown.is_empty()));
     assert!(app.sent.is_empty());
     key(cx, "backspace . p");
-    assert_eq!(add.read_with(cx, |s, _| s.count()), "1 of 3 folders");
+    assert_eq!(add.read_with(cx, |s, cx| s.count(cx)), "1 of 3 folders");
     key(cx, "backspace backspace down down tab");
     assert_eq!(
         app.call().1,
@@ -491,4 +494,141 @@ fn scrolling_and_clicking_the_last_folder(cx: &mut TestAppContext) {
             path: "/work/folder9999".into()
         }
     );
+}
+
+fn shown(app: &Fixture, cx: &mut VisualTestContext) -> (Vec<String>, Option<usize>, String) {
+    app.shell.read_with(cx, |s, cx| {
+        let Some(Dialog::Add(add, _)) = s.layer.as_ref().map(|l| &l.content) else {
+            panic!("the dialog is closed")
+        };
+        let add = add.read(cx);
+        assert!(add.searching);
+        let rows = add.shown.iter().map(|i| add.finder.all[*i].name.clone());
+        (rows.collect(), add.cursor, add.count(cx))
+    })
+}
+
+#[gpui::test]
+fn it_opens_with_where_agents_worked_and_enter_adds_the_first(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    app.worked_in(&["/work/new", "/work/café", "/lab/mantis"], cx);
+    key(cx, "ctrl-o");
+    let all = ["new", "mantis", "café", "empty", "zebra"].map(String::from);
+    let lately = "Where your agents worked lately".into();
+    assert_eq!(shown(&app, cx), (all.to_vec(), Some(0), lately));
+    key(cx, "enter enter");
+    let (id, call) = app.call();
+    assert_eq!(call, adds("/work/new"));
+    assert!(app.sent.is_empty());
+    app.push(ServerMsg::Project(project(9, "new")), cx);
+    app.reply(id, Reply::Project(ProjectId(9)), cx);
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(9))));
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn a_word_finds_a_project_and_a_path_shows_its_folders(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    app.worked_in(&["/work/new", "/lab/mantis", "/lab/other"], cx);
+    key(cx, "ctrl-o m a n");
+    let one = (
+        vec!["mantis".into()],
+        Some(0),
+        "1 of 6 projects".to_string(),
+    );
+    assert_eq!(shown(&app, cx), one);
+    key(cx, "tab");
+    let (id, call) = app.call();
+    assert_eq!(call, list("/lab/mantis"));
+    app.reply(id, folder("/lab/mantis*", &["src"]), cx);
+    key(cx, "shift-tab");
+    let (id, call) = app.call();
+    assert_eq!(call, list("/lab"));
+    app.reply(id, folder("/lab", &["mantis*", "other*"]), cx);
+    // The words of a path, then nothing, then a project that is there already.
+    key(cx, "ctrl-a l a b space o t");
+    assert_eq!(shown(&app, cx).0, ["other"]);
+    key(cx, "ctrl-a x y z enter tab ctrl-enter");
+    assert_eq!(shown(&app, cx).0, [""; 0]);
+    assert!(app.sent.is_empty());
+    key(cx, "ctrl-a e m p enter");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(3))));
+}
+
+#[gpui::test]
+fn buttons_lead_to_the_folders_and_back(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(0));
+    app.worked_in(&["/lab/mantis"], cx);
+    let press = |name, cx: &mut VisualTestContext| {
+        let at = cx.debug_bounds(name).unwrap().center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    key(cx, "ctrl-o");
+    press("browse", cx);
+    let (id, call) = app.call();
+    assert_eq!(call, list("/work"));
+    app.reply(id, folder("/work", &["one"]), cx);
+    focused(cx, "Input");
+    press("recent", cx);
+    focused(cx, "Input");
+    assert_eq!(shown(&app, cx).0[0], "mantis");
+    click(cx, 460., 182.);
+    assert_eq!(app.call().1, adds("/lab/mantis"));
+}
+
+#[gpui::test]
+fn a_later_look_moves_no_choice(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(0));
+    app.worked_in(&["/a/one", "/a/two", "/a/three"], cx);
+    key(cx, "ctrl-o");
+    // Nothing was chosen yet, so the latest stays the one.
+    app.found(&["/a/three", "/a/one", "/a/two"], cx);
+    assert_eq!(shown(&app, cx).1, Some(0));
+    key(cx, "down");
+    app.worked_in(&["/a/two", "/a/new", "/a/three", "/a/one"], cx);
+    assert_eq!(shown(&app, cx).1, Some(3));
+    app.worked_in(&["/a/two"], cx);
+    assert_eq!(shown(&app, cx).1, Some(0));
+    // What comes while folders are shown leaves them alone.
+    key(cx, "tab");
+    app.reply(app.call().0, folder("/a/two", &["src"]), cx);
+    app.worked_in(&["/a/new"], cx);
+    key(cx, "down enter");
+    assert_eq!(app.call().1, list("/a/two/src"));
+}
+
+#[gpui::test]
+fn a_new_thread_can_start_where_an_agent_worked(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    app.worked_in(&["/lab/mantis", "/work/zebra", "/lab/gone"], cx);
+    key(cx, "ctrl-shift-n m a n enter");
+    focused(cx, context::COMPOSER);
+    let (id, call) = app.call();
+    assert_eq!(call, adds("/lab/mantis"));
+    app.push(ServerMsg::Project(project(9, "mantis")), cx);
+    app.reply(id, Reply::Project(ProjectId(9)), cx);
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(9))));
+    focused(cx, context::COMPOSER);
+
+    // One that fails does it again in the dialog that can say why.
+    key(cx, "ctrl-shift-n g o n e enter");
+    for _ in 0..2 {
+        let (id, call) = app.call();
+        assert_eq!(call, adds("/lab/gone"));
+        let error = CallError {
+            code: ErrorCode::NotFound,
+            message: "".into(),
+        };
+        app.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
+        cx.run_until_parked();
+    }
+    focused(cx, context::ADD_PROJECT);
+    app.shell.read_with(cx, |s, cx| {
+        let Some(Dialog::Add(add, _)) = s.layer.as_ref().map(|l| &l.content) else {
+            panic!()
+        };
+        let error = add.read(cx).error.clone();
+        assert_eq!(error.unwrap(), "There is no folder /lab/gone.");
+    });
 }

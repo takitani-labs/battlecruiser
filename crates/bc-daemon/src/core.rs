@@ -58,6 +58,7 @@ pub enum Out {
     Start(ThreadId, Start),
     Control(ThreadId, Control),
     List(Token, String),
+    Recent(Token),
     Add(Token, String),
     Keep {
         token: Token,
