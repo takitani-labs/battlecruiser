@@ -1,0 +1,37 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa4b-9696-7553-a822-6b0101d85dc0")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4b-9696-7553-a822-6b0101d85dc0","input":[{"type":"text","text":"Run a few things"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running Text("I run a few ")
++1 "commands."
+#1 Done Text("I run a few commands.")
+#2 Running commandExecution Command ("Run", "echo one; echo two >&2; exit 3", "") | Command "echo one; echo two >&2; exit 3"
+#2 Failed commandExecution Command ("Run", "echo one; echo two >&2; exit 3", "exit 3") | Command "echo one; echo two >&2; exit 3" Output "one\ntwo\n"
+#3 Running commandExecution Read ("Read notes.txt", "", "") | Command "nl -ba notes.txt"
+#4 Running commandExecution Search ("List files", "src", "") | Command "ls src"
+#4 Done commandExecution Search ("List files", "src", "") | Command "ls src" Output "retry.rs\n"
+#3 Done commandExecution Read ("Read notes.txt", "", "") | Command "nl -ba notes.txt" Output "     1\talpha\n     2\tbeta\n     3\tgamma\n"
+#5 Running commandExecution Read ("Read notes.txt", "", "") |
+#5 Done commandExecution Read ("Read notes.txt", "", "3 lines") | Source { from: 1 } "alpha\nbeta\ngamma\n"
+#6 Running commandExecution Read ("Read missing.txt", "", "") |
+#6 Failed commandExecution Read ("Read missing.txt", "", "exit 1") | Command "cat missing.txt" Output "cat: missing.txt: No such file or directory\n"
+#7 Running commandExecution Command ("Run", "printf '10%%\\r100%%\\n'", "") | Command "printf '10%%\\r100%%\\n'"
+#7 Done commandExecution Command ("Run", "printf '10%%\\r100%%\\n'", "") | Command "printf '10%%\\r100%%\\n'" Output "100%\n"
+#8 Running commandExecution Read ("Read notes.txt", "", "") |
+#8 Done commandExecution Read ("Read notes.txt", "", "lines 2-3") | Source { from: 2 } "beta\ngamma\n"
+#9 Running commandExecution Command ("Run", "cat notes.txt && cat src/retry.rs", "") | Command "cat notes.txt && cat src/retry.rs"
+#9 Done commandExecution Command ("Run", "cat notes.txt && cat src/retry.rs", "") | Command "cat notes.txt && cat src/retry.rs" Output "alpha\nbeta\ngamma\nfn retry() {}\n// TODO retry\n"
+#10 Running commandExecution Search ("Search", "nothing_here in src", "") | Command "rg nothing_here src"
+#11 Running commandExecution Search ("Search", "retry in src", "") | Command "rg -n retry src"
+#11 Done commandExecution Search ("Search", "retry in src", "") | Command "rg -n retry src" Output "src/retry.rs:1:fn retry() {}\nsrc/retry.rs:2:// TODO retry\n"
+#10 Done commandExecution Search ("Search", "nothing_here in src", "no matches found") | Command "rg nothing_here src"
+#12 Running commandExecution Command ("Run", "sleep 2; echo slept", "") | Command "sleep 2; echo slept"
+#12 Done commandExecution Command ("Run", "sleep 2; echo slept", "") | Command "sleep 2; echo slept" Output "slept\n"
+#13 Running Text("Done.")
+#13 Done Text("Done.")
+TurnEnded(Completed)

@@ -643,6 +643,7 @@ dependencies = [
  "base64",
  "bc-engine",
  "bc-engine-claude",
+ "bc-engine-codex",
  "bc-proto",
  "libc",
  "rusqlite",
@@ -662,6 +663,7 @@ dependencies = [
  "bc-daemon",
  "bc-engine",
  "bc-engine-claude",
+ "bc-engine-codex",
  "bc-proto",
  "bc-ui",
  "gpui",
@@ -689,6 +691,19 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "bc-engine-codex"
+version = "0.1.0"
+dependencies = [
+ "bc-engine",
+ "bc-proto",
+ "serde",
+ "serde_json",
+ "shlex 1.3.0",
+ "tempfile",
+ "toml 1.1.2+spec-1.1.0",
 ]
 
 [[package]]

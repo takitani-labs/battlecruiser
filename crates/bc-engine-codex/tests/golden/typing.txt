@@ -1,0 +1,14 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa52-38a6-7b02-873e-0affe7fb48e0")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa52-38a6-7b02-873e-0affe7fb48e0","input":[{"type":"text","text":"Type something"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running commandExecution Command ("Run", "read a; echo got $a; read b; echo and $b", "") | Command "read a; echo got $a; read b; echo and $b"
+#1 Done commandExecution Command ("Run", "read a; echo got $a; read b; echo and $b", "") | Command "read a; echo got $a; read b; echo and $b" Output "one\ngot one\ntwo\nand two\n"
+#2 Running Text("Typed.")
+#2 Done Text("Typed.")
+TurnEnded(Completed)

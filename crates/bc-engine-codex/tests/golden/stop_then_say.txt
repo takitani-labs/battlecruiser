@@ -1,0 +1,35 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa52-378e-7032-bf4f-1ee12988e642")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","input":[{"type":"text","text":"Talk"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running Text("Long text th")
+> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","turnId":"01a2aa52-392a-7d63-ac63-3cd3c6313e02"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","input":[{"type":"text","text":"One more"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+#1 Stopped Text("Long text th")
+TurnEnded(Stopped)
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#2 Running Text("Here.")
+#2 Done Text("Here.")
+TurnEnded(Completed)
+> {"id":7,"method":"turn/start","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","input":[{"type":"text","text":"Run"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000003)
+#3 Running commandExecution Command ("Run", "sleep 30", "") | Command "sleep 30"
+> {"id":8,"method":"turn/interrupt","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","turnId":"01a2aa52-3f94-7571-a795-f01784224889"}}
+> {"id":9,"method":"turn/start","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","input":[{"type":"text","text":"Another"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
+> {"id":10,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642"}}
+#3 Stopped commandExecution Command ("Run", "sleep 30", "")
+TurnEnded(Stopped)
+> {"id":11,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2aa52-378e-7032-bf4f-1ee12988e642","processId":"64136"}}
+#3 Stopped commandExecution Command ("Run", "sleep 30", "") | Command "sleep 30"
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000004)
+#4 Running Text("Again.")
+#4 Done Text("Again.")
+TurnEnded(Completed)

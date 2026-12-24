@@ -1,0 +1,23 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa4c-3b70-7362-942a-e565edfe342d")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4c-3b70-7362-942a-e565edfe342d","input":[{"type":"text","text":"Tell me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running Text("Half of it")
+Removed(Key(1))
+Retrying { attempt: 1, of: 2, after: 0ns, why: "stream disconnected before completion: stream closed before response.completed" }
+Working
+#2 Running Text("Whole now.")
+#2 Done Text("Whole now.")
+TurnEnded(Completed)
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa4c-3b70-7362-942a-e565edfe342d","input":[{"type":"text","text":"Again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+Retrying { attempt: 1, of: 2, after: 0ns, why: "We’re currently experiencing high demand, which may cause temporary errors." }
+Retrying { attempt: 2, of: 2, after: 0ns, why: "We’re currently experiencing high demand, which may cause temporary errors." }
+Working
+TurnEnded(Failed(Agent { message: "We’re currently experiencing high demand, which may cause temporary errors." }))

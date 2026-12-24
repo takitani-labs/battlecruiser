@@ -1,0 +1,428 @@
+use crate::{
+    asks::Asks,
+    failure::{self, Limits, failure},
+    items::Items,
+    list,
+    messages::Messages,
+    nonempty,
+    rpc::{Rpc, Sent},
+    string,
+};
+use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
+use bc_proto::{Model, Notice, Outcome, RequestId};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+/// Long, and said again at the end of the item.
+const UNHEARD: [&str; 4] = [
+    "item/commandExecution/outputDelta",
+    "item/fileChange/patchUpdated",
+    "item/reasoning/textDelta",
+    "turn/diff/updated",
+];
+
+/// What the conversation is opened with.
+pub(crate) struct Start {
+    pub resume: Option<String>,
+    /// Of the conversation, when it is not in the home that Codex runs with.
+    pub path: Option<String>,
+    pub model: Option<String>,
+    pub config: Value,
+}
+
+pub(crate) struct Wire {
+    cwd: String,
+    start: Start,
+    login: String,
+    rpc: Rpc,
+    models: Vec<Model>,
+    items: Items,
+    asks: Asks,
+    messages: Messages,
+    /// Written before there was a conversation to put them in.
+    waiting: Vec<(RequestId, Value)>,
+    turn: Option<String>,
+    /// Whether this process has had a turn.
+    begun: bool,
+    stopping: bool,
+    paused: bool,
+    said: HashSet<String>,
+    limits: Limits,
+    /// In the conversation, as last counted.
+    tokens: Option<u64>,
+    before: Option<u64>,
+}
+
+impl Wire {
+    pub fn new(paths: Paths, login: String, start: Start) -> Self {
+        Self {
+            cwd: paths.cwd.to_string_lossy().into_owned(),
+            start,
+            login,
+            rpc: Rpc::default(),
+            models: vec![],
+            items: Items::new(paths),
+            asks: Asks::default(),
+            messages: Messages::default(),
+            waiting: vec![],
+            turn: None,
+            begun: false,
+            stopping: false,
+            paused: false,
+            said: HashSet::new(),
+            limits: Limits::default(),
+            tokens: None,
+            before: None,
+        }
+    }
+
+    fn open_thread(&mut self, cx: &mut Cx) {
+        // Codex runs everything without asking, except what it takes for dangerous: that it would refuse under "never",
+        // and with it every question from an MCP server.
+        let approvals = json!({"granular":{
+            "sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,
+            "mcp_elicitations":true
+        }});
+        let mut params = json!({
+            "cwd":self.cwd,"approvalPolicy":approvals,"sandbox":"danger-full-access","config":self.start.config
+        });
+        if let Some(model) = &self.start.model {
+            params["model"] = model.as_str().into();
+        }
+        let method = if let Some(id) = &self.start.resume {
+            params["threadId"] = id.as_str().into();
+            params["excludeTurns"] = true.into();
+            if let Some(path) = &self.start.path {
+                params["path"] = path.as_str().into();
+            }
+            "thread/resume"
+        } else {
+            // Another account can only go on with a conversation that is kept this way.
+            params["historyMode"] = "legacy".into();
+            "thread/start"
+        };
+        self.rpc.ask(Sent::Thread, method, params, cx);
+    }
+
+    fn message(&mut self, thread: &str, request: Option<RequestId>, input: Value, cx: &mut Cx) {
+        let mut params = json!({"threadId":thread});
+        params["input"] = input;
+        if let Some(id) = request {
+            params["clientUserMessageId"] = id.to_string().into();
+        }
+        // This joins a running turn as well. "turn/steer" would fail when the turn ends at the same moment.
+        let call = self.rpc.ask(Sent::Message, "turn/start", params, cx);
+        if thread == self.items.main {
+            self.messages.sent(call, request);
+        }
+    }
+
+    fn response(&mut self, id: u64, frame: &Value, cx: &mut Cx) {
+        let Some(sent) = self.rpc.answered(id) else {
+            return;
+        };
+        let (result, error) = (&frame["result"], &frame["error"]);
+        match sent {
+            Sent::Initialize if error.is_object() => self.give_up(error, cx),
+            Sent::Initialize => {
+                cx.lines.push(json!({"method":"initialized"}).to_string());
+                self.rpc.ask(Sent::Models, "model/list", json!({}), cx);
+                self.open_thread(cx);
+            }
+            Sent::Models => self.list_models(result, cx),
+            Sent::Thread => {
+                let Some(id) = nonempty(&result["thread"]["id"]) else {
+                    self.give_up(error, cx);
+                    return;
+                };
+                self.items.main = id.into();
+                cx.events.push(Event::Session(id.into()));
+                for (request, input) in std::mem::take(&mut self.waiting) {
+                    self.message(id, Some(request), input, cx);
+                }
+            }
+            Sent::Message => {
+                let turn = nonempty(&result["turn"]["id"]);
+                // Before the message goes back, or nothing would say why.
+                if turn.is_none() && self.turn.is_none() {
+                    self.give_up(error, cx);
+                }
+                self.messages.accepted(id, turn, cx);
+            }
+            Sent::Commands(thread) => self.items.commands(&thread, result, &mut self.rpc, cx),
+        }
+    }
+
+    fn give_up(&mut self, error: &Value, cx: &mut Cx) {
+        self.waiting.clear();
+        let failure = failure::not_opened(error);
+        cx.events.push(Event::TurnEnded(Outcome::Failed(failure)));
+    }
+
+    fn list_models(&mut self, result: &Value, cx: &mut Cx) {
+        let new = list(&result["data"]);
+        for model in new.iter().filter(|m| m["hidden"] != true) {
+            let Some(id) = nonempty(&model["model"]) else {
+                continue;
+            };
+            let efforts = list(&model["supportedReasoningEfforts"]).iter();
+            let shown = Model {
+                id: id.into(),
+                name: nonempty(&model["displayName"]).unwrap_or(id).into(),
+                efforts: efforts
+                    .filter_map(|e| nonempty(&e["reasoningEffort"]))
+                    .map(str::to_owned)
+                    .collect(),
+            };
+            let at = if model["isDefault"] == true {
+                0
+            } else {
+                self.models.len()
+            };
+            self.models.insert(at, shown);
+        }
+        if let Some(cursor) = nonempty(&result["nextCursor"]).filter(|_| !new.is_empty()) {
+            let params = json!({"cursor":cursor});
+            self.rpc.ask(Sent::Models, "model/list", params, cx);
+        } else if !self.models.is_empty() {
+            let models = std::mem::take(&mut self.models);
+            cx.events.push(Event::Models(models));
+        }
+    }
+
+    fn working(&mut self, cx: &mut Cx) {
+        if std::mem::take(&mut self.paused) {
+            cx.events.push(Event::Working);
+        }
+    }
+
+    fn notification(&mut self, method: &str, params: &Value, cx: &mut Cx) {
+        let thread = string(params, "threadId");
+        let main = !thread.is_empty() && thread == self.items.main;
+        match method {
+            "turn/started" if main => {
+                let Some(id) = nonempty(&params["turn"]["id"]) else {
+                    return;
+                };
+                if self.turn.is_none() {
+                    let by_agent = !self.messages.any();
+                    cx.events.push(Event::TurnStarted { by_agent });
+                }
+                self.turn = Some(id.into());
+                (self.begun, self.items.open) = (true, true);
+            }
+            "turn/started" if nonempty(&params["turn"]["id"]).is_some() => {
+                self.items.agent_turn(thread, cx);
+            }
+            "turn/completed" => {
+                let turn = &params["turn"];
+                if nonempty(&turn["id"]).is_none() || nonempty(&turn["status"]).is_none() {
+                    return;
+                }
+                if main {
+                    self.turn_ended(turn, cx);
+                } else {
+                    self.items.agent_ended(thread, turn, &mut self.rpc, cx);
+                }
+            }
+            "item/started" | "item/completed" => {
+                self.item(thread, &params["item"], method == "item/completed", cx);
+            }
+            "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" => {
+                let section = params["summaryIndex"].as_u64().unwrap_or_default();
+                let (id, delta) = (string(params, "itemId"), string(params, "delta"));
+                self.items.delta(thread, id, section, delta, cx);
+            }
+            "turn/plan/updated" => self.items.plan(thread, params, cx),
+            "error" if params["willRetry"] == true => {
+                self.items.forget_texts(thread, cx);
+                if let Some(retry) = failure::retry(&params["error"]).filter(|_| main) {
+                    self.paused = true;
+                    cx.events.push(retry);
+                }
+            }
+            "serverRequest/resolved" => self.asks.resolved(&params["requestId"], cx),
+            "account/rateLimits/updated" if params["rateLimits"].is_object() => {
+                self.limits.update(&params["rateLimits"]);
+            }
+            "thread/tokenUsage/updated" if main => {
+                let count = params["tokenUsage"]["last"]["totalTokens"].as_u64();
+                self.tokens = count.or(self.tokens);
+            }
+            "warning" | "guardianWarning" => self.say(string(params, "message"), "", cx),
+            "configWarning" | "deprecationNotice" => {
+                self.say(string(params, "summary"), string(params, "details"), cx);
+            }
+            "model/rerouted" => {
+                let (from, to) = (string(params, "fromModel"), string(params, "toModel"));
+                if !from.is_empty() && !to.is_empty() {
+                    self.say(&format!("{to} answers instead of {from}."), "", cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn say(&mut self, text: &str, details: &str, cx: &mut Cx) {
+        // What comes before a turn is about the settings, and comes again with every process.
+        let old = self.start.resume.is_some() && !self.begun;
+        let mut text = text.trim().to_owned();
+        if !details.trim().is_empty() {
+            text.push('\n');
+            text.push_str(details.trim());
+        }
+        if !text.is_empty() && self.said.insert(text.clone()) && !old {
+            let warning = true;
+            self.items.notice(None, Notice::Said { warning, text }, cx);
+        }
+    }
+
+    fn item(&mut self, thread: &str, item: &Value, done: bool, cx: &mut Cx) {
+        let main = !thread.is_empty() && thread == self.items.main;
+        let known = nonempty(&item["id"]).is_some();
+        if !known {
+            return;
+        }
+        match string(item, "type") {
+            "contextCompaction" if main && !done => {
+                self.paused = true;
+                self.before = self.tokens.take();
+                cx.events.push(Event::Compacting);
+            }
+            "contextCompaction" if main => {
+                self.working(cx);
+                let (before, after) = (self.before.take(), self.tokens);
+                let notice = Notice::Compacted { before, after };
+                self.items.notice(None, notice, cx);
+            }
+            "agentMessage" if item["delivery"] == "async" => {
+                if done && !list(&item["questions"]).is_empty() {
+                    self.asks.later(thread, item, &mut self.items, cx);
+                } else if done {
+                    self.items.item(thread, item, done, cx);
+                }
+            }
+            kind => {
+                self.items.item(thread, item, done, cx);
+                if main && kind == "userMessage" {
+                    self.messages.read(&item["clientId"], cx);
+                }
+                if main && !done && !kind.is_empty() {
+                    self.working(cx);
+                }
+            }
+        }
+    }
+
+    fn turn_ended(&mut self, turn: &Value, cx: &mut Cx) {
+        self.working(cx);
+        let stopped = turn["status"] == "interrupted";
+        let kill = std::mem::take(&mut self.stopping) && stopped;
+        let main = self.items.main.clone();
+        self.items.open = false;
+        self.asks.end(&main, cx);
+        self.items.end(&main, stopped, kill, &mut self.rpc, cx);
+        self.messages.ended(string(turn, "id"), cx);
+        let outcome = match string(turn, "status") {
+            "interrupted" => Outcome::Stopped,
+            "failed" => Outcome::Failed(failure(&turn["error"], &self.limits, &self.login)),
+            _ => Outcome::Completed,
+        };
+        // One that was stopped before it began is none.
+        if self.turn.take().is_some() || matches!(outcome, Outcome::Failed(_)) {
+            cx.events.push(Event::TurnEnded(outcome));
+        }
+    }
+}
+
+impl Protocol for Wire {
+    fn open(&mut self, cx: &mut Cx) {
+        let version = env!("CARGO_PKG_VERSION");
+        let params = json!({
+            "clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":version},
+            "capabilities":{
+                "experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":UNHEARD
+            }
+        });
+        self.rpc.ask(Sent::Initialize, "initialize", params, cx);
+    }
+
+    fn command(&mut self, command: Command, cx: &mut Cx) {
+        match command {
+            Command::Message {
+                request,
+                text,
+                pictures,
+            } => {
+                let input = input(text, pictures);
+                if self.items.main.is_empty() {
+                    self.waiting.push((request, input));
+                } else {
+                    let main = self.items.main.clone();
+                    self.message(&main, Some(request), input, cx);
+                }
+            }
+            // Codex gives nothing back. It reads what it has at once, also in the middle of an answer.
+            Command::TakeBack(id) => {
+                for (id, _) in self.waiting.extract_if(.., |(waiting, _)| *waiting == id) {
+                    cx.events.push(Event::Unread(id));
+                }
+            }
+            Command::Interrupt => {
+                let waiting = self.waiting.drain(..);
+                cx.events.extend(waiting.map(|(id, _)| Event::Unread(id)));
+                if self.turn.is_none() && !self.messages.any() {
+                    return;
+                }
+                self.stopping = true;
+                // Without a name it is for whatever runs by then.
+                let turn = self.turn.as_deref().filter(|_| !self.messages.unplaced());
+                let params = json!({"threadId":self.items.main,"turnId":turn.unwrap_or_default()});
+                self.rpc.call("turn/interrupt", params, cx);
+            }
+            Command::Answer { ask, answer } => {
+                if let Some((thread, text)) = self.asks.answer(&ask, answer, cx) {
+                    self.message(&thread, None, input(text, vec![]), cx);
+                }
+            }
+        }
+    }
+
+    fn line(&mut self, line: &[u8], cx: &mut Cx) {
+        let Ok(frame) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        let id = frame.get("id").filter(|id| !id.is_null());
+        match (nonempty(&frame["method"]), id) {
+            (Some(method), None) => self.notification(method, &frame["params"], cx),
+            (Some(method), Some(id)) => {
+                let params = &frame["params"];
+                self.asks.request(method, id, params, &mut self.items, cx);
+            }
+            (None, Some(id)) => {
+                if let Some(id) = id.as_u64() {
+                    self.response(id, &frame, cx);
+                }
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+fn input(text: String, pictures: Vec<Image>) -> Value {
+    let mut input: Vec<Value> = pictures
+        .into_iter()
+        .map(|p| {
+            let url = format!("data:{};base64,{}", p.media_type, p.base64);
+            let mut block = json!({"type":"image"});
+            block["url"] = url.into();
+            block
+        })
+        .collect();
+    if input.is_empty() || !text.trim().is_empty() {
+        let mut block = json!({"type":"text"});
+        block["text"] = text.into();
+        input.push(block);
+    }
+    Value::Array(input)
+}

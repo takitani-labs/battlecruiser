@@ -1,0 +1,26 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa51-4eb0-7d90-90d0-d6304d7ae82e")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa51-4eb0-7d90-90d0-d6304d7ae82e","input":[{"type":"text","text":"Which crate reads CSV?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running webSearch Fetch ("Search the web", "rust csv crate", "") |
+#1 Done webSearch Fetch ("Search the web", "rust csv crate", "") |
+#2 Running webSearch Fetch ("Fetch docs.rs", "https://docs.rs/csv/latest/csv/", "") |
+#2 Done webSearch Fetch ("Fetch docs.rs", "https://docs.rs/csv/latest/csv/", "") |
+#3 Running webSearch Fetch ("Fetch docs.rs", "Reader in https://docs.rs/csv", "") |
+#3 Done webSearch Fetch ("Fetch docs.rs", "Reader in https://docs.rs/csv", "") |
+#4 Running Text("Use csv.")
+#4 Done Text("Use csv.")
+TurnEnded(Completed)
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa51-4eb0-7d90-90d0-d6304d7ae82e","input":[{"type":"text","text":"Rest a little"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#5 Running sleep Other ("Wait", "300ms", "") |
+#5 Done sleep Other ("Wait", "300ms", "") |
+#6 Running Text("Rested.")
+#6 Done Text("Rested.")
+TurnEnded(Completed)

@@ -1,0 +1,22 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa4b-7df1-78c1-b280-8f34ee5c589f")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4b-7df1-78c1-b280-8f34ee5c589f","input":[{"type":"text","text":"Edit the files"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running fileChange Edit ("Create new.rs", "src", "2 lines") |
+#1 Done fileChange Edit ("Create new.rs", "src", "2 lines") | Source { from: 1 } "fn new() {}\n// end\n"
+#2 Running fileChange Edit ("Edit notes.txt", "", "") |
+#2 Done fileChange Edit ("Edit notes.txt", "", "") +2 -1 | Diff "@@ -1,3 +1,4 @@\n alpha\n-beta\n+BETA\n+beta two\n gamma\n"
+#3 Running fileChange Edit ("Delete old.txt", "", "") |
+#3 Done fileChange Edit ("Delete old.txt", "", "") +0 -2 |
+#4 Running fileChange Edit ("Move notes.txt", "to docs/notes.md", "") |
+#4 Done fileChange Edit ("Move notes.txt", "to docs/notes.md", "") +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-BETA\n+beta\n beta two\n"
+#5 Running fileChange Edit ("Edit 3 files", "a.txt, src/new.rs, src/retry.rs", "") |
+#5 Done fileChange Edit ("Edit 3 files", "a.txt, src/new.rs, src/retry.rs", "") +2 -3 | Diff "a.txt (new)\n@@ -0,0 +1,1 @@\n+a\n" Diff "src/new.rs (deleted)" Diff "src/retry.rs\n@@ -1,2 +1,2 @@\n-fn retry() {}\n+fn retry(times: u32) {}\n // TODO retry\n"
+#6 Running Text("All edited.")
+#6 Done Text("All edited.")
+TurnEnded(Completed)

@@ -1,0 +1,43 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa50-fa0a-7143-b4bd-09a21bf15fb7")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa50-fa0a-7143-b4bd-09a21bf15fb7","input":[{"type":"text","text":"Look at the tickets"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running mcp__tickets__delete Other ("tickets: delete", "TIC-1", "") | Plain "{\n  \"query\": \"TIC-1\"\n}"
+> {"id":0,"result":{"action":"accept","content":{}}}
+#1 Done mcp__tickets__delete Other ("tickets: delete", "TIC-1", "") | Plain "{\n  \"query\": \"TIC-1\"\n}" Plain "Gone"
+#2 Running mcp__tickets__broken Other ("tickets: broken", "x", "") | Plain "{\n  \"query\": \"x\"\n}"
+> {"id":1,"result":{"action":"accept","content":{}}}
+#2 Failed mcp__tickets__broken Other ("tickets: broken", "x", "failed") | Plain "{\n  \"query\": \"x\"\n}" Plain "The server is down"
+#3 Running mcp__tickets__chart Other ("tickets: chart", "y", "") | Plain "{\n  \"query\": \"y\"\n}"
+> {"id":2,"result":{"action":"accept","content":{}}}
+#3 Done mcp__tickets__chart Other ("tickets: chart", "y", "") | Plain "{\n  \"query\": \"y\"\n}" Plain "A chart"
+#4 Running mcp__tickets__search Other ("tickets: search", "retry", "") | Plain "{\n  \"query\": \"retry\",\n  \"limit\": 3\n}"
+> {"id":3,"result":{"action":"accept","content":{}}}
+#4 Done mcp__tickets__search Other ("tickets: search", "retry", "") | Plain "{\n  \"query\": \"retry\",\n  \"limit\": 3\n}" Plain "TIC-1 Retry the import\nTIC-2 Export"
+#5 Running mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}"
+> {"id":4,"result":{"action":"accept","content":{}}}
+Asked { ask: "5 01a2aa50-fa6f-7bc2-89f1-6b9e707337d0", what: Questions([Question { header: "", text: "Which project?\n\nPoints", multi: false, choices: [] }, Question { header: "Project", text: "Where to file it", multi: false, choices: [Choice { label: "core", text: "", preview: None }, Choice { label: "web", text: "", preview: None }] }, Question { header: "", text: "Title", multi: false, choices: [] }, Question { header: "", text: "Urgent", multi: false, choices: [Choice { label: "Yes", text: "", preview: None }, Choice { label: "No", text: "", preview: None }] }]) }
+> {"id":5,"result":{"action":"accept","content":{"points":3,"project":"web","title":"Retry fails","urgent":true}}}
+#5 Done mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}" Plain "{\"action\": \"accept\", \"content\": {\"points\": 3, \"project\": \"web\", \"title\": \"Retry fails\", \"urgent\": true}}"
+#6 Running mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}"
+> {"id":6,"result":{"action":"accept","content":{}}}
+Asked { ask: "7 01a2aa50-fa6f-7bc2-89f1-6b9e707337d0", what: Questions([Question { header: "", text: "Which project?\n\nPoints", multi: false, choices: [] }, Question { header: "Project", text: "Where to file it", multi: false, choices: [Choice { label: "core", text: "", preview: None }, Choice { label: "web", text: "", preview: None }] }, Question { header: "", text: "Title", multi: false, choices: [] }, Question { header: "", text: "Urgent", multi: false, choices: [Choice { label: "Yes", text: "", preview: None }, Choice { label: "No", text: "", preview: None }] }]) }
+> {"id":7,"result":{"action":"decline"}}
+#6 Done mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}" Plain "{\"action\": \"decline\"}"
+#7 Running mcp__tickets__ask Other ("tickets: ask", "confirm", "") | Plain "{\n  \"query\": \"confirm\"\n}"
+> {"id":8,"result":{"action":"accept","content":{}}}
+Asked { ask: "9 01a2aa50-fa6f-7bc2-89f1-6b9e707337d0", what: Approval { title: "tickets asks", subject: "File the ticket?", reason: "" } }
+> {"id":9,"result":{"action":"accept","content":{}}}
+#7 Done mcp__tickets__ask Other ("tickets: ask", "confirm", "") | Plain "{\n  \"query\": \"confirm\"\n}" Plain "{\"action\": \"accept\", \"content\": {}}"
+#8 Running mcp__tickets__ask Other ("tickets: ask", "url", "") | Plain "{\n  \"query\": \"url\"\n}"
+> {"id":10,"result":{"action":"accept","content":{}}}
+> {"id":11,"result":{"action":"decline"}}
+#8 Done mcp__tickets__ask Other ("tickets: ask", "url", "") | Plain "{\n  \"query\": \"url\"\n}" Plain "{\"action\": \"decline\"}"
+#9 Running Text("Filed.")
+#9 Done Text("Filed.")
+TurnEnded(Completed)

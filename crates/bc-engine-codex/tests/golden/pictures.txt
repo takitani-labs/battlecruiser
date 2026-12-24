@@ -1,0 +1,28 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa4c-3159-7b03-8b85-b66406b6d921")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4c-3159-7b03-8b85-b66406b6d921","input":[{"type":"image","url":"data:image/png;base64,… (108 bytes)"},{"type":"image","url":"data:image/png;base64,… (108 bytes)"},{"type":"text","text":"What is on these?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running Text("Both are red")
++1 "."
+#1 Done Text("Both are red.")
+TurnEnded(Completed)
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa4c-3159-7b03-8b85-b66406b6d921","input":[{"type":"text","text":"And in the folder?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#2 Running imageView Read ("Read red.png", "", "image") |
+#2 Done imageView Read ("Read red.png", "", "image") |
+#3 Running Text("Red as well.")
+#3 Done Text("Red as well.")
+TurnEnded(Completed)
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa4c-3159-7b03-8b85-b66406b6d921","input":[{"type":"image","url":"data:image/png;base64,… (108 bytes)"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000003)
+#4 Running Text("Nothing left")
++4 " to say."
+#4 Done Text("Nothing left to say.")
+TurnEnded(Completed)

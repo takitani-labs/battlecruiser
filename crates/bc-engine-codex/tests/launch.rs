@@ -1,0 +1,252 @@
+#![cfg(test)]
+
+mod common;
+
+use bc_engine::{Cx, Engine, Event, Launch, Protocol, Spec};
+use bc_engine_codex::Codex;
+use bc_proto::{Failure, Outcome};
+use serde_json::{Value, json};
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+#[test]
+fn accounts_are_the_signed_in_homes_in_order_and_the_default_one_once() {
+    let home = tempfile::tempdir().unwrap();
+    let person = home.path();
+    let profiles = person.join(".codex-profiles");
+    assert!(Codex.accounts(person).is_empty());
+    for name in ["z", "b", "signed-out", "a", "c", "d"] {
+        fs::create_dir_all(profiles.join(name)).unwrap();
+    }
+    for name in ["z", "b", "a", "c", "d"] {
+        fs::write(profiles.join(name).join("auth.json"), "{}").unwrap();
+    }
+    let config = |name: &str, text: &[u8]| {
+        fs::write(profiles.join(name).join("config.toml"), text).unwrap();
+    };
+    config(
+        "a",
+        br#"
+model = "gpt-6"
+model_reasoning_effort = "high"
+[mcp_servers.x.env]
+TOKEN = "secret"
+"#,
+    );
+    config("b", b"model = 4\nmodel_reasoning_effort = \"low\"");
+    config("c", b"model = \"cut");
+    config("d", &[0xff]);
+    symlink(profiles.join("z"), profiles.join("linked")).unwrap();
+    symlink("gone", profiles.join("broken")).unwrap();
+    fs::write(profiles.join("file"), "").unwrap();
+    fs::create_dir(person.join(".codex")).unwrap();
+    let found = || {
+        let accounts = Codex.accounts(person).into_iter();
+        accounts
+            .map(|a| {
+                assert!(a.models.is_empty());
+                (a.name, a.home, a.model, a.effort)
+            })
+            .collect::<Vec<_>>()
+    };
+    let account = |name: &str, model: Option<&str>, effort: Option<&str>| {
+        let home = profiles.join(name);
+        (
+            name.to_owned(),
+            home,
+            model.map(str::to_owned),
+            effort.map(str::to_owned),
+        )
+    };
+    let mut expected = vec![
+        account("a", Some("gpt-6"), Some("high")),
+        account("b", None, Some("low")),
+        account("c", None, None),
+        account("d", None, None),
+        account("linked", None, None),
+        account("z", None, None),
+    ];
+    assert_eq!(found(), expected);
+
+    let default = person.join(".codex");
+    fs::write(default.join("auth.json"), "{}").unwrap();
+    fs::write(default.join("config.toml"), "model = \"gpt-5\"").unwrap();
+    let model = Some("gpt-5".into());
+    expected.push(("default".into(), default.clone(), model, None));
+    assert_eq!(found(), expected);
+
+    fs::remove_dir_all(&default).unwrap();
+    symlink(profiles.join("b"), &default).unwrap();
+    expected.pop();
+    assert_eq!(found(), expected);
+    // A folder with that name is an account like any other.
+    fs::rename(profiles.join("z"), profiles.join("default")).unwrap();
+    assert!(found().iter().any(|a| a.1 == profiles.join("default")));
+}
+
+fn executable(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, []).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn the_program_is_the_persons_own() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let mut spec = common::spec(person);
+    let program = |spec: &Spec| Codex.session(common::copy(spec)).map(|s| s.launch.program);
+    spec.env[1] = ("PATH".into(), person.join("bin").into());
+    assert!(matches!(program(&spec), Err(Failure::NoProgram { .. })));
+    executable(&person.join("bin/codex"));
+    assert_eq!(program(&spec).unwrap(), person.join("bin/codex"));
+    executable(&person.join("other"));
+    let other = person.join("other");
+    let setting = ("BATTLECRUISER_CODEX".into(), other.clone().into());
+    spec.env.push(setting);
+    assert_eq!(program(&spec).unwrap(), other);
+}
+
+/// The launch, and what the conversation is opened with.
+fn opened(spec: Spec) -> (Launch, String, Value) {
+    let session = Codex.session(spec).unwrap();
+    let mut wire: Box<dyn Protocol> = session.protocol;
+    let mut cx = Cx::default();
+    wire.open(&mut cx);
+    wire.line(br#"{"id":1,"result":{}}"#, &mut cx);
+    let mut line: Value = serde_json::from_str(&cx.lines[3]).unwrap();
+    let method = line["method"].as_str().unwrap().to_owned();
+    (session.launch, method, line["params"].take())
+}
+
+fn params(more: Value) -> Value {
+    let mut params = json!({
+        "cwd":"/home/me/demo","sandbox":"danger-full-access",
+        "approvalPolicy":{"granular":{
+            "sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,
+            "mcp_elicitations":true
+        }},
+        "config":{"model_reasoning_summary":"auto"}
+    });
+    let fields = params.as_object_mut().unwrap();
+    fields.extend(more.as_object().unwrap().clone());
+    params
+}
+
+#[test]
+fn a_new_and_a_resumed_conversation_with_a_clean_environment() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let mut spec = common::spec(person);
+    spec.env.push(("KEEP".into(), "x".into()));
+    let mut expected = spec.env.clone();
+    expected.retain(|(key, _)| key != "BATTLECRUISER_CODEX");
+    expected.push(("CODEX_HOME".into(), spec.home.clone().into()));
+    for key in [
+        "CODEX_HOME",
+        "CODEX_API_KEY",
+        "CODEX_ACCESS_TOKEN",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "BATTLECRUISER_HOME",
+    ] {
+        spec.env.push((key.into(), "remove".into()));
+    }
+    let (launch, method, sent) = opened(common::copy(&spec));
+    assert_eq!(launch.args, [OsString::from("app-server")]);
+    assert_eq!(launch.cwd, Path::new("/home/me/demo"));
+    assert_eq!(launch.env, expected);
+    assert_eq!(method, "thread/start");
+    assert_eq!(sent, params(json!({"historyMode":"legacy"})));
+
+    spec.model = Some("gpt-6".into());
+    spec.effort = Some("max".into());
+    fs::create_dir_all(&spec.home).unwrap();
+    let config = "model_reasoning_summary = \"none\"";
+    fs::write(spec.home.join("config.toml"), config).unwrap();
+    let chosen = json!({"model":"gpt-6","config":{"model_reasoning_effort":"max"}});
+    let mut expected = params(chosen);
+    let (_, _, mut sent) = opened(common::copy(&spec));
+    sent.as_object_mut().unwrap().remove("historyMode");
+    assert_eq!(sent, expected);
+
+    spec.resume = Some("abc".into());
+    let (launch, method, sent) = opened(spec);
+    assert_eq!(launch.args, [OsString::from("app-server")]);
+    assert_eq!(method, "thread/resume");
+    expected["threadId"] = "abc".into();
+    expected["excludeTurns"] = true.into();
+    assert_eq!(sent, expected);
+}
+
+#[test]
+fn a_conversation_of_another_account_is_opened_where_it_is() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let keep = |home: &str, day: &str, id: &str| -> PathBuf {
+        let folder = person.join(home).join("sessions").join(day);
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(format!("rollout-2026-12-24T10-00-00-{id}.jsonl"));
+        fs::write(&file, "").unwrap();
+        file
+    };
+    for day in 1..=28 {
+        for month in 1..=12 {
+            let day = format!("2025/{month:02}/{day:02}");
+            keep(
+                ".codex-profiles/a",
+                &day,
+                &format!("{day}-x").replace('/', "-"),
+            );
+        }
+    }
+    // Neither has to be signed in.
+    let other = keep(".codex-profiles/client", "2026/12/24", "one");
+    let default = keep(".codex", "2024/01/01", "two");
+    keep(".codex-profiles/personal", "2026/12/24", "three");
+    keep(".codex-profiles/client", "2026/12/24", "three");
+    fs::write(person.join(".codex-profiles/note"), "").unwrap();
+    for (id, path) in [
+        ("one", Some(other)),
+        ("two", Some(default)),
+        ("three", None),
+        ("wo", None),
+        ("four", None),
+        ("../../etc", None),
+    ] {
+        let mut spec = common::spec(person);
+        spec.resume = Some(id.into());
+        let (_, method, sent) = opened(spec);
+        assert_eq!(method, "thread/resume");
+        assert_eq!(sent["threadId"], id);
+        let path = path.map(|path| path.to_str().unwrap().to_owned());
+        assert_eq!(sent["path"].as_str(), path.as_deref(), "{id}");
+    }
+}
+
+#[test]
+fn the_login_command_names_the_account() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    for (home, name) in [
+        (
+            person.join(".codex-profiles/a b"),
+            "~/'.codex-profiles/a b'",
+        ),
+        (person.join(".codex"), "~/.codex"),
+    ] {
+        let mut spec = common::spec(person);
+        spec.home = home;
+        let mut wire = common::opened(spec);
+        let mut cx = Cx::default();
+        let error = json!({"message":"No","codexErrorInfo":"unauthorized"});
+        let turn = json!({"id":"t","status":"failed","error":error});
+        let line = json!({"method":"turn/completed","params":{"threadId":"main","turn":turn}});
+        wire.line(&serde_json::to_vec(&line).unwrap(), &mut cx);
+        let command = format!("CODEX_HOME={name} codex login");
+        let failure = Failure::SignedOut { command };
+        assert_eq!(cx.events, [Event::TurnEnded(Outcome::Failed(failure))]);
+    }
+}
