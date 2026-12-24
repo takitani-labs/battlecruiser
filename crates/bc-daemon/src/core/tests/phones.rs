@@ -1,0 +1,302 @@
+use super::*;
+use crate::core::phones::{AtDoor, Paired, hash, hash_code};
+
+const MINUTE: Millis = 60_000;
+
+fn url() -> Access {
+    Access::On {
+        url: "http://100.64.0.1:7447".into(),
+    }
+}
+
+/// Switched on, and the port is open.
+fn on() -> Core {
+    let mut c = done();
+    let out = c.ask(PhoneCall::Allow { on: true });
+    assert!(out.iter().any(|o| matches!(o, Out::Phones(true))));
+    c.apply(Input::Phone(AtDoor::Access(url())));
+    c
+}
+
+impl Core {
+    fn ask(&mut self, call: PhoneCall) -> Vec<Out> {
+        self.call_as(1, Call::Phone { call })
+    }
+    fn state(&mut self) -> Phones {
+        match reply(self.ask(PhoneCall::Watch { known: None }), 1) {
+            Ok(Reply::Phones(phones)) => phones,
+            other => panic!("{other:?}"),
+        }
+    }
+    fn code(&mut self) -> PairingCode {
+        match reply(self.ask(PhoneCall::Pair), 1) {
+            Ok(Reply::PairingCode(code)) => code,
+            other => panic!("{other:?}"),
+        }
+    }
+    fn try_code(&mut self, code: &str) -> Paired {
+        let (answer, _) = oneshot::channel();
+        let name = "iPhone, Safari".into();
+        let code = hash_code(code);
+        let pair = AtDoor::Pair { code, name, answer };
+        let out = self.apply(Input::Phone(pair)).into_iter();
+        let mut paired = out.filter_map(|o| match o {
+            Out::Paired(_, paired) => Some(paired),
+            _ => None,
+        });
+        paired.next().unwrap()
+    }
+    fn who(&mut self, token: &str) -> Option<PhoneId> {
+        let (answer, _) = oneshot::channel();
+        let out = self.apply(Input::Phone(AtDoor::Who(hash(token), answer)));
+        let mut known = out.iter().filter_map(|o| match o {
+            Out::Known(_, phone) => Some(*phone),
+            _ => None,
+        });
+        known.next().unwrap()
+    }
+    /// Returns what it shows from now on.
+    fn paired(&mut self) -> String {
+        let code = self.code().code;
+        let Paired::Token(token) = self.try_code(&code) else {
+            panic!()
+        };
+        token
+    }
+    fn hello(&mut self, client: Client, phone: i64) -> bool {
+        let out = self.apply(Input::Phone(AtDoor::Hello(client, PhoneId(phone))));
+        !out.iter()
+            .any(|o| matches!(o, Out::Drop(id) if *id == client))
+    }
+}
+
+fn dropped(out: &[Out]) -> Vec<Client> {
+    let dropped = out.iter().filter_map(|o| match o {
+        Out::Drop(client) => Some(*client),
+        _ => None,
+    });
+    dropped.collect()
+}
+
+#[test]
+fn a_code_ends_after_five_minutes_or_five_guesses() {
+    let mut c = on();
+    let code = c.code();
+    assert_eq!(code.until, c.now + 5 * MINUTE);
+    assert_eq!(c.state().code, Some(code.until));
+    c.batch(code.until - 2, vec![]).unwrap();
+    assert!(matches!(c.try_code(&code.code), Paired::Token(_)));
+
+    let code = c.code();
+    c.batch(code.until - 1, vec![]).unwrap();
+    assert!(matches!(c.try_code(&code.code), Paired::NoCode));
+    assert_eq!(c.state().code, None);
+
+    let code = c.code();
+    for _ in 0..4 {
+        assert!(matches!(c.try_code("2222-2222"), Paired::Wrong));
+    }
+    assert!(matches!(c.try_code(&code.code), Paired::Token(_)));
+    let code = c.code();
+    for _ in 0..5 {
+        assert!(matches!(c.try_code("2222-2222"), Paired::Wrong));
+    }
+    assert!(matches!(c.try_code(&code.code), Paired::NoCode));
+    assert_eq!(c.state().paired.len(), 2);
+}
+
+#[test]
+fn a_code_needs_an_open_door_and_ends_with_it() {
+    let mut c = done();
+    assert_eq!(c.state().access, Access::Off);
+    let pair = || Call::Phone {
+        call: PhoneCall::Pair,
+    };
+    assert_eq!(c.err(pair()), ErrorCode::Gone);
+    let mut c = on();
+    let code = c.code().code;
+    let why = "Tailscale is not connected on this computer.".to_owned();
+    let blocked = Access::Blocked { why };
+    c.apply(Input::Phone(AtDoor::Access(blocked.clone())));
+    let state = c.state();
+    assert_eq!((state.access, state.code), (blocked, None));
+    assert_eq!(c.err(pair()), ErrorCode::Gone);
+    c.apply(Input::Phone(AtDoor::Access(url())));
+    assert!(matches!(c.try_code(&code), Paired::NoCode));
+    // A door that opens after somebody closed it is not open.
+    c.ask(PhoneCall::Allow { on: false });
+    c.apply(Input::Phone(AtDoor::Access(url())));
+    assert_eq!(c.state().access, Access::Off);
+}
+
+#[test]
+fn codes_and_tokens_differ_and_do_not_show() {
+    let mut c = on();
+    let mut seen = HashSet::new();
+    for _ in 0..500 {
+        let code = c.code();
+        assert!(!format!("{:?}", Reply::PairingCode(code.clone())).contains(&code.code));
+        assert_eq!(code.code.len(), 9);
+        assert!(seen.insert(code.code));
+    }
+    let tokens: HashSet<_> = (0..500).map(|_| c.paired()).collect();
+    assert_eq!(tokens.len(), 500);
+    assert!(tokens.iter().all(|token| token.len() == 64));
+    let kept: Vec<Vec<u8>> = {
+        let mut all = c.db.prepare("SELECT token FROM phones").unwrap();
+        let rows = all.query_map([], |r| r.get(0)).unwrap();
+        rows.collect::<Sql<_>>().unwrap()
+    };
+    for token in &tokens {
+        assert!(kept.contains(&hash(token).to_vec()));
+        assert!(!kept.iter().any(|kept| kept == token.as_bytes()));
+        assert!(c.who(token).is_some());
+    }
+    assert_eq!(c.who(""), None);
+    assert_eq!(c.state().paired.len(), 500);
+}
+
+#[test]
+fn a_window_hears_of_phones_when_something_is_different() {
+    let mut c = on();
+    let known = c.state();
+    let watch = |known: &Phones| PhoneCall::Watch {
+        known: Some(known.clone()),
+    };
+    assert!(c.ask(watch(&known)).is_empty(), "nothing is different yet");
+    let replies = |out: &[Out]| {
+        let all = out.iter().filter_map(|o| match o {
+            Out::Send(to, m) => match m.as_ref() {
+                ServerMsg::Reply {
+                    id,
+                    result: Ok(Reply::Phones(phones)),
+                } => Some((to.clone(), *id, phones.clone())),
+                _ => None,
+            },
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let out = c.ev(Event::Background(vec!["work".into()]));
+    assert!(replies(&out).is_empty(), "this is not about phones");
+    // Another window asks for a code.
+    let pair = Call::Phone {
+        call: PhoneCall::Pair,
+    };
+    let out = c.apply(Input::Call(Token(2, 5), pair));
+    let [(to, id, now)] = &replies(&out)[..] else {
+        panic!()
+    };
+    assert_eq!((&to[..], *id), (&[1][..], 1));
+    assert!(now.code.is_some() && known.code.is_none());
+
+    // The next call of a window answers the one before, so that none is forgotten.
+    assert!(c.ask(watch(now)).is_empty());
+    let call = watch(now);
+    let out = c.call_as(2, Call::Phone { call });
+    assert_eq!(replies(&out)[0].1, 1);
+    // One that left is not waited for.
+    c.apply(Input::Gone(1));
+    let out = c.apply(Input::Call(
+        Token(2, 6),
+        Call::Phone {
+            call: PhoneCall::Pair,
+        },
+    ));
+    assert!(replies(&out).is_empty());
+}
+
+#[test]
+fn a_phone_is_here_until_it_is_forgotten_or_the_door_closes() {
+    let mut c = on();
+    let [first, second] = [c.paired(), c.paired()];
+    let [a, b] = [c.who(&first), c.who(&second)].map(|id| id.unwrap().0);
+    assert!(c.hello(100, a) && c.hello(101, a) && c.hello(102, b));
+    assert!(!c.hello(103, 99), "there is no such phone");
+    let here = |c: &mut Core| c.state().paired.iter().map(|p| p.here).collect::<Vec<_>>();
+    assert_eq!(here(&mut c), [true, true]);
+    c.batch(c.now + 10 * MINUTE, vec![Input::Gone(100)])
+        .unwrap();
+    assert_eq!(here(&mut c), [true, true], "it has another connection");
+    let before = c.now;
+    c.apply(Input::Gone(102));
+    let state = c.state();
+    assert_eq!(state.paired[1].seen, before + 1);
+    assert!(!state.paired[1].here);
+
+    let forget = |id| PhoneCall::Forget { phone: PhoneId(id) };
+    assert_eq!(dropped(&c.ask(forget(a))), [101]);
+    assert_eq!(c.who(&first), None);
+    assert!(!c.hello(104, a), "it was forgotten since it showed itself");
+    assert_eq!(c.err(Call::Phone { call: forget(a) }), ErrorCode::NotFound);
+
+    assert!(c.hello(105, b));
+    let out = c.ask(PhoneCall::Allow { on: false });
+    assert_eq!(dropped(&out), [105]);
+    assert!(out.iter().any(|o| matches!(o, Out::Phones(false))));
+    assert!(!c.hello(106, b), "the door closed since");
+    let again = c.ask(PhoneCall::Allow { on: false });
+    assert!(!again.iter().any(|o| matches!(o, Out::Phones(_))));
+    assert_eq!(c.state().paired.len(), 1, "who is paired stays");
+    // A new phone does not get the number of one that was forgotten.
+    c.ask(PhoneCall::Allow { on: true });
+    c.apply(Input::Phone(AtDoor::Access(url())));
+    let third = c.paired();
+    assert_eq!(c.who(&third), Some(PhoneId(3)));
+}
+
+/// Every row of every table there was.
+fn rows(db: &Connection) -> Vec<String> {
+    let mut all = vec![];
+    let tables = "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'phone%' \
+                  AND name<>'sqlite_sequence' ORDER BY name";
+    let mut tables = db.prepare(tables).unwrap();
+    let tables = tables.query_map([], |r| r.get::<_, String>(0)).unwrap();
+    for table in tables.map(Result::unwrap) {
+        let mut read = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let width = read.column_count();
+        let read = read.query_map([], |r| {
+            (0..width)
+                .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                .collect::<Sql<Vec<_>>>()
+        });
+        all.extend(
+            read.unwrap()
+                .map(|row| format!("{table} {:?}", row.unwrap())),
+        );
+    }
+    all
+}
+
+#[test]
+fn what_was_there_before_phones_stays_and_the_door_is_closed() {
+    let mut c = started();
+    c.ev(Event::Session("session".into()));
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    c.ev(text(1, "olá", Status::Done));
+    c.ev(asked("approval"));
+    c.ok(send(2, A));
+    c.ok(Call::SaveDraft {
+        place: Place::Thread(T),
+        was: Prompt::default(),
+        prompt: Prompt {
+            text: "to be sent".into(),
+            pictures: vec![],
+        },
+    });
+    let Core { mut db, now, .. } = c;
+    db.execute_batch("DROP TABLE phones; DROP TABLE phone_access;")
+        .unwrap();
+    db.pragma_update(None, "user_version", 2).unwrap();
+    let before = rows(&db);
+    assert!(before.len() > 8, "{before:?}");
+    db::migrate(&mut db, 2).unwrap();
+    assert_eq!(rows(&db), before);
+    let mut c = Core::new(db, "test".into(), now).unwrap();
+    let out = c.batch(now, vec![Input::Hello(1, PROTO)]).unwrap();
+    assert!(!out.iter().any(|o| matches!(o, Out::Phones(_))));
+    let state = c.state();
+    assert_eq!((state.access, state.paired.len()), (Access::Off, 0));
+    assert_eq!(c.current().page.items.len(), 2);
+}

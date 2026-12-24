@@ -2,6 +2,7 @@ use super::*;
 use bc_engine::NewPart;
 use std::time::Duration;
 mod persistence;
+mod phones;
 mod scenarios;
 mod simulation;
 
