@@ -88,6 +88,15 @@ pub struct Cx {
     pub events: Vec<Event>,
 }
 
+impl Cx {
+    /// Something was in the way, for example a new attempt after an error, and is not any more.
+    pub fn working(&mut self, paused: &mut bool) {
+        if std::mem::take(paused) {
+            self.events.push(Event::Working);
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Begins a turn, or joins the running one. Ends in `Event::Read` or `Event::Unread`.

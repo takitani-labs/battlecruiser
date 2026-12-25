@@ -217,12 +217,6 @@ impl Wire {
         }
     }
 
-    fn working(&mut self, cx: &mut Cx) {
-        if std::mem::take(&mut self.paused) {
-            cx.events.push(Event::Working);
-        }
-    }
-
     fn notification(&mut self, method: &str, params: &Value, cx: &mut Cx) {
         let thread = string(params, "threadId");
         let main = !thread.is_empty() && thread == self.items.main;
@@ -329,7 +323,7 @@ impl Wire {
             "contextCompaction" if main => {
                 // Only this account can read the summary.
                 self.keep(cx);
-                self.working(cx);
+                cx.working(&mut self.paused);
                 let (before, after) = (self.before.take(), self.tokens);
                 let notice = Notice::Compacted { before, after };
                 self.items.notice(notice, cx);
@@ -354,14 +348,14 @@ impl Wire {
                     _ => self.keep(cx),
                 }
                 if !kind.is_empty() {
-                    self.working(cx);
+                    cx.working(&mut self.paused);
                 }
             }
         }
     }
 
     fn turn_ended(&mut self, turn: &Value, cx: &mut Cx) {
-        self.working(cx);
+        cx.working(&mut self.paused);
         let stopped = turn["status"] == "interrupted";
         let kill = std::mem::take(&mut self.stopping) && stopped;
         let main = self.items.main.clone();

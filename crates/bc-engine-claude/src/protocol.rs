@@ -49,12 +49,6 @@ impl Wire {
         }
     }
 
-    fn working(&mut self, cx: &mut Cx) {
-        if std::mem::take(&mut self.paused) {
-            cx.events.push(Event::Working);
-        }
-    }
-
     fn system(&mut self, frame: &Value, cx: &mut Cx) {
         match string(frame, "subtype") {
             "init" => {
@@ -67,10 +61,10 @@ impl Wire {
                 }
             }
             "status" => match frame.get("status") {
-                Some(Value::Null) => self.working(cx),
+                Some(Value::Null) => cx.working(&mut self.paused),
                 Some(s) if s == "requesting" => {
                     self.start(true, cx);
-                    self.working(cx);
+                    cx.working(&mut self.paused);
                 }
                 Some(s) if s == "compacting" => {
                     self.paused = true;
@@ -85,7 +79,7 @@ impl Wire {
                 }
             }
             "compact_boundary" => {
-                self.working(cx);
+                cx.working(&mut self.paused);
                 let meta = &frame["compact_metadata"];
                 self.blocks.notice(
                     None,
@@ -139,7 +133,7 @@ impl Wire {
                 && event["type"] == "message_start"
                 && nonempty(&event["message"]["id"]).is_some()
             {
-                self.working(cx);
+                cx.working(&mut self.paused);
             }
             self.blocks.stream(parent, frame, &self.paths, cx);
             return;
@@ -186,7 +180,7 @@ impl Wire {
                 self.blocks
                     .confirm(parent, frame, block, &mut self.calls, &self.paths, cx);
                 if self.paused && parent.is_none() && cx.events.len() > before {
-                    self.working(cx);
+                    cx.working(&mut self.paused);
                 }
             }
         }
@@ -196,7 +190,7 @@ impl Wire {
         let Some(subtype) = nonempty(&frame["subtype"]) else {
             return;
         };
-        self.working(cx);
+        cx.working(&mut self.paused);
         self.blocks.end(cx);
         self.calls.end_turn(cx);
         let hint = std::mem::take(&mut self.error);
