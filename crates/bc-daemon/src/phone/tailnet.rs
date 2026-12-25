@@ -122,7 +122,9 @@ impl News {
 
 /// The last answer of `name`. It can be another one at any time, and anybody in the tailnet can make the daemon ask.
 #[derive(Clone, Default)]
-pub struct Name(Arc<Mutex<Option<(Instant, Option<String>)>>>);
+pub struct Name(Arc<Mutex<Option<Asked>>>);
+
+type Asked = (Instant, Option<String>);
 
 impl Name {
     pub async fn get(
