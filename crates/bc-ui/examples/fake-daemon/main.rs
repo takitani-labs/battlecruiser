@@ -11,11 +11,15 @@
 //! 50 run. With `--busy` those that run go on: one of thread 12 is taken back after 10 seconds, and one ends after 20.
 //! `--picture` only writes a screenshot to paste. The message "refuse" is refused. `--phones` are paired, and 12 seconds
 //! after a pairing code was asked for one more is, unless the code lasts less.
+//!
+//! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
+//! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
 
 mod busy;
 mod data;
 mod phones;
 mod pictures;
+mod shells;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::*;
@@ -37,6 +41,7 @@ struct World {
     /// The text behind `Item::parts`, by item.
     bodies: HashMap<ItemId, Vec<String>>,
     drafts: HashMap<Place, Prompt>,
+    shells: HashMap<ThreadId, shells::Shell>,
     /// The file and its version for lists, in base64.
     pictures: HashMap<PictureId, (String, Option<String>)>,
     last_id: i64,
@@ -163,6 +168,10 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
             ClientMsg::Stop { .. } => std::process::exit(0),
             ClientMsg::Call {
                 id,
+                call: Call::Terminal { thread, call },
+            } => shells::call(world, &send, id, thread, call),
+            ClientMsg::Call {
+                id,
                 call: Call::Phone { call },
             } => phones::call(world, id, call),
             ClientMsg::Call { id, call } => {
@@ -204,6 +213,11 @@ impl World {
         let result = match call {
             Call::Watch => {
                 client.watches = true;
+                for (thread, shell) in &self.shells {
+                    let (thread, runs) = (*thread, shell.runs());
+                    let line = encode(&ServerMsg::Program { thread, runs });
+                    let _ = client.send.send(line);
+                }
                 Ok(Reply::Shell(Shell {
                     accounts: self.accounts.clone(),
                     projects: self.projects.clone(),
@@ -428,6 +442,7 @@ impl World {
                     Ok(Reply::Done)
                 }
             }
+            Call::Terminal { .. } => Err(error(ErrorCode::Gone, "There are no shells here.")),
             // It may be answered later, so it never comes here.
             Call::Phone { .. } => Err(not_found("phone")),
         };

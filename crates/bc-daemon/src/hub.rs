@@ -1,12 +1,13 @@
 use crate::core::{Client, Control, Core, Input, Out, Token};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
+use crate::terminal::Terminals;
 use crate::{agent, db, folders, phone, recent, socket};
 use anyhow::{Result, anyhow};
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, Reply, ServerMsg, ThreadId,
-    encode, home,
+    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply, ServerMsg,
+    ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -22,7 +23,7 @@ use tokio::task::JoinHandle;
 
 /// A window that does not read this much stands still. One picture must not fill it: the next message would end the
 /// connection.
-const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
+pub const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
 
 pub type Sender = mpsc::Sender<Incoming>;
 pub type Engines = Arc<Vec<Box<dyn Engine>>>;
@@ -88,6 +89,7 @@ pub async fn serve(
     let (tx, rx) = mpsc::channel(1024);
     let lookup = engines.clone();
     let found = tokio::task::spawn_blocking(move || accounts(&lookup)).await?;
+    let terminals = Arc::new(Terminals::new(std::env::vars_os().collect(), tx.clone()));
     let hub = Hub {
         tx: tx.clone(),
         rt: Handle::current(),
@@ -97,6 +99,7 @@ pub async fn serve(
         build,
         peers: HashMap::new(),
         agents: HashMap::new(),
+        terminals: terminals.clone(),
         scanning: Arc::default(),
         tick: false,
         phones_at,
@@ -125,7 +128,7 @@ pub async fn serve(
                 return Err(e.into());
             }
         };
-        tokio::spawn(socket::accept(listener, tx.clone()));
+        tokio::spawn(socket::accept(listener, tx.clone(), terminals));
         tokio::spawn(async move {
             tokio::select! {
                 _ = term.recv() => {},
@@ -149,10 +152,19 @@ struct Hub {
     build: String,
     peers: HashMap<Client, Peer>,
     agents: HashMap<ThreadId, mpsc::UnboundedSender<Control>>,
+    terminals: Arc<Terminals>,
     scanning: Arc<Mutex<()>>,
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
+}
+
+/// Also when it fails. The connections close after that.
+impl Drop for Hub {
+    fn drop(&mut self) {
+        self.terminals.stop();
+        self.terminals.wait();
+    }
 }
 
 impl Hub {
@@ -184,6 +196,8 @@ impl Hub {
                 match &incoming.input {
                     Input::Gone(id) => gone.push(*id),
                     Input::Tick => self.tick = false,
+                    Input::Hello(_, PROTO) => {}
+                    Input::Hello(..) | Input::Stop(..) => core.shells = self.terminals.busy(),
                     _ => {}
                 }
                 batch.push(incoming.input);
@@ -357,7 +371,10 @@ impl Hub {
                         .then_some(Input::Stop(None, true))
                 });
             }
-            Out::Stopping => self.timer(12, Input::Deadline),
+            Out::Stopping => {
+                self.terminals.stop();
+                self.timer(12, Input::Deadline)
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 use super::limits::from_elsewhere;
 use super::*;
+use bc_proto::terminal::{Call as Terminal, Colors, Input, Size};
 use std::collections::BTreeSet;
 
 pub const DONE: &str = "in m1\nout begin\nout read\nout done\neof";
@@ -237,6 +238,15 @@ fn calls() -> Vec<(Call, bool)> {
     let id = PictureId([7; 32]);
     let known = None;
     let path = String::from("/");
+    let shell = |call| Call::Terminal { thread, call };
+    let size = Size {
+        columns: 80,
+        rows: 24,
+    };
+    let colors = Colors {
+        text: [0; 3],
+        ground: [255; 3],
+    };
     let save = |place| Call::SaveDraft {
         place,
         was: Prompt::default(),
@@ -337,6 +347,15 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::Recent, false),
         (Call::AddProject { path }, false),
         (Call::RemoveProject { project }, false),
+        (shell(Terminal::Open(size)), false),
+        (shell(Terminal::Show(size)), false),
+        (shell(Terminal::Next), false),
+        (shell(Terminal::Lines { from: 0, to: 9 }), false),
+        (shell(Terminal::Input(Input::Text("x".into()))), false),
+        (shell(Terminal::Resize(size)), false),
+        (shell(Terminal::Colors(colors)), false),
+        (shell(Terminal::Close), false),
+        (shell(Terminal::End), false),
         (ask(PhoneCall::Watch { known }), false),
         (ask(PhoneCall::Allow { on: false }), false),
         (ask(PhoneCall::Pair), false),

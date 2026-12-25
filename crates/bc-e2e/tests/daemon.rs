@@ -7,6 +7,7 @@ mod moves;
 mod phone;
 mod pictures;
 mod support;
+mod terminal;
 use bc_proto::*;
 use std::fs;
 use std::io::Write;

@@ -9,12 +9,14 @@ use gpui::{
 };
 
 pub mod subagents;
+pub mod terminal;
 #[cfg(test)]
 pub(crate) mod tests;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
     Subagents,
+    Terminal,
     #[cfg(test)]
     Sample,
     #[cfg(test)]
@@ -38,6 +40,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 /// From left to right.
 pub const TABS: &[About] = &[
     subagents::ABOUT,
+    terminal::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]

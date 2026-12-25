@@ -28,6 +28,10 @@ pub enum Input {
     Project(Token, Result<(String, String), CallError>),
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
+    /// Asks where the thread works.
+    Folder(ThreadId, oneshot::Sender<Option<String>>),
+    /// The shell of the thread has started one, or has the terminal for itself again.
+    Program(ThreadId, bool),
     Phone(phones::AtDoor),
     Tick,
     Stop(Option<Client>, bool),
@@ -108,6 +112,10 @@ pub struct Core {
     limited: HashMap<AccountId, i64>,
     /// Subagents in which something happened in this batch, and whether that alone makes their entry a different one.
     touched_subagents: BTreeMap<(ThreadId, ItemId), bool>,
+    /// Threads whose shell runs something. Up to date whenever `interrupted` is asked.
+    pub shells: HashSet<ThreadId>,
+    /// As the shells themselves say it.
+    programs: HashSet<ThreadId>,
     door: phones::Door,
 }
 
@@ -160,6 +168,8 @@ impl Core {
             page_size: 200,
             limited: HashMap::new(),
             touched_subagents: BTreeMap::new(),
+            shells: HashSet::new(),
+            programs: HashSet::new(),
             door,
         })
     }
@@ -285,6 +295,17 @@ impl Core {
             Input::Exit(id, why) if self.active.contains_key(&id) => {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
+            Input::Folder(id, answer) if !self.stopping => {
+                let _ = answer.send(db::cwd(&self.db, id)?);
+            }
+            Input::Program(thread, runs) => {
+                if runs {
+                    self.programs.insert(thread);
+                } else {
+                    self.programs.remove(&thread);
+                }
+                self.push(None, ServerMsg::Program { thread, runs });
+            }
             Input::Tick => {
                 let idle = self
                     .active
@@ -298,7 +319,7 @@ impl Core {
                 }
             }
             Input::Stop(client, if_idle) => {
-                if if_idle && self.running() > 0 {
+                if if_idle && self.interrupted() > 0 {
                     if let Some(id) = client {
                         self.refuse(id);
                     }
@@ -343,9 +364,15 @@ impl Core {
             ServerMsg::Refused {
                 proto: PROTO,
                 build: self.build.clone(),
-                running: self.running(),
+                running: self.interrupted(),
             },
         );
+    }
+
+    /// How many threads a stop would interrupt.
+    fn interrupted(&self) -> u32 {
+        let shells = (self.shells.iter()).filter(|id| !self.active.get(id).is_some_and(Run::busy));
+        self.running() + shells.count() as u32
     }
 
     fn running(&self) -> u32 {

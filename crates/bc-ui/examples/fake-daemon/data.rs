@@ -461,6 +461,7 @@ pub fn world(
         transcripts: HashMap::new(),
         bodies: HashMap::new(),
         drafts: HashMap::new(),
+        shells: crate::shells::some(),
         pictures: HashMap::new(),
         last_id: threads.max(1000) as i64,
         folders,

@@ -1,0 +1,298 @@
+//! The shells of the threads. Each has a thread of its own, so that what it prints holds up neither the hub nor the
+//! sockets.
+
+mod emulator;
+mod keys;
+mod session;
+mod shell;
+#[cfg(test)]
+mod tests;
+
+use crate::core::{Client, Input, Token, error};
+use crate::hub::{MAX_QUEUED, Sender};
+use bc_engine::Env;
+use bc_proto::terminal::{Call, Size, Update};
+use bc_proto::{CallError, ErrorCode, Reply, ServerMsg, ThreadId, encode};
+use shell::Pty;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Notify, oneshot};
+
+/// What another terminal says about itself and its size, if the daemon was started from one.
+const OTHERS: [&str; 13] = [
+    "ALACRITTY",
+    "COLUMNS",
+    "GHOSTTY",
+    "KITTY",
+    "KONSOLE",
+    "LINES",
+    "TERM_",
+    "TILIX",
+    "TMUX",
+    "VTE_VERSION",
+    "WEZTERM",
+    "WINDOWID",
+    "ZELLIJ",
+];
+
+/// The way to a window that called.
+#[derive(Clone)]
+pub struct Window {
+    pub tx: UnboundedSender<Arc<Vec<u8>>>,
+    pub queued: Arc<AtomicUsize>,
+    /// Told when it reads too little. Its connection ends then.
+    pub full: Arc<Notify>,
+}
+
+/// One call. It says that the shell is gone when nobody replies.
+pub struct Caller {
+    token: Token,
+    window: Window,
+    replied: bool,
+}
+
+impl Caller {
+    pub fn new(token: Token, window: Window) -> Self {
+        Self {
+            token,
+            window,
+            replied: false,
+        }
+    }
+
+    fn client(&self) -> Client {
+        self.token.0
+    }
+
+    fn reply(mut self, result: Result<Reply, CallError>) {
+        self.send(result);
+    }
+
+    fn send(&mut self, result: Result<Reply, CallError>) {
+        self.replied = true;
+        let id = self.token.1;
+        let line = Arc::new(encode(&ServerMsg::Reply { id, result }));
+        if self.window.queued.fetch_add(line.len(), Relaxed) > MAX_QUEUED {
+            self.window.full.notify_one();
+        } else {
+            let _ = self.window.tx.send(line);
+        }
+    }
+}
+
+impl Drop for Caller {
+    fn drop(&mut self) {
+        if !self.replied {
+            self.send(Err(error(ErrorCode::Gone)));
+        }
+    }
+}
+
+type Commands = UnboundedReceiver<Command>;
+
+enum Command {
+    Call(Caller, Call),
+    /// The client is gone.
+    Leave(Client),
+    End,
+}
+
+pub struct Terminals {
+    /// Of every shell.
+    env: Env,
+    hub: Sender,
+    /// Since when systemd does not answer.
+    silent: Mutex<Option<tokio::time::Instant>>,
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    stopped: bool,
+    all: HashMap<ThreadId, Terminal>,
+    /// Also of shells that were told to end.
+    running: Vec<JoinHandle<()>>,
+}
+
+enum Terminal {
+    Up {
+        tell: UnboundedSender<Command>,
+        pty: Pty,
+    },
+    /// The last update, for the clients that have not asked for it yet.
+    Ended(HashMap<Client, Update>),
+}
+
+impl Inner {
+    fn tell(&mut self, caller: Caller, thread: ThreadId, call: Call) {
+        match self.all.get_mut(&thread) {
+            Some(Terminal::Up { tell, .. }) => {
+                let _ = tell.send(Command::Call(caller, call));
+            }
+            Some(Terminal::Ended(left)) if matches!(call, Call::Next | Call::Close) => {
+                let last = left.remove(&caller.client());
+                if left.is_empty() {
+                    self.all.remove(&thread);
+                }
+                if let Some(last) = last.filter(|_| call == Call::Next) {
+                    caller.reply(Ok(Reply::Terminal(last)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn leave(&mut self, client: Client) {
+        self.all.retain(|_, terminal| match terminal {
+            Terminal::Up { tell, .. } => {
+                let _ = tell.send(Command::Leave(client));
+                true
+            }
+            Terminal::Ended(left) => {
+                left.remove(&client);
+                !left.is_empty()
+            }
+        });
+    }
+}
+
+impl Terminals {
+    pub fn new(env: Env, hub: Sender) -> Self {
+        Self {
+            env: bc_engine::clean(env, &OTHERS),
+            hub,
+            silent: Mutex::default(),
+            inner: Mutex::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// For the clients of the socket only: nothing else may reach a shell.
+    pub async fn call(self: &Arc<Self>, caller: Caller, thread: ThreadId, call: Call) {
+        let Call::Open(size) = call else {
+            return self.lock().tell(caller, thread, call);
+        };
+        let (answer, cwd) = oneshot::channel();
+        let _ = self.hub.send(Input::Folder(thread, answer).into()).await;
+        match cwd.await {
+            Ok(Some(cwd)) => self.open(&mut self.lock(), caller, thread, cwd.as_ref(), size),
+            Ok(None) => caller.reply(Err(error(ErrorCode::NotFound))),
+            Err(_) => caller.reply(Err(error(ErrorCode::Stopping))),
+        }
+    }
+
+    fn open(
+        self: &Arc<Self>,
+        inner: &mut Inner,
+        caller: Caller,
+        thread: ThreadId,
+        cwd: &Path,
+        size: Size,
+    ) {
+        if inner.stopped {
+            return caller.reply(Err(error(ErrorCode::Stopping)));
+        }
+        if !matches!(inner.all.get(&thread), Some(Terminal::Up { .. })) {
+            let size = emulator::fit(size);
+            let (tell, commands) = unbounded_channel();
+            let (terminals, cwd) = (self.clone(), cwd.to_owned());
+            let started = shell::open(size).and_then(|(pty, inside)| {
+                let ends = (pty.clone(), inside);
+                let run = move || session::run(&terminals, thread, &cwd, ends, size, commands);
+                let running = std::thread::Builder::new().name("terminal".into());
+                Ok((pty, running.spawn(run)?))
+            });
+            match started {
+                Ok((pty, running)) => {
+                    inner.running.retain(|thread| !thread.is_finished());
+                    inner.running.push(running);
+                    inner.all.insert(thread, Terminal::Up { tell, pty });
+                }
+                Err(error) => return caller.reply(Err(session::failed(error))),
+            }
+        }
+        inner.tell(caller, thread, Call::Open(size));
+    }
+
+    /// The shell did not start.
+    fn fail(&self, thread: ThreadId, mut commands: Commands, error: CallError) {
+        self.lock().all.remove(&thread);
+        while let Ok(command) = commands.try_recv() {
+            if let Command::Call(caller, _) = command {
+                caller.reply(Err(error.clone()));
+            }
+        }
+    }
+
+    /// The shell ended. What was asked of it since is for the next one.
+    fn ended(
+        self: &Arc<Self>,
+        thread: ThreadId,
+        cwd: &Path,
+        mut commands: Commands,
+        left: HashMap<Client, Update>,
+    ) {
+        let mut inner = self.lock();
+        if left.is_empty() {
+            inner.all.remove(&thread);
+        } else {
+            inner.all.insert(thread, Terminal::Ended(left));
+        }
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                Command::Call(caller, Call::Open(size)) => {
+                    self.open(&mut inner, caller, thread, cwd, size);
+                }
+                Command::Call(caller, call) => inner.tell(caller, thread, call),
+                Command::Leave(client) => inner.leave(client),
+                Command::End => {}
+            }
+        }
+    }
+
+    pub fn leave(&self, client: Client) {
+        self.lock().leave(client);
+    }
+
+    /// The threads whose shell runs something.
+    pub fn busy(&self) -> HashSet<ThreadId> {
+        let is_up = |terminal: &Terminal| matches!(terminal, Terminal::Up { .. });
+        if !self.lock().all.values().any(is_up) {
+            return HashSet::new();
+        }
+        let connected = shell::connected();
+        let inner = self.lock();
+        let busy = inner.all.iter().filter(|(_, terminal)| match terminal {
+            Terminal::Up { pty, .. } => shell::is_busy(pty, &connected),
+            Terminal::Ended(_) => false,
+        });
+        busy.map(|(thread, _)| *thread).collect()
+    }
+
+    /// Ends all of them. No new one starts.
+    pub fn stop(&self) {
+        let mut inner = self.lock();
+        inner.stopped = true;
+        for terminal in inner.all.values() {
+            if let Terminal::Up { tell, .. } = terminal {
+                let _ = tell.send(Command::End);
+            }
+        }
+    }
+
+    /// Until nothing of them is left.
+    pub fn wait(&self) {
+        let until = Instant::now() + 3 * shell::GRACE;
+        while self.lock().running.iter().any(|t| !t.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}

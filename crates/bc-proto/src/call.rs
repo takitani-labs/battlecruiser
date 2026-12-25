@@ -90,6 +90,11 @@ pub enum Call {
     /// `Done`. `Busy` while the project has threads.
     RemoveProject { project: ProjectId },
 
+    /// About the shell of a thread. `terminal::Call` names the replies.
+    Terminal {
+        thread: ThreadId,
+        call: terminal::Call,
+    },
     /// What `PhoneCall` says.
     Phone { call: PhoneCall },
 }
@@ -117,6 +122,8 @@ pub enum Reply {
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
+    Terminal(terminal::Update),
+    Lines(terminal::Lines),
     Phones(Phones),
     PairingCode(PairingCode),
 }

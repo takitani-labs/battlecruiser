@@ -1,0 +1,83 @@
+use super::*;
+
+fn refused(out: &[Out]) -> Option<u32> {
+    out.iter().find_map(|out| match out {
+        Out::Send(_, message) => match **message {
+            ServerMsg::Refused { running, .. } => Some(running),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+#[test]
+fn a_shell_that_runs_something_is_not_interrupted() {
+    let other = ThreadId(99);
+    let mut c = started();
+    // A thread whose agent and shell both run is one thread.
+    c.shells = [T].into();
+    assert_eq!(refused(&c.apply(Input::Stop(Some(3), true))), Some(1));
+    c.shells = [T, other].into();
+    assert_eq!(refused(&c.apply(Input::Stop(Some(3), true))), Some(2));
+    assert_eq!(refused(&c.apply(Input::Hello(4, PROTO + 1))), Some(2));
+
+    let mut c = done();
+    c.shells = [T].into();
+    assert_eq!(refused(&c.apply(Input::Stop(Some(3), true))), Some(1));
+    // A new build of the daemon waits too.
+    c.apply(Input::Stop(None, true));
+    assert!(!c.stopping);
+    c.shells.clear();
+    c.apply(Input::Stop(None, true));
+    assert!(c.stopping);
+
+    let mut c = done();
+    c.shells = [T].into();
+    c.apply(Input::Stop(Some(3), false));
+    assert!(c.stopping);
+}
+
+#[test]
+fn where_a_shell_starts() {
+    let mut c = started();
+    let mut folder = |thread| {
+        let (answer, mut asked) = oneshot::channel();
+        c.apply(Input::Folder(thread, answer));
+        let folder = asked.try_recv();
+        c.apply(Input::Stop(None, thread == T));
+        folder
+    };
+    assert_eq!(folder(T), Ok(Some("/p".into())));
+    assert_eq!(folder(ThreadId(99)), Ok(None));
+    // It stops by now.
+    assert!(folder(T).is_err());
+}
+
+#[test]
+fn every_window_knows_where_a_program_runs() {
+    let told = |out: Vec<Out>| -> Vec<_> {
+        let programs = out.into_iter().filter_map(|out| match out {
+            Out::Send(mut to, message) => match *message {
+                ServerMsg::Program { thread, runs } => {
+                    to.sort();
+                    Some((to, thread, runs))
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        programs.collect()
+    };
+    let watch = |client| Input::Call(Token(client, 1), Call::Watch);
+    let mut c = started();
+    c.apply(watch(1));
+    let out = c.apply(Input::Program(T, true));
+    assert_eq!(told(out), [(vec![1], T, true)]);
+    // One that comes later.
+    c.apply(Input::Hello(7, PROTO));
+    assert_eq!(told(c.apply(watch(7))), [(vec![7], T, true)]);
+    let out = c.apply(Input::Program(T, false));
+    assert_eq!(told(out), [(vec![1, 7], T, false)]);
+    c.apply(Input::Hello(8, PROTO));
+    assert_eq!(told(c.apply(watch(8))), []);
+}

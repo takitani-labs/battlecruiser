@@ -39,8 +39,11 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Choose effort", &PickEffort);
     check("Stop the turn", &StopTurn);
     check("Close or go back", &Back);
-    check("Focus the next part", &NextPart);
-    check("Focus the previous part", &PreviousPart);
+    check("Focus the next part, but not from a shell", &NextPart);
+    check(
+        "Focus the previous part, but not from a shell",
+        &PreviousPart,
+    );
     check("Show keys", &ShowKeys);
     check("Phone", &ShowPhone);
     check("Forget the chosen phone", &Remove);

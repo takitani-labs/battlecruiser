@@ -4,6 +4,7 @@ use std::time::Duration;
 mod persistence;
 mod phones;
 mod scenarios;
+mod shells;
 mod simulation;
 mod subagents;
 

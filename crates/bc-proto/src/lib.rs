@@ -8,6 +8,7 @@ mod model;
 mod phone;
 mod prompt;
 mod subagent;
+pub mod terminal;
 mod transcript;
 
 pub use call::*;
@@ -76,6 +77,11 @@ pub enum ServerMsg {
     Draft {
         place: Place,
         prompt: Prompt,
+    },
+    /// Whether a program is in front in the shell of this thread. A new client hears of each where one is.
+    Program {
+        thread: ThreadId,
+        runs: bool,
     },
 
     // After `Call::Open`, for that thread.

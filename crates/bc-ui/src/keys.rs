@@ -47,6 +47,10 @@ actions!(
         Descend,
         Ascend,
         AddFolder,
+        /// In a terminal, where the keys without Shift are the program's.
+        CopyText,
+        PasteText,
+        EndShell,
     ]
 );
 
@@ -77,6 +81,8 @@ pub(crate) mod context {
     pub const PANEL: &str = "Panel";
     /// It gets every key for itself but those that `bind` keeps for the window everywhere.
     pub const TERMINAL: &str = "Terminal";
+    /// A terminal too, but also when no shell runs in it.
+    pub const SCREEN: &str = "Screen";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -185,8 +191,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-o", AddProject, global),
         KeyBinding::new("ctrl-k", FilterThreads, global),
         KeyBinding::new("ctrl-b", ToggleSidebar, global),
-        KeyBinding::new("ctrl-tab", NextThread, global),
-        KeyBinding::new("ctrl-shift-tab", PreviousThread, global),
+        KeyBinding::new("ctrl-tab", NextThread, always),
+        KeyBinding::new("ctrl-shift-tab", PreviousThread, always),
         KeyBinding::new("ctrl-j", NextNeedsYou, global),
         KeyBinding::new("f2", RenameThread, global),
         KeyBinding::new("ctrl-shift-a", PickAccount, always),
@@ -231,6 +237,18 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-c", CopyRow, Some(context::TRANSCRIPT)),
         KeyBinding::new("delete", Remove, Some(context::PHONES)),
+    ]);
+
+    let screen = Some(context::SCREEN);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-c", CopyText, screen),
+        KeyBinding::new("shift-insert", PasteText, screen),
+        KeyBinding::new("ctrl-shift-v", PasteText, screen),
+        KeyBinding::new("ctrl-shift-q", EndShell, screen),
+        // Before the panel is the composer. F6 is the program's.
+        KeyBinding::new("ctrl-shift-l", PreviousPart, screen),
+        KeyBinding::new("shift-pageup", PageUp, screen),
+        KeyBinding::new("shift-pagedown", PageDown, screen),
     ]);
 
     // The card has a text field too, where these are letters.
@@ -353,8 +371,8 @@ pub(crate) const SHORTCUTS: &[Group] = &[
     (
         "Window",
         &[
-            ("F6", "Focus the next part"),
-            ("Shift+F6", "Focus the previous part"),
+            ("F6", "Focus the next part, but not from a shell"),
+            ("Shift+F6", "Focus the previous part, but not from a shell"),
             ("Ctrl+/", "Show keys"),
             ("Ctrl+Shift+P", "Phone"),
             ("Delete", "Forget the chosen phone"),
@@ -410,6 +428,17 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Home, End", "First or last row"),
             ("Enter", "Open"),
             ("Esc", "Go back a step"),
+        ],
+    ),
+    (
+        "Terminal",
+        &[
+            ("Ctrl+Shift+L", "Focus the composer beside it"),
+            ("Ctrl+Shift+C", "Copy the selection"),
+            ("Ctrl+Shift+V", "Paste text, as does Shift+Insert"),
+            ("Shift+PageUp", "Scroll up a page"),
+            ("Shift+PageDown", "Scroll down a page"),
+            ("Ctrl+Shift+Q", "End the shell"),
         ],
     ),
     (

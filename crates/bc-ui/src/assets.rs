@@ -39,5 +39,6 @@ pub fn add_fonts(cx: &App) -> Result<()> {
             "../assets/fonts/JetBrainsMonoNL-Regular.ttf"
         )),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMonoNL-Bold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMonoNL-Italic.ttf")),
     ])
 }

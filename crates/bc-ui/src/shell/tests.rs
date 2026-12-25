@@ -475,6 +475,7 @@ mod panel;
 mod pictures;
 mod shortcuts;
 mod subagents;
+mod terminal;
 
 #[gpui::test]
 fn project_chooser_pages_and_filters_all_projects(cx: &mut TestAppContext) {

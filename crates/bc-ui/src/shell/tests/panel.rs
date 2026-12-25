@@ -305,11 +305,10 @@ fn a_terminal_gets_every_key_but_those_of_the_tabs(cx: &mut TestAppContext) {
         let (app, log, cx) = open(cx, size);
         key(cx, CONSOLE);
         log.take();
-        key(cx, "a escape ctrl-n ctrl-c ctrl-tab f6 enter tab shift-tab");
+        key(cx, "a escape ctrl-n ctrl-c f6 enter tab shift-tab");
         assert_eq!(
             log.take(),
-            ["a", "escape", "n", "c", "tab", "f6", "enter", "tab", "tab"]
-                .map(|key| format!("key {key}"))
+            ["a", "escape", "n", "c", "f6", "enter", "tab", "tab"].map(|key| format!("key {key}"))
         );
         focused(cx, context::TERMINAL);
         assert_eq!(app.draft(cx), "");

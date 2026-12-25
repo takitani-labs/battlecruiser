@@ -1,6 +1,7 @@
 use crate::core::{Client, Input, Token};
 use crate::hub::{Incoming, Sender};
-use bc_proto::{ClientMsg, MAX_CALL_BYTES, PROTO};
+use crate::terminal::{Caller, Terminals, Window};
+use bc_proto::{Call, ClientMsg, MAX_CALL_BYTES, PROTO};
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -8,7 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 pub enum Peer {
     Request(OwnedWriteHalf),
@@ -19,14 +20,15 @@ pub enum Peer {
     },
 }
 
-pub async fn accept(listener: UnixListener, hub: Sender) {
+pub async fn accept(listener: UnixListener, hub: Sender, terminals: Arc<Terminals>) {
     let uid = unsafe { libc::geteuid() };
     for id in 1..=u64::MAX {
         match listener.accept().await {
             Ok((stream, _)) if stream.peer_cred().is_ok_and(|c| c.uid() == uid) => {
-                let hub = hub.clone();
+                let (hub, terminals) = (hub.clone(), terminals.clone());
                 tokio::spawn(async move {
-                    let _ = client(stream, id, hub.clone()).await;
+                    let _ = client(stream, id, hub.clone(), &terminals).await;
+                    terminals.leave(id);
                     let _ = hub.send(Input::Gone(id).into()).await;
                 });
             }
@@ -68,7 +70,12 @@ async fn message(
     Err(io::ErrorKind::InvalidData.into())
 }
 
-async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
+async fn client(
+    stream: UnixStream,
+    id: Client,
+    hub: Sender,
+    terminals: &Arc<Terminals>,
+) -> io::Result<()> {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut buf = vec![];
@@ -90,7 +97,7 @@ async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
     let queued = Arc::new(AtomicUsize::new(0));
     let (cancel, closed) = oneshot::channel();
     let peer = Peer::Window {
-        tx,
+        tx: tx.clone(),
         queued: queued.clone(),
         cancel,
     };
@@ -104,10 +111,22 @@ async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
     {
         return Ok(());
     }
+    let full = Arc::new(Notify::new());
+    let window = Window {
+        tx,
+        queued: queued.clone(),
+        full: full.clone(),
+    };
     let reading = async {
         while let Ok(ClientMsg::Call { id: call_id, call }) =
             message(&mut reader, &mut buf, false).await
         {
+            // Past the hub, which can wait for the disk.
+            if let Call::Terminal { thread, call } = call {
+                let caller = Caller::new(Token(id, call_id), window.clone());
+                terminals.call(caller, thread, call).await;
+                continue;
+            }
             if hub
                 .send(Input::Call(Token(id, call_id), call).into())
                 .await
@@ -127,6 +146,7 @@ async fn client(stream: UnixStream, id: Client, hub: Sender) -> io::Result<()> {
     };
     tokio::select! {
         _ = closed => {},
+        _ = full.notified() => log!("Dropped client {id}"),
         _ = reading => {},
         _ = writing => {},
     }

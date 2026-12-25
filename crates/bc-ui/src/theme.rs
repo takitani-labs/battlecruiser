@@ -24,7 +24,8 @@ pub(crate) const COLUMN: f32 = 760.;
 pub(crate) const NARROW: f32 = 860.;
 /// What a list that opens over the window leaves free above and below it.
 pub(crate) const AROUND: f32 = 180.;
-/// The height of a line of code.
+/// The size of code, and the height of a line of it.
+pub(crate) const MONO: f32 = 12.;
 pub(crate) const LINE: f32 = 18.;
 /// The least width of an age at the end of a row, so that they stand in a column.
 pub(crate) const AGE: f32 = 30.;
@@ -50,7 +51,7 @@ pub trait Type: Styled + Sized {
     }
     fn mono(self) -> Self {
         self.font_family(MONO_FONT)
-            .text_size(px(12.))
+            .text_size(px(MONO))
             .line_height(px(LINE))
     }
     fn medium(self) -> Self {
@@ -120,6 +121,9 @@ pub struct Palette {
     pub scan: Hsla,
     pub scan_ground: Hsla,
     projects: [(Hsla, Hsla); TINTS],
+    /// The sixteen colours of a terminal as inks on `display`, and as grounds.
+    pub inks: [Hsla; 16],
+    pub grounds: [Hsla; 16],
 }
 
 /// How many colours there are for projects.
@@ -128,7 +132,7 @@ pub(crate) const TINTS: usize = 8;
 impl Global for Palette {}
 
 impl Palette {
-    fn new(mode: ThemeMode) -> Self {
+    pub(crate) fn new(mode: ThemeMode) -> Self {
         let dark = mode.is_dark();
         let pair = |night, day| Hsla::from(rgb(if dark { night } else { day }));
         let focus = pair(0x7aa2f7, 0x185cd5);
@@ -183,6 +187,43 @@ impl Palette {
                 (pair(0xf2b6cc, 0x8a3459), pair(0x412634, 0xffe4ef)),
                 (pair(0xe0ce88, 0x675517), pair(0x393522, 0xf8f0ce)),
                 (pair(0xc0ccda, 0x414f61), pair(0x2c333b, 0xe3e9f0)),
+            ],
+            inks: [
+                pair(0x8d92a5, 0x191919),
+                pair(0xff908b, 0xae2927),
+                pair(0x70d7ac, 0x076945),
+                pair(0xf1bd61, 0x885100),
+                pair(0x7aa2f7, 0x185cd5),
+                pair(0xd9a5f3, 0x8b2f9c),
+                pair(0x6fd3e3, 0x0b6280),
+                pair(0xcfd3de, 0x5c5c5c),
+                pair(0x9ba1b4, 0x606060),
+                pair(0xffb0ac, 0xc22a28),
+                pair(0x9be8c8, 0x0a7a50),
+                pair(0xf9d694, 0x965a00),
+                pair(0xa3bffc, 0x2a63d9),
+                pair(0xe8c6fa, 0x9a3dac),
+                pair(0xa4e6f1, 0x0d7093),
+                pair(0xffffff, 0x3a3a3a),
+            ],
+            // Black and white can both be read on the six in the middle.
+            grounds: [
+                pair(0x111218, 0x191919),
+                pair(0xc7403d, 0xc7403d),
+                pair(0x1f8056, 0x1f8056),
+                pair(0x946410, 0x946410),
+                pair(0x3f6fd8, 0x3f6fd8),
+                pair(0x9350b8, 0x9350b8),
+                pair(0x127a94, 0x127a94),
+                pair(0xcfd3de, 0xdedede),
+                pair(0x5d6275, 0x767676),
+                pair(0xc7403d, 0xc7403d),
+                pair(0x1f8056, 0x1f8056),
+                pair(0x946410, 0x946410),
+                pair(0x3f6fd8, 0x3f6fd8),
+                pair(0x9350b8, 0x9350b8),
+                pair(0x127a94, 0x127a94),
+                pair(0xffffff, 0xffffff),
             ],
         }
     }
@@ -325,6 +366,9 @@ mod tests {
             }
             for (ink, ground) in p.projects {
                 check(ink, ground, 4.5);
+            }
+            for ink in p.inks {
+                check(ink, p.display, 4.5);
             }
         }
     }
