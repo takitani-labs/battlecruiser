@@ -14,6 +14,8 @@ const MOST_IN_FILE: u64 = 32 * 1024 * 1024;
 const BIG: &str = "core.bigFileThreshold=32m";
 /// Of one diff.
 const MOST_SENT: usize = 8 * 1024 * 1024;
+/// A client keeps far more for a line than its text.
+const MOST_LINES: usize = 400_000;
 
 /// By path, which is how they are sorted.
 type Files = BTreeMap<Vec<u8>, ChangedFile>;
@@ -281,6 +283,7 @@ fn only(path: &[u8]) -> OsString {
 #[derive(Default)]
 struct Hunks {
     kept: Vec<u8>,
+    lines: usize,
     total: u64,
     /// The next piece goes on with a line.
     in_line: bool,
@@ -301,8 +304,12 @@ impl Hunks {
             self.in_line = !line.ends_with(b"\n");
             if self.inside {
                 self.total = self.total.saturating_add(line.len() as u64);
-                let room = MOST_SENT.saturating_sub(self.kept.len());
+                let room = match self.lines < MOST_LINES {
+                    true => MOST_SENT.saturating_sub(self.kept.len()),
+                    false => 0,
+                };
                 self.kept.extend_from_slice(&line[..line.len().min(room)]);
+                self.lines += usize::from(!self.in_line);
             }
         }
     }

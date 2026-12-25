@@ -70,6 +70,21 @@ fn a_long_diff_is_cut_and_says_how_long_it_was() {
 }
 
 #[test]
+fn a_diff_of_very_many_short_lines_is_cut_as_well() {
+    let repo = Repo::new();
+    repo.write("new", "1\n".repeat(600_000));
+    let look = repo.look();
+    let (part, text) = look.diff(&look.list().files[0]);
+    assert_eq!(text.lines().count(), 400_000);
+    assert!(text.ends_with("+1\n"));
+    assert_eq!(part.bytes, text.len() as u64);
+    assert_eq!(
+        part.total,
+        1_800_000 + "@@ -0,0 +1,600000 @@\n".len() as u64
+    );
+}
+
+#[test]
 fn a_folder_that_nobody_ignored_is_listed_whole() {
     let repo = Repo::new();
     for n in 0..5000 {
