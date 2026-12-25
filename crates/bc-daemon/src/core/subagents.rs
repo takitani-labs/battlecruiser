@@ -39,14 +39,37 @@ impl Core {
         Ok(())
     }
 
-    /// Whether it asks for what a subagent did, and not for what its thread shows.
+    /// Whether it asks for what a subagent did, and not for what its thread shows. Also for what a phone cannot ask for.
     pub(super) fn goes_inside(&self, call: &Call) -> Sql<bool> {
         match call {
             Call::Open { thread } | Call::Older { thread, .. } => {
                 Ok(self.subagent(*thread)?.is_some())
             }
             Call::Body { item, .. } => db::is_inside(&self.db, *item),
-            _ => Ok(false),
+            Call::Watch
+            | Call::Close { .. }
+            | Call::Send { .. }
+            | Call::TakeBack { .. }
+            | Call::Stop { .. }
+            | Call::Answer { .. }
+            | Call::Seen { .. }
+            | Call::Draft { .. }
+            | Call::SaveDraft { .. }
+            | Call::Picture { .. } => Ok(false),
+            Call::Start { .. }
+            | Call::Configure { .. }
+            | Call::Rename { .. }
+            | Call::RemoveWorktree { .. }
+            | Call::InRepository { .. }
+            | Call::Changes { .. }
+            | Call::Diff { .. }
+            | Call::KeepPicture { .. }
+            | Call::ListFolder { .. }
+            | Call::Recent
+            | Call::AddProject { .. }
+            | Call::RemoveProject { .. }
+            | Call::Terminal { .. }
+            | Call::Phone { .. } => Ok(true),
         }
     }
 
