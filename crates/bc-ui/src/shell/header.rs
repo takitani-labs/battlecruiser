@@ -51,7 +51,9 @@ impl Shell {
             .children(worktree.map(|worktree| {
                 div()
                     .debug_selector(|| "branch".into())
-                    .flex_shrink(50.)
+                    // What the title leaves. A title that shrinks with it loses a word for a fraction of a pixel.
+                    .flex_grow_1()
+                    .flex_basis(px(0.))
                     .min_w(px(PATH))
                     .flex()
                     .items_center()

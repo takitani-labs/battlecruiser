@@ -646,11 +646,15 @@ fn the_header_and_the_sidebar_show_a_worktree(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("branch").is_none());
     assert!(cx.debug_bounds("worktree of 1").is_none());
     let path = cx.debug_bounds("path").unwrap().size.width;
+    let title = cx.debug_bounds("title").unwrap().size.width;
     app.has(worktree("x", false), cx);
     assert!(cx.debug_bounds("branch").is_some());
     assert!(cx.debug_bounds("worktree of 1").is_some());
     assert!(cx.debug_bounds("worktree of 2").is_none());
     assert!(cx.debug_bounds("path").unwrap().size.width < path);
+    // The branch has what the title leaves.
+    app.has(worktree(&"a-branch-that-goes-on-".repeat(20), false), cx);
+    assert_eq!(cx.debug_bounds("title").unwrap().size.width, title);
     // A title that fills the line leaves room for a word of the branch.
     let mut long = thread(1);
     long.title = "A title that goes on ".repeat(20);

@@ -356,7 +356,8 @@ impl Changes {
                             .child(div().cut().bold().child(name))
                             .child(
                                 div()
-                                    .flex_shrink(50.)
+                                    .flex_grow_1()
+                                    .flex_basis(px(0.))
                                     .cut()
                                     .t12()
                                     .text_color(p.text_3)
