@@ -92,15 +92,13 @@ impl Terminal {
             }
             Err(error) => {
                 self.state = State::Failed(error.to_string());
+                self.clear();
                 return false;
             }
             Ok(_) => return false,
         };
         if first {
-            self.screen = Screen::default();
-            self.past.clear();
-            self.selection = None;
-            self.place.change(|place| place.go_to_end());
+            self.clear();
         }
         self.state = State::Up;
         self.apply(update);
@@ -108,6 +106,16 @@ impl Terminal {
             self.ended();
         }
         self.state == State::Up
+    }
+
+    fn clear(&mut self) {
+        self.screen = Screen::default();
+        self.past.clear();
+        self.selection = None;
+        self.place.change(|place| {
+            place.go_to_end();
+            place.follow(&self.screen);
+        });
     }
 
     fn ended(&mut self) {

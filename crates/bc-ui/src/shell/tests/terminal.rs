@@ -400,6 +400,21 @@ fn it_says_why_no_shell_started(cx: &mut TestAppContext) {
     host.serve(&app, cx);
     focused(cx, TERMINAL);
     assert!(part(&app, cx, "start shell").is_none());
+    // The last screen of the one before is not below what says why.
+    host.print(&["ready"], &app, cx);
+    host.up = false;
+    host.serve(&app, cx);
+    host.broken = Some("gone");
+    let sees = |cx: &mut VisualTestContext| {
+        let view = app.terminal(cx);
+        view.read_with(cx, |view, _| {
+            (view.failed().is_some(), view.text_in_sight())
+        })
+    };
+    assert_eq!(sees(cx), (false, "ready".into()));
+    key(cx, "enter");
+    host.serve(&app, cx);
+    assert_eq!(sees(cx), (true, String::new()));
 }
 
 #[gpui::test]
