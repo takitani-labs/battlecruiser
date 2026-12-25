@@ -14,8 +14,8 @@ use crate::format::now;
 use crate::keys::{self, context};
 use crate::previews::{Previews, View};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
-use crate::theme::Themed as _;
-use crate::widgets::{self, Type as _};
+use crate::theme::{COLUMN, LOW, Themed as _};
+use crate::widgets::{self, Focusable as _, Type as _};
 use bc_proto::{Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, FollowMode, InteractiveElement as _,
@@ -23,7 +23,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, list,
     prelude::FluentBuilder as _, px,
 };
-use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::{scroll::ScrollableElement as _, tooltip::Tooltip};
 use rows::{Key, Kind, Model, Row};
 use selection::{Frame, Selection};
 use std::collections::HashMap;
@@ -103,11 +103,9 @@ impl Transcript {
                     this.rebuild(cx);
                 }
                 StoreEvent::Threads => {
-                    let before = (this.unseen, this.model.account);
+                    let unseen = this.unseen;
                     this.thread_info(cx);
-                    if before.1 != this.model.account {
-                        this.rebuild(cx);
-                    } else if before.0 != this.unseen {
+                    if unseen != this.unseen {
                         cx.notify();
                     }
                 }
@@ -194,11 +192,10 @@ impl Transcript {
     }
 
     fn account_info(&mut self, cx: &App) {
-        self.model.names = self
-            .store
-            .read(cx)
-            .accounts()
-            .map(|a| (a.id, a.name.clone()))
+        let store = self.store.read(cx);
+        let accounts = store.accounts();
+        self.model.names = accounts
+            .map(|a| (a.id, (store.label(a), a.agent.clone())))
             .collect();
     }
 
@@ -206,7 +203,6 @@ impl Transcript {
         let thread = self
             .conversation()
             .and_then(|open| self.store.read(cx).thread(open.read(cx).thread()));
-        self.model.account = thread.map(|t| t.config.account);
         self.unseen = thread.is_some_and(|t| t.unseen);
         if !self.unseen {
             self.seeing = None;
@@ -348,6 +344,41 @@ impl Transcript {
     }
 }
 
+impl Transcript {
+    /// Floats over the conversation, at the right edge of its column.
+    fn jump(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let p = cx.palette();
+        let hover = p.fill;
+        let button = div()
+            .id("go-to-end")
+            .debug_selector(|| "go-to-end".into())
+            .size(px(LOW))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .block_mouse_except_scroll()
+            .bg(p.raised)
+            .border_1()
+            .border_color(p.line)
+            .hover(move |s| s.bg(hover))
+            .focus_stop(cx)
+            .tooltip(|window, cx| Tooltip::new("Go to the end").build(window, cx))
+            .child(widgets::icon("icons/arrow-down.svg", 16., p.text_2))
+            .on_click(cx.listener(|this, _, _, cx| this.go_to_end(cx)));
+        let column = div().w_full().max_w(px(COLUMN)).flex().justify_end();
+        div()
+            .absolute()
+            .bottom(px(8.))
+            .left_0()
+            .right_0()
+            .px(px(16.))
+            .flex()
+            .justify_center()
+            .child(column.child(button))
+    }
+}
+
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.previews
@@ -406,31 +437,7 @@ impl Render for Transcript {
             .when_some(label, |d, text| {
                 d.child(div().absolute().top(px(16.)).left(px(16.)).child(text))
             })
-            .when(!self.following, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom(px(12.))
-                        .left_0()
-                        .right_0()
-                        .px(px(20.))
-                        .flex()
-                        .justify_center()
-                        .child(
-                            div().w_full().max_w(px(860.)).flex().justify_end().child(
-                                div().bg(p.raised).occlude().child(
-                                    widgets::button(
-                                        "go-to-end",
-                                        "Go to the end",
-                                        widgets::Look::Secondary,
-                                        cx,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| this.go_to_end(cx))),
-                                ),
-                            ),
-                        ),
-                )
-            })
+            .when(!self.following, |d| d.child(self.jump(cx)))
     }
 }
 

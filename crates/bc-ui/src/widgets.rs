@@ -1,14 +1,15 @@
 //! What the sidebar, the open thread and the dialogs are made of.
 
 use crate::keys::context;
-use crate::marks::{Mark, flag, mark};
-use crate::theme::{MONO_FONT, Themed as _};
-use bc_proto::AccountId;
+use crate::marks::Mark;
+use crate::names::initials;
+pub use crate::theme::Type;
+use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
-    Anchor, AnyElement, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _,
-    FontWeight, Global, InteractiveElement, IntoElement, ParentElement as _, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Task, WeakEntity, Window, anchored, deferred,
-    div, point, prelude::FluentBuilder as _, px, svg,
+    Anchor, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _, Global, Hsla,
+    InteractiveElement, IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Svg, Task, WeakEntity, Window, anchored, deferred, div,
+    point, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
@@ -50,52 +51,108 @@ pub(crate) fn focused_field(window: &mut Window, cx: &mut App) -> Option<Entity<
     })
 }
 
-/// The type scale: size and line height always go together.
-pub trait Type: Styled + Sized {
-    fn t12(self) -> Self {
-        self.text_size(px(12.)).line_height(px(18.))
-    }
-    fn t13(self) -> Self {
-        self.text_size(px(13.)).line_height(px(20.))
-    }
-    fn t14(self) -> Self {
-        self.text_size(px(14.)).line_height(px(21.))
-    }
-    fn t16(self) -> Self {
-        self.text_size(px(16.)).line_height(px(24.)).bold()
-    }
-    fn mono(self) -> Self {
-        self.font_family(MONO_FONT)
-            .text_size(px(12.))
-            .line_height(px(18.))
-    }
-    /// The only weight above regular: the font has no other.
-    fn bold(self) -> Self {
-        self.font_weight(FontWeight::BOLD)
-    }
-    /// One line that ends in an ellipsis when there is no room.
-    fn cut(self) -> Self {
-        self.min_w_0().truncate()
-    }
+pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
+    svg()
+        .path(path)
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
 }
 
-impl<T: Styled> Type for T {}
+pub fn keycap(label: &'static str, cx: &App) -> Div {
+    let p = cx.palette();
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(20.))
+        .min_w(px(20.))
+        .px(px(4.))
+        .rounded(px(SMALL))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.well)
+        .text_color(p.text_2)
+        .t12()
+        .whitespace_nowrap()
+        .child(label)
+}
+
+/// A key cap in a main button, drawn in the button's own ink. Quiet while the key does nothing.
+pub fn keycap_on_primary(label: &'static str, works: bool, cx: &App) -> Div {
+    let p = cx.palette();
+    let (ground, ink, edge) = if works {
+        (p.primary, p.on_primary, p.on_primary.opacity(0.5))
+    } else {
+        (p.primary_press, p.on_primary_2, p.primary_press)
+    };
+    keycap(label, cx)
+        .bg(ground)
+        .text_color(ink)
+        .border_color(edge)
+}
+
+/// The tile of a project. `tint` comes from `Store::tint`.
+pub fn avatar(name: &str, tint: usize, size: f32, cx: &App) -> Div {
+    let (ink, ground) = cx.palette().project(tint);
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px((size * 0.25).max(SMALL)))
+        .bg(ground)
+        .text_color(ink)
+        .bold()
+        .text_size(px((size * 0.45).max(11.)))
+        .line_height(px(size))
+        .child(initials(name))
+}
+
+/// An icon that stands where another row has a tile, and is as wide.
+pub fn row_icon(path: &'static str, cx: &App) -> Div {
+    let icon = icon(path, 16., cx.palette().text_3);
+    div()
+        .w(px(20.))
+        .flex_none()
+        .flex()
+        .justify_center()
+        .child(icon)
+}
+
+/// The height of a row in a list that opens over the window.
+pub const ROW: f32 = HEIGHT;
+
+/// One that cannot be picked does not answer the pointer.
+pub fn list_row(id: impl Into<ElementId>, selected: bool, off: bool, cx: &App) -> Stateful<Div> {
+    let p = cx.palette();
+    let hover = p.fill;
+    div()
+        .id(id)
+        .relative()
+        .h(px(ROW))
+        .w_full()
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(CONTROL))
+        .t13()
+        .when(selected, |d| d.bg(p.selected))
+        .when(!selected && !off, |d| d.hover(move |s| s.bg(hover)))
+}
 
 /// Makes a control reachable by Tab, with a ring that shows for keyboard users only and moves nothing.
 pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
     fn focus_stop(self, cx: &App) -> Self {
-        self.focus_frame(cx.palette().text, 2.)
+        self.focus_frame(cx.palette().focus)
     }
 
     /// The frame lies inside the control. A shadow around it would also fill a control that has no ground.
-    fn focus_frame(self, color: gpui::Hsla, width: f32) -> Self {
-        let frame = BoxShadow {
-            color,
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(0.),
-            spread_radius: px(width),
-            inset: true,
-        };
+    fn focus_frame(self, color: Hsla) -> Self {
+        let frame = ring(color, 2., true);
         self.key_context(context::BUTTON)
             .focusable()
             .tab_stop(true)
@@ -107,24 +164,23 @@ pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
 
 impl<T: InteractiveElement + StatefulInteractiveElement> Focusable for T {}
 
-pub fn focus_ring(cx: &App) -> BoxShadow {
+/// A line around a box that takes no room.
+pub fn ring(color: Hsla, width: f32, inset: bool) -> BoxShadow {
     BoxShadow {
-        color: cx.palette().text,
+        color,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: px(2.),
-        inset: false,
+        spread_radius: px(width),
+        inset,
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {
     /// One per surface.
     Primary,
     Secondary,
     Ghost,
-    /// Filled with the account's colour: only the button that sends.
-    Account(AccountId),
     /// Does nothing. Write the reason beside it.
     Off,
 }
@@ -135,52 +191,49 @@ pub fn button(
     look: Look,
     cx: &App,
 ) -> Stateful<Div> {
+    action(id, look, cx).child(label.into())
+}
+
+pub fn action(id: impl Into<ElementId>, look: Look, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
-    let filled = |d: Stateful<Div>, ground, ink| {
-        d.bg(ground)
-            .border_color(ground)
-            .text_color(ink)
-            .bold()
-            .hover(|s| s.opacity(0.92))
-            .active(|s| s.opacity(0.84))
-    };
-    let hover = p.text.opacity(0.08);
-    div()
+    let (hover, press) = (p.fill, p.fill_hover);
+    let control = div()
         .id(id)
-        .h(px(28.))
-        .px(px(13.))
+        .h(px(HEIGHT))
+        .px(px(12.))
+        .gap(px(8.))
         .flex()
         .flex_none()
         .items_center()
-        .rounded(px(2.))
-        .border_1()
+        .justify_center()
+        .rounded(px(CONTROL))
         .t13()
-        .map(|d| match look {
-            Look::Primary => filled(d, p.text, p.display),
-            Look::Account(account) => {
-                let tone = p.tone(account);
-                filled(d, tone.solid, tone.ink)
-            }
-            Look::Secondary => d
-                .border_color(p.line_strong)
-                .text_color(p.text)
-                .hover(move |s| s.bg(hover)),
-            Look::Ghost => d
-                .border_color(gpui::transparent_black())
-                .text_color(p.text_2)
-                .hover(move |s| s.bg(hover)),
-            Look::Off => d
-                .bg(p.panel_press)
-                .border_color(p.panel_press)
-                .text_color(p.text_3),
-        })
-        .map(|d| match look {
-            Look::Off => d,
-            Look::Primary => d.focus_frame(p.display, 3.),
-            Look::Account(account) => d.focus_frame(p.tone(account).ink, 3.),
-            Look::Secondary | Look::Ghost => d.focus_stop(cx),
-        })
-        .child(label.into())
+        .medium()
+        .whitespace_nowrap();
+    match look {
+        Look::Primary => {
+            let (hover, press) = (p.primary_hover, p.primary_press);
+            control
+                .bg(p.primary)
+                .text_color(p.on_primary)
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(press))
+                .focus_frame(p.on_primary)
+        }
+        Look::Secondary => control
+            .border_1()
+            .border_color(p.edge)
+            .text_color(p.text)
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(press))
+            .focus_stop(cx),
+        Look::Ghost => control
+            .text_color(p.text_2)
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(press))
+            .focus_stop(cx),
+        Look::Off => control.bg(p.fill).text_color(p.text_3),
+    }
 }
 
 /// Shows a choice and opens the list to change it.
@@ -191,138 +244,93 @@ pub fn chip(
     cx: &App,
 ) -> Stateful<Div> {
     let p = cx.palette();
-    let hover = p.panel_hover;
+    let hover = p.fill_hover;
     div()
         .id(id)
-        .h(px(28.))
+        .h(px(LOW))
         .px(px(8.))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(8.))
-        .rounded(px(2.))
+        .gap(px(4.))
+        .rounded(px(CONTROL))
+        .bg(p.fill)
         .t13()
         .text_color(if strong { p.text } else { p.text_2 })
-        .when(strong, Type::bold)
+        .when(strong, Type::medium)
         .hover(move |s| s.bg(hover))
         .focus_stop(cx)
         .child(div().cut().child(label.into()))
-        .child(
-            svg()
-                .path("bc/chev-down.svg")
-                // It gives way before the words do.
-                .min_w_0()
-                .flex_shrink(1000.)
-                .size(px(12.))
-                .text_color(p.text_3),
-        )
+        .child(icon("icons/chevron-down.svg", 14., p.text_2))
 }
 
-/// The left edge of the person's messages and of the composer: the flag of the account, then its tint.
-pub fn hoist(account: AccountId, cx: &App) -> Div {
-    div()
-        .w(px(32.))
-        .flex_none()
-        .bg(cx.palette().tone(account).tint)
-        .child(flag(account, px(32.), cx))
-}
-
-/// Marks the chosen row of a list at its left edge.
-pub fn bar(height: f32, cx: &App) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .top(px(6.))
-        .w(px(2.))
-        .h(px(height))
-        .bg(cx.palette().text)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Notice {
-    Question,
-    Approval,
-    Error,
-    Limit,
-}
-
-/// A block that needs to be noticed: a 32 px signal at its corner, the text from x 44.
-pub fn notice(kind: Notice, body: impl IntoElement, cx: &App) -> Div {
-    let p = cx.palette();
-    let letter = |text: &'static str| {
-        div()
-            .t16()
-            .text_color(p.ask_ink)
-            .child(text)
-            .into_any_element()
+/// What needs the person or went wrong: its sign, and beside it all there is to say.
+pub fn notice(mark: Mark, body: impl IntoElement, cx: &App) -> Div {
+    let path = match mark {
+        Mark::Question => "bc/question.svg",
+        Mark::Approval => "bc/approval.svg",
+        Mark::Limit => "icons/pause.svg",
+        _ => "bc/cross.svg",
     };
-    let (cell, cell_ground, ground): (AnyElement, _, _) = match kind {
-        Notice::Question => (letter("?"), p.ask, p.ask_ground),
-        Notice::Approval => (letter("!"), p.ask, p.ask_ground),
-        Notice::Error => {
-            let cross = mark(Mark::Cross, p.display).into_any_element();
-            (cross, p.fault, p.fault_ground)
-        }
-        Notice::Limit => {
-            let bars = mark(Mark::Bars, p.display).into_any_element();
-            (bars, p.text_2, p.panel)
-        }
-    };
-    let cell = div()
-        .size(px(32.))
-        .flex_none()
+    div()
+        .w_full()
         .flex()
-        .items_center()
-        .justify_center()
-        .bg(cell_ground)
-        .child(cell);
-    let body = div()
-        .flex_1()
-        .min_w_0()
-        .px(px(12.))
-        .pt(px(5.))
-        .pb(px(10.))
+        .gap(px(12.))
+        .px(px(16.))
+        .py(px(12.))
         .t14()
-        .child(body);
-    div().w_full().flex().bg(ground).child(cell).child(body)
+        .child(icon(path, 20., mark.color(cx.palette())))
+        .child(div().flex_1().min_w_0().child(body))
+}
+
+/// A field for text. `Input` itself brings no frame.
+pub fn field(focused: bool, cx: &App) -> Div {
+    let p = cx.palette();
+    div()
+        .rounded(px(CONTROL))
+        .border_1()
+        .border_color(if focused { p.focus } else { p.line })
+        .when(focused, |d| d.shadow(vec![ring(p.focus, 1., false)]))
+}
+
+fn surface(cx: &App) -> Div {
+    let p = cx.palette();
+    div()
+        .rounded(px(CARD))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.raised)
 }
 
 /// The surface of a popover, placed so that `corner` lies where the element is, and moved to stay in the window.
 /// gpui-component's own popover casts a shadow and cannot open by a key.
 pub fn popover(corner: Anchor, content: impl IntoElement, cx: &App) -> impl IntoElement {
-    let p = cx.palette();
-    let surface = div()
-        .occlude()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(p.line_strong)
-        .bg(p.raised)
-        .p(px(3.))
-        .child(content);
+    let surface = surface(cx).occlude().p(px(4.)).child(content);
     let place = anchored().anchor(corner).snap_to_window_with_margin(px(8.));
     deferred(place.child(surface)).with_priority(1)
 }
 
-/// The surface of a dialog over the whole window. The caller traps focus and closes it on Escape.
-pub fn dialog(width: f32, content: impl IntoElement, cx: &App) -> impl IntoElement {
+/// The surface of a dialog over the whole window. The caller traps focus and closes it on Escape. One whose height changes
+/// while somebody types has a fixed `top`, or its field would move.
+pub fn dialog(
+    width: f32,
+    top: Option<Pixels>,
+    content: impl IntoElement,
+    cx: &App,
+) -> impl IntoElement {
     let p = cx.palette();
-    let surface = div()
-        .mt(px(96.))
-        .w(px(width))
-        .max_w_full()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(p.line_strong)
-        .bg(p.raised)
-        .child(content);
+    let surface = surface(cx).w(px(width)).max_w_full().child(content);
     let scrim = div()
         .absolute()
         .inset_0()
         .occlude()
         .flex()
         .justify_center()
-        .items_start()
-        .px(px(16.))
+        .map(|d| match top {
+            Some(top) => d.items_start().pt(top),
+            None => d.items_center(),
+        })
+        .px(px(GUTTER))
         .bg(p.scrim)
         .child(surface);
     deferred(scrim).with_priority(2)

@@ -4,6 +4,7 @@ use crate::link::{Down, Event};
 use crate::store::next_call;
 use bc_proto::{
     Account, AccountId, Call, Config, Project, Recent, Reply, ServerMsg, Shell as Snapshot, State,
+    Thread,
 };
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, point, size};
 use gpui_component::{Root, theme::ThemeMode};
@@ -249,7 +250,7 @@ fn cursor_moves_by_row_and_page_and_follows_its_thread(cx: &mut TestAppContext) 
 #[gpui::test]
 fn clicks_and_shortcuts_use_filtered_rows_and_wrap(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(24));
-    click(cx, 50., 145.);
+    click(cx, 50., 220.);
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2))));
     focused(cx, context::COMPOSER);
     key(cx, "ctrl-k z ctrl-9");
@@ -470,7 +471,7 @@ fn project_chooser_pages_and_filters_all_projects(cx: &mut TestAppContext) {
     key(cx, "ctrl-shift-n up enter");
     assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1999))));
     key(cx, "ctrl-shift-n");
-    click(cx, 400., 144.);
+    click(cx, 400., 220.);
     assert!(!app.dialog(cx));
     focused(cx, context::COMPOSER);
 }
@@ -484,7 +485,7 @@ fn the_pointer_reaches_the_threads_of_a_narrow_window(cx: &mut TestAppContext) {
         (40., 18., true),
         (700., 300., false),
         (40., 18., true),
-        (100., 150., false),
+        (100., 220., false),
     ] {
         click(cx, x, y);
         assert_eq!(app.visible(cx), visible);
@@ -550,4 +551,24 @@ fn the_list_of_keys_scrolls_as_far_as_it_goes(cx: &mut TestAppContext) {
     }
     key(cx, "pagedown");
     assert!(offset(cx).0 > px(20.));
+}
+
+#[gpui::test]
+fn a_tiled_window_shows_the_whole_title_of_a_thread(cx: &mut TestAppContext) {
+    let mut data = snapshot(1);
+    data.threads[0].title = "Socket handshake with versions".into();
+    data.projects[1].path = "/home/me/work/repos/client-tools/importer".into();
+    let (f, cx) = setup(cx, data);
+    assert_eq!(f.showing(cx), Some(Showing::Thread(ThreadId(1))));
+    let mut at = |width| {
+        cx.simulate_resize(size(px(width), px(713.)));
+        cx.run_until_parked();
+        let title = cx.debug_bounds("title").unwrap();
+        (
+            title.size.width,
+            title.right() < cx.debug_bounds("path").unwrap().right(),
+        )
+    };
+    let whole = at(1600.);
+    assert_eq!(at(929.), whole);
 }

@@ -4,17 +4,18 @@ use super::folders::{
 use super::*;
 use crate::format::{age, count, counted, now, short_path};
 use crate::store::{CallFailed, Link, StoreEvent};
-use crate::widgets::{Focusable as _, Look, bar, button, input};
+use crate::theme::{AGE, CONTROL, GUTTER, LOW};
+use crate::widgets::{
+    Focusable as _, Look, ROW, avatar, button, icon, input, keycap, list_row, row_icon,
+};
 use bc_proto::{Call, Entry, Reply};
 use gpui::{
     EventEmitter, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
-    UniformListScrollHandle, svg, uniform_list,
+    UniformListScrollHandle, uniform_list,
 };
 use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-const ROW: f32 = 28.;
 
 enum Read {
     Pending {
@@ -475,26 +476,24 @@ impl AddProject {
         };
         hint.cut()
             .flex()
-            .gap(px(4.))
-            .child(div().bold().child("Enter"))
+            .items_center()
+            .gap(px(8.))
+            .child(keycap("Enter", cx))
             .child(div().cut().child(target))
     }
 
     fn row(&self, row: usize, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let p = cx.palette();
-        let hover = p.raised_hover;
-        let small = |s: SharedString| div().t12().flex_none().text_color(p.text_2).child(s);
-        let note = |s: &'static str| small(s.into());
-        let dim = p.text_3;
-        let icon =
-            move |path: &'static str| svg().path(path).size(px(14.)).flex_none().text_color(dim);
-        let kind = |repo| {
-            icon(if repo {
+        let note = |s: &'static str| div().t12().flex_none().text_color(p.text_2).child(s);
+        let folder = |repo| {
+            let path = if repo {
                 "bc/repo.svg"
             } else {
                 "icons/folder.svg"
-            })
+            };
+            row_icon(path, cx)
         };
+        let line = div().flex().flex_1().min_w_0().items_center().gap(px(8.));
         let (id, content) = if self.searching {
             let known = self.finder.all.get(*self.shown.get(row)?)?;
             let place = short_path(parent(&known.path));
@@ -502,55 +501,49 @@ impl AddProject {
                 0 => SharedString::default(),
                 last => age(now() - last).into(),
             };
-            let line = div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(px(10.))
-                .child(kind(known.repo))
+            let line = line
+                .child(match known.project {
+                    Some(id) => avatar(&known.name, self.store.read(cx).tint(id), 20., cx),
+                    None => folder(known.repo),
+                })
                 .child(
                     div()
                         .flex_none()
                         .max_w(px(280.))
                         .cut()
+                        .medium()
                         .child(known.name.clone()),
                 )
-                .child(div().flex_1().cut().t12().text_color(dim).child(place))
+                .child(div().flex_1().cut().t12().text_color(p.text_2).child(place))
                 .when(known.project.is_some(), |d| d.child(note("added")))
-                .child(small(last));
+                .child(
+                    div()
+                        .flex_none()
+                        .min_w(px(AGE))
+                        .text_right()
+                        .t12()
+                        .figures()
+                        .text_color(p.text_3)
+                        .child(last),
+                );
             (known.path.clone(), line)
         } else {
             let entry = self.entry(row)?;
             let path = self.listing.as_ref()?.child(entry);
             let added = !entry.garbled && self.store.read(cx).projects().any(|p| p.path == path);
-            let line = div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(px(10.))
-                .child(kind(entry.repo))
+            let line = line
+                .child(folder(entry.repo))
                 .child(div().flex_1().cut().child(entry.name.clone()))
                 .when(entry.garbled, |d| d.child(note("name is not UTF-8")))
                 .when(added, |d| d.child(note("added")))
                 .when(entry.link, |d| d.child(note("link")))
-                .when(!entry.repo, |d| d.child(icon("bc/chev-right.svg")));
+                .when(!entry.repo, |d| {
+                    d.child(icon("icons/chevron-right.svg", 14., p.text_3))
+                });
             (path, line)
         };
         Some(
-            div()
-                .id(id)
-                .relative()
-                .h(px(ROW))
-                .w_full()
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .when(self.cursor == Some(row), |d| {
-                    d.bg(hover).child(bar(16., cx))
-                })
-                .when(self.ready(), |d| d.hover(move |s| s.bg(hover)))
+            list_row(id, self.cursor == Some(row), false, cx)
                 .child(content)
                 .on_click(
                     cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -580,32 +573,33 @@ impl Render for AddProject {
         )
         .track_scroll(&self.scroll)
         .size_full();
-        let hover = p.raised_hover;
+        let hover = p.fill;
         let searching = self.searching;
-        let icon = |path: &'static str| svg().path(path).size(px(14.)).text_color(p.text_2);
         let up = div()
             .id("up")
             .debug_selector(|| "up".into())
             .ml(px(-6.))
             .mr(px(6.))
-            .size(px(28.))
+            .size(px(LOW))
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(2.))
+            .rounded(px(CONTROL))
             .map(|d| match searching {
-                true => d.child(icon("icons/search.svg")),
+                true => d.child(icon("icons/search.svg", 16., p.text_3)),
                 false => d
                     .focus_stop(cx)
                     .hover(move |s| s.bg(hover))
-                    .child(icon("icons/arrow-up.svg"))
+                    .child(icon("icons/arrow-up.svg", 16., p.text_2))
                     .on_click(cx.listener(|s, _, w, cx| s.ascend(w, cx))),
             });
         let browse = button("browse", "Browse folders", Look::Secondary, cx)
             .debug_selector(|| "browse".into())
             .on_click(cx.listener(|s, _, w, cx| s.browse(w, cx)));
         let back = button("recent", "Recent projects", Look::Ghost, cx)
+            .h(px(24.))
+            .px(px(8.))
             .debug_selector(|| "recent".into())
             .on_click(cx.listener(|s, _, w, cx| {
                 s.write("", w, cx);
@@ -650,18 +644,19 @@ impl Render for AddProject {
             .child(
                 div()
                     .h(px(44.))
-                    .px(px(15.))
+                    .px(px(12.))
                     .flex()
                     .items_center()
                     .border_b_1()
                     .border_color(p.line)
                     .child(up)
-                    .child(input(&self.field, self.saving.is_some(), cx).text_size(px(14.))),
+                    .child(input(&self.field, self.saving.is_some(), cx).t14()),
             )
             .child(
                 div()
-                    .h(px(28.))
-                    .px(px(15.))
+                    .h(px(LOW))
+                    .pl(px(12.))
+                    .pr(px(4.))
                     .flex()
                     .items_center()
                     .t12()
@@ -674,8 +669,7 @@ impl Render for AddProject {
                 d.child(
                     div()
                         .relative()
-                        .ml(px(7.))
-                        .pr(px(16.))
+                        .pr(px(GUTTER))
                         .h(px(ROW * self.shown.len().min(page as usize) as f32))
                         .child(rows)
                         .child(
@@ -688,20 +682,19 @@ impl Render for AddProject {
             })
             .child(
                 div()
-                    .mt(px(7.))
-                    .px(px(15.))
-                    .min_h(px(44.))
+                    .mt(px(8.))
+                    .pt(px(8.))
+                    .pl(px(12.))
+                    .min_h(px(40.))
                     .flex()
                     .items_center()
-                    .gap(px(16.))
+                    .gap(px(8.))
                     .border_t_1()
                     .border_color(p.line)
                     .child(self.footer(cx))
                     .map(|d| match searching {
                         true => d.child(browse),
-                        false => d
-                            .child(div().t12().text_color(p.text_3).child("Ctrl+Enter"))
-                            .child(add),
+                        false => d.child(keycap("Ctrl+Enter", cx)).child(add),
                     }),
             )
     }

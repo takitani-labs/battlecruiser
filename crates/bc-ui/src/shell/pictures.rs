@@ -3,6 +3,7 @@ use super::*;
 use crate::picture::{self, Large};
 use crate::previews::{self, Photo, View};
 use crate::store::CallFailed;
+use crate::theme::CARD;
 use bc_proto::Picture;
 use gpui::{
     AnyElement, MouseDownEvent, ObjectFit, Pixels, ScrollHandle, deferred, img, point, relative,
@@ -226,11 +227,16 @@ impl Shell {
                         .top_0()
                         .left_0()
                         .bg(cx.palette().raised)
-                        .px(px(6.))
+                        .px(px(8.))
                         .child("The original picture is unavailable."),
                 )
             });
         let area = div()
+            .p(px(8.))
+            .rounded(px(CARD))
+            .border_1()
+            .border_color(cx.palette().line)
+            .bg(cx.palette().raised)
             .key_context(context::PHOTO)
             .on_action(cx.listener(|s, _: &keys::Left, w, cx| s.step(-1, w, cx)))
             .on_action(cx.listener(|s, _: &keys::Right, w, cx| s.step(1, w, cx)))

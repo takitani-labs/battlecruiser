@@ -13,9 +13,9 @@ mod threads;
 use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::store::Store;
-use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, focused_field, reveal_caret};
-use bc_proto::{ProjectId, Thread, ThreadId};
+use crate::theme::{NARROW, Themed as _};
+use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
+use bc_proto::{ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -47,11 +47,7 @@ pub struct Shell {
 }
 
 fn narrow(window: &Window) -> bool {
-    window.viewport_size().width < px(860.)
-}
-
-fn newest<'a>(threads: impl Iterator<Item = &'a Thread>) -> Option<&'a Thread> {
-    threads.max_by_key(|t| (t.returned, t.id))
+    window.viewport_size().width < px(NARROW)
 }
 
 impl Shell {
@@ -212,7 +208,7 @@ impl Shell {
             None => None,
         };
         current
-            .or_else(|| newest(store.threads()).map(|t| t.project))
+            .or_else(|| store.newest(None).map(|t| t.project))
             .or_else(|| {
                 let mut projects = store.projects();
                 let one = projects.next()?;
@@ -409,11 +405,13 @@ impl Render for Shell {
                         .flex_none()
                         .flex()
                         .items_center()
-                        .bg(p.panel)
+                        .bg(p.sidebar)
                         .border_b_1()
-                        .border_color(p.seam)
+                        .border_color(p.line)
                         .child(
-                            button("threads", "Threads", Look::Ghost, cx)
+                            action("threads", Look::Ghost, cx)
+                                .child(icon("icons/panel-left.svg", 16., p.text_2))
+                                .child("Threads")
                                 .on_click(cx.listener(|s, _, w, cx| s.toggle(false, w, cx))),
                         ),
                 )
@@ -423,7 +421,7 @@ impl Render for Shell {
                 if self.pane.read(cx).showing().is_some() {
                     d.child(self.pane.clone())
                 } else {
-                    d.child(self.start(visible, cx))
+                    d.child(self.start(cx))
                 }
             }));
         let p = cx.palette();
@@ -459,14 +457,29 @@ impl Render for Shell {
                 s.pane.update(cx, |pane, cx| pane.stop_turn(cx));
             }))
             .when(self.layer.is_none(), |d| self.globals(d, cx))
-            .when(visible && !self.overlay, |d| d.child(self.sidebar(cx)))
+            .when(visible && !self.overlay, |d| {
+                d.child(self.sidebar(window, cx))
+            })
             .child(pane)
             .when(self.overlay, |d| {
-                d.child(div().absolute().inset_0().occlude().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|s, _, window, cx| s.close_overlay(window, cx)),
-                ))
-                .child(self.sidebar(cx).absolute().top_0().left_0().occlude())
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(p.scrim)
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|s, _, window, cx| s.close_overlay(window, cx)),
+                        ),
+                )
+                .child(
+                    self.sidebar(window, cx)
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .occlude(),
+                )
             })
             .children(self.dialog(window, cx))
     }

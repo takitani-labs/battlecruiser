@@ -130,7 +130,13 @@ fn refusal_preserves_settings_and_typing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_new_project_needs_an_explicit_choice(cx: &mut TestAppContext) {
-    let mut ui = Ui::new(cx, shell());
+    let mut ui = Ui::new(
+        cx,
+        Shell {
+            threads: vec![],
+            ..shell()
+        },
+    );
     ui.show(NEW);
     ui.draft("");
     ui.keys("a enter");
@@ -288,10 +294,125 @@ fn project_choices_stay_with_the_draft(cx: &mut TestAppContext) {
     assert_eq!(
         ui.update(|p, _, cx| p.config(cx)),
         Some(Config {
+            account: AccountId(2),
+            model: Some("haiku".into()),
             effort: None,
-            ..config(2)
         })
     );
+}
+
+#[gpui::test]
+fn a_project_without_threads_starts_like_the_last_thread_of_any(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    let other = ProjectId(9);
+    shell.projects.push(Project {
+        id: other,
+        path: "/repo/other".into(),
+        name: "other".into(),
+        config: None,
+    });
+    shell.threads[0].returned = 7;
+    shell.threads[0].config = config(2);
+    let mut ui = Ui::new(cx, shell);
+    ui.show(Showing::New(other));
+    ui.draft("");
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+    assert_eq!(
+        ui.update(|p, _, _| p.placeholder.clone()),
+        "Start a thread in other as team-max"
+    );
+    ui.push(ServerMsg::Thread(Thread {
+        returned: 8,
+        config: config(1),
+        ..thread(TWO)
+    }));
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+    ui.keys("ctrl-shift-a up enter a enter");
+    let Call::Start {
+        project, config: c, ..
+    } = ui.next().1
+    else {
+        panic!()
+    };
+    assert_eq!((project, c), (other, config(1)));
+}
+
+#[gpui::test]
+fn what_somebody_writes_in_a_project_stays_on_its_account(cx: &mut TestAppContext) {
+    for begun in ["typed", "pasted", "stored"] {
+        let mut shell = shell();
+        shell.threads.truncate(1);
+        shell.threads[0].project = ProjectId(9);
+        shell.threads[0].returned = 7;
+        shell.threads[0].config = config(2);
+        let mut project = shell.projects[0].clone();
+        let mut ui = Ui::new(cx, shell);
+        ui.show(NEW);
+        ui.draft(if begun == "stored" { "hi" } else { "" });
+        match begun {
+            "typed" => ui.keys("h i"),
+            "pasted" => ui.paste_picture(1, "ctrl-v"),
+            _ => {}
+        }
+        // An agent elsewhere finishes, and its answer is read.
+        ui.push(ServerMsg::Thread(Thread {
+            project: ProjectId(9),
+            returned: 8,
+            ..thread(TWO)
+        }));
+        ui.show(Showing::Thread(TWO));
+        ui.show(NEW);
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+        // Another window starts a thread here.
+        project.config = Some(config(1));
+        ui.push(ServerMsg::Project(project));
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+        assert_eq!(
+            ui.update(|p, _, _| p.placeholder.clone()),
+            "Start a thread in importer as team-max"
+        );
+    }
+}
+
+#[gpui::test]
+fn an_empty_draft_does_not_hold_on_to_an_account(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    shell.projects[0].config = Some(config(2));
+    let mut project = shell.projects[0].clone();
+    let mut ui = Ui::new(cx, shell);
+    ui.show(NEW);
+    ui.draft("");
+    ui.keys("a");
+    project.config = Some(config(1));
+    ui.push(ServerMsg::Project(project));
+    let runs = |ui: &mut Ui| ui.update(|p, _, cx| (p.config(cx), p.placeholder.clone()));
+    let (chosen, asks) = runs(&mut ui);
+    assert_eq!(chosen, Some(config(2)));
+    assert!(asks.ends_with("as team-max"), "{asks}");
+    ui.keys("backspace");
+    let (chosen, asks) = runs(&mut ui);
+    assert_eq!(chosen, Some(config(1)));
+    assert!(asks.ends_with("as client-max"), "{asks}");
+}
+
+#[gpui::test]
+fn a_project_without_threads_does_not_start_on_an_account_that_is_gone(cx: &mut TestAppContext) {
+    let mut several = shell();
+    several.threads[1].returned = 7;
+    several.threads[1].config = config(3);
+    let mut one = several.clone();
+    one.accounts.remove(1);
+    let only = Config {
+        account: AccountId(1),
+        model: None,
+        effort: None,
+    };
+    for (shell, expected) in [(one, Some(only)), (several, None)] {
+        let mut ui = Ui::new(cx, shell);
+        ui.show(NEW);
+        ui.draft("");
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), expected);
+    }
 }
 
 #[gpui::test]
@@ -455,4 +576,34 @@ fn efforts_of_the_first_model(named: Option<String>, cx: &mut TestAppContext) {
         ui.next().1,
         Call::Configure { config, .. } if config.effort.as_deref() == Some("low")
     ));
+}
+
+#[gpui::test]
+fn the_pane_names_the_agent_that_answers(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    shell.accounts[1].agent = "Codex".into();
+    shell.accounts[1].name = "personal".into();
+    let mut ui = Ui::new(cx, shell);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    let placeholder = |ui: &mut Ui| ui.update(|p, _, _| p.placeholder.clone());
+    assert_eq!(placeholder(&mut ui), "Message Claude client-max");
+    ui.push(ServerMsg::Thread(Thread {
+        config: config(2),
+        ..thread(ONE)
+    }));
+    assert_eq!(placeholder(&mut ui), "Message Codex personal");
+    let mut codex = ui.update(|p, _, cx| p.store.read(cx).account(AccountId(2)).cloned().unwrap());
+    codex.name = "default".into();
+    ui.push(ServerMsg::Account(codex));
+    assert_eq!(placeholder(&mut ui), "Message Codex");
+    let gone = |mut a: Account| {
+        a.present = false;
+        ServerMsg::Account(a)
+    };
+    let codex = ui.update(|p, _, cx| p.store.read(cx).account(AccountId(2)).cloned().unwrap());
+    ui.push(gone(codex));
+    assert_eq!(placeholder(&mut ui), "Message Claude client-max");
+    assert_eq!(ui.update(|p, _, cx| p.agent(cx)), "Codex");
 }
