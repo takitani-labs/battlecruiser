@@ -1,23 +1,22 @@
-//! Draws the lines in sight, cell by cell: only so does every character stand in its column, whatever font it is from.
-//! No line is shaped, and each character only once.
+//! Puts the lines in sight on the screen, cell by cell: only so does every character stand in its column, whatever font
+//! it is from.
 
 use super::Terminal;
 use super::boxes;
-use super::inks::{inks, readable};
-use super::select::{Cell, cells, cells_of, columns, runs};
-use crate::theme::{LINE, MONO, MONO_FONT, Palette, Themed as _};
+use super::inks::readable;
+use super::lay::{Ground, Laid, Mark, Rows, What, areas, mono, shape};
+use super::select::{cells, columns};
+use crate::theme::{LINE, MONO, Palette, Themed as _};
 use bc_proto::terminal::{Cursor, Row, Shape, Size};
 use gpui::{
-    App, BorderStyle, Bounds, ElementInputHandler, Entity, Font, FontId, FontStyle, FontWeight,
-    Global, GlyphId, Hsla, IntoElement, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba,
-    StrikethroughStyle, Styled as _, TextRun, UnderlineStyle, Window, canvas, fill, font, outline,
-    point, px, size,
+    App, BorderStyle, Bounds, ElementInputHandler, Entity, Global, Hsla, IntoElement,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, StrikethroughStyle, Styled as _,
+    UnderlineStyle, Window, canvas, fill, outline, point, px, size,
 };
-use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
-/// More characters than a screen full of Chinese has.
-const MOST: usize = 10_000;
+impl Global for Rows {}
 
 /// Where the cells are.
 #[derive(Clone, Copy)]
@@ -63,65 +62,6 @@ impl Cells {
     }
 }
 
-struct Glyph {
-    font: FontId,
-    id: GlyphId,
-    at: Pixels,
-    is_emoji: bool,
-}
-
-struct Shaped {
-    glyphs: Vec<Glyph>,
-    width: Pixels,
-}
-
-/// Every character that was drawn, as the font has it.
-#[derive(Default)]
-struct Glyphs(HashMap<(char, bool, bool), Shaped>);
-impl Global for Glyphs {}
-
-fn mono(bold: bool, italic: bool) -> Font {
-    Font {
-        weight: if bold {
-            FontWeight::BOLD
-        } else {
-            FontWeight::NORMAL
-        },
-        style: if italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        },
-        ..font(MONO_FONT)
-    }
-}
-
-fn shape(text: &str, bold: bool, italic: bool, window: &Window) -> Shaped {
-    let run = TextRun {
-        len: text.len(),
-        font: mono(bold, italic),
-        color: Hsla::default(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let line = window
-        .text_system()
-        .layout_line(text, px(MONO), &[run], None);
-    let glyphs = line.runs.iter().flat_map(|run| {
-        run.glyphs.iter().map(|glyph| Glyph {
-            font: run.font_id,
-            id: glyph.id,
-            at: glyph.position.x,
-            is_emoji: glyph.is_emoji,
-        })
-    });
-    Shaped {
-        glyphs: glyphs.collect(),
-        width: line.width,
-    }
-}
-
 /// Of the first row, from the top of the grid.
 fn baseline(window: &Window) -> Pixels {
     let text = window.text_system();
@@ -150,19 +90,19 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let mut glyphs = std::mem::take(cx.default_global::<Glyphs>());
-    if glyphs.0.len() > MOST {
-        glyphs.0.clear();
-    }
+    let mut rows = std::mem::take(cx.default_global::<Rows>());
     let this = view.read(cx);
-    let mut painter = Painter {
+    let p = cx.palette();
+    let lines = this.place.get().lines();
+    let shown = lines.map(|line| this.row(line)).take(at.size.rows.into());
+    let shown = rows.next(shown, (at.width, at.size.columns), p, window);
+    let painter = Painter {
         at,
-        p: cx.palette(),
+        p,
         baseline: baseline(window),
-        glyphs: &mut glyphs,
     };
     // In a layer nothing has to find out what it lies on.
-    window.paint_layer(bounds, |window| painter.all(this, window));
+    window.paint_layer(bounds, |window| painter.all(this, &shown, window));
     if this.is_live() {
         let handler = ElementInputHandler::new(bounds, view.clone());
         window.handle_input(&this.focus, handler, cx);
@@ -179,7 +119,7 @@ fn paint(
             end.update(cx, |view, cx| view.stop_selecting(cx));
         }
     });
-    cx.set_global(glyphs);
+    cx.set_global(rows);
     view.update(cx, |view, _| view.painted());
 }
 
@@ -187,127 +127,114 @@ struct Painter<'a> {
     at: Cells,
     p: &'a Palette,
     baseline: Pixels,
-    glyphs: &'a mut Glyphs,
 }
 
 impl Painter<'_> {
-    fn all(&mut self, view: &Terminal, window: &mut Window) {
-        let cursor = view.cursor();
-        let selected = view.selection.as_ref().map(|selection| &selection.range);
-        for (place, line) in (0..self.at.size.rows).zip(view.place.get().lines()) {
-            let blank = Row::default();
-            let row = view.row(line).unwrap_or(&blank);
-            let cursor = cursor
-                .filter(|(at, _)| *at == line)
-                .map(|(_, cursor)| cursor);
-            let block = cursor.filter(|c| c.shape == Shape::Block && view.is_active(window));
-            let selected = selected.and_then(|range| columns(range, line));
-            self.row(row, place, selected, block.map(|c| c.column), window);
+    fn all(&self, view: &Terminal, rows: &[Rc<Laid>], window: &mut Window) {
+        let placed = || (0..).zip(rows);
+        self.areas(placed().map(|(_, row)| &row.grounds[..]), window);
+        let lines = view.place.get().lines();
+        let range = view.selection.as_ref().map(|selection| &selection.range);
+        let selected = |line| columns(range?, line);
+        let ground = Rgba::from(self.p.selection);
+        let grounds: Vec<Option<Ground>> = lines
+            .clone()
+            .take(rows.len())
+            .map(|line| Some((selected(line)?, ground)))
+            .collect();
+        self.areas(grounds.iter().map(Option::as_slice), window);
+
+        let (cursor, active) = (view.cursor(), view.is_active(window));
+        for ((place, row), line) in placed().zip(lines) {
+            let cursor = cursor.filter(|(at, _)| *at == line);
+            let cursor = cursor.map(|(_, cursor)| cursor);
+            // It covers the character.
+            let block = cursor.filter(|c| active && c.shape == Shape::Block);
+            self.row(row, place, selected(line), block, window);
             if let Some(cursor) = cursor {
-                self.cursor(cursor, row, place, view.is_active(window), window);
+                self.cursor(cursor, view.row(line), row, place, active, window);
                 self.marked(&view.marked, cursor.column, place, window);
             }
         }
     }
 
-    /// Leaves out the character that the cursor covers.
+    fn areas<'b>(&self, rows: impl Iterator<Item = &'b [Ground]>, window: &mut Window) {
+        for area in areas(rows) {
+            let mut bounds = self.at.place(area.columns, area.rows.start);
+            bounds.size.height = px(LINE) * area.rows.len() as f32;
+            window.paint_quad(fill(bounds, area.color));
+        }
+    }
+
     fn row(
-        &mut self,
-        row: &Row,
+        &self,
+        row: &Laid,
         place: u16,
         selected: Option<Range<u16>>,
-        covered: Option<u16>,
+        covered: Option<Cursor>,
         window: &mut Window,
     ) {
-        let own = Rgba::from(self.p.display);
-        let selection = Rgba::from(self.p.selection);
-        let mut end = 0;
-        for (from, run) in runs(row) {
-            if from >= self.at.size.columns {
-                break;
-            }
-            let to = from.saturating_add(run.columns);
-            end = to;
-            let inks = inks(&run.style, self.p);
-            if let Some(ground) = inks.ground {
-                window.paint_quad(fill(self.at.place(from..to, place), ground));
-            }
-            let selected = selected
-                .as_ref()
-                .map(|all| all.start.max(from)..all.end.min(to))
-                .filter(|part| !part.is_empty());
-            if let Some(selected) = &selected {
-                window.paint_quad(fill(self.at.place(selected.clone(), place), selection));
-            }
-            if run.style.hidden {
-                continue;
-            }
-            let ground = inks.ground.unwrap_or(own);
-            let ink = Hsla::from(readable(inks.ink, ground));
-            let over = selected.map(|part| (part, Hsla::from(readable(inks.ink, selection))));
-            for cell in cells_of(from, run) {
-                if cell.end() > self.at.size.columns {
-                    break;
-                }
-                if cell.text == " " || covered.is_some_and(|at| cell.covers(at)) {
-                    continue;
-                }
-                let ink = match &over {
-                    Some((part, over)) if part.contains(&cell.column) => *over,
-                    _ if cell.text.starts_with(boxes::is_drawn) => inks.ink.into(),
-                    _ => ink,
+        let is_selected = |column| selected.as_ref().is_some_and(|all| all.contains(&column));
+        for mark in &row.marks {
+            if let What::Drawn(c) = mark.what {
+                boxes::paint(c, self.at.place(mark.columns(), place), mark.ink, window);
+            } else if covered.is_none_or(|cursor| !mark.columns().contains(&cursor.column)) {
+                let ink = match is_selected(mark.column) {
+                    true => readable(mark.plain, self.p.selection.into()).into(),
+                    false => mark.ink,
                 };
-                self.cell(&cell, place, ink, window);
+                self.glyph(mark, place, ink, window);
             }
-            let line = self.at.place(from..to, place);
-            let at = |down: f32| line.origin + point(px(0.), self.baseline + px(down));
-            if let Some(under) = run.style.underline {
+        }
+        for stroke in &row.strokes {
+            let line = self.at.place(stroke.columns.clone(), place);
+            let down = if stroke.through { -4. } else { 2. };
+            let at = line.origin + point(px(0.), self.baseline + px(down));
+            let (thickness, color) = (px(1.), Some(stroke.ink));
+            if stroke.through {
+                let style = StrikethroughStyle { thickness, color };
+                window.paint_strikethrough(at, line.size.width, &style);
+            } else {
+                let wavy = stroke.wavy;
                 let style = UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(inks.line.map_or(ink, |line| readable(line, ground).into())),
-                    wavy: under.wavy,
+                    thickness,
+                    color,
+                    wavy,
                 };
-                window.paint_underline(at(2.), line.size.width, &style);
+                window.paint_underline(at, line.size.width, &style);
             }
-            if run.style.strike {
-                let style = StrikethroughStyle {
-                    thickness: px(1.),
-                    color: Some(ink),
-                };
-                window.paint_strikethrough(at(-4.), line.size.width, &style);
-            }
-        }
-        if let Some(selected) = selected.filter(|all| all.end > end) {
-            let rest = selected.start.max(end)..selected.end;
-            window.paint_quad(fill(self.at.place(rest, place), selection));
         }
     }
 
-    fn cell(&mut self, cell: &Cell, place: u16, ink: Hsla, window: &mut Window) {
-        let bounds = self.at.place(cell.column..cell.end(), place);
-        let mut chars = cell.text.chars();
-        let Some(first) = chars.next() else { return };
-        if boxes::is_drawn(first) && boxes::paint(first, bounds, ink, window) {
+    fn glyph(&self, mark: &Mark, place: u16, ink: Hsla, window: &mut Window) {
+        let What::Glyph {
+            font,
+            id,
+            at,
+            is_emoji,
+        } = mark.what
+        else {
             return;
-        }
-        let (bold, italic) = (cell.style.bold, cell.style.italic);
-        let marked;
-        let shaped = if chars.next().is_some() {
-            marked = shape(cell.text, bold, italic, window);
-            &marked
-        } else {
-            let shape = || shape(cell.text, bold, italic, window);
-            self.glyphs
-                .0
-                .entry((first, bold, italic))
-                .or_insert_with(shape)
         };
-        let origin = bounds.origin + point((bounds.size.width - shaped.width) / 2., self.baseline);
-        glyphs(shaped, origin, ink, window);
+        let down = px(LINE) * f32::from(place) + self.baseline;
+        let at = self.at.origin + point(at, down);
+        // One that the font cannot draw stays a blank.
+        let _ = match is_emoji {
+            true => window.paint_emoji(at, font, id, px(MONO)),
+            false => window.paint_glyph(at, font, id, px(MONO), ink),
+        };
     }
 
-    fn cursor(&mut self, cursor: Cursor, row: &Row, place: u16, active: bool, window: &mut Window) {
-        let under = cells(row).find(|cell| cell.covers(cursor.column));
+    fn cursor(
+        &self,
+        cursor: Cursor,
+        row: Option<&Row>,
+        laid: &Laid,
+        place: u16,
+        active: bool,
+        window: &mut Window,
+    ) {
+        let under = row.and_then(|row| cells(row).find(|cell| cell.covers(cursor.column)));
         let (column, width) = under.map_or((cursor.column, 1), |cell| (cell.column, cell.width));
         let bounds = self.at.place(column..column.saturating_add(width), place);
         let (ink, thick) = (self.p.text, px(2.));
@@ -318,8 +245,12 @@ impl Painter<'_> {
         match cursor.shape {
             Shape::Block => {
                 window.paint_quad(fill(bounds, ink));
-                if let Some(cell) = under.filter(|cell| !cell.style.hidden) {
-                    self.cell(&cell, place, self.p.display, window);
+                let under = laid.marks.iter();
+                for mark in under.filter(|mark| mark.columns().contains(&cursor.column)) {
+                    match mark.what {
+                        What::Drawn(c) => boxes::paint(c, bounds, self.p.display, window),
+                        _ => self.glyph(mark, place, self.p.display, window),
+                    }
                 }
             }
             Shape::Beam => window.paint_quad(fill(
@@ -351,23 +282,15 @@ impl Painter<'_> {
             .max(self.at.origin.x);
         window.paint_quad(fill(bounds, self.p.fill));
         let origin = bounds.origin + point(px(0.), self.baseline);
-        glyphs(&shaped, origin, self.p.text, window);
+        for glyph in &shaped.glyphs {
+            let at = origin + point(glyph.at, px(0.));
+            let _ = window.paint_glyph(at, glyph.font, glyph.id, px(MONO), self.p.text);
+        }
         let line = UnderlineStyle {
             thickness: px(1.),
             color: Some(self.p.text),
             wavy: false,
         };
         window.paint_underline(origin + point(px(0.), px(2.)), shaped.width, &line);
-    }
-}
-
-fn glyphs(shaped: &Shaped, origin: Point<Pixels>, ink: Hsla, window: &mut Window) {
-    for glyph in &shaped.glyphs {
-        let at = origin + point(glyph.at, px(0.));
-        // One that the font cannot draw stays a blank.
-        let _ = match glyph.is_emoji {
-            true => window.paint_emoji(at, glyph.font, glyph.id, px(MONO)),
-            false => window.paint_glyph(at, glyph.font, glyph.id, px(MONO), ink),
-        };
     }
 }

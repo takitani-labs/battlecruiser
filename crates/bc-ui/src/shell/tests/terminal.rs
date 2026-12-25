@@ -3,7 +3,7 @@ use super::shortcuts::{ONE, TWO};
 use super::*;
 use crate::keys::context::TERMINAL;
 use crate::panel::Tab;
-use crate::panel::terminal::Terminal;
+use crate::panel::terminal::{LAID, Terminal};
 use crate::theme::LINE;
 use bc_proto::terminal::{
     self as proto, Cursor, Frame, Input, Key, Lines, MAX_LINES, Mods, Row, Run, Screen, Shape, Size,
@@ -13,6 +13,7 @@ use gpui::{
     Bounds, ClipboardItem, EntityInputHandler as _, KeyDownEvent, MouseButton, Pixels, Point,
     ScrollDelta, ScrollWheelEvent,
 };
+use gpui_component::theme::ThemeMode;
 use std::time::Duration;
 
 mod mouse;
@@ -735,6 +736,29 @@ fn it_draws_once_for_an_update_and_not_at_all_without(cx: &mut TestAppContext) {
     let before = FRAMES.get();
     host.print(&["more"], &app, cx);
     assert_eq!(FRAMES.get(), before);
+}
+
+#[gpui::test]
+fn only_what_an_update_changed_is_laid_out_again(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 100);
+    let view = app.terminal(cx);
+    let rows = usize::from(host.size.rows);
+    let laid = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        LAID.take()
+    };
+    assert_eq!(laid(cx), rows);
+    let frames = FRAMES.get();
+    view.update(cx, |_, cx| cx.notify());
+    assert_eq!(laid(cx), 0);
+    assert_eq!(FRAMES.get(), frames + 1);
+    host.print(&["more", "and more"], &app, cx);
+    assert_eq!(laid(cx), 2);
+    cx.update(|window, cx| {
+        crate::theme::apply(ThemeMode::Light, cx);
+        window.refresh();
+    });
+    assert_eq!(laid(cx), rows);
 }
 
 #[gpui::test]

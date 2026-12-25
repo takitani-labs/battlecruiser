@@ -143,7 +143,7 @@ pub struct Lines {
     pub rows: Vec<Row>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, Hash)]
 pub struct Row {
     /// From the first column on, without a gap. What is right of the last one is blank.
     pub runs: Vec<Run>,
@@ -154,7 +154,7 @@ pub struct Row {
 
 /// Text in one style. A character with combining marks is a run of its own. In every other run each character takes one
 /// column, or two if it is `wide`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Run {
     pub text: String,
     /// All columns it takes.
@@ -165,7 +165,7 @@ pub struct Run {
     pub style: Style,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 #[serde(default)]
 pub struct Style {
     /// `None` is the client's own colour, here and for `back`.
@@ -191,14 +191,14 @@ pub struct Style {
     pub underline: Option<Underline>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Underline {
     pub wavy: bool,
     /// `None` is the colour of the text.
     pub color: Option<Color>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Color {
     /// One of xterm's 256. The first 16 belong to the client's theme.

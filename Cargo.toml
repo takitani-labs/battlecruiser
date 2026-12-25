@@ -24,6 +24,7 @@ libc = "0.2"
 pulldown-cmark = { version = "0.13", default-features = false }
 rustix = { version = "1", features = ["event"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
+rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
 # GPUI turns `preserve_order` on for the whole graph. Without it here a crate built alone would order keys differently.
 serde_json = { version = "1", features = ["preserve_order"] }

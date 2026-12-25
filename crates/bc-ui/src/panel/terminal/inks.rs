@@ -20,7 +20,7 @@ pub fn inks(style: &Style, p: &Palette) -> Inks {
         Color::Palette(n) => own
             .get(usize::from(n))
             .map_or_else(|| fixed(n), |c| (*c).into()),
-        Color::Rgb(r, g, b) => rgb(u32::from_be_bytes([0, r, g, b])),
+        Color::Rgb(r, g, b) => exact([r, g, b]),
     };
     let mut ink = style.fore.map_or(p.text.into(), |c| color(c, &p.inks));
     let mut ground = style.back.map(|c| color(c, &p.grounds));
@@ -38,17 +38,26 @@ pub fn inks(style: &Style, p: &Palette) -> Inks {
     }
 }
 
+/// Red, green and blue.
+pub fn bytes(color: Hsla) -> [u8; 3] {
+    let color = Rgba::from(color);
+    [color.r, color.g, color.b].map(|part| (part * 255.).round() as u8)
+}
+
+pub fn exact([r, g, b]: [u8; 3]) -> Rgba {
+    rgb(u32::from_be_bytes([0, r, g, b]))
+}
+
 /// Those that are the same in every terminal: a cube of 6 by 6 by 6, and 24 greys.
 fn fixed(n: u8) -> Rgba {
     let level = |n: u8| if n == 0 { 0 } else { 55 + 40 * n };
-    let [r, g, b] = match n {
+    exact(match n {
         232.. => [8 + 10 * (n - 232); 3],
         _ => {
             let n = n.saturating_sub(16);
             [level(n / 36), level(n / 6 % 6), level(n % 6)]
         }
-    };
-    rgb(u32::from_be_bytes([0, r, g, b]))
+    })
 }
 
 fn mix(a: Rgba, b: Rgba, much: f32) -> Rgba {

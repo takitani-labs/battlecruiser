@@ -741,6 +741,7 @@ dependencies = [
  "image",
  "libc",
  "pulldown-cmark",
+ "rustc-hash 2.1.2",
  "rustix 1.1.4",
  "serde_json",
  "sha2",

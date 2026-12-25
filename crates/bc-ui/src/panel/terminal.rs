@@ -5,6 +5,7 @@ mod calls;
 mod grid;
 mod inks;
 mod input;
+mod lay;
 mod place;
 mod select;
 
@@ -22,6 +23,8 @@ use gpui::{
 };
 use gpui_component::scroll::Scrollbar;
 use grid::{Cells, grid};
+#[cfg(test)]
+pub use lay::LAID;
 use place::{Past, Shared};
 use select::Selection;
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! What is selected. It is kept in the numbers of the lines, so it stays on its text while that moves up.
 
-use bc_proto::terminal::{Row, Run, Style};
+use bc_proto::terminal::{Row, Run};
 use std::ops::Range;
 
 /// What ends a word that two clicks select.
@@ -12,7 +12,6 @@ pub struct Cell<'a> {
     pub column: u16,
     pub width: u16,
     pub text: &'a str,
-    pub style: &'a Style,
 }
 
 impl Cell<'_> {
@@ -56,7 +55,6 @@ pub fn cells_of(column: u16, run: &Run) -> impl Iterator<Item = Cell<'_>> {
             column: next,
             width,
             text,
-            style: &run.style,
         };
         rest = after;
         next = cell.end();
@@ -250,7 +248,7 @@ mod tests {
             text: text.into(),
             columns,
             wide,
-            style: Style::default(),
+            style: Default::default(),
         }
     }
 
@@ -264,7 +262,7 @@ mod tests {
             text: "e\u{301}\u{302}".into(),
             columns: 1,
             wide: false,
-            style: Style::default(),
+            style: Default::default(),
         };
         vec![
             row(false, vec![run("see src/ma", false)]),

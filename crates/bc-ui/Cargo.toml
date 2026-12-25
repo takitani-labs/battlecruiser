@@ -25,6 +25,7 @@ gpui-component-assets.workspace = true
 image.workspace = true
 libc.workspace = true
 pulldown-cmark.workspace = true
+rustc-hash.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
