@@ -1,5 +1,5 @@
 use super::{AGENT, Draw};
-use crate::theme::{COLUMN, CONTROL, SMALL, UI_FONT};
+use crate::theme::{COLUMN, CONTROL, LINE, SMALL, UI_FONT};
 use crate::transcript::body::Line;
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind};
@@ -188,7 +188,7 @@ impl Draw<'_, '_> {
                 .flex()
                 .min_w_0()
                 .when(first, |d| d.child(div().flex_none().child("$ ")))
-                .child(self.plain().flex_1().min_h(px(18.))),
+                .child(self.plain().flex_1().min_h(px(LINE))),
             Format::Diff | Format::Source { .. } => {
                 let (bg, ink, num) = match line.sign {
                     Some('+') => (p.add_ground, p.add, p.text_2),
@@ -207,7 +207,7 @@ impl Draw<'_, '_> {
                 let row = div()
                     .w_full()
                     .flex()
-                    .h(px(18.))
+                    .h(px(LINE))
                     .bg(bg)
                     .whitespace_nowrap()
                     .when(diff, |d| d.child(number(line.old)))
@@ -225,13 +225,13 @@ impl Draw<'_, '_> {
                         columns,
                         usize::from(line.sign.is_some()),
                         7.2,
-                        18.,
+                        LINE,
                     )));
                 well.child(row)
             }
             _ => well
                 .px(px(12.))
-                .child(self.mono_line(key, columns, 0, 7.2, 18.)),
+                .child(self.mono_line(key, columns, 0, 7.2, LINE)),
         };
         well = self.copy_on_hover(well, key, first);
         div()

@@ -37,7 +37,6 @@ pub(super) fn limit(account: &Account, now: i64) -> Option<String> {
     Some(format!("limit until {}", clock(until, now)))
 }
 
-/// `label` names the account.
 fn normalize(
     config: &mut Config,
     account: &Account,
@@ -164,9 +163,10 @@ impl Pane {
         let store = self.store.read(cx);
         let local = self.current()?;
         let saved = match self.showing? {
-            Showing::Thread(id) => [Some(&store.thread(id)?.config), None, None],
+            Showing::Thread(id) => [Some(&store.thread(id)?.config), None, None, None],
             Showing::New(id) => [
                 local.chosen.as_ref(),
+                local.kept.as_ref(),
                 store.project(id)?.config.as_ref(),
                 self.last_used.as_ref(),
             ],
@@ -191,6 +191,21 @@ impl Pane {
             })
     }
 
+    pub(super) fn keep_config(&mut self, cx: &App) {
+        let Some(place @ Place::NewIn(_)) = self.place() else {
+            return;
+        };
+        let config = self.config(cx);
+        let Some(local) = self.local.get_mut(&place) else {
+            return;
+        };
+        if !local.draft.is_blank() {
+            local.kept = local.kept.take().or(config);
+        } else if local.draft.loaded {
+            local.kept = None;
+        }
+    }
+
     /// Who works in the thread, also when its account is gone and another one takes the next message.
     pub(super) fn agent(&self, cx: &App) -> String {
         let store = self.store.read(cx);
@@ -203,6 +218,7 @@ impl Pane {
     }
 
     pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep_config(cx);
         let store = self.store.read(cx);
         let config = self.config(cx);
         let account = config.as_ref().and_then(|c| store.account(c.account));

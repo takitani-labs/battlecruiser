@@ -79,13 +79,18 @@ pub fn keycap(label: &'static str, cx: &App) -> Div {
         .child(label)
 }
 
-/// A key cap in a main button, drawn in the button's own ink.
-pub fn keycap_on_primary(label: &'static str, cx: &App) -> Div {
+/// A key cap in a main button, drawn in the button's own ink. Quiet while the key does nothing.
+pub fn keycap_on_primary(label: &'static str, works: bool, cx: &App) -> Div {
     let p = cx.palette();
+    let (ground, ink, edge) = if works {
+        (p.primary, p.on_primary, p.on_primary.opacity(0.5))
+    } else {
+        (p.primary_press, p.on_primary_2, p.primary_press)
+    };
     keycap(label, cx)
-        .bg(p.primary)
-        .text_color(p.on_primary)
-        .border_color(p.on_primary.opacity(0.5))
+        .bg(ground)
+        .text_color(ink)
+        .border_color(edge)
 }
 
 /// The tile of a project. `tint` comes from `Store::tint`.
@@ -103,7 +108,6 @@ pub fn avatar(name: &str, tint: usize, size: f32, cx: &App) -> Div {
         .bold()
         .text_size(px((size * 0.45).max(11.)))
         .line_height(px(size))
-        .overflow_hidden()
         .child(initials(name))
 }
 
@@ -121,7 +125,8 @@ pub fn row_icon(path: &'static str, cx: &App) -> Div {
 /// The height of a row in a list that opens over the window.
 pub const ROW: f32 = HEIGHT;
 
-pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
+/// One that cannot be picked does not answer the pointer.
+pub fn list_row(id: impl Into<ElementId>, selected: bool, off: bool, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
     let hover = p.fill;
     div()
@@ -136,18 +141,18 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<
         .rounded(px(CONTROL))
         .t13()
         .when(selected, |d| d.bg(p.selected))
-        .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+        .when(!selected && !off, |d| d.hover(move |s| s.bg(hover)))
 }
 
 /// Makes a control reachable by Tab, with a ring that shows for keyboard users only and moves nothing.
 pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
     fn focus_stop(self, cx: &App) -> Self {
-        self.focus_frame(cx.palette().focus, 2.)
+        self.focus_frame(cx.palette().focus)
     }
 
     /// The frame lies inside the control. A shadow around it would also fill a control that has no ground.
-    fn focus_frame(self, color: gpui::Hsla, width: f32) -> Self {
-        let frame = ring(color, width, true);
+    fn focus_frame(self, color: Hsla) -> Self {
+        let frame = ring(color, 2., true);
         self.key_context(context::BUTTON)
             .focusable()
             .tab_stop(true)
@@ -213,7 +218,7 @@ pub fn action(id: impl Into<ElementId>, look: Look, cx: &App) -> Stateful<Div> {
                 .text_color(p.on_primary)
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(press))
-                .focus_frame(p.on_primary, 2.)
+                .focus_frame(p.on_primary)
         }
         Look::Secondary => control
             .border_1()
@@ -265,7 +270,7 @@ pub fn notice(mark: Mark, body: impl IntoElement, cx: &App) -> Div {
         Mark::Question => "bc/question.svg",
         Mark::Approval => "bc/approval.svg",
         Mark::Limit => "icons/pause.svg",
-        _ => "icons/circle-x.svg",
+        _ => "bc/cross.svg",
     };
     div()
         .w_full()

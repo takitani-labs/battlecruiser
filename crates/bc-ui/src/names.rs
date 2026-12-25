@@ -13,7 +13,6 @@ pub fn label(account: &Account, several: bool) -> String {
     }
 }
 
-/// Whether the accounts belong to more than one agent.
 pub fn several<'a>(mut accounts: impl Iterator<Item = &'a Account>) -> bool {
     let first = accounts.next().map(|a| &a.agent);
     accounts.any(|a| Some(&a.agent) != first)

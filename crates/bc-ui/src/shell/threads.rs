@@ -2,7 +2,7 @@ use crate::format::{age, clock, now};
 use crate::marks::{Mark, mark};
 use crate::rank;
 use crate::store::Store;
-use crate::theme::{CONTROL, GUTTER, Themed as _};
+use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
 use crate::widgets::{Clock, Type as _, avatar, ring};
 use bc_proto::{Millis, State, Thread, ThreadId};
 use gpui::{
@@ -256,7 +256,7 @@ impl Threads {
             .child(
                 div()
                     .flex_none()
-                    .min_w(px(30.))
+                    .min_w(px(AGE))
                     .text_right()
                     .figures()
                     .text_color(p.text_3)

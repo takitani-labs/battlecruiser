@@ -12,9 +12,14 @@ use bc_proto::{Call, Place, ProjectId};
 use gpui::{
     Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px, relative,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
+
+/// The most that the name of a project takes from the title of a thread.
+const PROJECT: f32 = 180.;
+/// With less than this a path says nothing.
+const PATH: f32 = 80.;
 
 impl Pane {
     fn header(&self, cx: &Context<Self>) -> Div {
@@ -27,27 +32,27 @@ impl Pane {
             .flex()
             .items_center()
             .border_b_1()
-            .border_color(p.line)
-            .t12()
-            .text_color(p.text_3);
+            .border_color(p.line);
         let Some(Showing::Thread(id)) = self.showing else {
             return header;
         };
         let Some(thread) = store.thread(id) else {
             return header;
         };
-        let line = div()
-            .w_full()
+        let project = store.project(thread.project);
+        let title = div()
+            .h_full()
             .min_w_0()
+            .max_w_full()
             .flex()
             .items_center()
             .gap(px(12.))
-            .when_some(store.project(thread.project), |d, project| {
+            .when_some(project, |d, project| {
                 d.child(avatar(&project.name, store.tint(project.id), 24., cx))
                     .child(
                         div()
                             .flex_none()
-                            .max_w(relative(0.25))
+                            .max_w(px(PROJECT))
                             .cut()
                             .t13()
                             .medium()
@@ -58,23 +63,35 @@ impl Pane {
             })
             .child(
                 div()
+                    .debug_selector(|| "title".into())
                     .cut()
                     .t14()
                     .bold()
-                    .text_color(p.text)
                     .child(thread.title.clone()),
-            )
-            .when_some(store.project(thread.project), |d, project| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .max_w(relative(0.4))
-                        .ml_auto()
-                        .cut()
-                        .child(short_path(&project.path)),
-                )
-            });
-        header.child(line)
+            );
+        // It has a second line, out of sight, for the path when there is no room for it.
+        let names = div()
+            .w_full()
+            .h(px(24.))
+            .overflow_hidden()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(12.))
+            .child(title)
+            .children(project.map(|project| {
+                div()
+                    .debug_selector(|| "path".into())
+                    .h_full()
+                    .flex_1()
+                    .min_w(px(PATH))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .t12()
+                    .text_color(p.text_3)
+                    .child(div().cut().child(short_path(&project.path)))
+            }));
+        header.child(names)
     }
 
     fn new_thread(&self, id: ProjectId, cx: &Context<Self>) -> Div {

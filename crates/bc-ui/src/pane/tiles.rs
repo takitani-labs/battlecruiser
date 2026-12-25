@@ -170,6 +170,7 @@ impl Pane {
             self.choose_tile(last);
         }
         self.tile_scroll.scroll_to_bottom();
+        self.keep_config(cx);
         cx.notify();
     }
 

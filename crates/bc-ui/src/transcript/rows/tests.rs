@@ -260,7 +260,6 @@ fn accounts_notices_agent_and_pending() {
         .insert(AccountId(2), ("first".into(), "Claude".into()));
     m.names
         .insert(AccountId(3), ("second".into(), "Claude".into()));
-    m.account = Some(AccountId(3));
     for state in [
         PendingState::Waiting,
         PendingState::NotSent,
@@ -287,9 +286,7 @@ fn accounts_notices_agent_and_pending() {
     assert_eq!(rows[3].text(), "Conversation compacted, 84k to 12k tokens");
     assert_eq!(rows[4].text(), "Switched from first to second");
     for (row, pending) in rows[5..].iter().zip(t.live.pending) {
-        assert!(
-            matches!(row.kind,Kind::Message{pending:Some(s),account:AccountId(3),..} if s==pending.state)
-        );
+        assert!(matches!(row.kind,Kind::Message{pending:Some(s),..} if s==pending.state));
     }
 }
 

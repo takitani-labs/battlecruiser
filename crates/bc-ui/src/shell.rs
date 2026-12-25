@@ -13,7 +13,7 @@ mod threads;
 use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::store::Store;
-use crate::theme::Themed as _;
+use crate::theme::{NARROW, Themed as _};
 use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
 use bc_proto::{ProjectId, ThreadId};
 use dialog::Layer;
@@ -47,7 +47,7 @@ pub struct Shell {
 }
 
 fn narrow(window: &Window) -> bool {
-    window.viewport_size().width < px(860.)
+    window.viewport_size().width < px(NARROW)
 }
 
 impl Shell {

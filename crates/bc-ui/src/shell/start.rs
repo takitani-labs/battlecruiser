@@ -69,7 +69,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon("icons/circle-x.svg", 16., p.fault)),
+                        .child(icon("bc/cross.svg", 16., p.fault)),
                 )
                 .child(
                     div()
@@ -148,7 +148,7 @@ impl Shell {
                         .px(px(16.))
                         .child(icon("icons/plus.svg", 16., p.on_primary))
                         .child(label)
-                        .child(keycap_on_primary(shortcut, cx))
+                        .child(keycap_on_primary(shortcut, true, cx))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             if bare {
                                 s.add_project(w, cx)

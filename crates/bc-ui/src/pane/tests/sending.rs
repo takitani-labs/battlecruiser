@@ -91,6 +91,16 @@ fn changed_in_another_window(cx: &mut TestAppContext) {
         "This thread now runs on team-max. Send again to use it."
     );
     assert!(matches!(ui.next().1, Call::SaveDraft { .. }));
+    let mut codex = shell().accounts.remove(0);
+    codex.agent = "Codex".into();
+    ui.push(ServerMsg::Account(codex));
+    ui.keys("enter");
+    let (id, _) = ui.sent("a");
+    ui.error(id, ErrorCode::OtherAccount);
+    assert_eq!(
+        ui.fault().unwrap(),
+        "This thread now runs on Claude team-max. Send again to use it."
+    );
     ui.keys("enter");
     assert_eq!(
         ui.next().1,
@@ -389,4 +399,15 @@ fn send_stands_out_only_when_it_has_something_to_send(cx: &mut TestAppContext) {
     assert_eq!(look(&mut ui), Look::Off);
     ui.paste_picture(1, "ctrl-v");
     assert_eq!(look(&mut ui), Look::Primary);
+}
+
+#[gpui::test]
+fn send_is_quiet_while_a_message_is_on_its_way(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("a enter");
+    let (id, _) = ui.sent("a");
+    assert_eq!(ui.text(), "a");
+    assert_eq!(ui.update(|p, _, _| p.send_look()), Look::Off);
+    ui.error(id, ErrorCode::Busy);
+    assert_eq!(ui.update(|p, _, _| p.send_look()), Look::Primary);
 }

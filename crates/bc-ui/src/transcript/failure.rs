@@ -12,7 +12,6 @@ pub struct Explanation {
     pub command: Option<SharedString>,
 }
 
-/// `name` is what the account is called.
 pub fn explain(
     failure: &Failure,
     agent: &str,
