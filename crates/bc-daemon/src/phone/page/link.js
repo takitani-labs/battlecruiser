@@ -38,11 +38,12 @@ export function connect(open, hello, on) {
 			if (!heard) clearTimeout(timer);
 			heard = Date.now();
 			const [[kind, value]] = Object.entries(JSON.parse(data));
+			// Several messages can come at once. Who waits for an answer goes on before what came after it is heard.
 			if (kind === "reply") {
 				calls.get(value.id)?.(value.result);
 				calls.delete(value.id);
 				pause = 500;
-			} else on.push(kind, value);
+			} else queueMicrotask(() => on.push(kind, value));
 		};
 		wait(PATIENCE, lose);
 	};

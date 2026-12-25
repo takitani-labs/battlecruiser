@@ -200,6 +200,7 @@ test("the connection comes back by itself, later each time", async () => {
   const it = line();
   assert.equal(await it.call("watch"), null);
   it.up();
+  await settle();
   assert.deepEqual(it.sockets[0].said, [{ hello: { proto: 4, build: "b" } }]);
   assert.equal(it.timers.size, 0);
   const answer = it.call("watch");
@@ -215,6 +216,21 @@ test("the connection comes back by itself, later each time", async () => {
     it.sockets.at(-1).onclose();
   }
   assert.equal(it.heard.at(-1), "failed");
+});
+
+test("who waits for an answer hears it before what came after it", async () => {
+  const it = line();
+  it.up();
+  const waits = async () => {
+    await it.call("watch");
+    it.heard.push("answer");
+  };
+  waits();
+  await settle();
+  it.reply({ Ok: "done" });
+  it.sockets[0].onmessage({ data: '{"account_gone":1}' });
+  await settle();
+  assert.deepEqual(it.heard, ["open", "push", "answer", "push"]);
 });
 
 test("nothing is tried while nobody looks, and at once when somebody does", async () => {
