@@ -27,8 +27,8 @@ pub enum Input {
     Project(Token, Result<(String, String), CallError>),
     /// The folder for the thread of this request, and the worktree around it.
     Made(RequestId, Result<(String, Worktree), CallError>),
-    /// What is checked out in the worktree of a thread, which is there.
-    Head(ThreadId, Head),
+    /// What is checked out in the worktree of a thread, or comes back with it, and whether its folder is there.
+    Head(ThreadId, Head, bool),
     /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
     Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
@@ -184,7 +184,7 @@ impl Core {
 
     fn guarded(&mut self, input: Input) -> Sql<()> {
         let target = match &input {
-            Input::Agent(t, _) | Input::Exit(t, _) | Input::Head(t, _) | Input::Removed(t, ..) => {
+            Input::Agent(t, _) | Input::Exit(t, _) | Input::Head(t, ..) | Input::Removed(t, ..) => {
                 Some(*t)
             }
             Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
@@ -289,7 +289,7 @@ impl Core {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
             Input::Made(request, made) => self.made(request, made)?,
-            Input::Head(id, head) => self.edit(id, |r, c| r.checked_out(c, head))?,
+            Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
             Input::Removed(id, head, result) => {
                 self.edit(id, |r, c| r.worktree_removed(c, head, result))?
             }

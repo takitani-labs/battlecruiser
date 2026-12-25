@@ -1,6 +1,5 @@
 use super::*;
 use bc_proto::ChangeKind::*;
-use bc_proto::Changes;
 use std::os::unix::fs::symlink;
 
 const PICTURE: &[u8] = b"\x89PNG\0\x01\x02";
@@ -179,6 +178,9 @@ fn settings_of_the_person_do_not_change_the_answer() {
         ("core.quotePath", "false"),
         ("pager.diff", "true"),
         ("status.showUntrackedFiles", "no"),
+        ("status.branch", "true"),
+        ("status.showStash", "true"),
+        ("status.renames", "copies"),
         ("core.splitIndex", "true"),
     ] {
         repo.run("", &["config", name, value]);
@@ -201,7 +203,7 @@ fn a_worktree_shows_all_since_it_left_its_base() {
     let repo = full();
     let worktree = repo.made("x");
     let look = repo.look_into(&worktree);
-    assert_eq!(look.list(), Changes::default());
+    assert_eq!(look.rows(), [""; 0]);
     let path = look.folder.as_path();
     put(&path.join("file"), "one\ntwo\nthree\nfour\n");
     put(&path.join("committed"), "a\n");
@@ -257,17 +259,30 @@ fn every_kind_of_change_in_a_worktree_committed_or_not() {
     change(&repo.git, &look.folder);
     assert_eq!(look.rows(), CHANGED);
     look.agrees_with_git(&worktree.base);
-    let list = look.list();
+    let mut list = look.list();
     let diffs: Vec<_> = list.files.iter().map(|f| look.diff(f)).collect();
     look.git(&["add", "--all"]);
-    look.git(&["commit", "--quiet", "-m", "all"]);
     assert_eq!(look.list(), list);
+    look.git(&["commit", "--quiet", "-m", "all"]);
+    assert!(!list.committed);
+    list.committed = true;
+    assert_eq!(look.list(), list);
+    // No row says that this one is as it was, and that nobody has committed that.
+    look.git(&["checkout", "--quiet", &worktree.base, "--", "changed"]);
+    let back = look.list();
+    assert_eq!(
+        (back.files.len(), back.committed),
+        (CHANGED.len() - 1, false)
+    );
+    look.git(&["reset", "--quiet", "--hard"]);
     // And when only its branch is left.
     assert_eq!(repo.remove(&worktree), Ok("x".into()));
     assert_eq!(look.list(), list);
     let left: Vec<_> = list.files.iter().map(|f| look.diff(f)).collect();
     assert_eq!(left, diffs);
     repo.run("", &["branch", "-D", "x"]);
+    assert_eq!(look.list(), list);
+    repo.run("", &["update-ref", "-d", "refs/battlecruiser/x"]);
     let error = changes::list(&repo.git, &look.folder, Some(&worktree)).unwrap_err();
     assert_eq!(
         error,
@@ -416,7 +431,7 @@ fn repositories_inside_are_one_row_each() {
 #[test]
 fn before_the_first_commit_everything_is_new() {
     let repo = Repo::empty();
-    assert_eq!(repo.look().list(), Changes::default());
+    assert_eq!(repo.look().rows(), [""; 0]);
     repo.write("staged", "one\n");
     repo.run("", &["add", "staged"]);
     repo.write("new", "one\ntwo\n");

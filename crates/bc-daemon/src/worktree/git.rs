@@ -136,6 +136,21 @@ impl Git {
         if said.ok { Ok(()) } else { Err(said.why) }
     }
 
+    /// What is not committed, each path after two letters and a space. Of a new folder with `normal` only its name, and
+    /// with `all` each file.
+    pub fn status(&self, dir: &Path, untracked: &str) -> Result<Vec<u8>, String> {
+        let untracked = format!("--untracked-files={untracked}");
+        let status: [Arg; 6] = [
+            &"status",
+            &"--porcelain",
+            &"-z",
+            &"--no-renames",
+            &"--ignore-submodules=none",
+            &untracked,
+        ];
+        self.get(dir, &status)
+    }
+
     /// The folder that holds the whole repository around `dir`. `None` when there is none.
     pub fn root(&self, dir: &Path) -> Result<Option<PathBuf>, String> {
         // The dot asks for the right to enter it too.

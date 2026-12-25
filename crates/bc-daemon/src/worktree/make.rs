@@ -110,7 +110,35 @@ pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<Head, String> {
     claim(path).map_err(|error| not_created(path, &error))?;
     let (Head::Branch(name) | Head::Commit(name)) = &head;
     add(git, repository, path, name).inspect_err(|_| undo(git, repository, path))?;
+    let_go(git, worktree);
     Ok(head)
+}
+
+/// Git cleans up a commit that nothing has any more. What is here holds the last one of each worktree that is gone.
+const HELD: &str = "refs/battlecruiser/";
+
+fn held(worktree: &Worktree) -> String {
+    let name = Path::new(&worktree.path).file_name().unwrap_or_default();
+    format!("{HELD}{}", name.display())
+}
+
+/// Before the folder goes. Its branch can go too, and then this is what comes back.
+pub fn hold(git: &Git, worktree: &Worktree, commit: &str) -> Result<(), String> {
+    let hold: [Arg; 3] = [&"update-ref", &held(worktree), &commit];
+    git.get(Path::new(&worktree.repository), &hold).map(drop)
+}
+
+/// The folder is there and holds what it has checked out.
+pub fn let_go(git: &Git, worktree: &Worktree) {
+    let let_go: [Arg; 3] = [&"update-ref", &"-d", &held(worktree)];
+    let _ = git.get(Path::new(&worktree.repository), &let_go);
+}
+
+/// Whether the folder that somebody put there has the commit that comes back.
+pub fn has_held(git: &Git, worktree: &Worktree) -> bool {
+    let has: [Arg; 4] = [&"merge-base", &"--is-ancestor", &held(worktree), &"HEAD"];
+    git.ask(Path::new(&worktree.path), &has)
+        .is_ok_and(|said| said.ok)
 }
 
 /// What a folder that is gone had checked out, and the commit of that. Git remembers it until somebody tells it to forget
@@ -125,8 +153,11 @@ pub fn last(git: &Git, worktree: &Worktree) -> Result<(Head, String), String> {
     let known = known.into_iter().find(|known| known.path == path);
     let head = known.and_then(|known| known.head);
     let head = head.unwrap_or_else(|| worktree.head.clone());
-    let commit = find(git, repository, &head)?;
-    Ok((head, commit))
+    let found = find(git, repository, &head).map(|commit| (head, commit));
+    found.or_else(|why| {
+        let commit = find(git, repository, &Head::Commit(held(worktree))).map_err(|_| why)?;
+        Ok((Head::Commit(commit.clone()), commit))
+    })
 }
 
 /// The commit from which it can come back. The error is a sentence.
@@ -254,18 +285,19 @@ fn place(repository: &Path) -> PathBuf {
     }
 }
 
-/// The branches there are, here and on the remotes. One with a slash takes the name before it too.
+/// The branches there are, here and on the remotes, and what is held. A name with a slash takes the one before it too.
 fn used(git: &Git, root: &Path) -> Result<HashSet<String>, String> {
-    let all: [Arg; 4] = [
+    let all: [Arg; 5] = [
         &"for-each-ref",
         &"--format=%(refname)",
         &"refs/heads/",
         &"refs/remotes/",
+        &HELD,
     ];
     let refs = git.get(root, &all)?;
     let refs = String::from_utf8_lossy(&refs);
     let names = refs.lines().filter_map(|name| {
-        let own = name.strip_prefix("refs/heads/");
+        let own = name.strip_prefix("refs/heads/").or(name.strip_prefix(HELD));
         own.or_else(|| Some(name.strip_prefix("refs/remotes/")?.split_once('/')?.1))
     });
     Ok(names

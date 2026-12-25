@@ -128,19 +128,40 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
     assert_eq!(home.read(&format!("{folder}/written")), "hello\n");
     assert_eq!(home.read(&format!("{folder}/order")), "start a\ninput\n");
 
-    // Without its branch there is nothing to come back from, and the message is not lost.
+    // Somebody deletes its branch. That shows with the next look, and its last commit comes back.
     w.call(Call::RemoveWorktree { thread: T });
     git(&home, "project", &["branch", "-D", "arruma-o-login-ja"]);
+    git(&home, "project", &["gc", "--quiet", "--prune=now"]);
+    assert_eq!(changes(&mut w), written);
+    shows(&mut w, None, true);
+    home.write("a/script", "in m3\nout begin\nout read\nout done\neof");
     w.call(send(3, 1));
+    let t = w.ended();
+    let end = t.page.turns[2].end.as_ref().unwrap();
+    assert_eq!(end.outcome, Outcome::Completed);
+    assert_eq!(home.read(&format!("{folder}/written")), "hello\n");
+    shows(&mut w, None, false);
+
+    // By hand it gets another one, which shows too.
+    git(&home, folder, &["switch", "--quiet", "-c", "other"]);
+    assert_eq!(changes(&mut w), written);
+    shows(&mut w, "other", false);
+
+    // Without all of it there is nothing to come back from, and the message is not lost.
+    assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
+    git(&home, "project", &["branch", "-D", "other"]);
+    let held = "refs/battlecruiser/arruma-o-login-ja";
+    git(&home, "project", &["update-ref", "-d", held]);
+    w.call(send(4, 1));
     let t = w.ended();
     let Some(End {
         outcome: Outcome::Failed(Failure::Exited { error, .. }),
         ..
-    }) = &t.page.turns[2].end
+    }) = &t.page.turns[3].end
     else {
-        panic!("{:?}", t.page.turns[2])
+        panic!("{:?}", t.page.turns[3])
     };
-    let gone = "The worktree of this thread is gone, and so is its branch arruma-o-login-ja.";
+    let gone = "The worktree of this thread is gone, and so is its branch other.";
     assert_eq!(error, gone);
     assert_eq!(t.live.pending[0].state, PendingState::NotSent);
     home.stop(true);
@@ -371,12 +392,15 @@ fn a_folder_that_somebody_put_back_is_not_removed() {
     w.call(Call::RemoveWorktree { thread: T });
     shows(&mut w, "arruma-o-login-ja", true);
     let path = home.path("project--worktrees/arruma-o-login-ja");
+    let held = ["for-each-ref", "refs/battlecruiser"];
+    assert_ne!(git(&home, "project", &held), "");
     let add = ["worktree", "add", "--quiet", path.to_str().unwrap()];
     git(&home, "project", &add);
     home.write("a/script", "in m2\nout begin\nout read\nout done");
     w.call(send(2, 1));
     w.ended();
     shows(&mut w, "arruma-o-login-ja", false);
+    assert_eq!(git(&home, "project", &held), "");
     home.stop(true);
 }
 

@@ -379,6 +379,7 @@ fn a_folder_that_is_gone_comes_back_from_its_branch() {
 
     repo.run("", &["checkout", "--quiet", "master"]);
     repo.run("", &["branch", "-D", "x"]);
+    repo.run("", &["update-ref", "-d", "refs/battlecruiser/x"]);
     let why = "The worktree of this thread is gone, and so is its branch x.";
     assert_eq!(make::bring_back(&repo.git, &worktree).unwrap_err(), why);
     assert!(!path.exists());

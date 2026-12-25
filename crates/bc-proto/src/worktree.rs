@@ -20,6 +20,8 @@ pub struct Worktree {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Changes {
     pub files: Vec<ChangedFile>,
+    /// Whether all of it is in commits.
+    pub committed: bool,
     /// Of all files together, as far as their lines were counted.
     pub lines: Changed,
 }

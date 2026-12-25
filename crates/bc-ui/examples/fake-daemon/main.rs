@@ -5,8 +5,8 @@
 //!     [--folders N] [--bare] [--no-accounts] [--agents] [--hurry] [--picture FILE]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
-//! agents. Thread 11 stops only by force. A message with "full disk" can't start in a worktree. With `--hurry` the agent answers in a second. `--picture` only writes a
-//! screenshot to paste.
+//! agents. Thread 11 stops only by force. A message with "full disk" can't start in a worktree. With `--hurry` the
+//! agent answers in a second. `--picture` only writes a screenshot to paste.
 
 mod changes;
 mod data;

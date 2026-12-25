@@ -110,17 +110,9 @@ pub fn list(
     let Some(sides) = sides(git, folder, worktree)? else {
         return Ok(None);
     };
-    // These first: a file that is committed in between is then in both lists, and not in none.
-    let loose: [Arg; 6] = [
-        &"ls-files",
-        &"-t",
-        &"--unmerged",
-        &"--others",
-        &"--exclude-standard",
-        &"-z",
-    ];
-    let loose = match sides.to {
-        None => git.get(&sides.dir, &loose)?,
+    // This first: a file that is committed in between is then in both lists, and not in none.
+    let status = match sides.to {
+        None => git.status(&sides.dir, "all")?,
         Some(_) => vec![],
     };
     let diff = compare(&sides, &[&"--raw", &"--numstat", &"-z"]);
@@ -141,10 +133,13 @@ pub fn list(
         }
     }
     let mut new = vec![];
-    for entry in loose.split(|byte| *byte == 0) {
-        if let Some(path) = entry.strip_prefix(b"? ") {
+    for entry in status.split(|byte| *byte == 0) {
+        let (Some(what), Some(path)) = (entry.get(..2), entry.get(3..)) else {
+            continue;
+        };
+        if what == b"??" {
             new.push(path);
-        } else if let Some(path) = entry.splitn(2, |byte| *byte == b'\t').nth(1) {
+        } else if what == b"AA" || what == b"DD" || what.contains(&b'U') {
             let file = files.entry(path.into()).or_insert_with(|| ChangedFile {
                 path: path.into(),
                 from: None,
@@ -176,7 +171,11 @@ pub fn list(
         lines.added = lines.added.saturating_add(file.added);
         lines.removed = lines.removed.saturating_add(file.removed);
     }
-    Ok(Some(Changes { files, lines }))
+    Ok(Some(Changes {
+        files,
+        committed: status.is_empty(),
+        lines,
+    }))
 }
 
 /// Reads what `git diff --raw --numstat -z` prints: first what happened to each file, and then the lines of each.

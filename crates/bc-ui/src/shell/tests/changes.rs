@@ -34,8 +34,10 @@ fn changed(path: &str) -> ChangedFile {
 }
 
 fn all(files: Vec<ChangedFile>) -> Reply {
-    let lines = Changed::default();
-    Reply::Changes(Some(All { files, lines }))
+    Reply::Changes(Some(All {
+        files,
+        ..All::default()
+    }))
 }
 
 fn diff(text: &str) -> Reply {

@@ -109,7 +109,7 @@ fn remove() -> Call {
 }
 
 fn branch(name: &str) -> Input {
-    Input::Head(T, Head::Branch(name.into()))
+    Input::Head(T, Head::Branch(name.into()), true)
 }
 
 fn removed(branch: &str) -> Input {
@@ -430,7 +430,12 @@ fn changes_are_looked_up_where_the_thread_works() {
             worktree: worktree.clone(),
             file: None,
         };
-        assert_eq!(jobs(&out), [&changes]);
+        // With all of it, what is checked out is looked at too.
+        let head = worktree.clone().map(|worktree| Job::Head {
+            thread: T,
+            worktree,
+        });
+        assert_eq!(jobs(&out), Vec::from_iter(head.iter().chain([&changes])));
         let out = c.call_as(
             1,
             Call::Diff {
@@ -447,6 +452,33 @@ fn changes_are_looked_up_where_the_thread_works() {
         };
         assert_eq!(jobs(&out), [&diff]);
     }
+}
+
+#[test]
+fn what_somebody_does_by_hand_shows_with_the_next_look() {
+    let mut c = rested();
+    c.exit();
+    c.apply(branch("by-hand"));
+    assert_eq!(c.row().worktree, shown("by-hand", false));
+    c.call_as(1, remove());
+    c.apply(removed("by-hand"));
+    // Its branch is deleted, and it stays removed.
+    let gone = |there| Input::Head(T, Head::Commit("abc".into()), there);
+    let none = bc_proto::Worktree {
+        branch: None,
+        ..shown("", true).unwrap()
+    };
+    c.apply(gone(true));
+    assert_eq!(c.row().worktree, shown("by-hand", true));
+    c.apply(gone(false));
+    assert_eq!(c.row().worktree, Some(none));
+    let kept = db::worktree(&c.db, T).unwrap().1.unwrap().head;
+    assert_eq!(kept, Head::Commit("abc".into()));
+    // An agent brings it back meanwhile, so what was seen before counts no more.
+    c.call_as(1, send(2, A));
+    c.apply(branch("other"));
+    c.apply(gone(false));
+    assert_eq!(c.row().worktree, shown("other", false));
 }
 
 #[test]

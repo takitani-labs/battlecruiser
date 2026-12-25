@@ -25,7 +25,8 @@ const NO_BRANCH: &str = "The last commit there is on no branch.";
 /// What the folder had checked out, once it is gone, and what the person gets to know.
 pub fn remove(git: &Git, worktree: &Worktree) -> (Option<Head>, Result<(), String>) {
     let head = check(git, worktree).and_then(|head| {
-        put_aside(git, worktree)?;
+        let commit = make::find(git, Path::new(&worktree.repository), &head)?;
+        put_aside(git, worktree, &commit)?;
         Ok(head)
     });
     let head = match head {
@@ -64,21 +65,26 @@ fn asides(path: &Path) -> Vec<PathBuf> {
 }
 
 /// In one step: what can't be deleted must not leave half a worktree in its place.
-fn put_aside(git: &Git, worktree: &Worktree) -> Result<(), String> {
+fn put_aside(git: &Git, worktree: &Worktree, commit: &str) -> Result<(), String> {
     let path = Path::new(&worktree.path);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut free = (1u64..).map(|n| path.with_file_name(format!("{name}{ASIDE}{n}")));
     let free = free.find(|aside| aside.symlink_metadata().is_err());
     let aside = free.unwrap_or_default();
     let failed = |why| format!("The worktree could not be removed. {why}");
-    match fs::rename(path, &aside) {
+    make::hold(git, worktree, commit).map_err(failed)?;
+    let gone = match fs::rename(path, &aside) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
-            return Err(failed(format!("{}: {error}.", path.display())));
+            Err(format!("{}: {error}.", path.display()))
         }
-        _ => {}
-    }
-    make::forget(git, Path::new(&worktree.repository), path).map_err(|why| {
-        let _ = fs::rename(&aside, path);
+        _ => make::forget(git, Path::new(&worktree.repository), path).inspect_err(|_| {
+            let _ = fs::rename(&aside, path);
+        }),
+    };
+    gone.map_err(|why| {
+        if path.exists() {
+            make::let_go(git, worktree);
+        }
         failed(why)
     })
 }
@@ -125,15 +131,7 @@ fn check(git: &Git, worktree: &Worktree) -> Result<Head, String> {
             return Err(NO_BRANCH.into());
         }
     }
-    let status: [Arg; 6] = [
-        &"status",
-        &"--porcelain",
-        &"-z",
-        &"--no-renames",
-        &"--untracked-files=normal",
-        &"--ignore-submodules=none",
-    ];
-    let status = git.get(path, &status)?;
+    let status = git.status(path, "normal")?;
     let changed = parts(&status).filter_map(|entry| entry.get(3..));
     in_the_way("not committed", changed)?;
 

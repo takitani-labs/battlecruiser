@@ -153,6 +153,7 @@ pub fn list(thread: &Thread, turns: usize) -> Result<Option<Changes>, CallError>
             row(Changed, "docs/steps.md", (turns as u32, 0)),
             row(Changed, "importer/retry.py", (6, 2)),
             row(Added, "notes.txt", (1, 0)),
+            row(Changed, "windows.txt", (3, 3)),
         ],
     };
     files.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
@@ -161,7 +162,11 @@ pub fn list(thread: &Thread, turns: usize) -> Result<Option<Changes>, CallError>
         lines.added += some.added;
         lines.removed += some.removed;
     }
-    Ok(Some(Changes { files, lines }))
+    Ok(Some(Changes {
+        files,
+        committed: thread.worktree.is_some() && !matches!(thread.id.0, 3 | 6),
+        lines,
+    }))
 }
 
 pub fn diff(thread: &Thread, turns: usize, path: &FilePath) -> Result<Reply, CallError> {
@@ -202,6 +207,14 @@ pub fn diff(thread: &Thread, turns: usize, path: &FilePath) -> Result<Reply, Cal
         .into(),
         (_, "notes.txt") => {
             "@@ -0,0 +1 @@\n+One line without an end\n\\ No newline at end of file\n".into()
+        }
+        (_, "windows.txt") => {
+            let lines = ["[server]", "port = 8080", "name = \"studio\""];
+            let old = lines.map(|line| format!("-{line}\r\n")).concat();
+            format!(
+                "@@ -1,3 +1,3 @@\n{old}{}",
+                old.replace('-', "+").replace('\r', "")
+            )
         }
         (ChangeKind::Added, "all_tables.rs") => new(&|n| {
             format!(

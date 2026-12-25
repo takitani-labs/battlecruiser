@@ -104,6 +104,12 @@ impl Repo {
         )
     }
 
+    /// What keeps the commits of worktrees that are gone.
+    fn held(&self) -> String {
+        let format = "--format=%(refname) %(objectname)";
+        self.run("", &["for-each-ref", format, "refs/battlecruiser/"])
+    }
+
     /// Everything beside the repository, but not the home.
     fn beside(&self) -> Vec<String> {
         let names = fs::read_dir(self.around()).unwrap();

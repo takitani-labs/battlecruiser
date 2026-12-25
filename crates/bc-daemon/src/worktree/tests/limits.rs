@@ -34,7 +34,7 @@ fn a_name_can_be_any_bytes() {
     };
     check(Added, "+");
     repo.commit("odd");
-    assert_eq!(look.list(), Changes::default());
+    assert_eq!(look.rows(), [""; 0]);
     for name in odd {
         repo.write(OsString::from_vec(name.into()), [b"first\n", name].concat());
     }

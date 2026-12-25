@@ -86,6 +86,10 @@ impl Core {
         file: Option<(FilePath, Option<FilePath>)>,
     ) -> Sql<()> {
         let (folder, worktree) = db::worktree(&self.db, thread)?;
+        // The person can have changed what is checked out, or deleted the branch.
+        if let (None, Some(worktree)) = (&file, worktree.clone()) {
+            self.out.push(Out::Git(Job::Head { thread, worktree }));
+        }
         self.out.push(Out::Git(Job::Look {
             token,
             folder,
@@ -195,15 +199,17 @@ impl Run {
         Ok(())
     }
 
-    pub(super) fn checked_out(&mut self, c: &mut Core, head: Head) -> Sql<()> {
-        // Without an agent that brings it back, this is from before it was removed.
+    pub(super) fn checked_out(&mut self, c: &mut Core, head: Head, there: bool) -> Sql<()> {
         let removed = self.row.worktree.as_ref().is_some_and(|w| w.removed);
-        if removed && self.process == Process::None {
+        // It stays so without an agent that brings it back.
+        let gone = removed && self.process == Process::None;
+        // Then this is from before it was removed, or before it came back.
+        if there == gone {
             return Ok(());
         }
         self.set_worktree(c, |worktree| {
             worktree.head = head;
-            worktree.removed = false;
+            worktree.removed = gone;
         })
     }
 

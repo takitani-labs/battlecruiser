@@ -31,7 +31,7 @@ pub struct Worktree {
     /// The folder of the repository itself, which is never a worktree.
     pub repository: String,
     pub path: String,
-    /// As of the last turn. Without its folder, this is what comes back.
+    /// As it was seen last. Without its folder, this is what comes back.
     #[serde(flatten)]
     pub head: Head,
     /// The commit that it began at, and the branch that was checked out there.
@@ -126,8 +126,12 @@ impl Job {
             }
             Self::Head { thread, worktree } => {
                 let there = worktree.is_there();
-                let head = there.then(|| make::head(&git, Path::new(&worktree.path)));
-                Input::Head(thread, head?.ok()?)
+                let head = match there {
+                    true => make::head(&git, Path::new(&worktree.path)),
+                    false if worktree.removed => make::last(&git, &worktree).map(|(head, _)| head),
+                    false => return None,
+                };
+                Input::Head(thread, head.ok()?, there)
             }
             Self::Find { token, folder } => {
                 let root = git.root(Path::new(&folder));
@@ -163,9 +167,13 @@ fn failed(message: String) -> CallError {
 
 /// Before an agent starts in it: what is checked out, if it is back. The error is a sentence.
 pub fn bring_back(worktree: &Worktree) -> Result<Option<Head>, String> {
+    let git = Git::new();
     if worktree.is_there() {
         // Somebody else can have put it there.
+        if worktree.removed && make::has_held(&git, worktree) {
+            make::let_go(&git, worktree);
+        }
         return Ok(worktree.removed.then(|| worktree.head.clone()));
     }
-    make::bring_back(&Git::new(), worktree).map(Some)
+    make::bring_back(&git, worktree).map(Some)
 }
