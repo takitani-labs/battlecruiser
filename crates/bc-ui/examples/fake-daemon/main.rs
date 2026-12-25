@@ -6,8 +6,9 @@
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents. Thread 11 stops only by force. With `--hurry` the agent answers in a second. Thread 12 has a subagent in
-//! each state and thread 13 has 3,000, of which 50 run. With `--busy` those that run go on: one of thread 12 is taken
-//! back after 10 seconds, and one ends after 20. `--picture` only writes a screenshot to paste.
+//! each state. Thread 13 has a hundred, or as many as `--subagents` says, of which 50 run. With `--busy` those that run
+//! go on: one of thread 12 is taken back after 10 seconds, and one ends after 20. `--picture` only writes a screenshot
+//! to paste.
 
 mod busy;
 mod data;
@@ -76,7 +77,7 @@ fn main() -> std::io::Result<()> {
         number("--threads").unwrap_or(40),
         number("--rows").unwrap_or(400),
         number("--folders").unwrap_or(0),
-        number("--subagents").unwrap_or(3000),
+        number("--subagents").unwrap_or(100),
         has("--bare"),
         has("--agents"),
     );
