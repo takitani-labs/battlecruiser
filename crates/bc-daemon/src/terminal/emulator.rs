@@ -1,7 +1,7 @@
 use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::grid::{Dimensions, Grid};
-use alacritty_terminal::index::{Column, Line};
-use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::Line;
+use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, CursorShape, Processor};
 use bc_proto::terminal::*;
@@ -34,11 +34,11 @@ pub struct Emulator {
     untitled: usize,
 }
 
-/// The lines above the screen when we last looked: how many there were, and where the newest is in memory. It stays
-/// there for as long as it exists.
+/// The lines above the screen when we last looked: how many there were, and a link on the newest one that no other line
+/// has. It is gone when the line is.
 struct Mark {
     above: usize,
-    newest: Option<usize>,
+    link: Option<Hyperlink>,
 }
 
 /// What the emulator itself says to the program, for example where the cursor is.
@@ -91,7 +91,7 @@ impl Emulator {
             top: 0,
             mark: Some(Mark {
                 above: 0,
-                newest: None,
+                link: None,
             }),
             untitled: 0,
         }
@@ -139,18 +139,14 @@ impl Emulator {
         *self.term.mode()
     }
 
-    /// Finds out how far the lines moved up. They get new numbers when that is not certain.
+    /// Numbers the lines. They get new numbers when it is not certain which they were.
     fn settle(&mut self) {
         if self.mode().contains(TermMode::ALT_SCREEN) {
             return;
         }
+        let moved = self.moved();
         let grid = self.term.grid_mut();
         let above = grid.history_size();
-        let moved = self.mark.as_ref().and_then(|mark| {
-            let moved = above.checked_sub(mark.above)?;
-            let there = mark.newest.is_none_or(|at| place(grid, moved) == at);
-            (there && above < ROOM).then_some(moved)
-        });
         self.top += moved.unwrap_or(usize::from(MAX_SIDE) + above) as u64;
         // The line above the oldest says whether that one continues it.
         if above > SCROLLBACK + 1 {
@@ -158,10 +154,29 @@ impl Emulator {
             grid.update_history(ROOM);
         }
         let above = grid.history_size();
-        self.mark = Some(Mark {
-            above,
-            newest: (above > 0).then(|| place(grid, 0)),
-        });
+        let link = (above > 0).then(|| Hyperlink::new(None::<u64>, String::new()));
+        if link.is_some() {
+            let last = grid.last_column();
+            grid[Line(-1)][last].set_hyperlink(link.clone());
+        }
+        self.mark = Some(Mark { above, link });
+    }
+
+    /// How far the lines moved up since the last look.
+    fn moved(&mut self) -> Option<usize> {
+        let mark = self.mark.take()?;
+        let grid = self.term.grid_mut();
+        let above = grid.history_size();
+        let moved = above.checked_sub(mark.above).filter(|_| above < ROOM)?;
+        if let Some(link) = mark.link {
+            let last = grid.last_column();
+            let cell = &mut grid[Line(-1 - moved as i32)][last];
+            if cell.hyperlink() != Some(link) {
+                return None;
+            }
+            cell.set_hyperlink(None);
+        }
+        Some(moved)
     }
 
     pub fn size(&self) -> Size {
@@ -313,11 +328,6 @@ fn whole(bytes: &[u8]) -> usize {
         std::str::from_utf8(&bytes[*at..]).is_err_and(|error| error.error_len().is_none())
     };
     last.filter(is_partial).unwrap_or(bytes.len())
-}
-
-/// Where the line is in memory that is `up` lines above the newest one of the scrollback.
-fn place(grid: &Grid<Cell>, up: usize) -> usize {
-    std::ptr::from_ref(&grid[Line(-1 - up as i32)][Column(0)]).addr()
 }
 
 fn trim(runs: &mut Vec<Run>) {

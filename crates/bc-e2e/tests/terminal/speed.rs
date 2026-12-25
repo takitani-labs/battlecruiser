@@ -93,7 +93,7 @@ fn keys_and_a_flood() {
     eprintln!("a terminal: {now} KB, at most {most}, {count} threads");
 
     t.run("cat");
-    t.until(|rows| rows[0] == "> cat");
+    t.until(|rows| rows[1] == "cat");
     let keys = ('a'..='z').cycle().take(1_000);
     let times = keys.map(|key| t.echo(key, Duration::from_millis(10)));
     say("from a key to its echo", times.collect());
@@ -119,13 +119,14 @@ fn keys_and_a_flood() {
     let (bytes, lines) = (log.len(), log.lines().count());
     drop(log);
     say("another thread before", visit(&home, |n| n < 200));
-    for _ in 0..3 {
-        t.run("clear; cat log; echo done=1");
+    for round in 1..=3 {
+        let end = format!("done={round}");
+        t.run(&format!("cat log; echo {end}"));
         let (flooding, start) = (AtomicBool::new(true), Instant::now());
         std::thread::scope(|scope| {
             let visits = scope.spawn(|| visit(&home, |_| flooding.load(Relaxed)));
             let mut updates = 0;
-            while !texts(&t.screen.rows).contains(&"done=1".into()) {
+            while !texts(&t.screen.rows).contains(&end) {
                 t.update(Do::Next);
                 updates += 1;
             }

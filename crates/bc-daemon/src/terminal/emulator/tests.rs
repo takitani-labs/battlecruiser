@@ -1,4 +1,5 @@
 use super::*;
+use alacritty_terminal::index::Column;
 use std::collections::HashMap;
 
 fn emulator(columns: u16, rows: u16) -> Emulator {
@@ -136,7 +137,8 @@ fn send(from: &Screen, to: &mut Screen) {
 
 #[test]
 fn updates_add_up_to_the_screen_and_a_number_stays_with_its_line() {
-    for seed in 1..=400_u64 {
+    // In the last two a cleared line is used again and gets to the place of the one it was.
+    for seed in (1..=400_u64).chain([1_339, 21_201]) {
         let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let size = |dice: &mut Dice| Size {
             columns: 2 + dice.below(40) as u16,

@@ -152,6 +152,14 @@ struct Hub {
     tick: bool,
 }
 
+/// Also when it fails. The connections close after that.
+impl Drop for Hub {
+    fn drop(&mut self) {
+        self.terminals.stop();
+        self.terminals.wait();
+    }
+}
+
 impl Hub {
     fn run(
         mut self,
@@ -202,7 +210,6 @@ impl Hub {
                 log!("Slow batch took {:?}", start.elapsed());
             }
         }
-        self.terminals.wait();
         core.db
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())

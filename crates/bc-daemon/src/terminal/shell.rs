@@ -4,14 +4,15 @@ use bc_proto::{CallError, ErrorCode};
 use rustix::io::ioctl_fionbio;
 use rustix::process::test_kill_process_group;
 use rustix::process::{Signal, ioctl_tiocsctty, kill_process_group, setsid};
-use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, unlockpt};
+use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, ptsname, unlockpt};
 use rustix::termios::{
     InputModes, OptionalActions, Winsize, tcgetattr, tcgetpgrp, tcgetsid, tcsetattr, tcsetwinsize,
 };
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,9 +56,25 @@ pub fn resize(pty: &File, size: Size) -> io::Result<()> {
     Ok(tcsetwinsize(pty, size)?)
 }
 
-/// Whether the terminal belongs to something else than the shell, which began its session.
+/// Whether something besides the shell runs in the terminal, in front or in the background. The helpers that a shell
+/// starts for itself are not connected to it.
 pub fn is_busy(pty: &File) -> bool {
-    tcgetsid(pty).is_ok_and(|shell| tcgetpgrp(pty).is_ok_and(|front| front != shell))
+    let (Ok(shell), Ok(name)) = (tcgetsid(pty), ptsname(pty, vec![])) else {
+        return false;
+    };
+    if tcgetpgrp(pty).is_ok_and(|front| front != shell) {
+        return true;
+    }
+    let shell = shell.as_raw_nonzero();
+    let children = fs::read_to_string(format!("/proc/{shell}/task/{shell}/children"));
+    let terminal = Path::new(OsStr::from_bytes(name.as_bytes()));
+    children
+        .unwrap_or_default()
+        .split_whitespace()
+        .any(|child| {
+            let file = |fd| fs::read_link(format!("/proc/{child}/fd/{fd}"));
+            (0..3).any(|fd| file(fd).is_ok_and(|file| file == terminal))
+        })
 }
 
 impl Shell {

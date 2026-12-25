@@ -23,12 +23,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
-/// What another terminal says about itself, if the daemon was started from one.
-const OTHERS: [&str; 11] = [
+/// What another terminal says about itself and its size, if the daemon was started from one.
+const OTHERS: [&str; 13] = [
     "ALACRITTY",
+    "COLUMNS",
     "GHOSTTY",
     "KITTY",
     "KONSOLE",
+    "LINES",
     "TERM_",
     "TILIX",
     "TMUX",

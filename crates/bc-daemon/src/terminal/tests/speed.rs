@@ -7,7 +7,7 @@ use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
 use std::fmt::Write as _;
 use std::io::Read as _;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Instant;
 
 use super::*;
@@ -54,8 +54,7 @@ fn parts_of_a_flood() {
         let (pty, inside) = shell::open(SIZE).unwrap();
         rustix::io::ioctl_fionbio(&pty, false).unwrap();
         let start = Instant::now();
-        let mut cat = Command::new("cat");
-        let cat = cat.arg(&file).stdin(Stdio::null()).stdout(inside).spawn();
+        let cat = Command::new("cat").arg(&file).stdout(inside).spawn();
         let (mut buf, mut n, mut reads) = ([0; 64 * 1024], 0, 0);
         while let Ok(more) = (&*pty).read(&mut buf) {
             n += more;

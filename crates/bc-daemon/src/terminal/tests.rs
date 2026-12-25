@@ -39,12 +39,14 @@ fn home(shell: &str) -> Home {
         ("SHELL", shell),
         ("PATH", "/usr/bin:/bin"),
         ("HOME", folder.path().to_str().unwrap()),
-        ("PS1", "> "),
+        // What a program prints begins a line, also when its command was typed before the prompt.
+        ("PS1", ">\n"),
         ("LC_ALL", "C.UTF-8"),
         ("KEPT", "as it is"),
         ("TERM", "dumb"),
         ("ALACRITTY_WINDOW_ID", "1"),
         ("WINDOWID", "1"),
+        ("COLUMNS", "7"),
         ("TERM_PROGRAM", "other"),
         ("CLAUDECODE", "1"),
     ];
@@ -166,6 +168,13 @@ impl Window<'_> {
         self.until(|screen| texts(&screen.rows).iter().any(|row| row == line));
     }
 
+    fn until_prompt(&mut self) {
+        self.until(|screen| {
+            let rows = texts(&screen.rows);
+            rows.iter().rfind(|row| !row.is_empty()) == Some(&">".into())
+        });
+    }
+
     fn input(&mut self, input: Did) {
         assert_eq!(self.call(Call::Input(input)), Ok(Reply::Done));
     }
@@ -243,7 +252,9 @@ fn a_shell_starts_in_its_folder_and_stays() {
     let home = home_with_folder("/bin/sh");
     let mut a = home.window(1);
     a.open(SIZE);
-    a.run("pwd -P; echo $TERM, $COLORTERM, $KEPT, $ALACRITTY_WINDOW_ID$WINDOWID$TERM_PROGRAM$CLAUDECODE.");
+    a.run(
+        "pwd -P; sh -c 'echo $TERM, $COLORTERM, $KEPT, $WINDOWID$TERM_PROGRAM$CLAUDECODE$COLUMNS.'",
+    );
     a.until_line("xterm-256color, truecolor, as it is, .");
     let folder = home.folder.path().canonicalize().unwrap().join("here");
     a.until_line(folder.to_str().unwrap());
@@ -251,6 +262,7 @@ fn a_shell_starts_in_its_folder_and_stays() {
 
     a.run("i=0; while [ $i -lt 7000 ]; do i=$((i+1)); echo line $i; done; printf '\\033[31mred\\033[m\\n'");
     a.until_line("red");
+    a.until_prompt();
     let seen = a.screen.clone();
     let oldest = a.lines(0, u64::MAX);
     assert_eq!(oldest.rows.len(), 5_000);
@@ -261,8 +273,7 @@ fn a_shell_starts_in_its_folder_and_stays() {
     home.terminals.leave(1);
     let mut b = home.window(2);
     b.open(SIZE);
-    b.until(|screen| screen.rows == seen.rows);
-    assert_eq!(b.screen.frame.top, seen.frame.top);
+    assert_eq!(b.screen, seen);
     let some = b.lines(oldest.from, oldest.from + 5_000);
     assert_eq!(some, oldest);
     assert_eq!(b.number("echo =$$"), shell);
@@ -308,8 +319,8 @@ fn a_full_screen_program_and_back() {
     w.run("echo before; echo =1");
     w.until_line("=1");
     let program = "printf '\\033[?1049h\\033[2J\\033[?1h\\033[5;3H\\033[7mfull\\033[m'; \
-        stty raw -echo; dd bs=1 count=6 2>/dev/null | od -An -c; stty sane; \
-        printf '\\033[?1l\\033[?1049l'";
+        stty raw -echo; keys=$(dd bs=1 count=6 2>/dev/null | od -An -c); stty sane; \
+        printf '\\033[?1l\\033[?1049l'; echo $keys";
     std::fs::write(home.folder.path().join("here/full"), program).unwrap();
     w.run("sh ./full");
     w.until(|screen| screen.frame.alternate && texts(&screen.rows)[4] == "  full");
@@ -325,7 +336,8 @@ fn a_full_screen_program_and_back() {
         up: false,
         lines: 1,
     });
-    w.until(|screen| !screen.frame.alternate);
+    w.until_line("033 O A 033 O B");
+    assert!(!w.screen.frame.alternate);
     w.until_line("before");
     w.until_line("=1");
     assert_eq!(w.number("echo =2"), 2);
@@ -416,12 +428,28 @@ fn a_shell_at_its_prompt_is_not_busy() {
     let home = home_with_folder("/bin/sh");
     let mut w = home.window(1);
     w.open(SIZE);
-    w.until_line(">");
+    w.until_prompt();
     assert_eq!(home.busy(), []);
-    w.run("cat");
-    wait_for(|| home.busy() == [T]);
+    w.number("sh -c 'echo =1; exec cat'");
+    assert_eq!(home.busy(), [T]);
     w.control('c');
     wait_for(|| home.busy().is_empty());
+
+    // In the background, and stopped.
+    w.number("sleep 1000 & echo =$!");
+    assert_eq!(home.busy(), [T]);
+    w.run("kill $!; wait");
+    wait_for(|| home.busy().is_empty());
+    w.number("sh -c 'echo =1; exec sleep 1000'");
+    w.control('z');
+    w.number("echo =1");
+    assert_eq!(home.busy(), [T]);
+    w.run("kill -9 %1; wait");
+    wait_for(|| home.busy().is_empty());
+    // What the shell keeps running for itself has nothing to do with the terminal.
+    let helper = w.number("sleep 1000 </dev/null >/dev/null 2>&1 & echo =$!");
+    wait_for(|| home.busy().is_empty());
+    w.number(&format!("kill {helper}; echo =1"));
 }
 
 #[test]

@@ -27,7 +27,7 @@ fn started() -> Home {
     let mut cmd = home.command();
     cmd.env("SHELL", "/bin/sh")
         .env("PATH", "/usr/bin:/bin")
-        .env("PS1", "> ");
+        .env("PS1", ">\n");
     let mut w = home.spawn(cmd);
     w.start(&home);
     w.ended();
@@ -95,7 +95,6 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
     drop(a);
 
     let mut b = Terminal::open(&home);
-    b.until(|rows| rows.last().is_some_and(|row| row == ">"));
     let same = |screen: &Screen| texts(&screen.rows).contains(&format!("shell={shell}"));
     assert!(same(&seen) && same(&b.screen));
     let Reply::Lines(Lines { rows, .. }) = b.call(Do::Lines {
@@ -116,7 +115,8 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
         ServerMsg::Refused { running: 1, .. }
     ));
     home.stop(false);
-    assert!(gone(shell) && gone(front));
+    // It got a signal that nothing survives.
+    until(WAIT, || (gone(shell) && gone(front)).then_some(()));
 
     // Nobody else can read what was on it.
     let mut files = vec![home.path("log")];
@@ -150,6 +150,26 @@ fn a_shell_ends_when_the_daemon_is_killed() {
     let mut w = Terminal::open(&home);
     let shell = w.number("shell", "echo shell=$$");
     let front = w.number("front", "sh -c 'echo front=$$; exec sleep 1000'");
+    let agent = home.agent_pid("pid-a");
     home.kill();
-    until(WAIT, || (gone(shell) && gone(front)).then_some(()));
+    until(WAIT, || {
+        [shell, front, agent].into_iter().all(gone).then_some(())
+    });
+}
+
+#[test]
+fn a_shell_ends_with_a_daemon_that_fails() {
+    let mut home = started();
+    let mut w = Terminal::open(&home);
+    let line = "sh -c 'trap \"\" HUP; echo front=$$; while :; do sleep 1000; done'";
+    let front = w.number("front", line);
+    let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
+    db.execute_batch("ALTER TABLE threads RENAME TO lost")
+        .unwrap();
+    let title = "Another".into();
+    w.w.request(Call::Rename { thread: T, title });
+    w.w.eof();
+    let agent = home.agent_pid("pid-a");
+    home.kill();
+    until(WAIT, || (gone(front) && gone(agent)).then_some(()));
 }

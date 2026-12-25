@@ -18,7 +18,8 @@ mod terminal;
 
 use anyhow::{Context, Result, bail, ensure};
 use bc_engine::Engine;
-use bc_proto::{ClientMsg, ServerMsg, encode, home};
+use bc_proto::{ClientMsg, encode, home};
+use serde::Deserialize;
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -97,6 +98,14 @@ fn serve(dir: &Path, path: &Path, engines: Vec<Box<dyn Engine>>) -> Result<()> {
     result
 }
 
+/// What `stop` needs of `ServerMsg`. The code that reads all of it would be a twentieth of the daemon.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Answer {
+    Refused { running: u32 },
+    Stopping,
+}
+
 fn stop(path: &Path, if_idle: bool) -> Result<()> {
     let start = Instant::now();
     let mut stream = loop {
@@ -129,12 +138,12 @@ fn stop(path: &Path, if_idle: bool) -> Result<()> {
     let mut input = BufReader::new(stream);
     let mut line = String::new();
     input.by_ref().take(4096).read_line(&mut line)?;
-    match serde_json::from_str::<ServerMsg>(&line).ok() {
-        Some(ServerMsg::Stopping) => {
+    match serde_json::from_str(&line).ok() {
+        Some(Answer::Stopping) => {
             io::copy(&mut input, &mut io::sink())?;
             Ok(())
         }
-        Some(ServerMsg::Refused { running, .. }) => {
+        Some(Answer::Refused { running }) => {
             bail!("The daemon has {running} running threads")
         }
         _ => bail!("The daemon did not answer the stop request"),
