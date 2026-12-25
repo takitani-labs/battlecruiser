@@ -17,9 +17,9 @@ impl Shell {
             .update(cx, |list, cx| list.move_cursor(direction, cx));
     }
 
-    pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn heading(&self, cx: &Context<Self>) -> Div {
         let p = cx.palette();
-        let header = div()
+        div()
             .h(px(BAR))
             .flex_none()
             .flex()
@@ -30,14 +30,19 @@ impl Shell {
             .child(div().t16().child("Threads"))
             .child(
                 action("new-thread", Look::Ghost, cx)
+                    .debug_selector(|| "new thread".into())
                     .px(px(8.))
                     .child(icon("bc/compose.svg", 16., p.text_2))
                     .child("New thread")
                     .on_click(cx.listener(|s, _, w, cx| s.new_button(w, cx))),
-            );
+            )
+    }
+
+    fn search(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
         let query = self.filter.read(cx).value();
         let list = self.threads.read(cx);
-        let filter = div()
+        div()
             .flex_none()
             .pl(px(12.))
             .pr(px(12.))
@@ -74,11 +79,21 @@ impl Shell {
                             count(list.order.len() as u64)
                         )),
                 )
-            });
+            })
+    }
+
+    /// Without a project there is one thing to do, and it stands in the middle of the window.
+    fn centered(&self, cx: &Context<Self>) -> bool {
         let store = self.store.read(cx);
         let bare = store.projects().next().is_none();
-        let centered = bare && store.is_known() && store.accounts().any(|a| a.present);
+        bare && store.is_known() && store.accounts().any(|a| a.present)
+    }
+
+    pub(super) fn footer(&self, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let centered = self.centered(cx);
         let add = action("add-project", Look::Ghost, cx)
+            .debug_selector(|| "add project".into())
             .px(px(8.))
             .child(icon("bc/folder-plus.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
@@ -99,7 +114,7 @@ impl Shell {
             .when(centered, |d| d.tab_index(1))
             .tooltip(|window, cx| Tooltip::new("Phone, Ctrl+Shift+P").build(window, cx))
             .on_click(cx.listener(|s, _, w, cx| s.phone(w, cx)));
-        let footer = div()
+        div()
             .h(px(BAR))
             .flex_none()
             .flex()
@@ -110,7 +125,14 @@ impl Shell {
             .border_t_1()
             .border_color(p.line)
             .child(add)
-            .child(div().flex().child(phone).child(help));
+            .child(div().flex().child(phone).child(help))
+    }
+
+    pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let store = self.store.read(cx);
+        let bare = store.projects().next().is_none();
+        let list = self.threads.read(cx);
         let body = div().flex_1().min_h_0().map(|d| {
             let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
             if !store.is_known() {
@@ -124,7 +146,7 @@ impl Shell {
                 } else {
                     ("No threads yet", "New thread")
                 };
-                d.child(empty.child(title).when(!centered, |d| {
+                d.child(empty.child(title).when(!self.centered(cx), |d| {
                     d.child(
                         div()
                             .mt(px(12.))
@@ -144,6 +166,7 @@ impl Shell {
                     )
                 }))
             } else if list.shown.is_empty() {
+                let query = self.filter.read(cx).value();
                 d.child(empty.child(format!("No thread matches \"{query}\".")))
             } else {
                 d.child(
@@ -184,9 +207,9 @@ impl Shell {
                     .h_full()
                     .bg(p.line),
             )
-            .child(header)
-            .child(filter)
+            .child(kept(&self.bars.heading, BAR, cx))
+            .child(self.search(window, cx))
             .child(body)
-            .child(footer)
+            .child(kept(&self.bars.footer, BAR, cx))
     }
 }

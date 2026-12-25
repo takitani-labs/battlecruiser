@@ -146,6 +146,10 @@ pub(super) fn setup(cx: &mut TestAppContext, data: Snapshot) -> (Fixture, &mut V
     )
 }
 
+/// With this a frame keeps what it can, as in the released window.
+pub(super) struct Keep;
+impl gpui::Global for Keep {}
+
 thread_local!(static FRAMES: Cell<usize> = const { Cell::new(0) });
 
 /// Goes up with every frame of the window.
@@ -510,6 +514,18 @@ fn the_pointer_reaches_the_threads_of_a_narrow_window(cx: &mut TestAppContext) {
         assert_eq!(app.visible(cx), visible);
     }
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2))));
+}
+
+#[gpui::test]
+fn a_sidebar_that_opens_shows_where_the_keyboard_is(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx, snapshot(5));
+    for (width, keys) in [(1200., "ctrl-b ctrl-k"), (700., "ctrl-b"), (700., "ctrl-k")] {
+        cx.simulate_resize(size(px(width), px(800.)));
+        key(cx, keys);
+        assert!(cx.debug_bounds("row ring").is_some(), "{width} {keys}");
+        key(cx, "escape");
+        assert!(cx.debug_bounds("row ring").is_none(), "{width} {keys}");
+    }
 }
 
 #[gpui::test]
