@@ -298,6 +298,26 @@ fn it_reads_again_when_a_turn_ends_and_when_asked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_list_that_takes_long_has_a_word_beside_the_old_one(cx: &mut TestAppContext) {
+    let (app, cx) = with(cx, vec![changed("a"), changed("b")]);
+    key(cx, "ctrl-r");
+    let id = app.asks_all();
+    key(cx, "down");
+    assert!(cx.debug_bounds("reading").is_none());
+    wait(cx, MOMENT);
+    assert!(cx.debug_bounds("reading").is_some());
+    // Nothing waits for it.
+    key(cx, "up enter");
+    app.reply(app.asks_for("a"), diff("@@ -1 +1 @@\n-a\n"), cx);
+    assert!(app.see(cx, Changes::diff).is_some());
+    key(cx, "escape");
+    assert!(cx.debug_bounds("file 1").is_some());
+    app.reply(id, all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("reading").is_none());
+    assert!(cx.debug_bounds("read again").is_some());
+}
+
+#[gpui::test]
 fn both_the_list_and_the_open_file_are_read_again(cx: &mut TestAppContext) {
     let (app, cx) = with(cx, vec![changed("a"), changed("b")]);
     key(cx, "down enter");

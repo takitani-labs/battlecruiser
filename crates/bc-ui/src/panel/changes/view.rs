@@ -173,7 +173,8 @@ impl Changes {
             .gap(px(8.))
             .child(text)
             .when(self.list.slow && self.found.is_some(), |d| {
-                d.child(div().flex_none().text_color(p.text_3).child("Reading"))
+                let word = div().flex_none().text_color(p.text_3).child("Reading");
+                d.child(word.debug_selector(|| "reading".into()))
             })
             .child(reload)
     }
