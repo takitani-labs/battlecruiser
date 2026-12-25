@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 const IN_A_SHELL: &[&str] = &[SHELL, PANEL, "Screen Terminal"];
 const WITHOUT_A_SHELL: &[&str] = &[SHELL, PANEL, SCREEN];
+const IN_THE_CHANGES: &[&str] = &[SHELL, PANEL, CHANGES];
 
 /// Where the keyboard can be, from the outside in.
 const PLACES: &[&[&str]] = &[
@@ -29,6 +30,8 @@ const PLACES: &[&[&str]] = &[
     &[SHELL, PANEL, "Input"],
     &[SHELL, PANEL, TRANSCRIPT],
     &[SHELL, PANEL, TRANSCRIPT, BUTTON],
+    IN_THE_CHANGES,
+    &[SHELL, PANEL, CHANGES, BUTTON],
     WITHOUT_A_SHELL,
     &[SHELL, PANEL, SCREEN, BUTTON],
     IN_A_SHELL,
@@ -45,6 +48,16 @@ const PLACES: &[&[&str]] = &[
 fn stack(place: &[&str]) -> Vec<KeyContext> {
     let parts = place.iter().map(|part| KeyContext::parse(part).unwrap());
     parts.collect()
+}
+
+/// What a key does in a place.
+fn meanings(cx: &VisualTestContext) -> impl Fn(&str, &[&str]) -> Option<Box<dyn Action>> {
+    let bound = cx.read(|cx| cx.key_bindings());
+    move |key, place| {
+        let key = [Keystroke::parse(key).unwrap()];
+        let (found, _) = bound.borrow().bindings_for_input(&key, &stack(place));
+        Some(found.first()?.action().boxed_clone())
+    }
 }
 
 #[gpui::test]
@@ -82,12 +95,7 @@ fn no_two_parts_have_the_same_key_in_the_same_place(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) {
     let (_, cx) = setup(cx, snapshot(1));
-    let bound = cx.read(|cx| cx.key_bindings());
-    let means = |key: &str, place: &[&str]| -> Option<Box<dyn Action>> {
-        let key = [Keystroke::parse(key).unwrap()];
-        let (found, _) = bound.borrow().bindings_for_input(&key, &stack(place));
-        Some(found.first()?.action().boxed_clone())
-    };
+    let means = meanings(cx);
     let own: [(&str, &dyn Action); 7] = [
         ("ctrl-shift-c", &keys::CopyText),
         ("ctrl-shift-v", &keys::PasteText),
@@ -105,9 +113,10 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             assert!(means(key, elsewhere).is_none(), "{key} in {elsewhere:?}");
         }
     }
-    let everywhere: [(&str, &dyn Action); 9] = [
+    let everywhere: [(&str, &dyn Action); 10] = [
         ("ctrl-shift-s", &keys::OpenTab(Tab::Subagents)),
         ("ctrl-shift-t", &keys::OpenTab(Tab::Terminal)),
+        ("ctrl-shift-d", &keys::OpenTab(Tab::Changes)),
         ("ctrl-shift-p", &keys::ShowPhone),
         ("ctrl-shift-n", &keys::NewThreadIn),
         ("ctrl-shift-a", &keys::PickAccount),
@@ -117,14 +126,37 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
         ("ctrl-shift-tab", &keys::PreviousThread),
     ];
     for (key, action) in everywhere {
-        for place in [IN_A_SHELL, WITHOUT_A_SHELL, &[SHELL, TRANSCRIPT]] {
+        for place in [
+            IN_A_SHELL,
+            WITHOUT_A_SHELL,
+            IN_THE_CHANGES,
+            &[SHELL, TRANSCRIPT],
+        ] {
             let found = means(key, place).unwrap();
             assert!(found.partial_eq(action), "{key} in {place:?}");
         }
     }
     for key in [
-        "f6", "shift-f6", "f2", "escape", "tab", "enter", "up", "pageup", "home", "ctrl-c",
-        "ctrl-b", "ctrl-j", "ctrl-k", "ctrl-n", "ctrl-o", "ctrl-.", "ctrl-/", "ctrl-1",
+        "f6",
+        "shift-f6",
+        "f2",
+        "escape",
+        "tab",
+        "enter",
+        "up",
+        "pageup",
+        "home",
+        "ctrl-c",
+        "ctrl-r",
+        "ctrl-shift-w",
+        "ctrl-b",
+        "ctrl-j",
+        "ctrl-k",
+        "ctrl-n",
+        "ctrl-o",
+        "ctrl-.",
+        "ctrl-/",
+        "ctrl-1",
     ] {
         assert!(means(key, IN_A_SHELL).is_none(), "{key} is the program's");
     }
@@ -134,5 +166,38 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
         ("enter", &keys::Pick),
     ] {
         assert!(means(key, WITHOUT_A_SHELL).unwrap().partial_eq(action));
+    }
+}
+
+#[gpui::test]
+fn the_keys_of_the_changes_are_theirs_alone(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx, snapshot(1));
+    let means = meanings(cx);
+    let own: [(&str, &dyn Action); 6] = [
+        ("ctrl-r", &keys::ReadAgain),
+        ("ctrl-c", &keys::CopyRow),
+        ("left", &keys::Left),
+        ("right", &keys::Right),
+        ("shift-left", &keys::Aside(false)),
+        ("shift-right", &keys::Aside(true)),
+    ];
+    for (key, action) in own {
+        assert!(
+            means(key, IN_THE_CHANGES).unwrap().partial_eq(action),
+            "{key}"
+        );
+        let beside = means(key, &[SHELL, PANEL]);
+        assert!(
+            !beside.is_some_and(|other| other.partial_eq(action)),
+            "{key}"
+        );
+    }
+    for place in [
+        IN_THE_CHANGES,
+        &[SHELL, TRANSCRIPT],
+        &[SHELL, COMPOSER, "Input"],
+    ] {
+        let found = means("ctrl-shift-w", place).unwrap();
+        assert!(found.partial_eq(&keys::ToggleWorktree), "{place:?}");
     }
 }

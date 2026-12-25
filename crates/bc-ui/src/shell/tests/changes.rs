@@ -10,6 +10,7 @@ use bc_proto::{
 use gpui::{MouseButton, Pixels};
 use std::time::Duration;
 
+mod kept;
 mod lines;
 
 const KEY: &str = "ctrl-shift-d";
