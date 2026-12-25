@@ -1,5 +1,5 @@
 use super::*;
-use bc_proto::Answer;
+use bc_proto::{Answer, End, Outcome};
 use gpui::{px, size};
 
 fn ask(id: i64, ask: Ask) -> OpenAsk {
@@ -675,4 +675,101 @@ fn the_status_line_has_the_sign_of_the_card(cx: &mut TestAppContext) {
     assert!(ui.cx.debug_bounds("status Some(Approval)").is_some());
     ui.live(asks(vec![questions(1)]));
     assert!(ui.cx.debug_bounds("status Some(Question)").is_some());
+}
+
+fn yes_or_no() -> Question {
+    let choice = |label: &str| Choice {
+        label: label.into(),
+        text: String::new(),
+        preview: None,
+    };
+    Question {
+        header: "Urgent".into(),
+        text: "Tell somebody right away?".into(),
+        multi: false,
+        choices: vec![choice("Yes"), choice("No")],
+    }
+}
+
+#[gpui::test]
+fn a_yes_or_no_takes_no_other_words(cx: &mut TestAppContext) {
+    let both = Ask::Questions(vec![yes_or_no(), question(false)]);
+    let mut ui = Ui::open(cx, running(asks(vec![ask(3, both)])));
+    assert!(ui.cx.debug_bounds("own-answer").is_none());
+    // The composer keeps its words and sends them, as beside an approval.
+    ui.keys("m e enter");
+    let (id, _) = ui.sent("me");
+    ui.reply(id, Ok(Reply::Done));
+    ui.keys("ctrl-j 3 down down down");
+    assert!(ui.cx.debug_bounds("marked-1").is_some());
+    assert!(!ui.update(|p, w, cx| p.answer.focus_handle(cx).is_focused(w)));
+    ui.keys("enter");
+    // The next one does.
+    assert!(ui.cx.debug_bounds("own-answer").is_some());
+    ui.keys("enter");
+    let answer = Answer::Choices(vec![vec!["No".into()], vec!["Bulk".into()]]);
+    answered(&ui, 3, answer);
+
+    let mut described = yes_or_no();
+    described.choices[1].text = "It can wait until Monday.".into();
+    ui.live(asks(vec![ask(4, Ask::Questions(vec![described]))]));
+    assert!(ui.cx.debug_bounds("Something else").is_some());
+}
+
+#[gpui::test]
+fn a_question_without_choices_has_the_keyboard_in_its_field(cx: &mut TestAppContext) {
+    let mut name = question(false);
+    name.choices.clear();
+    let both = Ask::Questions(vec![name.clone(), name]);
+    let mut ui = Ui::open(cx, running(asks(vec![ask(3, both)])));
+    assert!(ui.focused());
+    assert!(ui.cx.debug_bounds("Your answer").is_some());
+    ui.keys("ctrl-j o n e enter t w o enter");
+    let answer = Answer::Choices(vec![vec!["one".into()], vec!["two".into()]]);
+    answered(&ui, 3, answer);
+}
+
+/// The turn is over, and the agent still wants to know.
+fn at_rest(asks: Vec<OpenAsk>) -> bc_proto::Transcript {
+    let live = Live {
+        asks,
+        ..Default::default()
+    };
+    let mut t = running(live);
+    t.page.turns[0].end = Some(End {
+        at: now(),
+        outcome: Outcome::Completed,
+    });
+    t
+}
+
+#[gpui::test]
+fn a_question_stays_open_when_the_thread_rests(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, at_rest(vec![questions(1)]));
+    for shown in ["card", "status Some(Question)", "answer"] {
+        assert!(ui.cx.debug_bounds(shown).is_some(), "{shown}");
+    }
+    // There is no turn to stop.
+    assert!(ui.cx.debug_bounds("stop").is_none());
+    ui.keys("ctrl-.");
+    assert!(ui.calls.is_empty());
+    // The settings can be changed, and the list says what becomes of the question.
+    ui.keys("ctrl-shift-a down enter");
+    let (id, call) = ui.next();
+    assert!(matches!(call, Call::Configure { .. }));
+    ui.reply(id, Ok(Reply::Done));
+    ui.keys("ctrl-j 2 enter");
+    answered(&ui, 8, Answer::Choices(vec![vec!["Rows".into()]]));
+    assert!(ui.focused());
+}
+
+#[gpui::test]
+fn what_a_change_costs_stays_inside_the_list(cx: &mut TestAppContext) {
+    let mut t = at_rest(vec![questions(1)]);
+    t.live.background.push("server".into());
+    let mut ui = Ui::open(cx, t);
+    ui.keys("ctrl-shift-m");
+    let list = ui.cx.debug_bounds("picker").unwrap();
+    let note = ui.cx.debug_bounds("note").unwrap();
+    assert!(note.right() < list.right(), "{note:?} {list:?}");
 }

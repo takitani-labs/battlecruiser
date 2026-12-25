@@ -124,6 +124,7 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
     };
     for line in source.lines() {
         let mut sign = None;
+        let mut kind = kind;
         if kind == Format::Diff {
             if let Some(rest) = line.strip_prefix("@@ ") {
                 let mut words = rest.split_whitespace();
@@ -132,6 +133,9 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
                 new = words.next().and_then(|s| number(s.strip_prefix('+')?));
             } else if old.is_some() || new.is_some() {
                 sign = line.chars().next().filter(|c| matches!(c, '+' | '-' | ' '));
+            } else {
+                // What stands before the first hunk is about the file and not in it.
+                kind = Format::Plain;
             }
         }
         let mut emit = |(range, continued): (Range<usize>, bool)| {

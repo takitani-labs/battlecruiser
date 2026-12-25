@@ -11,7 +11,7 @@ pub(super) struct Menu {
     pub picker: Entity<Picker<Config>>,
     config: Option<Config>,
     pub disabled: bool,
-    background: usize,
+    note: String,
     _events: Subscription,
 }
 
@@ -30,6 +30,11 @@ pub(super) fn model<'a>(account: &'a Account, config: &Config) -> Option<&'a Mod
         // An account can name its model as the list does not. The first is the agent's own default.
         None => (account.model.as_ref().and_then(named)).or(account.models.first()),
     }
+}
+
+/// Some models have none to choose. One that was chosen earlier stays in sight.
+pub(super) fn has_effort(account: &Account, config: &Config) -> bool {
+    config.effort.is_some() || model(account, config).is_none_or(|m| !m.efforts.is_empty())
 }
 
 pub(super) fn limit(account: &Account, now: i64) -> Option<String> {
@@ -145,16 +150,18 @@ fn choices(
     choices
 }
 
-fn note(agent: &str, busy: bool, background: usize) -> String {
+fn note(agent: &str, busy: bool, asks: bool, background: usize) -> String {
     if busy {
-        format!("{agent} is working. Stop the turn or wait for it to end.")
-    } else if background > 0 {
-        format!(
-            "This ends {} that {agent} left running.",
-            counted(background as u64, "thing")
-        )
-    } else {
+        return format!("{agent} is working. Stop the turn or wait for it to end.");
+    }
+    let things = counted(background as u64, "thing");
+    let drops = asks.then(|| format!("drops the question from {agent}"));
+    let ends = (background > 0).then(|| format!("ends {things} that {agent} left running"));
+    let all: Vec<_> = drops.into_iter().chain(ends).collect();
+    if all.is_empty() {
         String::new()
+    } else {
+        format!("This {}.", all.join(" and "))
     }
 }
 
@@ -217,6 +224,14 @@ impl Pane {
         account.map_or("The agent".into(), |a| a.agent.clone())
     }
 
+    /// What a change of the settings costs, or why there can be none.
+    fn note(&self, cx: &App) -> String {
+        let live = self.conversation(cx).map(|t| &t.live);
+        let asks = live.is_some_and(|live| !live.asks.is_empty());
+        let background = live.map_or(0, |live| live.background.len());
+        note(&self.agent(cx), self.running(cx), asks, background)
+    }
+
     pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.keep_config(cx);
         let store = self.store.read(cx);
@@ -266,7 +281,7 @@ impl Pane {
                         || self
                             .current()
                             .is_some_and(|s| s.configuring || s.draft.locked()))
-                || menu.background != self.conversation(cx).map_or(0, |t| t.live.background.len()))
+                || menu.note != self.note(cx))
         {
             self.refresh_picker(window, cx);
         }
@@ -286,11 +301,19 @@ impl Pane {
         } else {
             what
         };
-        let busy = self.running(cx);
-        let background = self.conversation(cx).map_or(0, |t| t.live.background.len());
-        let disabled = busy || local.configuring || local.draft.locked();
+        let disabled = self.running(cx) || local.configuring || local.draft.locked();
+        let note = self.note(cx);
         let store = self.store.read(cx);
-        let agent = self.agent(cx);
+        if what == Setting::Effort
+            && let Some(config) = &config
+            && let Some(account) = store.account(config.account)
+            && !has_effort(account, config)
+        {
+            if self.menu.is_some() {
+                self.focus_composer(window, cx);
+            }
+            return;
+        }
         let base = config.as_ref().or_else(|| match self.showing {
             Some(Showing::Thread(id)) => Some(&store.thread(id)?.config),
             _ => None,
@@ -305,10 +328,8 @@ impl Pane {
             Setting::Model => ("Model", 320.),
             Setting::Effort => ("Effort", 320.),
         };
-        let picker = cx.new(|cx| {
-            Picker::new(title, width, choices, current, window, cx)
-                .note(note(&agent, busy, background))
-        });
+        let picker =
+            cx.new(|cx| Picker::new(title, width, choices, current, window, cx).note(note.clone()));
         let events = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             this.focus_composer(window, cx);
             if let PickerEvent::Picked(value) = event {
@@ -321,7 +342,7 @@ impl Pane {
             what,
             config,
             disabled,
-            background,
+            note,
             picker,
             _events: events,
         });

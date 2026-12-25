@@ -195,7 +195,6 @@ impl<T: Clone + 'static> Render for Picker<T> {
         let note = div()
             .flex()
             .gap(px(8.))
-            .items_center()
             .px(px(12.))
             .py(px(8.))
             .border_b_1()
@@ -203,7 +202,13 @@ impl<T: Clone + 'static> Render for Picker<T> {
             .t12()
             .text_color(p.text)
             .child(icon("icons/info.svg", 16., p.text_2))
-            .child(div().flex_1().child(self.note.clone()));
+            .child(
+                div()
+                    .debug_selector(|| "note".into())
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.note.clone()),
+            );
         let none = div()
             .h(px(ROW))
             .px(px(12.))
@@ -223,6 +228,7 @@ impl<T: Clone + 'static> Render for Picker<T> {
         .h(px(ROW * self.shown.len().min(page) as f32));
         div()
             .key_context(context::PICKER)
+            .debug_selector(|| "picker".into())
             .w(px(self.width))
             .max_w_full()
             .flex()

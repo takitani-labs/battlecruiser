@@ -379,7 +379,7 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
         (
             NoSession,
             "first can't open this conversation",
-            "projects folder",
+            "Another account has it.",
             true,
         ),
         (
