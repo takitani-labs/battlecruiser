@@ -240,7 +240,7 @@ impl Draft {
             && matches!(self.delivery, Delivery::Editing | Delivery::Refused(_))
     }
 
-    fn begin(&mut self, place: Place, config: Config) -> Option<Call> {
+    fn begin(&mut self, place: Place, config: Config, worktree: bool) -> Option<Call> {
         if self.text.len() > MAX_TEXT {
             return None;
         }
@@ -270,7 +270,7 @@ impl Draft {
                 config,
                 was,
                 prompt,
-                worktree: false,
+                worktree,
             },
         })
     }
@@ -582,9 +582,11 @@ impl Pane {
     }
 
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
-        let draft = &mut self.local.entry(place).or_default().draft;
+        let local = self.local.entry(place).or_default();
+        let worktree = local.start.in_worktree() == Some(true);
+        let draft = &mut local.draft;
         let previous = draft.delivery;
-        let Some(call) = draft.begin(place, config) else {
+        let Some(call) = draft.begin(place, config, worktree) else {
             return;
         };
         if !self
@@ -596,6 +598,7 @@ impl Pane {
         }
         if self.place() == Some(place) {
             self.debounce = None;
+            self.sync_status(cx);
         }
     }
 

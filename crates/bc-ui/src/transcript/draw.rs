@@ -2,6 +2,9 @@ mod blocks;
 mod call;
 mod text;
 
+pub(crate) use blocks::{ADVANCE, NUMBER, SIGN, numbered, visible_line};
+pub(crate) use text::code;
+
 use super::body::Content;
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};

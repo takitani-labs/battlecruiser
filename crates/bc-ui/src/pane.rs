@@ -6,6 +6,7 @@ mod settings;
 mod status;
 mod tiles;
 mod view;
+mod worktree;
 
 #[cfg(test)]
 mod tests;
@@ -67,6 +68,7 @@ struct Local {
     kept: Option<Config>,
     configuring: bool,
     fallback: Option<(Config, Option<TurnId>, String)>,
+    start: worktree::Start,
     removal_error: Option<String>,
 }
 
@@ -395,6 +397,7 @@ impl Pane {
         });
         if let Some(place) = self.place() {
             self.local.entry(place).or_default();
+            self.look_for_repository(cx);
             self.forget_text(self.field.clone(), window, cx);
             self.restore_field(window, cx);
             self.restore_answer(window, cx);
@@ -451,6 +454,9 @@ impl Pane {
             for local in self.local.values_mut() {
                 // Another window may have changed it while this one was cut off.
                 local.draft.loaded = false;
+            }
+            if (self.current()).is_some_and(|local| !local.start.is_known()) {
+                self.look_for_repository(cx);
             }
             self.sync_drafts(cx);
             self.keep_tiles(window, cx);

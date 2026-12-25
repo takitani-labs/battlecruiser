@@ -8,11 +8,13 @@ use gpui::{
     SharedString, StyleRefinement, Styled as _, Subscription, Window,
 };
 
+pub mod changes;
 #[cfg(test)]
 pub(crate) mod tests;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
+    Changes,
     #[cfg(test)]
     Sample,
     #[cfg(test)]
@@ -35,6 +37,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 
 /// From left to right.
 pub const TABS: &[About] = &[
+    changes::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]
@@ -69,7 +72,6 @@ pub trait View: Render + Focusable {
     fn opened(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "no tab uses it yet"))]
 pub fn make<V: View>(
     thread: Entity<Conversation>,
     store: Entity<Store>,

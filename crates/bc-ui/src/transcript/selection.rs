@@ -9,23 +9,32 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-#[derive(Default)]
-pub(super) struct Frame {
-    blocks: RefCell<Vec<(Key, Bounds<Pixels>)>>,
-    hits: RefCell<Vec<Hit>>,
+/// Where the last frame painted what. `K` names a row.
+pub(crate) struct Frame<K = Key> {
+    blocks: RefCell<Vec<(K, Bounds<Pixels>)>>,
+    hits: RefCell<Vec<Hit<K>>>,
 }
 
-struct Hit {
-    key: Key,
+impl<K> Default for Frame<K> {
+    fn default() -> Self {
+        Self {
+            blocks: RefCell::default(),
+            hits: RefCell::default(),
+        }
+    }
+}
+
+struct Hit<K> {
+    key: K,
     base: usize,
     layout: TextLayout,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
-struct Anchor(Key, usize);
+pub(crate) struct Anchor<K = Key>(pub K, pub usize);
 
-impl Frame {
-    pub fn block(self: &Rc<Self>, key: Key) -> impl IntoElement + use<> {
+impl<K: Copy + 'static> Frame<K> {
+    pub fn block(self: &Rc<Self>, key: K) -> impl IntoElement + use<K> {
         let frame = self.clone();
         canvas(
             |_, _, _| {},
@@ -40,10 +49,10 @@ impl Frame {
 
     pub fn register(
         self: &Rc<Self>,
-        key: Key,
+        key: K,
         base: usize,
         layout: TextLayout,
-    ) -> impl IntoElement + use<> {
+    ) -> impl IntoElement + use<K> {
         let frame = self.clone();
         // Only painted text has a layout. The list also requests rows just to measure them.
         canvas(
@@ -54,7 +63,7 @@ impl Frame {
         .inset_0()
     }
 
-    fn hit(&self, point: Point<Pixels>, drag: bool) -> Option<Anchor> {
+    pub fn hit(&self, point: Point<Pixels>, drag: bool) -> Option<Anchor<K>> {
         let hits = self.hits.borrow();
         let hit = hits.iter().min_by_key(|hit| {
             let b = hit.layout.bounds();
@@ -176,7 +185,11 @@ fn extent(row: &Row, offset: usize, line: bool) -> Range<usize> {
     {
         return range.clone();
     }
-    let text = row.text();
+    word(row.text(), offset, line)
+}
+
+/// The word at this place, or the line.
+pub(crate) fn word(text: &str, offset: usize, line: bool) -> Range<usize> {
     let offset = text.floor_char_boundary(offset);
     let separator = |c: char| {
         if line {
@@ -360,8 +373,8 @@ impl Transcript {
 }
 
 #[cfg(test)]
-impl Frame {
-    pub fn position(&self, key: Key, offset: usize) -> Point<Pixels> {
+impl<K: Copy + PartialEq + 'static> Frame<K> {
+    pub fn position(&self, key: K, offset: usize) -> Point<Pixels> {
         let hits = self.hits.borrow();
         let hit = hits
             .iter()
@@ -369,5 +382,9 @@ impl Frame {
             .unwrap();
         let at = hit.layout.position_for_index(offset - hit.base).unwrap();
         at + gpui::point(px(1.), px(5.))
+    }
+
+    pub fn len(&self) -> usize {
+        self.hits.borrow().len()
     }
 }

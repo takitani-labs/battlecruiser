@@ -73,7 +73,11 @@ impl Fixture {
             let (id, call) = next_call(&self.sent);
             if !matches!(
                 call,
-                Call::Draft { .. } | Call::Open { .. } | Call::Close { .. } | Call::Recent
+                Call::Draft { .. }
+                    | Call::Open { .. }
+                    | Call::Close { .. }
+                    | Call::InRepository { .. }
+                    | Call::Recent
             ) {
                 return (id, call);
             }
@@ -467,6 +471,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(3))));
 }
 
+mod changes;
 mod panel;
 mod pictures;
 mod shortcuts;

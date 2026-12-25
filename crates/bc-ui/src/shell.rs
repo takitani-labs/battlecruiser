@@ -437,6 +437,9 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::PickAccount, w, cx| s.pick(Setting::Account, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickModel, w, cx| s.pick(Setting::Model, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickEffort, w, cx| s.pick(Setting::Effort, w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ToggleWorktree, _, cx| {
+            s.pane.update(cx, |pane, cx| pane.toggle_worktree(cx))
+        }))
         .on_action(cx.listener(|s, _: &keys::NextPart, w, cx| s.cycle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))

@@ -144,6 +144,32 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, off: bool, cx: &App) -
         .when(!selected && !off, |d| d.hover(move |s| s.bg(hover)))
 }
 
+/// Where a key takes the cursor of a list.
+#[derive(Clone, Copy)]
+pub enum Move {
+    First,
+    Last,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+}
+
+impl Move {
+    /// From the row `at` in a list that ends with the row `last` and shows `page` of them.
+    pub fn from(self, at: usize, last: usize, page: usize) -> usize {
+        let page = page.max(1);
+        match self {
+            Self::First => 0,
+            Self::Last => last,
+            Self::Up => at.saturating_sub(1),
+            Self::Down => at.saturating_add(1).min(last),
+            Self::PageUp => at.saturating_sub(page),
+            Self::PageDown => at.saturating_add(page).min(last),
+        }
+    }
+}
+
 /// Makes a control reachable by Tab, with a ring that shows for keyboard users only and moves nothing.
 pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
     fn focus_stop(self, cx: &App) -> Self {
@@ -243,6 +269,13 @@ pub fn chip(
     strong: bool,
     cx: &App,
 ) -> Stateful<Div> {
+    pill(id, strong, cx)
+        .child(div().cut().child(label.into()))
+        .child(icon("icons/chevron-down.svg", 14., cx.palette().text_2))
+}
+
+/// The ground of a choice, for one that has no list.
+pub fn pill(id: impl Into<ElementId>, strong: bool, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
     let hover = p.fill_hover;
     div()
@@ -260,8 +293,6 @@ pub fn chip(
         .when(strong, Type::medium)
         .hover(move |s| s.bg(hover))
         .focus_stop(cx)
-        .child(div().cut().child(label.into()))
-        .child(icon("icons/chevron-down.svg", 14., p.text_2))
 }
 
 /// What needs the person or went wrong: its sign, and beside it all there is to say.

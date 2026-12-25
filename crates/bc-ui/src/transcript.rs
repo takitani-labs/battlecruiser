@@ -1,6 +1,6 @@
 //! What was said and done in the open thread.
 
-mod body;
+pub(crate) mod body;
 mod document;
 mod draw;
 mod failure;
@@ -9,6 +9,9 @@ mod markdown;
 mod rows;
 mod selection;
 mod update;
+
+pub(crate) use draw::{ADVANCE, NUMBER, SIGN, code, numbered, visible_line};
+pub(crate) use selection::{Anchor, Frame as Painted, word};
 
 use crate::format::now;
 use crate::keys::{self, context};

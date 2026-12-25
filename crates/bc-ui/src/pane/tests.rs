@@ -23,6 +23,7 @@ mod sending;
 mod settings;
 mod stopping;
 mod two_windows;
+mod worktree;
 
 const ONE: ThreadId = ThreadId(1);
 const TWO: ThreadId = ThreadId(2);
@@ -158,6 +159,9 @@ impl Render for TestShell {
             .on_action(cx.listener(|s, _: &keys::PickEffort, w, cx| {
                 s.0.update(cx, |p, cx| p.pick(Setting::Effort, w, cx))
             }))
+            .on_action(cx.listener(|s, _: &keys::ToggleWorktree, _, cx| {
+                s.0.update(cx, |p, cx| p.toggle_worktree(cx))
+            }))
             .child(self.0.clone())
     }
 }
@@ -230,7 +234,10 @@ impl<'a> Ui<'a> {
     fn next(&self) -> (u64, Call) {
         loop {
             let (id, call) = next_call(&self.calls);
-            if !matches!(call, Call::Close { .. } | Call::Seen { .. }) {
+            if !matches!(
+                call,
+                Call::Close { .. } | Call::Seen { .. } | Call::InRepository { .. }
+            ) {
                 return (id, call);
             }
         }

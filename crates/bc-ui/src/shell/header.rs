@@ -5,7 +5,7 @@ use crate::widgets::avatar;
 
 /// The most that the name of a project takes from the title.
 const PROJECT: f32 = 180.;
-/// With less than this a path says nothing.
+/// With less than this a path or a branch says nothing.
 const PATH: f32 = 80.;
 
 impl Shell {
@@ -18,6 +18,8 @@ impl Shell {
         let store = self.store.read(cx);
         let thread = store.thread(id);
         let project = thread.and_then(|t| store.project(t.project));
+        let worktree = thread.and_then(|t| t.worktree.as_ref());
+        let folder = worktree.map(|w| &w.folder).or(project.map(|p| &p.path));
         let title = div()
             .min_w_0()
             .max_w_full()
@@ -45,6 +47,19 @@ impl Shell {
                     .t14()
                     .bold()
                     .child(t.title.clone())
+            }))
+            .children(worktree.map(|worktree| {
+                div()
+                    .debug_selector(|| "branch".into())
+                    .flex_shrink(50.)
+                    .min_w(px(PATH))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .t12()
+                    .text_color(p.text_2)
+                    .child(icon("bc/worktree.svg", 14., p.text_2))
+                    .child(div().cut().child(worktree.branch.clone()))
             }));
         // It has a second line, out of sight, for the path when there is no room for it.
         let names = div()
@@ -56,7 +71,7 @@ impl Shell {
             .flex_wrap()
             .gap_x(px(12.))
             .child(title.h_full())
-            .children(project.map(|project| {
+            .children(folder.map(|folder| {
                 div()
                     .debug_selector(|| "path".into())
                     .h_full()
@@ -67,7 +82,7 @@ impl Shell {
                     .justify_end()
                     .t12()
                     .text_color(p.text_3)
-                    .child(div().cut().child(short_path(&project.path)))
+                    .child(div().cut().child(short_path(folder)))
             }));
         let buttons: Vec<_> = self.tab_buttons(cx).collect();
         let header = div()

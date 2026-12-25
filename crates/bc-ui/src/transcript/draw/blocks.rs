@@ -1,5 +1,5 @@
 use super::{AGENT, Draw};
-use crate::theme::{COLUMN, CONTROL, LINE, SMALL, UI_FONT};
+use crate::theme::{COLUMN, CONTROL, LINE, Palette, SMALL, UI_FONT};
 use crate::transcript::body::Line;
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind};
@@ -11,6 +11,11 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use pulldown_cmark::Alignment;
+
+/// The width of a letter of code, of the numbers of lines up to 99,999, and of the sign of a line.
+pub(crate) const ADVANCE: f32 = 7.2;
+pub(crate) const NUMBER: f32 = 36.;
+pub(crate) const SIGN: f32 = 26.;
 
 impl Draw<'_, '_> {
     pub(super) fn markdown(&self, segment: &Segment, thinking: bool, last: bool) -> Div {
@@ -190,48 +195,13 @@ impl Draw<'_, '_> {
                 .when(first, |d| d.child(div().flex_none().child("$ ")))
                 .child(self.plain().flex_1().min_h(px(LINE))),
             Format::Diff | Format::Source { .. } => {
-                let (bg, ink, num) = match line.sign {
-                    Some('+') => (p.add_ground, p.add, p.text_2),
-                    Some('-') => (p.del_ground, p.del, p.text_2),
-                    _ => (p.well, p.text_3, p.text_3),
-                };
-                let number = |n: Option<u64>| {
-                    div()
-                        .w(px(36.))
-                        .flex_none()
-                        .text_right()
-                        .text_color(num)
-                        .children(n.map(|n| n.to_string()))
-                };
-                let diff = line.kind == Format::Diff;
-                let row = div()
-                    .w_full()
-                    .flex()
-                    .h(px(LINE))
-                    .bg(bg)
-                    .whitespace_nowrap()
-                    .when(diff, |d| d.child(number(line.old)))
-                    .child(number(line.new))
-                    .child(
-                        div()
-                            .w(px(if diff { 26. } else { 12. }))
-                            .flex_none()
-                            .text_center()
-                            .text_color(ink)
-                            .children(line.sign.map(|c| c.to_string())),
-                    )
-                    .child(div().flex_1().min_w_0().child(self.mono_line(
-                        key,
-                        columns,
-                        usize::from(line.sign.is_some()),
-                        7.2,
-                        LINE,
-                    )));
-                well.child(row)
+                let sign = usize::from(line.sign.is_some());
+                let text = self.mono_line(key, columns, sign, ADVANCE, LINE);
+                well.child(numbered(line, NUMBER, text, p))
             }
             _ => well
                 .px(px(12.))
-                .child(self.mono_line(key, columns, 0, 7.2, LINE)),
+                .child(self.mono_line(key, columns, 0, ADVANCE, LINE)),
         };
         well = self.copy_on_hover(well, key, first);
         div()
@@ -271,7 +241,7 @@ impl Draw<'_, '_> {
         let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
         let left = (offset / px(advance)) as usize;
         let text = self.row.text().get(base..).unwrap_or_default();
-        let (range, origin) = visible_line(text, left);
+        let (range, origin) = visible_line(text, left, 128);
         let line = self
             .range(base + range.start..base + range.end)
             .flex_none()
@@ -341,10 +311,51 @@ impl Draw<'_, '_> {
     }
 }
 
-fn visible_line(text: &str, left: usize) -> (std::ops::Range<usize>, usize) {
+/// A line of a diff or of a file: its numbers and its sign, on the ground that goes with it.
+pub(crate) fn numbered(line: &Line, number: f32, text: Div, p: &Palette) -> Div {
+    let (bg, ink, num) = match line.sign {
+        Some('+') => (p.add_ground, p.add, p.text_2),
+        Some('-') => (p.del_ground, p.del, p.text_2),
+        _ => (p.well, p.text_3, p.text_3),
+    };
+    let number = |n: Option<u64>| {
+        div()
+            .w(px(number))
+            .flex_none()
+            .text_right()
+            .text_color(num)
+            .children(n.map(|n| n.to_string()))
+    };
+    let diff = line.kind == Format::Diff;
+    div()
+        .w_full()
+        .flex()
+        .h(px(LINE))
+        .bg(bg)
+        .whitespace_nowrap()
+        .when(diff, |d| d.child(number(line.old)))
+        .child(number(line.new))
+        .child(
+            div()
+                .w(px(if diff { SIGN } else { 12. }))
+                .flex_none()
+                .text_center()
+                .text_color(ink)
+                .children(line.sign.map(|c| c.to_string())),
+        )
+        .child(div().flex_1().min_w_0().child(text))
+}
+
+/// The bytes to draw of a line that is scrolled to the column `left` and shows `room` of them, and the column where they
+/// begin.
+pub(crate) fn visible_line(
+    text: &str,
+    left: usize,
+    room: usize,
+) -> (std::ops::Range<usize>, usize) {
     let (mut start, mut origin) = (0, 0);
     for (byte, column) in columns(text) {
-        if column > left + 128 {
+        if column > left.saturating_add(room) {
             return (start..byte, origin);
         }
         // GPUI computes tab stops from the beginning of the string it shapes.
@@ -363,9 +374,9 @@ mod tests {
     fn scrolled_lines_start_at_a_tab_stop() {
         let line = "a\t界界\tend";
         for (left, byte, column) in [(3, 0, 0), (7, 2, 4), (10, 8, 8), (12, 9, 12)] {
-            assert_eq!(visible_line(line, left), (byte..line.len(), column));
+            assert_eq!(visible_line(line, left, 128), (byte..line.len(), column));
         }
         let line = format!("a{}end", "界".repeat(300));
-        assert_eq!(visible_line(&line, 590), (0..line.len(), 0));
+        assert_eq!(visible_line(&line, 590, 128), (0..line.len(), 0));
     }
 }

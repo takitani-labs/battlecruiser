@@ -165,6 +165,7 @@ impl Pane {
             .child(self.setting(Setting::Account, name, cx))
             .child(self.setting(Setting::Model, model, cx))
             .child(self.setting(Setting::Effort, effort, cx))
+            .children(self.start(cx))
             .child(
                 button("send", "Send", look, cx)
                     .child(icon("icons/arrow-up.svg", 16., ink))

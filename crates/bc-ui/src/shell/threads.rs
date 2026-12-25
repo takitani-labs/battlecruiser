@@ -3,7 +3,7 @@ use crate::marks::{Mark, mark};
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Type as _, avatar, ring};
+use crate::widgets::{Clock, Move, Type as _, avatar, icon, ring};
 use bc_proto::{Millis, State, Thread, ThreadId};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
@@ -104,15 +104,6 @@ fn matching(order: &[ThreadId], names: &HashMap<ThreadId, Names>, query: &str) -
         .collect()
 }
 
-pub(super) enum Move {
-    First,
-    Last,
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-}
-
 pub(super) struct Threads {
     store: Entity<Store>,
     focus: FocusHandle,
@@ -198,15 +189,7 @@ impl Threads {
         let last = self.shown.len().saturating_sub(1);
         let at = self.position(self.cursor).unwrap_or(0);
         let height = self.scroll.0.borrow().base_handle.bounds().size.height;
-        let page = ((height / px(ROW)) as usize).max(1);
-        let next = match direction {
-            Move::First => 0,
-            Move::Last => last,
-            Move::Up => at.saturating_sub(1),
-            Move::Down => (at + 1).min(last),
-            Move::PageUp => at.saturating_sub(page),
-            Move::PageDown => at.saturating_add(page).min(last),
-        };
+        let next = direction.from(at, last, (height / px(ROW)) as usize);
         self.cursor = self.shown.get(next).copied();
         if self.cursor.is_some() {
             self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
@@ -288,10 +271,17 @@ impl Threads {
             )
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
                     .t12()
-                    .cut()
                     .text_color(p.text_3)
-                    .child(names.account.clone()),
+                    .children(thread.worktree.is_some().then(|| {
+                        div()
+                            .debug_selector(move || format!("worktree of {}", id.0))
+                            .child(icon("bc/worktree.svg", 12., p.text_3))
+                    }))
+                    .child(div().cut().child(names.account.clone())),
             )
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(
