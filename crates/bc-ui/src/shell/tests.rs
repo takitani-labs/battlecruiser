@@ -9,6 +9,7 @@ use bc_proto::{
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, point, size};
 use gpui_component::{Root, theme::ThemeMode};
 use smol::channel::Receiver;
+use std::cell::Cell;
 
 pub(super) fn thread(i: i64) -> Thread {
     Thread {
@@ -145,20 +146,36 @@ pub(super) fn setup(cx: &mut TestAppContext, data: Snapshot) -> (Fixture, &mut V
     )
 }
 
+thread_local!(static FRAMES: Cell<usize> = const { Cell::new(0) });
+
+/// Goes up with every frame of the window.
+struct Counted(Entity<Shell>);
+
+impl Render for Counted {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        FRAMES.set(FRAMES.get() + 1);
+        self.0.clone()
+    }
+}
+
 pub(super) fn mount(
     cx: &mut TestAppContext,
     store: Entity<Store>,
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     cx.update(|cx| {
-        gpui_component::init(cx);
-        crate::theme::apply(ThemeMode::Dark, cx);
-        keys::bind(cx);
+        // Some tests go through several windows.
+        if !cx.has_global::<gpui_component::Theme>() {
+            gpui_component::init(cx);
+            crate::theme::apply(ThemeMode::Dark, cx);
+            keys::bind(cx);
+        }
     });
     let mut out = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
         let shell = cx.new(|cx| Shell::new(store, window, cx));
         out = Some(shell.clone());
-        Root::new(shell, window, cx).bordered(false)
+        let counted = cx.new(|_| Counted(shell));
+        Root::new(counted, window, cx).bordered(false)
     });
     cx.update(|w, _| w.activate_window());
     cx.simulate_resize(size(px(1200.), px(800.)));
@@ -449,6 +466,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(3))));
 }
 
+mod panel;
 mod pictures;
 mod shortcuts;
 

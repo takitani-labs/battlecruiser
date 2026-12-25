@@ -87,9 +87,7 @@ impl Transcript {
     ) -> Self {
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
-                this.seeing = None;
-                this.selection.release();
-                this.clock.set(None, cx);
+                this.rest(cx);
             }
             cx.notify();
         });
@@ -187,6 +185,13 @@ impl Transcript {
                 self.changed(&ConversationEvent::Reset, cx);
             }
         }
+    }
+
+    /// Nobody looks at it.
+    pub fn rest(&mut self, cx: &mut Context<Self>) {
+        self.seeing = None;
+        self.selection.release();
+        self.clock.set(None, cx);
     }
 
     fn conversation(&self) -> Option<&Entity<Conversation>> {

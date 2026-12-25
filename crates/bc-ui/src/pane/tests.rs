@@ -108,6 +108,26 @@ pub(super) fn running(live: Live) -> bc_proto::Transcript {
     }
 }
 
+/// For the tests of the shell.
+impl Pane {
+    pub(crate) fn text(&self, cx: &App) -> String {
+        self.field.read(cx).value().to_string()
+    }
+
+    pub(crate) fn at(&self, cx: &App) -> (usize, gpui::Pixels) {
+        self.transcript.read(cx).at()
+    }
+
+    /// Something in it counts time.
+    pub(crate) fn counts(&self, cx: &App) -> bool {
+        self.status.read(cx).counts() || self.transcript.read(cx).counts()
+    }
+
+    pub(crate) fn last_frame(&self, cx: &App) -> Rc<dyn std::any::Any> {
+        self.transcript.read(cx).last_frame()
+    }
+}
+
 struct TestShell(Entity<Pane>, Rc<Cell<usize>>);
 
 impl Render for TestShell {

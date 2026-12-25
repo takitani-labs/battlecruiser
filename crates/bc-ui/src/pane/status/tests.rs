@@ -1,6 +1,12 @@
 use super::*;
 use bc_proto::{AccountId, Live, Page, Turn, TurnId};
 
+impl StatusLine {
+    pub(crate) fn counts(&self) -> bool {
+        self.clock.runs()
+    }
+}
+
 #[test]
 fn messages_and_priority() {
     let turn = Turn {

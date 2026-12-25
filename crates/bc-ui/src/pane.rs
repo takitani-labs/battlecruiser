@@ -333,6 +333,16 @@ impl Pane {
         self.showing
     }
 
+    pub fn thread(&self) -> Option<Entity<Conversation>> {
+        self.open.as_ref().map(|(thread, _)| thread.clone())
+    }
+
+    /// Something covers it. Nothing here counts time until it is drawn again.
+    pub fn rest(&self, cx: &mut App) {
+        self.status.update(cx, |status, cx| status.rest(cx));
+        self.transcript.update(cx, |view, cx| view.rest(cx));
+    }
+
     fn place(&self) -> Option<Place> {
         self.showing.map(Showing::place)
     }
@@ -467,8 +477,6 @@ impl Pane {
             self.menu = None;
             self.transcript
                 .update(cx, |view, cx| view.focus(window, cx));
-        } else if self.showing.is_some() {
-            self.focus_composer(window, cx);
         }
     }
 

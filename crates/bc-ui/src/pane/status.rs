@@ -164,6 +164,10 @@ impl StatusLine {
             tiles: false,
         }
     }
+
+    pub fn rest(&mut self, cx: &mut Context<Self>) {
+        self.clock.set(None, cx);
+    }
 }
 
 impl Render for StatusLine {
@@ -286,7 +290,7 @@ impl Pane {
         self.status.update(cx, |status, cx| {
             status.line = line;
             if status.line == Line::Idle {
-                status.clock.set(None, cx);
+                status.rest(cx);
             }
             cx.notify();
         });

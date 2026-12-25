@@ -17,6 +17,7 @@ pub(crate) const LOW: f32 = 28.;
 pub(crate) const GUTTER: f32 = 16.;
 /// The bars at the top and the bottom of the window.
 pub(crate) const BAR: f32 = 48.;
+pub(crate) const SIDEBAR: f32 = 304.;
 /// The width of the conversation.
 pub(crate) const COLUMN: f32 = 760.;
 

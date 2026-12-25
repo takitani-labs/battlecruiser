@@ -3,6 +3,7 @@ use super::folders::Finder;
 use super::*;
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
+use crate::panel::TABS;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::rank;
 use crate::store::{CallFailed, Link};
@@ -437,7 +438,7 @@ impl Shell {
         let p = cx.palette();
         let height = (window.viewport_size().height - px(180.)).max(px(96.));
         let wide = window.viewport_size().width >= px(860.);
-        let group = |(title, bindings): &keys::Group| {
+        let group = |(title, bindings): &(&'static str, &[(&'static str, &'static str)])| {
             div()
                 .flex_none()
                 .pb(px(16.))
@@ -454,6 +455,8 @@ impl Shell {
         };
         let groups = keys::SHORTCUTS;
         let (left, right) = groups.split_at(if wide { 3 } else { groups.len() });
+        let tabs: Vec<_> = TABS.iter().map(|about| (about.key, about.name)).collect();
+        let tabs = (!tabs.is_empty()).then(|| group(&("Panel", &tabs)));
         div()
             .key_context(context::KEYS)
             .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.scroll_keys(px(-20.), cx)))
@@ -497,7 +500,12 @@ impl Shell {
                             .flex()
                             .items_start()
                             .gap(px(16.))
-                            .child(div().flex_1().children(left.iter().map(group)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .children(left.iter().map(group))
+                                    .children(tabs),
+                            )
                             .when(wide, |d| {
                                 d.child(div().flex_1().children(right.iter().map(group)))
                             }),

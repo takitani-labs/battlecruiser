@@ -1,7 +1,7 @@
 use super::threads::Move;
 use super::*;
 use crate::format::count;
-use crate::theme::{BAR, HEIGHT};
+use crate::theme::{BAR, HEIGHT, SIDEBAR};
 use crate::widgets::{Look, action, button, field, icon, input, keycap};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 
@@ -147,7 +147,7 @@ impl Shell {
         });
         div()
             .relative()
-            .w(px(304.))
+            .w(px(SIDEBAR))
             .h_full()
             .flex_none()
             .flex()

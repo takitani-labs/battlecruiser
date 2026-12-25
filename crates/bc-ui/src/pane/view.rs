@@ -6,77 +6,17 @@ use super::{
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
-use crate::theme::{BAR, CARD, COLUMN, HEIGHT, Themed as _};
+use crate::theme::{CARD, COLUMN, HEIGHT, Themed as _};
 use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
 use bc_proto::{Call, Place, ProjectId};
 use gpui::{
     Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px, relative,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
 
 impl Pane {
-    fn header(&self, cx: &Context<Self>) -> Div {
-        let p = cx.palette();
-        let store = self.store.read(cx);
-        let header = div()
-            .h(px(BAR))
-            .px(px(24.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .border_b_1()
-            .border_color(p.line)
-            .t12()
-            .text_color(p.text_3);
-        let Some(Showing::Thread(id)) = self.showing else {
-            return header;
-        };
-        let Some(thread) = store.thread(id) else {
-            return header;
-        };
-        let line = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .when_some(store.project(thread.project), |d, project| {
-                d.child(avatar(&project.name, store.tint(project.id), 24., cx))
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(relative(0.25))
-                            .cut()
-                            .t13()
-                            .medium()
-                            .text_color(p.text_2)
-                            .child(project.name.clone()),
-                    )
-                    .child(icon("icons/chevron-right.svg", 14., p.text_3))
-            })
-            .child(
-                div()
-                    .cut()
-                    .t14()
-                    .bold()
-                    .text_color(p.text)
-                    .child(thread.title.clone()),
-            )
-            .when_some(store.project(thread.project), |d, project| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .max_w(relative(0.4))
-                        .ml_auto()
-                        .cut()
-                        .child(short_path(&project.path)),
-                )
-            });
-        header.child(line)
-    }
-
     fn new_thread(&self, id: ProjectId, cx: &Context<Self>) -> Div {
         let store = self.store.read(cx);
         let Some(project) = store.project(id) else {
@@ -346,7 +286,7 @@ impl Render for Pane {
             Showing::Thread(_) => {
                 let transcript = AnyView::from(self.transcript.clone())
                     .cached(StyleRefinement::default().size_full());
-                pane.child(self.header(cx)).child(
+                pane.child(
                     area.debug_selector(|| "transcript".into())
                         .child(transcript),
                 )

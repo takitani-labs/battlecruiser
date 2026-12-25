@@ -18,6 +18,23 @@ const THREAD: ThreadId = ThreadId(1);
 const TURN: TurnId = TurnId(10);
 const ITEM: ItemId = ItemId(11);
 
+impl Transcript {
+    /// The row at the top, and how much of it is above.
+    pub(crate) fn at(&self) -> (usize, Pixels) {
+        let top = self.list.logical_scroll_top();
+        (top.item_ix, top.offset_in_item)
+    }
+
+    pub(crate) fn counts(&self) -> bool {
+        self.clock.runs()
+    }
+
+    /// Another one after each draw.
+    pub(crate) fn last_frame(&self) -> Rc<dyn std::any::Any> {
+        self.frame.clone()
+    }
+}
+
 struct Fixture {
     store: Entity<Store>,
     view: Entity<Transcript>,

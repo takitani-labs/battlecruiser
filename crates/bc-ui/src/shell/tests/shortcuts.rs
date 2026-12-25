@@ -114,11 +114,11 @@ use bc_proto::{
     PendingState, Question, RequestId, Transcript, Turn, TurnId,
 };
 
-const ONE: ThreadId = ThreadId(1);
-const TWO: ThreadId = ThreadId(2);
+pub(super) const ONE: ThreadId = ThreadId(1);
+pub(super) const TWO: ThreadId = ThreadId(2);
 
 impl Fixture {
-    fn opened(&self, thread: ThreadId, t: Transcript, cx: &mut VisualTestContext) {
+    pub(super) fn opened(&self, thread: ThreadId, t: Transcript, cx: &mut VisualTestContext) {
         loop {
             let (id, call) = next_call(&self.sent);
             match call {

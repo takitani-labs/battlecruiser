@@ -9,6 +9,7 @@ pub mod link;
 mod marks;
 mod names;
 mod pane;
+mod panel;
 mod picker;
 mod picture;
 mod previews;
