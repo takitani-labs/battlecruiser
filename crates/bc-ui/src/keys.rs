@@ -46,6 +46,10 @@ actions!(
         Descend,
         Ascend,
         AddFolder,
+        /// In a terminal, where the keys without Shift are the program's.
+        CopyText,
+        PasteText,
+        EndShell,
     ]
 );
 
@@ -76,6 +80,8 @@ pub(crate) mod context {
     pub const PANEL: &str = "Panel";
     /// It gets every key for itself but those that `bind` keeps for the window everywhere.
     pub const TERMINAL: &str = "Terminal";
+    /// A terminal too, but also when no shell runs in it.
+    pub const SCREEN: &str = "Screen";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -199,6 +205,16 @@ pub fn bind(cx: &mut App) {
         CopyRow,
         Some(context::TRANSCRIPT),
     )]);
+
+    let screen = Some(context::SCREEN);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-c", CopyText, screen),
+        KeyBinding::new("shift-insert", PasteText, screen),
+        KeyBinding::new("ctrl-shift-v", PasteText, screen),
+        KeyBinding::new("ctrl-shift-q", EndShell, screen),
+        KeyBinding::new("shift-pageup", PageUp, screen),
+        KeyBinding::new("shift-pagedown", PageDown, screen),
+    ]);
 
     // The card has a text field too, where these are letters.
     let card = format!("{} && !Input", context::CARD);
@@ -361,6 +377,16 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Home, End", "First or last row"),
             ("Enter", "Open or expand"),
             ("Ctrl+C", "Copy a transcript row"),
+        ],
+    ),
+    (
+        "Terminal",
+        &[
+            ("Ctrl+Shift+C", "Copy the selection, or all in sight"),
+            ("Ctrl+Shift+V", "Paste text, as does Shift+Insert"),
+            ("Shift+PageUp", "Scroll up a page"),
+            ("Shift+PageDown", "Scroll down a page"),
+            ("Ctrl+Shift+Q", "End the shell"),
         ],
     ),
     (

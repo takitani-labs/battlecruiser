@@ -469,6 +469,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
 mod panel;
 mod pictures;
 mod shortcuts;
+mod terminal;
 
 #[gpui::test]
 fn project_chooser_pages_and_filters_all_projects(cx: &mut TestAppContext) {

@@ -1,7 +1,8 @@
 //! `BC_BENCH` runs steps in a normal release window after the first snapshot, then quits.
 //! For example, `open:10,load:10,key:shift-f6:1,wait:500,scroll:600:300:300:160,idle:10000`.
 //! `load` fetches every page. `scroll` sends a wheel event per frame at x:y, count times,
-//! by dy pixels. `key:ctrl-k:1` presses a key per frame, count times. With `BC_BENCH_FAKE=1`,
+//! by dy pixels. `key:ctrl-k:1` presses a key per frame, count times. `echo:a:100` waits each time until what the key
+//! changed is drawn, and reports how long that took. With `BC_BENCH_FAKE=1`,
 //! `send:8` measures a complete answer in thread 8, and `paste:8` sends the picture on the clipboard there.
 //! `launch` alone reports the renderer and leaves the window up for memory sampling.
 
@@ -9,7 +10,7 @@ use crate::pane::Showing;
 use crate::shell::Shell;
 use crate::store::{ConversationEvent, Loaded, Store};
 use bc_proto::{Call, Content, Outcome, Prompt, Reply, RequestId, ThreadId, Transcript, home};
-use gpui::profiler::{FrameTimingCollector, set_frame_trace_enabled};
+use gpui::profiler::{FrameTiming, FrameTimingCollector, set_frame_trace_enabled};
 use gpui::{
     App, AsyncWindowContext, Entity, Keystroke, Modifiers, PlatformInput, ScrollDelta,
     ScrollWheelEvent, TouchPhase, Window, point, px,
@@ -119,6 +120,30 @@ async fn do_step(
             }
             "key"
         }
+        ["echo", key, count] => {
+            let key = Keystroke::parse(key).ok()?;
+            let mut times = vec![];
+            for n in 0..count.parse::<u32>().ok()? {
+                // At every moment between two frames of the screen.
+                pause(20 + n % 17, cx).await;
+                frames.collect_unseen();
+                let start = Instant::now();
+                cx.update(|window, cx| window.dispatch_keystroke(key.clone(), cx))
+                    .ok()?;
+                let drawn = loop {
+                    if let Some(frame) = frames.collect_unseen().first() {
+                        break frame.draw_end;
+                    }
+                    if start.elapsed() > Duration::from_secs(5) {
+                        return None;
+                    }
+                    pause(1, cx).await;
+                };
+                times.push(drawn.duration_since(start).as_secs_f64() * 1e3);
+            }
+            report("echo", times);
+            return Some(());
+        }
         ["send", id] => {
             stream(ThreadId(id.parse().ok()?), store, cx).await?;
             "send"
@@ -130,26 +155,27 @@ async fn do_step(
         }
         _ => return None,
     };
-    let mut draws: Vec<f64> = frames
-        .collect_unseen()
-        .iter()
-        .map(|frame| frame.draw_duration().as_secs_f64() * 1e3)
-        .collect();
-    draws.sort_by(f64::total_cmp);
+    let draws = frames.collect_unseen();
+    let time = |frame: &FrameTiming| frame.draw_duration().as_secs_f64() * 1e3;
+    report(name, draws.iter().map(time).collect());
+    Some(())
+}
+
+fn report(step: &str, mut times: Vec<f64>) {
+    times.sort_by(f64::total_cmp);
     let at = |share: usize| {
-        draws
-            .get((draws.len() * share).div_ceil(100).checked_sub(1)?)
+        times
+            .get((times.len() * share).div_ceil(100).checked_sub(1)?)
             .copied()
     };
     let line = json!({
-        "step": name,
-        "draws": draws.len(),
+        "step": step,
+        "draws": times.len(),
         "p50_ms": at(50),
         "p95_ms": at(95),
-        "max_ms": draws.last(),
+        "max_ms": times.last(),
     });
     println!("{line}");
-    Some(())
 }
 
 async fn load(
