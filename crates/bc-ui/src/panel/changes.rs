@@ -352,10 +352,7 @@ impl Changes {
             }
             return;
         }
-        let height = self.scroll.0.borrow().base_handle.bounds().size.height;
-        let last = self.files().len().saturating_sub(1);
-        self.cursor = to.from(self.cursor, last, (height / px(ROW)) as usize);
-        self.reveal();
+        self.cursor = to.go(self.cursor, self.files().len(), ROW, &self.scroll);
         cx.notify();
     }
 

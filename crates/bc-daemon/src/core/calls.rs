@@ -146,10 +146,7 @@ impl Core {
                 self.out.push(Out::Scan);
                 Ok(Reply::Shell(shell))
             }
-            Call::Open { thread }
-            | Call::Older { thread, .. }
-            | Call::Changes { thread }
-            | Call::Diff { thread, .. }
+            Call::Open { thread } | Call::Older { thread, .. }
                 if !self.exists(Place::Thread(thread))? =>
             {
                 Err(error(ErrorCode::NotFound))
@@ -204,6 +201,11 @@ impl Core {
                 }
                 None => Err(error(ErrorCode::NotFound)),
             },
+            Call::Changes { thread } | Call::Diff { thread, .. }
+                if !self.exists(Place::Thread(thread))? =>
+            {
+                Err(error(ErrorCode::NotFound))
+            }
             Call::Changes { thread } => return self.look(token, thread, None),
             Call::Diff { thread, path, from } => {
                 return self.look(token, thread, Some((path, from)));

@@ -7,9 +7,9 @@ pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _, Global, Hsla,
-    InteractiveElement, IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Svg, Task, WeakEntity, Window, anchored, deferred, div,
-    point, prelude::FluentBuilder as _, px, svg,
+    InteractiveElement, IntoElement, ParentElement as _, Pixels, ScrollStrategy, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle, WeakEntity,
+    Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
@@ -156,17 +156,21 @@ pub enum Move {
 }
 
 impl Move {
-    /// From the row `at` in a list that ends with the row `last` and shows `page` of them.
-    pub fn from(self, at: usize, last: usize, page: usize) -> usize {
-        let page = page.max(1);
-        match self {
+    /// From the row `at` of so many that are `height` high. The one it leads to comes into sight.
+    pub fn go(self, at: usize, rows: usize, height: f32, list: &UniformListScrollHandle) -> usize {
+        let last = rows.saturating_sub(1);
+        let seen = list.0.borrow().base_handle.bounds().size.height;
+        let page = ((seen / px(height)) as usize).max(1);
+        let row = match self {
             Self::First => 0,
             Self::Last => last,
             Self::Up => at.saturating_sub(1),
             Self::Down => at.saturating_add(1).min(last),
             Self::PageUp => at.saturating_sub(page),
             Self::PageDown => at.saturating_add(page).min(last),
-        }
+        };
+        list.scroll_to_item(row, ScrollStrategy::Nearest);
+        row
     }
 }
 

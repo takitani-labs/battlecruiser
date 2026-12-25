@@ -1,4 +1,4 @@
-use crate::theme::{ADVANCE, CODE, GUTTER, LINE, MONO_FONT, Palette};
+use crate::theme::{ADVANCE, GUTTER, LINE, MONO, MONO_FONT, Palette};
 use crate::transcript::body::{Body, Content, Line};
 use crate::transcript::{NUMBER, SIGN, colours, visible_line};
 use bc_proto::Format;
@@ -55,7 +55,7 @@ fn pieces(part: &Range<usize>, at: [&Range<usize>; 2]) -> impl Iterator<Item = R
 
 fn shape(text: String, runs: &[TextRun], window: &Window) -> ShapedLine {
     let system = window.text_system();
-    system.shape_line(text.into(), px(CODE), runs, None)
+    system.shape_line(text.into(), px(MONO), runs, None)
 }
 
 impl Row {
