@@ -110,8 +110,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
 }
 
 use bc_proto::{
-    Activity, Answer, Ask, AskId, Choice, End, Failure, Live, Model, OpenAsk, Outcome, Pending,
-    PendingState, Question, RequestId, Transcript, Turn, TurnId,
+    Activity, Answer, Ask, AskId, Change, Choice, End, Failure, Live, Model, OpenAsk, Outcome,
+    Pending, PendingState, Question, RequestId, Transcript, Turn, TurnId,
 };
 
 const ONE: ThreadId = ThreadId(1);
@@ -296,6 +296,44 @@ fn clicking_a_waiting_thread_shows_its_question_without_stealing_focus(cx: &mut 
     focused(cx, context::COMPOSER);
     key(cx, "enter");
     app.sent(TWO, "a");
+}
+
+#[gpui::test]
+fn a_dialog_does_not_lead_to_a_question_that_nobody_saw(cx: &mut TestAppContext) {
+    let asks = |id| Live {
+        asks: vec![OpenAsk {
+            id: AskId(id),
+            ask: Ask::Approval {
+                title: "Run a command".into(),
+                subject: "ls".into(),
+                reason: String::new(),
+            },
+        }],
+        ..Default::default()
+    };
+    for over in ["ctrl-/", "ctrl-shift-n", "f2"] {
+        for (then, part) in [(7, context::CARD), (8, context::COMPOSER)] {
+            let (app, cx) = setup(cx, snapshot(2));
+            let opened = Transcript {
+                live: asks(7),
+                ..Default::default()
+            };
+            app.opened(ONE, opened, cx);
+            key(cx, "ctrl-j");
+            focused(cx, context::CARD);
+            key(cx, over);
+            let change = Change {
+                thread: ONE,
+                turns: vec![],
+                items: vec![],
+                removed: vec![],
+                live: Some(asks(then)),
+            };
+            app.push(ServerMsg::Change(change), cx);
+            key(cx, "escape");
+            focused(cx, part);
+        }
+    }
 }
 
 #[gpui::test]
