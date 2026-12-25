@@ -16,7 +16,7 @@ use crate::store::{Link, StoreEvent};
 use crate::theme::{GUTTER, LOW, Themed as _};
 use crate::widgets::{Look, Type as _, action, icon, keycap, keycap_on_primary};
 use bc_proto::ThreadId;
-use bc_proto::terminal::{Call, Colors, Cursor, Input, Row, Screen};
+use bc_proto::terminal::{Call, Colors, Cursor, Row, Screen};
 use gpui::{
     AnyElement, InteractiveElement as _, IntoElement, KeyContext, MouseButton, ParentElement as _,
     Point, StatefulInteractiveElement as _, Task, div, prelude::FluentBuilder as _, px,
@@ -30,7 +30,6 @@ use select::Selection;
 #[cfg(test)]
 use select::Spot;
 use smol::channel::Sender;
-use std::time::Duration;
 
 pub const ABOUT: About = About {
     tab: Tab::Terminal,
@@ -40,9 +39,6 @@ pub const ABOUT: About = About {
     says: |thread, store| store.runs_program(thread.thread()).then(|| "●".into()),
     make: make::<Terminal>,
 };
-
-/// Whoever goes through the threads with a key that stays down does not ask about each.
-const SOON: Duration = Duration::from_millis(100);
 
 #[derive(Debug, PartialEq)]
 enum State {
@@ -72,6 +68,8 @@ pub struct Terminal {
     marked: String,
     /// Beside the button at the bottom.
     notice: Option<SharedString>,
+    /// Whether to end the shell with its program. The next press does it, and any other one drops this.
+    asked: Option<Subscription>,
     /// Part of a line that the wheel has yet to scroll.
     wheel: f32,
     /// Where the pointer is while its button is down.
@@ -80,9 +78,6 @@ pub struct Terminal {
 
     /// To ask for the shell, or to start it, as soon as the size is known.
     wants: Option<bool>,
-    /// Typed before that.
-    early: Vec<Input>,
-    soon: Option<Task<()>>,
     listening: Option<Task<()>>,
     /// Goes when the last update is on the screen.
     unpainted: Option<Sender<()>>,
@@ -112,12 +107,11 @@ impl View for Terminal {
             selection: None,
             marked: String::new(),
             notice: None,
+            asked: None,
             wheel: 0.,
             pointer: None,
             pulling: None,
             wants: None,
-            early: vec![],
-            soon: None,
             listening: None,
             unpainted: None,
             loading: None,
@@ -133,9 +127,9 @@ impl View for Terminal {
                 drop(self.call(Call::Close, cx));
             }
             self.watching.clear();
-            self.early.clear();
             self.marked.clear();
-            (self.wants, self.soon, self.pointer, self.pulling) = (None, None, None, None);
+            (self.wants, self.asked) = (None, None);
+            (self.pointer, self.pulling) = (None, None);
             (self.loading, self.resizing, self.unpainted) = (None, None, None);
             return;
         }
@@ -151,16 +145,14 @@ impl View for Terminal {
             cx.on_blur(focus, window, |_, _, cx| cx.notify()),
             cx.observe_window_activation(window, |_, _, cx| cx.notify()),
         ];
-        self.soon = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SOON).await;
-            let _ = this.update(cx, |this, cx| this.attach(false, cx));
-        }));
+        (self.wants, self.notice) = (Some(false), None);
+        cx.notify();
     }
 
     fn opened(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         // The last screen of one that ended stays while somebody looks at it.
-        let came = self.soon.is_some() || self.wants.is_some();
-        if came || !matches!(self.state, State::Up | State::Starting | State::Ended) {
+        if self.wants.is_some() || !matches!(self.state, State::Up | State::Starting | State::Ended)
+        {
             self.attach(true, cx);
         }
     }
@@ -193,16 +185,16 @@ impl Terminal {
     fn measured(&mut self, cells: Cells, cx: &mut Context<Self>) {
         self.tell_colors(cx);
         let before = self.cells.replace(cells).map(|cells| cells.size);
-        if before == Some(cells.size) {
-            return;
+        let is_new = before != Some(cells.size);
+        if is_new {
+            self.place.change(|place| {
+                place.height = cells.size.rows.into();
+                place.follow(&self.screen);
+            });
         }
-        self.place.change(|place| {
-            place.height = cells.size.rows.into();
-            place.follow(&self.screen);
-        });
         if self.wants.is_some() {
             self.connect(cx);
-        } else {
+        } else if is_new {
             self.resize(cx);
         }
     }
@@ -290,6 +282,7 @@ impl Terminal {
         let below = self.place.get().below();
         match (&self.state, &self.notice) {
             (State::Ended, _) => Some("The shell ended.".into()),
+            _ if self.asked.is_some() => Some("A program runs in it. Once more ends both.".into()),
             (_, Some(notice)) => Some(notice.clone()),
             _ => (below > 0).then(|| format!("{} below", counted(below, "line")).into()),
         }
@@ -306,11 +299,14 @@ impl Terminal {
                 .t12()
         };
         let button = match self.state {
-            State::Up => Some(button("end shell").child("End shell").on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.end(&keys::EndShell, window, cx);
-                },
-            ))),
+            State::Up => Some(
+                button("end shell")
+                    .child("End shell")
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| this.keep(cx)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.end(&keys::EndShell, window, cx);
+                    })),
+            ),
             State::Ended => Some(
                 button("new shell")
                     .child("Start a new one")

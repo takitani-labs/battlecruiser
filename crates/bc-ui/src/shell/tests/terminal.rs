@@ -4,6 +4,7 @@ use super::*;
 use crate::keys::context::TERMINAL;
 use crate::panel::Tab;
 use crate::panel::terminal::{LAID, Terminal};
+use crate::panel::tests::Sample;
 use crate::theme::LINE;
 use bc_proto::terminal::{
     self as proto, Colors, Cursor, Frame, Input, Key, Lines, MAX_LINES, Mods, Row, Run, Screen,
@@ -17,6 +18,7 @@ use gpui::{
 use gpui_component::theme::ThemeMode;
 use std::time::Duration;
 
+mod keyboard;
 mod mouse;
 
 const OPEN: &str = "ctrl-shift-t";
@@ -167,12 +169,6 @@ fn pressed(key: Key, shift: bool, ctrl: bool) -> proto::Call {
     proto::Call::Input(Input::Key { key, mods })
 }
 
-/// Until a tab that came along asks for its shell.
-fn wait(cx: &mut VisualTestContext) {
-    cx.executor().advance_clock(Duration::from_millis(100));
-    cx.run_until_parked();
-}
-
 /// A window with two threads.
 fn window(cx: &mut TestAppContext, width: f32) -> (Fixture, Host, &mut VisualTestContext) {
     let (app, cx) = setup(cx, snapshot(5));
@@ -225,6 +221,17 @@ impl Fixture {
 fn cell(app: &Fixture, cx: &mut VisualTestContext, column: f32, row: f32) -> Point<Pixels> {
     let (origin, width) = app.terminal(cx).read_with(cx, |view, _| view.first_cell());
     origin + point(width * (column + 0.5), px(LINE * (row + 0.5)))
+}
+
+/// Over the twelfth column of the fifth row, both from 0.
+fn wheel(app: &Fixture, by: f32, cx: &mut VisualTestContext) {
+    let position = cell(app, cx, 12., 5.);
+    let delta = ScrollDelta::Pixels(point(px(0.), px(by)));
+    cx.simulate_event(ScrollWheelEvent {
+        position,
+        delta,
+        ..Default::default()
+    });
 }
 
 /// A frame that takes the view from the last one does not know its parts.
@@ -372,7 +379,15 @@ fn the_keys_for_the_next_thread_lead_out_of_a_shell(cx: &mut TestAppContext) {
             focused(cx, TERMINAL);
             key(cx, next);
             assert_ne!(app.showing(cx), Some(Showing::Thread(ONE)));
-            assert_eq!(host.serve(&app, cx), [proto::Call::Close], "{next}");
+            let asked = host.serve(&app, cx);
+            // Beside the conversation the tab comes along.
+            match size {
+                WIDE => assert!(matches!(
+                    asked[..],
+                    [proto::Call::Close, proto::Call::Show(_)]
+                )),
+                _ => assert_eq!(asked, [proto::Call::Close], "{next}"),
+            }
         }
     }
 }
@@ -421,11 +436,9 @@ fn after_a_shell_escape_does_what_the_status_line_says(cx: &mut TestAppContext) 
 fn a_shell_goes_on_behind_the_conversation_of_another_thread(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 100);
     resize(cx, TILED);
-    wait(cx);
     host.serve(&app, cx);
     assert_eq!(app.tab(cx), Some(Tab::Terminal));
     key(cx, "ctrl-tab");
-    wait(cx);
     assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
     assert_eq!(app.tab(cx), None);
     focused(cx, context::COMPOSER);
@@ -433,11 +446,9 @@ fn a_shell_goes_on_behind_the_conversation_of_another_thread(cx: &mut TestAppCon
     host.lines.push(row("done meanwhile", false));
     // There is no room for it yet.
     key(cx, "ctrl-shift-tab");
-    wait(cx);
     assert_eq!(app.tab(cx), None);
     assert_eq!(host.serve(&app, cx), []);
     resize(cx, WIDE);
-    wait(cx);
     // It asks for the shell that runs, and starts none.
     let asked = host.serve(&app, cx);
     assert!(matches!(asked[..], [proto::Call::Show(_)]), "{asked:?}");
@@ -452,15 +463,16 @@ fn a_shell_goes_on_behind_the_conversation_of_another_thread(cx: &mut TestAppCon
 fn another_thread_shows_its_shell_or_offers_one(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 3);
     press(cx, "field");
-    // Nothing is asked about a thread that only passes.
+    host.up = false;
+    // The next thread shows its own at once, and none stays open behind it.
     for thread in ["ctrl-2", "ctrl-3", "ctrl-4", "ctrl-2"] {
         key(cx, thread);
+        let asked = host.serve(&app, cx);
+        assert!(
+            matches!(asked[..], [proto::Call::Close, proto::Call::Show(_)]),
+            "{asked:?}"
+        );
     }
-    assert_eq!(host.serve(&app, cx), [proto::Call::Close]);
-    host.up = false;
-    wait(cx);
-    let asked = host.serve(&app, cx);
-    assert!(matches!(asked[..], [proto::Call::Show(_)]), "{asked:?}");
     assert!(part(&app, cx, "start shell").is_some());
     focused(cx, context::COMPOSER);
     // Keys do nothing there, but those of the window work, and Enter starts one.
@@ -476,7 +488,6 @@ fn another_thread_shows_its_shell_or_offers_one(cx: &mut TestAppContext) {
     // The other one has its own still.
     press(cx, "field");
     key(cx, "ctrl-1");
-    wait(cx);
     let asked = host.serve(&app, cx);
     assert!(
         matches!(asked[..], [proto::Call::Close, proto::Call::Show(_)]),
@@ -503,8 +514,9 @@ fn when_the_shell_ends_its_last_screen_stays_until_enter(cx: &mut TestAppContext
     assert_eq!(says, "The shell ended.");
     assert!(part(&app, cx, "end shell").is_none());
     // It can still be copied.
+    mouse::clicks(&app, cx, 1., f32::from(host.size.rows) - 1., 3);
     key(cx, "ctrl-shift-c");
-    assert!(app.copied(cx).unwrap().ends_with("line 99"));
+    assert_eq!(app.copied(cx).unwrap(), "line 99");
     // Whoever comes back to it sees it too.
     key(cx, &format!("ctrl-k {OPEN}"));
     assert_eq!(host.serve(&app, cx), []);
@@ -670,18 +682,41 @@ fn what_somebody_reads_stays_until_they_type(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_moves_up_stays_in_sight_before_the_daemon_says_it_again(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 200);
+    // Half of what is in sight then is still on the screen.
+    let half = u64::from(host.size.rows) / 2;
+    wheel(&app, LINE * half as f32, cx);
+    host.serve(&app, cx);
+    let view = app.terminal(cx);
+    let seen = |cx: &VisualTestContext| {
+        let text = view.read_with(cx, |view, _| view.text_in_sight());
+        (app.sees(cx).0, text)
+    };
+    let before = seen(cx);
+    let first = before.0;
+    let all: Vec<_> = (first..first + u64::from(host.size.rows))
+        .map(|i| format!("line {i}"))
+        .collect();
+    assert_eq!(before.1, all.join("\n"));
+    host.lines
+        .extend((0..half).map(|i| row(&format!("more {i}"), false)));
+    // The update alone. What the window asks for then has no answer yet.
+    let screen = host.screen();
+    let news = screen.since(&host.shown).unwrap();
+    host.shown = screen;
+    let id = host.next.take().unwrap();
+    app.push(done(id, Ok(Reply::Terminal(news))), cx);
+    assert_eq!(seen(cx), before);
+    host.serve(&app, cx);
+    assert_eq!(seen(cx), before);
+}
+
+#[gpui::test]
 fn the_wheel_scrolls_and_sends_arrows_to_a_full_screen_program(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 200);
     let end = app.sees(cx).0;
-    let wheel = |by: f32, cx: &mut VisualTestContext| {
-        let position = part(&app, cx, "screen").unwrap().center();
-        let delta = ScrollDelta::Pixels(point(px(0.), px(by)));
-        cx.simulate_event(ScrollWheelEvent {
-            position,
-            delta,
-            ..Default::default()
-        });
-    };
+    let wheel = |by: f32, cx: &mut VisualTestContext| wheel(&app, by, cx);
     wheel(LINE * 3., cx);
     assert_eq!(app.sees(cx).0, end - 3);
     // Parts of a line add up.
@@ -803,8 +838,6 @@ fn without_a_connection_only_a_start_fails(cx: &mut TestAppContext) {
     });
     press(cx, "field");
     key(cx, "ctrl-2");
-    cx.executor().advance_clock(Duration::from_millis(100));
-    cx.run_until_parked();
     let failed = |cx: &mut VisualTestContext| {
         let view = app.terminal(cx);
         view.read_with(cx, |view, _| view.failed().map(str::to_owned))
@@ -838,6 +871,22 @@ fn it_draws_once_for_an_update_and_not_at_all_without(cx: &mut TestAppContext) {
     let before = FRAMES.get();
     host.print(&["more"], &app, cx);
     assert_eq!(FRAMES.get(), before);
+}
+
+#[gpui::test]
+fn what_nobody_sees_asks_for_nothing_more(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 3);
+    let view = app.terminal(cx);
+    let sees = |cx: &VisualTestContext| view.read_with(cx, |view, _| view.text_in_sight());
+    host.print(&["one"], &app, cx);
+    // The window paints it no more, as when no part of the window is in sight.
+    cx.update(|w, cx| app.shell.update(cx, |s, cx| s.panel.put::<Sample>(w, cx)));
+    app.shell.update(cx, |_, cx| cx.notify());
+    // It has asked for the next one already, and leaves that as it is.
+    host.print(&["two"], &app, cx);
+    host.print(&["three"], &app, cx);
+    assert!(sees(cx).ends_with("one\ntwo"));
+    assert!(host.next.is_none());
 }
 
 #[gpui::test]

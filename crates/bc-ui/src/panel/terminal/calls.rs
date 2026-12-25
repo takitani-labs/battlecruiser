@@ -1,7 +1,7 @@
 //! What is asked of the daemon, and what becomes of its answers.
 
 use super::inks;
-use super::select::{Spot, text};
+use super::select::{Selection, Spot, text};
 use super::{State, Terminal};
 use crate::store::{Answered, CallFailed};
 use crate::theme::Themed as _;
@@ -26,7 +26,6 @@ impl Terminal {
 
     /// Shows the shell of the thread. Without one it starts one or says so.
     pub(super) fn attach(&mut self, start: bool, cx: &mut Context<Self>) {
-        self.soon = None;
         self.notice = None;
         self.wants = Some(start);
         if start {
@@ -44,9 +43,6 @@ impl Terminal {
         self.wants = None;
         let open = if start { Call::Open } else { Call::Show };
         let mut answer = Box::pin(self.call(open(cells.size), cx));
-        for input in std::mem::take(&mut self.early) {
-            self.tell(input, cx);
-        }
         self.listening = Some(cx.spawn(async move |this, cx| {
             let mut first = true;
             let mut painted: Option<Receiver<()>> = None;
@@ -124,7 +120,7 @@ impl Terminal {
 
     fn ended(&mut self) {
         self.state = State::Ended;
-        self.notice = None;
+        (self.notice, self.asked) = (None, None);
         self.marked.clear();
         self.loading = None;
         self.screen.frame.ended = true;
@@ -140,14 +136,9 @@ impl Terminal {
         } else if !place.is_at_end() {
             self.past.keep(&self.screen, new.top);
         }
-        if let Some(selection) = &self.selection {
-            let changed = update.rows.iter();
-            let mut changed = changed.filter_map(|(at, _)| new.top.checked_add((*at).into()));
-            let gone = selection.range.start.line < new.oldest;
-            if others || gone || changed.any(|line| selection.has(line)) {
-                self.selection = None;
-            }
-        }
+        // A program can write into it meanwhile. It stays on its cells.
+        let gone = |all: &mut Selection| others || all.range.start.line < new.oldest;
+        self.selection.take_if(gone);
         self.screen.apply(update);
         self.place.change(|place| place.follow(&self.screen));
         if self.place.get().is_at_end() {

@@ -13,7 +13,13 @@ fn release(app: &Fixture, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn clicks(app: &Fixture, cx: &mut VisualTestContext, column: f32, row: f32, times: usize) {
+pub(super) fn clicks(
+    app: &Fixture,
+    cx: &mut VisualTestContext,
+    column: f32,
+    row: f32,
+    times: usize,
+) {
     let position = cell(app, cx, column, row);
     cx.simulate_event(MouseDownEvent {
         position,
@@ -47,24 +53,65 @@ fn a_drag_selects_and_the_key_copies(cx: &mut TestAppContext) {
     clicks(&app, cx, 1., 2., 3);
     key(cx, "ctrl-shift-c");
     assert_eq!(app.copied(cx).unwrap(), "cc -o src/main.o");
-    // A program writes over it.
-    host.lines[2] = row("other", false);
+}
+
+#[gpui::test]
+fn a_selection_stays_on_its_cells_until_its_lines_are_gone(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 100);
+    let selects = |cx: &VisualTestContext| {
+        let view = app.terminal(cx);
+        view.read_with(cx, |view, _| view.has_selection())
+    };
+    let copied = |cx: &mut VisualTestContext| {
+        key(cx, "ctrl-shift-c");
+        app.copied(cx).unwrap()
+    };
+    let at = host.lines.len() - usize::from(host.size.rows);
+    // As `top` does, also while the button is down.
+    drag(&app, cx, (0., 1.), (3., 1.));
+    for i in 0..=20 {
+        host.lines[at + 1] = row(&format!("load {i:02}"), false);
+        host.serve(&app, cx);
+    }
+    let to = cell(&app, cx, 6.6, 1.);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    release(&app, cx);
+    assert_eq!(copied(cx), "load 20");
+    host.lines[at + 1] = row("load 21", false);
     host.serve(&app, cx);
-    assert!(
-        !app.terminal(cx)
-            .read_with(cx, |view, _| view.has_selection())
-    );
-    // Without one it is all that is in sight, and a click selects nothing.
-    clicks(&app, cx, 1., 0., 1);
-    assert!(
-        !app.terminal(cx)
-            .read_with(cx, |view, _| view.has_selection())
-    );
+    assert_eq!(copied(cx), "load 21");
+    // It moves up with its line, out of sight.
+    let more: Vec<_> = (0..200).map(|i| format!("more {i}")).collect();
+    let more: Vec<_> = more.iter().map(String::as_str).collect();
+    host.print(&more, &app, cx);
     key(cx, "ctrl-shift-c");
-    assert_eq!(
-        app.copied(cx).unwrap(),
-        "make all\ncc -o src/ma\nother\ndone\nmore"
-    );
+    host.serve(&app, cx);
+    assert_eq!(app.copied(cx).unwrap(), "load 21");
+    host.oldest = at as u64 + 1;
+    host.print(&["one"], &app, cx);
+    assert!(selects(cx));
+    host.oldest += 1;
+    host.print(&["two"], &app, cx);
+    assert!(!selects(cx));
+    // A program that covers the lines is not what was selected.
+    clicks(&app, cx, 1., 0., 2);
+    host.alternate = true;
+    host.serve(&app, cx);
+    assert!(!selects(cx));
+}
+
+#[gpui::test]
+fn without_a_selection_nothing_is_copied(cx: &mut TestAppContext) {
+    let (app, _host, cx) = running(cx, 9);
+    cx.write_to_clipboard(ClipboardItem::new_string("precious".into()));
+    clicks(&app, cx, 1., 0., 1);
+    key(cx, "ctrl-shift-c");
+    assert_eq!(app.copied(cx).unwrap(), "precious");
+    assert_eq!(app.sees(cx).1, "Nothing is selected.");
+    clicks(&app, cx, 1., 0., 3);
+    key(cx, "ctrl-shift-c");
+    assert_eq!(app.copied(cx).unwrap(), "line 0");
+    assert_eq!(app.sees(cx).1, "");
 }
 
 #[gpui::test]

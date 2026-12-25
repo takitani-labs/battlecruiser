@@ -242,6 +242,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-insert", PasteText, screen),
         KeyBinding::new("ctrl-shift-v", PasteText, screen),
         KeyBinding::new("ctrl-shift-q", EndShell, screen),
+        // Before the panel is the composer. F6 is the program's.
+        KeyBinding::new("ctrl-shift-l", PreviousPart, screen),
         KeyBinding::new("shift-pageup", PageUp, screen),
         KeyBinding::new("shift-pagedown", PageDown, screen),
     ]);
@@ -362,8 +364,8 @@ pub(crate) const SHORTCUTS: &[Group] = &[
     (
         "Window",
         &[
-            ("F6", "Focus the next part"),
-            ("Shift+F6", "Focus the previous part"),
+            ("F6", "Focus the next part, but not from a shell"),
+            ("Shift+F6", "Focus the previous part, but not from a shell"),
             ("Ctrl+/", "Show keys"),
             ("Esc", "Close or go back"),
         ],
@@ -412,7 +414,8 @@ pub(crate) const SHORTCUTS: &[Group] = &[
     (
         "Terminal",
         &[
-            ("Ctrl+Shift+C", "Copy the selection, or all in sight"),
+            ("Ctrl+Shift+L", "Focus the composer beside it"),
+            ("Ctrl+Shift+C", "Copy the selection"),
             ("Ctrl+Shift+V", "Paste text, as does Shift+Insert"),
             ("Shift+PageUp", "Scroll up a page"),
             ("Shift+PageDown", "Scroll down a page"),

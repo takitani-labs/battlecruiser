@@ -108,10 +108,6 @@ impl Selection {
     pub fn is_empty(&self) -> bool {
         self.range.is_empty()
     }
-
-    pub fn has(&self, line: u64) -> bool {
-        columns(&self.range, line).is_some()
-    }
 }
 
 fn around<'a>(unit: Unit, at: Touch, rows: &impl Fn(u64) -> Option<&'a Row>) -> Range<Spot> {

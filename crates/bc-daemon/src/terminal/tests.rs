@@ -661,6 +661,18 @@ fn the_hub_hears_of_a_program_in_front() {
 }
 
 #[test]
+fn the_hub_hears_of_a_program_that_ends_while_nobody_looks() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.number("mkfifo pipe; sh -c 'echo =1; read line <pipe'");
+    assert_eq!(home.program(), (T, true));
+    assert_eq!(w.call(Call::Close), Ok(Reply::Done));
+    std::fs::write(home.folder.path().join("here/pipe"), "\n").unwrap();
+    assert_eq!(home.program(), (T, false));
+}
+
+#[test]
 fn to_show_a_shell_starts_none() {
     let home = home_with_folder("/bin/sh");
     let mut a = home.window(1);

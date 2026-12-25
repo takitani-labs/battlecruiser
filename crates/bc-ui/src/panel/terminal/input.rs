@@ -1,15 +1,15 @@
 //! Keys, text, the clipboard and the pointer.
 
-use super::select::{Selection, Spot, Touch, Unit, text};
+use super::select::{Selection, Touch, Unit, text};
 use super::{State, Terminal};
 use crate::clipboard;
-use crate::keys::{self, CopyText, EndShell, PasteText};
+use crate::keys::{self, CopyText, EndShell, PasteText, context, in_part};
 use crate::theme::LINE;
 use bc_proto::MAX_CALL_BYTES;
 use bc_proto::terminal::{Call, Input, Key, Mods};
 use gpui::{
     Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, Keystroke, MouseDownEvent,
-    Pixels, Point, ScrollWheelEvent, UTF16Selection, Window, px,
+    Pixels, Point, ScrollWheelEvent, Subscription, UTF16Selection, Window, px,
 };
 use gpui_component::native_menu::NativeMenu;
 use std::ops::Range;
@@ -74,11 +74,12 @@ impl Terminal {
     pub(super) fn key_down(
         &mut self,
         event: &KeyDownEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
-        if !self.is_live() {
+        // The button below has its own.
+        if !self.is_live() || !self.focus.is_focused(window) {
             // The window would write it to the agent. It was meant for a shell.
             if is_text(stroke) {
                 cx.stop_propagation();
@@ -91,13 +92,10 @@ impl Terminal {
 
     /// Whoever types looks at the end.
     fn send(&mut self, input: Input, cx: &mut Context<Self>) {
+        self.keep(cx);
         if self.selection.take().is_some() || !self.place.get().is_at_end() {
             self.place.change(|place| place.go_to_end());
             cx.notify();
-        }
-        if self.listening.is_none() || self.wants.is_some() {
-            self.early.push(input);
-            return;
         }
         // Another window may have given it its own size.
         let size = self.screen.frame.size;
@@ -120,25 +118,11 @@ impl Terminal {
         }
     }
 
-    /// The selection, or what is in sight.
     pub(super) fn copy(&mut self, _: &CopyText, _: &mut Window, cx: &mut Context<Self>) {
-        let place = self.place.get();
-        let range = match &self.selection {
-            Some(selection) => selection.range.clone(),
-            None => {
-                let lines = place.lines();
-                let written = |line: &u64| self.row(*line).is_some_and(|row| !row.runs.is_empty());
-                let last = lines.clone().rev().find(written).unwrap_or(lines.start);
-                let start = Spot {
-                    line: lines.start,
-                    column: 0,
-                };
-                start..Spot {
-                    line: last,
-                    column: u16::MAX,
-                }
-            }
+        let Some(range) = self.selection.as_ref().map(|all| all.range.clone()) else {
+            return self.say(Some("Nothing is selected.".into()), cx);
         };
+        let place = self.place.get();
         let row = |line| match line < place.top {
             true => self.past.known(line),
             false => self.row(line),
@@ -155,10 +139,40 @@ impl Terminal {
     }
 
     pub(super) fn end(&mut self, _: &EndShell, _: &mut Window, cx: &mut Context<Self>) {
-        if self.state == State::Up && !keys::held(cx) {
-            self.say(Some("Ending the shell.".into()), cx);
-            drop(self.call(Call::End, cx));
+        if self.state != State::Up || keys::held(cx) {
+            return;
         }
+        let runs = self.store.read(cx).runs_program(self.id);
+        if self.asked.take().is_none() && runs {
+            self.asked = Some(Self::until_another_key(cx));
+            return cx.notify();
+        }
+        self.say(Some("Ending the shell.".into()), cx);
+        drop(self.call(Call::End, cx));
+    }
+
+    /// Nobody asks for the end any more.
+    pub(super) fn keep(&mut self, cx: &mut Context<Self>) {
+        if self.asked.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn until_another_key(cx: &mut Context<Self>) -> Subscription {
+        let this = cx.weak_entity();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            let ends = match event.keystroke.unparse().as_str() {
+                "ctrl-shift-q" => true,
+                // They press the button when it has the focus.
+                "enter" | "space" => {
+                    in_part(window, context::SCREEN) && in_part(window, context::BUTTON)
+                }
+                _ => false,
+            };
+            if !ends {
+                let _ = this.update(cx, |this, cx| this.keep(cx));
+            }
+        })
     }
 
     /// `pages` is negative for what was before.
@@ -231,6 +245,7 @@ impl Terminal {
         if let Some((touch, _)) = self.touch(event.position) {
             self.selection = Some(Selection::new(unit, touch, |line| self.row(line)));
             self.pointer = Some(event.position);
+            self.notice = None;
             cx.notify();
         }
     }
