@@ -664,15 +664,25 @@ fn a_dialog_over_it_gives_the_focus_back(cx: &mut TestAppContext) {
     for size in [WIDE, TILED] {
         let (app, _, cx) = open(cx, size);
         key(cx, SAMPLE);
-        for dialog in ["ctrl-/", "f2", "ctrl-shift-n"] {
+        for dialog in ["ctrl-/", "f2", "ctrl-shift-n", "ctrl-shift-p"] {
             key(cx, dialog);
             assert!(app.dialog(cx));
-            key(cx, &format!("{SAMPLE} {CONSOLE}"));
+            key(cx, &format!("{SAMPLE} {CONSOLE} ctrl-shift-p"));
             assert_eq!(app.tab(cx), Some(Tab::Sample));
             key(cx, "escape");
             assert!(!app.dialog(cx));
             focused(cx, "Sample");
         }
+        // And leaves the keys of the tabs as they were.
+        key(cx, CONSOLE);
+        focused(cx, context::TERMINAL);
+        key(cx, "ctrl-shift-p");
+        assert!(app.dialog(cx));
+        key(cx, "escape");
+        focused(cx, context::TERMINAL);
+        key(cx, CONSOLE);
+        assert_eq!(app.tab(cx), None);
+        focused(cx, context::COMPOSER);
     }
     // The room goes while the dialog is open.
     let (app, _, cx) = open(cx, WIDE);

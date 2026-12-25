@@ -1,6 +1,7 @@
 //! What a phone can do, over real sockets. The daemon of these tests listens on 127.0.0.1 instead of a tailnet.
 
 mod access;
+mod agents;
 mod disk;
 mod follow;
 mod limits;
@@ -221,7 +222,12 @@ impl Phone {
     /// `None` when the connection is over.
     pub fn next(&mut self) -> Option<ServerMsg> {
         match self.socket.read() {
-            Ok(Message::Text(text)) => Some(serde_json::from_str(&text).unwrap()),
+            Ok(Message::Text(text)) => {
+                let message = serde_json::from_str(&text).unwrap();
+                let inside = matches!(message, ServerMsg::Subagents(_));
+                assert!(!inside, "Only a window sees into a subagent");
+                Some(message)
+            }
             Ok(Message::Close(_)) => None,
             Err(tungstenite::Error::Io(error))
                 if error.kind() == std::io::ErrorKind::WouldBlock =>
