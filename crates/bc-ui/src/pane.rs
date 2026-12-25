@@ -85,6 +85,9 @@ pub struct Pane {
     pub(crate) previews: Entity<Previews>,
     tile_focus: FocusHandle,
     tile_scroll: ScrollHandle,
+    /// What the last thread of any project ran on when this was shown. It must not change under the hands of somebody
+    /// who writes.
+    last_used: Option<Config>,
     /// Its place and its key.
     chosen: (usize, u64),
     /// One after the other: a photo takes some hundred megabytes for a moment.
@@ -195,6 +198,7 @@ impl Pane {
             previews,
             tile_focus,
             tile_scroll: ScrollHandle::new(),
+            last_used: None,
             chosen: (0, 0),
             decoding: Default::default(),
             open: None,
@@ -329,6 +333,16 @@ impl Pane {
         self.showing
     }
 
+    pub fn thread(&self) -> Option<Entity<Conversation>> {
+        self.open.as_ref().map(|(thread, _)| thread.clone())
+    }
+
+    /// Something covers it. Nothing here counts time until it is drawn again.
+    pub fn rest(&self, cx: &mut App) {
+        self.status.update(cx, |status, cx| status.rest(cx));
+        self.transcript.update(cx, |view, cx| view.rest(cx));
+    }
+
     fn place(&self) -> Option<Place> {
         self.showing.map(Showing::place)
     }
@@ -362,6 +376,7 @@ impl Pane {
         self.closing = None;
         self.awaiting = false;
         self.showing = what;
+        self.last_used = self.store.read(cx).newest(None).map(|t| t.config.clone());
         self.chosen = (0, 0);
         self.tile_scroll = ScrollHandle::new();
         self.open = match what {
@@ -462,8 +477,6 @@ impl Pane {
             self.menu = None;
             self.transcript
                 .update(cx, |view, cx| view.focus(window, cx));
-        } else if self.showing.is_some() {
-            self.focus_composer(window, cx);
         }
     }
 

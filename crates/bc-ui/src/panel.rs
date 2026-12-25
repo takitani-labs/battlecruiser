@@ -1,0 +1,186 @@
+//! What can stand beside the conversation of the open thread. A tab has a variant of `Tab`, a line in `TABS` and its view
+//! in a file of its own. Where the panel stands and what has the focus is up to the shell.
+
+use crate::store::{Conversation, Store};
+use gpui::{
+    AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Pixels, Render,
+    SharedString, Subscription, Window,
+};
+
+#[cfg(test)]
+pub(crate) mod tests;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tab {
+    #[cfg(test)]
+    Sample,
+    #[cfg(test)]
+    Console,
+}
+
+pub struct About {
+    pub tab: Tab,
+    pub name: &'static str,
+    pub icon: &'static str,
+    /// Ctrl+Shift and a letter, which reach the window from a terminal too.
+    pub key: &'static str,
+    /// What stands beside the name, such as a count. The window asks after every change of the conversation or the store.
+    pub says: fn(&Conversation, &Store) -> Option<SharedString>,
+    /// `make::<Its view>`.
+    pub make: Make,
+}
+
+pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -> Box<dyn Made>;
+
+/// From left to right.
+pub const TABS: &[About] = &[
+    #[cfg(test)]
+    tests::SAMPLE,
+    #[cfg(test)]
+    tests::CONSOLE,
+];
+
+/// What a tab shows of one thread. It lives until another thread is opened, and is drawn only when it notifies.
+/// Whatever `render` reads, such as the conversation, makes the window draw a frame each time it changes. So the view
+/// keeps what it shows, and brings it up to date where it listens.
+///
+/// `focus_handle` is where the keyboard goes when the panel gets it. The view handles `keys::Back` while it has a step to
+/// go back, and lets it propagate otherwise.
+pub trait View: Render + Focusable {
+    /// Nothing is asked or listened to before `shown`.
+    fn new(
+        thread: Entity<Conversation>,
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self;
+
+    /// It came into sight, or it goes out of it. Then it lets go of its subscriptions, its timers and whatever the
+    /// daemon keeps open for it.
+    fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>);
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "no tab uses it yet"))]
+pub fn make<V: View>(
+    thread: Entity<Conversation>,
+    store: Entity<Store>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Box<dyn Made> {
+    Box::new(cx.new(|cx| V::new(thread, store, window, cx)))
+}
+
+/// The view of some tab.
+pub trait Made {
+    fn view(&self) -> AnyView;
+    fn focus_handle(&self, cx: &App) -> FocusHandle;
+    fn shown(&self, shown: bool, window: &mut Window, cx: &mut App);
+}
+
+impl<V: View> Made for Entity<V> {
+    fn view(&self) -> AnyView {
+        self.clone().into()
+    }
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.read(cx).focus_handle(cx)
+    }
+    fn shown(&self, shown: bool, window: &mut Window, cx: &mut App) {
+        self.update(cx, |view, cx| view.shown(shown, window, cx));
+    }
+}
+
+pub struct Panel {
+    store: Entity<Store>,
+    thread: Option<Entity<Conversation>>,
+    pub listening: Option<Subscription>,
+    said: Vec<Option<SharedString>>,
+    /// It stays the chosen one while no thread is open.
+    tab: Option<Tab>,
+    /// Those of this thread that were in sight.
+    views: Vec<(Tab, Box<dyn Made>)>,
+    /// As wide as the person wants it. A small window can have less room.
+    pub width: Pixels,
+    /// What had the focus when it was opened, or covered that. `None` for the composer.
+    pub from: Option<FocusHandle>,
+    /// It has the focus only because it covered what had it.
+    pub pushed: bool,
+}
+
+impl Panel {
+    pub fn new(store: Entity<Store>, width: Pixels) -> Self {
+        Self {
+            store,
+            thread: None,
+            listening: None,
+            said: Vec::new(),
+            tab: None,
+            views: Vec::new(),
+            width,
+            from: None,
+            pushed: false,
+        }
+    }
+
+    pub fn thread(&self) -> Option<&Entity<Conversation>> {
+        self.thread.as_ref()
+    }
+
+    pub fn tab(&self) -> Option<Tab> {
+        self.tab
+    }
+
+    /// What is in sight.
+    pub fn made(&self) -> Option<&dyn Made> {
+        let tab = self.tab?;
+        let (_, made) = self.views.iter().find(|(of, _)| *of == tab)?;
+        Some(&**made)
+    }
+
+    /// Every tab with what it says.
+    pub fn tabs(&self) -> impl Iterator<Item = (&'static About, Option<SharedString>)> {
+        let says = |i| self.said.get(i).cloned().flatten();
+        TABS.iter().enumerate().map(move |(i, tab)| (tab, says(i)))
+    }
+
+    /// Whether a tab says something else than before.
+    pub fn ask(&mut self, cx: &App) -> bool {
+        let store = self.store.read(cx);
+        let thread = self.thread.as_ref().map(|thread| thread.read(cx));
+        let said = TABS.iter().map(|tab| (tab.says)(thread?, store)).collect();
+        let changed = self.said != said;
+        self.said = said;
+        changed
+    }
+
+    pub fn show(
+        &mut self,
+        tab: Option<Tab>,
+        thread: Option<Entity<Conversation>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.tab == tab && self.thread == thread {
+            return;
+        }
+        if let Some(made) = self.made() {
+            made.shown(false, window, cx);
+        }
+        if self.thread != thread {
+            self.views.clear();
+            self.thread = thread;
+        }
+        self.tab = tab;
+        let (Some(tab), Some(thread)) = (tab, &self.thread) else {
+            return;
+        };
+        if self.made().is_none()
+            && let Some(about) = TABS.iter().find(|about| about.tab == tab)
+        {
+            let made = (about.make)(thread.clone(), self.store.clone(), window, cx);
+            self.views.push((tab, made));
+        }
+        if let Some(made) = self.made() {
+            made.shown(true, window, cx);
+        }
+    }
+}

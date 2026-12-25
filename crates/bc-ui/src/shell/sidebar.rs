@@ -1,8 +1,9 @@
 use super::threads::Move;
 use super::*;
 use crate::format::count;
-use crate::widgets::{Focusable as _, Look, button, input};
-use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement, svg};
+use crate::theme::{BAR, HEIGHT, SIDEBAR};
+use crate::widgets::{Look, action, button, field, icon, input, keycap};
+use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 
 impl Shell {
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
@@ -16,31 +17,21 @@ impl Shell {
             .update(cx, |list, cx| list.move_cursor(direction, cx));
     }
 
-    pub(super) fn sidebar(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
-        let hover = p.panel_hover;
         let header = div()
-            .h(px(40.))
+            .h(px(BAR))
             .flex_none()
             .flex()
             .items_center()
             .justify_between()
-            .pl(px(12.))
-            .pr(px(5.))
-            .child(div().bold().child("Threads"))
+            .pl(px(20.))
+            .pr(px(12.))
+            .child(div().t16().child("Threads"))
             .child(
-                div()
-                    .id("new-thread")
-                    .focus_stop(cx)
-                    .flex()
-                    .h(px(28.))
+                action("new-thread", Look::Ghost, cx)
                     .px(px(8.))
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(2.))
-                    .text_color(p.text_2)
-                    .hover(move |s| s.bg(hover))
-                    .child(svg().path("bc/plus.svg").size(px(12.)).text_color(p.text_2))
+                    .child(icon("bc/compose.svg", 16., p.text_2))
                     .child("New thread")
                     .on_click(cx.listener(|s, _, w, cx| s.new_button(w, cx))),
             );
@@ -49,115 +40,119 @@ impl Shell {
         let filter = div()
             .flex_none()
             .pl(px(12.))
-            .pr(px(13.))
+            .pr(px(12.))
             .pb(px(8.))
             .child(
-                div()
+                field(self.filter.focus_handle(cx).is_focused(window), cx)
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .h(px(28.))
+                    .h(px(HEIGHT))
                     .px(px(8.))
                     .bg(p.display)
-                    .rounded(px(2.))
+                    .child(icon("icons/search.svg", 16., p.text_3))
                     .child(
                         div()
                             .debug_selector(|| "filter".into())
                             .flex_1()
                             .min_w_0()
-                            .child(
-                                input(&self.filter, false, cx)
-                                    .text_size(px(13.))
-                                    .line_height(px(20.)),
-                            ),
+                            .child(input(&self.filter, false, cx).t13()),
                     )
-                    .child(div().t12().text_color(p.text_3).child("Ctrl+K")),
+                    .child(keycap("Ctrl+K", cx)),
             )
             .when(!query.is_empty(), |d| {
-                d.child(div().pt(px(4.)).t12().text_color(p.text_2).child(format!(
-                    "{} of {}",
-                    count(list.shown.len() as u64),
-                    count(list.order.len() as u64)
-                )))
+                d.child(
+                    div()
+                        .pt(px(4.))
+                        .pl(px(8.))
+                        .t12()
+                        .figures()
+                        .text_color(p.text_2)
+                        .child(format!(
+                            "{} of {}",
+                            count(list.shown.len() as u64),
+                            count(list.order.len() as u64)
+                        )),
+                )
             });
-        let add = button("add-project", "Add project", Look::Ghost, cx)
-            .px(px(6.))
-            .gap(px(8.))
-            .child(div().t12().text_color(p.text_3).child("Ctrl+O"))
+        let store = self.store.read(cx);
+        let bare = store.projects().next().is_none();
+        let centered = bare && store.is_known() && store.accounts().any(|a| a.present);
+        let add = action("add-project", Look::Ghost, cx)
+            .px(px(8.))
+            .child(icon("bc/folder-plus.svg", 16., p.text_2))
+            .when(centered, |d| d.tab_index(1))
+            .child("Add project")
+            .child(keycap("Ctrl+O", cx))
             .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx)));
-        let help = button("keys", "Keys", Look::Ghost, cx)
-            .px(px(6.))
-            .gap(px(8.))
-            .child(div().t12().text_color(p.text_3).child("Ctrl+/"))
+        let help = action("keys", Look::Ghost, cx)
+            .px(px(8.))
+            .child(icon("bc/keyboard.svg", 16., p.text_2))
+            .when(centered, |d| d.tab_index(1))
+            .child("Keys")
+            .child(keycap("Ctrl+/", cx))
             .on_click(cx.listener(|s, _, w, cx| s.keys(w, cx)));
         let footer = div()
-            .h(px(36.))
+            .h(px(BAR))
             .flex_none()
             .flex()
             .items_center()
             .justify_between()
-            .px(px(5.))
+            .px(px(8.))
             .mr(px(1.))
             .border_t_1()
             .border_color(p.line)
             .child(add)
             .child(help);
-        let body =
-            div().flex_1().min_h_0().map(|d| {
-                let store = self.store.read(cx);
-                let empty = div().px(px(12.)).pt(px(8.)).text_color(p.text_2);
-                if !store.is_known() {
-                    d.when(
-                        self.starting && !matches!(store.link(), crate::store::Link::Down(_)),
-                        |d| d.child(empty.child("Starting the daemon")),
-                    )
-                } else if list.order.is_empty() {
-                    let bare = store.projects().next().is_none();
-                    let (title, label) = if bare {
-                        ("No projects yet", "Add project")
-                    } else {
-                        ("No threads yet", "New thread")
-                    };
-                    d.child(
-                        empty.child(title).child(
-                            div()
-                                .mt(px(12.))
-                                .flex()
-                                .gap(px(8.))
-                                .items_center()
-                                .child(button("start", label, Look::Primary, cx).on_click(
-                                    cx.listener(move |s, _, w, cx| {
-                                        if bare {
-                                            s.add_project(w, cx)
-                                        } else {
-                                            s.new_button(w, cx)
-                                        }
-                                    }),
-                                ))
-                                .child(div().t12().text_color(p.text_3).child(if bare {
-                                    "Ctrl+O"
-                                } else {
-                                    "Ctrl+N"
-                                })),
-                        ),
-                    )
-                } else if list.shown.is_empty() {
-                    d.child(empty.child(format!("No thread matches \"{query}\".")))
+        let body = div().flex_1().min_h_0().map(|d| {
+            let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
+            if !store.is_known() {
+                d.when(
+                    self.starting && !matches!(store.link(), crate::store::Link::Down(_)),
+                    |d| d.child(empty.child("Starting the daemon")),
+                )
+            } else if list.order.is_empty() {
+                let (title, label) = if bare {
+                    ("No projects yet", "Add project")
                 } else {
+                    ("No threads yet", "New thread")
+                };
+                d.child(empty.child(title).when(!centered, |d| {
                     d.child(
-                        AnyView::from(self.threads.clone())
-                            .cached(StyleRefinement::default().size_full()),
+                        div()
+                            .mt(px(12.))
+                            .flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(button("start", label, Look::Secondary, cx).on_click(
+                                cx.listener(move |s, _, w, cx| {
+                                    if bare {
+                                        s.add_project(w, cx)
+                                    } else {
+                                        s.new_button(w, cx)
+                                    }
+                                }),
+                            ))
+                            .child(keycap(if bare { "Ctrl+O" } else { "Ctrl+N" }, cx)),
                     )
-                }
-            });
+                }))
+            } else if list.shown.is_empty() {
+                d.child(empty.child(format!("No thread matches \"{query}\".")))
+            } else {
+                d.child(
+                    AnyView::from(self.threads.clone())
+                        .cached(StyleRefinement::default().size_full()),
+                )
+            }
+        });
         div()
             .relative()
-            .w(px(273.))
+            .w(px(SIDEBAR))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .bg(p.panel)
+            .bg(p.sidebar)
             .key_context(context::SIDEBAR)
             .track_focus(&self.sidebar)
             .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.move_cursor(Move::Up, cx)))
@@ -180,7 +175,7 @@ impl Shell {
                     .top_0()
                     .w(px(1.))
                     .h_full()
-                    .bg(p.seam),
+                    .bg(p.line),
             )
             .child(header)
             .child(filter)

@@ -18,6 +18,23 @@ const THREAD: ThreadId = ThreadId(1);
 const TURN: TurnId = TurnId(10);
 const ITEM: ItemId = ItemId(11);
 
+impl Transcript {
+    /// The row at the top, and how much of it is above.
+    pub(crate) fn at(&self) -> (usize, Pixels) {
+        let top = self.list.logical_scroll_top();
+        (top.item_ix, top.offset_in_item)
+    }
+
+    pub(crate) fn counts(&self) -> bool {
+        self.clock.runs()
+    }
+
+    /// Another one after each draw.
+    pub(crate) fn last_frame(&self) -> Rc<dyn std::any::Any> {
+        self.frame.clone()
+    }
+}
+
 struct Fixture {
     store: Entity<Store>,
     view: Entity<Transcript>,
@@ -422,7 +439,7 @@ fn page_up_moves_a_full_page_on_a_tall_screen(cx: &mut TestAppContext) {
         let (Key::Answer(_, row), offset) = f.top(cx) else {
             panic!()
         };
-        px(30. * row as f32) + offset
+        px(36. * row as f32) + offset
     };
     let before = position(cx);
     cx.simulate_keystrokes("pageup");
@@ -550,7 +567,59 @@ fn a_table_of_many_wide_columns_scrolls_to_its_last_one(cx: &mut TestAppContext)
         let last = v.rows[0].text().rfind("Column").unwrap();
         v.frame.position(key, last)
     });
-    let (width, right) = (804., 868.);
+    let (width, right) = (744., 822.);
     assert_eq!(offset, px(40. * 160. - width));
     assert_eq!(heads.x, px(right - 160. + 10. + 1.));
+}
+
+#[gpui::test]
+fn the_way_to_the_end_floats_there_only_while_it_is_out_of_sight(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, data(&"paragraph\n\n".repeat(120)));
+    assert!(cx.debug_bounds("go-to-end").is_none());
+    f.wheel(300., cx);
+    let button = cx.debug_bounds("go-to-end").unwrap();
+    assert_eq!(button.size, size(px(28.), px(28.)));
+    // The column is 760 px wide, in the middle of 900.
+    assert_eq!(button.right(), px(830.));
+    let offset = |cx: &mut VisualTestContext| {
+        let top = f.view.read_with(cx, |v, _| v.list.logical_scroll_top());
+        (top.item_ix, top.offset_in_item)
+    };
+    let before = offset(cx);
+    cx.simulate_mouse_move(button.center(), None, Modifiers::default());
+    cx.simulate_event(ScrollWheelEvent {
+        position: button.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(100.))),
+        ..Default::default()
+    });
+    assert_ne!(offset(cx), before);
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(f.view.read_with(cx, |v, _| v.list.is_following_tail()));
+    assert!(cx.debug_bounds("go-to-end").is_none());
+}
+
+#[gpui::test]
+fn what_failed_stands_right_behind_the_calls(cx: &mut TestAppContext) {
+    let mut t = ended("done");
+    let answer = t.page.items.remove(0);
+    for id in 11..15 {
+        t.page.items.push(Item {
+            id: ItemId(id),
+            status: if id == 12 {
+                Status::Failed
+            } else {
+                Status::Done
+            },
+            ..call()
+        });
+    }
+    t.page.items.push(Item {
+        id: ItemId(15),
+        ..answer
+    });
+    let (_, cx) = setup(cx, t);
+    let calls = cx.debug_bounds("counted").unwrap();
+    let failed = cx.debug_bounds("failed").unwrap();
+    assert_eq!(calls.right() + px(8.), failed.left());
 }

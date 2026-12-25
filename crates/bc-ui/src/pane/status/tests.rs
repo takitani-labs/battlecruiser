@@ -1,6 +1,12 @@
 use super::*;
 use bc_proto::{AccountId, Live, Page, Turn, TurnId};
 
+impl StatusLine {
+    pub(crate) fn counts(&self) -> bool {
+        self.clock.runs()
+    }
+}
+
 #[test]
 fn messages_and_priority() {
     let turn = Turn {
@@ -32,7 +38,7 @@ fn messages_and_priority() {
             0,
             "Compacting the conversation",
         ),
-        (Activity::Starting, false, 0, "Claude Code is starting"),
+        (Activity::Starting, false, 0, "Claude is starting"),
         (Activity::Working, false, 252000, "Working for 4m 12s"),
     ] {
         let t = Transcript {
@@ -47,14 +53,17 @@ fn messages_and_priority() {
             },
             ..Default::default()
         };
-        assert_eq!(describe(&t, ask, None).text(now), text);
+        assert_eq!(describe(&t, "Claude", ask, None).text(now), text);
     }
     let mut t = Transcript::default();
-    assert_eq!(describe(&t, false, None), Line::Idle);
-    assert_eq!(describe(&t, false, Some("Next".into())).text(0), "Next");
+    assert_eq!(describe(&t, "Claude", false, None), Line::Idle);
+    assert_eq!(
+        describe(&t, "Claude", false, Some("Next".into())).text(0),
+        "Next"
+    );
     t.live.background = vec!["npm run dev".into(), "reviewer agent".into()];
     assert_eq!(
-        describe(&t, false, Some("Next".into())).text(0),
+        describe(&t, "Claude", false, Some("Next".into())).text(0),
         "2 running in the background: npm run dev, reviewer agent"
     );
 }
@@ -82,7 +91,7 @@ fn only_the_stop_that_works_is_offered() {
             false,
             Some(("Stop", true)),
         ),
-        (Line::Waiting, 0, false, None),
+        (Line::Waiting("Claude".into()), 0, false, None),
         (Line::Idle, 0, false, None),
     ] {
         assert_eq!(line.stop(time, escape), stop);
@@ -129,7 +138,7 @@ fn the_last_running_call_yields_to_an_unread_message() {
             state,
         }];
         assert_eq!(
-            describe(&t, false, None),
+            describe(&t, "Claude", false, None),
             Line::Working(t.page.turns[0].at, expected.into())
         );
     }

@@ -74,6 +74,10 @@ impl Draft {
         self.tiles.iter().filter_map(Tile::kept)
     }
 
+    pub fn is_blank(&self) -> bool {
+        self.tiles.is_empty() && self.text.chars().all(char::is_whitespace)
+    }
+
     pub fn prompt(&self) -> Prompt {
         Prompt {
             text: self.text.to_string(),

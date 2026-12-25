@@ -482,11 +482,11 @@ fn scrolling_and_clicking_the_last_folder(cx: &mut TestAppContext) {
     );
     cx.simulate_event(ScrollWheelEvent {
         position: point(px(450.), px(220.)),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-300_000.))),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-400_000.))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
     });
-    click(cx, 450., 490.);
+    click(cx, 450., 554.);
     assert_eq!(add.read_with(cx, |s, _| s.cursor), Some(9999));
     assert_eq!(
         app.call().1,

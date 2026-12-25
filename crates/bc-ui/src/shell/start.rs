@@ -3,7 +3,7 @@ use crate::format::counted;
 use crate::link::Down;
 use crate::marks::{Mark, mark};
 use crate::store::Link;
-use crate::widgets::{Look, button};
+use crate::widgets::{Look, action, icon, keycap_on_primary};
 use gpui::StatefulInteractiveElement as _;
 
 const UNREACHABLE: &str = "Can't reach the daemon";
@@ -69,8 +69,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(p.fault)
-                        .child(mark(Mark::Cross, p.display)),
+                        .child(icon("icons/circle-x.svg", 16., p.fault)),
                 )
                 .child(
                     div()
@@ -88,7 +87,7 @@ impl Shell {
         )
     }
 
-    pub(super) fn start(&self, sidebar: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn start(&self, cx: &Context<Self>) -> Div {
         let store = self.store.read(cx);
         let accounts = store.accounts().filter(|a| a.present).count();
         let screen = screen(store, accounts);
@@ -96,77 +95,97 @@ impl Shell {
             Start::Waiting => return div(),
             Start::Unreachable(why, _) => (UNREACHABLE, why),
             Start::NoAccounts => (
-                "No Claude account found",
-                "Sign in with claude in a terminal, or put a profile folder in ~/.claude-profiles. Then open this window again.",
+                "No account found",
+                "Sign in to an agent in a terminal, for example with claude, or put a profile folder in ~/.claude-profiles. Then open this window again.",
             ),
             Start::NoProjects => (
                 "Add a project to start",
-                "Pick a folder and Claude Code runs there. Threads from every project share the list on the left.",
+                "Pick a folder and your agents run there. Threads from every project share the list on the left.",
             ),
             Start::NoThread => ("No thread open", ""),
         };
         let p = cx.palette();
-        let status = |line: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .t12()
-                .text_color(p.text_2)
-                .child(mark(Mark::Disc, p.text_2))
-                .child(line)
+        let (symbol, color) = match screen {
+            Start::NoProjects => ("bc/workspace.svg", p.text_2),
+            Start::NoThread => ("bc/compose.svg", p.text_2),
+            Start::Unreachable(..) => ("icons/triangle-alert.svg", p.fault),
+            _ => ("icons/circle-user.svg", p.text_2),
+        };
+        let state = match store.link() {
+            Link::Connecting => "Starting the daemon",
+            Link::Online => "Daemon connected",
+            Link::Down(_) => "Daemon disconnected",
         };
         let info = div()
-            .w(px(440.))
+            .w(px(420.))
             .max_w_full()
-            .child(div().t16().child(title))
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_center()
+            .child(div().mb(px(16.)).child(icon(symbol, 48., color)))
+            .child(div().heading().child(title))
             .when(!body.is_empty(), |d| {
                 d.child(
                     div()
-                        .mt(px(4.))
-                        .when(screen == Start::NoAccounts, |d| d.max_w(px(400.)))
+                        .mt(px(8.))
                         .t14()
                         .text_color(p.text_2)
                         .child(body.to_owned()),
                 )
             })
-            .when(screen == Start::NoThread, |d| {
-                d.child(
-                    div().mt(px(12.)).flex().child(
-                        button("new-here", "New thread", Look::Primary, cx)
-                            .on_click(cx.listener(|s, _, w, cx| s.new_button(w, cx))),
-                    ),
-                )
-            })
-            .when(screen == Start::NoProjects && !sidebar, |d| {
-                d.child(
-                    div().mt(px(12.)).flex().child(
-                        button("add-here", "Add project", Look::Primary, cx)
-                            .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx))),
-                    ),
-                )
-            })
-            .child(div().mt(px(20.)).flex().flex_col().gap(px(4.)).map(|d| {
-                if let Start::Unreachable(_, log) = screen {
-                    d.t12().text_color(p.text_2).children(log.map(its_log))
+            .when(matches!(screen, Start::NoThread | Start::NoProjects), |d| {
+                let bare = screen == Start::NoProjects;
+                let (id, label, shortcut) = if bare {
+                    ("add-here", "Add project", "Ctrl+O")
                 } else {
-                    let state = match store.link() {
-                        Link::Connecting => "Starting the daemon",
-                        Link::Online => "Daemon connected",
-                        Link::Down(_) => "Daemon disconnected",
-                    };
-                    d.child(status(state.into())).child(status(format!(
-                        "{} found",
-                        counted(accounts as u64, "account")
-                    )))
-                }
-            }));
+                    ("new-here", "New thread", "Ctrl+N")
+                };
+                d.child(
+                    action(id, Look::Primary, cx)
+                        .mt(px(24.))
+                        .h(px(40.))
+                        .px(px(16.))
+                        .child(icon("icons/plus.svg", 16., p.on_primary))
+                        .child(label)
+                        .child(keycap_on_primary(shortcut, cx))
+                        .on_click(cx.listener(move |s, _, w, cx| {
+                            if bare {
+                                s.add_project(w, cx)
+                            } else {
+                                s.new_button(w, cx)
+                            }
+                        })),
+                )
+            })
+            .child(
+                div()
+                    .mt(px(24.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .t12()
+                    .text_color(p.text_2)
+                    .map(|d| {
+                        if let Start::Unreachable(_, log) = screen {
+                            d.children(log.map(its_log))
+                        } else {
+                            let online = *store.link() == Link::Online;
+                            let sign = if online { Mark::Done } else { Mark::Background };
+                            d.child(mark(sign, cx))
+                                .child(state)
+                                .child(div().mx(px(4.)).w(px(1.)).h(px(12.)).bg(p.line))
+                                .child(format!("{} found", counted(accounts as u64, "account")))
+                        }
+                    }),
+            );
         div()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .px(px(16.))
+            .px(px(24.))
+            .pb(px(48.))
             .child(info)
     }
 }

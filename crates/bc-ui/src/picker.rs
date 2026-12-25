@@ -1,11 +1,9 @@
 //! A short list with a filter, for choosing one thing: an account, a model, a project.
 
 use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
-use crate::marks::flag;
 use crate::rank::{fold, rank};
-use crate::theme::Themed as _;
-use crate::widgets::{Type as _, bar, input};
-use bc_proto::AccountId;
+use crate::theme::{GUTTER, Themed as _};
+use crate::widgets::{ROW, Type as _, avatar, icon, input, list_row, row_icon};
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
@@ -14,17 +12,23 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-const ROW: f32 = 28.;
-const VISIBLE: usize = 12;
+const VISIBLE: usize = 16;
+
+pub enum Symbol {
+    /// The tile of a project, in this of the colours.
+    Project(usize),
+    Icon(&'static str),
+    None,
+}
 
 pub struct Choice<T> {
     pub value: T,
-    /// Draws its flag.
-    pub account: Option<AccountId>,
+    pub symbol: Symbol,
     pub label: SharedString,
     pub detail: SharedString,
-    /// At the right end, for example "current".
+    /// At the right end, for example an age.
     pub note: SharedString,
+    pub current: bool,
     /// Cannot be picked, and `detail` says why.
     pub off: bool,
 }
@@ -112,31 +116,22 @@ impl<T: Clone + 'static> Picker<T> {
     fn row(&self, row: usize, cx: &mut Context<Self>) -> Option<impl IntoElement + use<T>> {
         let p = cx.palette();
         let choice = self.choices.get(*self.shown.get(row)?)?;
-        let hover = p.raised_hover;
         let (label, rest) = if choice.off {
             (p.text_3, p.text_3)
         } else {
             (p.text, p.text_2)
         };
         Some(
-            div()
-                .id(row)
-                .relative()
-                .h(px(ROW))
-                .w_full()
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .t13()
-                .when(row == self.cursor, |d| d.bg(hover).child(bar(16., cx)))
-                .when(!choice.off, |d| d.hover(move |s| s.bg(hover)))
-                .children(choice.account.map(|account| flag(account, px(16.), cx)))
+            list_row(row, row == self.cursor, cx)
+                .map(|d| match choice.symbol {
+                    Symbol::Project(tint) => d.child(avatar(&choice.label, tint, 20., cx)),
+                    Symbol::Icon(path) => d.child(row_icon(path, cx)),
+                    Symbol::None => d,
+                })
                 .child(
                     div()
-                        .flex_none()
-                        .max_w_full()
                         .cut()
+                        .medium()
                         .text_color(label)
                         .child(choice.label.clone()),
                 )
@@ -148,13 +143,29 @@ impl<T: Clone + 'static> Picker<T> {
                         .text_color(rest)
                         .child(choice.detail.clone()),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .t12()
-                        .text_color(rest)
-                        .child(choice.note.clone()),
-                )
+                .when(!choice.note.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .t12()
+                            .figures()
+                            .text_color(p.text_3)
+                            .child(choice.note.clone()),
+                    )
+                })
+                .when(choice.current, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .t12()
+                            .text_color(rest)
+                            .child(icon("icons/check.svg", 14., p.focus))
+                            .child("current"),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(row, cx))),
         )
     }
@@ -166,25 +177,38 @@ impl<T: Clone + 'static> Render for Picker<T> {
         let page = ((available / px(ROW)) as usize).clamp(1, VISIBLE);
         let p = cx.palette();
         let field = div()
-            .h(px(32.))
-            .px(px(8.))
+            .h(px(40.))
+            .px(px(12.))
             .flex()
             .items_center()
             .border_b_1()
             .border_color(p.line)
             .t13()
-            .child(input(&self.filter, false, cx).text_size(px(13.)));
+            .gap(px(8.))
+            .child(icon("icons/search.svg", 16., p.text_3))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(input(&self.filter, false, cx).t13()),
+            );
         let note = div()
-            .px(px(8.))
-            .py(px(6.))
+            .flex()
+            .gap(px(8.))
+            .items_center()
+            .px(px(12.))
+            .py(px(8.))
             .border_b_1()
             .border_color(p.line)
             .t12()
             .text_color(p.text)
-            .child(self.note.clone());
+            .child(icon("icons/info.svg", 16., p.text_2))
+            .child(div().flex_1().child(self.note.clone()));
         let none = div()
             .h(px(ROW))
-            .px(px(8.))
+            .px(px(12.))
+            .flex()
+            .items_center()
             .t13()
             .text_color(p.text_2)
             .child("Nothing matches");
@@ -219,6 +243,18 @@ impl<T: Clone + 'static> Render for Picker<T> {
             .child(field)
             .when(!self.note.is_empty(), |d| d.child(note))
             .when(self.shown.is_empty(), |d| d.child(none))
-            .child(rows)
+            .child(
+                div()
+                    .relative()
+                    .mt(px(4.))
+                    .when(self.shown.len() > page, |d| d.pr(px(GUTTER)))
+                    .child(rows)
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll)),
+                    ),
+            )
     }
 }

@@ -256,8 +256,10 @@ fn accounts_notices_agent_and_pending() {
         from: AccountId(2),
         to: AccountId(3),
     });
-    m.names.insert(AccountId(2), "first".into());
-    m.names.insert(AccountId(3), "second".into());
+    m.names
+        .insert(AccountId(2), ("first".into(), "Claude".into()));
+    m.names
+        .insert(AccountId(3), ("second".into(), "Claude".into()));
     m.account = Some(AccountId(3));
     for state in [
         PendingState::Waiting,
@@ -324,7 +326,7 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
             NoProgram {
                 path: "/app".into(),
             },
-            "Claude Code was not found",
+            "Claude was not found",
             "/app",
             false,
         ),
@@ -430,7 +432,8 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
     ] {
         let mut t = transcript("u");
         let mut m = Model::default();
-        m.names.insert(AccountId(2), "first".into());
+        m.names
+            .insert(AccountId(2), ("first".into(), "Claude".into()));
         t.page.turns[0].end = Some(End {
             at: 252000,
             outcome: Outcome::Failed(failure.clone()),
@@ -467,4 +470,48 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
             .join("\n")
             .ends_with(&message)
     );
+}
+
+#[test]
+fn texts_name_the_agent_of_the_account() {
+    use Failure::*;
+    let mut m = Model::default();
+    m.names
+        .insert(AccountId(2), ("Codex client".into(), "Codex".into()));
+    let mut t = transcript("t");
+    t.page.turns[0].by_agent = true;
+    assert_eq!(build(&mut m, &t)[0].text(), "Codex went on by itself");
+    t.page.turns[0].by_agent = false;
+    let text = String::new;
+    let exited = |code, signal| Exited {
+        code,
+        signal,
+        error: text(),
+    };
+    for failure in [
+        NoProgram { path: text() },
+        SignedOut { command: text() },
+        Limit {
+            name: text(),
+            until: None,
+        },
+        NoSession,
+        SessionLost,
+        exited(Some(1), None),
+        exited(None, Some(9)),
+        exited(None, None),
+        DaemonStopped,
+        Agent { message: text() },
+    ] {
+        t.page.turns[0].end = Some(End {
+            at: 252000,
+            outcome: Outcome::Failed(failure.clone()),
+        });
+        let rows = build(&mut m, &t);
+        assert!(
+            rows.iter().any(|r| r.text().contains("Codex")),
+            "{failure:?}"
+        );
+        assert!(!rows.iter().any(|r| r.text().contains("Claude")));
+    }
 }

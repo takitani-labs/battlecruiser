@@ -1,0 +1,852 @@
+use super::shortcuts::{ONE, TWO};
+use super::*;
+use crate::panel::tests::{Log, Sample};
+use crate::panel::{TABS, Tab};
+use bc_proto::{
+    Activity, Append, Ask, AskId, Change, Content, Item, ItemId, Live, OpenAsk, Pending,
+    PendingState, RequestId, Status, Transcript, Turn, TurnId,
+};
+use gpui::{MouseButton, Pixels};
+use std::rc::Rc;
+use std::time::Duration;
+
+const WIDE: f32 = 1600.;
+/// The window beside another one on the same screen.
+const TILED: f32 = 929.;
+
+const SAMPLE: &str = "ctrl-shift-x";
+const CONSOLE: &str = "ctrl-shift-y";
+
+fn open(cx: &mut TestAppContext, width: f32) -> (Fixture, Log, &mut VisualTestContext) {
+    let log = Log::default();
+    cx.update(|cx| cx.set_global(log.clone()));
+    let (app, cx) = setup(cx, snapshot(5));
+    resize(cx, width);
+    app.opened(ONE, long(ONE), cx);
+    // What another window did when this one came.
+    log.take();
+    (app, log, cx)
+}
+
+fn text(turn: TurnId, id: i64) -> Item {
+    Item {
+        id: ItemId(id),
+        turn: Some(turn),
+        at: 1,
+        ended: Some(2),
+        status: Status::Done,
+        content: Content::Text(format!("Line {id}.")),
+        parts: vec![],
+    }
+}
+
+/// More than fits into the window.
+fn long(thread: ThreadId) -> Transcript {
+    let turn = TurnId(thread.0);
+    let mut t = Transcript::default();
+    t.page.turns.push(Turn {
+        id: turn,
+        account: AccountId(1),
+        by_agent: false,
+        at: 0,
+        end: None,
+    });
+    t.page.items = (1..=200).map(|i| text(turn, thread.0 * 1000 + i)).collect();
+    t
+}
+
+fn resize(cx: &mut VisualTestContext, width: f32) {
+    cx.simulate_resize(size(px(width), px(713.)));
+    cx.run_until_parked();
+}
+
+fn width(cx: &mut VisualTestContext, name: &'static str) -> Option<f32> {
+    cx.debug_bounds(name).map(|b| b.size.width.into())
+}
+
+fn press(cx: &mut VisualTestContext, name: &'static str) {
+    let at = cx.debug_bounds(name).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+}
+
+fn asking(thread: ThreadId) -> Transcript {
+    let mut t = long(thread);
+    t.live.asks.push(OpenAsk {
+        id: AskId(8),
+        ask: Ask::Approval {
+            title: "Run a command".into(),
+            subject: "ls".into(),
+            reason: String::new(),
+        },
+    });
+    t
+}
+
+fn drag(cx: &mut VisualTestContext, by: f32) {
+    let from = cx.debug_bounds("edge").unwrap().center();
+    let to = from + point(px(by), px(0.));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    // The first move starts it.
+    for _ in 0..2 {
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+impl Fixture {
+    fn tab(&self, cx: &VisualTestContext) -> Option<Tab> {
+        self.shell
+            .read_with(cx, |s, _| s.panel.made().and(s.panel.tab()))
+    }
+
+    fn sample(&self, cx: &VisualTestContext) -> Entity<Sample> {
+        let view = self
+            .shell
+            .read_with(cx, |s, _| s.panel.made().unwrap().view());
+        view.downcast().unwrap()
+    }
+
+    fn draft(&self, cx: &VisualTestContext) -> String {
+        self.shell.read_with(cx, |s, cx| s.pane.read(cx).text(cx))
+    }
+
+    /// The row at the top, and how much of it is above.
+    fn at(&self, cx: &VisualTestContext) -> (usize, Pixels) {
+        self.shell.read_with(cx, |s, cx| s.pane.read(cx).at(cx))
+    }
+
+    fn live(&self, live: Live, cx: &mut VisualTestContext) {
+        let change = Change {
+            thread: ONE,
+            turns: vec![],
+            items: vec![],
+            removed: vec![],
+            live: Some(live),
+        };
+        self.push(ServerMsg::Change(change), cx);
+    }
+
+    /// One more in the first thread.
+    fn say(&self, cx: &mut VisualTestContext) {
+        let thread = self.store.update(cx, |s, cx| s.conversation(ONE, cx));
+        let count = thread.read_with(cx, |t, _| t.transcript().map_or(0, |t| t.page.items.len()));
+        let change = Change {
+            thread: ONE,
+            turns: vec![],
+            items: vec![text(TurnId(1), 5000 + count as i64)],
+            removed: vec![],
+            live: None,
+        };
+        self.push(ServerMsg::Change(change), cx);
+    }
+}
+
+#[gpui::test]
+fn it_stands_beside_the_conversation_only_where_both_have_room(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    assert_eq!(width(cx, "panel"), None);
+    key(cx, SAMPLE);
+    assert_eq!(width(cx, "panel"), Some(480.));
+    assert_eq!(width(cx, "transcript"), Some(WIDE - 304. - 480.));
+    // The content has exactly 960, and both have what is left of it.
+    resize(cx, 304. + 960.);
+    assert_eq!(width(cx, "panel"), Some(480.));
+    assert_eq!(width(cx, "transcript"), Some(480.));
+    resize(cx, 304. + 959.);
+    assert_eq!(width(cx, "panel"), Some(959.));
+    assert_eq!(width(cx, "transcript"), None);
+    assert_eq!(width(cx, "field"), None);
+    assert!(cx.debug_bounds("title").is_some());
+    // Without its sidebar this window has the room.
+    key(cx, "ctrl-b");
+    assert_eq!(width(cx, "panel"), Some(480.));
+    assert_eq!(width(cx, "transcript"), Some(304. + 959. - 480.));
+    key(cx, "ctrl-b");
+    assert_eq!(width(cx, "transcript"), None);
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::PANEL);
+}
+
+#[gpui::test]
+fn its_border_goes_as_far_as_both_can_be_read(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    drag(cx, -100.);
+    assert_eq!(width(cx, "panel"), Some(580.));
+    focused(cx, "Sample");
+    drag(cx, -2000.);
+    assert_eq!(width(cx, "transcript"), Some(480.));
+    assert_eq!(width(cx, "panel"), Some(WIDE - 304. - 480.));
+    drag(cx, 2000.);
+    assert_eq!(width(cx, "panel"), Some(360.));
+    drag(cx, -340.);
+    assert_eq!(width(cx, "panel"), Some(700.));
+    // Less room makes it narrower for as long as that lasts.
+    resize(cx, 304. + 1000.);
+    assert_eq!(width(cx, "panel"), Some(520.));
+    resize(cx, TILED);
+    assert_eq!(width(cx, "panel"), Some(TILED - 304.));
+    assert!(cx.debug_bounds("edge").is_none());
+    resize(cx, WIDE);
+    assert_eq!(width(cx, "panel"), Some(700.));
+    key(cx, SAMPLE);
+    assert_eq!(app.tab(cx), None);
+    key(cx, "ctrl-2 ctrl-shift-y");
+    assert_eq!(width(cx, "panel"), Some(700.));
+}
+
+#[gpui::test]
+fn a_drag_starts_only_at_the_border_and_ends_with_the_button(cx: &mut TestAppContext) {
+    let (_, _, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    drag(cx, -20.);
+    let edge = cx.debug_bounds("edge").unwrap().center();
+    for by in [-200., 100.] {
+        cx.simulate_mouse_move(edge + point(px(by), px(0.)), None, Modifiers::none());
+    }
+    assert_eq!(width(cx, "panel"), Some(500.));
+}
+
+#[gpui::test]
+fn each_key_opens_goes_to_and_closes_its_tab(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, _, cx) = open(cx, size);
+        for (from, part) in [
+            ("", context::COMPOSER),
+            ("shift-f6", context::TRANSCRIPT),
+            ("f6", context::SIDEBAR),
+            ("ctrl-k", "Input"),
+        ] {
+            for (this, tab, inside) in [
+                (SAMPLE, Tab::Sample, "Sample"),
+                (CONSOLE, Tab::Console, context::TERMINAL),
+            ] {
+                key(cx, from);
+                focused(cx, part);
+                key(cx, this);
+                assert_eq!(app.tab(cx), Some(tab));
+                focused(cx, inside);
+                key(cx, this);
+                assert_eq!(app.tab(cx), None);
+                focused(cx, part);
+                key(cx, "ctrl-1");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn a_key_goes_to_a_tab_that_is_open_elsewhere(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, _, cx) = open(cx, size);
+        key(cx, &format!("{SAMPLE} ctrl-k"));
+        focused(cx, context::SIDEBAR);
+        key(cx, SAMPLE);
+        focused(cx, "Sample");
+        // From inside another tab, a terminal too, it changes the tab.
+        key(cx, CONSOLE);
+        focused(cx, context::TERMINAL);
+        key(cx, SAMPLE);
+        focused(cx, "Sample");
+        assert_eq!(app.tab(cx), Some(Tab::Sample));
+        key(cx, SAMPLE);
+        assert_eq!(app.tab(cx), None);
+        focused(cx, context::SIDEBAR);
+    }
+}
+
+#[gpui::test]
+fn a_key_that_stays_down_opens_it_once(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    for _ in 0..4 {
+        hold(cx, Keystroke::parse(SAMPLE).unwrap());
+        assert_eq!(app.tab(cx), Some(Tab::Sample));
+    }
+}
+
+#[gpui::test]
+fn escape_goes_back_a_step_then_out(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    let deep = |app: &Fixture, cx: &mut VisualTestContext| {
+        app.sample(cx).update(cx, |s, _| s.deep = true);
+        key(cx, "escape");
+        focused(cx, "Sample");
+    };
+    key(cx, "shift-f6");
+    key(cx, SAMPLE);
+    deep(&app, cx);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::COMPOSER);
+    resize(cx, TILED);
+    focused(cx, "Sample");
+    deep(&app, cx);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+    assert!(app.sent.is_empty(), "it stops no turn");
+}
+
+#[gpui::test]
+fn a_terminal_gets_every_key_but_those_of_the_tabs(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, log, cx) = open(cx, size);
+        key(cx, CONSOLE);
+        log.take();
+        key(cx, "a escape ctrl-n ctrl-c ctrl-tab f6 enter tab shift-tab");
+        assert_eq!(
+            log.take(),
+            ["a", "escape", "n", "c", "tab", "f6", "enter", "tab", "tab"]
+                .map(|key| format!("key {key}"))
+        );
+        focused(cx, context::TERMINAL);
+        assert_eq!(app.draft(cx), "");
+        key(cx, CONSOLE);
+        focused(cx, context::COMPOSER);
+    }
+}
+
+#[gpui::test]
+fn f6_goes_through_what_is_on_the_screen(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    let round = |cx: &mut VisualTestContext, step: &str, parts: &[&str]| {
+        for part in parts {
+            key(cx, step);
+            focused(cx, part);
+        }
+    };
+    let all = [
+        context::SIDEBAR,
+        context::TRANSCRIPT,
+        context::COMPOSER,
+        context::PANEL,
+    ];
+    round(cx, "f6", &all);
+    let back = [
+        context::COMPOSER,
+        context::TRANSCRIPT,
+        context::SIDEBAR,
+        context::PANEL,
+    ];
+    round(cx, "shift-f6", &back);
+    key(cx, "ctrl-b");
+    round(cx, "f6", &all[1..]);
+    key(cx, "ctrl-b");
+    resize(cx, TILED);
+    for step in ["f6", "shift-f6"] {
+        round(cx, step, &[context::SIDEBAR, context::PANEL]);
+    }
+    // Its sidebar floats, and goes when the focus does.
+    resize(cx, 700.);
+    round(cx, "f6", &[context::PANEL]);
+    key(cx, "ctrl-b");
+    focused(cx, context::SIDEBAR);
+    round(cx, "f6", &[context::PANEL]);
+    assert!(!app.visible(cx));
+}
+
+#[gpui::test]
+fn the_conversation_comes_back_as_it_was(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    key(cx, "d r a f t pageup pageup");
+    let at = app.at(cx);
+    assert!(at.0 > 0 && at.0 < 190, "{at:?}");
+    for (to, part) in [("", context::COMPOSER), ("shift-f6", context::TRANSCRIPT)] {
+        key(cx, to);
+        for close in [SAMPLE, "escape"] {
+            key(cx, SAMPLE);
+            assert_eq!(width(cx, "transcript"), None);
+            // What comes meanwhile stands below.
+            app.say(cx);
+            key(cx, close);
+            assert_eq!(app.at(cx), at);
+            assert_eq!(app.draft(cx), "draft");
+            focused(cx, part);
+        }
+    }
+    key(cx, "s");
+    assert_eq!(app.draft(cx), "drafts");
+}
+
+#[gpui::test]
+fn a_smaller_window_moves_the_focus_and_a_larger_one_brings_it_back(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, &format!("{SAMPLE} f6 f6"));
+    focused(cx, context::TRANSCRIPT);
+    let at = app.at(cx);
+    resize(cx, TILED);
+    focused(cx, "Sample");
+    resize(cx, WIDE);
+    focused(cx, context::TRANSCRIPT);
+    assert_eq!(app.at(cx), at);
+    // Who was in the panel stays there.
+    key(cx, SAMPLE);
+    resize(cx, TILED);
+    resize(cx, WIDE);
+    focused(cx, "Sample");
+    // The sidebar takes the room, and gives it back.
+    resize(cx, 1200.);
+    key(cx, "ctrl-b");
+    for part in [context::TRANSCRIPT, context::COMPOSER] {
+        key(cx, "f6");
+        for part in [part, "Sample", part] {
+            focused(cx, part);
+            key(cx, "ctrl-b");
+        }
+        key(cx, "ctrl-b");
+        focused(cx, part);
+    }
+    key(cx, "ctrl-b ctrl-k");
+    focused(cx, context::SIDEBAR);
+    key(cx, "ctrl-b");
+    focused(cx, context::COMPOSER);
+    // In a small window it floats over the panel.
+    resize(cx, 700.);
+    focused(cx, "Sample");
+    key(cx, "ctrl-b");
+    focused(cx, context::SIDEBAR);
+    key(cx, "escape");
+    focused(cx, "Sample");
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+}
+
+#[gpui::test]
+fn who_works_in_it_keeps_the_focus_when_the_window_grows(cx: &mut TestAppContext) {
+    for (tab, inside, work) in [
+        (SAMPLE, "Sample", "a"),
+        (CONSOLE, context::TERMINAL, "a"),
+        (SAMPLE, "Sample", ""),
+    ] {
+        let (app, _, cx) = open(cx, WIDE);
+        key(cx, tab);
+        press(cx, "field");
+        focused(cx, context::COMPOSER);
+        resize(cx, TILED);
+        focused(cx, inside);
+        if work.is_empty() {
+            press(cx, "panel");
+        }
+        key(cx, work);
+        resize(cx, WIDE);
+        focused(cx, inside);
+        assert_eq!(app.draft(cx), "");
+    }
+}
+
+#[gpui::test]
+fn the_way_back_is_never_an_old_one(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    key(cx, &format!("{SAMPLE} f6"));
+    focused(cx, context::SIDEBAR);
+    key(cx, "f6 escape");
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+    resize(cx, WIDE);
+    key(cx, &format!("ctrl-k {SAMPLE} escape"));
+    focused(cx, context::COMPOSER);
+    press(cx, "panel");
+    focused(cx, "Sample");
+    key(cx, SAMPLE);
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn words_that_come_back_under_it_stand_before_the_caret(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    let pending = |state| Live {
+        activity: Activity::Working,
+        pending: vec![Pending {
+            request: RequestId::from_u128(1),
+            prompt: "first".to_string().into(),
+            state,
+        }],
+        ..Default::default()
+    };
+    app.live(pending(PendingState::Waiting), cx);
+    key(cx, &format!("s e c o n d {SAMPLE} ctrl-."));
+    assert!(matches!(app.call().1, Call::Stop { .. }));
+    app.live(pending(PendingState::NotSent), cx);
+    let (id, call) = app.call();
+    assert!(matches!(call, Call::TakeBack { .. }), "{call:?}");
+    app.reply(id, Reply::Done, cx);
+    key(cx, "escape s");
+    let draft = app.draft(cx);
+    assert!(draft.starts_with("first"), "{draft}");
+    assert!(draft.ends_with("seconds"), "{draft}");
+}
+
+#[gpui::test]
+fn it_follows_the_open_thread(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, log, cx) = open(cx, size);
+        let part = if size == WIDE {
+            context::COMPOSER
+        } else {
+            "Sample"
+        };
+        key(cx, SAMPLE);
+        assert_eq!(log.take(), ["made 1", "shown 1", "drawn 1"]);
+        key(cx, "ctrl-2");
+        let after = log.take();
+        assert_eq!(after[..3], ["hidden 1", "made 2", "shown 2"]);
+        assert!(after[3..].iter().all(|what| what == "drawn 2"));
+        assert_eq!(app.tab(cx), Some(Tab::Sample));
+        focused(cx, part);
+        app.opened(TWO, long(TWO), cx);
+        // Nothing holds on to the thread before.
+        app.say(cx);
+        assert!(!log.take().contains(&"heard 1".to_string()));
+        // A new thread has nothing to show yet, and once there is one again it is back.
+        key(cx, "ctrl-n");
+        assert_eq!((app.tab(cx), width(cx, "panel")), (None, None));
+        focused(cx, context::COMPOSER);
+        key(cx, SAMPLE);
+        assert_eq!(app.tab(cx), None);
+        focused(cx, context::COMPOSER);
+        key(cx, "ctrl-1");
+        assert_eq!(app.tab(cx), Some(Tab::Sample));
+        focused(cx, part);
+    }
+}
+
+#[gpui::test]
+fn a_new_thread_starts_with_its_answer_in_sight(cx: &mut TestAppContext) {
+    for (size, tab) in [(WIDE, Some(Tab::Sample)), (TILED, None)] {
+        let (app, _, cx) = open(cx, size);
+        key(cx, &format!("{SAMPLE} ctrl-n g o enter"));
+        let (id, call) = app.call();
+        assert!(matches!(call, Call::Start { .. }), "{call:?}");
+        app.push(ServerMsg::Thread(thread(9)), cx);
+        app.reply(id, Reply::Thread(ThreadId(9)), cx);
+        assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(9))));
+        assert_eq!(app.tab(cx), tab);
+        assert!(width(cx, "transcript").is_some());
+        focused(cx, context::COMPOSER);
+    }
+}
+
+#[gpui::test]
+fn a_hidden_tab_does_nothing_and_comes_back_as_it_was(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, log, cx) = open(cx, size);
+        app.say(cx);
+        assert!(log.take().is_empty(), "nobody has opened it");
+        key(cx, SAMPLE);
+        app.sample(cx).update(cx, |s, _| s.deep = true);
+        for (hide, show) in [(CONSOLE, SAMPLE), (SAMPLE, SAMPLE)] {
+            log.take();
+            key(cx, hide);
+            app.say(cx);
+            assert_eq!(log.take(), ["hidden 1"]);
+            key(cx, show);
+            assert_eq!(log.take(), ["shown 1", "drawn 1"]);
+            assert!(app.sample(cx).read_with(cx, |s, _| s.deep));
+        }
+    }
+}
+
+#[gpui::test]
+fn it_draws_only_what_changed(cx: &mut TestAppContext) {
+    let (app, log, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    log.take();
+    let conversation = |cx: &VisualTestContext| {
+        app.shell
+            .read_with(cx, |s, cx| s.pane.read(cx).last_frame(cx))
+    };
+    let mut last = conversation(cx);
+    for _ in 0..50 {
+        app.say(cx);
+        let next = conversation(cx);
+        assert!(!Rc::ptr_eq(&last, &next));
+        last = next;
+    }
+    assert_eq!(log.take(), vec!["heard 1"; 50]);
+    let draw = |cx: &mut VisualTestContext| {
+        app.sample(cx).update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    // The conversation looks at itself once more after its last change.
+    draw(cx);
+    log.take();
+    let last = conversation(cx);
+    (0..50).for_each(|_| draw(cx));
+    assert_eq!(log.take(), vec!["drawn 1"; 50]);
+    assert!(Rc::ptr_eq(&last, &conversation(cx)));
+}
+
+#[gpui::test]
+fn it_draws_nothing_while_nothing_happens(cx: &mut TestAppContext) {
+    // The clock of a window that is open counts too, so the quiet one comes first.
+    for (size, keys) in [
+        (TILED, SAMPLE),
+        (1200., "ctrl-b ctrl-shift-x ctrl-k escape"),
+        (WIDE, SAMPLE),
+    ] {
+        let (app, log, cx) = open(cx, size);
+        // The conversation counts the seconds of its turn, but not under the panel.
+        let live = Live {
+            activity: Activity::Working,
+            ..Default::default()
+        };
+        app.live(live, cx);
+        key(cx, keys);
+        log.take();
+        let before = FRAMES.get();
+        for _ in 0..10 {
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        assert!(log.take().is_empty());
+        assert_eq!(FRAMES.get() > before, size == WIDE);
+        let counts = app.shell.read_with(cx, |s, cx| s.pane.read(cx).counts(cx));
+        assert_eq!(counts, size == WIDE);
+    }
+}
+
+#[gpui::test]
+fn a_covered_conversation_streams_without_a_frame(cx: &mut TestAppContext) {
+    let (app, log, cx) = open(cx, TILED);
+    let mut running = text(TurnId(1), 9000);
+    running.ended = None;
+    running.status = Status::Running;
+    let change = Change {
+        thread: ONE,
+        turns: vec![],
+        items: vec![running],
+        removed: vec![],
+        live: None,
+    };
+    app.push(ServerMsg::Change(change), cx);
+    key(cx, SAMPLE);
+    log.take();
+    let mut at = "Line 9000.".len();
+    let before = FRAMES.get();
+    for i in 0..500 {
+        let text = format!(" Word {i}.");
+        let append = Append {
+            thread: ONE,
+            item: ItemId(9000),
+            at: at as u64,
+            text: text.clone(),
+        };
+        at += text.len();
+        app.push(ServerMsg::Append(append), cx);
+    }
+    assert_eq!(FRAMES.get(), before);
+    assert_eq!(log.take(), vec!["heard 1"; 500]);
+    // What the tab says is still right.
+    app.say(cx);
+    assert!(FRAMES.get() > before);
+}
+
+#[gpui::test]
+fn a_dialog_over_it_gives_the_focus_back(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, _, cx) = open(cx, size);
+        key(cx, SAMPLE);
+        for dialog in ["ctrl-/", "f2", "ctrl-shift-n"] {
+            key(cx, dialog);
+            assert!(app.dialog(cx));
+            key(cx, &format!("{SAMPLE} {CONSOLE}"));
+            assert_eq!(app.tab(cx), Some(Tab::Sample));
+            key(cx, "escape");
+            assert!(!app.dialog(cx));
+            focused(cx, "Sample");
+        }
+    }
+    // The panel covers the composer while the dialog is open.
+    let (_, _, cx) = open(cx, WIDE);
+    key(cx, &format!("{SAMPLE} escape ctrl-/"));
+    resize(cx, TILED);
+    key(cx, "escape");
+    focused(cx, "Sample");
+}
+
+#[gpui::test]
+fn letters_go_to_the_composer_only_when_it_is_there(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    key(cx, &format!("{SAMPLE} a b"));
+    assert_eq!(app.draft(cx), "");
+    focused(cx, "Sample");
+    key(cx, "f6 c");
+    assert_eq!(app.draft(cx), "");
+    resize(cx, WIDE);
+    key(cx, SAMPLE);
+    focused(cx, "Sample");
+    key(cx, "d");
+    assert_eq!(app.draft(cx), "d");
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn what_shows_in_the_conversation_uncovers_it(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    key(cx, &format!("{SAMPLE} ctrl-shift-a"));
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::PICKER);
+    key(cx, "escape");
+    focused(cx, context::COMPOSER);
+    // The next thread that needs somebody, and then its own question.
+    app.push(
+        ServerMsg::Thread(Thread {
+            state: State::Approval,
+            ..thread(2)
+        }),
+        cx,
+    );
+    key(cx, &format!("{SAMPLE} ctrl-j"));
+    assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
+    assert_eq!(app.tab(cx), None);
+    app.opened(TWO, asking(TWO), cx);
+    focused(cx, context::CARD);
+    key(cx, SAMPLE);
+    focused(cx, "Sample");
+    key(cx, "ctrl-j");
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::CARD);
+    // Beside the conversation it covers nothing.
+    resize(cx, WIDE);
+    key(cx, &format!("{SAMPLE} ctrl-j"));
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::CARD);
+}
+
+#[gpui::test]
+fn a_thread_with_news_is_seen_at_once(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    let news = Thread {
+        unseen: true,
+        ..thread(2)
+    };
+    app.push(ServerMsg::Thread(news), cx);
+    key(cx, &format!("{SAMPLE} ctrl-j"));
+    assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn a_question_that_loads_leaves_the_focus_in_the_panel(cx: &mut TestAppContext) {
+    for (go, part) in [("", context::CARD), (SAMPLE, "Sample")] {
+        let (app, _, cx) = open(cx, WIDE);
+        app.push(
+            ServerMsg::Thread(Thread {
+                state: State::Approval,
+                ..thread(2)
+            }),
+            cx,
+        );
+        key(cx, &format!("ctrl-j {go}"));
+        app.opened(TWO, asking(TWO), cx);
+        focused(cx, part);
+    }
+}
+
+#[gpui::test]
+fn a_click_beside_the_tabs_changes_nothing(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    drag(cx, -300.);
+    let [last, close] = [
+        "tab Console with a name that is far too long",
+        "close panel",
+    ]
+    .map(|name| cx.debug_bounds(name).unwrap());
+    let empty = (last.right() + close.left()) / 2.;
+    assert!(last.right() < empty && empty < close.left());
+    for part in ["Sample", context::COMPOSER] {
+        focused(cx, part);
+        click(cx, empty.into(), close.center().y.into());
+        focused(cx, part);
+        key(cx, "escape");
+    }
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+}
+
+#[gpui::test]
+fn the_buttons_open_and_close_it(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        let (app, _, cx) = open(cx, size);
+        press(cx, "show Sample");
+        assert_eq!(app.tab(cx), Some(Tab::Sample));
+        focused(cx, "Sample");
+        press(cx, "show Console with a name that is far too long");
+        focused(cx, context::TERMINAL);
+        press(cx, "tab Sample");
+        press(cx, "tab Sample");
+        assert_eq!(app.tab(cx), Some(Tab::Sample));
+        focused(cx, "Sample");
+        press(cx, "show Sample");
+        assert_eq!(app.tab(cx), None);
+        focused(cx, context::COMPOSER);
+        press(cx, "show Sample");
+        press(cx, "close panel");
+        assert_eq!(app.tab(cx), None);
+        focused(cx, context::COMPOSER);
+    }
+}
+
+#[gpui::test]
+fn a_narrow_panel_keeps_its_buttons(cx: &mut TestAppContext) {
+    let (_, _, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    drag(cx, 2000.);
+    let [panel, open, other, close] = [
+        "panel",
+        "tab Sample",
+        "tab Console with a name that is far too long",
+        "close panel",
+    ]
+    .map(|name| cx.debug_bounds(name).unwrap());
+    assert_eq!(panel.size.width, px(360.));
+    assert!(panel.left() < open.left() && open.right() < other.left());
+    assert!(other.right() < close.left() && close.right() < panel.right());
+}
+
+#[gpui::test]
+fn the_path_gives_way_before_the_title(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    let header = |cx: &mut VisualTestContext| {
+        let title = cx.debug_bounds("title").unwrap();
+        let path = cx.debug_bounds("path").unwrap();
+        let button = cx.debug_bounds("show Sample").unwrap();
+        assert!(title.right() < button.left());
+        // In sight it stands in the line of the title.
+        let seen = path.top() < title.bottom();
+        assert!(!seen || (title.right() < path.left() && path.right() < button.left()));
+        (title.size.width, seen)
+    };
+    let (short, seen) = header(cx);
+    assert!(seen);
+    let mut longer = thread(1);
+    longer.title = "A title of some length".repeat(3);
+    app.push(ServerMsg::Thread(longer.clone()), cx);
+    let (long, seen) = header(cx);
+    assert!(long > short && !seen);
+    longer.title = longer.title.repeat(100);
+    app.push(ServerMsg::Thread(longer), cx);
+    assert!(header(cx).0 >= long);
+}
+
+#[gpui::test]
+fn the_list_of_keys_has_every_tab(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx, snapshot(1));
+    for about in TABS {
+        let key = about.key.to_ascii_lowercase().replace('+', "-");
+        assert!(key.starts_with("ctrl-shift-"), "{key}");
+        let key = Keystroke::parse(&key).unwrap();
+        let bound = cx.read(|cx| cx.all_bindings_for_input(&[key]));
+        let [binding] = &bound[..] else {
+            panic!("{} has {} meanings", about.key, bound.len())
+        };
+        assert!(
+            binding
+                .action()
+                .partial_eq(&keys::OpenTab(about.tab) as &dyn gpui::Action)
+        );
+    }
+}

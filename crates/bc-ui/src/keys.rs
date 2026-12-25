@@ -1,6 +1,7 @@
 //! Every key of the window. A key goes to the deepest context that has it, and to the last binding within one context.
 
-use gpui::{Action, App, Global, KeyBinding, WeakFocusHandle, Window, actions};
+use crate::panel::{TABS, Tab};
+use gpui::{Action, App, Global, KeyBinding, NoAction, WeakFocusHandle, Window, actions};
 use gpui_component::input;
 use std::time::{Duration, Instant};
 
@@ -58,6 +59,11 @@ pub struct OpenRow(pub usize);
 #[action(namespace = bc, no_json)]
 pub struct Choose(pub usize);
 
+/// The tab of the panel to open, to go to, or to close from inside.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct OpenTab(pub Tab);
+
 /// Key contexts. A view that handles a key sets its own with `key_context`.
 pub(crate) mod context {
     pub const SHELL: &str = "Shell";
@@ -66,6 +72,10 @@ pub(crate) mod context {
     pub const COMPOSER: &str = "Composer";
     /// An open question or approval.
     pub const CARD: &str = "Card";
+    /// Beside the conversation or over it.
+    pub const PANEL: &str = "Panel";
+    /// It gets every key for itself but those of the panel's tabs.
+    pub const TERMINAL: &str = "Terminal";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -134,7 +144,7 @@ pub(crate) fn held(cx: &App) -> bool {
 /// Once, after `gpui_component::init`: at equal depth the later binding wins.
 pub fn bind(cx: &mut App) {
     watch(cx);
-    // The terminal of a later milestone gets these keys for itself.
+    // A terminal gets these keys for itself.
     let global = Some("!Terminal && !Picker");
     cx.bind_keys([
         KeyBinding::new("ctrl-n", NewThread, global),
@@ -155,6 +165,15 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-/", ShowKeys, global),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
     ]);
+    cx.bind_keys(TABS.iter().map(|about| {
+        let key = about.key.to_ascii_lowercase().replace('+', "-");
+        KeyBinding::new(&key, OpenTab(about.tab), Some("!Picker"))
+    }));
+    // This window and the component library have these everywhere.
+    cx.bind_keys(
+        ["escape", "tab", "shift-tab", "ctrl-c"]
+            .map(|key| KeyBinding::new(key, NoAction, Some(context::TERMINAL))),
+    );
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), OpenRow(n - 1), global)));
 
     for list in [context::SIDEBAR, context::TRANSCRIPT, context::KEYS] {

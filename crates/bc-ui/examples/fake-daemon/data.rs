@@ -46,12 +46,26 @@ pub fn recent() -> Vec<Recent> {
 
 /// This one goes on when it is asked to stop.
 pub const DEAF: ThreadId = ThreadId(11);
+/// The last one is gone.
 const ACCOUNTS: [&str; 5] = [
     "personal-max",
     "client-max",
     "studio-max",
     "team",
     "team-max",
+];
+const OTHERS: [(&str, &str); 11] = [
+    ("Codex", "personal"),
+    ("Codex", "client"),
+    ("Codex", "studio"),
+    ("Kimi", "default"),
+    ("Kimi", "client"),
+    ("Grok", "default"),
+    ("Antigravity", "default"),
+    ("Gemini", "personal"),
+    ("Gemini", "client"),
+    ("OpenCode", "default"),
+    ("Muse", "default"),
 ];
 
 /// Everything our Markdown has to draw.
@@ -289,17 +303,20 @@ impl Pen<'_> {
     }
 }
 
-pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
+pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bool) -> World {
     let model = |id: &str, name: &str, efforts: &[&str]| Model {
         id: id.into(),
         name: name.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
     };
     let efforts = ["low", "medium", "high", "xhigh", "max"];
-    let account = |(i, name): (usize, &&str)| Account {
+    let others = if agents { &OTHERS[..] } else { &[] };
+    let names = ACCOUNTS.map(|name| ("Claude", name));
+    let names = names.iter().chain(others);
+    let account = |(i, (agent, name)): (usize, &(&str, &str))| Account {
         id: AccountId(i as i64 + 1),
-        engine: "claude".into(),
-        agent: "Claude".into(),
+        engine: agent.to_lowercase(),
+        agent: agent.to_string(),
         name: name.to_string(),
         home: format!("/home/me/.claude-profiles/{name}"),
         present: *name != "team-max",
@@ -313,7 +330,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
         limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
     };
     let mut world = World {
-        accounts: ACCOUNTS.iter().enumerate().map(account).collect(),
+        accounts: names.enumerate().map(account).collect(),
         projects: vec![],
         threads: HashMap::new(),
         transcripts: HashMap::new(),
@@ -445,7 +462,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool) -> World {
                 (
                     title,
                     i % NAMES.len(),
-                    i % ACCOUNTS.len(),
+                    i % world.accounts.len(),
                     State::Idle,
                     i as i64 * 20 * MINUTE,
                     false,

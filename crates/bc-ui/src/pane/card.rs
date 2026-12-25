@@ -207,7 +207,7 @@ impl Pane {
             }
         }
         self.restore_answer(window, cx);
-        if awaiting {
+        if awaiting && self.field.focus_handle(cx).is_focused(window) {
             self.go_to_ask(window, cx);
         }
     }
@@ -245,7 +245,8 @@ impl Pane {
         true
     }
 
-    /// Goes to the ask as soon as the thread that was just opened has loaded, unless the person types before that.
+    /// Goes to the ask as soon as the thread that was just opened has loaded, unless the person types or
+    /// goes elsewhere before that.
     pub fn await_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.awaiting = !self.go_to_ask(window, cx);
     }

@@ -12,8 +12,10 @@ pub struct Explanation {
     pub command: Option<SharedString>,
 }
 
+/// `name` is what the account is called.
 pub fn explain(
     failure: &Failure,
+    agent: &str,
     name: &str,
     elapsed: Millis,
     now: Millis,
@@ -23,9 +25,9 @@ pub fn explain(
     let mut copy = None;
     let (title, text) = match failure {
         Failure::NoProgram { path } => (
-            "Claude Code was not found".into(),
+            format!("{agent} was not found"),
             format!(
-                "There is nothing to run at {}. Install Claude Code, then send your message again.",
+                "There is nothing to run at {}. Install {agent}, then send your message again.",
                 short_path(path)
             ),
         ),
@@ -40,8 +42,9 @@ pub fn explain(
             }
             (
                 format!("{name} is not signed in"),
-                "Run this in a terminal, then send Continue. Claude has your message already."
-                    .into(),
+                format!(
+                    "Run this in a terminal, then send Continue. {agent} has your message already."
+                ),
             )
         }
         Failure::Limit { name: limit, until } => (
@@ -53,11 +56,11 @@ pub fn explain(
                     took(at.saturating_sub(now))
                 ),
                 Some(at) => format!("It reset at {}.", clock(*at, now)),
-                None => "Claude did not say when it resets.".into(),
+                None => format!("{agent} did not say when it resets."),
             },
         ),
         Failure::SessionLost => (
-            "Claude no longer has this conversation".into(),
+            format!("{agent} no longer has this conversation"),
             "Your next message starts a new one. It does not know what is above.".into(),
         ),
         Failure::NoSession => (
@@ -71,30 +74,33 @@ pub fn explain(
         } => {
             let ended = match (code, signal) {
                 (Some(code), _) => Some((
-                    "Claude stopped unexpectedly",
+                    format!("{agent} stopped unexpectedly"),
                     format!("ended with code {code}"),
                 )),
-                (_, Some(signal)) => Some(("Claude was killed", format!("got signal {signal}"))),
+                (_, Some(signal)) => Some((
+                    format!("{agent} was killed"),
+                    format!("got signal {signal}"),
+                )),
                 _ => None,
             };
             if let Some((title, why)) = ended {
                 detail.clone_from(error);
                 (
-                    title.into(),
+                    title,
                     format!(
                         "The process {why} after {}. Your next message starts it again.",
                         took(elapsed)
                     ),
                 )
             } else {
-                ("Claude could not be started".into(), error.clone())
+                (format!("{agent} could not be started"), error.clone())
             }
         }
         Failure::DaemonStopped => (
-            "The daemon stopped while Claude was working".into(),
+            format!("The daemon stopped while {agent} was working"),
             "Your next message continues the conversation.".into(),
         ),
-        Failure::Agent { message } => ("Claude reported an error".into(), message.clone()),
+        Failure::Agent { message } => (format!("{agent} reported an error"), message.clone()),
     };
     Explanation {
         title,

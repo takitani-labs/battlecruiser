@@ -2,10 +2,11 @@
 //! that answers with canned text. It keeps nothing.
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
-//!     [--folders N] [--bare] [--no-accounts] [--hurry] [--picture FILE]
+//!     [--folders N] [--bare] [--no-accounts] [--agents] [--hurry] [--picture FILE]
 //!
-//! `--threads 0` leaves the projects, `--bare` only the accounts. Thread 11 stops only by force. With `--hurry` the
-//! agent answers in a second. `--picture` only writes a screenshot to paste.
+//! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
+//! agents. Thread 11 stops only by force. With `--hurry` the agent answers in a second. `--picture` only writes a
+//! screenshot to paste.
 
 mod data;
 mod pictures;
@@ -72,6 +73,7 @@ fn main() -> std::io::Result<()> {
         number("--rows").unwrap_or(400),
         number("--folders").unwrap_or(0),
         has("--bare"),
+        has("--agents"),
     );
     if has("--no-accounts") {
         world.accounts.clear();
@@ -726,7 +728,7 @@ mod tests {
 
     #[test]
     fn a_departing_client_closes_its_writer() {
-        let world = Arc::new(Mutex::new(data::world(0, 0, 0, true)));
+        let world = Arc::new(Mutex::new(data::world(0, 0, 0, true, false)));
         let (socket, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let server = world.clone();

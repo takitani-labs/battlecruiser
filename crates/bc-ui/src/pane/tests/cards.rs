@@ -353,7 +353,7 @@ fn decline_text_aligns_with_the_choice_numbers(cx: &mut TestAppContext) {
     let ui = Ui::open(cx, running(asks(vec![questions(1)])));
     let decline = ui.cx.debug_bounds("decline").unwrap();
     let number = ui.cx.debug_bounds("marked-0").unwrap();
-    assert_eq!(decline.left() + gpui::px(14.), number.left());
+    assert_eq!(decline.left() + gpui::px(12.), number.left());
 }
 
 #[gpui::test]
