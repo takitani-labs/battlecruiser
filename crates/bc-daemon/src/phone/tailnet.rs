@@ -250,6 +250,13 @@ mod tests {
         assert_eq!(other.await.as_deref(), Some("other.tail1234.ts.net"));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_tailscale_that_does_not_answer_holds_nobody_up_for_ever() {
+        let name = Name::default();
+        let found = timeout(NAME_LASTS * 2, name.get(std::future::pending()));
+        assert_eq!(found.await, Ok(None));
+    }
+
     #[test]
     fn this_machine_has_a_loopback_address() {
         let all = addresses().unwrap();
