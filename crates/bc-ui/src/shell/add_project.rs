@@ -4,7 +4,7 @@ use super::folders::{
 use super::*;
 use crate::format::{age, count, counted, now, short_path};
 use crate::store::{CallFailed, Link, StoreEvent};
-use crate::theme::{CONTROL, GUTTER, LOW};
+use crate::theme::{AGE, CONTROL, GUTTER, LOW};
 use crate::widgets::{
     Focusable as _, Look, ROW, avatar, button, icon, input, keycap, list_row, row_icon,
 };
@@ -519,7 +519,7 @@ impl AddProject {
                 .child(
                     div()
                         .flex_none()
-                        .min_w(px(30.))
+                        .min_w(px(AGE))
                         .text_right()
                         .t12()
                         .figures()
@@ -543,7 +543,7 @@ impl AddProject {
             (path, line)
         };
         Some(
-            list_row(id, self.cursor == Some(row), cx)
+            list_row(id, self.cursor == Some(row), false, cx)
                 .child(content)
                 .on_click(
                     cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {

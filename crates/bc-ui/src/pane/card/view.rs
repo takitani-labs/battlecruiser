@@ -224,22 +224,18 @@ impl Card {
             rows.push(row.into_any_element());
         }
         let own = q.choices.len();
+        let chosen = if q.multi {
+            !response.own.trim().is_empty()
+        } else {
+            response.cursor == own && !response.own.is_empty()
+        };
         let label = div()
             .id("own")
             .rounded(px(CONTROL))
             .flex()
             .items_center()
             .gap(px(12.))
-            .child(self.number(
-                own,
-                if q.multi {
-                    !response.own.trim().is_empty()
-                } else {
-                    response.cursor == own && !response.own.is_empty()
-                },
-                cursor(own),
-                cx,
-            ))
+            .child(self.number(own, chosen, cursor(own), cx))
             .child(div().bold().child("Something else"))
             .on_click(cx.listener(move |pane, _, window, cx| pane.choose(own, false, window, cx)));
         let typing = pane.answer.focus_handle(cx).is_focused(window);
@@ -260,7 +256,7 @@ impl Card {
                 .py(px(4.))
                 .pb(px(8.))
                 .rounded(px(CONTROL))
-                .bg(p.display)
+                .bg(if chosen { p.selected } else { p.display })
                 .child(label)
                 .child(input)
                 .into_any_element(),
@@ -419,7 +415,7 @@ impl Pane {
                     .child(
                         button("allow", "Allow", Look::Primary, cx)
                             .gap(px(8.))
-                            .child(keycap_on_primary("Y", cx))
+                            .child(keycap_on_primary("Y", works, cx))
                             .debug_selector(|| "allow".into())
                             .on_click(cx.listener(|pane, _, window, cx| {
                                 pane.approval(Answer::Allow, window, cx)

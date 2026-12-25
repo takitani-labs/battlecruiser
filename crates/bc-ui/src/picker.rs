@@ -2,7 +2,7 @@
 
 use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
 use crate::rank::{fold, rank};
-use crate::theme::{GUTTER, Themed as _};
+use crate::theme::{AROUND, GUTTER, Themed as _};
 use crate::widgets::{ROW, Type as _, avatar, icon, input, list_row, row_icon};
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
@@ -122,7 +122,7 @@ impl<T: Clone + 'static> Picker<T> {
             (p.text, p.text_2)
         };
         Some(
-            list_row(row, row == self.cursor, cx)
+            list_row(row, row == self.cursor, choice.off, cx)
                 .map(|d| match choice.symbol {
                     Symbol::Project(tint) => d.child(avatar(&choice.label, tint, 20., cx)),
                     Symbol::Icon(path) => d.child(row_icon(path, cx)),
@@ -173,7 +173,7 @@ impl<T: Clone + 'static> Picker<T> {
 
 impl<T: Clone + 'static> Render for Picker<T> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let available = window.viewport_size().height - px(180.);
+        let available = window.viewport_size().height - px(AROUND);
         let page = ((available / px(ROW)) as usize).clamp(1, VISIBLE);
         let p = cx.palette();
         let field = div()

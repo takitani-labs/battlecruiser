@@ -61,6 +61,8 @@ struct Local {
     answering: Vec<bc_proto::AskId>,
     stopping: Option<Stopping>,
     chosen: Option<Config>,
+    /// What the composer named when somebody began to write in a project. It stays until the draft is empty again.
+    kept: Option<Config>,
     configuring: bool,
     fallback: Option<(Config, Option<TurnId>, String)>,
     removal_error: Option<String>,

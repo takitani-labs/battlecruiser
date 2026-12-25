@@ -101,11 +101,9 @@ impl Transcript {
                     this.rebuild(cx);
                 }
                 StoreEvent::Threads => {
-                    let before = (this.unseen, this.model.account);
+                    let unseen = this.unseen;
                     this.thread_info(cx);
-                    if before.1 != this.model.account {
-                        this.rebuild(cx);
-                    } else if before.0 != this.unseen {
+                    if unseen != this.unseen {
                         cx.notify();
                     }
                 }
@@ -210,7 +208,6 @@ impl Transcript {
         let thread = self
             .conversation()
             .and_then(|open| self.store.read(cx).thread(open.read(cx).thread()));
-        self.model.account = thread.map(|t| t.config.account);
         self.unseen = thread.is_some_and(|t| t.unseen);
         if !self.unseen {
             self.seeing = None;

@@ -20,6 +20,14 @@ pub(crate) const BAR: f32 = 48.;
 pub(crate) const SIDEBAR: f32 = 304.;
 /// The width of the conversation.
 pub(crate) const COLUMN: f32 = 760.;
+/// In a window with less, the sidebar floats and what stands in two columns stands in one.
+pub(crate) const NARROW: f32 = 860.;
+/// What a list that opens over the window leaves free above and below it.
+pub(crate) const AROUND: f32 = 180.;
+/// The height of a line of code.
+pub(crate) const LINE: f32 = 18.;
+/// The least width of an age at the end of a row, so that they stand in a column.
+pub(crate) const AGE: f32 = 30.;
 
 pub trait Type: Styled + Sized {
     fn t12(self) -> Self {
@@ -43,7 +51,7 @@ pub trait Type: Styled + Sized {
     fn mono(self) -> Self {
         self.font_family(MONO_FONT)
             .text_size(px(12.))
-            .line_height(px(18.))
+            .line_height(px(LINE))
     }
     fn medium(self) -> Self {
         self.font_weight(FontWeight::MEDIUM)
@@ -91,7 +99,9 @@ pub struct Palette {
     pub primary_hover: Hsla,
     pub primary_press: Hsla,
     pub on_primary: Hsla,
-    /// Of text. It can lie over the letters.
+    /// On `primary_press`, for a key that does nothing at the moment.
+    pub on_primary_2: Hsla,
+    /// Behind selected text.
     pub selection: Hsla,
     pub ask: Hsla,
     pub working: Hsla,
@@ -144,7 +154,8 @@ impl Palette {
             primary_hover: pair(0x2f61cc, 0x1d56c2),
             primary_press: pair(0x2b59bd, 0x1a4eb0),
             on_primary: rgb(0xffffff).into(),
-            selection: focus.opacity(0.28),
+            on_primary_2: pair(0xccd9f8, 0xb4c8f0),
+            selection: pair(0x203876, 0xc5ddff),
             ask: pair(0xf1bd61, 0x885100),
             working: pair(0x7dcfff, 0x0b6280),
             background: text_3,
@@ -287,6 +298,20 @@ mod tests {
                 }
                 check(p.text, word, 4.5);
             }
+            for text in [p.text, p.text_2, p.text_3] {
+                check(text, p.selection, 4.5);
+            }
+            for ground in [
+                p.display,
+                p.well,
+                p.panel,
+                p.raised,
+                p.add_ground,
+                p.del_ground,
+            ] {
+                check(p.selection, ground, 1.15);
+            }
+            check(p.on_primary_2, p.primary_press, 4.5);
             for ground in [p.primary, p.primary_hover, p.primary_press] {
                 check(p.on_primary, ground, 4.5);
             }
@@ -301,20 +326,20 @@ mod tests {
 
     #[test]
     fn no_two_states_look_the_same() {
+        let grey = |c: Hsla| c.s < 0.2;
+        // Two shades of one colour have the same hue. Of greys there can be only one.
+        let apart = |a: Hsla, b: Hsla| {
+            let turn = (a.h - b.h).abs();
+            grey(a) != grey(b) || !grey(a) && turn.min(1. - turn) > 15. / 360.
+        };
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = Palette::new(mode);
-            let all = [
-                p.ask,
-                p.working,
-                p.background,
-                p.done,
-                p.limit,
-                p.fault,
-                p.focus,
-                p.primary,
-            ];
-            for (i, a) in all.iter().enumerate() {
-                assert!(all[i + 1..].iter().all(|b| a != b));
+            assert!(!apart(p.focus, p.primary));
+            let states = [p.ask, p.working, p.background, p.done, p.limit, p.fault];
+            for (i, a) in states.into_iter().enumerate() {
+                for b in states[i + 1..].iter().chain([&p.focus, &p.primary]) {
+                    assert!(apart(a, *b), "{a:?} and {b:?}");
+                }
             }
         }
     }

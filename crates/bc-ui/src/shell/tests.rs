@@ -570,3 +570,23 @@ fn the_list_of_keys_scrolls_as_far_as_it_goes(cx: &mut TestAppContext) {
     key(cx, "pagedown");
     assert!(offset(cx).0 > px(20.));
 }
+
+#[gpui::test]
+fn a_tiled_window_shows_the_whole_title_of_a_thread(cx: &mut TestAppContext) {
+    let mut data = snapshot(1);
+    data.threads[0].title = "Socket handshake with versions".into();
+    data.projects[1].path = "/home/me/work/repos/client-tools/importer".into();
+    let (f, cx) = setup(cx, data);
+    assert_eq!(f.showing(cx), Some(Showing::Thread(ThreadId(1))));
+    let mut at = |width| {
+        cx.simulate_resize(size(px(width), px(713.)));
+        cx.run_until_parked();
+        let title = cx.debug_bounds("title").unwrap();
+        (
+            title.size.width,
+            title.right() < cx.debug_bounds("path").unwrap().right(),
+        )
+    };
+    let whole = at(1600.);
+    assert_eq!(at(929.), whole);
+}

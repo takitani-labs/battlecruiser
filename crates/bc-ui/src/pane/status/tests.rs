@@ -23,23 +23,28 @@ fn messages_and_priority() {
         why: "Claude's API is busy".into(),
     };
     for (activity, ask, now, text) in [
-        (Activity::Stopping { since: 0 }, true, 0, "Stopping"),
-        (retry.clone(), true, 0, "Claude is waiting for your answer"),
+        (
+            Activity::Stopping { since: 0 },
+            Some(Mark::Question),
+            0,
+            "Stopping",
+        ),
         (
             retry.clone(),
-            false,
+            Some(Mark::Question),
+            0,
+            "Claude is waiting for your answer",
+        ),
+        (
+            retry.clone(),
+            None,
             5,
             "Retrying in 8s, try 3 of 10. Claude's API is busy.",
         ),
-        (retry, false, 8000, "Retrying now, try 3 of 10."),
-        (
-            Activity::Compacting,
-            false,
-            0,
-            "Compacting the conversation",
-        ),
-        (Activity::Starting, false, 0, "Claude is starting"),
-        (Activity::Working, false, 252000, "Working for 4m 12s"),
+        (retry, None, 8000, "Retrying now, try 3 of 10."),
+        (Activity::Compacting, None, 0, "Compacting the conversation"),
+        (Activity::Starting, None, 0, "Claude is starting"),
+        (Activity::Working, None, 252000, "Working for 4m 12s"),
     ] {
         let t = Transcript {
             page: Page {
@@ -55,14 +60,18 @@ fn messages_and_priority() {
         assert_eq!(describe(&t, "Claude", ask, None).text(now), text);
     }
     let mut t = Transcript::default();
-    assert_eq!(describe(&t, "Claude", false, None), Line::Idle);
+    assert_eq!(describe(&t, "Claude", None, None), Line::Idle);
     assert_eq!(
-        describe(&t, "Claude", false, Some("Next".into())).text(0),
+        describe(&t, "Claude", None, Some("Next".into())).text(0),
         "Next"
+    );
+    assert_eq!(
+        describe(&t, "Claude", Some(Mark::Approval), None),
+        Line::Waiting("Claude".into(), Mark::Approval)
     );
     t.live.background = vec!["npm run dev".into(), "reviewer agent".into()];
     assert_eq!(
-        describe(&t, "Claude", false, Some("Next".into())).text(0),
+        describe(&t, "Claude", None, Some("Next".into())).text(0),
         "2 running in the background: npm run dev, reviewer agent"
     );
 }
@@ -71,26 +80,36 @@ fn messages_and_priority() {
 fn only_the_stop_that_works_is_offered() {
     for (line, time, escape, stop) in [
         (Line::Stopping(10), 10009, true, None),
-        (Line::Stopping(10), 10010, true, Some(("Force stop", true))),
+        (
+            Line::Stopping(10),
+            10010,
+            true,
+            Some(("Force stop", None, true)),
+        ),
         (
             Line::Working(0, String::new()),
             0,
             true,
-            Some(("Stop  Esc", false)),
+            Some(("Stop", Some("Esc"), false)),
         ),
         (
             Line::Working(0, String::new()),
             0,
             false,
-            Some(("Stop  Ctrl+.", false)),
+            Some(("Stop", Some("Ctrl+."), false)),
         ),
         (
             Line::Background("server".into()),
             0,
             false,
-            Some(("Stop", true)),
+            Some(("Stop", None, true)),
         ),
-        (Line::Waiting("Claude".into()), 0, false, None),
+        (
+            Line::Waiting("Claude".into(), Mark::Approval),
+            0,
+            false,
+            None,
+        ),
         (Line::Idle, 0, false, None),
     ] {
         assert_eq!(line.stop(time, escape), stop);
@@ -137,7 +156,7 @@ fn the_last_running_call_yields_to_an_unread_message() {
             state,
         }];
         assert_eq!(
-            describe(&t, "Claude", false, None),
+            describe(&t, "Claude", None, None),
             Line::Working(t.page.turns[0].at, expected.into())
         );
     }
