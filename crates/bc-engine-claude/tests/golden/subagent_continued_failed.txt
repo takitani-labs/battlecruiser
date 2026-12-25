@@ -22,7 +22,7 @@ Background(["Look around"])
 #7 Running Text("main waits")
 #7 Done Text("main waits")
 TurnEnded(Completed)
-#1 Failed Agent Agent "Agent: Look around" "general-purpose" "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-haiku-5-5)"
+#1 Failed Agent Agent "Agent: Look around" "general-purpose" "failed" | Markdown "CHILD:thenfails go" Markdown "FIRST REPORT" Plain "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-haiku-5-5)"
 #5 Failed SendMessage Other "Message" "more" "failed" | Plain "{\n  \"to\": \"a04a86ae5e3c09003\",\n  \"summary\": \"more\",\n  \"message\": \"and now fail\",\n  \"type\": \"message\",\n  \"recipient\": \"a04a86ae5e3c09003\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now fail\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent a04a86a\",\"resumedAgentId\":\"a04a86ae5e3c09003\",\"pin\":{\"id\":\"a04a86ae5e3c09003\",\"name\":\"a04a86ae5e3c09003\",\"ref\":\"197c65\"}}" Plain "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-haiku-5-5)"
 Background([])
 TurnStarted { by_agent: true }

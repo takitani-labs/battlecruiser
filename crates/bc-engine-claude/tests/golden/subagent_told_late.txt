@@ -29,7 +29,7 @@ Background(["Look around"])
 TurnEnded(Completed)
 #7 in #1 Done Bash Command "Do one more thing" "sleep 25; echo more" "" | Command "sleep 25; echo more" Output "more"
 #9 in #1 Done Text("SECOND REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" ""
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:slowlong go" Markdown "SECOND REPORT"
 Background([])
 TurnStarted { by_agent: true }
 #10 Running Text("main heard")

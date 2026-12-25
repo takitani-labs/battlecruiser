@@ -362,8 +362,9 @@ fn a_message_wakes_a_subagent_that_had_come_back() {
         ),
     );
     let rows: Vec<_> = events.iter().map(row).collect();
-    // The first call keeps its report. The second one is the answer to the message.
-    assert_eq!(rows[0], (1, Status::Done, "", None));
+    // The newest report is with the subagent, and it is the answer to the message.
+    let newest = Some(vec!["look", "two"]);
+    assert_eq!(rows[0], (1, Status::Done, "", newest));
     let (key, status, note, parts) = &rows[1];
     assert_eq!((*key, *status, *note), (2, Status::Done, ""));
     assert_eq!(parts.as_ref().unwrap().last(), Some(&"two"));

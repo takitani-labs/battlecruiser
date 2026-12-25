@@ -105,7 +105,9 @@ impl Calls {
                 call.show(key, Status::Running, parts, cx);
             } else {
                 call.workflow.end(key, cx);
-                let parts = call.take_parts(input, status);
+                let failed = status == Status::Failed;
+                let kept = if failed { input } else { call.parts.len() };
+                let parts = call.take_parts(kept);
                 call.show(key, status, Some(parts), cx);
                 self.rest(key);
                 self.stop_children(HashSet::from([key]), cx);
@@ -377,12 +379,12 @@ impl Call {
         });
     }
 
-    /// All of them, for the daemon to keep. A subagent that failed can fail again, and what it was asked goes with each
-    /// reason.
-    fn take_parts(&mut self, asked: usize, status: Status) -> Vec<NewPart> {
+    /// All of them, for the daemon to keep. A message can wake a subagent, and then the first ones, what it was asked
+    /// and its last report, go with what comes of that.
+    fn take_parts(&mut self, kept: usize) -> Vec<NewPart> {
         let parts = std::mem::take(&mut self.parts);
-        if status == Status::Failed {
-            self.parts = parts.iter().take(asked).cloned().collect();
+        if self.tool.kind == ToolKind::Agent {
+            self.parts = parts.iter().take(kept).cloned().collect();
         }
         parts
     }
@@ -411,22 +413,28 @@ impl Call {
             String::new()
         };
         let agent = self.tool.kind == ToolKind::Agent;
+        let report = frame["summary_is_report"] == true;
         let mut parts = None;
         if agent && self.parts.is_empty() {
-            // It was woken, and keeps the report that its call has. The answer is with the message.
+            // Nobody knows what it was asked, and the first part has to say that.
             if status == Status::Failed {
                 self.tool.note = rows::line(summary);
             }
-        } else if agent || self.tool.name == "SendMessage" {
-            let count = self.parts.len();
-            if frame["summary_is_report"] == true {
-                rows::add(&mut self.parts, Format::Markdown, summary.into());
-            } else if status == Status::Failed {
-                rows::add(&mut self.parts, Format::Plain, summary.into());
+        } else if (agent || self.tool.name == "SendMessage")
+            && (report || status == Status::Failed)
+            && !summary.is_empty()
+        {
+            let format = if report {
+                Format::Markdown
+            } else {
+                Format::Plain
+            };
+            if agent && report {
+                self.parts.truncate(1);
             }
-            if self.parts.len() > count {
-                parts = Some(self.take_parts(count, status));
-            }
+            let kept = self.parts.len() + usize::from(report);
+            rows::add(&mut self.parts, format, summary.into());
+            parts = Some(self.take_parts(kept));
         }
         self.show(key, status, parts, cx);
     }

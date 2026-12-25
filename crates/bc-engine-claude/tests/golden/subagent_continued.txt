@@ -23,7 +23,7 @@ Background(["Look around"])
 #8 Running Text("main ")
 +8 "reply"
 #9 in #1 Done Text("SECOND REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" ""
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look" Markdown "SECOND REPORT"
 #6 Done SendMessage Other "Message" "Do the rest" "" | Plain "{\n  \"to\": \"ac878dfb31c6f2cf9\",\n  \"summary\": \"Do the rest\",\n  \"message\": \"and now the rest\",\n  \"type\": \"message\",\n  \"recipient\": \"ac878dfb31c6f2cf9\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now the rest\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent ac878df\",\"resumedAgentId\":\"ac878dfb31c6f2cf9\",\"pin\":{\"id\":\"ac878dfb31c6f2cf9\",\"name\":\"ac878dfb31c6f2cf9\",\"ref\":\"c1df75\"}}" Markdown "SECOND REPORT"
 Background([])
 #8 Done Text("main reply")
