@@ -94,6 +94,7 @@ fn drag(cx: &mut VisualTestContext, by: f32) {
     cx.run_until_parked();
 }
 
+mod kept;
 mod keyboard;
 mod sight;
 

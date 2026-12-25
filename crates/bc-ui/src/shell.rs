@@ -4,6 +4,7 @@ mod add_project;
 mod dialog;
 mod folders;
 mod header;
+mod kept;
 mod panel;
 mod pictures;
 mod sidebar;
@@ -16,7 +17,7 @@ use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::panel::Panel;
 use crate::store::Store;
-use crate::theme::{NARROW, Themed as _};
+use crate::theme::{BAR, NARROW, Themed as _};
 use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
 use bc_proto::{AskId, ProjectId, ThreadId};
 use dialog::Layer;
@@ -28,6 +29,7 @@ use gpui::{
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{InputEvent, InputState, Paste};
+use kept::{Bars, kept};
 use std::time::Duration;
 use threads::Threads;
 
@@ -47,6 +49,7 @@ pub struct Shell {
     begun: bool,
     starting: bool,
     delay: Option<Task<()>>,
+    bars: Bars,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -130,6 +133,7 @@ impl Shell {
             begun: false,
             starting: false,
             delay: None,
+            bars: Bars::new(cx),
             _subscriptions: subscriptions,
         };
         if !shell.store.read(cx).is_known() {
@@ -506,7 +510,9 @@ impl Render for Shell {
                 )
             })
             .children(self.banner(cx))
-            .children(self.header(cx))
+            .when(self.pane.read(cx).thread().is_some(), |d| {
+                d.child(kept(&self.bars.header, BAR, cx))
+            })
             .child(
                 div()
                     .flex_1()

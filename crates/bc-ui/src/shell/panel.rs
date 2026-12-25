@@ -11,6 +11,8 @@ const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
 /// In a narrower one only the tab in sight has its name.
 pub(super) const FIRST: f32 = 540.;
+/// The height of the row of tabs.
+const TABS: f32 = HEIGHT + 8.;
 
 /// The border between the two, while it is dragged.
 struct Edge;
@@ -199,7 +201,10 @@ impl Shell {
     }
 
     /// What leads from tab to tab and out of the panel.
-    fn tab_row(&self, shown: &'static About, names: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn tab_row(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
+        let shown = self.panel.about()?;
+        let room = self.beside(window).unwrap_or(window.viewport_size().width);
+        let names = room >= px(FIRST);
         let p = cx.palette();
         let tabs = self.panel.tabs().map(|(about, says)| {
             let named = names || about.tab == shown.tab;
@@ -220,8 +225,8 @@ impl Shell {
             .child(icon("icons/close.svg", 16., p.text_2))
             .tooltip(|window, cx| Tooltip::new(format!("Close ({})", shown.key)).build(window, cx))
             .on_click(cx.listener(|s, _, window, cx| s.close_panel(window, cx)));
-        div()
-            .h(px(HEIGHT + 8.))
+        let row = div()
+            .h(px(TABS))
             .flex_none()
             .flex()
             .items_center()
@@ -233,7 +238,8 @@ impl Shell {
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .child(tabs)
             .child(way)
-            .child(close)
+            .child(close);
+        Some(row)
     }
 
     pub(super) fn side(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -252,7 +258,6 @@ impl Shell {
             // The question names a key, unless the tab takes it.
             cx.defer_in(window, |_, _, cx| cx.notify());
         }
-        let names = beside.unwrap_or(window.viewport_size().width) >= px(FIRST);
         let p = cx.palette();
         let panel = div()
             .debug_selector(|| "panel".into())
@@ -261,7 +266,7 @@ impl Shell {
             .h_full()
             .flex()
             .flex_col()
-            .child(self.tab_row(self.panel.about()?, names, cx))
+            .child(kept(&self.bars.tabs, TABS, cx))
             .child(place(focus))
             .child(
                 div()
