@@ -565,3 +565,23 @@ fn the_title_of_a_thought_shows_without_its_marks() {
         assert_eq!(thinking_detail(text), detail);
     }
 }
+
+#[test]
+fn a_message_that_was_not_sent_is_sent_again_after_the_sign_in() {
+    let mut t = transcript("u");
+    t.page.turns[0].end = Some(End {
+        at: 252000,
+        outcome: Outcome::Failed(bc_proto::Failure::SignedOut {
+            command: "login".into(),
+        }),
+    });
+    let mut m = Model::default();
+    let mut says = |t: &Transcript, words: &str| {
+        let rows = build(&mut m, t);
+        rows.iter().any(|row| row.text().contains(words))
+    };
+    assert!(says(&t, "then send Continue."));
+    t.page.items.clear();
+    assert!(says(&t, "then send your message again."));
+    assert!(!says(&t, "Continue"));
+}

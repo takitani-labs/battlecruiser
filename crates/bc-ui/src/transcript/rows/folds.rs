@@ -28,6 +28,7 @@ impl Model {
                 },
             });
         }
+        let told = !items.is_empty();
         let mut visible = items.iter().filter(|i| !empty(i)).peekable();
         if !turn.by_agent
             && visible
@@ -151,6 +152,7 @@ impl Model {
                     end.at.saturating_sub(turn.at),
                     now,
                     n + 1 == page.turns.len(),
+                    told,
                 );
                 let refresh = match failure {
                     Failure::Limit {
