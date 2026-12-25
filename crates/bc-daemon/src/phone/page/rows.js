@@ -166,10 +166,9 @@ export function status({ page, live }, agent, now) {
 	if (asks.length) return say(`${agent} is waiting for your answer`, "", true, asks[0].ask.approval ? "approval" : "question");
 	if (what === "retrying") {
 		const { attempt, of, at, why } = activity.retrying;
-		const again = `try ${attempt} of ${of}.`;
-		if (at <= now) return say(`Retrying now, ${again}`);
-		const reason = why.trim().replace(/\.*$/, "");
-		return say(`Retrying in ${Math.ceil((at - now) / 1000)}s, ${again}${reason && ` ${reason}.`}`);
+		const when = at > now ? `in ${Math.ceil((at - now) / 1000)}s` : "now";
+		const reason = why.trim().replace(/\.+$/, "");
+		return say(`Retrying ${when}${of ? `, try ${attempt} of ${of}` : ""}${reason && `: ${reason}`}.`);
 	}
 	if (what === "compacting") return say("Compacting the conversation");
 	if (what === "starting") return say(`${agent} is starting`);

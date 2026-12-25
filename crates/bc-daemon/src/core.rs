@@ -332,6 +332,10 @@ impl Core {
         );
     }
 
+    fn is_phone(&self, id: Client) -> bool {
+        self.clients.get(&id).is_some_and(|c| c.phone.is_some())
+    }
+
     fn refuse(&mut self, id: Client) {
         self.send(
             vec![id],

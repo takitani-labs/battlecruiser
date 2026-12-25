@@ -64,6 +64,6 @@ export function markdown(el, text) {
 	for (const block of el.shown.fresh) el.append(draw(block));
 }
 
-/** A diff with a colour for what came and what went. */
+/** A diff with a colour for what came and what went. Not every agent says where in the file it is. */
 export const diff = (text) =>
-	text.split("\n").map((line) => h(`div${{ "+": ".add", "-": ".del", "@": ".hunk" }[line[0]] ?? ""}`, line || "\n"));
+	text.split("\n").map((line) => h(`div${{ "+": ".add", "-": ".del", "@": ".hunk" }[line[0]] ?? ""}`, line === "@@" ? "\u2026" : line || "\n"));

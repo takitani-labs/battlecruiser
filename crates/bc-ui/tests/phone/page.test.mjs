@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { markdown } from "../../../bc-daemon/src/phone/page/dom.js";
+import { diff, markdown } from "../../../bc-daemon/src/phone/page/dom.js";
 import { show, until } from "../../../bc-e2e/tests/phone/browser.mjs";
 
 const page = "../../../bc-daemon/src/phone/page";
@@ -162,6 +162,38 @@ test("several questions, own words, and an approval", async () => {
   assert.equal(asked("answer").at(-1).answer, "deny");
   change({ live });
   await until(() => !$("ask").children.length);
+});
+
+test("a question that takes no other answer has no field", async () => {
+  const choices = ["Yes", "No"].map((label) => ({ label, text: "", preview: null }));
+  const ask = (id, more) => ({ id, ask: { questions: [{ header: "", text: "Go on?", multi: false, choices_only: false, choices, ...more }] } });
+  const field = async (id, more) => {
+    change({ live: { ...live, asks: [ask(id, more)] } });
+    await until(() => $("ask").children[0]?.key === id);
+    return $("ask").find("textarea")?.placeholder;
+  };
+  assert.equal(await field(9020, {}), "Something else");
+  assert.equal(await field(9021, { choices: [] }), "Your answer");
+  assert.equal(await field(9022, { choices_only: true }), undefined);
+  assert($("ask").find("button.choice", "No") && $("ask").find("button", "Don't answer"));
+  change({ live });
+  await until(() => !$("ask").children.length);
+});
+
+test("why it waits before it tries again, also when nobody counts how often", async () => {
+  const now = Date.now();
+  for (const [retrying, said] of [
+    [{ attempt: 3, of: 10, at: 0, why: "Claude's API is busy" }, "Retrying now, try 3 of 10: Claude's API is busy."],
+    [{ attempt: 0, of: 0, at: 0, why: "waiting for network." }, "Retrying now: waiting for network."],
+    [{ attempt: 0, of: 0, at: 0, why: " " }, "Retrying now."],
+    [{ attempt: 3, of: 10, at: now + 3_600_000, why: "" }, /^Retrying in (3600|359\d)s, try 3 of 10\.$/],
+  ]) {
+    change({ live: { ...live, activity: { retrying } } });
+    const line = await until(() => [$("status").find("span.working")?.textContent].find((text) => typeof said === "string" ? text === said : said.test(text)));
+    assert(line);
+  }
+  change({ live });
+  await until(() => !$("status").children.length);
 });
 
 test("who types an answer keeps the field when somebody else asks too", async () => {
@@ -357,6 +389,11 @@ test("a draft with the line ends of Windows is written into the field once", asy
   assert.equal($("text").sets, sets);
   push({ draft: { place: { thread: 7 }, prompt: { text: "", pictures: [] } } });
   await until(() => $("text").value === "");
+});
+
+test("a change shows where it is in the file only when somebody said so", () => {
+  const lines = diff("a.rs to b.rs\n@@\n-one\n+two\n@@ -7 +7 @@\n\n same").map(({ className, textContent }) => [className, textContent]);
+  assert.deepEqual(lines, [["", "a.rs to b.rs"], ["hunk", "\u2026"], ["del", "-one"], ["add", "+two"], ["hunk", "@@ -7 +7 @@"], ["", "\n"], ["", " same"]]);
 });
 
 test("an answer of any number of blocks is drawn", () => {

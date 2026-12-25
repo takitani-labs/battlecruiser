@@ -48,7 +48,7 @@ export function card({ id, ask }, state, answer, later) {
 	};
 	const none = () => state.busy || !picked(question, part).length;
 	const next = button("button.primary", last ? "Answer" : "Next", () => go(1), none());
-	const own = h("textarea", { rows: 1, placeholder: "Something else", value: part.own });
+	const own = h("textarea", { rows: 1, placeholder: question.choices.length ? "Something else" : "Your answer", value: part.own });
 	own.oninput = () => {
 		sessionStorage[`${id}.${state.at}`] = part.own = own.value;
 		next.disabled = none();
@@ -58,5 +58,5 @@ export function card({ id, ask }, state, answer, later) {
 			button(part.picks.includes(label) ? "button.choice.picked" : "button.choice", [h("span", label), h("small", text)], () => choose(label)),
 			preview && h("details", h("summary", "Preview"), h("pre", preview)),
 		]),
-		own, h("div.buttons", decline, state.at > 0 && button("button", "Back", () => go(-1)), next), below);
+		!question.choices_only && own, h("div.buttons", decline, state.at > 0 && button("button", "Back", () => go(-1)), next), below);
 }

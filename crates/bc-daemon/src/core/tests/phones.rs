@@ -1,3 +1,4 @@
+use super::subagents::{agent, ended, markdown};
 use super::*;
 use crate::core::phones::{AtDoor, Known, Paired, hash, hash_code};
 use std::net::IpAddr;
@@ -360,6 +361,57 @@ fn what_a_phone_took_back_goes_with_the_phone() {
     assert_eq!(kept(&c), 2, "nor is one kept that it sent before");
     for n in [3, 4] {
         assert_eq!(c.err(send(n, A)), ErrorCode::Gone);
+    }
+}
+
+#[test]
+fn a_phone_sees_the_call_of_a_subagent_and_not_what_was_done_in_it() {
+    const PHONE: Client = 50;
+    let mut c = on();
+    let [token, _] = c.paired();
+    let phone = c.who(&token).unwrap().phone.0;
+    assert!(c.hello(PHONE, phone));
+    c.ok(send(2, A));
+    c.ev(begin());
+    c.ev(agent(1, None, "outer"));
+    let ask = |c: &mut Core, call| reply(c.apply(Input::Call(Token(PHONE, 7), call)), 7);
+    let Ok(Reply::Opened(mut seen)) = ask(&mut c, Call::Open { thread: T }) else {
+        panic!()
+    };
+    assert_eq!(seen.subagents, []);
+    let mut heard = vec![];
+    for event in [
+        agent(2, Some(1), "inner"),
+        ended(1, Status::Done, vec![markdown("look"), markdown("report")]),
+    ] {
+        for out in c.ev(event) {
+            let Out::Send(to, message) = out else {
+                continue;
+            };
+            match *message {
+                ServerMsg::Subagents(_) => heard.extend(to),
+                ServerMsg::Change(change) if to.contains(&PHONE) => seen.apply(change),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(heard, [1, 1], "the window has the list");
+    let [outer, inner] = [0, 1].map(|i| c.current().subagents[i].id);
+    let call = seen.page.items.iter().find(|item| item.id == outer);
+    assert_eq!(call.unwrap().parts.len(), 2);
+    let body = |item, part| Call::Body { item, part };
+    let report = ask(&mut c, body(outer, 1));
+    assert_eq!(report, Ok(Reply::Body("report".into())));
+
+    let thread = ThreadId(outer.0);
+    for call in [
+        Call::Open { thread },
+        Call::Older { thread, before: 1 },
+        body(inner, 0),
+    ] {
+        let denied = ask(&mut c, call.clone()).unwrap_err();
+        assert_eq!(denied.code, ErrorCode::Denied, "{call:?}");
+        c.ok(call);
     }
 }
 

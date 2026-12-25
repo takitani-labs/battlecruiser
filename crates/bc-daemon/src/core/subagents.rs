@@ -31,9 +31,23 @@ impl Core {
             }
         }
         for (thread, news) in news {
-            self.push(Some(thread), ServerMsg::Subagents(news));
+            let windows = self.clients.iter();
+            let windows = windows.filter(|(_, c)| c.phone.is_none() && c.open.contains(&thread));
+            let windows = windows.map(|(id, _)| *id).collect();
+            self.send(windows, ServerMsg::Subagents(news));
         }
         Ok(())
+    }
+
+    /// Whether it asks for what a subagent did, and not for what its thread shows.
+    pub(super) fn goes_inside(&self, call: &Call) -> Sql<bool> {
+        match call {
+            Call::Open { thread } | Call::Older { thread, .. } => {
+                Ok(self.subagent(*thread)?.is_some())
+            }
+            Call::Body { item, .. } => db::is_inside(&self.db, *item),
+            _ => Ok(false),
+        }
     }
 
     /// Of a thread, or of a subagent.

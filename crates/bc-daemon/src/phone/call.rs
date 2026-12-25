@@ -1,7 +1,7 @@
 use bc_proto::{Call, Place};
 
 /// All that a phone may ask for: to follow what goes on and to answer. The rest is refused, and so is every call that
-/// is not in this list yet.
+/// is not in this list yet. What a subagent did has an id like a thread or an item, so the core refuses that.
 pub fn may(call: &Call) -> bool {
     match call {
         Call::Watch

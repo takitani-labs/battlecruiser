@@ -18,7 +18,7 @@ fn call(kind: ToolKind, label: &str) -> Content {
     })
 }
 
-fn markdown(text: &str) -> NewPart {
+pub(super) fn markdown(text: &str) -> NewPart {
     NewPart {
         format: Format::Markdown,
         text: text.into(),
@@ -37,7 +37,7 @@ fn inside(key: u64, parent: Option<u64>, status: Status, content: Content) -> Ev
     }
 }
 
-fn agent(key: u64, parent: Option<u64>, title: &str) -> Event {
+pub(super) fn agent(key: u64, parent: Option<u64>, title: &str) -> Event {
     let Event::Item {
         key,
         parent,
@@ -62,7 +62,7 @@ fn agent(key: u64, parent: Option<u64>, title: &str) -> Event {
     }
 }
 
-fn ended(key: u64, status: Status, parts: Vec<NewPart>) -> Event {
+pub(super) fn ended(key: u64, status: Status, parts: Vec<NewPart>) -> Event {
     Event::Item {
         key: Key(key),
         parent: None,

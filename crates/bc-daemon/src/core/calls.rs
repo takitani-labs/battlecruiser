@@ -78,6 +78,10 @@ impl Core {
             self.reply(token, Err(error));
             return Ok(());
         }
+        if self.is_phone(token.0) && self.goes_inside(&call)? {
+            self.reply(token, Err(error(ErrorCode::Denied)));
+            return Ok(());
+        }
         if let Some(id) = thread(&call) {
             if !self.exists(Place::Thread(id))? {
                 self.reply(token, Err(error(ErrorCode::NotFound)));
@@ -151,7 +155,10 @@ impl Core {
                 Ok(Reply::Shell(shell))
             }
             Call::Open { thread } => match self.transcript(thread)? {
-                Some(value) => {
+                Some(mut value) => {
+                    if self.is_phone(token.0) {
+                        value.subagents.clear();
+                    }
                     self.clients.entry(token.0).or_default().open.insert(thread);
                     Ok(Reply::Opened(value))
                 }

@@ -46,6 +46,11 @@ pub fn thread_of(db: &Connection, id: ItemId) -> Result<Option<ThreadId>> {
         .optional()
 }
 
+pub fn is_inside(db: &Connection, id: ItemId) -> Result<bool> {
+    db.prepare_cached("SELECT 1 FROM items WHERE id=? AND parent IS NOT NULL")?
+        .exists([id.0])
+}
+
 /// The newest thing in a subagent that has words, in one line. `running` holds the texts that are not stored yet.
 pub fn last_line(
     db: &Connection,
