@@ -1,4 +1,4 @@
-use crate::{allocate, list, nonempty};
+use crate::{list, nonempty};
 use bc_engine::{Cx, Event, Key, NewPart};
 use bc_proto::{Content, Format, Notice, Status, Tool, ToolKind};
 use serde_json::Value;
@@ -75,7 +75,7 @@ impl Words {
             }
             open.text = open.text.trim_start_matches(['\r', '\n']).into();
         }
-        let key = *open.key.get_or_insert_with(|| allocate(last));
+        let key = *open.key.get_or_insert_with(|| Key::after(last));
         cx.events.push(Event::Item {
             key,
             parent: None,
@@ -151,7 +151,7 @@ impl Words {
             Some((key, _)) => key,
             None => {
                 self.close(Status::Done, cx);
-                allocate(last)
+                Key::after(last)
             }
         };
         self.plan = Some((key, text.clone()));
@@ -202,7 +202,7 @@ fn next_line(text: &str, more: &str) -> Option<usize> {
 
 pub(crate) fn notice(warning: bool, text: String, last: &mut u64, cx: &mut Cx) {
     cx.events.push(Event::Item {
-        key: allocate(last),
+        key: Key::after(last),
         parent: None,
         status: Status::Done,
         content: Content::Notice(Notice::Said { warning, text }),

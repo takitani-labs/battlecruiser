@@ -2,14 +2,13 @@ use crate::{
     agents::Agent,
     calls::Calls,
     failure::{self, failure},
-    line::frame,
     list, nonempty,
     options::{Offer, Setting},
     permission::Permission,
     tools::is_diff,
     words::{Words, notice},
 };
-use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
+use bc_engine::{Command, Cx, Event, Image, Protocol, frame, rows::Paths};
 use bc_proto::{Answer, Failure, Outcome, RequestId};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};

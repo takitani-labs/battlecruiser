@@ -3,10 +3,12 @@
 
 mod json;
 mod launch;
+mod line;
 mod output;
 pub mod rows;
 pub use json::*;
 pub use launch::*;
+pub use line::frame;
 pub use output::plain_output;
 
 use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Status};
@@ -116,6 +118,14 @@ pub struct Image {
 /// An item as the protocol numbers it. Good for the life of the process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key(pub u64);
+
+impl Key {
+    /// The one after `last`, which it becomes.
+    pub fn after(last: &mut u64) -> Self {
+        *last = last.saturating_add(1);
+        Self(*last)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {

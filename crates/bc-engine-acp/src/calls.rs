@@ -1,6 +1,6 @@
 use crate::{
     agents::{Agent, Mark},
-    allocate, list, nonempty, tools,
+    list, nonempty, tools,
 };
 use bc_engine::{Cx, Event, Key, NewPart, rows::Paths};
 use bc_proto::{Ask, Content, Status, Tool, ToolKind};
@@ -120,7 +120,7 @@ impl Calls {
         let key = match &call.shown {
             Some((_, t, p)) if *t == tool && *p == parts => return,
             Some((key, ..)) => *key,
-            None => allocate(last),
+            None => Key::after(last),
         };
         call.shown = Some((key, tool.clone(), parts.clone()));
         show(key, Status::Running, tool, Some(parts), cx);
@@ -257,7 +257,7 @@ impl Call {
             tool.note.clear();
             status = Status::Stopped;
         }
-        let key = self.shown.map_or_else(|| allocate(last), |shown| shown.0);
+        let key = self.shown.map_or_else(|| Key::after(last), |shown| shown.0);
         show(key, status, tool, Some(parts), cx);
     }
 

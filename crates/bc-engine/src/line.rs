@@ -1,6 +1,7 @@
 use serde_json::Value;
 
-pub(crate) fn frame(line: &[u8]) -> Option<Value> {
+/// What an agent wrote on one line.
+pub fn frame(line: &[u8]) -> Option<Value> {
     serde_json::from_slice(line)
         .or_else(|_| serde_json::from_slice(&whole_characters(line)))
         .ok()

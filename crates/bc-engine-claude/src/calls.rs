@@ -1,4 +1,4 @@
-use crate::{blocks::allocate, list, nonempty, result, string, tools, workflow::Workflow};
+use crate::{list, nonempty, result, string, tools, workflow::Workflow};
 use bc_engine::{
     Cx, Event, Key, NewPart,
     rows::{self, Paths},
@@ -117,7 +117,7 @@ impl Calls {
                 && let Some(agent) = nonempty(&data["pin"]["id"]).and_then(|id| self.agent(id))
             {
                 cx.events.push(Event::Item {
-                    key: allocate(next),
+                    key: Key::after(next),
                     parent: Some(agent),
                     status: Status::Done,
                     content: Content::User(message.into()),
@@ -220,7 +220,7 @@ impl Calls {
                 if let Some((key, call)) = self.of_task(task, frame)
                     && call.phase != Phase::Missing
                 {
-                    call.workflow.progress(key, frame, || allocate(next), cx);
+                    call.workflow.progress(key, frame, || Key::after(next), cx);
                 }
             }
             "task_notification" => {
@@ -264,7 +264,7 @@ impl Calls {
                 changed: None,
             };
             let parent = self.agent(string(frame, "parent_task_id"));
-            let (key, mut call) = (allocate(next), Call::new(parent, tool));
+            let (key, mut call) = (Key::after(next), Call::new(parent, tool));
             call.announced = true;
             if frame["is_backgrounded"] == true {
                 call.phase = Phase::Background;

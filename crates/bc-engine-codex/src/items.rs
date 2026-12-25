@@ -78,8 +78,7 @@ impl Items {
     }
 
     pub fn key(&mut self) -> Key {
-        self.next = self.next.saturating_add(1);
-        Key(self.next)
+        Key::after(&mut self.next)
     }
 
     /// The row that things in this thread belong under. The outer `None` is a thread that nobody has heard of.
@@ -190,8 +189,7 @@ impl Items {
         if let Some(key) = text.key {
             cx.events.push(Event::Append { key, text: new });
         } else if !text.text.trim().is_empty() {
-            self.next = self.next.saturating_add(1);
-            let key = Key(self.next);
+            let key = Key::after(&mut self.next);
             text.key = Some(key);
             cx.events.push(Event::Item {
                 key,

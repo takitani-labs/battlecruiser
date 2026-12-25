@@ -61,11 +61,6 @@ impl Kind {
     }
 }
 
-pub(crate) fn allocate(next: &mut u64) -> Key {
-    *next = next.saturating_add(1);
-    Key(*next)
-}
-
 impl Lane {
     // A stop also follows abandoned blocks. Only the full frame can confirm one.
     fn close(&mut self) {
@@ -100,7 +95,7 @@ impl Blocks {
             return;
         }
         cx.events.push(Event::Item {
-            key: allocate(&mut self.next),
+            key: Key::after(&mut self.next),
             parent,
             status: Status::Done,
             content: Content::Notice(notice),
@@ -151,7 +146,7 @@ impl Blocks {
             if let Some(text) = live.kind.text(block) {
                 live.delta(text, &mut self.next, parent, cx);
             } else if matches!(live.kind, Kind::Tool(_)) {
-                let key = allocate(&mut self.next);
+                let key = Key::after(&mut self.next);
                 live.key = Some(key);
                 let tool = tools::row(string(block, "name"), &Value::Null, paths);
                 cx.events.push(Event::Item {
@@ -217,7 +212,7 @@ impl Blocks {
                 cx.events.extend(key.map(Event::Removed));
                 return;
             }
-            let key = key.unwrap_or_else(|| allocate(&mut self.next));
+            let key = key.unwrap_or_else(|| Key::after(&mut self.next));
             calls.start(id, key, parent, block, paths, cx);
         } else if let Some(text) = text.filter(|s| !s.trim().is_empty()) {
             let status = if frame["aborted"] == true {
@@ -226,7 +221,7 @@ impl Blocks {
                 Status::Done
             };
             cx.events.push(Event::Item {
-                key: key.unwrap_or_else(|| allocate(&mut self.next)),
+                key: key.unwrap_or_else(|| Key::after(&mut self.next)),
                 parent,
                 status,
                 content: kind.content(text.into()),
@@ -252,7 +247,7 @@ impl Block {
         }
         self.leading.push_str(text);
         if !text.trim().is_empty() {
-            let key = allocate(next);
+            let key = Key::after(next);
             self.key = Some(key);
             cx.events.push(Event::Item {
                 key,

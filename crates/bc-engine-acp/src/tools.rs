@@ -158,7 +158,7 @@ pub(crate) fn row(call: &Value, paths: &Paths) -> Tool {
         },
         _ if !prompt.is_empty() && !task.is_empty() => (
             Agent,
-            with_detail("Agent", &line(task), ": "),
+            agent_label(task),
             field(call, &["subagenttype", "agent", "typename"]).into(),
         ),
         _ => {
