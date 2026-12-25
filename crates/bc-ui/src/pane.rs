@@ -61,6 +61,8 @@ struct Local {
     answering: Vec<bc_proto::AskId>,
     stopping: Option<Stopping>,
     chosen: Option<Config>,
+    /// What the composer named when somebody began to write in a project. It stays until the draft is empty again.
+    kept: Option<Config>,
     configuring: bool,
     fallback: Option<(Config, Option<TurnId>, String)>,
     removal_error: Option<String>,
@@ -85,6 +87,9 @@ pub struct Pane {
     pub(crate) previews: Entity<Previews>,
     tile_focus: FocusHandle,
     tile_scroll: ScrollHandle,
+    /// What the last thread of any project ran on when this was shown. It must not change under the hands of somebody
+    /// who writes.
+    last_used: Option<Config>,
     /// Its place and its key.
     chosen: (usize, u64),
     /// One after the other: a photo takes some hundred megabytes for a moment.
@@ -195,6 +200,7 @@ impl Pane {
             previews,
             tile_focus,
             tile_scroll: ScrollHandle::new(),
+            last_used: None,
             chosen: (0, 0),
             decoding: Default::default(),
             open: None,
@@ -362,6 +368,7 @@ impl Pane {
         self.closing = None;
         self.awaiting = false;
         self.showing = what;
+        self.last_used = self.store.read(cx).newest(None).map(|t| t.config.clone());
         self.chosen = (0, 0);
         self.tile_scroll = ScrollHandle::new();
         self.open = match what {

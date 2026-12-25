@@ -2,10 +2,10 @@ use super::{Pane, Showing, now};
 use crate::format::running;
 use crate::marks::{Mark, mark};
 use crate::store::{CallFailed, Conversation};
-use crate::theme::Themed as _;
-use crate::widgets::{Clock, Look, Type as _, button};
+use crate::theme::{COLUMN, Themed as _};
+use crate::widgets::{Clock, Look, Type as _, action, button, icon, keycap};
 use bc_proto::{
-    Activity, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
+    Activity, Ask, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
     Transcript,
 };
 use gpui::{
@@ -28,7 +28,8 @@ enum Line {
     #[default]
     Idle,
     Stopping(i64),
-    Waiting,
+    /// For the person, by this agent.
+    Waiting(String, Mark),
     Retry {
         at: i64,
         attempt: u32,
@@ -38,16 +39,16 @@ enum Line {
     Compacting,
     Working(i64, String),
     Background(String),
-    Starting,
+    Starting(String),
     Next(String),
 }
 
-fn describe(t: &Transcript, ask: bool, next: Option<String>) -> Line {
+fn describe(t: &Transcript, agent: &str, ask: Option<Mark>, next: Option<String>) -> Line {
     let live = &t.live;
     let turn = t.page.turns.last().filter(|t| t.end.is_none());
     match &live.activity {
         Activity::Stopping { since } => Line::Stopping(*since),
-        _ if ask => Line::Waiting,
+        _ if let Some(ask) = ask => Line::Waiting(agent.into(), ask),
         Activity::Retrying {
             at,
             attempt,
@@ -60,14 +61,14 @@ fn describe(t: &Transcript, ask: bool, next: Option<String>) -> Line {
             why: why.clone(),
         },
         Activity::Compacting => Line::Compacting,
-        Activity::Starting => Line::Starting,
+        Activity::Starting => Line::Starting(agent.into()),
         _ if let Some(turn) = turn => {
             let detail = if live
                 .pending
                 .iter()
                 .any(|m| m.state == PendingState::Waiting)
             {
-                "Claude reads your message at its next step".into()
+                format!("{agent} reads your message at its next step")
             } else {
                 t.page
                     .items
@@ -101,7 +102,7 @@ impl Line {
         match self {
             Self::Idle => String::new(),
             Self::Stopping(_) => "Stopping".into(),
-            Self::Waiting => "Claude is waiting for your answer".into(),
+            Self::Waiting(agent, _) => format!("{agent} is waiting for your answer"),
             Self::Retry {
                 at,
                 attempt,
@@ -121,19 +122,19 @@ impl Line {
             Self::Compacting => "Compacting the conversation".into(),
             Self::Working(at, _) => format!("Working for {}", running(now.saturating_sub(*at))),
             Self::Background(names) | Self::Next(names) => names.clone(),
-            Self::Starting => "Claude Code is starting".into(),
+            Self::Starting(agent) => format!("{agent} is starting"),
         }
     }
 
-    fn stop(&self, now: i64, escape: bool) -> Option<(&'static str, bool)> {
+    /// What the button says, its key, and whether it ends the agent too.
+    fn stop(&self, now: i64, escape: bool) -> Option<(&'static str, Option<&'static str>, bool)> {
         match self {
             Self::Stopping(since) if now.saturating_sub(*since) >= 10_000 => {
-                Some(("Force stop", true))
+                Some(("Force stop", None, true))
             }
-            Self::Idle | Self::Stopping(_) | Self::Waiting | Self::Next(_) => None,
-            Self::Background(_) => Some(("Stop", true)),
-            _ if escape => Some(("Stop  Esc", false)),
-            _ => Some(("Stop  Ctrl+.", false)),
+            Self::Idle | Self::Stopping(_) | Self::Waiting(..) | Self::Next(_) => None,
+            Self::Background(_) => Some(("Stop", None, true)),
+            _ => Some(("Stop", Some(if escape { "Esc" } else { "Ctrl+." }), false)),
         }
     }
 }
@@ -184,57 +185,58 @@ impl Render for StatusLine {
             && self.field.focus_handle(cx).is_focused(window)
             && self.field.read(cx).text().len() == 0;
         let p = cx.palette();
-        let ring = match self.line {
-            Line::Background(_) => Some(Mark::ThinRing),
-            Line::Next(_) | Line::Waiting => None,
-            _ => Some(Mark::Ring),
+        let waiting = matches!(self.line, Line::Waiting(..));
+        let ticks = matches!(self.line, Line::Working(..) | Line::Retry { .. });
+        let sign = match self.line {
+            Line::Background(_) => Some(Mark::Background),
+            Line::Next(_) => None,
+            Line::Waiting(_, ask) => Some(ask),
+            _ => Some(Mark::Working),
         };
         let detail = if let Line::Working(_, detail) = &self.line {
             Some(div().cut().text_color(p.text_2).child(detail.clone()))
         } else {
             None
         };
-        let stop = self.line.stop(now, escape).map(|(label, force)| {
-            button(
-                if force { "force-stop" } else { "stop" },
-                label,
-                Look::Ghost,
-                cx,
-            )
-            .debug_selector(|| "stop".into())
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Press::Stop { force })))
+        let stop = self.line.stop(now, escape).map(|(text, key, force)| {
+            action(if force { "force-stop" } else { "stop" }, Look::Ghost, cx)
+                .px(px(8.))
+                .child(icon("bc/stop.svg", 16., p.text_2))
+                .child(text)
+                .children(key.map(|k| keycap(k, cx)))
+                .debug_selector(|| "stop".into())
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Press::Stop { force })))
         });
-        let away = self.line == Line::Waiting && !self.card.contains_focused(window, cx);
+        let away = waiting && !self.card.contains_focused(window, cx);
         let answer = away.then(|| {
-            button("answer", "Answer  Ctrl+J", Look::Ghost, cx)
+            button("answer", "Answer", Look::Ghost, cx)
+                .px(px(8.))
+                .child(keycap("Ctrl+J", cx))
                 .debug_selector(|| "answer".into())
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Press::Answer)))
         });
         div()
-            .h(px(28.))
+            .h(px(40.))
             .flex_none()
             .flex()
             .justify_center()
             .px(px(16.))
             .child(
                 div()
+                    .debug_selector(|| format!("status {sign:?}"))
                     .w_full()
-                    .max_w(px(860.))
+                    .max_w(px(COLUMN))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .t12()
-                    .child(
-                        div()
-                            .w(px(32.))
-                            .flex_none()
-                            .flex()
-                            .justify_center()
-                            .children(ring.map(|r| mark(r, p.text_2))),
-                    )
+                    .gap(px(8.))
+                    .t13()
+                    .text_color(p.text_2)
+                    .pl(px(8.))
+                    .children(sign.map(|sign| mark(sign, cx)))
                     .child(
                         div()
                             .cut()
+                            .when(ticks, |d| d.figures())
                             .when(detail.is_some(), |d| d.flex_none())
                             .child(self.line.text(now)),
                     )
@@ -265,13 +267,19 @@ impl Pane {
             {
                 return Some(text.clone());
             }
-            let account = &self.store.read(cx).account(config.account)?.name;
+            let store = self.store.read(cx);
+            let account = store.label(store.account(config.account)?);
             (last?.account != config.account).then(|| {
                 format!("The next message runs on {account}. The conversation goes with it.")
             })
         });
+        let card = self.current().and_then(|s| s.card.as_ref());
+        let ask = card.map(|card| match card.ask {
+            Ask::Approval { .. } => Mark::Approval,
+            Ask::Questions(_) => Mark::Question,
+        });
         let line = match t {
-            Some(t) => describe(t, self.current().is_some_and(|s| s.card.is_some()), next),
+            Some(t) => describe(t, &self.agent(cx), ask, next),
             None => next.map_or(Line::Idle, Line::Next),
         };
         self.status.update(cx, |status, cx| {
@@ -351,7 +359,7 @@ impl Pane {
         let Some(t) = open.read(cx).transcript() else {
             return;
         };
-        // Claude names them one by one. They return together, in the order in which they were sent.
+        // The agent names them one by one. They return together, in the order in which they were sent.
         let mut unread = Vec::new();
         let mut sending = local.draft.sending().filter(|id| stop.waiting.contains(id));
         for p in &t.live.pending {

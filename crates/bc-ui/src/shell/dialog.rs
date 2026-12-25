@@ -3,13 +3,17 @@ use super::folders::Finder;
 use super::*;
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
-use crate::picker::{Choice, Picker, PickerEvent};
+use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::rank;
 use crate::store::{CallFailed, Link};
-use crate::widgets::{Look, button, dialog, input};
+use crate::theme::{AROUND, GUTTER};
+use crate::widgets::{Look, button, dialog, field, icon, input, keycap};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
 use gpui_component::{FocusTrapElement as _, input::SelectAll, scroll::ScrollableElement as _};
+
+/// The height of the title over a search.
+const TITLE: f32 = 40.;
 
 pub(super) struct Layer {
     pub content: Dialog,
@@ -130,12 +134,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let store = self.store.read(cx);
-        let choice = |value, name: &str, path: &str, note: String| Choice {
+        let choice = |value, symbol, name: &str, path: &str, note: String| Choice {
             value,
-            account: None,
+            symbol,
             label: name.to_owned().into(),
             detail: short_path(path).into(),
             note: note.into(),
+            current: false,
             off: false,
         };
         let mut projects: Vec<_> = store.projects().collect();
@@ -145,9 +150,11 @@ impl Shell {
         projects.sort_by_cached_key(|p| rank::fold(&p.name));
         let at = projects.iter().position(|p| Some(p.id) == current);
         let at = at.unwrap_or(0);
-        let projects = projects.into_iter();
-        let projects =
-            projects.map(|p| choice(Target::Project(p.id), &p.name, &p.path, String::new()));
+        let projects = projects.into_iter().map(|p| {
+            let symbol = Symbol::Project(store.tint(p.id));
+            let target = Target::Project(p.id);
+            choice(target, symbol, &p.name, &p.path, String::new())
+        });
         let finder = Finder::new(store.recent().unwrap_or_default(), store.projects());
         let others = finder.all.iter().take(finder.new).map(|k| {
             let note = if k.last > 0 {
@@ -155,7 +162,13 @@ impl Shell {
             } else {
                 String::new()
             };
-            choice(Target::Folder(k.path.clone()), &k.name, &k.path, note)
+            let symbol = Symbol::Icon(if k.repo {
+                "bc/repo.svg"
+            } else {
+                "icons/folder.svg"
+            });
+            let target = Target::Folder(k.path.clone());
+            choice(target, symbol, &k.name, &k.path, note)
         });
         let choices = projects.chain(others).collect();
         let picker =
@@ -202,12 +215,8 @@ impl Shell {
     pub(super) fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let add = cx.new(|cx| AddProject::new(self.store.clone(), window, cx));
         let sub = cx.subscribe_in(&add, window, |this, _, project: &ProjectId, window, cx| {
-            let threads = this
-                .store
-                .read(cx)
-                .threads()
-                .filter(|t| t.project == *project);
-            let what = newest(threads).map_or(Showing::New(*project), |t| Showing::Thread(t.id));
+            let newest = this.store.read(cx).newest(Some(*project));
+            let what = newest.map_or(Showing::New(*project), |t| Showing::Thread(t.id));
             this.layer = None;
             this.open(what, window, cx);
         });
@@ -301,10 +310,25 @@ impl Shell {
         let layer = self.layer.as_ref()?;
         let p = cx.palette();
         let (width, content) = match &layer.content {
-            Dialog::Projects(picker, _sub) => (560., div().child(picker.clone())),
-            Dialog::Add(add, _sub) => (640., div().child(add.clone())),
+            Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
+            Dialog::Add(add, _sub) => (
+                640.,
+                div()
+                    .p(px(8.))
+                    .child(
+                        div()
+                            .h(px(TITLE))
+                            .px(px(12.))
+                            .flex()
+                            .gap(px(8.))
+                            .items_center()
+                            .child(icon("bc/folder-plus.svg", 20., p.text_2))
+                            .child(div().t16().child("Add project")),
+                    )
+                    .child(add.clone()),
+            ),
             Dialog::Rename {
-                field,
+                field: title,
                 error,
                 saving,
                 ..
@@ -318,14 +342,11 @@ impl Shell {
                     .on_action(cx.listener(|s, _: &keys::Pick, w, cx| s.save(w, cx)))
                     .child(div().t16().child("Rename thread"))
                     .child(
-                        div()
+                        field(title.focus_handle(cx).is_focused(window), cx)
                             .bg(p.display)
                             .px(px(8.))
                             .py(px(6.))
-                            .border_1()
-                            .border_color(p.line_strong)
-                            .rounded(px(2.))
-                            .child(input(field, saving.is_some(), cx).text_size(px(14.))),
+                            .child(input(title, saving.is_some(), cx).t14()),
                     )
                     .children(
                         error
@@ -351,7 +372,7 @@ impl Shell {
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }
-            Dialog::Keys(scroll) => (824., self.key_sheet(scroll, window, cx)),
+            Dialog::Keys(scroll) => (888., self.key_sheet(scroll, window, cx)),
             Dialog::Version {
                 running,
                 restarting,
@@ -403,29 +424,31 @@ impl Shell {
             .focus_trap("dialog", &layer.focus)
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
-        Some(dialog(width, trap, cx).into_any_element())
+        let top = (window.viewport_size().height / 8.).min(px(160.));
+        let top = match layer.content {
+            Dialog::Projects(..) => Some(top),
+            Dialog::Add(..) => Some((top - px(TITLE)).max(px(16.))),
+            _ => None,
+        };
+        Some(dialog(width, top, trap, cx).into_any_element())
     }
 
     fn key_sheet(&self, scroll: &ScrollHandle, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
-        let height = (window.viewport_size().height - px(180.)).max(px(96.));
-        let wide = window.viewport_size().width >= px(860.);
+        let height = (window.viewport_size().height - px(AROUND)).max(px(96.));
+        let wide = !narrow(window);
         let group = |(title, bindings): &keys::Group| {
             div()
                 .flex_none()
                 .pb(px(16.))
-                .child(div().bold().mb(px(4.)).child(*title))
+                .child(div().t14().bold().mb(px(8.)).child(*title))
                 .children(bindings.iter().map(|(key, label)| {
                     div()
                         .flex()
                         .gap(px(12.))
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(124.))
-                                .text_color(p.text_2)
-                                .child(*key),
-                        )
+                        .py(px(3.))
+                        .items_start()
+                        .child(div().flex_none().w(px(136.)).flex().child(keycap(key, cx)))
                         .child(div().flex_1().child(*label))
                 }))
         };
@@ -450,12 +473,14 @@ impl Shell {
                     .pb(px(8.))
                     .border_b_1()
                     .border_color(p.line)
-                    .child(div().t16().child("Keys"))
+                    .gap(px(8.))
+                    .child(icon("bc/keyboard.svg", 20., p.text_2))
+                    .child(div().flex_1().t16().child("Keys"))
                     .child(
                         button("close", "Close", Look::Ghost, cx)
                             .px(px(6.))
                             .gap(px(8.))
-                            .child(div().t12().text_color(p.text_3).child("Esc"))
+                            .child(keycap("Esc", cx))
                             .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                     ),
             )
@@ -468,6 +493,7 @@ impl Shell {
                             .track_scroll(scroll)
                             .max_h(height)
                             .overflow_y_scroll()
+                            .pr(px(GUTTER))
                             .flex()
                             .items_start()
                             .gap(px(16.))

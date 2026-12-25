@@ -40,7 +40,6 @@ pub enum Kind {
     Message {
         pictures: Box<[Picture]>,
         text: SharedString,
-        account: AccountId,
         pending: Option<PendingState>,
         last: bool,
         lines: usize,
@@ -77,7 +76,7 @@ pub enum Kind {
     },
     Divider {
         text: SharedString,
-        flag: Option<AccountId>,
+        switched: bool,
         at: Millis,
     },
     Said {
@@ -169,8 +168,8 @@ pub struct Model {
     pub open: HashSet<Key>,
     pub documents: HashMap<ItemId, Document>,
     pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
-    pub names: HashMap<AccountId, String>,
-    pub account: Option<AccountId>,
+    /// What each account is called, and its agent.
+    pub names: HashMap<AccountId, (String, String)>,
     pub multiple: bool,
 }
 
@@ -178,7 +177,11 @@ impl Model {
     pub fn name(&self, id: AccountId) -> &str {
         self.names
             .get(&id)
-            .map_or("Unknown account", String::as_str)
+            .map_or("Unknown account", |(name, _)| name)
+    }
+
+    pub fn agent(&self, id: AccountId) -> &str {
+        self.names.get(&id).map_or("The agent", |(_, agent)| agent)
     }
 
     pub fn accounts(&mut self, page: &Page) {
@@ -204,7 +207,7 @@ impl Model {
         for turn in turns {
             let before = items.partition_point(|i| i.id.0 < turn.id.0);
             for item in &items[..before] {
-                self.item(item, self.account.unwrap_or(turn.account), &mut rows);
+                self.item(item, &mut rows);
             }
             items = &items[before..];
             let n = items.iter().take_while(|i| i.turn == Some(turn.id)).count();
@@ -212,33 +215,26 @@ impl Model {
             items = &items[n..];
         }
         for item in items {
-            self.item(item, self.account.unwrap_or(AccountId(1)), &mut rows);
+            self.item(item, &mut rows);
         }
         rows
     }
 
     pub fn pending(&self, transcript: &Transcript, rows: &mut Vec<Row>) {
-        let account = self
-            .account
-            .or_else(|| transcript.page.turns.last().map(|t| t.account))
-            .unwrap_or(AccountId(1));
         for p in &transcript.live.pending {
             self.message(
                 |i| Key::Pending(p.request, i),
                 &p.prompt,
-                account,
                 Some(p.state),
                 rows,
             );
         }
     }
 
-    fn item(&self, item: &Item, account: AccountId, rows: &mut Vec<Row>) {
+    fn item(&self, item: &Item, rows: &mut Vec<Row>) {
         let id = item.id;
         match &item.content {
-            Content::User(prompt) => {
-                self.message(|i| Key::Message(id, i), prompt, account, None, rows)
-            }
+            Content::User(prompt) => self.message(|i| Key::Message(id, i), prompt, None, rows),
             Content::Text(_) | Content::Thinking(_) => {
                 let thinking = matches!(item.content, Content::Thinking(_));
                 if let Content::Thinking(text) = &item.content {
@@ -281,7 +277,7 @@ impl Model {
                 }
             }
             Content::Notice(notice) => {
-                let (text, flag) = match notice {
+                let text = match notice {
                     Notice::Said { warning, text } => {
                         for (i, (r, continued)) in chunks(text, 12).enumerate() {
                             rows.push(Row {
@@ -309,18 +305,17 @@ impl Model {
                             }
                             _ => {}
                         }
-                        (text, None)
+                        text
                     }
-                    Notice::Switched { from, to } => (
-                        format!("Switched from {} to {}", self.name(*from), self.name(*to)),
-                        Some(*to),
-                    ),
+                    Notice::Switched { from, to } => {
+                        format!("Switched from {} to {}", self.name(*from), self.name(*to))
+                    }
                 };
                 rows.push(Row {
                     key: Key::Notice(id, 0),
                     kind: Kind::Divider {
                         text: text.into(),
-                        flag,
+                        switched: matches!(notice, Notice::Switched { .. }),
                         at: item.at,
                     },
                 });
@@ -332,7 +327,6 @@ impl Model {
         &self,
         key: impl Fn(usize) -> Key,
         prompt: &Prompt,
-        account: AccountId,
         pending: Option<PendingState>,
         rows: &mut Vec<Row>,
     ) {
@@ -353,7 +347,6 @@ impl Model {
                 kind: Kind::Message {
                     pictures: std::mem::take(&mut pictures),
                     text: visible[r].into(),
-                    account,
                     pending,
                     last,
                     lines,

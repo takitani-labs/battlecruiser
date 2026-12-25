@@ -5,82 +5,69 @@ use crate::shell::tests::thread;
 fn states_keep_their_word_and_time() {
     let now = 3_600_000;
     let later = now + 900_000;
-    for (state, unseen, text, mark, ink, bold) in [
-        (State::Approval, false, "Approval 5m", None, Ink::Ask, false),
-        (State::Question, false, "Question 5m", None, Ink::Ask, false),
+    let limit = |until| State::Limited { until };
+    let at = clock(later, now);
+    for (state, unseen, word, time, bold) in [
+        (
+            State::Approval,
+            false,
+            Some(("Approval", Mark::Approval)),
+            "5m",
+            false,
+        ),
+        (
+            State::Question,
+            false,
+            Some(("Question", Mark::Question)),
+            "5m",
+            false,
+        ),
         (
             State::Working,
             false,
-            "Working 5m",
-            Some(Mark::Ring),
-            Ink::Muted,
+            Some(("Working", Mark::Working)),
+            "5m",
             false,
         ),
         (
             State::Background,
             false,
-            "Background 5m",
-            Some(Mark::ThinRing),
-            Ink::Muted,
+            Some(("Background", Mark::Background)),
+            "5m",
             false,
         ),
         (
             State::Background,
             true,
-            "Background 5m",
-            Some(Mark::ThinRing),
-            Ink::Normal,
+            Some(("Background", Mark::Background)),
+            "5m",
             true,
         ),
+        (limit(None), true, Some(("Limit", Mark::Limit)), "", false),
         (
-            State::Limited { until: None },
-            true,
-            "Limit",
-            Some(Mark::Bars),
-            Ink::Normal,
+            limit(Some(later)),
+            false,
+            Some(("Limit", Mark::Limit)),
+            &at,
             false,
         ),
-        (
-            State::Limited { until: Some(later) },
-            false,
-            &format!("Limit {}", clock(later, now)),
-            Some(Mark::Bars),
-            Ink::Normal,
-            false,
-        ),
-        (
-            State::Limited { until: Some(now) },
-            true,
-            "Limit over",
-            None,
-            Ink::Idle,
-            false,
-        ),
+        (limit(Some(now)), true, None, "Limit over", false),
         (
             State::Failed,
             true,
-            "Failed 5m",
-            Some(Mark::Cross),
-            Ink::Fault,
+            Some(("Failed", Mark::Failed)),
+            "5m",
             true,
         ),
         (
             State::Failed,
             false,
-            "Failed 5m",
-            Some(Mark::Cross),
-            Ink::Fault,
+            Some(("Failed", Mark::Failed)),
+            "5m",
             false,
         ),
-        (
-            State::Idle,
-            true,
-            "Done 1h",
-            Some(Mark::Disc),
-            Ink::Normal,
-            true,
-        ),
-        (State::Idle, false, "1h", None, Ink::Idle, false),
+        (State::Idle, true, Some(("Done", Mark::Done)), "1h", true),
+        (State::Idle, false, None, "1h", false),
     ] {
         let row = Thread {
             state,
@@ -89,19 +76,13 @@ fn states_keep_their_word_and_time() {
             unseen,
             ..thread(1)
         };
-        assert_eq!(
-            label(&row, now),
-            StateLabel {
-                text: text.into(),
-                mark,
-                ink,
-                bold
-            }
-        );
+        let time = time.into();
+        assert_eq!(label(&row, now), Label { state: word, time });
+        assert_eq!(unread(&row), bold);
     }
     let mut row = thread(1);
     row.returned = i64::MIN;
-    assert_eq!(label(&row, i64::MAX).text, age(i64::MAX));
+    assert_eq!(label(&row, i64::MAX).time, age(i64::MAX));
 }
 
 #[test]
