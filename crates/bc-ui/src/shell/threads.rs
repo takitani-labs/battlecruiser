@@ -113,6 +113,20 @@ pub(super) enum Move {
     PageDown,
 }
 
+impl Move {
+    /// The row to go to.
+    pub fn row(self, at: usize, page: usize, last: usize) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Last => last,
+            Self::Up => at.saturating_sub(1),
+            Self::Down => (at + 1).min(last),
+            Self::PageUp => at.saturating_sub(page),
+            Self::PageDown => at.saturating_add(page).min(last),
+        }
+    }
+}
+
 pub(super) struct Threads {
     store: Entity<Store>,
     focus: FocusHandle,
@@ -199,14 +213,7 @@ impl Threads {
         let at = self.position(self.cursor).unwrap_or(0);
         let height = self.scroll.0.borrow().base_handle.bounds().size.height;
         let page = ((height / px(ROW)) as usize).max(1);
-        let next = match direction {
-            Move::First => 0,
-            Move::Last => last,
-            Move::Up => at.saturating_sub(1),
-            Move::Down => (at + 1).min(last),
-            Move::PageUp => at.saturating_sub(page),
-            Move::PageDown => at.saturating_add(page).min(last),
-        };
+        let next = direction.row(at, page, last);
         self.cursor = self.shown.get(next).copied();
         if self.cursor.is_some() {
             self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);

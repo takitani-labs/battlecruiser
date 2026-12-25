@@ -115,6 +115,9 @@ pub struct Palette {
     pub del: Hsla,
     pub del_ground: Hsla,
     pub del_word: Hsla,
+    /// What a camera reads. It expects dark on light, whatever the mode is.
+    pub scan: Hsla,
+    pub scan_ground: Hsla,
     projects: [(Hsla, Hsla); TINTS],
 }
 
@@ -168,6 +171,8 @@ impl Palette {
             del: red,
             del_ground: pair(0x40232e, 0xffedec),
             del_word: pair(0x612a39, 0xffc9c6),
+            scan: rgb(0x000000).into(),
+            scan_ground: rgb(0xffffff).into(),
             projects: [
                 (pair(0x99cefa, 0x225179), pair(0x203347, 0xdbeeff)),
                 (pair(0xaedcaa, 0x385c2c), pair(0x253826, 0xe0f3da)),
@@ -328,14 +333,15 @@ mod tests {
     fn a_phone_shows_the_same_colours() {
         let page = include_str!("../../bc-daemon/src/phone/page/style.css");
         let [day, night] = [ThemeMode::Light, ThemeMode::Dark].map(Palette::new);
-        let colour = |of: fn(&Palette) -> Hsla| {
+        type Of = fn(&Palette) -> Hsla;
+        let colour = |of: Of| {
             [&day, &night].map(|p| {
                 let c = gpui::Rgba::from(of(p));
                 let [r, g, b] = [c.r, c.g, c.b].map(|part| (part * 255.).round() as u8);
                 format!("#{r:02x}{g:02x}{b:02x}")
             })
         };
-        let all: [(&str, fn(&Palette) -> Hsla); 25] = [
+        let all: [(&str, Of); 25] = [
             ("sidebar", |p| p.sidebar),
             ("display", |p| p.display),
             ("well", |p| p.well),

@@ -3,6 +3,7 @@
 mod add_project;
 mod dialog;
 mod folders;
+mod phone;
 mod pictures;
 mod sidebar;
 mod start;
@@ -370,6 +371,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::NextPart, w, cx| s.cycle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {

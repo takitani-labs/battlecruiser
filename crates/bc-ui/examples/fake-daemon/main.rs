@@ -3,12 +3,15 @@
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--bare] [--no-accounts] [--agents] [--hurry] [--picture FILE]
+//!     [--phone on|blocked] [--phones N] [--code-lasts SECONDS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents. Thread 11 stops only by force. With `--hurry` the agent answers in a second. `--picture` only writes a
-//! screenshot to paste.
+//! screenshot to paste. The message "refuse" is refused. `--phones` are paired, and 12 seconds after a pairing code
+//! was asked for one more is, unless the code lasts less.
 
 mod data;
+mod phones;
 mod pictures;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -38,6 +41,7 @@ struct World {
     folders: usize,
     hurry: bool,
     clients: HashMap<thread::ThreadId, Client>,
+    door: phones::Door,
 }
 
 struct Client {
@@ -79,6 +83,12 @@ fn main() -> std::io::Result<()> {
         world.accounts.clear();
     }
     world.hurry = has("--hurry");
+    let access = args.iter().skip_while(|a| *a != "--phone").nth(1);
+    world.door = phones::Door::new(
+        access.map_or("off", String::as_str),
+        number("--phones").unwrap_or(0) as i64,
+        number("--code-lasts").unwrap_or(300) as Millis * 1000,
+    );
     let world = Arc::new(Mutex::new(world));
     let socket = home::socket(&home);
     std::fs::create_dir_all(&home)?;
@@ -134,6 +144,10 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 );
             }
             ClientMsg::Stop { .. } => std::process::exit(0),
+            ClientMsg::Call {
+                id,
+                call: Call::Phone { call },
+            } => phones::call(world, id, call),
             ClientMsg::Call { id, call } => {
                 let mut state = lock(world);
                 let (result, then) = state.call(client, call);
@@ -248,6 +262,10 @@ impl World {
                 account,
                 was,
             } => {
+                if prompt.text == "refuse" {
+                    let why = "There is no room left on the disk.";
+                    return (Err(error(ErrorCode::Internal, why)), None);
+                }
                 if self
                     .threads
                     .get(&thread)
@@ -378,7 +396,8 @@ impl World {
                     Ok(Reply::Done)
                 }
             }
-            Call::Phone { .. } => Err(error(ErrorCode::Internal, "No phone can come here.")),
+            // It may be answered later, so it never comes here.
+            Call::Phone { .. } => Err(not_found("phone")),
         };
         (result, then)
     }

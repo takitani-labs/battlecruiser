@@ -1,4 +1,4 @@
-use crate::{World, now, pictures::sample};
+use crate::{World, now, phones::Door, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
 
@@ -337,6 +337,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
         last_id: 1000,
         folders,
         hurry: false,
+        door: Door::new("off", 0, 0),
         clients: HashMap::new(),
     };
     if bare {

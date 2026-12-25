@@ -25,6 +25,7 @@ actions!(
         NextPart,
         PreviousPart,
         ShowKeys,
+        ShowPhone,
         /// In a list: move, and act on the row.
         Up,
         Left,
@@ -76,6 +77,7 @@ pub(crate) mod context {
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
     pub const KEYS: &str = "Keys";
+    pub const PHONES: &str = "Phones";
 }
 
 /// Whether the focus is somewhere in one of those.
@@ -153,11 +155,17 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
         KeyBinding::new("ctrl-/", ShowKeys, global),
+        KeyBinding::new("ctrl-shift-p", ShowPhone, Some("!Picker")),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), OpenRow(n - 1), global)));
 
-    for list in [context::SIDEBAR, context::TRANSCRIPT, context::KEYS] {
+    for list in [
+        context::SIDEBAR,
+        context::TRANSCRIPT,
+        context::KEYS,
+        context::PHONES,
+    ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([
             KeyBinding::new("up", Up, Some(list)),
@@ -169,11 +177,10 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("enter", Pick, Some(&row)),
         ]);
     }
-    cx.bind_keys([KeyBinding::new(
-        "ctrl-c",
-        CopyRow,
-        Some(context::TRANSCRIPT),
-    )]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-c", CopyRow, Some(context::TRANSCRIPT)),
+        KeyBinding::new("delete", Remove, Some(context::PHONES)),
+    ]);
 
     // The card has a text field too, where these are letters.
     let card = format!("{} && !Input", context::CARD);
@@ -285,6 +292,8 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("F6", "Focus the next part"),
             ("Shift+F6", "Focus the previous part"),
             ("Ctrl+/", "Show keys"),
+            ("Ctrl+Shift+P", "Phone"),
+            ("Delete", "Forget the chosen phone"),
             ("Esc", "Close or go back"),
         ],
     ),
