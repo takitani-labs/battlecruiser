@@ -32,7 +32,7 @@ impl Door {
             let paired = now() - (count - id + 1) * 1_300 * MINUTE;
             let name = ["iPhone", "Android", "iPad", "Another device"][id as usize % 4];
             let (seen, here) = match id % 5 {
-                1 => (now(), true),
+                1 if access == "on" => (now(), true),
                 2 => (paired, false),
                 n => (now() - n * n * 7 * MINUTE, false),
             };
