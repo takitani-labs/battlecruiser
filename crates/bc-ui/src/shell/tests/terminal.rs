@@ -649,6 +649,27 @@ fn it_comes_back_with_the_connection(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn without_a_connection_only_a_start_fails(cx: &mut TestAppContext) {
+    let (app, _host, cx) = running(cx, 3);
+    app.store.update(cx, |store, cx| {
+        store.receive(vec![Event::Down(Down::Lost("gone".into()))], cx);
+    });
+    press(cx, "field");
+    key(cx, "ctrl-2");
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    let failed = |cx: &mut VisualTestContext| {
+        let view = app.terminal(cx);
+        view.read_with(cx, |view, _| view.failed().map(str::to_owned))
+    };
+    assert_eq!(failed(cx), None);
+    assert!(part(&app, cx, "start shell").is_none());
+    key(cx, &format!("{OPEN} {OPEN} {OPEN}"));
+    let why = "There was no connection to the daemon.";
+    assert_eq!(failed(cx).unwrap(), why);
+}
+
+#[gpui::test]
 fn it_draws_once_for_an_update_and_not_at_all_without(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     app.opened(ONE, Default::default(), cx);

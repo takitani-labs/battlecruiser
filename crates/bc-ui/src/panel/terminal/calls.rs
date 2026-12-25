@@ -86,8 +86,10 @@ impl Terminal {
                 }
                 return false;
             }
-            // The last screen stays until there is a connection again.
-            Err(CallFailed::Offline | CallFailed::Unanswered) if was_there => return false,
+            // What is there stays until there is a connection again. The window says that there is none.
+            Err(CallFailed::Offline | CallFailed::Unanswered) if self.state != State::Starting => {
+                return false;
+            }
             Err(error) => {
                 self.state = State::Failed(error.to_string());
                 return false;
