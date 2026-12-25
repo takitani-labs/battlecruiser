@@ -989,7 +989,11 @@ fn unrecorded_a_command_that_ends_during_the_stop_keeps_its_row() {
 fn what_an_agent_says_and_counts_is_its_own() {
     let mut wire = in_turn();
     let w = wire.as_mut();
-    hear(w, item(false, agent("started", "child", "look")));
+    let spawned = json!({
+        "type":"collabAgentToolCall","id":"s","tool":"spawnAgent","status":"completed",
+        "receiverThreadIds":["child"],"prompt":"Look. "
+    });
+    hear(w, item(true, spawned));
     let tokens = |count: u64| {
         let last = json!({"totalTokens":count});
         note(
@@ -1022,8 +1026,8 @@ fn what_an_agent_says_and_counts_is_its_own() {
     for own in [said, thought] {
         hear(w, of("child", item(true, own)));
     }
-    let (_, _, _, report) = row(hear(w, of("child", ended("two", "completed"))).pop());
-    assert_eq!(report, "Found it");
+    let (_, _, _, parts) = row(hear(w, of("child", ended("two", "completed"))).pop());
+    assert_eq!(parts, "Look. Found it");
 }
 
 #[test]

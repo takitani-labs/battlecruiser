@@ -62,14 +62,6 @@ pub fn agent_title(label: &str) -> &str {
     label.strip_prefix("Agent: ").unwrap_or(label)
 }
 
-pub fn call_count(n: u64) -> String {
-    if n == 1 {
-        "1 call".into()
-    } else {
-        format!("{n} calls")
-    }
-}
-
 pub fn line_count(n: usize) -> String {
     if n == 1 {
         "1 line".into()

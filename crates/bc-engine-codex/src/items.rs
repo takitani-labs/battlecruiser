@@ -228,7 +228,6 @@ impl Items {
         } else if old.is_some() {
             return;
         }
-        self.count(thread);
         let key = self.key();
         let Shown {
             tool,

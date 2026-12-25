@@ -21,7 +21,6 @@ pub(crate) struct Agent {
     /// The last one.
     pub row: Key,
     pub runs: bool,
-    pub calls: u64,
     /// What it said last.
     pub report: String,
 }
@@ -36,14 +35,12 @@ impl Agent {
             turn: 0,
             row: Key(0),
             runs: false,
-            calls: 0,
             report: String::new(),
         }
     }
 
     fn tool(&self) -> Tool {
-        let label = with_detail("Agent", &self.name, ": ");
-        tools::tool("spawn_agent", ToolKind::Agent, &label, "")
+        tools::tool("spawn_agent", ToolKind::Agent, &agent_label(&self.name), "")
     }
 
     fn parts(&self) -> Vec<NewPart> {
@@ -92,7 +89,7 @@ impl Items {
         match (string(item, "tool"), child) {
             ("spawnAgent", Some(child)) => self.agent(thread, child, "", words, cx),
             ("spawnAgent", None) => {
-                let label = with_detail("Agent", &line(words), ": ");
+                let label = agent_label(&line(words));
                 let mut tool = tools::tool("spawn_agent", ToolKind::Agent, &label, "");
                 tool.note = "failed".into();
                 self.row(thread, tool, Status::Failed, words, cx);
@@ -103,13 +100,6 @@ impl Items {
                 self.message(thread, child, &name, words, cx);
             }
             _ => {}
-        }
-    }
-
-    /// One more call that the agent in this thread made.
-    pub fn count(&mut self, thread: &str) {
-        if let Some(agent) = self.agents.get_mut(thread) {
-            agent.calls = agent.calls.saturating_add(1);
         }
     }
 
@@ -130,7 +120,6 @@ impl Items {
         let Some(parent) = self.place(thread) else {
             return;
         };
-        self.count(thread);
         let mut parts = vec![];
         add(&mut parts, Format::Markdown, words.into());
         cx.events.push(Event::Item {
@@ -146,7 +135,6 @@ impl Items {
         let Some(parent) = self.place(thread) else {
             return;
         };
-        self.count(thread);
         if self.place(child).is_none() {
             let agent = Agent::new(thread, parent, name, task);
             self.begin(child, agent, cx);
@@ -230,8 +218,10 @@ impl Items {
             return;
         }
         let (mut tool, mut parts) = (agent.tool(), agent.parts());
-        tool.note = call_count(agent.calls);
-        add(&mut parts, Format::Markdown, agent.report.clone());
+        // The first part is what it was asked. Without that the report is only in its transcript.
+        if !parts.is_empty() {
+            add(&mut parts, Format::Markdown, agent.report.clone());
+        }
         let status = match state {
             "completed" => Status::Done,
             "interrupted" => Status::Stopped,

@@ -16,7 +16,7 @@ Read(00000000-0000-4000-8000-000000000001)
 #5 in #1 Done Text("They work on.")
 > {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2f-daa0-7eb0-bb7b-a5da192f0131"}}
 Background(["inner", "echo outer; sleep 60"])
-#1 Done spawn_agent Agent ("Agent: outer", "", "2 calls") | Markdown "They work on."
+#1 Done spawn_agent Agent ("Agent: outer", "", "") |
 #6 Running Text("I go on by m")
 > {"id":6,"method":"turn/interrupt","params":{"threadId":"01a2ab2f-d259-7641-956c-aaacbbb7a1c1","turnId":"01a2ab2f-d365-7050-b5c9-5f4bc8cec24d"}}
 > {"id":7,"method":"turn/interrupt","params":{"threadId":"01a2ab2f-e6c0-7dd1-827c-d57c19ed97ac","turnId":""}}

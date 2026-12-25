@@ -5,7 +5,7 @@ use crate::{
     string,
     tools::Shown,
 };
-use bc_engine::{Cx, Event, Key};
+use bc_engine::{Cx, Event, Key, rows::agent_title};
 use bc_proto::{Content, Status, Tool, ToolKind};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -59,7 +59,7 @@ impl Row {
         let Tool { label, detail, .. } = &self.tool;
         match self.tool.kind {
             ToolKind::Command => detail.clone(),
-            ToolKind::Agent => label.strip_prefix("Agent: ").unwrap_or(label).into(),
+            ToolKind::Agent => agent_title(label).into(),
             _ => format!("{label} {detail}").trim_end().into(),
         }
     }
