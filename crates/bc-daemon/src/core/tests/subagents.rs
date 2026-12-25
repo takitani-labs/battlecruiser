@@ -96,6 +96,17 @@ fn pushes(out: &[Out]) -> Vec<&ServerMsg> {
         .collect()
 }
 
+/// Folds what was pushed for `id`.
+fn follow(t: &mut Transcript, id: ThreadId, out: &[Out]) {
+    for msg in pushes(out) {
+        if let ServerMsg::Change(change) = msg
+            && change.thread == id
+        {
+            t.apply(change.clone());
+        }
+    }
+}
+
 fn opened(c: &mut Core, id: ThreadId) -> Transcript {
     let Reply::Opened(t) = c.ok(Call::Open { thread: id }) else {
         panic!()
@@ -201,6 +212,103 @@ fn a_thread_hears_only_the_entries_and_one_for_each_batch() {
 }
 
 #[test]
+fn an_entry_follows_a_text_while_it_is_written() {
+    let mut c = nested();
+    let text = Content::Text("One".into());
+    c.ev(inside(4, Some(2), Status::Running, text));
+    let out = c.ev(Event::Append {
+        key: Key(4),
+        text: " line\nand more".into(),
+    });
+    let [ServerMsg::Subagents(news)] = &pushes(&out)[..] else {
+        panic!()
+    };
+    assert_eq!(news.changed[0].line, "One line");
+}
+
+#[test]
+fn what_a_subagent_was_asked_can_come_after_it_was_opened() {
+    let mut c = started();
+    c.ev(begin());
+    let content = call(ToolKind::Agent, "Agent: outer");
+    c.ev(inside(1, None, Status::Running, content));
+    let id = c.current().subagents[0].thread();
+    let mut t = opened(&mut c, id);
+    assert_eq!(words(&t), [""; 0]);
+    follow(&mut t, id, &c.ev(agent(1, None, "outer")));
+    assert_eq!(words(&t), ["look"]);
+}
+
+#[test]
+fn a_subagent_has_the_account_of_the_turn_that_started_it() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(agent(1, None, "first"));
+    c.ev(end());
+    c.exit();
+    c.ok(configure(B));
+    c.ok(send(2, B));
+    c.ev(begin());
+    c.ev(agent(2, None, "second"));
+    let accounts = c.current().subagents.into_iter().map(|entry| {
+        let t = opened(&mut c, entry.thread());
+        t.page.turns[0].account
+    });
+    assert!(accounts.eq([A, B]));
+}
+
+#[test]
+fn a_report_that_was_said_before_the_last_call_is_not_there_twice() {
+    for (report, end) in [
+        ("All is well", vec![]),
+        ("Something else", vec!["Something else"]),
+    ] {
+        let mut c = started();
+        c.ev(begin());
+        c.ev(agent(1, None, "outer"));
+        let said = Content::Text("All is well".into());
+        c.ev(inside(2, Some(1), Status::Done, said));
+        c.ev(run(3, 1, "Clean up"));
+        let parts = vec![markdown("look"), markdown(report)];
+        c.ev(ended(1, Status::Done, parts));
+        let id = c.current().subagents[0].thread();
+        let all = [vec!["look", "All is well", "Clean up"], end].concat();
+        assert_eq!(words(&opened(&mut c, id)), all);
+    }
+}
+
+#[test]
+fn a_call_that_something_happens_in_is_a_subagent() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(inside(
+        1,
+        None,
+        Status::Running,
+        call(ToolKind::Other, "Skill"),
+    ));
+    assert_eq!(c.current().subagents, []);
+    let out = c.ev(agent(2, Some(1), "inner"));
+    let [ServerMsg::Subagents(news)] = &pushes(&out)[..] else {
+        panic!()
+    };
+    assert_eq!(news.changed.len(), 2);
+    assert_eq!(news.changed[1].parent, Some(news.changed[0].id));
+    let id = news.changed[0].thread();
+    assert_eq!(words(&opened(&mut c, id)), ["Agent: inner"]);
+    let out = c.ev(inside(
+        1,
+        None,
+        Status::Done,
+        call(ToolKind::Other, "Skill"),
+    ));
+    let news = pushes(&out).pop().unwrap();
+    assert!(
+        matches!(news, ServerMsg::Subagents(s) if s.changed[0].title == "Skill" && s.changed[0].ended.is_some())
+    );
+}
+
+#[test]
 fn a_subagent_opens_like_a_thread_and_can_only_be_read() {
     let mut c = nested();
     let ids: Vec<_> = (c.current().subagents.iter())
@@ -286,10 +394,27 @@ fn a_long_subagent_comes_in_pages_of_items() {
     c.ev(inside(1000, Some(1), Status::Done, text));
     let id = c.current().subagents[0].thread();
     let mut t = opened(&mut c, id);
-    assert_eq!((t.page.items.len(), t.page.turns.len()), (1, 0));
+    assert_eq!(t.page.items.len(), 1);
+    // It works, and why it failed is there without the older pages.
+    assert_eq!(t.page.turns[0].end, None);
+    let reason = NewPart {
+        format: Format::Plain,
+        ..markdown("The service is down")
+    };
+    follow(
+        &mut t,
+        id,
+        &c.ev(ended(1, Status::Failed, vec![markdown("look"), reason])),
+    );
+    assert_eq!(t, opened(&mut c, id));
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Failed(Failure::Agent {
+            message: "The service is down".into()
+        })
+    );
     let mut sizes = vec![];
-    while t.page.more {
-        let before = t.page.oldest().unwrap();
+    while let Some(before) = t.page.more {
         let Reply::Older(older) = c.ok(Call::Older { thread: id, before }) else {
             panic!()
         };
@@ -297,11 +422,12 @@ fn a_long_subagent_comes_in_pages_of_items() {
         t.prepend(older);
     }
     assert_eq!(sizes, [200, 200, 200, 200, 199]);
-    assert_eq!(t.page.turns[0].id, TurnId(id.0));
+    assert_eq!(t.page.turns.len(), 1);
+    assert_eq!(words(&t)[..2], ["look", "Step"]);
     assert!(t.page.items.is_sorted_by_key(|i| i.id));
     let last = Call::Older {
         thread: id,
-        before: t.page.oldest().unwrap(),
+        before: id.0,
     };
     assert_eq!(c.ok(last), Reply::Older(Page::default()));
 }
@@ -371,6 +497,25 @@ fn a_failed_step_leaves_the_list_as_it_was() {
         };
         assert_eq!(after, stopped);
     }
+}
+
+#[test]
+fn a_batch_is_stored_with_its_list_or_not_at_all() {
+    let mut c = nested();
+    let items = |c: &Core| {
+        c.db.query_row("SELECT count(*) FROM items", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = items(&c);
+    c.db.execute_batch(
+        "CREATE TRIGGER full BEFORE UPDATE OF line ON items WHEN NEW.line='Run the tests'
+         BEGIN SELECT RAISE(ABORT,'full'); END;",
+    )
+    .unwrap();
+    let event = Input::Agent(T, run(4, 2, "Run the tests"));
+    assert!(c.batch(c.now + 1, vec![event]).is_err());
+    c.db.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(items(&c), before);
 }
 
 #[test]

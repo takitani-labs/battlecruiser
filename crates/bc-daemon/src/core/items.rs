@@ -136,10 +136,11 @@ impl Run {
         };
         let at = current.len() as u64;
         current.push_str(&text);
+        let mut thread = self.row.id;
         if let Some(call) = self.hidden.get(&item) {
-            c.touched.entry((self.row.id, *call)).or_default();
+            c.touched_subagents.entry((thread, *call)).or_default();
+            thread = ThreadId(call.0);
         }
-        let thread = self.place(item);
         c.push(
             Some(thread),
             ServerMsg::Append(Append {

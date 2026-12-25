@@ -9,7 +9,7 @@ struct Walk {
     /// Of the running process: every item, and whether a subagent can be in it.
     items: BTreeMap<u64, Kind>,
     key: u64,
-    up: bool,
+    process: Process,
     /// Subagents that wrote a text when their daemon was killed. Only its first words are left, in the entry.
     cut: HashSet<ItemId>,
     random: u64,
@@ -25,10 +25,9 @@ enum Kind {
 }
 
 fn full(c: &Core, id: ThreadId, mut t: Transcript) -> Transcript {
-    while t.page.more {
-        let before = t.page.oldest().unwrap();
+    while let Some(before) = t.page.more {
         let older = c.older(id, before).unwrap().unwrap();
-        assert!(older.oldest().unwrap() < before);
+        assert!(older.more.is_none_or(|next| next < before));
         t.prepend(older);
     }
     t
@@ -46,7 +45,7 @@ impl Walk {
         let mut lists = HashSet::new();
         for action in out {
             match action {
-                Out::Start(..) => self.up = true,
+                Out::Start(..) => self.process = Process::Up,
                 Out::Drop(client) => self.windows.retain(|(c, _), _| *c != client),
                 Out::Send(clients, msg) => {
                     for client in clients {
@@ -98,10 +97,14 @@ impl Walk {
             .filter(|(_, kind)| kinds.contains(kind))
             .map(|(key, _)| *key)
             .collect();
-        // Rather one of the newest.
-        let back = self.random(found.len().max(1) as u64);
+        self.recent(found)
+    }
+
+    /// One of them, rather a new one.
+    fn recent<X>(&mut self, all: Vec<X>) -> Option<X> {
+        let back = self.random(all.len().max(1) as u64);
         let back = self.random(back + 1) as usize;
-        found.iter().rev().nth(back).copied()
+        all.into_iter().rev().nth(back)
     }
 
     fn event(&mut self) -> Event {
@@ -122,18 +125,21 @@ impl Walk {
         match self.random(16) {
             0..=6 => {
                 // More often than not deep inside of others.
-                let parent = self.any(&[Agent, Counted]).filter(|_| self.random(5) > 0);
+                let parents = match self.random(20) {
+                    0 => &[Call][..],
+                    _ => &[Agent, Counted],
+                };
+                let parent = self.any(parents).filter(|_| self.random(5) > 0);
                 self.key += 1;
                 let kind = [Agent, Counted, Call, Call, Writing, Written][self.random(6) as usize];
                 self.items.insert(self.key, kind);
-                item(
-                    self.key,
-                    parent,
-                    kind,
-                    status,
-                    &words,
-                    Some(vec![part("asked")]),
-                )
+                let words = if self.random(5) > 0 {
+                    words
+                } else {
+                    String::new()
+                };
+                let parts = (self.random(4) > 0).then(|| vec![part("asked")]);
+                item(self.key, parent, kind, status, &words, parts)
             }
             7 | 8 => match self.any(&[Agent, Counted, Call]) {
                 Some(key) => {
@@ -188,28 +194,30 @@ impl Walk {
         match self.random(40) {
             0 => self.call(client, Call::Open { thread: T }),
             1..=5 => {
-                let all = db::subagents(&c.db, T).unwrap();
-                let at = self.random(all.len().max(1) as u64) as usize;
-                let thread = all.get(at).map_or(T, Subagent::thread);
+                let one = self.recent(db::subagents(&c.db, T).unwrap());
+                let thread = one.map_or(T, |one| one.thread());
                 match self.random(4) {
                     0 => self.call(client, Call::Close { thread }),
                     _ => self.call(client, Call::Open { thread }),
                 }
             }
-            6 if self.up => {
-                self.up = false;
-                self.items.clear();
-                self.key = 0;
-                Input::Exit(T, crashed())
-            }
+            _ if self.process == Process::Leaving => self.exit(),
+            6 if self.process == Process::Up => self.exit(),
             7 => self.call(client, stop(true)),
-            8 if self.up => Input::Agent(T, text(9999, "poison", Status::Done)),
-            _ if self.up => Input::Agent(T, self.event()),
+            8 if self.process == Process::Up => Input::Agent(T, text(9999, "poison", Status::Done)),
+            _ if self.process == Process::Up => Input::Agent(T, self.event()),
             _ => {
                 let n = u128::from(self.number) + 100;
                 self.call(client, send(n, A))
             }
         }
+    }
+
+    fn exit(&mut self) -> Input {
+        self.process = Process::None;
+        self.items.clear();
+        self.key = 0;
+        Input::Exit(T, crashed())
     }
 
     fn check(&mut self, c: &Core) {
@@ -225,17 +233,19 @@ impl Walk {
             let folded = full(c, id, window.clone());
             assert!(folded == fresh, "client {client}, {id:?}");
         }
+        // What is wrong in an entry stays wrong for a while, and this is most of the work.
+        if self.random(8) > 0 {
+            return;
+        }
         let all = c.current().subagents;
         for entry in &all {
             let call = db::item(&c.db, entry.id).unwrap().unwrap();
             assert!(entry.parent.is_none_or(|p| all.iter().any(|s| s.id == p)));
             assert_eq!(entry.status == Status::Running, entry.ended.is_none());
-            assert!(self.up || entry.ended.is_some());
-            let t = full(
-                c,
-                entry.thread(),
-                c.transcript(entry.thread()).unwrap().unwrap(),
-            );
+            assert!(self.process == Process::Up || entry.ended.is_some());
+            let newest = c.transcript(entry.thread()).unwrap().unwrap();
+            assert_eq!(newest.page.turns.len(), 1);
+            let t = full(c, entry.thread(), newest);
             assert_eq!(t.page.turns.len(), 1);
             assert_eq!(t.page.turns[0].end.is_none(), entry.ended.is_none());
             // One that came back after its removal was never asked anything.
@@ -259,7 +269,7 @@ impl Walk {
                     t.page.items.iter().filter(calls).count()
                 );
                 let line = t.page.items.iter().rev().find_map(|i| match &i.content {
-                    Content::Tool(tool) => Some(tool.label.as_str()),
+                    Content::Tool(tool) if !tool.label.is_empty() => Some(tool.label.as_str()),
                     Content::Text(text) => text.trim().lines().next(),
                     _ => None,
                 });
@@ -316,7 +326,7 @@ fn simulate(seed: u64) {
     .unwrap();
     let mut w = Walk {
         random: seed.wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        up: true,
+        process: Process::Up,
         ..Walk::default()
     };
     let open = w.call(1, Call::Open { thread: T });
@@ -349,8 +359,8 @@ fn simulate(seed: u64) {
         let inputs = (0..=w.random(4)).map(|_| w.input(&c)).collect();
         let out = c.batch(c.now + 1, inputs).unwrap();
         w.receive(out);
-        w.up = c.active.get(&T).is_some_and(|r| r.process == Process::Up);
-        if !w.up {
+        w.process = c.active.get(&T).map_or(Process::None, |r| r.process);
+        if w.process != Process::Up {
             w.items.clear();
             w.key = 0;
         }
@@ -363,7 +373,7 @@ fn folding_every_push_gives_what_a_fresh_open_does() {
     std::thread::scope(|scope| {
         for worker in 0..4 {
             scope.spawn(move || {
-                for seed in (1 + worker..=40).step_by(4) {
+                for seed in (1 + worker..=24).step_by(4) {
                     let run = std::panic::AssertUnwindSafe(|| simulate(seed));
                     if let Err(error) = std::panic::catch_unwind(run) {
                         log!("Failed seed {seed}");

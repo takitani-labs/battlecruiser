@@ -15,9 +15,10 @@ pub enum Call {
     Open { thread: ThreadId },
     /// `Done`
     Close { thread: ThreadId },
-    /// `Older`: the turns before the oldest one the client has, which is `before`.
+    /// `Older`: what is before the oldest that the client has. `before` is `Page::more`.
     Older { thread: ThreadId, before: i64 },
-    /// `Body`: all that the daemon keeps of it. `part` is the index in `Item::parts`.
+    /// `Body`: all that the daemon keeps of it. `part` is the index in `Item::parts`. An item inside a subagent has
+    /// them as well, so this reads from any item of any thread, whatever the client has open.
     Body { item: ItemId, part: u32 },
 
     /// `Thread`: creates one and sends its first message. The draft goes if it is still `was`.

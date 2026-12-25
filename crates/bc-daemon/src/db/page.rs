@@ -115,7 +115,7 @@ pub fn page(
         bytes = bytes.saturating_add(json(&t)?.len());
         page.turns.push(t);
         if bytes >= 1024 * 1024 || page.items.len() >= limit {
-            page.more = current.is_some();
+            page.more = current.is_some().then_some(upper);
             break;
         }
     }

@@ -21,8 +21,9 @@ fn arbitrary_changes_and_appends_match_a_fresh_snapshot(cx: &mut TestAppContext)
             (state >> 32) as usize % n
         };
         let mut initial = data("starting");
-        initial.page.more = true;
+        initial.page.more = Some(TURN.0);
         if pick(2) == 0 {
+            initial.page.more = Some(9);
             initial.page.items.insert(
                 0,
                 Item {
@@ -380,7 +381,7 @@ fn an_answered_question_is_read_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_refused_older_page_is_said_and_not_asked_for_again(cx: &mut TestAppContext) {
     let mut t = data("newest");
-    t.page.more = true;
+    t.page.more = Some(TURN.0);
     let (f, cx) = setup(cx, t.clone());
     let (id, call) = next_call(&f.sent);
     assert!(matches!(call, Call::Older { .. }));

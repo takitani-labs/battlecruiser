@@ -247,12 +247,12 @@ fn whole_turns_and_interstitial_notices_have_exactly_one_page() {
     assert_eq!(all.page.items.len(), 5);
     c.page_size = 1;
     let mut t = c.current();
-    assert!(t.page.more);
+    assert_eq!(t.page.more, Some(t.page.items[0].id.0));
     assert_eq!(t.page.items.len(), 4);
     assert_eq!(t.page.items[0].turn, None);
     let Reply::Older(p) = c.ok(Call::Older {
         thread: T,
-        before: t.page.oldest().unwrap(),
+        before: t.page.more.unwrap(),
     }) else {
         panic!()
     };
@@ -261,7 +261,7 @@ fn whole_turns_and_interstitial_notices_have_exactly_one_page() {
     c.page_size = 200;
     c.ok(send(3, A));
     c.ev(text(4, &"x".repeat(1024 * 1024), Status::Running));
-    assert!(c.current().page.more);
+    assert!(c.current().page.more.is_some());
     assert_eq!(c.current().page.turns.len(), 1);
 }
 

@@ -8,9 +8,8 @@ impl Core {
     /// Brings what became different in the lists of subagents to who has the thread open.
     pub(super) fn publish_subagents(&mut self) -> Sql<()> {
         let mut news: BTreeMap<ThreadId, Subagents> = BTreeMap::new();
-        for ((thread, id), mut changed) in std::mem::take(&mut self.touched) {
-            let none = BTreeMap::new();
-            let running = self.active.get(&thread).map_or(&none, |r| &r.streaming);
+        for ((thread, id), mut changed) in std::mem::take(&mut self.touched_subagents) {
+            let running = self.streaming(thread);
             if let Some(line) = db::last_line(&self.db, thread, id, running)? {
                 changed |= self
                     .db
@@ -45,8 +44,10 @@ impl Core {
         let Some((thread, call)) = self.subagent(id)? else {
             return Ok(None);
         };
+        let mut page = self.page_inside(thread, &call, i64::MAX)?;
+        page.turns.push(db::turn_inside(&self.db, thread, &call)?);
         Ok(Some(Transcript {
-            page: self.page_inside(thread, &call, i64::MAX)?,
+            page,
             live: live(&call),
             subagents: vec![],
         }))
@@ -71,9 +72,14 @@ impl Core {
     }
 
     fn page_inside(&self, thread: ThreadId, call: &Item, before: i64) -> Sql<Page> {
-        let none = BTreeMap::new();
-        let running = self.active.get(&thread).map_or(&none, |r| &r.streaming);
+        let running = self.streaming(thread);
         db::page_inside(&self.db, thread, call, before, self.page_size, running)
+    }
+
+    /// The texts of a thread that are not stored yet.
+    fn streaming(&self, thread: ThreadId) -> &BTreeMap<ItemId, Item> {
+        static NONE: BTreeMap<ItemId, Item> = BTreeMap::new();
+        self.active.get(&thread).map_or(&NONE, |r| &r.streaming)
     }
 }
 
@@ -89,12 +95,6 @@ fn live(call: &Item) -> Live {
 }
 
 impl Run {
-    /// Where an item belongs: in the thread, or in the subagent whose call is its parent.
-    pub(super) fn place(&self, item: ItemId) -> ThreadId {
-        let parent = self.hidden.get(&item);
-        parent.map_or(self.row.id, |call| ThreadId(call.0))
-    }
-
     /// The change of the subagent `call`, if anybody has it open.
     fn inside(&mut self, c: &Core, call: ItemId) -> Option<&mut Change> {
         let id = ThreadId(call.0);
@@ -105,23 +105,26 @@ impl Run {
     /// Tells everybody who can see it what became of a stored item.
     pub(super) fn show(&mut self, c: &mut Core, parent: Option<ItemId>, item: Item) -> Sql<()> {
         if let Content::Tool(tool) = &item.content
-            && tool.kind == ToolKind::Agent
+            && c.db
+                .prepare_cached(
+                    "UPDATE items SET calls=coalesce(calls,0),line=coalesce(line,'')
+                     WHERE id=?1 AND (?2 OR calls IS NOT NULL)",
+                )?
+                .execute(params![item.id.0, tool.kind == ToolKind::Agent])?
+                > 0
         {
-            c.db.prepare_cached("UPDATE items SET calls=0,line='' WHERE id=? AND calls IS NULL")?
-                .execute([item.id.0])?;
-            c.touched.insert((self.row.id, item.id), true);
+            c.touched_subagents.insert((self.row.id, item.id), true);
             let thread = self.row.id;
             if let Some(change) = self.inside(c, item.id) {
-                let (turn, asked) = db::head(&c.db, thread, &item)?;
-                change.turns.push(turn);
-                change.items.extend(asked);
+                change.turns.push(db::turn_inside(&c.db, thread, &item)?);
+                change.items.extend(db::asked(&c.db, &item)?);
                 change.live = Some(live(&item));
             }
         }
         match parent {
             None => self.change.items.push(item),
             Some(call) => {
-                c.touched.entry((self.row.id, call)).or_default();
+                c.touched_subagents.entry((self.row.id, call)).or_default();
                 if let Some(change) = self.inside(c, call) {
                     change.items.push(item);
                 }
@@ -130,16 +133,17 @@ impl Run {
         Ok(())
     }
 
-    /// A new item in the subagent `call`.
+    /// A new item in `call`. That makes it a subagent, whatever kind of call it is.
     pub(super) fn count(&self, c: &mut Core, call: ItemId, content: &Content) -> Sql<()> {
-        if matches!(content, Content::Tool(_)) {
-            let counted = c
-                .db
-                .prepare_cached("UPDATE items SET calls=calls+1 WHERE id=? AND calls<4294967295")?
-                .execute([call.0])?;
-            if counted > 0 {
-                c.touched.insert((self.row.id, call), true);
-            }
+        let calls = i64::from(matches!(content, Content::Tool(_)));
+        let changed =
+            c.db.prepare_cached(
+                "UPDATE items SET calls=min(coalesce(calls,0)+?2,4294967295),line=coalesce(line,'')
+                 WHERE id=?1 AND (?2>0 OR calls IS NULL) AND content LIKE '{\"tool\":%'",
+            )?
+            .execute([call.0, calls])?;
+        if changed > 0 {
+            c.touched_subagents.insert((self.row.id, call), true);
         }
         Ok(())
     }
@@ -152,22 +156,25 @@ impl Run {
                 )?
                 .execute(params![id.0, calls, line])?;
             if changed > 0 {
-                c.touched.insert((self.row.id, id), true);
+                c.touched_subagents.insert((self.row.id, id), true);
             }
         }
         Ok(())
     }
 
-    /// The report of a subagent is the end of its transcript, also when the agent sent it only with the call.
+    /// The report of a subagent is the last text of its transcript, also when the agent sent it only with the call.
     pub(super) fn report(&mut self, c: &mut Core, call: ItemId, text: String) -> Sql<()> {
         let turn = Some(TurnId(call.0));
         let thread = self.row.id;
+        let content = Content::Text(text);
+        // Its last words are the report. After a call it can also be something that it said before.
         let said =
             c.db.prepare_cached(
-                "SELECT content LIKE '{\"text\":%' FROM items WHERE thread=? AND parent=?
-                 ORDER BY id DESC LIMIT 1",
+                "SELECT content LIKE '{\"text\":%' OR EXISTS(
+                    SELECT 1 FROM items WHERE thread=?1 AND parent=?2 AND content=?3)
+                 FROM items WHERE thread=?1 AND parent=?2 ORDER BY id DESC LIMIT 1",
             )?
-            .query_row([thread.0, call.0], |r| r.get(0))
+            .query_row(params![thread.0, call.0, db::json(&content)?], |r| r.get(0))
             .optional()?;
         if said == Some(true) || self.streaming.values().any(|i| i.turn == turn) {
             return Ok(());
@@ -178,7 +185,7 @@ impl Run {
             at: c.now,
             ended: Some(c.now),
             status: Status::Done,
-            content: Content::Text(text),
+            content,
             parts: vec![],
         };
         self.hidden.insert(item.id, call);
@@ -214,7 +221,7 @@ impl Run {
                 .optional()?;
             let (agent, call) = row.unwrap_or_default();
             if agent {
-                c.touched.insert((thread, item), true);
+                c.touched_subagents.insert((thread, item), true);
             }
             if item == id
                 && let Some(parent) = parent
@@ -223,7 +230,7 @@ impl Run {
                     "UPDATE items SET calls=max(calls-?,0),line='' WHERE id=? AND calls IS NOT NULL",
                 )?
                 .execute([i64::from(call), parent.0])?;
-                c.touched.insert((thread, parent), true);
+                c.touched_subagents.insert((thread, parent), true);
             }
         }
         match parent {

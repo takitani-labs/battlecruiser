@@ -82,9 +82,8 @@ pub fn last_line(
     Ok(live.map(|(_, line)| line))
 }
 
-/// The turn that a subagent is, and what it was asked.
-pub fn head(db: &Connection, thread: ThreadId, call: &Item) -> Result<(Turn, Option<Item>)> {
-    let turn = TurnId(call.id.0);
+/// The turn that a subagent is.
+pub fn turn_inside(db: &Connection, thread: ThreadId, call: &Item) -> Result<Turn> {
     let last = call.parts.len().saturating_sub(1);
     let outcome = match call.status {
         Status::Running => None,
@@ -111,10 +110,24 @@ pub fn head(db: &Connection, thread: ThreadId, call: &Item) -> Result<(Turn, Opt
                 (SELECT account FROM threads WHERE id=?1))",
         )?
         .query_row([thread.0, call.id.0], |r| r.get(0).map(AccountId))?;
-    let asked = match call.parts.first() {
+    Ok(Turn {
+        id: TurnId(call.id.0),
+        account,
+        by_agent: false,
+        at: call.at,
+        end: outcome.map(|outcome| End {
+            at: call.ended.unwrap_or(call.at),
+            outcome,
+        }),
+    })
+}
+
+/// What a subagent was asked: the first item in it.
+pub fn asked(db: &Connection, call: &Item) -> Result<Option<Item>> {
+    Ok(match call.parts.first() {
         Some(part) if part.format != Format::Plain => body(db, call.id, 0)?.map(|text| Item {
             id: call.id,
-            turn: Some(turn),
+            turn: Some(TurnId(call.id.0)),
             at: call.at,
             ended: Some(call.at),
             status: Status::Done,
@@ -122,23 +135,10 @@ pub fn head(db: &Connection, thread: ThreadId, call: &Item) -> Result<(Turn, Opt
             parts: vec![part.clone()],
         }),
         _ => None,
-    };
-    Ok((
-        Turn {
-            id: turn,
-            account,
-            by_agent: false,
-            at: call.at,
-            end: outcome.map(|outcome| End {
-                at: call.ended.unwrap_or(call.at),
-                outcome,
-            }),
-        },
-        asked,
-    ))
+    })
 }
 
-/// The newest items of a subagent before `before`. Its turn and what it was asked come with the oldest ones.
+/// The newest items of a subagent before `before`.
 pub fn page_inside(
     db: &Connection,
     thread: ThreadId,
@@ -168,7 +168,7 @@ pub fn page_inside(
             (live, _) => live.is_some(),
         };
         if bytes >= 1024 * 1024 || page.items.len() >= limit {
-            page.more = true;
+            page.more = page.items.last().map(|i| i.id.0);
             break;
         }
         let item = if newest_is_live {
@@ -181,10 +181,8 @@ pub fn page_inside(
             page.items.push(item);
         }
     }
-    if !page.more && call.id.0 < before {
-        let (turn, asked) = head(db, thread, call)?;
-        page.turns.push(turn);
-        page.items.extend(asked);
+    if page.more.is_none() && call.id.0 < before {
+        page.items.extend(asked(db, call)?);
     }
     page.items.reverse();
     Ok(page)

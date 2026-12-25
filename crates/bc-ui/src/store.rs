@@ -498,11 +498,7 @@ impl Conversation {
 
     /// Asks for the turns before the first one. Does nothing when there are none, or after it asked once.
     pub fn load_older(&mut self, cx: &mut Context<Self>) {
-        let Some(before) = self
-            .transcript()
-            .filter(|t| t.page.more)
-            .and_then(|t| t.page.oldest())
-        else {
+        let Some(before) = self.transcript().and_then(|t| t.page.more) else {
             return;
         };
         if !std::mem::replace(&mut self.asked_older, true) {

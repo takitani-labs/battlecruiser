@@ -49,7 +49,7 @@ fn data(text: &str) -> proto::Transcript {
         page: Page {
             turns: vec![turn],
             items: vec![item(Content::Text(text.into()))],
-            more: false,
+            more: None,
         },
         ..Default::default()
     }
@@ -273,7 +273,7 @@ fn tail_follow_page_keys_and_reset(cx: &mut TestAppContext) {
 #[gpui::test]
 fn older_rows_keep_the_same_pixel(cx: &mut TestAppContext) {
     let mut t = data(&"another\n\n".repeat(100));
-    t.page.more = true;
+    t.page.more = Some(TURN.0);
     let (f, cx) = setup(cx, t);
     cx.simulate_keystrokes("home");
     f.wheel(-46., cx);

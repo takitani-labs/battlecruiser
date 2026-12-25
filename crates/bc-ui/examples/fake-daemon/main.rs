@@ -670,7 +670,7 @@ fn page(all: &Page, before: i64) -> Page {
     Page {
         turns: turns[skipped..].to_vec(),
         items: items.cloned().collect(),
-        more: skipped > 0,
+        more: (skipped > 0).then_some(from),
     }
 }
 

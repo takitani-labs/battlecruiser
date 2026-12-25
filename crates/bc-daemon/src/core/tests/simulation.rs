@@ -24,10 +24,9 @@ struct Walk {
 }
 
 fn full(c: &Core, mut t: Transcript) -> Transcript {
-    while t.page.more {
-        let before = t.page.oldest().unwrap();
+    while let Some(before) = t.page.more {
         let older = c.page(T, before).unwrap();
-        assert!(older.oldest().unwrap() < before);
+        assert!(older.more.is_none_or(|next| next < before));
         t.prepend(older);
     }
     t
@@ -184,7 +183,7 @@ impl Walk {
         let all = full(c, fresh.clone());
         for window in self.windows.values() {
             assert_eq!(window.live, fresh.live);
-            let floor = window.page.oldest().max(fresh.page.oldest()).unwrap();
+            let floor = window.page.more.max(fresh.page.more).unwrap_or(0);
             assert!(
                 window
                     .page

@@ -29,8 +29,8 @@ fn text(id: i64, text: &str) -> Item {
 
 fn transcript(items: Vec<Item>, more: bool) -> Reply {
     let page = Page {
+        more: more.then(|| items[0].id.0),
         items,
-        more,
         ..Page::default()
     };
     Reply::Opened(Transcript {

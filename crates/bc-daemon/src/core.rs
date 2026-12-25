@@ -95,7 +95,7 @@ pub struct Core {
     /// The newest id when an account was last seen at its limit.
     limited: HashMap<AccountId, i64>,
     /// Subagents in which something happened in this batch, and whether that alone makes their entry a different one.
-    touched: BTreeMap<(ThreadId, ItemId), bool>,
+    touched_subagents: BTreeMap<(ThreadId, ItemId), bool>,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -145,7 +145,7 @@ impl Core {
             deadline: false,
             page_size: 200,
             limited: HashMap::new(),
-            touched: BTreeMap::new(),
+            touched_subagents: BTreeMap::new(),
         })
     }
 

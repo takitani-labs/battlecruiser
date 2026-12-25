@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 /// One subagent of a thread, however deep. The list of a thread is always whole.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Subagent {
-    /// The item of the call that started it.
+    /// The item of the call that started it. When a later process of the agent continues it, that is a second entry,
+    /// whose call is the message: the agent's own id of a subagent is not stored.
     pub id: ItemId,
     /// The subagent that started it. `None`: the thread's own agent did.
     pub parent: Option<ItemId>,
@@ -33,7 +34,7 @@ impl Subagent {
     /// `Call::Open`, `Older` and `Close` take it, and `Change` and `Append` name it. It can only be read.
     ///
     /// Its transcript is one turn with the id of the call: what it was asked as a `User` item, everything it did, and
-    /// its report as the last `Text`. The turn and what it was asked come with its oldest page.
+    /// its report as the last `Text`. Its newest page has the turn, and its oldest one has what it was asked.
     pub fn thread(&self) -> ThreadId {
         ThreadId(self.id.0)
     }
