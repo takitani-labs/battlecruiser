@@ -136,6 +136,23 @@ fn a_question_beside_a_tab_stands_only_in_the_conversation(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn an_approval_leaves_the_composer_the_whole_column(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    let mut live = asking(ONE).live;
+    if let Ask::Approval { subject, .. } = &mut live.asks[0].ask {
+        *subject = "rm --recursive /srv/releases/1 ".repeat(20);
+    }
+    app.live(live, cx);
+    // The column and its padding are 792 px: wider than the pane, just as wide, narrower.
+    for size in 780..=800 {
+        resize(cx, size as f32);
+        let [card, field] = ["card", "field"].map(|name| cx.debug_bounds(name).unwrap());
+        assert_eq!(field.left() - card.left(), px(13.), "{size}");
+        assert_eq!(card.right() - field.right(), px(13.), "{size}");
+    }
+}
+
+#[gpui::test]
 fn a_question_under_a_tab_waits_without_a_frame(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, TILED);
     assert!(idle(cx) > 0);
