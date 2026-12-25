@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn a_departing_client_closes_its_writer() {
-        let world = Arc::new(Mutex::new(data::world(0, 0, 0, true, false)));
+        let world = Arc::new(Mutex::new(data::world(0, 0, 0, 0, true, false)));
         let (socket, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let server = world.clone();
