@@ -346,11 +346,7 @@ impl Emulator {
                 && cells
                     .next_if(|next| next.flags.contains(Flags::WIDE_CHAR_SPACER))
                     .is_some();
-            let c = match cell.c {
-                '\t' => ' ',
-                _ if wide && !whole => ' ',
-                c => c,
-            };
+            let c = if wide && !whole { ' ' } else { cell.c };
             let marks = cell.zerowidth().unwrap_or_default();
             let style = style(cell);
             let columns = 1 + u16::from(whole);
@@ -421,7 +417,7 @@ fn trim(runs: &mut Vec<Run>) {
     if let Some(last) = runs.last_mut()
         && last.style == Style::default()
     {
-        let kept = last.text.trim_end_matches(' ').len();
+        let kept = last.text.trim_end_matches([' ', '\t']).len();
         last.columns -= (last.text.len() - kept) as u16;
         last.text.truncate(kept);
         if kept == 0 {

@@ -329,6 +329,15 @@ fn wide_characters_and_marks_keep_their_columns() {
 }
 
 #[test]
+fn a_tab_is_one_with_the_blanks_after_it() {
+    let mut emulator = emulator(20, 3);
+    emulator.feed(b"\tcc -o x\r\nab\tc\t\r\n\t \t");
+    let rows = texts(&emulator.screen().rows);
+    assert_eq!(rows, ["\t       cc -o x", "ab\t     c", ""]);
+    assert_eq!(emulator.screen().rows[0].runs[0].columns, 15);
+}
+
+#[test]
 fn a_row_says_that_it_continues_the_one_above() {
     let mut emulator = emulator(5, 3);
     emulator.feed("one two  t\r\n日本日\r\n\r\nend".as_bytes());

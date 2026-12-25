@@ -162,7 +162,7 @@ pub struct Row {
 }
 
 /// Text in one style. A character with combining marks is a run of its own. In every other run each character takes one
-/// column, or two if it is `wide`.
+/// column, or two if it is `wide`. A tab takes one too, and the blanks from there to the next multiple of 8 belong to it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Run {
     pub text: String,

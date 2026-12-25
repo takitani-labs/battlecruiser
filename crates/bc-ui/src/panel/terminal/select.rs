@@ -215,12 +215,12 @@ pub fn columns(range: &Range<Spot>, line: u64) -> Option<Range<u16>> {
     (from < to).then_some(from..to)
 }
 
-/// As it was written: a row that only goes on with the one above starts no line, and no line ends in blanks.
+/// As it was written: a row that only goes on with the one above starts no line, no line ends in blanks, and a tab is one.
 pub fn text<'a>(range: &Range<Spot>, rows: impl Iterator<Item = (u64, &'a Row)>) -> String {
     let mut text = String::new();
     let mut start = 0;
     let trim = |text: &mut String, start: usize| {
-        let kept = text[start..].trim_end_matches(' ').len();
+        let kept = text[start..].trim_end_matches([' ', '\t']).len();
         text.truncate(start + kept);
     };
     for (i, (line, row)) in rows.enumerate() {
@@ -230,8 +230,15 @@ pub fn text<'a>(range: &Range<Spot>, rows: impl Iterator<Item = (u64, &'a Row)>)
             start = text.len();
         }
         if let Some(columns) = columns(range, line) {
-            let cells = cells(row).filter(|cell| columns.contains(&cell.column));
-            text.extend(cells.map(|cell| cell.text));
+            // Nobody wrote the blanks from a tab to its stop.
+            let mut in_tab = false;
+            for cell in cells(row).filter(|cell| columns.contains(&cell.column)) {
+                in_tab &= cell.text == " " && !cell.column.is_multiple_of(8);
+                if !in_tab {
+                    text.push_str(cell.text);
+                }
+                in_tab |= cell.text == "\t";
+            }
         }
     }
     trim(&mut text, start);
@@ -325,6 +332,27 @@ mod tests {
             text((3, 5.), (6, 3.)),
             "e\u{301}\u{302} b|c\n012345678901234567890 2"
         );
+    }
+
+    #[test]
+    fn a_copied_tab_is_a_tab() {
+        let page = [
+            // Written as "\tcc -o x", "a\t\tb", "a\t  b", "a\t" and "1234567\t|".
+            "\t       cc -o x",
+            "a\t      \t       b",
+            "a\t        b",
+            "a\t",
+            "1234567\t|",
+        ];
+        let page = page.map(|text| row(false, vec![run(text, false)]));
+        let copy = |from: (u64, u16), to: (u64, u16)| {
+            let [start, end] = [from, to].map(|(line, column)| Spot { line, column });
+            text(&(start..end), (from.0..=to.0).zip(&page))
+        };
+        let all = "\tcc -o x\na\t\tb\na\t  b\na\n1234567\t|";
+        assert_eq!(copy((0, 0), (4, 80)), all);
+        // Its blanks alone are blanks.
+        assert_eq!(copy((0, 4), (0, 10)), "    cc");
     }
 
     #[test]

@@ -164,7 +164,7 @@ fn lay(
         }
         let ink = Hsla::from(readable(inks.ink, ground));
         for cell in cells_of(from, run).take_while(|cell| cell.end() <= columns) {
-            if cell.text == " " {
+            if matches!(cell.text, " " | "\t") {
                 continue;
             }
             let mark = |ink, what| Mark {
@@ -303,5 +303,24 @@ mod tests {
             lay(&row, px(8.), 9, &p, &mut Chars::default(), window)
         });
         assert_eq!(laid.grounds, [(2..7, rgb(0xc80000)), (8..9, rgb(0xc80000))]);
+    }
+
+    #[gpui::test]
+    fn a_tab_is_not_drawn(cx: &mut TestAppContext) {
+        let p = Palette::new(ThemeMode::Dark);
+        let run = Run {
+            text: "a\t      b".into(),
+            columns: 9,
+            wide: false,
+            style: Style::default(),
+        };
+        let row = Row {
+            runs: vec![run],
+            continues: false,
+        };
+        let cx = cx.add_empty_window();
+        let laid = cx.update(|window, _| lay(&row, px(8.), 80, &p, &mut Chars::default(), window));
+        let columns: Vec<_> = laid.marks.iter().map(|mark| mark.column).collect();
+        assert_eq!(columns, [0, 8]);
     }
 }
