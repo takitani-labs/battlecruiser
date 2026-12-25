@@ -84,7 +84,16 @@ fn question(header: &str, text: &str, choices: &[&str]) -> Question {
         header: header.into(),
         text: text.into(),
         multi: false,
+        choices_only: false,
         choices: choices.iter().map(choice).collect(),
+    }
+}
+
+/// A field of a form.
+fn field(header: &str, text: &str, choices: &[&str]) -> Question {
+    Question {
+        choices_only: true,
+        ..question(header, text, choices)
     }
 }
 
@@ -144,12 +153,12 @@ pub(super) fn write(pen: &mut Pen, thread: ThreadId) {
             );
             pen.call(call, Status::Running, 0, &[]);
             let questions = vec![
-                question(
+                field(
                     "Urgent",
                     "File the ticket?\n\nWhether somebody is told right away",
                     &["Yes", "No"],
                 ),
-                question("Project", "Where to file it", &["core", "web"]),
+                field("Project", "Where to file it", &["core", "web"]),
             ];
             let ask = Ask::Questions(questions);
             pen.live.asks.push(OpenAsk { id: AskId(13), ask });
