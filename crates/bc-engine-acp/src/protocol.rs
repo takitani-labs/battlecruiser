@@ -53,7 +53,7 @@ enum Step {
     Hello,
     Open,
     Setting(Setting),
-    /// The message is there while the agent can still refuse it.
+    /// The message is there for an agent that may not take it at once.
     Turn(Option<Held>),
     /// To end what the agent does by itself. The conversation is opened again after that.
     Close,
@@ -72,7 +72,18 @@ struct Message {
 
 struct Held {
     message: Message,
-    read: bool,
+    stage: Stage,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    /// The agent does something by itself first.
+    Behind,
+    /// That seems to be over, but a call that comes now still belongs to it.
+    Next,
+    /// All that comes now is about the message.
+    Sent,
+    Read,
 }
 
 impl Message {
@@ -205,7 +216,7 @@ impl Wire {
         self.pictures = can["promptCapabilities"]["image"] == true;
         self.load = can["loadSession"] == true;
         let sessions = &can["sessionCapabilities"];
-        self.close = sessions["close"].is_object() && sessions["resume"].is_object();
+        self.close = sessions["close"].is_object();
         if self.session.is_none() {
             let params = json!({"cwd":self.paths.cwd.to_string_lossy(),"mcpServers":[]});
             self.send(Step::Open, "session/new", &params, cx);
@@ -299,7 +310,7 @@ impl Wire {
         if self.asks.contains_key(&ask) {
             return;
         }
-        self.acts(cx);
+        self.acts(true, cx);
         if call.is_object() {
             // It says what the call is, and in its text only why it asks.
             let mut word = call.clone();

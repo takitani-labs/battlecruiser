@@ -1,6 +1,6 @@
-use super::{Held, Step, Wire};
+use super::{Held, Stage, Step, Wire};
 use crate::{
-    agents::Rest,
+    agents::{Meanwhile, Rest},
     calls::marked,
     failure::{failure, says},
     string,
@@ -28,10 +28,15 @@ impl Wire {
             if !self.agent.forgets {
                 self.name(cx);
             }
-            // What runs on may be over by now, and the agent at work with it.
-            let read = self.agent.busy.is_none() || !self.calls.runs_on();
-            if read {
-                if !std::mem::take(&mut self.alone) {
+            let stage = match self.agent.meanwhile {
+                Meanwhile::Refuses(_) if self.calls.runs_on() => Stage::Sent,
+                Meanwhile::Queues if self.alone || self.calls.told => Stage::Behind,
+                _ => Stage::Read,
+            };
+            if stage == Stage::Read {
+                if std::mem::take(&mut self.alone) {
+                    self.calls.woke(cx);
+                } else {
                     cx.events.push(Event::TurnStarted { by_agent: false });
                 }
                 cx.events.push(Event::Read(message.request));
@@ -39,9 +44,9 @@ impl Wire {
             let mut params = json!({"sessionId":self.session});
             params["prompt"] = message.prompt;
             self.send(Step::Turn(None), "session/prompt", &params, cx);
-            if self.agent.busy.is_some() {
+            if !matches!(self.agent.meanwhile, Meanwhile::Takes) {
                 message.prompt = params["prompt"].take();
-                self.step = Step::Turn(Some(Held { message, read }));
+                self.step = Step::Turn(Some(Held { message, stage }));
             }
             return;
         }
@@ -54,11 +59,12 @@ impl Wire {
         cx: &mut Cx,
     ) {
         if let Some(held) = held {
-            let busy = |error: &&Value| self.agent.busy.is_some_and(|word| says(error, &[word]));
-            if answer.err().filter(busy).is_some() {
+            if let (Meanwhile::Refuses(word), Err(error)) = (&self.agent.meanwhile, answer)
+                && says(error, &[word])
+            {
                 // The message waits until the agent is done with what it does by itself.
                 self.waiting.push_front(held.message);
-                if !held.read {
+                if held.stage != Stage::Read {
                     cx.events.push(Event::TurnStarted { by_agent: true });
                 }
                 self.alone = true;
@@ -67,7 +73,10 @@ impl Wire {
                 }
                 return;
             }
-            if !held.read {
+            if held.stage != Stage::Read {
+                if std::mem::take(&mut self.alone) {
+                    self.end(Outcome::Completed, cx);
+                }
                 cx.events.push(Event::TurnStarted { by_agent: false });
                 cx.events.push(Event::Read(held.message.request));
             }
@@ -124,10 +133,11 @@ impl Wire {
         }
         let text = string(&update["content"], "text");
         let message = string(update, "messageId");
+        let kind = string(update, "sessionUpdate");
         let before = cx.events.len();
         // Whether it goes on with something that is there already.
         let mut old = false;
-        match string(update, "sessionUpdate") {
+        match kind {
             "agent_message_chunk" if !text.is_empty() => {
                 let kind = Kind::Text;
                 old = self.words.late(kind, message);
@@ -157,7 +167,7 @@ impl Wire {
         }
         if !old && cx.events.len() > before {
             let shown = cx.events.split_off(before);
-            self.acts(cx);
+            self.acts(kind == "tool_call", cx);
             cx.events.extend(shown);
         }
     }
@@ -170,15 +180,23 @@ impl Wire {
     }
 
     /// The agent does something new. Without a prompt it does that by itself.
-    pub(super) fn acts(&mut self, cx: &mut Cx) {
+    pub(super) fn acts(&mut self, call: bool, cx: &mut Cx) {
         self.name(cx);
         if let Step::Turn(held) = &mut self.step {
-            if let Some(held) = held.as_mut().filter(|held| !held.read) {
-                held.read = true;
+            let Some(held) = held.as_mut().filter(|held| held.stage != Stage::Read) else {
+                return;
+            };
+            if held.stage == Stage::Next && call {
+                held.stage = Stage::Behind;
+            }
+            if held.stage != Stage::Behind {
+                held.stage = Stage::Read;
                 cx.events.push(Event::TurnStarted { by_agent: false });
                 cx.events.push(Event::Read(held.message.request));
+                return;
             }
-        } else if !std::mem::replace(&mut self.alone, true) {
+        }
+        if !std::mem::replace(&mut self.alone, true) {
             cx.events.push(Event::TurnStarted { by_agent: true });
         }
     }
@@ -200,11 +218,38 @@ impl Wire {
             Rest::Step(end) => end == kind && wrote,
             Rest::Silent => wrote,
         };
+        if matches!(self.agent.rests, Rest::Step(end) if end == kind) {
+            self.step_over(wrote);
+        }
+        let error = Some(&update["error"]).filter(|error| done && error.is_object());
+        if error.is_some() && matches!(self.step, Step::Idle) {
+            self.acts(false, cx);
+        }
         if self.alone && done {
             self.alone = false;
             self.calls.woke(cx);
-            self.end(Outcome::Completed, cx);
+            self.end(
+                match error {
+                    Some(error) => Outcome::Failed(failure(self.agent, &self.login, error)),
+                    None => Outcome::Completed,
+                },
+                cx,
+            );
             self.next(cx);
+        }
+    }
+
+    fn step_over(&mut self, wrote: bool) {
+        if !wrote {
+            // The next one is about the calls that are over as well.
+            self.calls.told = false;
+        }
+        if let Step::Turn(Some(held)) = &mut self.step {
+            held.stage = match held.stage {
+                Stage::Behind if self.alone && wrote => Stage::Next,
+                Stage::Next => Stage::Sent,
+                stage => stage,
+            };
         }
     }
 
@@ -225,23 +270,36 @@ impl Wire {
     }
 
     pub(super) fn interrupt(&mut self, cx: &mut Cx) {
+        let queued = matches!(self.agent.meanwhile, Meanwhile::Queues)
+            && matches!(&self.step, Step::Turn(Some(held)) if held.stage != Stage::Read);
+        if queued && let Step::Turn(Some(held)) = std::mem::replace(&mut self.step, Step::Idle) {
+            cx.events.push(Event::Unread(held.message.request));
+        }
         self.forget(cx);
-        if std::mem::take(&mut self.alone) {
-            return self.halt(cx);
+        let alone = std::mem::take(&mut self.alone);
+        if alone || queued {
+            self.calls.told = false;
         }
-        if !matches!(self.step, Step::Turn(_)) || self.stopping {
-            return;
+        if alone {
+            self.halt(cx);
+        } else if queued {
+            self.cancel(cx);
+        } else if matches!(self.step, Step::Turn(_)) && !self.stopping {
+            self.stopping = true;
+            self.cancel(cx);
+            self.withdraw(cx);
         }
-        self.stopping = true;
-        self.cancel(cx);
-        self.withdraw(cx);
     }
 
     /// Ends what the agent does by itself. A cancel is about a prompt, so most do not hear it then.
     fn halt(&mut self, cx: &mut Cx) {
         self.end(Outcome::Stopped, cx);
         if self.close {
-            self.calls.stop(cx);
+            if self.agent.outlives {
+                self.calls.woke(cx);
+            } else {
+                self.calls.stop(cx);
+            }
             let params = json!({"sessionId":self.session});
             self.send(Step::Close, "session/close", &params, cx);
         } else {

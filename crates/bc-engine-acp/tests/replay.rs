@@ -140,13 +140,15 @@ fn turns_items_and_streamed_text_agree() {
         println!("{name}");
         let mut rules = Rules::default();
         let mut session = Value::Null;
-        let mut prompts = 0;
+        let mut written = Vec::new();
+        let mut told = Vec::new();
         let mut said = String::new();
         for step in replay(&name, false) {
-            let prompt = |line: &&Value| line["method"] == "session/prompt";
-            prompts += step.lines.iter().filter(prompt).count();
-            // It is sent again.
-            prompts -= usize::from(step.frame["error"]["data"]["code"] == "turn.agent_busy");
+            written.extend(step.told["message"].as_str().map(str::to_owned));
+            told.extend(step.events.iter().filter_map(|event| match event {
+                Event::Read(id) | Event::Unread(id) => Some(id.to_string()),
+                _ => None,
+            }));
             let params = &step.frame["params"];
             let update = &params["update"];
             // An old conversation is told again before the first prompt, and one that is closed says nothing.
@@ -166,7 +168,10 @@ fn turns_items_and_streamed_text_agree() {
             step.events.into_iter().for_each(|event| rules.check(event));
         }
         assert!(!rules.open && rules.streams.is_empty());
-        assert_eq!(prompts, rules.read);
+        // What became of each message is said once.
+        written.sort();
+        told.sort();
+        assert_eq!(told, written);
         let words = |text: &str| {
             let words = text.split_whitespace().map(str::to_owned);
             words.collect::<String>()

@@ -24,7 +24,7 @@ pub(crate) struct Calls {
     /// What runs on, as it was last sent.
     background: Vec<String>,
     /// The agent said that one was over, and may still go on by itself because of it.
-    told: bool,
+    pub told: bool,
 }
 
 #[derive(Default)]
@@ -216,8 +216,9 @@ impl Calls {
         }
     }
 
+    /// Whether the agent may be at work by itself because of one.
     pub fn runs_on(&self) -> bool {
-        !self.background.is_empty()
+        self.told || !self.background.is_empty()
     }
 }
 

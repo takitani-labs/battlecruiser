@@ -20,12 +20,14 @@ TurnStarted { by_agent: true }
 #3 Running Text("Working ")
 < {"message":"e2bc3bbc-493d-4dd8-b216-95576bff581a","text":"SCENE HELLO second","pictures":[]}
 > {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2ac17-b538-7b52-81bf-a97f14c31696","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
-Read(e2bc3bbc-493d-4dd8-b216-95576bff581a)
 +3 "on it "
 #3 Done Text("Working on it ")
 #4 Running Text("and ")
 +4 "done with it."
 #4 Done Text("and done with it.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(e2bc3bbc-493d-4dd8-b216-95576bff581a)
 #5 Running Text("Hello ")
 +5 "there."
 #5 Done Text("Hello there.")

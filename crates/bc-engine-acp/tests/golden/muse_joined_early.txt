@@ -1,0 +1,35 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"6daabebf-31a2-458f-8b7c-72550d8d7693","text":"SCENE BACKLATE please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2acc3-916e-7d13-8501-0121dad2fa41"}}
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2acc3-916e-7d13-8501-0121dad2fa41","prompt":[{"type":"text","text":"SCENE BACKLATE please"}]}}
+Session("01a2acc3-916e-7d13-8501-0121dad2fa41")
+TurnStarted { by_agent: false }
+Read(6daabebf-31a2-458f-8b7c-72550d8d7693)
+#1 Running bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 3; echo finished > /home/me/project/late.txt; echo finished"
+#1 Running bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 3; echo finished > /home/me/project/late.txt; echo finished"
+Background(["Wait a bit"])
+#2 Running Text("It ")
++2 "runs in the background."
+#1 Done bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 3; echo finished > /home/me/project/late.txt; echo finished" | Output "finished\n"
+Background([])
+#2 Done Text("It runs in the background.")
+TurnEnded(Completed)
+< {"message":"bf9f1401-0878-4c90-b1b0-e99bfd9549ba","text":"SCENE EDIT joined","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"01a2acc3-916e-7d13-8501-0121dad2fa41","prompt":[{"type":"text","text":"SCENE EDIT joined"}]}}
+TurnStarted { by_agent: true }
+#3 Running Text("It ")
++3 "is over now."
+#3 Done Text("It is over now.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(bf9f1401-0878-4c90-b1b0-e99bfd9549ba)
+#4 Running read_file Read "Read notes.txt" "" ""
+#4 Done read_file Read "Read notes.txt" "" "" | Plain "Read text file `/home/me/project/notes.txt`.\n1|alpha\n2|beta\n3|gamma"
+#5 Running edit_file Edit "Edit notes.txt" "" ""
+#5 Done edit_file Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+#6 Running Text("I ")
++6 "changed `beta` to `BETA`."
+#6 Done Text("I changed `beta` to `BETA`.")
+TurnEnded(Completed)

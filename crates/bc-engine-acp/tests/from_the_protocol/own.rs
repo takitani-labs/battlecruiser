@@ -1,6 +1,8 @@
 use super::asks::permission;
 use crate::*;
 
+mod meanwhile;
+
 const EVERY: [&str; 4] = ["kimi", "grok", "opencode", "muse"];
 
 fn chunk(message: &str, text: &str) -> Value {
@@ -327,39 +329,6 @@ fn a_long_text_after_the_turn_keeps_its_code_whole() {
 }
 
 #[test]
-fn a_message_waits_for_an_agent_that_says_when_it_is_done() {
-    for agent in ["kimi", "grok"] {
-        let mut talk = Talk::rested(agent);
-        talk.update(chunk("m", "On it."));
-        for n in 2..2000 {
-            assert_eq!(talk.message(n), []);
-        }
-        assert_eq!(talk.written(), [Value::Null; 0]);
-        let mut expected = vec![over(Outcome::Completed)];
-        expected.extend(read(2));
-        assert_eq!(turns(talk.rests(agent)), expected);
-        let prompt = &talk.written()[0]["params"]["prompt"];
-        assert_eq!(*prompt, json!([{"type":"text","text":"2"}]));
-        expected.splice(1.., read(3));
-        assert_eq!(talk.completed(), expected);
-    }
-}
-
-#[test]
-fn a_message_joins_what_the_agent_does_when_nothing_would_end_it() {
-    for agent in ["opencode", "muse"] {
-        let mut talk = Talk::rested(agent);
-        talk.update(call("c"));
-        let joined = read(2).split_off(1);
-        assert_eq!(talk.message(2), joined);
-        assert_eq!(talk.methods(), ["session/prompt"]);
-        talk.update(done("c"));
-        assert_eq!(turns(talk.update(chunk("m", "Yes."))), []);
-        assert_eq!(turns(talk.completed()), [over(Outcome::Completed)]);
-    }
-}
-
-#[test]
 fn a_stop_ends_what_the_agent_does_by_itself() {
     for agent in ["kimi", "grok"] {
         for closes in [true, false] {
@@ -419,6 +388,31 @@ fn a_stop_ends_what_the_agent_does_by_itself() {
 }
 
 #[test]
+fn what_goes_on_after_a_stop_stays_in_the_list() {
+    let mut talk = Talk::first("opencode");
+    for id in ["a", "b", "c"] {
+        talk.runs_on("opencode", id);
+    }
+    talk.completed();
+    talk.update(call("d"));
+    let events = talk.told(Command::Interrupt);
+    // The agent is at work because one is over, and the others do not end with the conversation.
+    assert_eq!(
+        rows(&events),
+        [
+            row(4, Status::Stopped, "Run | make d"),
+            row(3, Status::Done, "Run | make c")
+        ]
+    );
+    let left = background(&["make a", "make b"]);
+    assert_eq!(turns(events), [over(Outcome::Stopped), left]);
+    assert_eq!(talk.methods(), ["session/close"]);
+    talk.answer(json!({}));
+    assert_eq!(talk.answer(json!({})), []);
+    assert_eq!(talk.message(2), read(2));
+}
+
+#[test]
 fn an_agent_that_cannot_close_is_told_to_cancel() {
     let mut talk = Talk::first("muse");
     talk.runs_on("muse", "a");
@@ -443,74 +437,30 @@ fn an_agent_that_cannot_close_is_told_to_cancel() {
 }
 
 #[test]
-fn a_message_that_a_busy_agent_refuses_is_sent_again() {
-    let refused = || {
-        let mut talk = Talk::first("kimi");
-        talk.runs_on("kimi", "a");
-        talk.completed();
-        // It can be at work already, so nothing says yet that it reads this.
-        assert_eq!(talk.message(2), []);
-        assert_eq!(talk.message(3), []);
-        assert_eq!(talk.methods(), ["session/prompt"]);
-        talk
+fn what_the_agent_does_by_itself_can_fail() {
+    let limit = json!({"code":-32003,"message":"Rate limited","data":"status 429"});
+    let broken = json!({"code":-32603,"message":"Internal error","data":{"message":"not valid"}});
+    let limited = Failure::Limit {
+        name: "usage limit".into(),
+        until: None,
     };
-    let mut talk = refused();
-    assert_eq!(talk.refuse(busy()), [started(true)]);
-    assert_eq!(turns(talk.update(chunk("m", "It is done."))), []);
-    assert_eq!(talk.written(), [Value::Null; 0]);
-    let events = talk.rests("kimi");
-    assert_eq!(rows(&events), [row(1, Status::Done, "Run | make a")]);
-    let mut expected = vec![background(&[]), over(Outcome::Completed)];
-    expected.extend(read(2));
-    assert_eq!(turns(events), expected);
-    let prompt = &talk.written()[0]["params"]["prompt"];
-    assert_eq!(*prompt, json!([{"type":"text","text":"2"}]));
-    expected.splice(..3, [over(Outcome::Completed), started(false)]);
-    *expected.last_mut().unwrap() = read(3).remove(1);
-    assert_eq!(talk.completed(), expected);
-
-    let mut talk = refused();
-    talk.refuse(busy());
-    let back = Command::TakeBack(RequestId::from_u128(2));
-    assert_eq!(talk.told(back), [unread(2)]);
-    assert_eq!(turns(talk.rests("kimi"))[2..], read(3));
-
-    // A stop between the two, and one before the agent refused.
-    let mut talk = refused();
-    talk.refuse(busy());
-    let events = turns(talk.told(Command::Interrupt));
-    let stopped = [over(Outcome::Stopped), background(&[])];
-    assert_eq!(events[..2], [unread(2), unread(3)]);
-    assert_eq!(events[2..], stopped);
-    assert_eq!(talk.methods(), ["session/close"]);
-    let mut talk = refused();
-    assert_eq!(talk.told(Command::Interrupt), [unread(3)]);
-    assert_eq!(talk.methods(), ["session/cancel"]);
-    let events = turns(talk.refuse(busy()));
-    assert_eq!(events[..2], [started(true), unread(2)]);
-    assert_eq!(events[2..], stopped);
-    assert_eq!(talk.methods(), ["session/close"]);
-}
-
-#[test]
-fn a_message_that_can_be_refused_is_read_when_the_agent_goes_on() {
-    let begin = || {
-        let mut talk = Talk::first("kimi");
-        talk.runs_on("kimi", "a");
-        talk.completed();
-        assert_eq!(talk.message(2), []);
-        talk
-    };
-    let mut talk = begin();
-    assert_eq!(turns(talk.update(chunk("m", "Yes?"))), read(2));
-    assert_eq!(turns(talk.completed()), [over(Outcome::Completed)]);
-    let mut expected = read(2);
-    expected.push(over(Outcome::Completed));
-    assert_eq!(begin().completed(), expected);
-    expected.pop();
-    expected.push(ended(agent("disk full")));
-    let error = json!({"code":-32603,"message":"disk full"});
-    assert_eq!(begin().refuse(error), expected);
+    for (error, failure) in [(limit, limited), (broken, agent("not valid"))] {
+        let failed = |talk: &mut Talk| {
+            let update = json!({"sessionUpdate":"turn_completed","error":error});
+            turns(talk.grok(update))
+        };
+        // Before it said anything, and in the middle of it.
+        let mut talk = Talk::rested("grok");
+        assert_eq!(failed(&mut talk), [started(true), ended(failure.clone())]);
+        talk.update(call("c"));
+        talk.message(2);
+        let mut expected = vec![ended(failure.clone())];
+        expected.extend(read(2));
+        assert_eq!(failed(&mut talk), expected);
+        // In a turn of the person the answer says it.
+        assert_eq!(failed(&mut talk), []);
+        assert_eq!(turns(talk.completed()), [over(Outcome::Completed)]);
+    }
 }
 
 #[test]

@@ -50,9 +50,10 @@ pub(crate) struct Agent {
     pub over: &'static [(&'static str, &'static str)],
     /// When such a call is over between two turns, it says no more than what it does by itself then.
     pub wakes: bool,
+    /// Such a call goes on when the conversation is closed.
+    pub outlives: bool,
     pub rests: Rest,
-    /// In the error for a message that comes while it does something by itself. The others keep the message.
-    pub busy: Option<&'static str>,
+    pub meanwhile: Meanwhile,
 }
 
 /// A place in an update, and a word that is there.
@@ -66,6 +67,16 @@ pub(crate) enum Rest {
     Step(&'static str),
     /// It says nothing, so that ends when it begins to write.
     Silent,
+}
+
+/// What it does with a message that comes while it does something by itself.
+pub(crate) enum Meanwhile {
+    /// The model gets it, also after a stop.
+    Takes,
+    /// It answers that after what it does. A stop before then loses it.
+    Queues,
+    /// This is in the error.
+    Refuses(&'static str),
 }
 
 pub(crate) static ALL: [Agent; 6] = [
@@ -101,8 +112,9 @@ pub(crate) static ALL: [Agent; 6] = [
         runs_on: &[("/rawInput/run_in_background", "true")],
         over: &[],
         wakes: true,
+        outlives: false,
         rests: Rest::Said("usage_update"),
-        busy: Some("turn.agent_busy"),
+        meanwhile: Meanwhile::Refuses("turn.agent_busy"),
     },
     Agent {
         name: "grok",
@@ -140,8 +152,9 @@ pub(crate) static ALL: [Agent; 6] = [
             ("subagent_finished", "/subagent_id"),
         ],
         wakes: false,
+        outlives: false,
         rests: Rest::Said("turn_completed"),
-        busy: None,
+        meanwhile: Meanwhile::Takes,
     },
     Agent {
         name: "antigravity",
@@ -187,8 +200,9 @@ pub(crate) static ALL: [Agent; 6] = [
         runs_on: &[],
         over: &[],
         wakes: false,
+        outlives: false,
         rests: Rest::Silent,
-        busy: None,
+        meanwhile: Meanwhile::Takes,
     },
     Agent {
         name: "gemini",
@@ -229,8 +243,9 @@ pub(crate) static ALL: [Agent; 6] = [
         runs_on: &[],
         over: &[],
         wakes: false,
+        outlives: false,
         rests: Rest::Silent,
-        busy: None,
+        meanwhile: Meanwhile::Takes,
     },
     Agent {
         name: "opencode",
@@ -276,8 +291,9 @@ pub(crate) static ALL: [Agent; 6] = [
         runs_on: &[("/rawOutput/metadata/status", "running")],
         over: &[],
         wakes: true,
+        outlives: true,
         rests: Rest::Silent,
-        busy: None,
+        meanwhile: Meanwhile::Takes,
     },
     Agent {
         name: "muse",
@@ -310,7 +326,8 @@ pub(crate) static ALL: [Agent; 6] = [
         runs_on: &[("/rawOutput", "background_running")],
         over: &[],
         wakes: false,
+        outlives: false,
         rests: Rest::Step("usage_update"),
-        busy: None,
+        meanwhile: Meanwhile::Queues,
     },
 ];
