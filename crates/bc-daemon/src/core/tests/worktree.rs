@@ -443,3 +443,19 @@ fn changes_are_looked_up_where_the_thread_works() {
         assert_eq!(jobs(&out), [&diff]);
     }
 }
+
+#[test]
+fn whether_a_project_can_have_worktrees_is_looked_up_in_its_folder() {
+    let mut c = done();
+    let out = c.call_as(1, Call::InRepository { project: P });
+    let find = Job::Find {
+        token: Token(1, 1),
+        folder: "/p".into(),
+    };
+    assert_eq!(jobs(&out), [&find]);
+    let gone = ProjectId(99);
+    assert_eq!(
+        c.err(Call::InRepository { project: gone }),
+        ErrorCode::NotFound
+    );
+}

@@ -72,6 +72,10 @@ pub enum Job {
         thread: ThreadId,
         worktree: Worktree,
     },
+    Find {
+        token: Token,
+        folder: String,
+    },
     Look {
         token: Token,
         folder: String,
@@ -107,6 +111,11 @@ impl Job {
                 let there = worktree.is_there();
                 let branch = there.then(|| make::branch(&git, Path::new(&worktree.path)));
                 Input::Branch(thread, branch?.ok()??)
+            }
+            Self::Find { token, folder } => {
+                let root = git.root(Path::new(&folder));
+                let reply = root.map(|root| Reply::InRepository(root.is_some()));
+                Input::Answer(token, reply.map_err(failed))
             }
             Self::Look {
                 token,

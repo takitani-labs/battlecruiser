@@ -45,25 +45,26 @@ fn a_name_can_be_any_bytes() {
 fn a_long_diff_is_cut_and_says_how_long_it_was() {
     let repo = Repo::new();
     // Three bytes each, so that no round number of bytes is the end of a letter.
-    repo.write("one line", "界".repeat(1_000_000));
-    let many = "a line of twenty by\n".repeat(200_000);
+    repo.write("one line", "界".repeat(4_000_000));
+    let many = "a line of twenty by\n".repeat(500_000);
     repo.write("many lines", &many);
     let look = repo.look();
     let list = look.list();
     assert_eq!(
         look.rows(),
-        ["many lines Added +200000 -0", "one line Added +1 -0"]
+        ["many lines Added +500000 -0", "one line Added +1 -0"]
     );
     let (part, text) = look.diff(&list.files[0]);
     assert_eq!(
         part.total,
-        4_200_000 + "@@ -0,0 +1,200000 @@\n".len() as u64
+        10_500_000 + "@@ -0,0 +1,500000 @@\n".len() as u64
     );
-    assert_eq!((part.bytes, text.len()), (1024 * 1024, 1024 * 1024));
+    let most = 8 * 1024 * 1024;
+    assert_eq!((part.bytes, text.len()), (most, most as usize));
     let (part, text) = look.diff(&list.files[1]);
     let around = "@@ -0,0 +1 @@\n+\n\\ No newline at end of file\n".len() as u64;
-    assert_eq!(part.total, 3_000_000 + around);
-    assert!((1024 * 1024 - 3..=1024 * 1024).contains(&part.bytes));
+    assert_eq!(part.total, 12_000_000 + around);
+    assert!((most - 3..=most).contains(&part.bytes));
     assert_eq!(part.bytes, text.len() as u64);
     assert!(text.ends_with('界'));
 }

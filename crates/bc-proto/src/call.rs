@@ -65,6 +65,8 @@ pub enum Call {
     /// something would be lost: the message says what. If some of it can't be deleted, the message says where that is
     /// left, and the worktree is removed all the same.
     RemoveWorktree { thread: ThreadId },
+    /// `InRepository`: whether a thread of this project can start in a worktree.
+    InRepository { project: ProjectId },
     /// `Changes` in the repository around the folder of the thread: since its worktree left its base, or for any other
     /// thread what is not committed. `None` without a repository. It can take seconds.
     Changes { thread: ThreadId },
@@ -122,6 +124,7 @@ pub enum Reply {
     Older(Page),
     Body(String),
     Thread(ThreadId),
+    InRepository(bool),
     Changes(Option<Changes>),
     /// `part` says how much of it is in `text`.
     Diff {

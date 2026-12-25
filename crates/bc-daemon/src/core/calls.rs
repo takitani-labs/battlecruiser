@@ -197,6 +197,13 @@ impl Core {
                     Err(error(ErrorCode::NotFound))
                 }
             }
+            Call::InRepository { project } => match db::projects(&self.db, Some(project))?.pop() {
+                Some(Project { path: folder, .. }) => {
+                    self.out.push(Out::Git(Job::Find { token, folder }));
+                    return Ok(());
+                }
+                None => Err(error(ErrorCode::NotFound)),
+            },
             Call::Changes { thread } => return self.look(token, thread, None),
             Call::Diff { thread, path, from } => {
                 return self.look(token, thread, Some((path, from)));

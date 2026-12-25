@@ -147,6 +147,24 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
 }
 
 #[test]
+fn only_a_project_in_a_repository_can_have_worktrees() {
+    let mut home = repository("eof");
+    for folder in ["project/deep", "plain"] {
+        fs::create_dir_all(home.path(folder)).unwrap();
+    }
+    let mut w = home.start();
+    for (folder, is) in [("project", true), ("project/deep", true), ("plain", false)] {
+        let path = home.path(folder).display().to_string();
+        let Reply::Project(project) = w.call(Call::AddProject { path }) else {
+            panic!()
+        };
+        let asked = w.call(Call::InRepository { project });
+        assert_eq!(asked, Reply::InRepository(is), "{folder}");
+    }
+    home.stop(true);
+}
+
+#[test]
 fn many_that_start_at_once_get_one_worktree_each() {
     let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
     let mut w = home.start();

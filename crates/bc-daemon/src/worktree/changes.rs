@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 const MOST_IN_FILE: u64 = 32 * 1024 * 1024;
 const BIG: &str = "core.bigFileThreshold=32m";
 /// Of one diff.
-const MOST_SENT: usize = 1024 * 1024;
+const MOST_SENT: usize = 8 * 1024 * 1024;
 
 /// By path, which is how they are sorted.
 type Files = BTreeMap<Vec<u8>, ChangedFile>;
