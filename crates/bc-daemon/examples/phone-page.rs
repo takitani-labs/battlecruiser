@@ -4,13 +4,15 @@
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-daemon --example phone-page -- 8080
 //!
-//! "http://127.0.0.1:8080/" is the page, and "/pair" is what a phone sees before. There, 2222-2222 is the code.
+//! "http://127.0.0.1:8080/" asks for a code first, which is 2222-2222. "/#2222-2222" is what a QR code opens. After that
+//! it is the page, and "/#10" is thread 10 of the fake daemon. "/forget" forgets the phone. While the fake daemon does not
+//! run, the page has no connection.
 
 use bc_daemon::phone::page::{APP, Answer, PAIR, file, guard};
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::Incoming;
-use hyper::header::{CONTENT_TYPE, HOST, HeaderValue, ORIGIN};
+use hyper::header::{CONTENT_TYPE, COOKIE, HOST, HeaderValue, LOCATION, ORIGIN, SET_COOKIE};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -79,23 +81,36 @@ async fn answer(mut request: Request<Incoming>, socket: PathBuf) -> Result<Answe
         });
         return Ok(guard(answer, &host));
     }
+    let paired = head(COOKIE).contains("preview=1");
     let mut answer = Response::new(Full::default());
     if request.method() == Method::POST {
         let code = request.into_body().collect().await;
-        let right = code.is_ok_and(|code| code.to_bytes() == "2222-2222");
-        *answer.status_mut() = match right {
-            true => StatusCode::OK,
-            false => StatusCode::FORBIDDEN,
-        };
+        if code.is_ok_and(|code| code.to_bytes().eq_ignore_ascii_case(b"2222-2222")) {
+            *answer.body_mut() = "secret".into();
+            let cookie = HeaderValue::from_static("preview=1; Path=/; SameSite=Strict");
+            answer.headers_mut().insert(SET_COOKIE, cookie);
+        } else {
+            *answer.body_mut() = "This is not the code. Type it again.".into();
+            *answer.status_mut() = StatusCode::FORBIDDEN;
+        }
+    } else if path == "/forget" {
+        let cookie = HeaderValue::from_static("preview=; Path=/; Max-Age=0");
+        answer.headers_mut().insert(SET_COOKIE, cookie);
+        let start = HeaderValue::from_static("/");
+        answer.headers_mut().insert(LOCATION, start);
+        *answer.status_mut() = StatusCode::SEE_OTHER;
     } else {
         let known = match path.as_str() {
-            "/" => Some(&APP),
-            "/pair" => Some(&PAIR),
+            "/" if paired => Some(&APP),
+            "/" | "/pair" => Some(&PAIR),
             _ => path.strip_prefix("/preview/").and_then(file),
         };
         match known {
             None => *answer.status_mut() = StatusCode::NOT_FOUND,
             Some(file) => {
+                if std::ptr::eq(file, &PAIR) {
+                    *answer.status_mut() = StatusCode::UNAUTHORIZED;
+                }
                 *answer.body_mut() = file.text(BUILD).into();
                 let kind = HeaderValue::from_static(file.kind);
                 answer.headers_mut().insert(CONTENT_TYPE, kind);
