@@ -2,7 +2,7 @@
 
 mod common;
 
-use bc_engine::{Command, Cx, Event, Image, Key, Protocol};
+use bc_engine::{Command, Cx, Event, Image, Key, NewPart, Protocol};
 use bc_proto::{
     Answer, Ask, Choice, Content, Failure, Notice, Outcome, Question, RequestId, Status,
 };
@@ -1118,6 +1118,80 @@ fn unrecorded_an_agent_of_an_earlier_process_can_begin_before_the_message_to_it_
         };
         assert_eq!(tool.label, "Agent: look");
     }
+}
+
+#[test]
+fn unrecorded_an_agent_that_is_told_something_again_goes_on_in_its_row() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let call = |tool: &str, words: &str| {
+        item(
+            true,
+            json!({"type":"collabAgentToolCall","id":words,"tool":tool,"status":"completed",
+                "receiverThreadIds":["child"],"prompt":words}),
+        )
+    };
+    let says = |w: &mut dyn Protocol, id: &str, text: &str| {
+        let said = json!({"type":"agentMessage","id":id,"text":text});
+        let events = hear(w, of("child", item(true, said)));
+        assert!(matches!(
+            events.as_slice(),
+            [Event::Item {
+                parent: Some(Key(1)),
+                ..
+            }]
+        ));
+    };
+    // The status of its row, and what a client can open in it.
+    let shows = |events: Vec<Event>| {
+        let rows = events.into_iter().filter_map(|event| match event {
+            Event::Item {
+                key: Key(1),
+                status,
+                parts,
+                ..
+            } => {
+                let text = |parts: Vec<_>| parts.into_iter().map(|p: NewPart| p.text).collect();
+                Some((status, parts.map(text)))
+            }
+            _ => None,
+        });
+        rows.collect::<Vec<(_, Option<Vec<String>>)>>()
+    };
+    let words = |all: &[&str]| Some(all.iter().map(|s| s.to_string()).collect());
+
+    let begun = shows(hear(w, call("spawnAgent", "Look")));
+    assert_eq!(begun, [(Status::Running, words(&["Look"]))]);
+    says(w, "a", "It is red.");
+    let done = shows(hear(w, of("child", ended("two", "completed"))));
+    assert_eq!(done, [(Status::Done, words(&["Look", "It is red."]))]);
+    hear(w, ended("one", "completed"));
+
+    // In a later turn of the thread, and once more while it works.
+    let next = send(w, 2);
+    hear(w, accepted(&next, "three"));
+    hear(w, started("three"));
+    for (n, more) in ["And now?", "Quick"].into_iter().enumerate() {
+        let told = hear(w, call("sendInput", more));
+        assert!(matches!(
+            told.as_slice(),
+            [_, Event::Item { parent: Some(Key(1)), content: Content::User(said), .. }]
+                if said.text == more
+        ));
+        let runs = shows(hear(w, of("child", started("four"))));
+        assert_eq!(runs, [(Status::Running, None)][n..]);
+    }
+    says(w, "b", "It is green.");
+    let done = shows(hear(w, of("child", ended("four", "completed"))));
+    assert_eq!(done, [(Status::Done, words(&["Look", "It is green."]))]);
+
+    // Whoever told it something last also stops it.
+    hear(w, call("sendInput", "Go on"));
+    hear(w, of("child", started("five")));
+    tell(w, Command::Interrupt);
+    let (events, lines) = line(w, ended("three", "interrupted"));
+    assert_eq!(shows(events), [(Status::Stopped, None)]);
+    assert_eq!(lines[0]["params"]["threadId"], "child");
 }
 
 #[test]

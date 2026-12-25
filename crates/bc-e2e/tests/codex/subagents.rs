@@ -43,17 +43,15 @@ fn an_agent_of_codex_is_a_subagent_and_the_thread_keeps_it_without_its_conversat
     w.call(send(2, 1));
     let t = ended(&mut w);
     let all = [
-        ("count_lines", Done, 1, "There are 3 lines.", None),
+        // It had one turn in each turn of the thread.
+        ("count_lines", Done, 1, "Still 3.", None),
         ("list_files", Done, 2, "One file: retry.rs", None),
-        // Codex begins a turn in the same agent, and each turn is an entry.
-        ("count_lines", Done, 0, "Still 3.", None),
     ];
     assert_eq!(list(&t), all);
     // These models keep to themselves what they asked, so nothing says it.
     let words = [
-        vec!["Run", "There are 3 lines."],
+        vec!["Run", "There are 3 lines.", "Still 3."],
         vec!["Run", "List files", "One file: retry.rs"],
-        vec!["Still 3."],
     ];
     assert_eq!(inside(&mut w, &t), words);
     process_ended(&home, 1);
@@ -77,19 +75,15 @@ fn an_agent_of_codex_is_a_subagent_and_the_thread_keeps_it_without_its_conversat
 fn what_codex_asked_an_agent_shows_when_it_says_so() {
     let (mut home, mut w) = start("agents_old");
     let t = ended(&mut w);
-    let one = |line| ("Count the lines", Status::Done, 0, line, None);
-    assert_eq!(list(&t), [one("There are 3 lines."); 2]);
-    let words = [
-        vec!["asked: Count the lines", "There are 3 lines."],
-        // The second time it was a message, which is a call of the thread.
-        vec!["There are 3 lines."],
-    ];
-    assert_eq!(inside(&mut w, &t), words);
+    let said = "There are 3 lines.";
+    assert_eq!(list(&t), [("Count the lines", Status::Done, 0, said, None)]);
+    let words = ["asked: Count the lines", said, "asked: And the words", said];
+    assert_eq!(inside(&mut w, &t), [words]);
     home.stop(true);
 }
 
 #[test]
-fn agents_of_codex_stand_below_the_one_that_told_them_something() {
+fn agents_of_codex_stay_below_the_one_that_began_them() {
     use Status::Done;
     let (mut home, mut w) = start("agents_nested");
     w.ended();
@@ -99,12 +93,10 @@ fn agents_of_codex_stand_below_the_one_that_told_them_something() {
     }
     let t = w.open(T);
     let all = [
-        ("outer", Done, 1, "Inner says 3.", None),
-        ("inner", Done, 1, "3", Some("outer")),
-        // The message, and the turn that it began.
+        // It began the inner one, and later wrote to it.
         ("outer", Done, 2, "Still 3.", None),
-        ("inner", Done, 0, "3 again", Some("outer")),
-        ("inner", Done, 0, "Me alone: 3", None),
+        // The last time the thread itself wrote to it.
+        ("inner", Done, 1, "Me alone: 3", Some("outer")),
     ];
     assert_eq!(list(&t), all);
     home.stop(true);

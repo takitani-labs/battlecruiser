@@ -33,10 +33,10 @@ TurnEnded(Completed)
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #10 Done send_message Other ("Message", "count_lines", "") |
-#11 Running spawn_agent Agent ("Agent: count_lines", "", "") |
-#12 in #11 Running Text("Still 3.")
-#12 in #11 Done Text("Still 3.")
-#11 Done spawn_agent Agent ("Agent: count_lines", "", "") |
-#13 Running Text("It answered.")
-#13 Done Text("It answered.")
+#2 Running spawn_agent Agent ("Agent: count_lines", "", "")
+#11 in #2 Running Text("Still 3.")
+#11 in #2 Done Text("Still 3.")
+#2 Done spawn_agent Agent ("Agent: count_lines", "", "") |
+#12 Running Text("It answered.")
+#12 Done Text("It answered.")
 TurnEnded(Completed)

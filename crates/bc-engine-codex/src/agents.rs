@@ -10,15 +10,16 @@ use bc_engine::{Cx, Event, Key, NewPart, rows::*};
 use bc_proto::{Content, Format, Status, Tool, ToolKind};
 use serde_json::Value;
 
-/// An agent of the agent. It has a thread of its own, and a row for every turn in there.
+/// An agent of the agent. It has a thread of its own, and one row for all its turns in there.
 pub(crate) struct Agent {
     name: String,
     task: String,
-    /// The thread of whoever told it something last, and the row that its next one goes under.
+    /// The thread of whoever told it something last.
     of: String,
+    /// The row of whoever began it.
     parent: Option<Key>,
     pub turn: u64,
-    /// The last one.
+    /// `Key(0)` until it has a turn.
     pub row: Key,
     pub runs: bool,
     /// What it said last.
@@ -113,7 +114,17 @@ impl Items {
         self.name(child, name, "", cx);
         let new = || Agent::new(thread, parent, name, "");
         let agent = self.agents.entry(child.into()).or_insert_with(new);
-        (agent.of, agent.parent) = (thread.into(), parent);
+        agent.of = thread.into();
+        if agent.row != Key(0) && !words.is_empty() {
+            let parent = Some(agent.row);
+            cx.events.push(Event::Item {
+                key: self.key(),
+                parent,
+                status: Status::Done,
+                content: Content::User(words.into()),
+                parts: None,
+            });
+        }
     }
 
     fn row(&mut self, thread: &str, tool: Tool, status: Status, words: &str, cx: &mut Cx) {
@@ -165,8 +176,13 @@ impl Items {
     }
 
     fn begin(&mut self, child: &str, mut agent: Agent, cx: &mut Cx) {
-        let key = self.key();
-        (agent.row, agent.runs) = (key, true);
+        // Later it goes on where it was, with what it was asked and what it said.
+        let parts = (agent.row == Key(0)).then(|| agent.parts());
+        if parts.is_some() {
+            agent.row = self.key();
+        }
+        let key = agent.row;
+        agent.runs = true;
         agent.turn = self.origin(&agent.of);
         let row = Row {
             thread: agent.of.clone(),
@@ -181,7 +197,7 @@ impl Items {
             parent: agent.parent,
             status: Status::Running,
             content: Content::Tool(row.tool.clone()),
-            parts: Some(agent.parts()),
+            parts,
         });
         self.rows.insert(key, row);
         self.agents.insert(child.into(), agent);
@@ -189,9 +205,11 @@ impl Items {
     }
 
     pub fn agent_turn(&mut self, child: &str, cx: &mut Cx) {
-        let agent = match self.agents.get(child) {
-            Some(agent) if agent.runs => return,
-            Some(agent) => Agent::new(&agent.of, agent.parent, &agent.name, ""),
+        if self.agents.get(child).is_some_and(|agent| agent.runs) {
+            return;
+        }
+        let agent = match self.agents.remove(child) {
+            Some(agent) => agent,
             None if child.is_empty() || self.main.is_empty() => return,
             None => {
                 let of = if self.spawning.is_empty() {
