@@ -1,17 +1,12 @@
 //! What Tailscale gave this machine. All of it comes from the kernel and from Tailscale's own socket.
 
-use http_body_util::{BodyExt as _, Empty, Limited};
-use hyper::body::Bytes;
-use hyper::client::conn::http1;
-use hyper::header::HOST;
-use hyper::{Method, Request};
-use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use std::ffi::{CStr, CString};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use tokio::io::unix::AsyncFd;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
 
 /// Tailscale's ranges: `100.64.0.0/10` and `fd7a:115c:a1e0::/48`.
@@ -132,24 +127,26 @@ pub async fn name() -> Option<String> {
         #[serde(rename = "DNSName")]
         name: String,
     }
-    let socket = UnixStream::connect("/run/tailscale/tailscaled.sock").await;
-    let (mut tailscale, connection) = http1::handshake(TokioIo::new(socket.ok()?)).await.ok()?;
-    let ask = async {
-        let request = Request::builder()
-            .method(Method::GET)
-            .uri("/localapi/v0/status?peers=false")
-            .header(HOST, "local-tailscaled.sock")
-            .body(Empty::<Bytes>::new());
-        let answer = tailscale.send_request(request.ok()?).await.ok()?;
-        let body = Limited::new(answer.into_body(), 256 * 1024).collect().await;
-        let status: Status = serde_json::from_slice(&body.ok()?.to_bytes()).ok()?;
-        let name = status.own.name.trim_end_matches('.').to_ascii_lowercase();
-        (!name.is_empty()).then_some(name)
+    let mut socket = UnixStream::connect("/run/tailscale/tailscaled.sock")
+        .await
+        .ok()?;
+    // In this version of HTTP an answer ends with its connection.
+    let ask = "GET /localapi/v0/status?peers=false HTTP/1.0\r\nHost: local-tailscaled.sock\r\n\r\n";
+    socket.write_all(ask.as_bytes()).await.ok()?;
+    let mut answer = vec![];
+    socket
+        .take(256 * 1024)
+        .read_to_end(&mut answer)
+        .await
+        .ok()?;
+    let mut headers = [httparse::EMPTY_HEADER; 32];
+    let mut head = httparse::Response::new(&mut headers);
+    let httparse::Status::Complete(length) = head.parse(&answer).ok()? else {
+        return None;
     };
-    tokio::select! {
-        name = ask => name,
-        _ = connection => None,
-    }
+    let status: Status = serde_json::from_slice(answer.get(length..)?).ok()?;
+    let name = status.own.name.trim_end_matches('.').to_ascii_lowercase();
+    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(test)]

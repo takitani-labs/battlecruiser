@@ -17,6 +17,7 @@ bc-engine-claude.workspace = true
 bc-proto.workspace = true
 futures-util.workspace = true
 http-body-util.workspace = true
+httparse.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 libc.workspace = true
