@@ -1,0 +1,27 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"adf29c3f-6f5b-41c6-9a51-3a020b4d0cee","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/forky now"}]}}
+TurnStarted { by_agent: false }
+Read(adf29c3f-6f5b-41c6-9a51-3a020b4d0cee)
+#1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+#2 in #1 Running Agent Agent "Agent: Look at one" "general-purpose" "" | Markdown "CHILD one"
+#3 in #1 Running Agent Agent "Agent: Look at two" "general-purpose" "" | Markdown "CHILD two"
+> {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
+#1 Stopped Skill Agent "Agent: /forky" "general-purpose" ""
+#2 in #1 Stopped Agent Agent "Agent: Look at one" "general-purpose" ""
+#3 in #1 Stopped Agent Agent "Agent: Look at two" "general-purpose" ""
+Session("00000000-0000-4000-8000-000000000022")
+#4 in #3 Done Text("I look at two.")
+#5 in #2 Done Text("I look at one.")
+#6 in #3 Running Bash Command "Look at two" "sleep 20; echo two" "" | Command "sleep 20; echo two"
+#7 in #2 Running Bash Command "Look at one" "sleep 20; echo one" "" | Command "sleep 20; echo one"
+#6 in #3 Stopped Bash Command "Look at two" "sleep 20; echo two" ""
+#7 in #2 Stopped Bash Command "Look at one" "sleep 20; echo one" ""
+TurnEnded(Stopped)
+> {"type":"user","uuid":"4dc5ca8a-84be-4968-afb1-b4becddb974d","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"hello again"}]}}
+TurnStarted { by_agent: false }
+Read(4dc5ca8a-84be-4968-afb1-b4becddb974d)
+#8 Running Text("main ")
++8 "reply"
+#8 Done Text("main reply")
+TurnEnded(Completed)

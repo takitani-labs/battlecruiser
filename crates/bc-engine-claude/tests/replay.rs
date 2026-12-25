@@ -233,8 +233,11 @@ fn turns_alternate_and_only_background_work_outlives_a_turn() {
                         ..
                     } => {
                         running.insert(key, parent);
-                        if matches!(content, Content::Tool(_)) && f["type"] == "assistant" {
-                            tools.insert(key, f["message"]["content"][0]["id"].clone());
+                        let block = &f["message"]["content"][0];
+                        if matches!(content, Content::Tool(_))
+                            && let Some(id) = f.get("tool_use_id").or(block.get("id"))
+                        {
+                            tools.insert(key, id.clone());
                         }
                     }
                     Event::Item { key, .. } | Event::Removed(key) => {

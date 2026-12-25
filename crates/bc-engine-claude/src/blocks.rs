@@ -212,6 +212,11 @@ impl Blocks {
             }
         }
         if let Kind::Tool(id) = kind {
+            if calls.key(&block["id"]).is_some() {
+                // It is there since its task started.
+                cx.events.extend(key.map(Event::Removed));
+                return;
+            }
             let key = key.unwrap_or_else(|| allocate(&mut self.next));
             calls.start(id, key, parent, block, paths, cx);
         } else if let Some(text) = text.filter(|s| !s.trim().is_empty()) {

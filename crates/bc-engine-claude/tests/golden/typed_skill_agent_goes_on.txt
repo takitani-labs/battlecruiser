@@ -1,0 +1,26 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"0e7093eb-e6eb-498c-b584-b99acc9642bc","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/forky now"}]}}
+TurnStarted { by_agent: false }
+Read(0e7093eb-e6eb-498c-b584-b99acc9642bc)
+#1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+Background(["Inner of fork"])
+#2 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD leaf go"
+#3 in #2 Done Text("Leaf looks.")
+#4 in #2 Running Bash Command "Say leaf" "sleep 4; echo leaf" "" | Command "sleep 4; echo leaf"
+#1 Done Skill Agent "Agent: /forky" "general-purpose" ""
+Session("00000000-0000-4000-8000-000000000023")
+#5 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
+#5 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
+#6 in #1 Done Text("FORK REPORT")
+#7 Done Notice(Said { warning: false, text: "FORK REPORT" })
+TurnEnded(Completed)
+#4 in #2 Done Bash Command "Say leaf" "sleep 4; echo leaf" "" | Command "sleep 4; echo leaf" Output "leaf"
+#8 in #2 Done Text("LEAF REPORT")
+#2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "1 call" | Markdown "CHILD leaf go" Markdown "LEAF REPORT"
+Background([])
+TurnStarted { by_agent: true }
+#9 Running Text("main ")
++9 "reply"
+#9 Done Text("main reply")
+TurnEnded(Completed)

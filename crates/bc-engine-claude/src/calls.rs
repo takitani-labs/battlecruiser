@@ -23,6 +23,8 @@ struct Call {
     tool: Tool,
     parts: Vec<NewPart>,
     task: Option<String>,
+    /// Claude has sent only that it started. The call comes later, or never.
+    announced: bool,
     phase: Phase,
     /// What it says to a subagent.
     message: String,
@@ -229,13 +231,12 @@ impl Calls {
                     Some("failed") => Status::Failed,
                     Some(_) => Status::Stopped,
                 };
-                // The end of a call in the foreground comes with its result.
-                let result = !frame["tool_use_id"].is_null();
                 // The subagent, and the message that woke it.
                 let mut ended = HashSet::new();
                 for (&key, call) in &mut self.calls {
+                    // The end of a call in the foreground comes with its result.
                     if call.task.as_deref() == Some(task)
-                        && !(result && call.phase == Phase::Foreground)
+                        && (call.announced || call.phase != Phase::Foreground)
                     {
                         call.notify(key, status, frame, cx);
                         ended.insert(key);
@@ -252,18 +253,25 @@ impl Calls {
 
     fn started(&mut self, task: &str, frame: &Value, next: &mut u64, cx: &mut Cx) {
         let new = frame["task_type"] == "local_agent" && self.agent(task).is_none();
-        if new && frame["tool_use_id"].is_null() {
-            // A skill that the person typed has no call.
+        if new && self.key(&frame["tool_use_id"]).is_none() {
+            // A skill that the person typed has no call, and what it calls comes only after its end.
+            let id = nonempty(&frame["tool_use_id"]);
             let tool = Tool {
-                name: "Skill".into(),
+                name: if id.is_some() { "Agent" } else { "Skill" }.into(),
                 kind: ToolKind::Agent,
                 label: String::new(),
                 detail: String::new(),
                 note: String::new(),
                 changed: None,
             };
-            let (key, mut call) = (allocate(next), Call::new(None, tool));
+            let parent = self.agent(string(frame, "parent_task_id"));
+            let (key, mut call) = (allocate(next), Call::new(parent, tool));
+            call.announced = true;
+            if frame["is_backgrounded"] == true {
+                call.phase = Phase::Background;
+            }
             call.become_agent(key, task, frame, cx);
+            self.ids.extend(id.map(|id| (id.into(), key)));
             self.calls.insert(key, call);
             return;
         }
@@ -339,6 +347,7 @@ impl Call {
             tool,
             parts: vec![],
             task: None,
+            announced: false,
             phase: Phase::Foreground,
             message: String::new(),
             made: 0,
@@ -390,7 +399,11 @@ impl Call {
 
     fn notify(&mut self, key: Key, status: Status, frame: &Value, cx: &mut Cx) {
         self.workflow.end(key, cx);
-        let summary = string(frame, "summary");
+        // Of a skill that the person typed it has only the name.
+        let summary = match frame["ambient"] == true {
+            true => "",
+            false => string(frame, "summary"),
+        };
         let exit = summary
             .rsplit_once("exit code ")
             .and_then(|(_, s)| result::exit_code(s));

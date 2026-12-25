@@ -4,15 +4,15 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(b6272b54-c310-442b-b574-9cdcea9fedfc)
 #1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+#2 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go"
+#2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "1 call"
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000019")
-#2 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
-#2 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
-#3 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go"
-#4 in #3 Running Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf"
-#4 in #3 Done Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf" Output "leaf"
-#5 in #3 Done Text("LEAF REPORT")
-#3 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "1 call" | Markdown "CHILD:leaf go" Markdown "LEAF REPORT"
+#3 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
+#3 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
+#4 in #2 Running Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf"
+#4 in #2 Done Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf" Output "leaf"
+#5 in #2 Done Text("LEAF REPORT")
 #6 in #1 Done Text("FORK REPORT")
 #7 Done Notice(Said { warning: false, text: "FORK REPORT" })
 TurnEnded(Completed)
