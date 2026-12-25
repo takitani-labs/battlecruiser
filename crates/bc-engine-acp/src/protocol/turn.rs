@@ -1,4 +1,4 @@
-use super::{Held, Stage, Step, Wire};
+use super::{AFTER, Held, Stage, Step, Wire};
 use crate::{
     agents::{Meanwhile, Rest},
     calls::marked,
@@ -294,12 +294,16 @@ impl Wire {
     /// Ends what the agent does by itself. A cancel is about a prompt, so most do not hear it then.
     fn halt(&mut self, cx: &mut Cx) {
         self.end(Outcome::Stopped, cx);
-        if self.close {
-            if self.agent.outlives {
-                self.calls.woke(cx);
-            } else {
-                self.calls.stop(cx);
-            }
+        if self.agent.joins {
+            self.calls.woke(cx);
+            let params = json!({"sessionId":self.session,"prompt":[]});
+            self.send(Step::Empty, "session/prompt", &params, cx);
+            // OpenCode forgets a prompt that is cancelled at once, and goes on. It has read it when it answers this.
+            let params = json!({"cwd":self.paths.cwd.to_string_lossy()});
+            let list = json!({"jsonrpc":"2.0","id":AFTER,"method":"session/list","params":params});
+            cx.lines.push(list.to_string());
+        } else if self.close {
+            self.calls.stop(cx);
             let params = json!({"sessionId":self.session});
             self.send(Step::Close, "session/close", &params, cx);
         } else {
@@ -307,7 +311,7 @@ impl Wire {
         }
     }
 
-    fn cancel(&self, cx: &mut Cx) {
+    pub(super) fn cancel(&self, cx: &mut Cx) {
         let params = json!({"sessionId":self.session});
         cx.lines
             .push(json!({"jsonrpc":"2.0","method":"session/cancel","params":params}).to_string());

@@ -417,10 +417,41 @@ fn what_goes_on_after_a_stop_stays_in_the_list() {
     );
     let left = background(&["make a", "make b"]);
     assert_eq!(turns(events), [over(Outcome::Stopped), left]);
-    assert_eq!(talk.methods(), ["session/close"]);
-    talk.answer(json!({}));
-    assert_eq!(talk.answer(json!({})), []);
+    let stop = talk.written();
+    assert_eq!(stop[0]["method"], "session/prompt");
+    assert_eq!(stop[0]["params"], json!({"sessionId":"s","prompt":[]}));
+    assert_eq!(stop[1]["method"], "session/list");
+    // The old work goes on for a moment, and a message waits until that is over.
+    assert_eq!(talk.update(chunk("m", "Still here.")), []);
+    assert_eq!(talk.message(2), []);
+    assert_eq!(talk.written(), [Value::Null; 0]);
+    // It has read the prompt once it answers the next request.
+    assert_eq!(talk.refuse(json!({"code":-32603,"message":"x"})), []);
+    assert_eq!(talk.methods(), ["session/cancel"]);
+    talk.id = stop[0]["id"].clone();
+    assert_eq!(talk.answer(json!({"stopReason":"cancelled"})), read(2));
+    assert_eq!(talk.methods(), ["session/prompt"]);
+    talk.completed();
+    // It is still heard when the next one ends.
+    let events = turns(talk.update(call("e")));
+    assert_eq!(events, [started(true)]);
+}
+
+#[test]
+fn a_late_answer_cancels_no_message() {
+    let mut talk = Talk::first("opencode");
+    talk.runs_on("opencode", "a");
+    talk.completed();
+    talk.update(call("b"));
+    talk.told(Command::Interrupt);
+    let stop = talk.written();
+    talk.id = stop[0]["id"].clone();
+    assert_eq!(talk.answer(json!({"stopReason":"end_turn"})), []);
     assert_eq!(talk.message(2), read(2));
+    talk.written();
+    talk.id = stop[1]["id"].clone();
+    assert_eq!(talk.answer(json!({"sessions":[]})), []);
+    assert_eq!(talk.written(), [Value::Null; 0]);
 }
 
 #[test]

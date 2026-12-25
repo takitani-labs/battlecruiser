@@ -18,6 +18,9 @@ mod turn;
 
 const VERSION: u64 = 1;
 
+/// The number of the request that follows an empty prompt.
+const AFTER: &str = "after";
+
 pub(crate) struct Wire {
     agent: &'static Agent,
     paths: Paths,
@@ -57,6 +60,8 @@ enum Step {
     Turn(Option<Held>),
     /// To end what the agent does by itself. The conversation is opened again after that.
     Close,
+    /// An empty prompt to the same end. It is cancelled once the agent has read it.
+    Empty,
     /// Nothing. It is there for the next message.
     Idle,
     /// It could not open the conversation.
@@ -201,6 +206,7 @@ impl Wire {
             }
             (Step::Turn(held), answer) => self.answer(held, answer, cx),
             (Step::Close, _) => self.reopen("session/resume", cx),
+            (Step::Empty, _) => self.next(cx),
             (step @ (Step::Idle | Step::Over(_)), _) => self.step = step,
         }
     }
@@ -410,6 +416,11 @@ impl Protocol for Wire {
                 }
             }
             Some(_) => self.rests(&frame["params"], cx),
+            None if *id == AFTER => {
+                if matches!(self.step, Step::Empty) {
+                    self.cancel(cx);
+                }
+            }
             None if *id == self.sent => {
                 if frame["error"].is_object() {
                     self.answered(Err(&frame["error"]), cx);
