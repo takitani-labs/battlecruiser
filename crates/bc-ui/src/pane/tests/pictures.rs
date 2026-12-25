@@ -401,6 +401,7 @@ fn questions_take_only_the_words(cx: &mut TestAppContext) {
             header: "Why".into(),
             text: "Why?".into(),
             multi: false,
+            choices_only: false,
             choices: vec![],
         }]),
     };

@@ -10,6 +10,7 @@ pub(crate) fn parse(input: &Value) -> Vec<Question> {
             header: string(q, "header").into(),
             text: string(q, "question").into(),
             multi: q["multiSelect"] == true,
+            choices_only: false,
             choices: list(&q["options"])
                 .iter()
                 .map(|c| Choice {

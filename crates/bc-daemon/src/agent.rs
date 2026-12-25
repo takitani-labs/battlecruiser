@@ -433,7 +433,7 @@ async fn supervise(
     Failure::Exited {
         code: status.and_then(|s| s.code()),
         signal: status.and_then(|s| s.signal()),
-        error: String::from_utf8_lossy(&tail).into_owned(),
+        error: bc_engine::plain_output(&String::from_utf8_lossy(&tail)),
     }
 }
 

@@ -2,7 +2,7 @@ use super::{
     Local, Pane, Setting, Showing,
     message::composing,
     now,
-    settings::{limit, model},
+    settings::{has_effort, limit, model},
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
@@ -148,6 +148,10 @@ impl Pane {
                 })
             })
             .unwrap_or_else(|| "Default model".into());
+        let has_effort = match (account, &config) {
+            (Some(account), Some(config)) => has_effort(account, config),
+            _ => true,
+        };
         let effort = config
             .and_then(|c| c.effort)
             .unwrap_or_else(|| "Default effort".into());
@@ -164,7 +168,9 @@ impl Pane {
             .gap(px(8.))
             .child(self.setting(Setting::Account, name, cx))
             .child(self.setting(Setting::Model, model, cx))
-            .child(self.setting(Setting::Effort, effort, cx))
+            .when(has_effort, |d| {
+                d.child(self.setting(Setting::Effort, effort, cx))
+            })
             .child(
                 button("send", "Send", look, cx)
                     .child(icon("icons/arrow-up.svg", 16., ink))

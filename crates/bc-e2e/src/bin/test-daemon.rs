@@ -133,8 +133,12 @@ impl Protocol for Script {
 }
 
 fn main() -> anyhow::Result<()> {
-    if std::env::var_os("BATTLECRUISER_CLAUDE").is_some() {
-        return bc_daemon::main(vec![Box::new(bc_engine_claude::Claude)]);
+    let vendors = ["BATTLECRUISER_CLAUDE", "BATTLECRUISER_CODEX"];
+    if vendors.iter().any(|v| std::env::var_os(v).is_some()) {
+        return bc_daemon::main(vec![
+            Box::new(bc_engine_claude::Claude),
+            Box::new(bc_engine_codex::Codex),
+        ]);
     }
     bc_daemon::main(vec![Box::new(Test)])
 }

@@ -1,0 +1,41 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2f-d259-7641-956c-aaacbbb7a1c1","input":[{"type":"text","text":"Delegate"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2f-d259-7641-956c-aaacbbb7a1c1")
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running spawn_agent Agent ("Agent: outer", "", "") |
+#2 in #1 Running spawn_agent Agent ("Agent: inner", "", "") |
+#3 in #1 Running commandExecution Command ("Run", "echo outer; sleep 60", "") | Command "echo outer; sleep 60"
+#4 in #2 Running commandExecution Command ("Run", "echo inner; sleep 60", "") | Command "echo inner; sleep 60"
+#5 in #1 Running Text("They work on")
++5 "."
+#5 in #1 Done Text("They work on.")
+> {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2f-daa0-7eb0-bb7b-a5da192f0131"}}
+Background(["inner", "echo outer; sleep 60"])
+#1 Done spawn_agent Agent ("Agent: outer", "", "2 calls") | Markdown "They work on."
+#6 Running Text("I go on by m")
+> {"id":6,"method":"turn/interrupt","params":{"threadId":"01a2ab2f-d259-7641-956c-aaacbbb7a1c1","turnId":"01a2ab2f-d365-7050-b5c9-5f4bc8cec24d"}}
+> {"id":7,"method":"turn/interrupt","params":{"threadId":"01a2ab2f-e6c0-7dd1-827c-d57c19ed97ac","turnId":""}}
+> {"id":8,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2f-daa0-7eb0-bb7b-a5da192f0131"}}
+> {"id":9,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2f-e6c0-7dd1-827c-d57c19ed97ac"}}
+#6 Stopped Text("I go on by m")
+#2 in #1 Stopped spawn_agent Agent ("Agent: inner", "", "")
+#3 in #1 Stopped commandExecution Command ("Run", "echo outer; sleep 60", "")
+#4 in #2 Stopped commandExecution Command ("Run", "echo inner; sleep 60", "")
+Background([])
+TurnEnded(Stopped)
+> {"id":10,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2ab2f-daa0-7eb0-bb7b-a5da192f0131","processId":"86303"}}
+> {"id":11,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2ab2f-e6c0-7dd1-827c-d57c19ed97ac","processId":"48315"}}
+#3 in #1 Stopped commandExecution Command ("Run", "echo outer; sleep 60", "") | Command "echo outer; sleep 60" Output "outer\n"
+#4 in #2 Stopped commandExecution Command ("Run", "echo inner; sleep 60", "") | Command "echo inner; sleep 60" Output "inner\n"
+#2 in #1 Stopped spawn_agent Agent ("Agent: inner", "", "") |
+> {"id":12,"method":"turn/start","params":{"threadId":"01a2ab2f-d259-7641-956c-aaacbbb7a1c1","input":[{"type":"text","text":"Hi"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#7 Running Text("Hello.")
+#7 Done Text("Hello.")
+TurnEnded(Completed)

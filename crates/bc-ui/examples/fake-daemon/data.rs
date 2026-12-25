@@ -1,3 +1,5 @@
+mod codex;
+
 use crate::{World, now, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
@@ -300,29 +302,46 @@ impl Pen<'_> {
     }
 }
 
-pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bool) -> World {
-    let model = |id: &str, name: &str, efforts: &[&str]| Model {
+fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
+    Model {
         id: id.into(),
         name: name.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
-    };
+    }
+}
+
+/// What the account has set for itself.
+fn config(accounts: &[Account], at: usize) -> Config {
+    let account = &accounts[at];
+    Config {
+        account: account.id,
+        model: account.models.first().map(|m| m.id.clone()),
+        effort: account.effort.clone(),
+    }
+}
+
+pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bool) -> World {
     let efforts = ["low", "medium", "high", "xhigh", "max"];
     let others = if agents { &OTHERS[..] } else { &[] };
     let names = ACCOUNTS.map(|name| ("Claude", name));
     let names = names.iter().chain(others);
+    let models = |agent: &str| match agent {
+        "Codex" => codex::models(),
+        _ => vec![
+            model("opus", "Opus 5.6", &efforts),
+            model("sonnet", "Sonnet 5.6", &efforts[..4]),
+            model("haiku", "Haiku 5.5", &[]),
+        ],
+    };
     let account = |(i, (agent, name)): (usize, &(&str, &str))| Account {
         id: AccountId(i as i64 + 1),
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
         name: name.to_string(),
-        home: format!("/home/me/.claude-profiles/{name}"),
+        home: format!("/home/me/.{}-profiles/{name}", agent.to_lowercase()),
         present: *name != "team-max",
-        models: vec![
-            model("opus", "Opus 5.6", &efforts),
-            model("sonnet", "Sonnet 5.6", &efforts[..4]),
-            model("haiku", "Haiku 5.5", &[]),
-        ],
-        model: (*name != "client-max").then(|| "opus".into()),
+        models: models(agent),
+        model: (*name != "client-max").then(|| models(agent)[0].id.clone()),
         effort: Some("xhigh".into()),
         limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
     };
@@ -342,24 +361,20 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
     if bare {
         return world;
     }
-    let config = |account: usize| Config {
-        account: AccountId(account as i64 + 1),
-        model: Some("opus".into()),
-        effort: Some("xhigh".into()),
-    };
     for (i, name) in NAMES.iter().enumerate() {
         world.projects.push(Project {
             id: ProjectId(i as i64 + 1),
             path: format!("{}/{name}", std::env::temp_dir().display()),
             name: name.to_string(),
-            config: (*name != "price-intelligence").then(|| config(i % ACCOUNTS.len())),
+            config: (*name != "price-intelligence")
+                .then(|| config(&world.accounts, i % ACCOUNTS.len())),
         });
     }
 
     let limit = State::Limited {
         until: Some(now() + 72 * MINUTE),
     };
-    let known: [(&str, usize, usize, State, Millis, bool); 11] = [
+    let known: [codex::Known; 11] = [
         (
             "Pick a retry budget for the bulk endpoint",
             0,
@@ -442,6 +457,8 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
             false,
         ),
     ];
+    let more = if agents { &codex::THREADS[..] } else { &[] };
+    let known: Vec<_> = known.iter().chain(more).collect();
     let threads = if threads == 0 {
         0
     } else {
@@ -467,7 +484,10 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
             }
         };
         let since = now() - ago;
-        let (project, config) = (ProjectId(project as i64 + 1), config(account));
+        let (project, config) = (
+            ProjectId(project as i64 + 1),
+            config(&world.accounts, account),
+        );
         let thread = Thread {
             id,
             project,
@@ -479,12 +499,19 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
             unseen,
         };
         world.threads.insert(id, thread);
-        write(&mut world, id, account, since, rows);
+        write(&mut world, id, account, since, rows, agents);
     }
     world
 }
 
-fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: usize) {
+fn write(
+    world: &mut World,
+    id: ThreadId,
+    account: usize,
+    since: Millis,
+    rows: usize,
+    agents: bool,
+) {
     let account = AccountId(account as i64 + 1);
     let (page, live) = (Page::default(), Live::default());
     let mut pen = Pen {
@@ -517,6 +544,7 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
                        spend before it gives up?"
                     .into(),
                 multi: false,
+                choices_only: false,
                 choices: vec![
                     choice("5 attempts", "Same as the other endpoints. A bulk import can still fail.", None),
                     choice("12 attempts", "Covers the two minutes. The slowest import takes 9 minutes.", Some("budget = 12\ncap = 90")),
@@ -526,6 +554,7 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
                 header: "Where".into(),
                 text: "Which endpoints should get it?".into(),
                 multi: true,
+                choices_only: false,
                 choices: vec![
                     choice("Bulk", "", None),
                     choice("Rows", "Rarely busy.", None),
@@ -822,6 +851,7 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
                 why: "Claude's API is busy".into(),
             };
         }
+        12..=18 if agents => codex::write(&mut pen, id),
         n => {
             pen.turn(&format!("Look at step number {n}."));
             pen.command(

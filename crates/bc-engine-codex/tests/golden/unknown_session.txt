@@ -1,0 +1,6 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/resume","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"threadId":"01a2aa30-cd11-78c3-9bb4-26ac323e3b41","excludeTurns":true,"modelProvider":"openai"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+TurnEnded(Failed(NoSession))

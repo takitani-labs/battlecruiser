@@ -441,3 +441,17 @@ fn a_change_of_pictures_alone_replaces_the_draft_in_other_windows() {
         0
     );
 }
+
+#[test]
+fn after_a_lost_conversation_the_next_message_starts_a_new_one() {
+    let mut c = started();
+    c.ev(Event::Session("session".into()));
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    let out = c.ev(Event::TurnEnded(Outcome::Failed(Failure::NoSession)));
+    assert_eq!(c.outcome(), Outcome::Failed(Failure::SessionLost));
+    assert_eq!(commands(&out), [&Control::Retire { interrupt: false }]);
+    c.exit();
+    let out = c.call_as(1, send(2, A));
+    assert_eq!(launches(&out)[0].resume, None);
+}

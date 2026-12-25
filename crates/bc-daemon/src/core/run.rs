@@ -199,7 +199,7 @@ impl Run {
             }
             Outcome::Failed(Failure::Limit { until, .. }) => {
                 c.limited.insert(turn.account, c.next);
-                Some(*until)
+                until.map(Some)
             }
             _ => None,
         };
@@ -391,8 +391,10 @@ impl Run {
             }
             Event::TurnEnded(outcome) if self.turn.is_some() => {
                 let begun = self.begun;
+                // The process still has the conversation that cannot go on.
+                let gone = outcome == Outcome::Failed(Failure::NoSession);
                 self.end(c, outcome)?;
-                if !begun {
+                if !begun || gone {
                     self.release(c, Outcome::Stopped, false)?;
                 } else if self.waiting().next().is_some() {
                     self.open(c, false)?;

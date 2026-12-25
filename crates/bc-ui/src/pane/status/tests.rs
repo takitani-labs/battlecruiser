@@ -22,6 +22,12 @@ fn messages_and_priority() {
         at: 8000,
         why: "Claude's API is busy".into(),
     };
+    let uncounted = |at, why: &str| Activity::Retrying {
+        attempt: 0,
+        of: 0,
+        at,
+        why: why.into(),
+    };
     for (activity, ask, now, text) in [
         (
             Activity::Stopping { since: 0 },
@@ -39,9 +45,21 @@ fn messages_and_priority() {
             retry.clone(),
             None,
             5,
-            "Retrying in 8s, try 3 of 10. Claude's API is busy.",
+            "Retrying in 8s, try 3 of 10: Claude's API is busy.",
         ),
-        (retry, None, 8000, "Retrying now, try 3 of 10."),
+        (
+            retry.clone(),
+            None,
+            8000,
+            "Retrying now, try 3 of 10: Claude's API is busy.",
+        ),
+        (uncounted(9000, " "), None, 8000, "Retrying in 1s."),
+        (
+            uncounted(8000, "waiting for network"),
+            None,
+            8000,
+            "Retrying now: waiting for network.",
+        ),
         (Activity::Compacting, None, 0, "Compacting the conversation"),
         (Activity::Starting, None, 0, "Claude is starting"),
         (Activity::Working, None, 252000, "Working for 4m 12s"),

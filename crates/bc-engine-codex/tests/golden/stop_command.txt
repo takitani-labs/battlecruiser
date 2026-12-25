@@ -1,0 +1,23 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-7148-7521-850e-bb9888823fd2","input":[{"type":"text","text":"Run it"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-7148-7521-850e-bb9888823fd2")
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Running commandExecution Command ("Run", "echo begin; sleep 30; echo end", "") | Command "echo begin; sleep 30; echo end"
+> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2ab2e-7148-7521-850e-bb9888823fd2","turnId":"01a2ab2e-71e0-7091-9500-7c5205f82b18"}}
+> {"id":6,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2e-7148-7521-850e-bb9888823fd2"}}
+#1 Stopped commandExecution Command ("Run", "echo begin; sleep 30; echo end", "")
+TurnEnded(Stopped)
+> {"id":7,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2ab2e-7148-7521-850e-bb9888823fd2","processId":"30811"}}
+#1 Stopped commandExecution Command ("Run", "echo begin; sleep 30; echo end", "") | Command "echo begin; sleep 30; echo end" Output "begin\n"
+> {"id":8,"method":"turn/start","params":{"threadId":"01a2ab2e-7148-7521-850e-bb9888823fd2","input":[{"type":"text","text":"What happened?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#2 Running Text("Stopped, I s")
++2 "ee."
+#2 Done Text("Stopped, I see.")
+TurnEnded(Completed)

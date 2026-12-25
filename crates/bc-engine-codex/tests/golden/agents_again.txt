@@ -1,0 +1,17 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/resume","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"threadId":"01a2ab30-3019-7841-86df-3dc7826fd346","excludeTurns":true,"modelProvider":"openai"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab30-3019-7841-86df-3dc7826fd346","input":[{"type":"text","text":"Ask it again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Done send_message Other ("Message", "count_lines", "") |
+Session("01a2ab30-3019-7841-86df-3dc7826fd346")
+#2 Running spawn_agent Agent ("Agent: count_lines", "", "") |
+#3 in #2 Running Text("3 again")
+#3 in #2 Done Text("3 again")
+#2 Done spawn_agent Agent ("Agent: count_lines", "", "0 calls") | Markdown "3 again"
+#4 Running Text("Still 3.")
+#4 Done Text("Still 3.")
+TurnEnded(Completed)

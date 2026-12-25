@@ -1,0 +1,24 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-5dc6-7be3-96a6-b62e2799187c","input":[{"type":"text","text":"Fix it"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-5dc6-7be3-96a6-b62e2799187c")
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#1 Done update_plan Other ("Plan", "Read the code", "0 of 3") | Markdown "Three steps are enough.\n\n- [ ] Read the code\n- [ ] Write the fix\n- [ ] Run the tests\n"
+#2 Running commandExecution Command ("Run", "echo reading", "") | Command "echo reading"
+#2 Done commandExecution Command ("Run", "echo reading", "") | Command "echo reading" Output "reading\n"
+#1 Done update_plan Other ("Plan", "Write the fix", "1 of 3") | Markdown "- [x] Read the code\n- [ ] Write the fix\n- [ ] Run the tests\n"
+#1 Done update_plan Other ("Plan", "", "3 of 3") | Markdown "- [x] Read the code\n- [x] Write the fix\n- [x] Run the tests\n"
+#3 Running Text("Fixed.")
+#3 Done Text("Fixed.")
+TurnEnded(Completed)
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2e-5dc6-7be3-96a6-b62e2799187c","input":[{"type":"text","text":"Go on"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#4 Done update_plan Other ("Plan", "Another one", "0 of 1") | Markdown "- [ ] Another one\n"
+#5 Running Text("Next.")
+#5 Done Text("Next.")
+TurnEnded(Completed)

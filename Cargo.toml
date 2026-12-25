@@ -12,6 +12,7 @@ publish = false
 bc-proto = { path = "crates/bc-proto" }
 bc-engine = { path = "crates/bc-engine" }
 bc-engine-claude = { path = "crates/bc-engine-claude" }
+bc-engine-codex = { path = "crates/bc-engine-codex" }
 
 anyhow = "1"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
@@ -27,9 +28,11 @@ serde = { version = "1", features = ["derive"] }
 # GPUI turns `preserve_order` on for the whole graph. Without it here a crate built alone would order keys differently.
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+shlex = "1"
 smol = "2"
 tempfile = "3"
 tokio = { version = "1.52", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 unicode-width = "0.2"
 uuid = { version = "1", features = ["serde", "v4"] }
 wayland-client = "0.31"

@@ -379,7 +379,7 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
         (
             NoSession,
             "first can't open this conversation",
-            "projects folder",
+            "Another account had it last.",
             true,
         ),
         (
@@ -510,5 +510,12 @@ fn texts_name_the_agent_of_the_account() {
             "{failure:?}"
         );
         assert!(!rows.iter().any(|r| r.text().contains("Claude")));
+    }
+}
+
+#[test]
+fn the_title_of_a_thought_shows_without_its_marks() {
+    for (text, detail) in [("**Well**\n\nThen this.", "Well"), ("one\ntwo", "one")] {
+        assert_eq!(thinking_detail(text), detail);
     }
 }

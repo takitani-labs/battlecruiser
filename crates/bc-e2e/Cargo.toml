@@ -10,6 +10,7 @@ anyhow.workspace = true
 bc-daemon = { path = "../bc-daemon" }
 bc-engine.workspace = true
 bc-engine-claude.workspace = true
+bc-engine-codex.workspace = true
 bc-proto.workspace = true
 libc.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

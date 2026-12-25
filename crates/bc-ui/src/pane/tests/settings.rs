@@ -607,3 +607,35 @@ fn the_pane_names_the_agent_that_answers(cx: &mut TestAppContext) {
     assert_eq!(placeholder(&mut ui), "Message Claude client-max");
     assert_eq!(ui.update(|p, _, cx| p.agent(cx)), "Codex");
 }
+
+#[gpui::test]
+fn a_model_without_efforts_has_nothing_to_choose(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let mut run_on = |model: &str, effort: Option<&str>| {
+        let mut config = config(1);
+        config.model = Some(model.into());
+        config.effort = effort.map(str::to_owned);
+        ui.push(ServerMsg::Thread(Thread {
+            config,
+            ..thread(ONE)
+        }));
+        let shown = ui.cx.debug_bounds("effort").is_some();
+        ui.keys("ctrl-shift-e");
+        let opens = ui.update(|p, _, _| p.menu.is_some());
+        (shown, opens, ui.focused())
+    };
+    assert_eq!(run_on("opus", None), (true, true, false));
+    // The list that is open goes away with them, and the keyboard back to the field.
+    assert_eq!(run_on("haiku", None), (false, false, true));
+    // What the thread runs with is never out of sight, and the list has the way out of it.
+    assert_eq!(run_on("haiku", Some("high")), (true, true, false));
+    // A model that nobody knows yet can have some, and so can one that nobody has chosen.
+    assert_eq!(run_on("new", None), (true, true, false));
+    let mut shell = shell();
+    shell.threads.clear();
+    let mut ui = Ui::new(cx, shell);
+    ui.show(NEW);
+    ui.draft("");
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), None);
+    assert!(ui.cx.debug_bounds("effort").is_some());
+}

@@ -248,6 +248,7 @@ fn an_answer_must_match_the_open_ask() {
         header: "Choice".into(),
         text: "Which?".into(),
         multi: false,
+        choices_only: false,
         choices: vec![],
     };
     for valid in [Answer::Choices(vec![vec![], vec![]]), Answer::Deny] {
@@ -652,12 +653,15 @@ fn a_limit_shows_until_a_later_turn_or_another_account() {
         was: Prompt::default(),
         prompt: "other".into(),
     };
-    let limit = Event::TurnEnded(Outcome::Failed(Failure::Limit {
-        name: "limit".into(),
-        until: Some(45),
-    }));
+    let limit = |until| {
+        let name = "limit".into();
+        Event::TurnEnded(Outcome::Failed(Failure::Limit { name, until }))
+    };
     // All in one millisecond.
-    let start = vec![Input::Call(Token(1, 6), other), Input::Agent(T, limit)];
+    let start = vec![
+        Input::Call(Token(1, 6), other),
+        Input::Agent(T, limit(Some(45))),
+    ];
     let Ok(Reply::Thread(other)) = reply(c.batch(100, start).unwrap(), 6) else {
         panic!()
     };
@@ -669,6 +673,8 @@ fn a_limit_shows_until_a_later_turn_or_another_account() {
     };
     let first = events(vec![begin(), Event::Read(req(9)), end()]);
     assert_eq!(first, Some(45));
+    let unknown = events(vec![Event::TurnStarted { by_agent: true }, limit(None)]);
+    assert_eq!(unknown, Some(45));
     let later = events(vec![Event::TurnStarted { by_agent: true }, end()]);
     assert_eq!(later, None);
     c.ok(configure(B));

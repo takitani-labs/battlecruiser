@@ -263,6 +263,7 @@ fn clicking_a_waiting_thread_shows_its_question_without_stealing_focus(cx: &mut 
         header: "Indentation".into(),
         text: "Tabs or spaces?".into(),
         multi: false,
+        choices_only: false,
         choices: ["Tabs", "Spaces"]
             .map(|label| Choice {
                 label: label.into(),

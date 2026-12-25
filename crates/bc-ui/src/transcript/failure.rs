@@ -64,7 +64,7 @@ pub fn explain(
         ),
         Failure::NoSession => (
             format!("{name} can't open this conversation"),
-            "Its profile does not share its projects folder with the account before it.".into(),
+            "Another account had it last. Choose that one to go on, or start a new thread.".into(),
         ),
         Failure::Exited {
             code,
