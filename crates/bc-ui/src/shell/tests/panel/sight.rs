@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::link::{Down, Event};
-use bc_proto::{Place, Prompt};
+use bc_proto::{End, Outcome, Place, Prompt};
 
 fn says(app: &Fixture, cx: &VisualTestContext) -> Option<String> {
     app.shell.read_with(cx, |s, _| {
@@ -19,6 +19,16 @@ fn idle(cx: &mut VisualTestContext) -> usize {
         cx.run_until_parked();
     }
     FRAMES.get() - before
+}
+
+/// A long conversation in which nothing runs, so that no clock counts.
+fn settled(thread: ThreadId) -> Transcript {
+    let mut t = long(thread);
+    t.page.turns[0].end = Some(End {
+        at: 1,
+        outcome: Outcome::Completed,
+    });
+    t
 }
 
 /// Somebody writes to the first thread in another window.
@@ -160,11 +170,10 @@ fn a_question_under_a_tab_waits_without_a_frame(cx: &mut TestAppContext) {
 #[ignore = "the component library blinks in a field without the keyboard once its text is set"]
 fn a_composer_that_comes_back_beside_a_tab_does_not_blink(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, TILED);
-    assert!(idle(cx) > 0);
     key(cx, SAMPLE);
     idle(cx);
     key(cx, "ctrl-2");
-    app.opened(TWO, long(TWO), cx);
+    app.opened(TWO, settled(TWO), cx);
     resize(cx, WIDE);
     focused(cx, "Sample");
     idle(cx);
@@ -174,8 +183,9 @@ fn a_composer_that_comes_back_beside_a_tab_does_not_blink(cx: &mut TestAppContex
 #[gpui::test]
 #[ignore = "the component library blinks in a field without the keyboard once its text is set"]
 fn a_draft_from_another_window_does_not_blink(cx: &mut TestAppContext) {
-    let (app, _, cx) = open(cx, TILED);
-    assert!(idle(cx) > 0);
+    let (app, cx) = setup(cx, snapshot(5));
+    app.opened(ONE, settled(ONE), cx);
+    idle(cx);
     key(cx, "shift-f6 shift-f6");
     focused(cx, context::SIDEBAR);
     idle(cx);
