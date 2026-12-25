@@ -45,6 +45,7 @@ fn main() -> ExitCode {
                         Err(_) => Daemon {
                             socket: home::socket(&home),
                             program: None,
+                            asks: true,
                         },
                     },
                     cx,

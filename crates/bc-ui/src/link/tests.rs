@@ -43,10 +43,18 @@ fn refused(running: u32) -> ServerMsg {
 
 /// Runs the link until it has said this many things.
 fn listen(socket: PathBuf, build: &str, count: usize, restart: Receiver<()>) -> Vec<String> {
-    let (events, heard) = super::events();
     // The program is never started here: every daemon of these tests listens.
-    let program = Some((PathBuf::from("/nowhere/battlecruiserd"), build.to_string()));
-    let link = run(Daemon { socket, program }, events.clone(), events, restart);
+    let daemon = Daemon {
+        socket,
+        program: Some(("/nowhere/battlecruiserd".into(), build.into())),
+        asks: false,
+    };
+    listen_to(daemon, count, restart)
+}
+
+fn listen_to(daemon: Daemon, count: usize, restart: Receiver<()>) -> Vec<String> {
+    let (events, heard) = super::events();
+    let link = run(daemon, events.clone(), events, restart);
     let mut out = Vec::new();
     let mut held = Vec::new();
     let hear = async {
@@ -112,6 +120,16 @@ fn an_idle_daemon_of_another_build_is_replaced_once() {
 }
 
 #[test]
+fn a_window_that_had_its_own_daemon_leaves_the_one_that_replaced_it_alone() {
+    let (_dir, socket) = daemon(|nth, msg, stream| match msg {
+        ClientMsg::Stop { .. } => panic!("it belongs to a newer window"),
+        _ => put(&stream, welcome(if nth == 0 { "ours" } else { "theirs" })),
+    });
+    let heard = listen(socket, "ours", 5, bounded(1).1);
+    assert_eq!([&heard[0], &heard[2], &heard[4]], ["up"; 3]);
+}
+
+#[test]
 fn a_busy_daemon_of_another_build_stays() {
     let (_dir, socket) = daemon(|_, msg, stream| match msg {
         ClientMsg::Stop { .. } => put(&stream, refused(2)),
@@ -138,7 +156,7 @@ fn a_busy_daemon_of_another_protocol_stops_only_when_told() {
     });
     assert_eq!(
         listen(socket, "ours", 2, restart),
-        ["OtherVersion { running: 2 }", "up"]
+        ["OtherVersion { running: 2, backup: None }", "up"]
     );
 }
 
@@ -165,9 +183,12 @@ fn a_second_click_cannot_restart_a_later_daemon() {
         }
     });
     let heard = listen(socket, "ours", 5, restart);
-    assert_eq!(heard[0], "OtherVersion { running: 2 }");
+    assert_eq!(heard[0], "OtherVersion { running: 2, backup: None }");
     assert_eq!(heard[1], "up");
-    assert_eq!(&heard[3..], ["OtherVersion { running: 5 }"; 2]);
+    assert_eq!(
+        &heard[3..],
+        ["OtherVersion { running: 5, backup: None }"; 2]
+    );
     assert_eq!(
         received.try_iter().collect::<Vec<_>>(),
         [true, false, true, true]
@@ -217,7 +238,7 @@ fn a_busy_daemon_of_another_protocol_goes_by_itself_when_its_threads_end() {
     let (_tell, restart) = bounded(1);
     assert_eq!(
         listen(socket, "ours", 2, restart),
-        ["OtherVersion { running: 1 }", "up"]
+        ["OtherVersion { running: 1, backup: None }", "up"]
     );
 }
 
@@ -247,6 +268,7 @@ fn a_daemon_that_ends_after_each_greeting_is_asked_less_and_less() {
         Daemon {
             socket,
             program: None,
+            asks: true,
         },
         events.clone(),
         events,
@@ -264,9 +286,7 @@ fn a_daemon_that_ends_after_each_greeting_is_asked_less_and_less() {
 fn a_daemon_has_its_time_to_come_up() {
     let mut wait = Wait::new();
     assert!(wait.may_start());
-    let none = Path::new("/nowhere/battlecruiserd");
-    smol::block_on(wait.start(none, none));
-    assert_eq!(wait.failure, None);
+    assert!(!wait.may_start());
 }
 
 #[test]
@@ -318,8 +338,12 @@ fn after_a_busy_daemon_of_another_version(restart_it: bool) {
         std::thread::sleep(PATIENCE);
     });
     let (events, heard) = super::events();
-    let program = None;
-    let link = run(Daemon { socket, program }, events.clone(), events, restart);
+    let daemon = Daemon {
+        socket,
+        program: None,
+        asks: true,
+    };
+    let link = run(daemon, events.clone(), events, restart);
     let mut said = Vec::new();
     let hear = async {
         while let Event::Down(down) = heard.recv().await.unwrap() {
@@ -328,7 +352,7 @@ fn after_a_busy_daemon_of_another_version(restart_it: bool) {
     };
     smol::block_on(future::or(link, hear));
     said.dedup();
-    assert_eq!(said, ["OtherVersion { running: 2 }"]);
+    assert_eq!(said, ["OtherVersion { running: 2, backup: None }"]);
 }
 
 #[test]
@@ -339,4 +363,114 @@ fn the_daemon_that_a_restart_brings_has_its_time() {
 #[test]
 fn the_daemon_after_an_older_one_that_came_to_rest_has_its_time() {
     after_a_busy_daemon_of_another_version(false);
+}
+
+/// What the daemon beside the window says when it is asked whether it upgrades the data. `echo` says that it does and
+/// leaves a copy called "upgrades", `true` says nothing, and `false` cannot read it.
+fn beside(socket: PathBuf, says: &str) -> Daemon {
+    Daemon {
+        socket,
+        program: Some((Path::new("/bin").join(says), "ours".into())),
+        asks: true,
+    }
+}
+
+const ASKED: &str = r#"OtherVersion { running: 0, backup: Some("upgrades") }"#;
+
+/// An older daemon that runs so many threads. It says when it is told to stop.
+fn older(
+    proto: u32,
+    running: u32,
+) -> (tempfile::TempDir, PathBuf, std::sync::mpsc::Receiver<bool>) {
+    let (stops, stopped) = std::sync::mpsc::channel();
+    let gone = std::sync::Mutex::new(false);
+    let (dir, socket) = daemon(move |_, msg, stream| {
+        let mut gone = gone.lock().unwrap();
+        let refused = ServerMsg::Refused {
+            proto,
+            build: "theirs".into(),
+            running,
+        };
+        match msg {
+            ClientMsg::Stop { if_idle } => {
+                stops.send(if_idle).unwrap();
+                *gone = !if_idle || running == 0;
+                let answer = if *gone { ServerMsg::Stopping } else { refused };
+                put(&stream, answer);
+            }
+            _ if *gone => put(&stream, welcome("ours")),
+            ClientMsg::Hello { proto: asked, .. } if asked != proto => put(&stream, refused),
+            _ => put(&stream, welcome("theirs")),
+        }
+    });
+    (dir, socket, stopped)
+}
+
+#[test]
+fn a_daemon_is_not_replaced_before_somebody_agrees_to_the_upgrade() {
+    for proto in [PROTO, PROTO - 1] {
+        let (_dir, socket, stopped) = older(proto, 0);
+        let nobody = bounded(1);
+        let heard = listen_to(beside(socket, "echo"), 2, nobody.1);
+        assert_eq!(
+            heard,
+            [ASKED, ASKED],
+            "it asks for as long as nobody answers"
+        );
+        assert!(stopped.try_recv().is_err());
+
+        let (_dir, socket, stopped) = older(proto, 0);
+        let (tell, restart) = bounded(1);
+        tell.try_send(()).unwrap();
+        assert_eq!(listen_to(beside(socket, "echo"), 2, restart), [ASKED, "up"]);
+        assert_eq!(stopped.try_iter().collect::<Vec<_>>(), [true]);
+    }
+}
+
+#[test]
+fn nobody_is_asked_about_data_that_stays_as_it_is() {
+    for proto in [PROTO, PROTO - 1] {
+        let (_dir, socket, stopped) = older(proto, 0);
+        let nobody = bounded(1);
+        assert_eq!(listen_to(beside(socket, "true"), 1, nobody.1), ["up"]);
+        assert_eq!(stopped.try_iter().collect::<Vec<_>>(), [true]);
+
+        let (_dir, socket, _stopped) = older(proto, 0);
+        let mut apart = beside(socket, "echo");
+        apart.asks = false;
+        assert_eq!(listen_to(apart, 1, bounded(1).1), ["up"]);
+    }
+}
+
+#[test]
+fn an_upgrade_that_stops_something_says_so_and_a_daemon_that_works_with_this_window_stays() {
+    let (_dir, socket, stopped) = older(PROTO - 1, 2);
+    let (tell, restart) = bounded(1);
+    tell.try_send(()).unwrap();
+    let asked = r#"OtherVersion { running: 2, backup: Some("upgrades") }"#;
+    assert_eq!(listen_to(beside(socket, "echo"), 2, restart), [asked, "up"]);
+    assert_eq!(stopped.try_iter().collect::<Vec<_>>(), [false]);
+
+    let (_dir, socket, stopped) = older(PROTO, 2);
+    let nobody = bounded(1);
+    assert_eq!(listen_to(beside(socket, "echo"), 1, nobody.1), ["up"]);
+    assert!(stopped.try_recv().is_err());
+}
+
+#[test]
+fn nothing_is_started_for_data_that_nobody_agreed_to_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("socket");
+    let nobody = bounded(1);
+    assert_eq!(listen_to(beside(socket, "echo"), 1, nobody.1), [ASKED]);
+    // It says why nothing starts, and leaves a daemon that runs where it is.
+    let socket = dir.path().join("socket");
+    let heard = listen_to(beside(socket, "false"), 1, bounded(1).1);
+    assert_eq!(
+        heard,
+        [r#"Unreachable { why: "exit status: 1", log: None }"#]
+    );
+    let (_dir, socket, stopped) = older(PROTO, 0);
+    assert_eq!(listen_to(beside(socket, "false"), 1, bounded(1).1), ["up"]);
+    assert!(stopped.try_recv().is_err());
 }

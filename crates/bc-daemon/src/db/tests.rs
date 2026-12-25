@@ -182,8 +182,13 @@ fn what_another_build_wrote_is_refused_and_stays_as_it_was() {
             drop(db);
             let mut before = folder.files();
             assert_eq!(before.len(), if killed { 3 } else { 1 });
-            let error = open(&folder.path()).unwrap_err().to_string();
-            assert!(error.starts_with(why), "{error}");
+            for result in [
+                open(&folder.path()).map(|_| ()),
+                upgrades(&folder.path()).map(|_| ()),
+            ] {
+                let error = result.unwrap_err().to_string();
+                assert!(error.starts_with(why), "{error}");
+            }
             let mut after = folder.files();
             // Whoever reads the log makes its index anew.
             let index = folder.path().with_extension("db-shm");
@@ -216,7 +221,7 @@ fn every_table_and_every_column_has_to_be_there() {
         let error = open(&folder.path()).unwrap_err().to_string();
         assert!(error.starts_with("another build"), "{change}: {error}");
         db.execute_batch(&back).unwrap();
-        open(&folder.path()).unwrap();
+        assert_eq!(upgrades(&folder.path()).unwrap(), None);
     }
 }
 
@@ -259,5 +264,27 @@ fn columns_that_nothing_reads_any_more_may_be_there() {
         );
         assert_eq!(threads(&db).unwrap().len(), 4);
         assert_eq!(sessions(&db, ThreadId(1)).unwrap(), [AccountId(2)]);
+    }
+}
+
+#[test]
+fn an_upgrade_is_known_before_it_happens() {
+    let empty = tempfile::tempdir().unwrap();
+    let path = empty.path().join("state.db");
+    assert_eq!(upgrades(&path).unwrap(), None);
+    assert!(!path.exists());
+    for version in 2..=VERSION {
+        let folder = Folder::since(version);
+        let before = folder.files();
+        let backup = upgrades(&folder.path()).unwrap();
+        assert!(folder.files() == before, "{version}");
+        assert_eq!(backup.is_some(), version < VERSION, "{version}");
+        open(&folder.path()).unwrap();
+        let left = folder
+            .files()
+            .into_keys()
+            .find(|path| path.extension().unwrap() == "bak");
+        assert_eq!(left, backup);
+        assert_eq!(upgrades(&folder.path()).unwrap(), None);
     }
 }

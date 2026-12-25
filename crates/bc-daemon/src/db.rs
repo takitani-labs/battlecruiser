@@ -6,7 +6,7 @@ use bc_proto::*;
 pub(crate) use page::{body, item, page, save_item};
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
 use serde::{Serialize, de::DeserializeOwned};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 pub(crate) use subagents::*;
 pub(crate) use worktree::{save_worktree, taken, worktree};
@@ -47,8 +47,7 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     anyhow::ensure!(mode.eq_ignore_ascii_case("wal"), "Could not enable WAL");
     db.pragma_update(None, "synchronous", "FULL")?;
     db.pragma_update(None, "journal_size_limit", 16 * 1024 * 1024)?;
-    if version > 0 && version < VERSION {
-        let backup = path.with_extension(format!("v{version}.bak"));
+    if let Some(backup) = backup(path, version) {
         // SQLite only fills an empty file, and a start that was cut short leaves half a copy.
         std::fs::File::options()
             .write(true)
@@ -60,6 +59,20 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     }
     migrate(&mut db, version, VERSION)?;
     Ok(db)
+}
+
+/// The copy of the data of an older build that `open` would leave.
+pub fn upgrades(path: &Path) -> anyhow::Result<Option<PathBuf>> {
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let (_, version) = look(path)?;
+    Ok(backup(path, version))
+}
+
+fn backup(path: &Path, version: usize) -> Option<PathBuf> {
+    let is_older = version > 0 && version < VERSION;
+    is_older.then(|| path.with_extension(format!("v{version}.bak")))
 }
 
 /// Opens it and changes nothing. What this build cannot read is refused.

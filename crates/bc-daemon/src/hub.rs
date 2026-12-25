@@ -4,7 +4,7 @@ use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::Terminals;
 use crate::{agent, db, folders, phone, recent, socket};
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
     Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply, ServerMsg,
@@ -109,7 +109,7 @@ pub async fn serve(
     };
     let (ready, init) = oneshot::channel();
     let (done, finished) = oneshot::channel();
-    let database = dir.join("state.db");
+    let database = dir.join(crate::DATABASE);
     let thread = std::thread::Builder::new()
         .name("hub".into())
         .spawn(move || {
@@ -178,8 +178,7 @@ impl Hub {
         mut rx: mpsc::Receiver<Incoming>,
         ready: oneshot::Sender<()>,
     ) -> Result<()> {
-        let db =
-            db::open(&path).map_err(|error| anyhow!("Can't open {}: {error}", path.display()))?;
+        let db = db::open(&path).map_err(|error| crate::cannot_open(&path, &error))?;
         let mut core = Core::new(db, self.build.clone(), now())?;
         for action in core.batch(now(), vec![Input::Accounts(found)])? {
             self.perform(action);

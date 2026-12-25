@@ -13,6 +13,7 @@ use crate::widgets::{Look, button, dialog, field, icon, input, keycap};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
 use gpui_component::{FocusTrapElement as _, input::SelectAll, scroll::ScrollableElement as _};
+use std::path::{Path, PathBuf};
 
 /// The height of the title over a search.
 const TITLE: f32 = 40.;
@@ -45,7 +46,10 @@ pub(super) enum Dialog {
     Phone(Entity<PhoneView>, Subscription),
     Pictures(Box<super::pictures::Viewer>),
     Version {
+        /// `None` for a daemon that this window is too old for.
         running: Option<u32>,
+        /// Of the data that would be upgraded.
+        backup: Option<PathBuf>,
         restarting: bool,
     },
 }
@@ -105,15 +109,18 @@ impl Shell {
     }
 
     pub(super) fn check_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let running = match self.store.read(cx).link() {
-            Link::Down(Down::OldWindow) => Some(None),
-            Link::Down(Down::OtherVersion { running }) => Some(Some(*running)),
+        let version = |running, backup| Dialog::Version {
+            running,
+            backup,
+            restarting: false,
+        };
+        let version = match self.store.read(cx).link() {
+            Link::Down(Down::OldWindow) => Some(version(None, None)),
+            Link::Down(Down::OtherVersion { running, backup }) => {
+                Some(version(Some(*running), backup.clone()))
+            }
             _ => None,
         };
-        let version = running.map(|running| Dialog::Version {
-            running,
-            restarting: false,
-        });
         match (self.layer.as_mut().map(|l| &mut l.content), version) {
             (Some(dialog @ Dialog::Version { .. }), Some(next)) => *dialog = next,
             (Some(Dialog::Version { .. }), None) => self.close_dialog(window, cx),
@@ -131,6 +138,16 @@ impl Shell {
             self.store.read(cx).restart_daemon();
             cx.notify();
         }
+    }
+
+    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .pane
+            .update(cx, |pane, cx| pane.should_close(window, cx))
+        {
+            window.remove_window();
+        }
+        cx.notify();
     }
 
     pub(super) fn choose_project(
@@ -382,18 +399,23 @@ impl Shell {
             Dialog::Keys(scroll) => (888., self.key_sheet(scroll, window, cx)),
             Dialog::Version {
                 running,
+                backup,
                 restarting,
             } => {
-                let (title, message) = version(*running);
+                let (title, message) = version(*running, backup.as_deref());
+                let (restart, restarts) = match backup {
+                    Some(_) => ("Upgrade", "Upgrading"),
+                    None => ("Restart daemon", "Restarting daemon"),
+                };
                 let buttons = div()
                     .flex()
                     .justify_end()
                     .gap(px(8.))
                     .when(running.is_some(), |d| {
                         d.child(if *restarting {
-                            button("restart", "Restarting daemon", Look::Off, cx)
+                            button("restart", restarts, Look::Off, cx)
                         } else {
-                            button("restart", "Restart daemon", Look::Secondary, cx)
+                            button("restart", restart, Look::Secondary, cx)
                                 .debug_selector(|| "restart".into())
                                 .on_click(cx.listener(|s, _, _, cx| s.restart(cx)))
                         })
@@ -401,16 +423,13 @@ impl Shell {
                     .child(
                         button("quit", "Quit", Look::Primary, cx)
                             .debug_selector(|| "quit".into())
-                            .on_click(cx.listener(|s, _, window, cx| {
-                                if s.pane.update(cx, |pane, cx| pane.should_close(window, cx)) {
-                                    window.remove_window();
-                                }
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|s, _, window, cx| s.quit(window, cx))),
                     );
                 (
                     480.,
                     div()
+                        .key_context(context::VERSION)
+                        .on_action(cx.listener(|s, _: &keys::Pick, w, cx| s.quit(w, cx)))
                         .p(px(16.))
                         .flex()
                         .flex_col()
@@ -523,24 +542,32 @@ impl Shell {
     }
 }
 
-pub(super) fn version(running: Option<u32>) -> (&'static str, String) {
-    match running {
-        None => (
+pub(super) fn version(running: Option<u32>, backup: Option<&Path>) -> (&'static str, String) {
+    let Some(running) = running else {
+        return (
             "This window is older than the daemon",
             "Quit and open it again. What is running keeps running.".into(),
-        ),
-        Some(n) => {
-            let stops = match n {
-                0 => "Nothing is running.".into(),
-                _ => format!(
-                    "Something runs in {}. Restarting the daemon stops it.",
-                    counted(n.into(), "thread")
-                ),
-            };
-            (
-                "The daemon is a different version",
-                format!("{stops} Conversations are kept."),
-            )
-        }
+        );
+    };
+    let threads = counted(running.into(), "thread");
+    let Some(backup) = backup else {
+        let stops = match running {
+            0 => "Nothing is running.".into(),
+            _ => format!("Something runs in {threads}. Restarting the daemon stops it."),
+        };
+        return (
+            "The daemon is a different version",
+            format!("{stops} Conversations are kept."),
+        );
+    };
+    let folder = backup.parent().unwrap_or(backup).to_string_lossy();
+    let name = backup.file_name().unwrap_or_default().to_string_lossy();
+    let mut upgrade = format!(
+        "This build upgrades the data in {}. The version that wrote it cannot open it afterwards; a copy stays in {name}.",
+        short_path(&folder)
+    );
+    if running > 0 {
+        upgrade += &format!(" Something runs in {threads}. The upgrade stops it.");
     }
+    ("The data is from an older version", upgrade)
 }

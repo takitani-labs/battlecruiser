@@ -98,6 +98,7 @@ pub(crate) mod context {
     /// A list that opens over the window and has a text field.
     pub const PICKER: &str = "Picker";
     pub const RENAME: &str = "Rename";
+    pub const VERSION: &str = "Version";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
@@ -357,6 +358,8 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("end", Last, Some(&field)),
         ]);
     }
+    let version = format!("{} && !{}", context::VERSION, context::BUTTON);
+    cx.bind_keys([KeyBinding::new("enter", Pick, Some(&version))]);
     let rename = field(context::RENAME);
     cx.bind_keys([
         KeyBinding::new("enter", Pick, Some(&rename)),

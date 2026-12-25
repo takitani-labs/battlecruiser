@@ -104,8 +104,20 @@ fn incompatible_versions_block_the_window_until_reconnected(cx: &mut TestAppCont
     let (app, cx) = setup(cx, Snapshot::default());
     key(cx, "ctrl-o");
     for (down, n) in [
-        (Down::OtherVersion { running: 2 }, Some(2)),
-        (Down::OtherVersion { running: 0 }, Some(0)),
+        (
+            Down::OtherVersion {
+                running: 2,
+                backup: None,
+            },
+            Some(2),
+        ),
+        (
+            Down::OtherVersion {
+                running: 0,
+                backup: None,
+            },
+            Some(0),
+        ),
         (Down::OldWindow, None),
     ] {
         app.store
@@ -129,7 +141,10 @@ fn incompatible_versions_block_the_window_until_reconnected(cx: &mut TestAppCont
 fn quit_keeps_text_that_is_not_saved_once(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
     key(cx, "x");
-    let down = Event::Down(Down::OtherVersion { running: 2 });
+    let down = Event::Down(Down::OtherVersion {
+        running: 2,
+        backup: None,
+    });
     app.store.update(cx, |s, cx| s.receive(vec![down], cx));
     cx.run_until_parked();
     for windows in [1, 0] {
@@ -145,8 +160,14 @@ fn restart_is_only_offered_for_an_older_daemon(cx: &mut TestAppContext) {
     let store = cx.new(|_| store);
     let (_, cx) = mount(cx, store.clone());
     for down in [
-        Down::OtherVersion { running: 1 },
-        Down::OtherVersion { running: 1 },
+        Down::OtherVersion {
+            running: 1,
+            backup: None,
+        },
+        Down::OtherVersion {
+            running: 1,
+            backup: None,
+        },
         Down::OldWindow,
     ] {
         store.update(cx, |s, cx| s.receive(vec![Event::Down(down.clone())], cx));
@@ -164,11 +185,38 @@ fn restart_is_only_offered_for_an_older_daemon(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn an_upgrade_waits_for_a_yes_and_enter_quits(cx: &mut TestAppContext) {
+    let (store, restarts) = Store::fake_connecting();
+    let store = cx.new(|_| store);
+    let (_, cx) = mount(cx, store.clone());
+    let down = Down::OtherVersion {
+        running: 0,
+        backup: Some("/data/state.v2.bak".into()),
+    };
+    store.update(cx, |s, cx| s.receive(vec![Event::Down(down)], cx));
+    cx.run_until_parked();
+    let at = cx.debug_bounds("restart").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert!(restarts.try_recv().is_ok());
+    let enter = gpui::Keystroke::parse("enter").unwrap();
+    cx.update(|window, cx| window.dispatch_keystroke(enter, cx));
+    assert!(restarts.is_empty());
+    assert!(cx.windows().is_empty());
+}
+
 #[test]
 fn the_question_says_what_happens() {
-    let ask = |running| crate::shell::dialog::version(Some(running)).1;
-    for (running, threads) in [(1, "1 thread"), (2, "2 threads")] {
-        let stops = format!("Something runs in {threads}. Restarting the daemon stops it.");
-        assert_eq!(ask(running), format!("{stops} Conversations are kept."));
-    }
+    use crate::shell::dialog::version;
+    let ask =
+        |running, backup: Option<&str>| version(Some(running), backup.map(std::path::Path::new)).1;
+    let upgrade = "This build upgrades the data in /data. The version that wrote it cannot open it afterwards; \
+        a copy stays in state.v2.bak.";
+    let backup = Some("/data/state.v2.bak");
+    assert_eq!(ask(0, backup), upgrade);
+    let stops = " Something runs in 1 thread. The upgrade stops it.";
+    assert_eq!(ask(1, backup), format!("{upgrade}{stops}"));
+    let stops =
+        "Something runs in 2 threads. Restarting the daemon stops it. Conversations are kept.";
+    assert_eq!(ask(2, None), stops);
 }

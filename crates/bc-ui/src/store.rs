@@ -266,8 +266,8 @@ impl Store {
         self.ask(call, Waiting::Draft(place, news))
     }
 
-    /// The person agreed to stop what runs under a daemon of another version.
-    pub(crate) fn restart_daemon(&self) {
+    /// The person agreed to stop what runs under an older daemon, and to the upgrade of its data.
+    pub fn restart_daemon(&self) {
         let _ = self.restart.try_send(());
     }
 

@@ -76,6 +76,7 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
             move || Daemon {
                 socket,
                 program: None,
+                asks: true,
             },
             cx,
         )

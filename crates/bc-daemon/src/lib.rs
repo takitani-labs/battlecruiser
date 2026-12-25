@@ -18,12 +18,13 @@ mod socket;
 mod terminal;
 mod worktree;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use bc_engine::Engine;
 use bc_proto::{ClientMsg, encode, home};
 use serde::Deserialize;
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -32,6 +33,7 @@ use std::time::{Duration, Instant};
 
 /// For files that nobody needs once the daemon is gone.
 const SCRATCH: &str = "scratch";
+const DATABASE: &str = "state.db";
 
 pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
     main_with(engines, phone::Place::Tailnet)
@@ -49,8 +51,23 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
         [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones),
         [cmd] if cmd == "stop" => stop(&path, false),
         [cmd, option] if cmd == "stop" && option == "--if-idle" => stop(&path, true),
-        _ => bail!("Usage: battlecruiserd serve | stop [--if-idle]"),
+        [cmd] if cmd == "upgrades" => upgrades(&dir.join(DATABASE)),
+        _ => bail!("Usage: battlecruiserd serve | stop [--if-idle] | upgrades"),
     }
+}
+
+/// Says where `serve` would leave a copy of the data, if an older build wrote it. The window asks before it starts one.
+fn upgrades(database: &Path) -> Result<()> {
+    if let Some(backup) = db::upgrades(database).map_err(|error| cannot_open(database, &error))? {
+        let mut out = io::stdout().lock();
+        out.write_all(backup.as_os_str().as_bytes())?;
+        out.write_all(b"\n")?;
+    }
+    Ok(())
+}
+
+fn cannot_open(database: &Path, why: &anyhow::Error) -> anyhow::Error {
+    anyhow!("Can't open {}: {why}", database.display())
 }
 
 fn lock(dir: &Path) -> Result<Option<File>> {
