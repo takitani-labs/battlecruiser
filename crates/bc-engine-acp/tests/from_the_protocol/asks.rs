@@ -72,6 +72,7 @@ fn an_answer_takes_the_option_of_its_kind() {
                 events[1..],
                 [asked(&ask, "Run a command", "rm notes.txt", "")]
             );
+            assert_eq!(talk.says(permission(id.clone(), options)), []);
             assert_eq!(talk.written(), [Value::Null; 0]);
             for _ in 0..2 {
                 let answer = answer.clone();

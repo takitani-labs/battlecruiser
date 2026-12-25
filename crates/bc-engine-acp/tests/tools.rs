@@ -240,6 +240,11 @@ mod from_the_protocol {
                 [part(Format::Command, "true"), part(Format::Output, words)]
             );
         }
+        let grep = "tests.rs: exit code 3";
+        let (status, tool, _) =
+            ended(json!({"kind":"execute","title":"grep","content":[text(grep)]}));
+        assert_eq!((status, &*tool.note), (Status::Done, ""));
+
         let (status, tool, parts) = ended(json!({
             "kind":"edit","title":"x","status":"failed","content":[
                 {"type":"diff","path":"/a.rs","oldText":"a","newText":"b"}, text("It changed since.")
@@ -344,13 +349,16 @@ mod from_the_protocol {
             assert_eq!(tool.changed, None);
             parts
         };
-        let command = part(Format::Command, "make");
         for (call, output) in [
             (
                 json!({"rawInput":{"command":"make"},"content":[text("half of it")]}),
                 Some("half of it"),
             ),
             // One tells the command and its purpose there.
+            (
+                json!({"rawInput":{"command":"make\n"},"content":[text("make")]}),
+                None,
+            ),
             (
                 json!({"title":"make","content":[text("make\n"), text("`make`")]}),
                 None,
@@ -369,7 +377,8 @@ mod from_the_protocol {
         ] {
             let mut call = call;
             call["kind"] = "execute".into();
-            let mut parts = vec![command.clone()];
+            let command = call["rawInput"]["command"].as_str().unwrap_or("make");
+            let mut parts = vec![part(Format::Command, command)];
             parts.extend(output.map(|text| part(Format::Output, text)));
             assert_eq!(said(call), parts);
         }

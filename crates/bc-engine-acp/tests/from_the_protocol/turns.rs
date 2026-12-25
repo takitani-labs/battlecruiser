@@ -151,6 +151,7 @@ fn what_is_said_outside_of_a_turn_is_a_notice() {
         json!({"sessionUpdate":"current_mode_update","currentModeId":"x"}),
         json!({"sessionUpdate":"usage_update","used":1,"size":2}),
         json!({"sessionUpdate":"tool_call","toolCallId":"c","title":"x"}),
+        json!({"sessionUpdate":"plan","entries":[{"content":"x"}]}),
     ] {
         assert_eq!(talk.update(quiet), []);
     }

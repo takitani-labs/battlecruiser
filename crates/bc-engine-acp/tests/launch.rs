@@ -70,7 +70,7 @@ fn antigravity_can_keep_its_token_in_the_keyring() {
 fn every_folder_of_kimi_profiles_is_an_account() {
     let temp = tempfile::tempdir().unwrap();
     let person = temp.path();
-    for n in 0..300 {
+    for n in (0..300).rev() {
         write(person.join(format!(
             ".kimi-code-profiles/client-{n:03}/credentials/me.json"
         )));
