@@ -414,7 +414,7 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
     db.pragma_update(None, "user_version", 2).unwrap();
     let before = rows(&db);
     assert!(before.len() > 8, "{before:?}");
-    db::migrate(&mut db, 2).unwrap();
+    db::migrate(&mut db, 2, 3).unwrap();
     assert_eq!(rows(&db), before);
     let mut c = Core::new(db, "test".into(), now).unwrap();
     let out = c.batch(now, vec![Input::Hello(1, PROTO)]).unwrap();

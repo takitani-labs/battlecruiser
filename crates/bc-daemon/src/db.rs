@@ -30,6 +30,14 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
         version <= VERSION,
         "a newer battlecruiserd wrote it (version {version}, this one knows {VERSION})"
     );
+    let mut own = Connection::open_in_memory()?;
+    migrate(&mut own, 0, version)?;
+    let (known, mut here) = (columns(&own)?, columns(&db)?);
+    here.retain(|(table, _)| known.iter().any(|(own, _)| own == table));
+    anyhow::ensure!(
+        here == known,
+        "another build of battlecruiserd wrote it, and this one does not know its tables"
+    );
     if version == 0 {
         db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
     }
@@ -49,13 +57,7 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
             .open(&backup)?;
         db.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
     }
-    migrate(&mut db, version)?;
-    let mut own = Connection::open_in_memory()?;
-    migrate(&mut own, 0)?;
-    anyhow::ensure!(
-        columns(&db)? == columns(&own)?,
-        "another build of battlecruiserd wrote it, and this one does not know its tables"
-    );
+    migrate(&mut db, version, VERSION)?;
     Ok(db)
 }
 
@@ -67,9 +69,9 @@ fn columns(db: &Connection) -> Result<Vec<(String, String)>> {
     all.collect()
 }
 
-pub fn migrate(db: &mut Connection, version: usize) -> Result<()> {
+pub fn migrate(db: &mut Connection, from: usize, to: usize) -> Result<()> {
     db.pragma_update(None, "foreign_keys", "OFF")?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+    for (i, sql) in MIGRATIONS.iter().enumerate().take(to).skip(from) {
         let tx = db.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", i as u32 + 1)?;
@@ -284,6 +286,46 @@ fn pragmas_and_version_guard() {
     db.pragma_update(None, "user_version", 999).unwrap();
     drop(db);
     assert!(open(&path).is_err());
+}
+
+#[test]
+fn it_looks_before_it_writes_and_only_at_its_own_tables() {
+    let tool = "CREATE TABLE _tool (seq INTEGER); CREATE VIEW titles AS SELECT title FROM threads";
+    let part = "ALTER TABLE threads ADD COLUMN other TEXT";
+    for (other, opens) in [("", true), (tool, true), (part, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        let mut db = Connection::open(&path).unwrap();
+        db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+            .unwrap();
+        // This is what the daemon had before phones.
+        migrate(&mut db, 0, 2).unwrap();
+        db.execute_batch(other).unwrap();
+        drop(db);
+        let files = || -> std::collections::BTreeMap<_, _> {
+            let all = std::fs::read_dir(dir.path()).unwrap();
+            let all = all.map(|file| file.unwrap().path());
+            all.map(|path| (path.clone(), std::fs::read(path).unwrap()))
+                .collect()
+        };
+        let before = files();
+        assert_eq!(before.len(), 1);
+        match open(&path) {
+            Ok(db) => {
+                assert!(opens, "{other}");
+                let version = "PRAGMA user_version";
+                let version = db.query_row(version, [], |r| r.get::<_, u32>(0));
+                assert_eq!(version.unwrap() as usize, VERSION);
+                db.execute_batch("SELECT secret FROM phones; SELECT phone FROM pending")
+                    .unwrap();
+            }
+            Err(why) => {
+                assert!(!opens, "{other}: {why}");
+                assert!(why.to_string().starts_with("another build"), "{why}");
+                assert!(files() == before, "it changed something");
+            }
+        }
+    }
 }
 
 #[test]
