@@ -96,7 +96,7 @@ impl Shell {
             Start::Unreachable(why, _) => (UNREACHABLE, why),
             Start::NoAccounts => (
                 "No account found",
-                "Sign in to an agent in a terminal, for example with claude, or put a profile folder in ~/.claude-profiles. Then open this window again.",
+                "Sign in to your agent in a terminal, for example with claude or codex. Then open this window again.",
             ),
             Start::NoProjects => (
                 "Add a project to start",

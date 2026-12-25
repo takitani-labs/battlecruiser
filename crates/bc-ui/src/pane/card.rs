@@ -17,6 +17,13 @@ struct Response {
     own: SharedString,
 }
 
+/// An engine gives a field that is a yes or a no these two choices and says nothing about them.
+fn takes_own_words(question: &Question) -> bool {
+    let choices = question.choices.iter();
+    let choices = choices.map(|c| (c.label.as_str(), c.text.as_str()));
+    !choices.eq([("Yes", ""), ("No", "")])
+}
+
 impl Response {
     fn labels(&self, question: &Question) -> Vec<String> {
         let own = (!self.own.trim().is_empty()).then(|| self.own.to_string());
@@ -241,7 +248,7 @@ impl Pane {
             return false;
         }
         self.menu = None;
-        window.focus(&self.card_focus, cx);
+        self.focus_card(window, cx);
         true
     }
 
@@ -254,7 +261,8 @@ impl Pane {
         let Some(place) = self.place() else {
             return false;
         };
-        let Some(card) = self.card_mut().filter(|card| card.question().is_some()) else {
+        let own = |card: &&mut Card| card.question().is_some_and(takes_own_words);
+        let Some(card) = self.card_mut().filter(own) else {
             return false;
         };
         let own = card
@@ -281,6 +289,16 @@ impl Pane {
         true
     }
 
+    /// Without choices there is only the field.
+    fn focus_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let question = self.card_mut().and_then(|card| card.question());
+        if question.is_some_and(|q| q.choices.is_empty()) {
+            self.focus_answer(window, cx);
+        } else {
+            window.focus(&self.card_focus, cx);
+        }
+    }
+
     fn focus_answer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll.scroll_to_bottom();
         window.focus(&self.answer.focus_handle(cx), cx);
@@ -293,10 +311,11 @@ impl Pane {
             return;
         };
         let (len, multi) = (question.choices.len(), question.multi);
+        let own = takes_own_words(question);
         let Some(response) = card.responses.get_mut(card.page) else {
             return;
         };
-        if row > len {
+        if row > len || (row == len && !own) {
             return;
         }
         response.cursor = row;
@@ -343,7 +362,7 @@ impl Pane {
         }
         card.selection = None;
         self.restore_answer(window, cx);
-        window.focus(&self.card_focus, cx);
+        self.focus_card(window, cx);
         cx.notify();
     }
 

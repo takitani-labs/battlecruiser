@@ -419,3 +419,22 @@ fn a_long_press_of_escape_drops_an_accent_and_does_not_stop_the_turn(cx: &mut Te
     ui.keys("a backspace escape");
     assert!(matches!(ui.next().1, Call::Stop { .. }));
 }
+
+#[gpui::test]
+fn the_reason_of_a_retry_can_take_a_second_line(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, running(Live::default()));
+    for (words, height) in [(2, 20.), (25, 40.), (400, 40.)] {
+        let activity = Activity::Retrying {
+            attempt: 0,
+            of: 0,
+            at: 0,
+            why: "reason ".repeat(words),
+        };
+        ui.live(Live {
+            activity,
+            ..Default::default()
+        });
+        let text = ui.cx.debug_bounds("status-text").unwrap();
+        assert_eq!(text.size.height, gpui::px(height), "{words}");
+    }
+}

@@ -1,4 +1,4 @@
-use super::{Answer, Ask, Card, Pane, Question};
+use super::{Answer, Ask, Card, Pane, Question, takes_own_words};
 use crate::keys::{self, context};
 use crate::marks::Mark;
 use crate::theme::{CARD, COLUMN, CONTROL, SMALL, Themed as _};
@@ -104,7 +104,9 @@ impl Card {
             .items_baseline()
             .gap(px(12.))
             .mb(px(4.))
-            .child(self.text(Block::Title, title, cx).t16())
+            .when(!title.is_empty(), |d| {
+                d.child(self.text(Block::Title, title, cx).t16())
+            })
             .when(self.count > 1, |d| {
                 d.child(
                     div()
@@ -223,44 +225,53 @@ impl Card {
                 }));
             rows.push(row.into_any_element());
         }
-        let own = q.choices.len();
-        let chosen = if q.multi {
-            !response.own.trim().is_empty()
-        } else {
-            response.cursor == own && !response.own.is_empty()
-        };
-        let label = div()
-            .id("own")
-            .rounded(px(CONTROL))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(self.number(own, chosen, cursor(own), cx))
-            .child(div().bold().child("Something else"))
-            .on_click(cx.listener(move |pane, _, window, cx| pane.choose(own, false, window, cx)));
-        let typing = pane.answer.focus_handle(cx).is_focused(window);
-        let input = field(typing, cx)
-            .when(!typing, |d| d.border_color(p.edge))
-            .bg(p.display)
-            .ml(px(32.))
-            .mt(px(4.))
-            .px(px(8.))
-            .py(px(4.))
-            .debug_selector(|| "own-answer".into())
-            .child(input(&pane.answer, false, cx).t14());
-        rows.push(
-            div()
-                .flex_none()
-                .mx(px(16.))
-                .px(px(12.))
-                .py(px(4.))
-                .pb(px(8.))
+        if takes_own_words(q) {
+            let own = q.choices.len();
+            let name = if own == 0 {
+                "Your answer"
+            } else {
+                "Something else"
+            };
+            let chosen = if q.multi {
+                !response.own.trim().is_empty()
+            } else {
+                response.cursor == own && !response.own.is_empty()
+            };
+            let label = div()
+                .id("own")
                 .rounded(px(CONTROL))
-                .bg(if chosen { p.selected } else { p.display })
-                .child(label)
-                .child(input)
-                .into_any_element(),
-        );
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(self.number(own, chosen, cursor(own), cx))
+                .child(div().bold().debug_selector(|| name.into()).child(name))
+                .on_click(
+                    cx.listener(move |pane, _, window, cx| pane.choose(own, false, window, cx)),
+                );
+            let typing = pane.answer.focus_handle(cx).is_focused(window);
+            let input = field(typing, cx)
+                .when(!typing, |d| d.border_color(p.edge))
+                .bg(p.display)
+                .ml(px(32.))
+                .mt(px(4.))
+                .px(px(8.))
+                .py(px(4.))
+                .debug_selector(|| "own-answer".into())
+                .child(input(&pane.answer, false, cx).t14());
+            rows.push(
+                div()
+                    .flex_none()
+                    .mx(px(16.))
+                    .px(px(12.))
+                    .py(px(4.))
+                    .pb(px(8.))
+                    .rounded(px(CONTROL))
+                    .bg(if chosen { p.selected } else { p.display })
+                    .child(label)
+                    .child(input)
+                    .into_any_element(),
+            );
+        }
 
         let next = if self.page + 1 < self.responses.len() {
             "Next"

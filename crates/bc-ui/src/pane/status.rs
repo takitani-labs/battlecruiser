@@ -108,17 +108,27 @@ impl Line {
                 attempt,
                 of,
                 why,
-            } if *at > now => {
+            } => {
                 let seconds = at.saturating_sub(now).saturating_add(999) / 1000;
+                let when = if *at > now {
+                    format!("in {seconds}s")
+                } else {
+                    "now".into()
+                };
+                // Not every agent counts them.
+                let count = if *of > 0 {
+                    format!(", try {attempt} of {of}")
+                } else {
+                    String::new()
+                };
                 let why = why.trim().trim_end_matches('.');
                 let reason = if why.is_empty() {
                     String::new()
                 } else {
                     format!(" {why}.")
                 };
-                format!("Retrying in {seconds}s, try {attempt} of {of}.{reason}")
+                format!("Retrying {when}{count}.{reason}")
             }
-            Self::Retry { attempt, of, .. } => format!("Retrying now, try {attempt} of {of}."),
             Self::Compacting => "Compacting the conversation".into(),
             Self::Working(at, _) => format!("Working for {}", running(now.saturating_sub(*at))),
             Self::Background(names) | Self::Next(names) => names.clone(),
@@ -235,7 +245,12 @@ impl Render for StatusLine {
                     .children(sign.map(|sign| mark(sign, cx)))
                     .child(
                         div()
-                            .cut()
+                            .debug_selector(|| "status-text".into())
+                            .map(|d| match self.line {
+                                // The reason is in the words of a service, and some are long.
+                                Line::Retry { .. } => d.min_w_0().line_clamp(2).text_ellipsis(),
+                                _ => d.cut(),
+                            })
                             .when(ticks, |d| d.figures())
                             .when(detail.is_some(), |d| d.flex_none())
                             .child(self.line.text(now)),
@@ -250,8 +265,7 @@ impl Pane {
     pub(super) fn running(&self, cx: &App) -> bool {
         if let Some(t) = self.conversation(cx) {
             return t.page.turns.last().is_some_and(|t| t.end.is_none())
-                || !matches!(t.live.activity, Activity::Resting)
-                || !t.live.asks.is_empty();
+                || !matches!(t.live.activity, Activity::Resting);
         }
         // Before it is loaded: a failed thread can have something in the background too.
         matches!(self.showing, Some(Showing::Thread(id)) if self.store.read(cx).thread(id).is_some_and(|t| t.state != State::Idle))

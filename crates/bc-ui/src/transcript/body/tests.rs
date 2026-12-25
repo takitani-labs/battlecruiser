@@ -55,6 +55,10 @@ fn diff_hunks_numbers_and_utf8_changes() {
         text_rows(Format::Source { from: 999 }, "a\nb")[1].new,
         Some(1000)
     );
+    let named = text_rows(Format::Diff, "a.rs (new)\n@@ -0,0 +1 @@\n+a");
+    let kinds: Vec<_> = named.iter().map(|line| (line.kind, line.sign)).collect();
+    let diff = |sign| (Format::Diff, sign);
+    assert_eq!(kinds, [(Format::Plain, None), diff(None), diff(Some('+'))]);
     let _ = text_rows(
         Format::Diff,
         "@@ -18446744073709551615 +1 @@\n-a\n-b\n+b\n@@ junk\n-",

@@ -45,17 +45,31 @@ fn choices_and_defaults(cx: &mut TestAppContext) {
 
 #[test]
 fn picker_warnings_and_effort_fallback() {
-    for (busy, n, text) in [
-        (false, 0, ""),
+    let working = "Claude is working. Stop the turn or wait for it to end.";
+    for (busy, asks, n, text) in [
+        (false, false, 0, ""),
+        (true, true, 2, working),
         (
-            true,
-            2,
-            "Claude is working. Stop the turn or wait for it to end.",
+            false,
+            false,
+            1,
+            "This ends 1 thing that Claude left running.",
         ),
-        (false, 1, "This ends 1 thing that Claude left running."),
-        (false, 2, "This ends 2 things that Claude left running."),
+        (
+            false,
+            false,
+            2,
+            "This ends 2 things that Claude left running.",
+        ),
+        (false, true, 0, "This drops the question from Claude."),
+        (
+            false,
+            true,
+            1,
+            "This drops the question from Claude and ends 1 thing that Claude left running.",
+        ),
     ] {
-        assert_eq!(note("Claude", busy, n), text);
+        assert_eq!(note("Claude", busy, asks, n), text);
     }
     let account = shell().accounts.remove(0);
     let mut c = config(1);
