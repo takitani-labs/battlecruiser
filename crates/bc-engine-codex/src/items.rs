@@ -22,6 +22,8 @@ pub(crate) struct Items {
     texts: Vec<Text>,
     pub(crate) rows: BTreeMap<Key, Row>,
     pub(crate) agents: HashMap<String, Agent>,
+    /// The thread that is beginning an agent. Some models name the agent only after it began.
+    pub(crate) spawning: String,
     plans: HashMap<String, Key>,
     pub(crate) background: Vec<String>,
 }
@@ -69,6 +71,7 @@ impl Items {
             texts: vec![],
             rows: BTreeMap::new(),
             agents: HashMap::new(),
+            spawning: String::new(),
             plans: HashMap::new(),
             background: vec![],
         }

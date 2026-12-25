@@ -125,6 +125,12 @@ impl Items {
         let (mut commands, mut agents) = (BTreeSet::new(), vec![]);
         for (key, row) in &mut self.rows {
             let agent = row.tool.kind == ToolKind::Agent;
+            // A stop also ends the calls that an earlier turn left running, and Codex does not say so.
+            let ends = match row.phase {
+                Phase::Turn => true,
+                Phase::After => !row.outlives(stopped),
+                _ => false,
+            };
             if kill && row.turn == turn && matches!(row.phase, Phase::Turn | Phase::After) {
                 row.phase = Phase::Killed;
                 row.stop(*key, cx);
@@ -132,7 +138,7 @@ impl Items {
                     rpc.call("turn/interrupt", json!({"threadId":row.id,"turnId":""}), cx);
                     agents.push(row.id.clone());
                 }
-            } else if row.thread != thread || row.phase != Phase::Turn {
+            } else if row.thread != thread || !ends {
                 continue;
             } else if row.outlives(stopped) {
                 row.phase = Phase::After;

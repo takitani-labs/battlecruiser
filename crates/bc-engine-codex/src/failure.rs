@@ -79,7 +79,9 @@ pub(crate) fn failure(error: &Value, limits: &Limits, login: &str) -> Failure {
 /// For a conversation that could not be opened.
 pub(crate) fn not_opened(error: &Value) -> Failure {
     let message = string(error, "message");
-    if message.starts_with("no rollout found") {
+    let gone = message.starts_with("failed to resolve rollout path")
+        && message.ends_with("file does not exist");
+    if gone || message.starts_with("no rollout found") {
         return Failure::NoSession;
     }
     // The rest quotes the settings.

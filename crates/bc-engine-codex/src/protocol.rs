@@ -37,6 +37,8 @@ pub(crate) struct Wire {
     start: Start,
     login: String,
     rpc: Rpc,
+    /// Whether the conversation belongs to this account by now.
+    ours: bool,
     models: Vec<Model>,
     items: Items,
     asks: Asks,
@@ -62,6 +64,7 @@ impl Wire {
             start,
             login,
             rpc: Rpc::default(),
+            ours: false,
             models: vec![],
             items: Items::new(paths),
             asks: Asks::default(),
@@ -119,6 +122,16 @@ impl Wire {
         if thread == self.items.main {
             self.messages.sent(call, request);
         }
+        // Before its first message, a new one is in no file and could not be opened again.
+        if self.start.resume.is_none() {
+            self.keep(cx);
+        }
+    }
+
+    fn keep(&mut self, cx: &mut Cx) {
+        if !std::mem::replace(&mut self.ours, true) {
+            cx.events.push(Event::Session(self.items.main.clone()));
+        }
     }
 
     fn response(&mut self, id: u64, frame: &Value, cx: &mut Cx) {
@@ -140,9 +153,6 @@ impl Wire {
                     return;
                 };
                 self.items.main = id.into();
-                if self.start.resume.is_none() {
-                    cx.events.push(Event::Session(id.into()));
-                }
                 for (request, input) in std::mem::take(&mut self.waiting) {
                     self.message(id, Some(request), input, cx);
                 }
@@ -333,8 +343,12 @@ impl Wire {
                 if !main || done {
                     return;
                 }
-                if kind == "userMessage" {
-                    self.messages.read(&item["clientId"], cx);
+                match kind {
+                    "userMessage" => self.messages.read(&item["clientId"], cx),
+                    "" | "hookPrompt" => {}
+                    // Another account may have the conversation in its files and still be refused by the service.
+                    // It belongs to the account that had it before until the service answers this one.
+                    _ => self.keep(cx),
                 }
                 if !kind.is_empty() {
                     self.working(cx);
@@ -357,10 +371,8 @@ impl Wire {
             "failed" => Outcome::Failed(failure(&turn["error"], &self.limits, &self.login)),
             _ => Outcome::Completed,
         };
-        // Another account may have it in its files and still be refused by the service. Until it is not, the
-        // conversation belongs to the account that had it before.
-        if outcome == Outcome::Completed && self.start.resume.take().is_some() {
-            cx.events.push(Event::Session(main));
+        if outcome == Outcome::Completed {
+            self.keep(cx);
         }
         // One that was stopped before it began is none.
         if self.turn.take().is_some() || matches!(outcome, Outcome::Failed(_)) {

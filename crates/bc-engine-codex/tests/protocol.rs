@@ -62,7 +62,7 @@ fn message(id: u128) -> Command {
 /// Sends it and gives back the number of the call.
 fn send(wire: &mut dyn Protocol, id: u128) -> Value {
     let (events, lines) = tell(wire, message(id));
-    assert!(events.is_empty());
+    assert!(events.iter().all(|e| *e == ours()));
     assert_eq!(lines.len(), 1);
     let params = json!({
         "threadId":"main",
@@ -113,6 +113,10 @@ fn is_read(id: u128) -> Event {
     Event::Read(RequestId::from_u128(id))
 }
 
+fn ours() -> Event {
+    Event::Session("main".into())
+}
+
 fn unread(id: u128) -> Event {
     Event::Unread(RequestId::from_u128(id))
 }
@@ -143,18 +147,27 @@ fn messages_wait_for_the_conversation_and_can_be_taken_back_until_then() {
     );
     line(w, json!({"id":1,"result":{}}));
     let (events, lines) = line(w, json!({"id":3,"result":{"thread":{"id":"main"}}}));
-    assert_eq!(events, [Event::Session("main".into())]);
+    assert_eq!(events, [ours()]);
     let sent = lines.iter().map(|l| &l["params"]["input"][0]["text"]);
     assert_eq!(sent.collect::<Vec<_>>(), ["Message 1", "Message 3"]);
 
     let mut wire = common::wire(spec());
     let w = wire.as_mut();
+    w.open(&mut Cx::default());
     tell(w, message(1));
     tell(w, message(2));
     assert_eq!(
         tell(w, Command::Interrupt),
         (vec![unread(1), unread(2)], vec![])
     );
+    // Another process could not open what has no message.
+    line(w, json!({"id":1,"result":{}}));
+    assert_eq!(
+        hear(w, json!({"id":3,"result":{"thread":{"id":"main"}}})),
+        []
+    );
+    assert_eq!(tell(w, message(3)).0, [ours()]);
+    assert_eq!(tell(w, message(4)).0, []);
 }
 
 #[test]
@@ -228,6 +241,16 @@ fn a_session_that_does_not_open_says_why() {
     for (at, text, failure) in [
         (1, "Not initialized", agent("Not initialized")),
         (3, "no rollout found for thread id x", Failure::NoSession),
+        (
+            3,
+            "failed to resolve rollout path `/home/me/x.jsonl`: file does not exist",
+            Failure::NoSession,
+        ),
+        (
+            3,
+            "failed to resolve rollout path `/home/me/x.jsonl`: permission denied",
+            agent("failed to resolve rollout path `/home/me/x.jsonl`: permission denied"),
+        ),
         (3, "Not now", agent("Not now")),
         (
             3,
@@ -715,26 +738,35 @@ fn never_seen_for_real_a_conversation_with_thoughts_that_the_service_cannot_read
 
 #[test]
 fn a_resumed_conversation_belongs_to_the_account_when_the_service_has_answered() {
-    let mut wire = common::wire(resumed());
-    let w = wire.as_mut();
-    w.open(&mut Cx::default());
-    line(w, json!({"id":1,"result":{}}));
-    assert_eq!(
-        hear(w, json!({"id":3,"result":{"thread":{"id":"main"}}})),
-        []
-    );
-    let mut turn = |status: &str| {
-        hear(w, started("one"));
-        hear(w, ended("one", status))
-    };
-    let completed = Event::TurnEnded(Outcome::Completed);
-    assert_eq!(turn("interrupted"), [Event::TurnEnded(Outcome::Stopped)]);
-    assert_eq!(turn("failed").len(), 1);
-    assert_eq!(
-        turn("completed"),
-        [Event::Session("main".into()), completed.clone()]
-    );
-    assert_eq!(turn("completed"), [completed]);
+    let answer = json!({"type":"reasoning","id":"r","summary":[]});
+    for (kinds, status, belongs) in [
+        (vec![], "interrupted", false),
+        (
+            vec!["userMessage", "hookPrompt", "contextCompaction"],
+            "failed",
+            false,
+        ),
+        (vec!["reasoning"], "interrupted", true),
+        (vec!["fileChange"], "failed", true),
+        (vec![], "completed", true),
+    ] {
+        let mut wire = common::wire(resumed());
+        let w = wire.as_mut();
+        w.open(&mut Cx::default());
+        line(w, json!({"id":1,"result":{}}));
+        let mut events = hear(w, json!({"id":3,"result":{"thread":{"id":"main"}}}));
+        for _ in 0..2 {
+            send(w, 1);
+            events.extend(hear(w, started("one")));
+            events.extend(hear(w, of("child", item(false, answer.clone()))));
+            for kind in &kinds {
+                events.extend(hear(w, item(false, json!({"type":kind,"id":"x"}))));
+            }
+            events.extend(hear(w, ended("one", status)));
+        }
+        let told = events.iter().filter(|e| **e == ours()).count();
+        assert_eq!(told, usize::from(belongs), "{kinds:?} {status}");
+    }
 }
 
 #[test]
@@ -895,6 +927,27 @@ fn a_tool_that_never_ended_is_stopped_with_the_turn() {
 }
 
 #[test]
+fn a_stop_ends_the_call_that_an_earlier_turn_left_running() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let call = json!({"type":"mcpToolCall","id":"x","server":"s","tool":"t","status":"inProgress"});
+    hear(w, item(false, call));
+    hear(w, command("serve", false));
+    let left = |rows: &[&str]| Event::Background(rows.iter().map(|&r| r.into()).collect());
+    let events = line(w, ended("one", "completed")).0;
+    assert!(events.contains(&left(&["s: t", "work serve"])));
+    for (status, stopped) in [("completed", 0), ("interrupted", 1)] {
+        hear(w, started("two"));
+        let (events, lines) = line(w, ended("two", status));
+        // The command goes on and nobody has to ask about it again.
+        assert_eq!(lines, [] as [Value; 0]);
+        let rows = events.iter().filter(|e| matches!(e, Event::Item { .. }));
+        assert_eq!(rows.count(), stopped);
+        assert_eq!(events.contains(&left(&["work serve"])), stopped == 1);
+    }
+}
+
+#[test]
 fn work_that_begins_between_two_turns_is_in_the_background() {
     let mut wire = in_turn();
     let w = wire.as_mut();
@@ -1000,6 +1053,38 @@ fn unrecorded_an_agent_of_an_agent_can_begin_while_it_is_being_named() {
         panic!("{events:?}")
     };
     assert_eq!(tool.label, "Agent: count");
+}
+
+#[test]
+fn an_agent_of_an_agent_can_begin_before_the_call_names_it() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let spawn = |done, child: &str| {
+        let children = if done { json!([child]) } else { json!([]) };
+        let call = json!({
+            "type":"collabAgentToolCall","id":"s","tool":"spawnAgent","status":"completed",
+            "receiverThreadIds":children,"prompt":child
+        });
+        item(done, call)
+    };
+    hear(w, spawn(false, "outer"));
+    hear(w, of("outer", started("two")));
+    hear(w, spawn(true, "outer"));
+    hear(w, of("outer", spawn(false, "inner")));
+    let mut events = hear(w, of("inner", started("three")));
+    events.extend(hear(w, of("outer", spawn(true, "inner"))));
+    // Whatever begins after that is not from there.
+    let wait = json!({"type":"collabAgentToolCall","id":"w","tool":"wait","status":"inProgress"});
+    events.extend(hear(w, of("outer", item(false, wait))));
+    events.extend(hear(w, of("other", started("four"))));
+    let rows = events.iter().map(|event| match event {
+        Event::Item { key, parent, .. } => (key.0, parent.map(|p| p.0)),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(
+        rows.collect::<Vec<_>>(),
+        [(2, Some(1)), (2, Some(1)), (3, None)]
+    );
 }
 
 #[test]

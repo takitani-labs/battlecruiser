@@ -1,4 +1,4 @@
-use bc_engine::{Cx, Engine, Event, Protocol, Spec};
+use bc_engine::{Cx, Engine, Protocol, Spec};
 use bc_engine_codex::Codex;
 use std::path::Path;
 
@@ -31,7 +31,7 @@ pub fn opened(spec: Spec) -> Box<dyn Protocol> {
     wire.open(&mut cx);
     wire.line(br#"{"id":1,"result":{}}"#, &mut cx);
     wire.line(br#"{"id":3,"result":{"thread":{"id":"main"}}}"#, &mut cx);
-    assert_eq!(cx.events, [Event::Session("main".into())]);
+    assert_eq!(cx.events, []);
     wire
 }
 

@@ -6,7 +6,7 @@ Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent
 > {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2f-25a0-7c23-b49f-b708325ccf82","input":[{"type":"text","text":"Second"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
+Session("01a2ab2f-25a0-7c23-b49f-b708325ccf82")
 #1 Running Text("I remember.")
 #1 Done Text("I remember.")
-Session("01a2ab2f-25a0-7c23-b49f-b708325ccf82")
 TurnEnded(Completed)

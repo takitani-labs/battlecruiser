@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2ab2e-c3bc-7a83-bb08-e217c409f248")
 > {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-c3bc-7a83-bb08-e217c409f248","input":[{"type":"text","text":"Ask me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-c3bc-7a83-bb08-e217c409f248")
 #1 Done Notice(Said { warning: true, text: "Under-development features enabled: default_mode_request_user_input. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /home/me/.codex-profiles/personal/config.toml." })
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)

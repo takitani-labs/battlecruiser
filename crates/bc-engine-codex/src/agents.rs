@@ -79,7 +79,11 @@ impl Items {
 
     /// Other models give the task and no name.
     pub fn collaboration(&mut self, thread: &str, item: &Value, done: bool, cx: &mut Cx) {
+        self.spawning.clear();
         if !done {
+            if item["tool"] == "spawnAgent" {
+                self.spawning.push_str(thread);
+            }
             return;
         }
         let children = list(&item["receiverThreadIds"]);
@@ -201,7 +205,14 @@ impl Items {
             Some(agent) if agent.runs => return,
             Some(agent) => Agent::new(&agent.of, agent.parent, &agent.name, ""),
             None if child.is_empty() || self.main.is_empty() => return,
-            None => Agent::new(&self.main, None, "", ""),
+            None => {
+                let of = if self.spawning.is_empty() {
+                    &self.main
+                } else {
+                    &self.spawning
+                };
+                Agent::new(of, self.place(of).flatten(), "", "")
+            }
         };
         self.begin(child, agent, cx);
     }

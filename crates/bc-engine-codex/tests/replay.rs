@@ -18,7 +18,7 @@ fn fixtures() -> Vec<String> {
         .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 46);
+    assert!(files.len() >= 49);
     files
 }
 
@@ -231,7 +231,7 @@ fn words(tool: &Tool) -> String {
     match tool.kind {
         ToolKind::Agent => tool.label.replacen("Agent: ", "", 1),
         ToolKind::Command => tool.detail.clone(),
-        _ => format!("{} {}", tool.label, tool.detail),
+        _ => format!("{} {}", tool.label, tool.detail).trim_end().into(),
     }
 }
 

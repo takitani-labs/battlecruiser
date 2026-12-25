@@ -199,7 +199,7 @@ impl Run {
             }
             Outcome::Failed(Failure::Limit { until, .. }) => {
                 c.limited.insert(turn.account, c.next);
-                Some(*until)
+                until.map(Some)
             }
             _ => None,
         };

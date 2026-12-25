@@ -7,11 +7,11 @@ Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Done send_message Other ("Message", "count_lines", "") |
+Session("01a2ab30-3019-7841-86df-3dc7826fd346")
 #2 Running spawn_agent Agent ("Agent: count_lines", "", "") |
 #3 in #2 Running Text("3 again")
 #3 in #2 Done Text("3 again")
 #2 Done spawn_agent Agent ("Agent: count_lines", "", "0 calls") | Markdown "3 again"
 #4 Running Text("Still 3.")
 #4 Done Text("Still 3.")
-Session("01a2ab30-3019-7841-86df-3dc7826fd346")
 TurnEnded(Completed)

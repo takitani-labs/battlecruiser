@@ -7,7 +7,7 @@ Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent
 #1 Done Notice(Said { warning: true, text: "Model metadata for `gpt-5.4` not found. Defaulting to fallback metadata; this can degrade performance and cause issues." })
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
+Session("01a2ab2f-1e5a-74d1-a198-e667a679c833")
 #2 Running Text("Fine again.")
 #2 Done Text("Fine again.")
-Session("01a2ab2f-1e5a-74d1-a198-e667a679c833")
 TurnEnded(Completed)
