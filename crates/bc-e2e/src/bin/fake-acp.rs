@@ -1,5 +1,6 @@
 //! Plays a recording of an agent that speaks the Agent Client Protocol. Started as "bin/kimi", it plays the one that
-//! "bin/kimi.fixture" names and writes every line it was told to "bin/kimi.told".
+//! "bin/kimi.fixture" names and writes the folder that it runs in to "bin/kimi.cwd" and every line it was told to
+//! "bin/kimi.told".
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 use std::io::{self, BufRead as _, BufReader, Write as _};
@@ -9,6 +10,11 @@ use std::{env, fs};
 fn main() -> Result<()> {
     let program = PathBuf::from(env::args_os().next().context("started without a name")?);
     let name = fs::read_to_string(program.with_extension("fixture"))?;
+    let cwd = env::current_dir()?;
+    fs::write(
+        program.with_extension("cwd"),
+        cwd.to_str().context("invalid working directory")?,
+    )?;
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../bc-engine-acp/tests/fixtures")
         .join(format!("{name}.ndjson"));

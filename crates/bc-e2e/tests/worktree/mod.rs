@@ -18,16 +18,21 @@ fn git(home: &Home, at: &str, args: &[&str]) -> String {
 /// Its project is a repository that ignores what the test agent leaves behind.
 fn repository(script: &str) -> Home {
     let home = Home::new(script);
+    commit(&home);
+    home
+}
+
+/// The first commit of its project.
+pub fn commit(home: &Home) {
     home.write(".gitconfig", "[user]\nname=Me\nemail=me@example.com\n");
     home.write("project/.gitignore", "order\npid-*\n");
     git(
-        &home,
+        home,
         "project",
         &["init", "--quiet", "--initial-branch=master"],
     );
-    git(&home, "project", &["add", "--all"]);
-    git(&home, "project", &["commit", "--quiet", "-m", "first"]);
-    home
+    git(home, "project", &["add", "--all"]);
+    git(home, "project", &["commit", "--quiet", "-m", "first"]);
 }
 
 fn start(n: u128, project: ProjectId) -> Call {

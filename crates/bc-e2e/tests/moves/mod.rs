@@ -1,6 +1,7 @@
 //! One thread that moves between the agents of several vendors, each as it was recorded.
 
 use super::support::*;
+use super::worktree::commit;
 use bc_proto::*;
 use serde_json::Value;
 use std::{fs, os::unix::fs::symlink};
@@ -81,8 +82,37 @@ fn opened(home: &Home, account: i64) -> Vec<Option<String>> {
         .collect()
 }
 
-fn moves(accounts: &[i64]) -> Home {
+/// Where its process ran, and what it was told about that.
+fn folders(home: &Home, account: i64) -> Vec<String> {
+    let (file, told) = match account {
+        CLAUDE => (format!("{CLAUDE_HOME}/launch.json"), None),
+        CODEX => (
+            format!("{CODEX_HOME}/launch.json"),
+            Some(format!("{CODEX_HOME}/told.ndjson")),
+        ),
+        _ => ("bin/kimi.cwd".into(), Some("bin/kimi.told".into())),
+    };
+    let told = told.map(|told| home.read(&told)).unwrap_or_default();
+    let mut folders = match serde_json::from_str::<Value>(&home.read(&file)) {
+        Ok(launch) => vec![launch["cwd"].as_str().unwrap().into()],
+        Err(_) => vec![home.read(&file)],
+    };
+    for line in told.lines() {
+        let line: Value = serde_json::from_str(line).unwrap();
+        folders.extend(line["params"]["cwd"].as_str().map(str::to_owned));
+    }
+    folders.dedup();
+    folders
+}
+
+fn moves(accounts: &[i64], worktree: bool) -> Home {
     let (mut home, mut w) = start();
+    let mut folder = home.path("project");
+    if worktree {
+        symlink("/usr/bin/git", home.path("bin/git")).unwrap();
+        commit(&home);
+        folder = home.path("project--worktrees/m1");
+    }
     let mut known: Vec<i64> = vec![];
     for (turn, account) in (1..).zip(accounts) {
         let again = known.contains(account);
@@ -94,7 +124,7 @@ fn moves(accounts: &[i64]) -> Home {
                 config: config(*account),
                 was: Prompt::default(),
                 prompt: "m1".into(),
-                worktree: false,
+                worktree,
             };
             assert_eq!(w.call(begin), Reply::Thread(T));
         } else {
@@ -103,6 +133,7 @@ fn moves(accounts: &[i64]) -> Home {
             assert_eq!(w.call(send(turn as u128, *account)), Reply::Done);
         }
         let t = w.ended();
+        assert_eq!(folders(&home, *account), [folder.to_str().unwrap()]);
         assert_eq!(t.page.turns.len(), turn);
         let end = t.page.turns.last().unwrap().end.as_ref().unwrap();
         assert_eq!(end.outcome, Outcome::Completed, "{accounts:?} {turn}");
@@ -122,21 +153,21 @@ fn moves(accounts: &[i64]) -> Home {
 
 #[test]
 fn claude_goes_on_after_codex() {
-    let home = moves(&[CLAUDE, CODEX, CLAUDE]);
+    let home = moves(&[CLAUDE, CODEX, CLAUDE], false);
     assert_eq!(opened(&home, CLAUDE), [Some(CLAUDE_SESSION.into())]);
     assert_eq!(opened(&home, CODEX), [None]);
 }
 
 #[test]
 fn codex_goes_on_after_claude() {
-    let home = moves(&[CODEX, CLAUDE, CODEX]);
+    let home = moves(&[CODEX, CLAUDE, CODEX], false);
     assert_eq!(opened(&home, CODEX), [None, Some(CODEX_SESSION.into())]);
     assert_eq!(opened(&home, CLAUDE), [None]);
 }
 
 #[test]
-fn every_agent_goes_on_with_its_own_part_after_two_others() {
-    let home = moves(&[CLAUDE, KIMI, CODEX, CLAUDE, KIMI, CODEX]);
+fn every_agent_goes_on_with_its_own_part_and_in_the_worktree_after_two_others() {
+    let home = moves(&[CLAUDE, KIMI, CODEX, CLAUDE, KIMI, CODEX], true);
     assert_eq!(opened(&home, CLAUDE), [Some(CLAUDE_SESSION.into())]);
     assert_eq!(opened(&home, CODEX), [None, Some(CODEX_SESSION.into())]);
     let kimi = opened(&home, KIMI);
