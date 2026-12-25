@@ -544,6 +544,7 @@ fn write(
                        spend before it gives up?"
                     .into(),
                 multi: false,
+                choices_only: false,
                 choices: vec![
                     choice("5 attempts", "Same as the other endpoints. A bulk import can still fail.", None),
                     choice("12 attempts", "Covers the two minutes. The slowest import takes 9 minutes.", Some("budget = 12\ncap = 90")),
@@ -553,6 +554,7 @@ fn write(
                 header: "Where".into(),
                 text: "Which endpoints should get it?".into(),
                 multi: true,
+                choices_only: false,
                 choices: vec![
                     choice("Bulk", "", None),
                     choice("Rows", "Rarely busy.", None),

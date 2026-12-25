@@ -22,6 +22,7 @@ fn question(multi: bool) -> Question {
         header: "Where".into(),
         text: "Which endpoints?".into(),
         multi,
+        choices_only: false,
         choices: ["Bulk", "Rows", "Files", "Users"]
             .into_iter()
             .map(|label| Choice {
@@ -687,12 +688,13 @@ fn yes_or_no() -> Question {
         header: "Urgent".into(),
         text: "Tell somebody right away?".into(),
         multi: false,
+        choices_only: true,
         choices: vec![choice("Yes"), choice("No")],
     }
 }
 
 #[gpui::test]
-fn a_yes_or_no_takes_no_other_words(cx: &mut TestAppContext) {
+fn a_question_with_fixed_choices_takes_no_other_words(cx: &mut TestAppContext) {
     let both = Ask::Questions(vec![yes_or_no(), question(false)]);
     let mut ui = Ui::open(cx, running(asks(vec![ask(3, both)])));
     assert!(ui.cx.debug_bounds("own-answer").is_none());
@@ -710,10 +712,21 @@ fn a_yes_or_no_takes_no_other_words(cx: &mut TestAppContext) {
     let answer = Answer::Choices(vec![vec!["No".into()], vec!["Bulk".into()]]);
     answered(&ui, 3, answer);
 
-    let mut described = yes_or_no();
-    described.choices[1].text = "It can wait until Monday.".into();
-    ui.live(asks(vec![ask(4, Ask::Questions(vec![described]))]));
+    // It is not the words that tell.
+    let mut open = yes_or_no();
+    open.choices_only = false;
+    ui.live(asks(vec![ask(4, Ask::Questions(vec![open]))]));
     assert!(ui.cx.debug_bounds("Something else").is_some());
+    for multi in [false, true] {
+        let mut fixed = question(multi);
+        fixed.choices_only = true;
+        ui.live(asks(vec![ask(
+            5 + i64::from(multi),
+            Ask::Questions(vec![fixed]),
+        )]));
+        assert!(ui.cx.debug_bounds("choice-3").is_some());
+        assert!(ui.cx.debug_bounds("own-answer").is_none());
+    }
 }
 
 #[gpui::test]
