@@ -96,6 +96,7 @@ impl Shell {
         } else {
             self.restore(window, cx);
         }
+        self.settle(window, cx);
         cx.notify();
     }
 
@@ -445,6 +446,7 @@ impl Shell {
                 .child(div().t14().bold().mb(px(8.)).child(*title))
                 .children(bindings.iter().map(|(key, label)| {
                     div()
+                        .debug_selector(|| format!("key {key}"))
                         .flex()
                         .gap(px(12.))
                         .py(px(3.))

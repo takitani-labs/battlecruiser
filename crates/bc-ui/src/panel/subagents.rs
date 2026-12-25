@@ -3,16 +3,15 @@
 mod list;
 mod tree;
 
-use super::View;
+use super::{About, Tab, View, make};
 use crate::format::{count, now};
-use crate::keys::{self, context};
-use crate::marks::{Mark, mark};
+use crate::keys;
 use crate::previews::Previews;
 use crate::store::{Conversation, ConversationEvent, Loaded, Store};
 use crate::subagent::state;
 use crate::theme::{HEIGHT, Themed as _};
 use crate::transcript::{Transcript, TranscriptEvent};
-use crate::widgets::{Clock, Look, Move, Type as _, action, button, field, icon, input, keycap};
+use crate::widgets::{Clock, Look, Move, Type as _, action, field, icon, input};
 use bc_proto::{ItemId, Status, Subagent};
 use gpui::{
     AnyView, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
@@ -24,6 +23,15 @@ use gpui_component::input::{InputEvent, InputState};
 use list::List;
 use std::time::Duration;
 
+pub const ABOUT: About = About {
+    tab: Tab::Subagents,
+    name: "Subagents",
+    icon: "bc/branches.svg",
+    key: "Ctrl+Shift+S",
+    says,
+    make: make::<Subagents>,
+};
+
 pub struct Subagents {
     thread: Entity<Conversation>,
     store: Entity<Store>,
@@ -32,8 +40,6 @@ pub struct Subagents {
     there: There,
     /// Until loading takes long enough for a word.
     wait: Option<Task<()>>,
-    /// The agent, while somebody has to answer it. The panel can lie over the question.
-    asks: Option<(Mark, String)>,
     list: Entity<List>,
     filter: Entity<InputState>,
     /// From one to what it started. The last one shows, or the list when there is none.
@@ -59,7 +65,7 @@ enum There {
 }
 
 /// How many run, or how many there are.
-pub fn says(thread: &Conversation, _: &Store) -> Option<SharedString> {
+fn says(thread: &Conversation, _: &Store) -> Option<SharedString> {
     let all = &thread.transcript()?.subagents;
     let running = all.iter().filter(|s| s.status == Status::Running).count();
     match (running, all.len()) {
@@ -101,7 +107,6 @@ impl View for Subagents {
             listening: None,
             there: There::Loading,
             wait: None,
-            asks: None,
             list,
             filter,
             steps: vec![],
@@ -149,16 +154,8 @@ impl Subagents {
             Loaded::Ready(t) if t.subagents.is_empty() => There::Nothing,
             Loaded::Ready(_) => There::Some,
         };
-        let oldest = t.and_then(|t| t.live.asks.iter().min_by_key(|ask| ask.id));
-        let asks = oldest.map(|open| {
-            let store = self.store.read(cx);
-            let config = store.thread(thread.thread()).map(|t| &t.config);
-            let account = config.and_then(|config| store.account(config.account));
-            let agent = account.map_or("The agent", |a| &a.agent);
-            (Mark::asks(&open.ask), agent.to_owned())
-        });
         let mut other = self.there != there;
-        let mut changed = other || self.asks != asks;
+        let mut changed = false;
         if let Some(t) = t {
             for step in &mut self.steps {
                 let entry = Subagent::find(&t.subagents, step.entry.id);
@@ -171,7 +168,6 @@ impl Subagents {
             }
         }
         self.there = there;
-        self.asks = asks;
         self.wait = (self.there == There::Loading).then(|| {
             cx.spawn(async move |this, cx| {
                 let short = Duration::from_millis(150);
@@ -404,38 +400,6 @@ impl Subagents {
             AnyView::from(step.inside.clone()).cached(StyleRefinement::default().size_full()),
         ))
     }
-
-    fn question(&self, sign: Mark, agent: &str, cx: &Context<Self>) -> Div {
-        let p = cx.palette();
-        div()
-            .h(px(HEIGHT + 8.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .pl(px(16.))
-            .pr(px(8.))
-            .border_t_1()
-            .border_color(p.line)
-            .t13()
-            .text_color(p.text_2)
-            .child(mark(sign, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .cut()
-                    .child(format!("{agent} is waiting for your answer")),
-            )
-            .child(
-                button("answer", "Answer", Look::Ghost, cx)
-                    .debug_selector(|| "answer from here".into())
-                    .px(px(8.))
-                    .child(keycap("Ctrl+J", cx))
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(keys::NextNeedsYou), cx)
-                    }),
-            )
-    }
 }
 
 impl Render for Subagents {
@@ -454,8 +418,7 @@ impl Render for Subagents {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::back))
             .when(self.steps.is_empty(), |d| {
-                d.key_context(context::SUBAGENTS)
-                    .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.go(Move::Up, cx)))
+                d.on_action(cx.listener(|s, _: &keys::Up, _, cx| s.go(Move::Up, cx)))
                     .on_action(cx.listener(|s, _: &keys::Down, _, cx| s.go(Move::Down, cx)))
                     .on_action(cx.listener(|s, _: &keys::PageUp, _, cx| s.go(Move::PageUp, cx)))
                     .on_action(cx.listener(|s, _: &keys::PageDown, _, cx| s.go(Move::PageDown, cx)))
@@ -468,7 +431,6 @@ impl Render for Subagents {
                     }))
             })
             .child(page)
-            .children((self.asks.as_ref()).map(|(sign, agent)| self.question(*sign, agent, cx)))
     }
 }
 

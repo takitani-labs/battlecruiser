@@ -1,7 +1,8 @@
-//! What can stand beside the conversation of the open thread. A tab has a variant of `Tab`, a line in `TABS` and its view
-//! in a file of its own. Where the panel stands and what has the focus is up to the shell.
+//! What can stand beside the conversation of the open thread. A tab has a variant of `Tab`, and a file of its own with its
+//! view and its `About`, which is a line in `TABS`. Where the panel stands and what has the focus is up to the shell.
 
 use crate::store::{Conversation, Store};
+use bc_proto::AskId;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Pixels, Render,
     SharedString, StyleRefinement, Styled as _, Subscription, Window,
@@ -36,14 +37,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 
 /// From left to right.
 pub const TABS: &[About] = &[
-    About {
-        tab: Tab::Subagents,
-        name: "Subagents",
-        icon: "bc/branches.svg",
-        key: "Ctrl+Shift+S",
-        says: subagents::says,
-        make: make::<subagents::Subagents>,
-    },
+    subagents::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]
@@ -72,6 +66,10 @@ pub trait View: Render + Focusable {
     /// It came into sight, or it goes out of it. Then it lets go of its subscriptions, its timers and whatever the
     /// daemon keeps open for it.
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>);
+
+    /// Somebody went to it with its key or a button, just before it gets the focus. A tab that only comes along with
+    /// another thread, or comes back with the room for it, does not hear this.
+    fn opened(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 }
 
 pub fn make<V: View>(
@@ -88,6 +86,7 @@ pub trait Made {
     fn view(&self) -> AnyView;
     fn focus_handle(&self, cx: &App) -> FocusHandle;
     fn shown(&self, shown: bool, window: &mut Window, cx: &mut App);
+    fn opened(&self, window: &mut Window, cx: &mut App);
 }
 
 impl<V: View> Made for Entity<V> {
@@ -104,6 +103,9 @@ impl<V: View> Made for Entity<V> {
     fn shown(&self, shown: bool, window: &mut Window, cx: &mut App) {
         self.update(cx, |view, cx| view.shown(shown, window, cx));
     }
+    fn opened(&self, window: &mut Window, cx: &mut App) {
+        self.update(cx, |view, cx| view.opened(window, cx));
+    }
 }
 
 pub struct Panel {
@@ -117,10 +119,12 @@ pub struct Panel {
     views: Vec<(Tab, Box<dyn Made>)>,
     /// As wide as the person wants it. A small window can have less room.
     pub width: Pixels,
-    /// What had the focus when it was opened, or covered that. `None` for the composer.
-    pub from: Option<FocusHandle>,
-    /// It has the focus only because it covered what had it.
-    pub pushed: bool,
+    /// What had the focus before, with the question if it was the card of one. `None` for the composer.
+    pub from: Option<(FocusHandle, Option<AskId>)>,
+    /// Whether it had room beside the conversation when that was last looked at.
+    pub room: bool,
+    /// It went with the room, because somebody used the conversation, and comes back with it.
+    pub back: Option<Tab>,
 }
 
 impl Panel {
@@ -134,7 +138,8 @@ impl Panel {
             views: Vec::new(),
             width,
             from: None,
-            pushed: false,
+            room: false,
+            back: None,
         }
     }
 
@@ -144,6 +149,10 @@ impl Panel {
 
     pub fn tab(&self) -> Option<Tab> {
         self.tab
+    }
+
+    pub fn about(&self) -> Option<&'static About> {
+        TABS.iter().find(|about| Some(about.tab) == self.tab)
     }
 
     /// What is in sight.
@@ -160,7 +169,7 @@ impl Panel {
     }
 
     /// Whether a tab says something else than before.
-    pub fn ask(&mut self, cx: &App) -> bool {
+    pub fn refresh(&mut self, cx: &App) -> bool {
         let store = self.store.read(cx);
         let thread = self.thread.as_ref().map(|thread| thread.read(cx));
         let said = TABS.iter().map(|tab| (tab.says)(thread?, store)).collect();
@@ -191,7 +200,7 @@ impl Panel {
             return;
         };
         if self.made().is_none()
-            && let Some(about) = TABS.iter().find(|about| about.tab == tab)
+            && let Some(about) = self.about()
         {
             let made = (about.make)(thread.clone(), self.store.clone(), window, cx);
             self.views.push((tab, made));

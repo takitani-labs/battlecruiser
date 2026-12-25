@@ -245,6 +245,10 @@ impl Pane {
         true
     }
 
+    pub fn ask(&self) -> Option<AskId> {
+        Some(self.current()?.card.as_ref()?.id)
+    }
+
     /// Goes to the ask as soon as the thread that was just opened has loaded, unless the person types or
     /// goes elsewhere before that.
     pub fn await_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -270,7 +274,7 @@ impl Pane {
                 card.type_answer(combined.clone().into());
             }
             self.set_text(self.answer.clone(), &combined, window, cx);
-            self.edit(place, Rope::default(), cx);
+            self.edit(place, Rope::default(), window, cx);
             self.restore_field(window, cx);
         }
         let draft = &mut self.local.entry(place).or_default().draft;

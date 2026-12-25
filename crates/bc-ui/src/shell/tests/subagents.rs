@@ -4,9 +4,8 @@ use super::*;
 use crate::panel::subagents::Subagents;
 use crate::panel::{Tab, subagents};
 use bc_proto::{
-    Activity, Append, Ask, AskId, CallError, Change, Content, End, ErrorCode, Item, ItemId, Live,
-    OpenAsk, Outcome, Page, Status, Subagent, Subagents as News, Tool, ToolKind, Transcript, Turn,
-    TurnId,
+    Activity, Append, CallError, Change, Content, End, ErrorCode, Item, ItemId, Outcome, Page,
+    Status, Subagent, Subagents as News, Tool, ToolKind, Transcript, Turn, TurnId,
 };
 use gpui::{Bounds, Pixels};
 use std::rc::Rc;
@@ -173,7 +172,7 @@ fn the_button_counts_those_that_run_or_all(cx: &mut TestAppContext) {
         let thread = app
             .shell
             .read_with(cx, |s, cx| s.pane.read(cx).thread().unwrap());
-        let says = thread.read_with(cx, |t, cx| subagents::says(t, store.read(cx)));
+        let says = thread.read_with(cx, |t, cx| (subagents::ABOUT.says)(t, store.read(cx)));
         assert_eq!(button, says.is_some());
         says.map(|says| says.to_string())
     };
@@ -181,7 +180,7 @@ fn the_button_counts_those_that_run_or_all(cx: &mut TestAppContext) {
     // Its key says that there are none, and Escape leaves.
     key(cx, KEY);
     assert_eq!(app.tab(cx), Some(Tab::Subagents));
-    focused(cx, "Subagents");
+    focused(cx, context::PANEL);
     key(cx, "enter down escape");
     focused(cx, context::COMPOSER);
     app.news(vec![agent(2000, 0, RUNS), agent(2001, 0, RUNS)], vec![], cx);
@@ -607,6 +606,33 @@ fn a_hidden_tab_lets_go_of_everything(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn one_that_is_open_goes_and_comes_with_the_room(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS)]);
+    key(cx, &format!("{KEY} enter"));
+    app.give(2000, inside(2000, None), cx);
+    key(cx, "home down down down");
+    let at = app.place(cx);
+    // Who reads it keeps it.
+    for size in [TILED, WIDE] {
+        resize(cx, size);
+        focused(cx, context::PANEL);
+        assert_eq!(app.place(cx), at);
+    }
+    // Who writes does not hear of it.
+    press(cx, "field");
+    resize(cx, TILED);
+    assert_eq!(app.tab(cx), None);
+    assert!(app.asked().contains(&Call::Close {
+        thread: ThreadId(2000)
+    }));
+    focused(cx, context::COMPOSER);
+    resize(cx, WIDE);
+    app.give(2000, inside(2000, None), cx);
+    assert_eq!(app.place(cx), at);
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
 fn the_conversation_says_what_it_does_and_opens_it_in_the_panel(cx: &mut TestAppContext) {
     for width in [WIDE, TILED] {
         let (app, cx) = open(cx, width, &[agent(2000, 0, RUNS), agent(2001, 0, RUNS)]);
@@ -646,39 +672,4 @@ fn the_conversation_says_what_it_does_and_opens_it_in_the_panel(cx: &mut TestApp
         press(cx, "back 0");
         focused(cx, "Input");
     }
-}
-
-#[gpui::test]
-fn it_never_hides_that_the_thread_asks(cx: &mut TestAppContext) {
-    let (app, cx) = open(cx, TILED, &[agent(2000, 0, RUNS)]);
-    let answer = "answer from here";
-    key(cx, KEY);
-    assert!(place(cx, answer).is_none());
-    let asks = |open: bool| Live {
-        activity: Activity::Working,
-        asks: Vec::from_iter(open.then(|| OpenAsk {
-            id: AskId(8),
-            ask: Ask::Approval {
-                title: "Run a command".into(),
-                subject: "ls".into(),
-                reason: String::new(),
-            },
-        })),
-        ..Default::default()
-    };
-    app.live(asks(true), cx);
-    assert!(place(cx, answer).is_some());
-    key(cx, "enter");
-    app.give(2000, inside(2000, None), cx);
-    // Also over what one does, and its key and its button both lead there.
-    assert!(place(cx, answer).is_some());
-    press(cx, answer);
-    assert_eq!(app.tab(cx), None);
-    focused(cx, context::CARD);
-    key(cx, KEY);
-    key(cx, "ctrl-j");
-    focused(cx, context::CARD);
-    key(cx, KEY);
-    app.live(asks(false), cx);
-    assert!(place(cx, answer).is_none());
 }

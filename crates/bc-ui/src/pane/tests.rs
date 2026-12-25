@@ -319,6 +319,20 @@ impl<'a> Ui<'a> {
         self.update(|pane, _, _| pane.current().unwrap().draft.fault())
     }
 
+    /// Counts how often the pane tells the window from now on that it does not close.
+    fn refusals(&mut self) -> Rc<Cell<usize>> {
+        let told = Rc::new(Cell::new(0));
+        let count = told.clone();
+        let heard = move |_, event: &PaneEvent, _: &mut App| {
+            if matches!(event, PaneEvent::Refused) {
+                count.set(count.get() + 1);
+            }
+        };
+        let pane = self.pane.clone();
+        self.cx.update(|_, cx| cx.subscribe(&pane, heard).detach());
+        told
+    }
+
     fn focused(&mut self) -> bool {
         self.update(|pane, window, cx| pane.field.focus_handle(cx).is_focused(window))
     }

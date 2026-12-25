@@ -1,4 +1,4 @@
-//! The open thread: header, transcript, status line and composer.
+//! The open thread: transcript, status line and composer.
 
 mod card;
 mod message;
@@ -23,7 +23,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState, RopeExt as _};
 use message::Draft;
 use settings::Menu;
-use status::{Press, StatusLine, Stopping};
+use status::{StatusLine, Stop, Stopping};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -43,6 +43,8 @@ impl Showing {
 }
 
 pub enum PaneEvent {
+    /// The window did not close. The reason stands in the composer.
+    Refused,
     Started(ThreadId),
     Pictures(Vec<Photo>, usize),
     Subagent(ItemId),
@@ -161,12 +163,12 @@ impl Pane {
                     }
                 },
             ),
-            cx.subscribe(&field, |this, field, event, cx| {
+            cx.subscribe_in(&field, window, |this, field, event, window, cx| {
                 if matches!(event, InputEvent::Change)
                     && let Some(place) = this.place()
                 {
                     this.awaiting = false;
-                    this.edit(place, field.read(cx).text().clone(), cx);
+                    this.edit(place, field.read(cx).text().clone(), window, cx);
                 }
             }),
             cx.subscribe(&answer, |this, field, event, cx| {
@@ -179,14 +181,9 @@ impl Pane {
                     cx.notify();
                 }
             }),
-            cx.subscribe_in(&status, window, |this, _, press, window, cx| match press {
-                Press::Stop { force } => {
-                    this.stop(*force, cx);
-                    this.focus_composer(window, cx);
-                }
-                Press::Answer => {
-                    this.go_to_ask(window, cx);
-                }
+            cx.subscribe_in(&status, window, |this, _, stop: &Stop, window, cx| {
+                this.stop(stop.force, cx);
+                this.focus_composer(window, cx);
             }),
         ];
         let pane = cx.weak_entity();
@@ -274,20 +271,23 @@ impl Pane {
         if self.store.read(cx).link() != &Link::Online
             && !self.local.values().any(|s| s.draft.pending())
         {
-            self.close = Close::Refused;
+            self.refuse(Close::Refused, cx);
             return false;
         }
         let _timer = cx.spawn(async move |this, cx| {
             let second = std::time::Duration::from_secs(1);
             cx.background_executor().timer(second).await;
-            let _ = this.update(cx, |this, cx| {
-                this.close = Close::Refused;
-                cx.notify();
-            });
+            let _ = this.update(cx, |this, cx| this.refuse(Close::Refused, cx));
         });
         self.close = Close::Waiting { _timer };
         self.sync_drafts(cx);
         false
+    }
+
+    fn refuse(&mut self, close: Close, cx: &mut Context<Self>) {
+        self.close = close;
+        cx.emit(PaneEvent::Refused);
+        cx.notify();
     }
 
     /// Why the window did not close.

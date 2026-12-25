@@ -402,9 +402,15 @@ impl Pane {
         self.close_if_saved(window, cx);
     }
 
-    pub(super) fn edit(&mut self, place: Place, text: Rope, cx: &mut Context<Self>) {
+    pub(super) fn edit(
+        &mut self,
+        place: Place,
+        text: Rope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.local.entry(place).or_default().draft.edit(text);
-        self.keep_config(cx);
+        self.sync_settings(window, cx);
         self.forget_refusal();
         cx.notify();
         if matches!(self.close, Close::Waiting { .. }) {
@@ -453,7 +459,7 @@ impl Pane {
     fn not_saved(&mut self, place: Place, why: String, cx: &mut Context<Self>) {
         self.local.entry(place).or_default().draft.refused = Some(why);
         if matches!(self.close, Close::Waiting { .. }) {
-            self.close = Close::Refused;
+            self.refuse(Close::Refused, cx);
         }
         cx.notify();
     }
