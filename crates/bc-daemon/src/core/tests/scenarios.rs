@@ -632,7 +632,7 @@ fn a_draft_is_replaced_only_by_a_window_that_knew_it() {
             (message(n + 1, "m"), "", Some("")),
         ] {
             let saved = match &call {
-                Call::SaveDraft { prompt, .. } if prompt.text == draft => Some(Reply::Done),
+                Call::SaveDraft { prompt, .. } if prompt.prompt.text == draft => Some(Reply::Done),
                 Call::SaveDraft { .. } => Some(Reply::Draft(draft.into())),
                 _ => None,
             };
@@ -759,7 +759,7 @@ fn invalid_messages_do_not_start_a_turn_or_clear_the_draft() {
     c.ok(Call::SaveDraft {
         place,
         was: Prompt::default(),
-        prompt: draft.clone(),
+        prompt: draft.clone().into(),
     });
     let start = |prompt| Call::Start {
         project: P,
@@ -793,7 +793,10 @@ fn invalid_messages_do_not_start_a_turn_or_clear_the_draft() {
             ErrorCode::NotAPicture
         );
     }
-    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(draft.clone()));
+    assert_eq!(
+        c.ok(Call::Draft { place }),
+        Reply::Draft(draft.clone().into())
+    );
     assert_eq!(
         c.ok(start(Prompt {
             text: String::new(),

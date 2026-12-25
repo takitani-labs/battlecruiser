@@ -62,10 +62,10 @@ fn pictures_survive_restart_and_a_missing_file_returns_the_whole_message() {
     assert_eq!(t.page.items[0].content, Content::User(first));
     assert!(t.live.pending.is_empty());
     let place = Place::Thread(T);
-    let draft = Prompt {
+    let draft = Draft::from(Prompt {
         text: String::new(),
         pictures: vec![png],
-    };
+    });
     assert_eq!(
         w.call(Call::SaveDraft {
             place,

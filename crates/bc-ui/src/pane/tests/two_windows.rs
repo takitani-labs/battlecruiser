@@ -2,7 +2,7 @@ use super::sending::{disconnect, reconnect};
 use super::*;
 use crate::previews::tests::{photo, png};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use bc_proto::{PictureId, Prompt, RequestId};
+use bc_proto::{Draft, PictureId, Prompt, RequestId};
 use sha2::{Digest as _, Sha256};
 use std::collections::{HashMap, HashSet};
 
@@ -59,10 +59,12 @@ struct World {
     cx: TestAppContext,
     random: u64,
     peers: [Peer; 2],
-    drafts: HashMap<Place, Prompt>,
+    drafts: HashMap<Place, Draft>,
     accepted: HashSet<RequestId>,
     sent: Vec<(Place, Prompt)>,
     things: Vec<Thing>,
+    /// Where the person wants the new thread, since they wrote what is in its draft.
+    chosen: Option<bool>,
     /// The only window that is used, until all is at rest and the other one takes over.
     single: Option<usize>,
 }
@@ -76,9 +78,9 @@ impl World {
     }
 
     /// Replaces the draft that the window knew.
-    fn replace(&mut self, by: usize, place: Place, was: &Prompt, prompt: &Prompt) -> bool {
+    fn replace(&mut self, by: usize, place: Place, was: &Prompt, prompt: &Draft) -> bool {
         let now = self.drafts.entry(place).or_default();
-        let known = now == was;
+        let known = now.prompt == *was;
         if known && now != prompt {
             *now = prompt.clone();
             let other = &mut self.peers[1 - by];
@@ -91,13 +93,13 @@ impl World {
         known
     }
 
-    fn draft(&self, place: Place) -> Prompt {
+    fn draft(&self, place: Place) -> Draft {
         self.drafts.get(&place).cloned().unwrap_or_default()
     }
 
     fn accept(&mut self, by: usize, request: RequestId, place: Place, was: &Prompt, new: Prompt) {
         if self.accepted.insert(request) {
-            self.replace(by, place, was, &Prompt::default());
+            self.replace(by, place, was, &Draft::default());
             self.sent.push((place, new));
         }
     }
@@ -128,6 +130,7 @@ impl World {
             }
             Call::Picture { small: true, .. } => Ok(Reply::Data(BASE64_STANDARD.encode(png(0)))),
             Call::Open { .. } => Ok(Reply::Opened(Default::default())),
+            Call::InRepository { .. } => Ok(Reply::InRepository(true)),
             Call::Draft { place } => Ok(Reply::Draft(self.draft(place))),
             Call::SaveDraft { place, was, prompt } => {
                 let saved = self.replace(by, place, &was, &prompt);
@@ -155,9 +158,19 @@ impl World {
                 project,
                 was,
                 prompt,
+                worktree,
                 ..
             } => {
-                self.accept(by, request, Place::NewIn(project), &was, prompt);
+                let place = Place::NewIn(project);
+                let shown = self.peers[by]
+                    .ui
+                    .update(|p, _, _| p.local[&place].in_worktree());
+                assert_eq!(shown == Some(true), worktree);
+                if self.single.is_some() {
+                    assert_eq!(self.chosen.unwrap_or(worktree), worktree);
+                }
+                self.chosen = None;
+                self.accept(by, request, place, &was, prompt);
                 Ok(Reply::Thread(TWO))
             }
             _ => Ok(Reply::Done),
@@ -246,6 +259,9 @@ impl World {
     }
 
     fn remove(&mut self, prompt: &Prompt, place: Place) {
+        if place == NEW.place() {
+            self.chosen = None;
+        }
         for thing in &mut self.things {
             if thing.place == place && thing.what.times(prompt) > 0 {
                 thing.removed = true;
@@ -324,6 +340,12 @@ impl World {
                 let count = 1 + self.pick(3);
                 self.read(any, count);
                 format!("lets {any} read {count}")
+            }
+            31..=33 if open && here == NEW.place() && !ui.text().is_empty() => {
+                ui.keys("ctrl-shift-w");
+                let place = ui.update(|p, _, _| p.current().unwrap().in_worktree());
+                self.chosen = place.or(self.chosen);
+                format!("chooses {place:?}")
             }
             28 if used.is_some() => {
                 self.rest();
@@ -432,6 +454,7 @@ fn simulate(cx: &mut TestAppContext, seed: u64, single: Option<usize>) {
         accepted: HashSet::new(),
         sent: Vec::new(),
         things: Vec::new(),
+        chosen: None,
         single,
     };
     let story: Vec<_> = (0..100).map(|_| world.step()).collect();
@@ -441,9 +464,13 @@ fn simulate(cx: &mut TestAppContext, seed: u64, single: Option<usize>) {
         let ui = &mut world.peers[by].ui;
         if ui.fault().is_none() {
             let place = ui.update(|p, _, _| p.place()).unwrap();
-            let prompt = ui.update(|p, _, _| p.current().unwrap().draft.prompt());
-            assert_eq!(prompt, world.draft(place), "{by} shows it\n{story}");
+            let draft = ui.update(|p, _, _| p.current().unwrap().draft.kept());
+            assert_eq!(draft, world.draft(place), "{by} shows it\n{story}");
         }
+    }
+    let new = world.draft(NEW.place());
+    if single.is_some() && world.chosen.is_some() && !new.prompt.is_empty() {
+        assert_eq!(new.worktree, world.chosen, "{story}");
     }
     for by in 0..2 {
         // A message without an answer becomes a draft.
@@ -451,7 +478,10 @@ fn simulate(cx: &mut TestAppContext, seed: u64, single: Option<usize>) {
         world.close(by);
         world.rest();
     }
-    let drafts = world.drafts.iter().map(|(place, prompt)| (*place, prompt));
+    let drafts = world
+        .drafts
+        .iter()
+        .map(|(place, draft)| (*place, &draft.prompt));
     let sent = world.sent.iter().map(|(place, prompt)| (*place, prompt));
     let prompts: Vec<_> = drafts.chain(sent).collect();
     let story = format!(

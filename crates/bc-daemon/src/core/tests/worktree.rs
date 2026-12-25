@@ -137,7 +137,7 @@ fn there_is_no_thread_before_its_worktree() {
     assert_eq!(c.row().title, "fix it");
     assert_eq!(
         c.ok(Call::Draft { place: NEW }),
-        Reply::Draft(Prompt::default())
+        Reply::Draft(Draft::default())
     );
 
     // The folder of a worktree that was removed belongs to its thread too.

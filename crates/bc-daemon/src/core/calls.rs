@@ -58,7 +58,7 @@ impl Core {
                 _ => (Place::Thread(id), Reply::Done),
             };
             // The window may have stored it again since then.
-            self.draft(token.0, place, was, Prompt::default())?;
+            self.draft(token.0, place, was, Draft::default())?;
             self.reply(token, Ok(reply));
             return Ok(());
         }
@@ -106,7 +106,7 @@ impl Core {
                         if account != r.row.config.account {
                             result = Some(Err(error(ErrorCode::OtherAccount)));
                         } else {
-                            c.draft(token.0, Place::Thread(id), &was, Prompt::default())?;
+                            c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
                             r.send(c, token.0, request, prompt)?;
                         }
                     }
@@ -291,7 +291,7 @@ impl Core {
                 {
                     Err(error(ErrorCode::NotFound))
                 } else {
-                    db::save_draft(&self.db, Place::NewIn(project), &Prompt::default())?;
+                    db::save_draft(&self.db, Place::NewIn(project), &Draft::default())?;
                     self.push(None, ServerMsg::ProjectGone(project));
                     Ok(Reply::Done)
                 }
@@ -333,7 +333,7 @@ impl Core {
                 self.now,
                 worktree.map(db::json).transpose()?
             ])?;
-        self.draft(by, Place::NewIn(project), &was, Prompt::default())?;
+        self.draft(by, Place::NewIn(project), &was, Draft::default())?;
         self.push_project(project)?;
         self.edit(id, |r, c| r.send(c, by, request, prompt))?;
         Ok(id)
@@ -397,16 +397,16 @@ impl Core {
         Ok(())
     }
 
-    /// Replaces the draft that the client knew. Any other one stays and is returned.
+    /// Replaces the draft that the client knew. One with another prompt stays and is returned.
     fn draft(
         &mut self,
         by: Client,
         place: Place,
         was: &Prompt,
-        prompt: Prompt,
-    ) -> Sql<Option<Prompt>> {
+        prompt: Draft,
+    ) -> Sql<Option<Draft>> {
         let now = db::draft(&self.db, place)?;
-        if now != *was {
+        if now.prompt != *was {
             return Ok(Some(now));
         }
         if now != prompt {

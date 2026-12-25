@@ -5,8 +5,8 @@ use crate::format;
 use crate::keys::{self, context, in_part};
 use crate::store::{Answered, CallFailed, DraftNews};
 use bc_proto::{
-    Call, Config, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture, Place, Prompt, Reply,
-    RequestId, State,
+    Call, Config, Draft as Kept, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture, Place,
+    Prompt, Reply, RequestId, State,
 };
 use gpui::{App, Context, Entity, EntityInputHandler as _, Focusable as _, KeyDownEvent, Window};
 use gpui_component::input::{InputState, Rope};
@@ -31,6 +31,8 @@ enum Delivery {
 pub(super) struct Draft {
     pub text: Rope,
     pub tiles: Vec<Tile>,
+    /// Whether the new thread gets a worktree: what the person chose, or saw when it was saved.
+    pub worktree: Option<bool>,
     /// Enter was pressed. It goes out by itself as soon as the daemon has all of its pictures.
     pub hold: Option<Config>,
     pub revision: u64,
@@ -44,12 +46,12 @@ pub(super) struct Draft {
     /// Some of it is only here, as far as this window knows.
     pub dirty: bool,
     refused: Option<String>,
-    /// The daemon's prompt, as far as this window knows.
-    stored: Prompt,
+    /// What the daemon has, as far as this window knows.
+    stored: Kept,
     /// On its way there.
-    saving: Option<Prompt>,
+    saving: Option<Kept>,
     /// The connection broke while this was on its way. The next load tells whether it arrived.
-    lost: Option<Prompt>,
+    lost: Option<Kept>,
     pub loaded: bool,
     loading: bool,
     /// What came back while a message was on its way.
@@ -89,6 +91,19 @@ impl Draft {
 
     fn matches(&self, prompt: &Prompt) -> bool {
         self.text == prompt.text.as_str() && self.pictures().eq(prompt.pictures.iter().copied())
+    }
+
+    pub fn kept(&self) -> Kept {
+        let prompt = self.prompt();
+        Kept {
+            worktree: self.worktree.filter(|_| !prompt.is_empty()),
+            prompt,
+        }
+    }
+
+    fn is_kept(&self, kept: &Kept) -> bool {
+        let Kept { prompt, worktree } = kept;
+        self.matches(prompt) && (prompt.is_empty() || self.worktree == *worktree)
     }
 
     /// Asked again when the message goes out. What is still being read may be here already.
@@ -139,6 +154,12 @@ impl Draft {
         self.changed();
     }
 
+    /// The message is the same one, so what is known about its way stays.
+    pub fn choose_worktree(&mut self, worktree: bool) {
+        self.worktree = Some(worktree);
+        self.dirty |= !self.is_kept(&self.stored);
+    }
+
     pub fn changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         // Enter was pressed for something else.
@@ -169,8 +190,8 @@ impl Draft {
     /// it arrived.
     fn settle(&mut self, prompt: &Prompt) {
         if matches!(self.delivery, Delivery::Unanswered(_)) {
-            if self.stored != *prompt {
-                if self.matches(&self.stored) {
+            if self.stored.prompt != *prompt {
+                if self.matches(&self.stored.prompt) {
                     self.delivery = Delivery::Editing;
                 }
             } else if !prompt.is_empty() {
@@ -180,7 +201,7 @@ impl Draft {
     }
 
     /// The daemon has this now. Each part that is news is joined with what was changed here since the last news.
-    fn take(&mut self, news: &Prompt) {
+    fn take(&mut self, news: &Kept) {
         if self.sending().is_some() {
             // The message may remove it. The next load is answered after that.
             self.loaded = false;
@@ -189,38 +210,44 @@ impl Draft {
         if self.stored == *news {
             return;
         }
-        let before = self.prompt();
+        let before = self.kept();
         // A message without an answer may never have arrived, so all of it counts as written here.
         let was = match self.delivery {
-            Delivery::Unanswered(_) => Prompt::default(),
+            Delivery::Unanswered(_) => Kept::default(),
             _ => self.stored.clone(),
         };
         let sent = self.saving.as_ref().or(self.lost.as_ref());
-        let known = |same: fn(&Prompt, &Prompt) -> bool| {
+        let known = |same: fn(&Kept, &Kept) -> bool| {
             same(&self.stored, news) || sent.is_some_and(|sent| same(sent, news))
         };
-        let same_text = known(|a, b| a.text == b.text);
-        let same_pictures = known(|a, b| a.pictures == b.pictures);
-        if !same_text && before.text != news.text {
-            self.text = if before.text == was.text {
-                Rope::from(news.text.as_str())
+        let same_text = known(|a, b| a.prompt.text == b.prompt.text);
+        let same_pictures = known(|a, b| a.prompt.pictures == b.prompt.pictures);
+        let same_worktree = known(|a, b| a.worktree == b.worktree);
+        let (mine, theirs) = (&before.prompt.text, &news.prompt.text);
+        if !same_text && mine != theirs {
+            self.text = if *mine == was.prompt.text {
+                Rope::from(theirs.as_str())
             } else {
-                Rope::from(join(&news.text, &before.text).as_str())
+                Rope::from(join(theirs, mine).as_str())
             };
         }
         if !same_pictures {
-            merge(&mut self.tiles, &was.pictures, &news.pictures);
+            merge(&mut self.tiles, &was.prompt.pictures, &news.prompt.pictures);
         }
-        if self.prompt() != before {
+        // Nobody can join these two, so what was chosen here since then stays.
+        if !same_worktree && self.worktree == was.worktree {
+            self.worktree = news.worktree;
+        }
+        if self.kept() != before {
             self.changed();
         }
         self.saved(news.clone());
     }
 
-    fn saved(&mut self, prompt: Prompt) {
-        self.dirty = !self.matches(&prompt) || !self.returned.is_empty();
+    fn saved(&mut self, kept: Kept) {
+        self.dirty = !self.is_kept(&kept) || !self.returned.is_empty();
         self.refused = None;
-        self.stored = prompt;
+        self.stored = kept;
     }
 
     fn prepend(&mut self, prompt: &Prompt) {
@@ -259,7 +286,7 @@ impl Draft {
         };
         self.delivery = Delivery::Sending(request);
         let last = self.saving.as_ref().or(self.lost.as_ref());
-        let was = last.unwrap_or(&self.stored).clone();
+        let was = last.unwrap_or(&self.stored).prompt.clone();
         Some(match place {
             Place::Thread(thread) => Call::Send {
                 request,
@@ -354,29 +381,29 @@ impl Pane {
         let draft = &mut local.draft;
         let before = draft.revision;
         match news {
-            DraftNews::Changed(prompt) => draft.take(prompt),
+            DraftNews::Changed(kept) => draft.take(kept),
             DraftNews::Loaded(result) => {
                 draft.loading = false;
                 if matches!(result, Err(CallFailed::Unanswered)) {
                     return;
                 }
                 draft.loaded = true;
-                if let Ok(Reply::Draft(prompt)) = result {
-                    if draft.lost.as_ref() == Some(prompt) {
-                        draft.saved(prompt.clone());
+                if let Ok(Reply::Draft(kept)) = result {
+                    if draft.lost.as_ref() == Some(kept) {
+                        draft.saved(kept.clone());
                     }
-                    draft.settle(prompt);
-                    draft.take(prompt);
+                    draft.settle(&kept.prompt);
+                    draft.take(kept);
                 }
                 draft.lost = None;
             }
-            DraftNews::Saved(Ok(Reply::Draft(prompt))) => {
-                draft.take(prompt);
+            DraftNews::Saved(Ok(Reply::Draft(kept))) => {
+                draft.take(kept);
                 draft.saving = None;
             }
             DraftNews::Saved(Ok(_)) => {
-                if let Some(text) = draft.saving.take() {
-                    draft.saved(text);
+                if let Some(kept) = draft.saving.take() {
+                    draft.saved(kept);
                 }
             }
             DraftNews::Saved(Err(CallFailed::Refused(error))) => {
@@ -433,7 +460,9 @@ impl Pane {
 
     pub(super) fn sync_draft(&mut self, place: Place, cx: &mut Context<Self>) {
         let here = self.place() == Some(place);
-        let draft = &mut self.local.entry(place).or_default().draft;
+        let local = self.local.entry(place).or_default();
+        let seen = local.in_worktree().filter(|_| !local.draft.is_blank());
+        let draft = &mut local.draft;
         if matches!(self.close, Close::Waiting { .. }) {
             draft.keep_unanswered();
         }
@@ -447,17 +476,18 @@ impl Pane {
         if bytes > MAX_TEXT {
             return self.not_saved(place, too_long(bytes), cx);
         }
-        let prompt = draft.prompt();
+        draft.worktree = draft.worktree.or(seen);
+        let kept = draft.kept();
         let call = Call::SaveDraft {
             place,
-            was: draft.stored.clone(),
-            prompt: prompt.clone(),
+            was: draft.stored.prompt.clone(),
+            prompt: kept.clone(),
         };
         if self
             .store
             .update(cx, |store, _| store.draft(place, call, DraftNews::Saved))
         {
-            draft.saving = Some(prompt);
+            draft.saving = Some(kept);
         }
     }
 
@@ -587,7 +617,7 @@ impl Pane {
 
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
         let local = self.local.entry(place).or_default();
-        let worktree = local.start.in_worktree() == Some(true);
+        let worktree = local.in_worktree() == Some(true);
         let draft = &mut local.draft;
         let previous = draft.delivery;
         let Some(call) = draft.begin(place, config, worktree) else {

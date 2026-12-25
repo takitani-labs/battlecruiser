@@ -28,6 +28,26 @@ impl<T: Into<String>> From<T> for Prompt {
     }
 }
 
+/// What was not sent yet.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Draft {
+    #[serde(flatten)]
+    pub prompt: Prompt,
+    /// For a thread that is not started: whether it gets a worktree, once the person has seen that. It goes with the
+    /// prompt, so an empty one has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<bool>,
+}
+
+impl<T: Into<Prompt>> From<T> for Draft {
+    fn from(prompt: T) -> Self {
+        Self {
+            prompt: prompt.into(),
+            worktree: None,
+        }
+    }
+}
+
 /// A picture that the daemon keeps.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Picture {

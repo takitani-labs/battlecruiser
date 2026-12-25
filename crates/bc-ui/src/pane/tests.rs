@@ -368,7 +368,7 @@ impl<'a> Ui<'a> {
         else {
             panic!("{call:?}")
         };
-        assert_eq!((at, prompt.text.as_str()), (place, expected));
+        assert_eq!((at, &*prompt.prompt.text), (place, expected));
         id
     }
 

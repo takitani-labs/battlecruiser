@@ -78,7 +78,7 @@ pub enum ServerMsg {
     /// Another client changed the draft of this place.
     Draft {
         place: Place,
-        prompt: Prompt,
+        prompt: Draft,
     },
     /// Whether a program is in front in the shell of this thread. A new client hears of each where one is.
     Program {

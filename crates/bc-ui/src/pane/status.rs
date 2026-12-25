@@ -316,7 +316,14 @@ impl Pane {
         let line = match t {
             Some(t) => describe(t, &self.agent(cx), ask, next),
             None if self.makes_worktree() => Line::Worktree,
-            None => next.map_or(Line::Idle, Line::Next),
+            None => {
+                let all: Vec<_> = self.starts_elsewhere().into_iter().chain(next).collect();
+                if all.is_empty() {
+                    Line::Idle
+                } else {
+                    Line::Next(all.join(" "))
+                }
+            }
         };
         self.status.update(cx, |status, cx| {
             status.line = line;

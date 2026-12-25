@@ -250,7 +250,7 @@ fn calls() -> Vec<(Call, bool)> {
     let save = |place| Call::SaveDraft {
         place,
         was: Prompt::default(),
-        prompt: Prompt::default(),
+        prompt: Draft::default(),
     };
     vec![
         (Call::Watch, true),

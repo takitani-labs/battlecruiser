@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/phones.sql"),
     include_str!("db/sessions.sql"),
     include_str!("db/worktree.sql"),
+    include_str!("db/drafts.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -274,21 +275,34 @@ fn prompt(r: &Row<'_>, i: usize) -> Result<Prompt> {
     })
 }
 
-pub fn draft(db: &Connection, place: Place) -> Result<Prompt> {
-    db.prepare_cached("SELECT text,pictures FROM drafts WHERE place=?")?
-        .query_row([json(&place)?], |r| prompt(r, 0))
+pub fn draft(db: &Connection, place: Place) -> Result<Draft> {
+    db.prepare_cached("SELECT text,pictures,worktree FROM drafts WHERE place=?")?
+        .query_row([json(&place)?], |r| {
+            Ok(Draft {
+                prompt: prompt(r, 0)?,
+                worktree: r.get(2)?,
+            })
+        })
         .optional()
         .map(Option::unwrap_or_default)
 }
 
-pub fn save_draft(db: &Connection, place: Place, prompt: &Prompt) -> Result<()> {
+pub fn save_draft(db: &Connection, place: Place, draft: &Draft) -> Result<()> {
     let place = json(&place)?;
+    let Draft { prompt, worktree } = draft;
     if prompt.is_empty() {
         db.prepare_cached("DELETE FROM drafts WHERE place=?")?
             .execute([place])?;
     } else {
-        db.prepare_cached("INSERT OR REPLACE INTO drafts(place,text,pictures) VALUES(?,?,?)")?
-            .execute(params![place, prompt.text, json(&prompt.pictures)?])?;
+        db.prepare_cached(
+            "INSERT OR REPLACE INTO drafts(place,text,pictures,worktree) VALUES(?,?,?,?)",
+        )?
+        .execute(params![
+            place,
+            prompt.text,
+            json(&prompt.pictures)?,
+            worktree
+        ])?;
     }
     Ok(())
 }
@@ -450,7 +464,7 @@ fn version_one_keeps_every_item_and_adds_empty_picture_lists() {
     std::fs::write(&backup, "half a copy").unwrap();
 
     let db = open(&path).unwrap();
-    assert_eq!(draft(&db, place).unwrap(), Prompt::from(tricky));
+    assert_eq!(draft(&db, place).unwrap(), Draft::from(tricky));
     assert_eq!(
         pending(&db, ThreadId(1)).unwrap(),
         [Pending {

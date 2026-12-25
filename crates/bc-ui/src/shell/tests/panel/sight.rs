@@ -28,7 +28,13 @@ fn written_elsewhere(app: &Fixture, cx: &mut VisualTestContext) {
         ..Default::default()
     };
     let place = Place::Thread(ONE);
-    app.push(ServerMsg::Draft { place, prompt }, cx);
+    app.push(
+        ServerMsg::Draft {
+            place,
+            prompt: prompt.into(),
+        },
+        cx,
+    );
 }
 
 #[gpui::test]

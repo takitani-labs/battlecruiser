@@ -547,7 +547,7 @@ fn a_change_of_pictures_alone_replaces_the_draft_in_other_windows() {
     let save = |was: &Prompt, prompt: &Prompt| Call::SaveDraft {
         place,
         was: was.clone(),
-        prompt: prompt.clone(),
+        prompt: prompt.clone().into(),
     };
     let blank = Prompt::default();
     assert_eq!(c.ok(save(&blank, &first)), Reply::Done);
@@ -556,23 +556,68 @@ fn a_change_of_pictures_alone_replaces_the_draft_in_other_windows() {
         c.apply(Input::Hello(client, PROTO));
         c.apply(Input::Call(Token(client, 1), Call::Watch));
     }
-    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(first.clone()));
+    assert_eq!(
+        c.ok(Call::Draft { place }),
+        Reply::Draft(first.clone().into())
+    );
     let out = c.call_as(2, save(&first, &second));
     assert!(matches!(&out[..], [Out::Send(to, msg), _]
-        if to == &[2] && **msg == ServerMsg::Draft {place, prompt: second.clone()}));
+        if to == &[2] && **msg == ServerMsg::Draft {place, prompt: second.clone().into()}));
     assert_eq!(reply(out, 2), Ok(Reply::Done));
     let stale = c.apply(Input::Call(Token(2, 3), save(&first, &blank)));
     assert_eq!(stale.len(), 1);
-    assert_eq!(reply(stale, 3), Ok(Reply::Draft(second.clone())));
+    assert_eq!(reply(stale, 3), Ok(Reply::Draft(second.clone().into())));
     let spaces = Prompt::from("  ");
     assert_eq!(c.ok(save(&second, &spaces)), Reply::Done);
-    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(spaces.clone()));
+    assert_eq!(
+        c.ok(Call::Draft { place }),
+        Reply::Draft(spaces.clone().into())
+    );
     assert_eq!(c.ok(save(&spaces, &blank)), Reply::Done);
     assert_eq!(
         c.db.query_row("SELECT count(*) FROM drafts", [], |r| r.get::<_, i64>(0))
             .unwrap(),
         0
     );
+}
+
+#[test]
+fn the_place_of_a_new_thread_stays_with_its_draft() {
+    let mut c = empty();
+    let place = Place::NewIn(P);
+    let draft = |text: &str, worktree| Draft {
+        prompt: text.into(),
+        worktree,
+    };
+    let save = |was: &str, prompt: &Draft| Call::SaveDraft {
+        place,
+        was: was.into(),
+        prompt: prompt.clone(),
+    };
+    c.ok(save("", &draft("a", Some(true))));
+    let mut c = Core::new(c.db, "again".into(), 3).unwrap();
+    for client in [1, 2] {
+        c.apply(Input::Hello(client, PROTO));
+        c.apply(Input::Call(Token(client, 1), Call::Watch));
+    }
+    let kept = Reply::Draft(draft("a", Some(true)));
+    assert_eq!(c.ok(Call::Draft { place }), kept);
+    // Without another word, and the window that wrote it does not hear of it.
+    let other = draft("a", Some(false));
+    let out = c.call_as(2, save("a", &other));
+    assert!(matches!(&out[..], [Out::Send(to, msg), _]
+        if to == &[2] && **msg == ServerMsg::Draft {place, prompt: other.clone()}));
+    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(other));
+    // It goes with the message.
+    c.ok(Call::Start {
+        request: req(1),
+        project: P,
+        config: config(A),
+        was: "a".into(),
+        prompt: "a".into(),
+        worktree: false,
+    });
+    assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(Draft::default()));
 }
 
 #[test]

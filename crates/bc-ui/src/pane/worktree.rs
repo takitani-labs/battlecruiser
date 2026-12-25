@@ -1,17 +1,16 @@
-use super::{Pane, Showing};
+use super::{Local, Pane, Showing};
 use crate::theme::Themed as _;
 use crate::widgets::{fitted, icon, pill};
 use bc_proto::{Call, Place, Reply};
 use gpui::{
-    Context, Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div, prelude::FluentBuilder as _,
+    App, Context, Div, InteractiveElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
 };
 use gpui_component::tooltip::Tooltip;
 
 /// Whether the thread that somebody writes gets a worktree of its own.
 #[derive(Default)]
 pub(super) struct Start {
-    chosen: Option<bool>,
     /// What the last thread of the project was when somebody came here. It must not change under the hands of who writes.
     last: Option<bool>,
     /// Whether the project is in one, once the daemon has said it.
@@ -23,18 +22,19 @@ impl Start {
         self.repository.is_some()
     }
 
-    /// `None` where there is nothing to choose.
-    pub fn in_worktree(&self) -> Option<bool> {
-        let last = self.last.unwrap_or_default();
-        // Until the daemon answers, a thread that had a worktree says enough about the project.
-        let possible = self.repository.unwrap_or(last);
-        possible.then(|| self.chosen.unwrap_or(last))
-    }
-
     /// Nothing is written here, so the next time it is like the last thread again.
     pub fn forget(&mut self) {
-        self.chosen = None;
         self.last = None;
+    }
+}
+
+impl Local {
+    /// `None` where there is nothing to choose.
+    pub(super) fn in_worktree(&self) -> Option<bool> {
+        let (chosen, last) = (self.draft.worktree, self.start.last.unwrap_or_default());
+        // Until the daemon answers, a choice or a thread that had a worktree says enough about the project.
+        let possible = self.start.repository.unwrap_or(last || chosen.is_some());
+        possible.then(|| chosen.unwrap_or(last))
     }
 }
 
@@ -54,6 +54,7 @@ impl Pane {
                 let _ = this.update(cx, |this, cx| {
                     if let Some(local) = this.local.get_mut(&place) {
                         local.start.repository = Some(is);
+                        this.sync_status(cx);
                         cx.notify();
                     }
                 });
@@ -66,27 +67,49 @@ impl Pane {
         if let Some(place @ Place::NewIn(_)) = self.place()
             && let Some(local) = self.local.get_mut(&place)
             && !local.draft.locked()
-            && let Some(now) = local.start.in_worktree()
+            && let Some(now) = local.in_worktree()
         {
-            local.start.chosen = Some(!now);
+            local.draft.choose_worktree(!now);
+            self.forget_refusal();
+            self.sync_draft(place, cx);
+            self.sync_status(cx);
             cx.notify();
         }
     }
 
     pub(super) fn makes_worktree(&self) -> bool {
-        let makes = |local: &super::Local| {
-            local.draft.sending().is_some() && local.start.in_worktree() == Some(true)
-        };
+        let makes =
+            |local: &Local| local.draft.sending().is_some() && local.in_worktree() == Some(true);
         self.current().is_some_and(makes)
     }
 
+    /// Where the next message will run, when nothing else says that in words.
+    pub(super) fn starts_elsewhere(&self) -> Option<String> {
+        let elsewhere = self.start_is_cut && self.current()?.in_worktree() == Some(true);
+        elsewhere.then(|| "The next message will run in a new worktree.".into())
+    }
+
     pub(super) fn start(&self, cx: &Context<Self>) -> Option<Div> {
-        let (path, label) = match self.current()?.start.in_worktree()? {
+        let (path, label) = match self.current()?.in_worktree()? {
             true => ("bc/worktree.svg", "New worktree"),
             false => ("icons/folder.svg", "Project folder"),
         };
         let pane = cx.weak_entity();
-        Some(fitted(move |whole, cx| {
+        let this = pane.clone();
+        let told = move |cut: bool, cx: &mut App| {
+            let known = this.read_with(cx, |this, _| this.start_is_cut);
+            if known.is_ok_and(|known| known != cut) {
+                let this = this.clone();
+                // The status line is over it, and this frame has that already.
+                cx.defer(move |cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.start_is_cut = cut;
+                        this.sync_status(cx);
+                    });
+                });
+            }
+        };
+        Some(fitted(told, move |whole, cx| {
             let pane = pane.clone();
             pill("start", false, cx)
                 .debug_selector(|| "start".into())

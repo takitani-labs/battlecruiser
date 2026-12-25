@@ -3,9 +3,9 @@
 use crate::link::{self, Daemon, Down, Event};
 use crate::names;
 use bc_proto::{
-    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Page, Place, Project,
-    ProjectId, Prompt, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread, ThreadId,
-    Transcript, encode,
+    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Draft, Page, Place, Project,
+    ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread, ThreadId, Transcript,
+    encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -64,7 +64,7 @@ pub(crate) enum StoreEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DraftNews {
     /// Another window wrote this.
-    Changed(Prompt),
+    Changed(Draft),
     Loaded(Answered),
     Saved(Answered),
     Sent(Answered),

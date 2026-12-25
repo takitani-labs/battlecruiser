@@ -240,7 +240,7 @@ fn a_phone_that_does_not_read_is_dropped_and_delays_nobody() {
         let place = Place::Thread(T);
         assert_eq!(
             awake.call(Call::Draft { place }),
-            Reply::Draft(Prompt::default())
+            Reply::Draft(Draft::default())
         );
     }
     window.call(rename("b"));

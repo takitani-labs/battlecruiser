@@ -304,12 +304,17 @@ pub fn pill(id: impl Into<ElementId>, strong: bool, cx: &App) -> Stateful<Div> {
 }
 
 /// Takes what the others in its row leave. `make` draws a control that is `LOW`: whole, or its icon alone where that has
-/// no room.
-pub fn fitted(make: impl Fn(bool, &mut App) -> Stateful<Div> + 'static) -> Div {
+/// no room. `told` hears with every frame whether it is only the icon.
+pub fn fitted(
+    told: impl Fn(bool, &mut App) + 'static,
+    make: impl Fn(bool, &mut App) -> Stateful<Div> + 'static,
+) -> Div {
     let place = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         let mut control = make(true, cx).into_any_element();
         let room = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
-        if control.layout_as_root(room, window, cx).width > bounds.size.width {
+        let cut = control.layout_as_root(room, window, cx).width > bounds.size.width;
+        told(cut, cx);
+        if cut {
             control = make(false, cx).into_any_element();
             control.layout_as_root(room, window, cx);
         }

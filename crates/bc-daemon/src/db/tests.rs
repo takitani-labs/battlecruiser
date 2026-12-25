@@ -130,7 +130,7 @@ fn an_upgrade_changes_nothing_that_was_there() {
             titles,
             ["Links of the new pages", said, "And this", "Try this"]
         );
-        let kept = draft(&db, Place::Thread(ThreadId(8))).unwrap();
+        let kept = draft(&db, Place::Thread(ThreadId(8))).unwrap().prompt;
         assert_eq!(kept.text, "not sent yet\nsecond \"line\"");
         assert_eq!(kept.pictures.len(), 1);
         assert_eq!(accounts(&db).unwrap().len(), 2);

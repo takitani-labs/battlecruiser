@@ -42,7 +42,7 @@ struct World {
     transcripts: HashMap<ThreadId, Transcript>,
     /// The text behind `Item::parts`, by item.
     bodies: HashMap<ItemId, Vec<String>>,
-    drafts: HashMap<Place, Prompt>,
+    drafts: HashMap<Place, Draft>,
     shells: HashMap<ThreadId, shells::Shell>,
     /// The file and its version for lists, in base64.
     pictures: HashMap<PictureId, (String, Option<String>)>,
@@ -287,7 +287,7 @@ impl World {
                 };
                 known.config = Some(config.clone());
                 let known = known.clone();
-                self.save(Place::NewIn(project), was, Prompt::default());
+                self.save(Place::NewIn(project), was, Draft::default());
                 let id = ThreadId(self.next_id());
                 let title = prompt.text.trim().lines().next().unwrap_or("Picture");
                 let thread = Thread {
@@ -324,7 +324,7 @@ impl World {
                     .get(&thread)
                     .is_some_and(|t| t.config.account == account)
                 {
-                    self.save(Place::Thread(thread), was, Prompt::default());
+                    self.save(Place::Thread(thread), was, Draft::default());
                     if self.receive(thread, request, &prompt) {
                         then = Some((thread, prompt));
                     }
@@ -473,9 +473,9 @@ impl World {
         (result, then)
     }
 
-    fn save(&mut self, place: Place, was: Prompt, prompt: Prompt) -> Reply {
+    fn save(&mut self, place: Place, was: Prompt, prompt: Draft) -> Reply {
         let stored = self.drafts.entry(place).or_default();
-        if *stored != was {
+        if stored.prompt != was {
             return Reply::Draft(stored.clone());
         }
         if *stored != prompt {

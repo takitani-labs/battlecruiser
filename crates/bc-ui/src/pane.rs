@@ -112,6 +112,8 @@ pub struct Pane {
     scroll: ScrollHandle,
     menu: Option<Menu>,
     closing: Option<Setting>,
+    /// There is only room for the icon of the choice where a thread starts.
+    start_is_cut: bool,
     close: Close,
     /// Calls whose answer can bring text back.
     returning: usize,
@@ -217,6 +219,7 @@ impl Pane {
             scroll: ScrollHandle::new(),
             menu: None,
             closing: None,
+            start_is_cut: false,
             close: Close::Open,
             returning: 0,
             asked_back: HashSet::new(),
@@ -375,6 +378,7 @@ impl Pane {
             }
             if local.draft.loaded && local.draft.is_blank() {
                 local.start.forget();
+                local.draft.worktree = None;
             }
             if local.draft.dirty {
                 self.sync_draft(place, cx);

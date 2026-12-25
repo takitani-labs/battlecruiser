@@ -82,7 +82,14 @@ impl Ui<'_> {
 
     fn save(&self, place: Place, was: Prompt, prompt: Prompt) -> u64 {
         let (id, call) = self.next();
-        assert_eq!(call, Call::SaveDraft { place, was, prompt });
+        assert_eq!(
+            call,
+            Call::SaveDraft {
+                place,
+                was,
+                prompt: prompt.into()
+            }
+        );
         id
     }
 
@@ -115,7 +122,7 @@ impl Ui<'_> {
     fn news(&mut self, prompt: Prompt) {
         self.push(ServerMsg::Draft {
             place: HERE,
-            prompt,
+            prompt: prompt.into(),
         });
     }
 
@@ -517,7 +524,7 @@ fn the_daemon_first_then_local_pictures_without_repeating_text(cx: &mut TestAppC
     let save = ui.save(HERE, Prompt::default(), prompt("a", &[1]));
     ui.keys("b");
     ui.news(prompt("a", &[2]));
-    ui.reply(save, Ok(Reply::Draft(prompt("a", &[2]))));
+    ui.reply(save, Ok(Reply::Draft(prompt("a", &[2]).into())));
     assert_eq!(ui.tiles(), vec![Some(photo(2)), Some(photo(1))]);
     assert_eq!(ui.text(), "ab");
 }
@@ -596,7 +603,7 @@ fn a_picture_only_draft_survives_leaving_and_a_fresh_load(cx: &mut TestAppContex
     ui.opened(Default::default());
     let (id, call) = ui.next();
     assert_eq!(call, Call::Draft { place: HERE });
-    ui.reply(id, Ok(Reply::Draft(p.clone())));
+    ui.reply(id, Ok(Reply::Draft(p.clone().into())));
     assert_eq!(ui.tiles(), [Some(photo(1))]);
     assert!(ui.calls.is_empty());
     ui.keys("space space enter");
@@ -813,7 +820,7 @@ fn a_save_conflict_about_pictures_does_not_repeat_the_text_in_flight(cx: &mut Te
     ui.store_picture(1);
     let save = ui.save(HERE, Prompt::default(), prompt("a", &[1]));
     ui.keys("b");
-    ui.reply(save, Ok(Reply::Draft(prompt("a", &[2]))));
+    ui.reply(save, Ok(Reply::Draft(prompt("a", &[2]).into())));
     assert_eq!(ui.tiles(), [Some(photo(2)), Some(photo(1))]);
     assert_eq!(ui.text(), "ab");
 }
@@ -944,7 +951,7 @@ fn a_picture_removed_without_a_connection_stays_away(cx: &mut TestAppContext) {
     let (id, _) = ui.next();
     ui.reply(
         id,
-        Ok(Reply::Draft(prompt("words of another window", &[1]))),
+        Ok(Reply::Draft(prompt("words of another window", &[1]).into())),
     );
     assert!(ui.tiles().is_empty());
     assert_eq!(ui.text(), "words of another window");

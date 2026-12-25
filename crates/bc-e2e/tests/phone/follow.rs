@@ -101,7 +101,7 @@ fn the_page_itself_answers_and_sends_each_message_once() {
     let place = Place::Thread(T);
     assert_eq!(
         window.call(Call::Draft { place }),
-        Reply::Draft(Prompt::default())
+        Reply::Draft(Draft::default())
     );
 
     // The page sends one more and sleeps before it hears of it. Meanwhile somebody at the window takes it back.

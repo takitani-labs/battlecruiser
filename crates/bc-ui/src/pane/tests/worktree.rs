@@ -1,5 +1,6 @@
 use super::sending::{disconnect, reconnect};
 use super::*;
+use bc_proto::Draft;
 
 impl Ui<'_> {
     /// Whether the project is in a repository.
@@ -15,7 +16,7 @@ impl Ui<'_> {
 
     /// What the choice says. `None` when there is none.
     fn choice(&mut self) -> Option<bool> {
-        let choice = self.update(|pane, _, _| pane.current().unwrap().start.in_worktree());
+        let choice = self.update(|pane, _, _| pane.current().unwrap().in_worktree());
         assert_eq!(
             choice.is_some(),
             self.cx.debug_bounds("start").is_some(),
@@ -167,6 +168,164 @@ fn the_choice_stays_while_somebody_writes(cx: &mut TestAppContext) {
     ui.show(Showing::Thread(TWO));
     ui.show(NEW);
     assert_eq!(ui.choice(), Some(true));
+}
+
+fn kept(text: &str, worktree: bool) -> Draft {
+    Draft {
+        prompt: text.into(),
+        worktree: Some(worktree),
+    }
+}
+
+impl Ui<'_> {
+    /// Answers with what the daemon keeps until the window has nothing more to save, and returns that.
+    fn keeps(&mut self, mut draft: Draft) -> Draft {
+        self.tick(500);
+        while !self.calls.is_empty() {
+            let (id, call) = next_call(&self.calls);
+            let reply = match call {
+                Call::SaveDraft { was, prompt, .. } => {
+                    assert_eq!(was, draft.prompt);
+                    draft = prompt;
+                    Reply::Done
+                }
+                Call::Draft { .. } => Reply::Draft(draft.clone()),
+                Call::InRepository { .. } => Reply::InRepository(true),
+                Call::Open { .. } => Reply::Opened(Default::default()),
+                Call::Close { .. } => Reply::Done,
+                call => panic!("{call:?}"),
+            };
+            self.reply(id, Ok(reply));
+        }
+        draft
+    }
+}
+
+#[gpui::test]
+fn the_choice_is_still_there_when_the_window_was_closed_before_the_message(
+    cx: &mut TestAppContext,
+) {
+    for chosen in [true, false] {
+        // Closing right after the choice waits until the daemon has it.
+        let mut ui = Ui::new(cx, last(!chosen));
+        ui.show(NEW);
+        ui.repository(true);
+        ui.draft("");
+        ui.keys("a");
+        let draft = ui.keeps(Draft::default());
+        assert_eq!(draft, kept("a", !chosen));
+        ui.keys("ctrl-shift-w");
+        let windows = ui.cx.windows().len();
+        assert!(!ui.cx.simulate_close());
+        let draft = ui.keeps(draft);
+        assert_eq!(draft, kept("a", chosen));
+        assert_eq!(ui.cx.windows().len(), windows - 1);
+
+        let mut ui = Ui::new(cx, last(!chosen));
+        ui.show(NEW);
+        // Whoever is faster than git gets what they chose too.
+        let id = loop {
+            let (id, call) = ui.next();
+            if matches!(call, Call::Draft { .. }) {
+                break id;
+            }
+        };
+        ui.reply(id, Ok(Reply::Draft(draft)));
+        assert_eq!(ui.choice(), Some(chosen));
+        ui.keys("enter");
+        assert_eq!(ui.started().1, chosen);
+    }
+}
+
+/// Another thread can finish meanwhile, and then it is the last one.
+#[gpui::test]
+fn what_somebody_saw_while_they_wrote_is_there_after_the_window_was_closed(
+    cx: &mut TestAppContext,
+) {
+    for seen in [true, false] {
+        let mut ui = Ui::new(cx, last(seen));
+        ui.show(NEW);
+        ui.repository(true);
+        ui.draft("");
+        ui.keys("a");
+        let draft = ui.keeps(Draft::default());
+        let mut ui = Ui::new(cx, last(!seen));
+        ui.show(NEW);
+        assert_eq!(ui.keeps(draft.clone()), draft);
+        assert_eq!((ui.text().as_str(), ui.choice()), ("a", Some(seen)));
+        // Without a word there is no choice to keep.
+        ui.keys("backspace");
+        assert_eq!(ui.keeps(draft), Draft::default());
+        ui.show(Showing::Thread(TWO));
+        ui.show(NEW);
+        assert_eq!(ui.choice(), Some(!seen));
+    }
+}
+
+#[gpui::test]
+fn a_choice_in_another_window_changes_this_one_unless_it_chose_as_well(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(cx, last(false));
+    ui.show(NEW);
+    ui.repository(true);
+    ui.draft("");
+    ui.keys("a");
+    ui.keeps(Draft::default());
+    let place = Place::NewIn(PROJECT);
+    let news = |prompt| ServerMsg::Draft { place, prompt };
+    ui.push(news(kept("a", true)));
+    assert_eq!((ui.text().as_str(), ui.choice()), ("a", Some(true)));
+    assert!(ui.calls.is_empty());
+    // This window chooses, and hears of the other one before its own choice is there.
+    disconnect(&mut ui);
+    ui.keys("ctrl-shift-w");
+    assert_eq!(ui.choice(), Some(false));
+    reconnect(&mut ui);
+    let other = kept("b", true);
+    assert_eq!(ui.keeps(other), kept("b", false));
+    assert_eq!((ui.text().as_str(), ui.choice()), ("b", Some(false)));
+    // The message went out from the other one.
+    ui.push(news(Draft::default()));
+    assert_eq!((ui.text().as_str(), ui.choice()), ("", Some(false)));
+
+    // Both chose before this one knew that there is a draft.
+    let mut ui = Ui::new(cx, last(true));
+    ui.show(NEW);
+    ui.repository(true);
+    ui.keys("a ctrl-shift-w");
+    assert_eq!(ui.keeps(kept("b", true)), kept("b\n\na", false));
+    assert_eq!(ui.choice(), Some(false));
+}
+
+#[gpui::test]
+fn with_room_for_an_icon_only_the_status_line_says_where_it_will_run(cx: &mut TestAppContext) {
+    const WHERE: &str = "The next message will run in a new worktree.";
+    let mut ui = Ui::new(cx, last(false));
+    ui.show(NEW);
+    ui.repository(true);
+    ui.draft("");
+    let resize = |ui: &mut Ui, width: f32| {
+        ui.cx
+            .simulate_resize(gpui::size(gpui::px(width), gpui::px(700.)));
+        ui.cx.run_until_parked();
+        ui.cx.debug_bounds("start label").is_some()
+    };
+    assert!(!resize(&mut ui, 400.));
+    assert_eq!(ui.says(), "");
+    ui.keys("ctrl-shift-w");
+    assert_eq!(ui.says(), WHERE);
+    assert!(ui.cx.debug_bounds("status None").is_some());
+    assert!(resize(&mut ui, 1200.));
+    assert_eq!(ui.says(), "");
+    assert!(!resize(&mut ui, 400.));
+    assert_eq!(ui.says(), WHERE);
+    ui.show(Showing::Thread(TWO));
+    assert_eq!(ui.says(), "");
+    ui.show(NEW);
+    ui.keys("ctrl-shift-w");
+    assert_eq!(ui.says(), WHERE);
+    ui.keys("a enter");
+    ui.started();
+    assert_eq!(ui.says(), "Creating the worktree");
 }
 
 #[gpui::test]

@@ -85,7 +85,7 @@ pub enum Call {
     SaveDraft {
         place: Place,
         was: Prompt,
-        prompt: Prompt,
+        prompt: Draft,
     },
 
     /// `Picture`, once it is on disk: from then on a draft or a message can hold it. `data` is a PNG, JPEG, GIF or WebP
@@ -141,7 +141,7 @@ pub enum Reply {
         part: Part,
         text: String,
     },
-    Draft(Prompt),
+    Draft(Draft),
     Picture(Picture),
     Data(String),
     Folder(Folder),

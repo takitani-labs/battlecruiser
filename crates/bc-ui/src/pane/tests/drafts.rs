@@ -10,7 +10,7 @@ fn serve(ui: &mut Ui<'_>) -> Vec<(Place, String)> {
             Call::Open { .. } => Reply::Opened(Default::default()),
             Call::Draft { .. } => Reply::Draft(Default::default()),
             Call::SaveDraft { place, prompt, .. } => {
-                saved.push((place, prompt.text));
+                saved.push((place, prompt.prompt.text));
                 Reply::Done
             }
             Call::Close { .. } | Call::Seen { .. } => Reply::Done,

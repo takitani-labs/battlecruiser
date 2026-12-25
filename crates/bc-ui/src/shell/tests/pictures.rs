@@ -26,10 +26,13 @@ fn draft(f: &Fixture, photos: Vec<Picture>, cx: &mut VisualTestContext) {
     );
     f.reply(
         id,
-        Reply::Draft(Prompt {
-            text: "ab".into(),
-            pictures: photos,
-        }),
+        Reply::Draft(
+            Prompt {
+                text: "ab".into(),
+                pictures: photos,
+            }
+            .into(),
+        ),
         cx,
     );
     while !f.sent.is_empty() {
@@ -286,7 +289,13 @@ fn a_thread_that_starts_leaves_the_keyboard_in_the_dialog(cx: &mut TestAppContex
         text: "look".into(),
         pictures: vec![photo(1)],
     };
-    f.push(ServerMsg::Draft { place, prompt }, cx);
+    f.push(
+        ServerMsg::Draft {
+            place,
+            prompt: prompt.into(),
+        },
+        cx,
+    );
     key(cx, "enter");
     let start = loop {
         if let (id, Call::Start { .. }) = f.call() {
@@ -341,7 +350,7 @@ fn a_long_press_of_escape_closes_the_view_and_does_not_stop_the_turn(cx: &mut Te
     };
     f.reply(open, Reply::Opened(transcript), cx);
     let (draft, _) = next_call(&f.sent);
-    f.reply(draft, Reply::Draft(Prompt::default()), cx);
+    f.reply(draft, Reply::Draft(Prompt::default().into()), cx);
     // The transcript replays its last frame, without the bounds, until something changes.
     resize(cx, 1100., 800.);
     let picture = cx.debug_bounds("picture-0").unwrap().center();

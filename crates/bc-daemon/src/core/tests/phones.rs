@@ -518,10 +518,7 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
     c.ok(Call::SaveDraft {
         place: Place::Thread(T),
         was: Prompt::default(),
-        prompt: Prompt {
-            text: "to be sent".into(),
-            pictures: vec![],
-        },
+        prompt: "to be sent".into(),
     });
     let Core { mut db, now, .. } = c;
     db.execute_batch(
