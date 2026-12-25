@@ -21,16 +21,6 @@ fn idle(cx: &mut VisualTestContext) -> usize {
     FRAMES.get() - before
 }
 
-/// A long conversation in which nothing runs, so that no clock counts.
-fn settled(thread: ThreadId) -> Transcript {
-    let mut t = long(thread);
-    t.page.turns[0].end = Some(End {
-        at: 1,
-        outcome: Outcome::Completed,
-    });
-    t
-}
-
 /// Somebody writes to the first thread in another window.
 fn written_elsewhere(app: &Fixture, cx: &mut VisualTestContext) {
     let prompt = Prompt {
@@ -147,35 +137,13 @@ fn a_question_beside_a_tab_stands_only_in_the_conversation(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_question_under_a_tab_waits_without_a_frame(cx: &mut TestAppContext) {
-    for elsewhere in [false, true] {
-        let (app, _, cx) = open(cx, TILED);
-        assert!(idle(cx) > 0);
-        key(cx, SAMPLE);
-        idle(cx);
-        // Either way the field of the composer gets a text.
-        if elsewhere {
-            app.live(asking(ONE).live, cx);
-            written_elsewhere(&app, cx);
-        } else {
-            key(cx, "ctrl-2");
-            app.opened(TWO, asking(TWO), cx);
-        }
-        assert!(cx.debug_bounds("answer").is_some());
-        idle(cx);
-        assert_eq!(idle(cx), 0);
-    }
-}
-
-#[gpui::test]
-#[ignore = "the component library blinks in a field without the keyboard once its text is set"]
-fn a_composer_that_comes_back_beside_a_tab_does_not_blink(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, TILED);
+    assert!(idle(cx) > 0);
     key(cx, SAMPLE);
     idle(cx);
-    key(cx, "ctrl-2");
-    app.opened(TWO, settled(TWO), cx);
-    resize(cx, WIDE);
-    focused(cx, "Sample");
+    app.live(asking(ONE).live, cx);
+    written_elsewhere(&app, cx);
+    assert!(cx.debug_bounds("answer").is_some());
     idle(cx);
     assert_eq!(idle(cx), 0);
 }
@@ -184,7 +152,13 @@ fn a_composer_that_comes_back_beside_a_tab_does_not_blink(cx: &mut TestAppContex
 #[ignore = "the component library blinks in a field without the keyboard once its text is set"]
 fn a_draft_from_another_window_does_not_blink(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
-    app.opened(ONE, settled(ONE), cx);
+    let mut t = long(ONE);
+    // No clock counts.
+    t.page.turns[0].end = Some(End {
+        at: 1,
+        outcome: Outcome::Completed,
+    });
+    app.opened(ONE, t, cx);
     idle(cx);
     key(cx, "shift-f6 shift-f6");
     focused(cx, context::SIDEBAR);

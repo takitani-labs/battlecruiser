@@ -469,35 +469,62 @@ fn words_that_come_back_under_it_stand_before_the_caret(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn it_follows_the_open_thread(cx: &mut TestAppContext) {
-    for size in [WIDE, TILED] {
-        let (app, log, cx) = open(cx, size);
-        let part = if size == WIDE {
-            context::COMPOSER
+    let (app, log, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    assert_eq!(log.take(), ["made 1", "shown 1", "opened 1", "drawn 1"]);
+    key(cx, "ctrl-2");
+    let after = log.take();
+    assert_eq!(after[..3], ["hidden 1", "made 2", "shown 2"]);
+    assert!(after[3..].iter().all(|what| what == "drawn 2"));
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::COMPOSER);
+    app.opened(TWO, long(TWO), cx);
+    // Nothing holds on to the thread before.
+    app.say(cx);
+    assert!(!log.take().contains(&"heard 1".to_string()));
+    // A new thread has nothing to show yet, and once there is one again it is back.
+    key(cx, "ctrl-n");
+    assert_eq!((app.tab(cx), width(cx, "panel")), (None, None));
+    focused(cx, context::COMPOSER);
+    key(cx, SAMPLE);
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+    key(cx, "ctrl-1");
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn whoever_chooses_a_thread_sees_its_conversation(cx: &mut TestAppContext) {
+    for (go, to) in [
+        ("ctrl-tab", TWO),
+        ("ctrl-2", TWO),
+        ("f6 down enter", TWO),
+        ("ctrl-n ctrl-2", TWO),
+        ("ctrl-2 ctrl-1", ONE),
+        ("click", TWO),
+    ] {
+        let (app, log, cx) = open(cx, TILED);
+        key(cx, SAMPLE);
+        log.take();
+        if go == "click" {
+            click(cx, 50., 220.);
         } else {
-            "Sample"
-        };
-        key(cx, SAMPLE);
-        assert_eq!(log.take(), ["made 1", "shown 1", "opened 1", "drawn 1"]);
-        key(cx, "ctrl-2");
-        let after = log.take();
-        assert_eq!(after[..3], ["hidden 1", "made 2", "shown 2"]);
-        assert!(after[3..].iter().all(|what| what == "drawn 2"));
-        assert_eq!(app.tab(cx), Some(Tab::Sample));
-        focused(cx, part);
-        app.opened(TWO, long(TWO), cx);
-        // Nothing holds on to the thread before.
-        app.say(cx);
-        assert!(!log.take().contains(&"heard 1".to_string()));
-        // A new thread has nothing to show yet, and once there is one again it is back.
-        key(cx, "ctrl-n");
-        assert_eq!((app.tab(cx), width(cx, "panel")), (None, None));
+            key(cx, go);
+        }
+        assert_eq!(app.showing(cx), Some(Showing::Thread(to)), "{go}");
+        assert_eq!(app.tab(cx), None, "{go}");
+        let mut heard = log.take();
+        heard.retain(|what| what != "drawn 1");
+        assert_eq!(heard, ["hidden 1"], "{go}");
+        assert!(width(cx, "transcript").is_some());
+        key(cx, "h i");
+        assert_eq!(app.draft(cx), "hi");
+        // The tab is back with the room, for the thread that is open by then.
+        resize(cx, WIDE);
+        let shown = [format!("made {}", to.0), format!("shown {}", to.0)];
+        assert_eq!(log.take()[..2], shown, "{go}");
         focused(cx, context::COMPOSER);
-        key(cx, SAMPLE);
-        assert_eq!(app.tab(cx), None);
-        focused(cx, context::COMPOSER);
-        key(cx, "ctrl-1");
-        assert_eq!(app.tab(cx), Some(Tab::Sample));
-        focused(cx, part);
     }
 }
 

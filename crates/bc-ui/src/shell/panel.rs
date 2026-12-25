@@ -96,7 +96,7 @@ impl Shell {
         }
     }
 
-    /// For what shows in the conversation, or in that of the thread that opens next.
+    /// For what shows in the conversation, and for another thread: whoever chooses one wants to see it.
     pub(super) fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.beside(window).is_none()
             && let Some(tab) = self.panel.tab()
@@ -137,7 +137,7 @@ impl Shell {
             if room && let Some(tab) = self.panel.back.take() {
                 self.show_tab(Some(tab), window, cx);
             } else if !room && !in_part(window, context::PANEL) {
-                self.panel.back = self.panel.tab();
+                self.panel.back = self.panel.tab().or(self.panel.back);
                 self.show_tab(None, window, cx);
             }
         }

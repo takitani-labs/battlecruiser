@@ -164,10 +164,6 @@ impl Shell {
                 Some(Showing::Thread(id)) => store.thread(id).is_none(),
             };
             if missing {
-                // Somebody may write to a new one whose project is gone. The rest is not for a tab.
-                if let Some(Showing::New(_)) = self.pane.read(cx).showing() {
-                    self.uncover(window, cx);
-                }
                 let first = self.threads.read(cx).order.first().copied();
                 self.show(first.map(Showing::Thread), false, window, cx);
             }
@@ -193,6 +189,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.pane.read(cx).showing() != what {
+            self.uncover(window, cx);
+        }
         self.pane.update(cx, |pane, cx| pane.show(what, window, cx));
         self.panel.from = None;
         self.show_tab(self.panel.tab(), window, cx);
@@ -319,7 +318,6 @@ impl Shell {
             .or_else(|| others.find(|t| t.unseen))
             .map(|t| (t.id, t.needs_you()));
         if let Some((id, asks)) = next {
-            self.uncover(window, cx);
             self.open_row(Some(id), window, cx);
             if asks {
                 self.pane.update(cx, |pane, cx| pane.await_ask(window, cx));

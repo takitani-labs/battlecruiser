@@ -135,6 +135,18 @@ fn a_tab_goes_and_comes_with_the_room_under_a_dialog_too(cx: &mut TestAppContext
     key(cx, "escape");
     assert_eq!(app.tab(cx), Some(Tab::Sample));
     focused(cx, context::COMPOSER);
+    // Also when another thread opens under the dialog.
+    key(cx, "ctrl-n ctrl-/");
+    resize(cx, TILED);
+    let Some(Showing::New(project)) = app.showing(cx) else {
+        panic!("it shows {:?}", app.showing(cx))
+    };
+    app.push(ServerMsg::ProjectGone(project), cx);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), None);
+    resize(cx, WIDE);
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::COMPOSER);
 }
 
 #[gpui::test]
