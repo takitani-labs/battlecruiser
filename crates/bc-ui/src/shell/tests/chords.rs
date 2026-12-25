@@ -1,5 +1,6 @@
 //! Every part of the window brings keys of its own.
 
+use super::panel::{WIDE, resize};
 use super::*;
 use crate::keys::{self, context::*};
 use crate::panel::Tab;
@@ -200,4 +201,18 @@ fn the_keys_of_the_changes_are_theirs_alone(cx: &mut TestAppContext) {
         let found = means("ctrl-shift-w", place).unwrap();
         assert!(found.partial_eq(&keys::ToggleWorktree), "{place:?}");
     }
+}
+
+#[gpui::test]
+fn the_columns_of_the_list_of_keys_are_about_as_long(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx, snapshot(1));
+    resize(cx, WIDE);
+    key(cx, "ctrl-/");
+    // Each is in the last group of its column.
+    let [left, right] = ["key Ctrl+Shift+D", "key Y, N"].map(|name| {
+        let row = cx.debug_bounds(name).unwrap();
+        (row.left(), row.bottom())
+    });
+    assert!(left.0 < right.0);
+    assert!((left.1 - right.1).abs() < px(200.), "{left:?} {right:?}");
 }

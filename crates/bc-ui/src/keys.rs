@@ -470,7 +470,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Shift+Left, Shift+Right", "Move along long lines"),
             ("Esc", "Return to the files"),
             ("Ctrl+R", "Read the changes again"),
-            ("Ctrl+C", "Copy the path, the diff or what is selected"),
+            ("Ctrl+C", "Copy the path, diff or selection"),
         ],
     ),
     (

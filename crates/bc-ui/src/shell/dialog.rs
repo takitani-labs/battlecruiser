@@ -462,7 +462,7 @@ impl Shell {
                 }))
         };
         let groups = keys::SHORTCUTS;
-        let (left, right) = groups.split_at(if wide { 3 } else { groups.len() });
+        let (left, right) = groups.split_at(if wide { 4 } else { groups.len() });
         let tabs: Vec<_> = TABS.iter().map(|about| (about.key, about.name)).collect();
         let tabs = (!tabs.is_empty()).then(|| group(&("Panel", &tabs)));
         div()

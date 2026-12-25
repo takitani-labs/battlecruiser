@@ -41,7 +41,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Show the diff of a file", &Pick);
     check("Return to the files", &Back);
     check("Read the changes again", &ReadAgain);
-    check("Copy the path, the diff or what is selected", &CopyRow);
+    check("Copy the path, diff or selection", &CopyRow);
     check("Stop the turn", &StopTurn);
     check("Close or go back", &Back);
     check("Focus the next part, but not from a shell", &NextPart);
