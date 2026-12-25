@@ -118,9 +118,7 @@ impl Home {
         self.spawn(self.command())
     }
     pub fn socket(&self) -> UnixStream {
-        let stream = until(Duration::from_secs(5), || {
-            UnixStream::connect(self.path("state/socket")).ok()
-        });
+        let stream = until(WAIT, || UnixStream::connect(self.path("state/socket")).ok());
         stream.set_read_timeout(Some(WAIT)).unwrap();
         stream.set_write_timeout(Some(WAIT)).unwrap();
         stream
