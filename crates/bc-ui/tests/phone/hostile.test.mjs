@@ -1,32 +1,68 @@
 // What an agent writes can be anything. It must not take the page down, and nothing of it may lead somewhere else.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { grow, lead, parse } from "../../../bc-daemon/src/phone/page/markdown.js";
 import { piece, protect, visible } from "../../../bc-daemon/src/phone/page/rows.js";
 
+const style = readFileSync(new URL("../../../bc-daemon/src/phone/page/style.css", import.meta.url), "utf8");
 const fill = (text, size) => text.repeat(Math.ceil(size / text.length));
 
 // Time of the processor, because a busy machine makes everything take longer.
-function cost(text) {
+function cost(f) {
   const start = process.cpuUsage();
-  parse(text);
+  f();
   const { user } = process.cpuUsage(start);
   return user / 1000;
+}
+
+// `make(size)` returns what to measure. Six times the length is 36 times the square of it. What else goes on in the
+// process does not go on three times.
+function grows(make, sizes, what) {
+  const times = [];
+  const good = () => {
+    const [short, long] = sizes.map((size) => cost(make(size)));
+    times.push([short, long]);
+    return long < 100 || long < short * 18;
+  };
+  assert(good() || good() || good(), `${JSON.stringify(what)}: ${JSON.stringify(times)}`);
 }
 
 test("time grows with the length and not faster", () => {
   const pieces = "> |- |* |1. |[|![|](|[a](|[a](b|[a](<b|*|_|**a|*a |a* |*a_b|~~a |~|`|`a``b```c|<|<a |<a b='|<!--|&|&#|\\|http://|https://a(|)|[a]: b\n|[a]:|[a|[a]|[a][|#|a\n=|a\n- b\n|- a\n  - b\n|\t|\n|> a\n|```\n|-\n|a  \n|*a **b _c __d |a**b*c***d|<x@y.|- [ ] ".split("|");
   for (const piece of [...pieces, "|", "|a", "| a\n", "|a|b\n|-|-\n", '[a](b "']) {
-    const times = [];
-    // Six times the length is 36 times the square of it. What else goes on in the process does not go on three times.
-    const good = () => {
-      const [short, long] = [10_000, 60_000].map((size) => cost(fill(piece, size)));
-      times.push([short, long]);
-      return long < 100 || long < short * 18;
+    const make = (size) => {
+      const text = fill(piece, size);
+      return () => parse(text);
     };
-    assert(good() || good() || good(), `${JSON.stringify(piece)}: ${JSON.stringify(times)}`);
+    grows(make, [10_000, 60_000], piece);
   }
+});
+
+test("so does the time for one more letter of an answer", () => {
+  for (const piece of [`${"1".repeat(199)}\n`, "\n", "\r", "\r\n", " \n", "\u2028", "1", " ", "[", "[\n", "[\r", "[a]:", "> ", "- a\n", "a\n\n"]) {
+    const make = (size) => {
+      const text = fill(piece, size);
+      const shown = grow({}, text);
+      return () => grow(shown, `${text}x`);
+    };
+    grows(make, [20_000, 120_000], piece);
+  }
+});
+
+test("an address of any length costs no more than the text around it", () => {
+  const links = (text) => parse(text).flatMap(({ runs }) => runs ?? []).filter(({ link }) => link).length;
+  const long = (length) => `https://a.example/${"x".repeat(length - 18)}`;
+  for (const text of [(to) => `[a]: ${to}\n\n[a]`, (to) => `[a](${to})`, (to) => `<${to}>`, (to) => `see ${to}`, (to) => `**${to}**`, (to) => `<div>\n${to}`]) {
+    assert.equal(links(text(long(1999))), 1, text("").slice(0, 20));
+    assert.equal(links(text(long(2000))), 0, text("").slice(0, 20));
+  }
+  const text = `[a]: ${long(100_000)}\n\n${"[a] ".repeat(25_000)}`;
+  const before = process.memoryUsage().heapUsed;
+  const blocks = parse(text);
+  assert.equal(blocks[0].runs.length, 49_999);
+  assert(process.memoryUsage().heapUsed - before < 100_000_000);
 });
 
 const depth = (blocks) => 1 + Math.max(0, ...blocks.map((block) => (block.blocks ? depth(block.blocks) : 0)));
@@ -74,6 +110,8 @@ test("links lead only to the web, and show where", () => {
   assert.equal(host("https://bank.example@evil.example/", "https://bank.example@evil.example/"), "evil.example");
   assert.equal(host("https://b\u0430nk.example/", "https://b\u0430nk.example/"), "xn--bnk-6cd.example");
   assert.equal(lead("x", "http:evil.example").href, "http://evil.example/");
+  // Text that runs from right to left does not reach the host next to it.
+  assert.match(style, /^a, small \{ unicode-bidi: isolate; \}$/m);
   const links = (text) => parse(text).flatMap(({ runs }) => runs).filter(({ link }) => link).map(({ link }) => link);
   assert.deepEqual(links("[a](java\nscript:x) [b](java&#9;script:x) [c](&#106;avascript:x) <javascript:x> [d](x) [e](<javascript:x>)"), []);
 });

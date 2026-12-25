@@ -224,7 +224,8 @@ function entity(all, decimal, hex, name) {
 }
 const ESCAPES = new RegExp(`${ESCAPE}|${ENTITY}`, "gi");
 const plain = (text) => text.replace(ESCAPES, (all, escaped, ...rest) => escaped ?? entity(all, ...rest));
-const address = (text) => (/^(?:https?|mailto):./i.test(text) ? text : null);
+// Many links can lead to one address, and each keeps a copy of it.
+const address = (text) => (text.length < 2000 && /^(?:https?|mailto):./i.test(text) ? text : null);
 const name = (label) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 const match = (pattern, text, at) => {
@@ -270,6 +271,7 @@ const TOKEN = new RegExp(
 	"iy",
 );
 const SECOND = new RegExp(LABEL, "y");
+const STYLES = ["bold", "italic", "strike", "code", "link"];
 
 // Fills `out` with runs: `text` in one style, of which only what applies is there.
 function inline(text, refs, out) {
@@ -347,9 +349,9 @@ function inline(text, refs, out) {
 		const style = styles.at(-1);
 		if (text) {
 			const own = { ...style, ...(code && { code }), ...(link !== undefined && { link }) };
-			const key = JSON.stringify(own);
-			if (all.at(-1)?.key === key) all.at(-1).parts.push(text);
-			else all.push({ ...own, key, parts: [text] });
+			const last = all.at(-1);
+			if (last && STYLES.every((name) => last[name] === own[name])) last.parts.push(text);
+			else all.push({ ...own, parts: [text] });
 		}
 		for (const mark of begin.reverse()) styles.push({ ...styles.at(-1), ...mark });
 	}
@@ -394,7 +396,7 @@ function addresses(runs, out) {
 	for (let i = 0; i < runs.length; ) {
 		const some = [];
 		do {
-			const { parts, key, ...style } = runs[i];
+			const { parts, ...style } = runs[i];
 			some.push({ ...style, text: parts.join("") });
 		} while (free(runs[i++]) && i < runs.length && free(runs[i]));
 		if (!free(some[0])) {
@@ -407,7 +409,7 @@ function addresses(runs, out) {
 			let end = found.length;
 			while (".,;:!?".includes(found[end - 1]) || (found[end - 1] === ")" && extra-- > 0)) end--;
 			const link = found.slice(0, end);
-			if (!link.endsWith("://")) cuts.push({ to: index }, { to: index + end, link });
+			if (!link.endsWith("://") && address(link)) cuts.push({ to: index }, { to: index + end, link });
 		}
 		cuts.push({ to: Infinity });
 		let [at, next] = [0, 0];
@@ -424,10 +426,13 @@ function addresses(runs, out) {
 	}
 }
 
+// Goes over the end of no line, so that each is looked at once.
+const DEFINES = /(?:^|[\n\r])[[\s>*+\d.\)\-]--[\n\r]]*\[[^\]\n\r]*\]:/v;
+
 /** Reads a text that grew. `keep` of the blocks that were `shown` stay, and the `fresh` ones follow. */
 export function grow({ source = "", blocks = [] }, text) {
 	// Only the last two can change, unless a definition far below turns earlier text into a link.
-	const keep = text.startsWith(source) && !/^[\s>*+\d.)-]*\[[^\]\n]*\]:/m.test(text) ? Math.max(0, blocks.length - 2) : 0;
+	const keep = text.startsWith(source) && !DEFINES.test(text) ? Math.max(0, blocks.length - 2) : 0;
 	const from = keep && blocks[keep].at;
 	const fresh = parse(text.slice(from)).map((block) => ({ ...block, at: block.at + from }));
 	return { source: text, keep, fresh, blocks: [...blocks.slice(0, keep), ...fresh] };

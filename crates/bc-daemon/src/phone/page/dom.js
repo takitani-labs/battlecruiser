@@ -61,7 +61,7 @@ const draw = (block) => DRAW[block.kind](block);
 export function markdown(el, text) {
 	el.shown = grow(el.shown ?? {}, text);
 	while (el.childNodes.length > el.shown.keep) el.lastChild.remove();
-	el.append(...el.shown.fresh.map(draw));
+	for (const block of el.shown.fresh) el.append(draw(block));
 }
 
 /** A diff with a colour for what came and what went. */
