@@ -69,10 +69,10 @@ impl Options {
         if self.quick { 3 } else { 10 }
     }
 
-    /// The sidebar has 1,000 rows at 48 px each. Thread 10 starts at its newest turn.
+    /// The sidebar has 1,000 rows at 72 px each. Thread 10 starts at its newest turn.
     fn script(&self) -> String {
         let idle = self.idle_seconds() * 1000;
-        let (sidebar, thread) = if self.quick { (20, 30) } else { (200, 300) };
+        let (sidebar, thread) = if self.quick { (20, 30) } else { (300, 300) };
         format!(
             "open:9,wait:300,key:shift-f6:1,wait:1000,idle:{idle},\
              scroll:120:300:{sidebar}:-240,scroll:120:300:{sidebar}:240,\
