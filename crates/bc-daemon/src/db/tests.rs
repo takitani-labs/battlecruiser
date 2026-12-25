@@ -142,15 +142,20 @@ fn an_upgrade_changes_nothing_that_was_there() {
 
 #[test]
 fn what_another_build_wrote_is_refused_and_stays_as_it_was() {
-    // A build with phones or with more agents, and without the list of subagents, counted to three as well.
+    // Builds with phones, more agents or worktrees, and without the list of subagents, counted to three as well.
     let two = include_str!("tests/version_two.sql");
-    let [phones, agents] = [include_str!("phones.sql"), include_str!("sessions.sql")]
-        .map(|third| format!("{two}{third}PRAGMA user_version=3"));
+    let [phones, agents, worktrees] = [
+        include_str!("phones.sql"),
+        include_str!("sessions.sql"),
+        include_str!("worktree.sql"),
+    ]
+    .map(|third| format!("{two}{third}PRAGMA user_version=3"));
     let missing = "DROP INDEX items_subagents; ALTER TABLE items DROP COLUMN line";
     let newer = format!("PRAGMA user_version={}", VERSION + 1);
     for (version, sql, why) in [
         (2, &*phones, "another build"),
         (2, &agents, "another build"),
+        (2, &worktrees, "another build"),
         (VERSION, missing, "another build"),
         (VERSION, &newer, "a newer battlecruiserd"),
     ] {
