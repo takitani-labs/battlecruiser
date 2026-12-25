@@ -1,6 +1,6 @@
 use super::{Pane, Showing, now};
 use crate::format::running;
-use crate::keys::{NextNeedsYou, context, in_part};
+use crate::keys::{self, Leaving, NextNeedsYou, context, in_part};
 use crate::marks::{Mark, mark};
 use crate::store::{CallFailed, Conversation};
 use crate::theme::{COLUMN, Themed as _};
@@ -192,11 +192,13 @@ impl Render for StatusLine {
         if self.line == Line::Idle {
             return div();
         }
-        let escape = !self.tiles
+        let waiting = matches!(self.line, Line::Waiting(..));
+        // Whoever reads the field is drawn again with its caret, and a question shows no Esc.
+        let empty = !waiting
+            && !self.tiles
             && self.field.focus_handle(cx).is_focused(window)
             && self.field.read(cx).text().len() == 0;
         let p = cx.palette();
-        let waiting = matches!(self.line, Line::Waiting(..));
         let ticks = matches!(self.line, Line::Working(..) | Line::Retry { .. });
         let sign = match self.line {
             Line::Background(_) => Some(Mark::Background),
@@ -209,7 +211,15 @@ impl Render for StatusLine {
         } else {
             None
         };
-        let stop = self.line.stop(now, escape).map(|(text, key, force)| {
+        let leaving = keys::leaving(cx);
+        let stop = self.line.stop(now, empty && leaving.is_none());
+        let text = match stop {
+            Some((_, Some(key), _)) if empty && leaving == Some(Leaving::Nothing) => {
+                format!("Esc led out of the tab. {key} stops.")
+            }
+            _ => self.line.text(now),
+        };
+        let stop = stop.map(|(text, key, force)| {
             action(if force { "force-stop" } else { "stop" }, Look::Ghost, cx)
                 .px(px(8.))
                 .child(icon("bc/stop.svg", 16., p.text_2))
@@ -251,7 +261,8 @@ impl Render for StatusLine {
                             .cut()
                             .when(ticks, |d| d.figures())
                             .when(detail.is_some(), |d| d.flex_none())
-                            .child(self.line.text(now)),
+                            .debug_selector(|| text.clone())
+                            .child(text),
                     )
                     .children(detail)
                     .children(stop.or(answer).map(|s| s.ml_auto())),

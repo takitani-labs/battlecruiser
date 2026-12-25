@@ -1,8 +1,8 @@
 //! What can stand beside the conversation of the open thread. A tab has a variant of `Tab`, and a file of its own with its
 //! view and its `About`, which is a line in `TABS`. Where the panel stands and what has the focus is up to the shell.
 
+use crate::shell::Keyboard;
 use crate::store::{Conversation, Store};
-use bc_proto::AskId;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Pixels, Render,
     SharedString, StyleRefinement, Styled as _, Subscription, Window,
@@ -119,11 +119,11 @@ pub struct Panel {
     views: Vec<(Tab, Box<dyn Made>)>,
     /// As wide as the person wants it. A small window can have less room.
     pub width: Pixels,
-    /// What had the focus before, with the question if it was the card of one. `None` for the composer.
-    pub from: Option<(FocusHandle, Option<AskId>)>,
+    /// What had the focus before. `None` for the composer.
+    pub from: Option<Keyboard>,
     /// Whether it had room beside the conversation when that was last looked at.
     pub room: bool,
-    /// It went with the room, because somebody used the conversation, and comes back with it.
+    /// It made way for somebody who uses the conversation, and comes back with the room beside it.
     pub back: Option<Tab>,
 }
 

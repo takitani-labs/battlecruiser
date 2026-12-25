@@ -775,6 +775,23 @@ fn closing_shows_the_reason_when_the_last_picture_is_refused(cx: &mut TestAppCon
     assert!(ui.cx.simulate_close());
 }
 
+#[gpui::test]
+fn a_picture_that_fails_after_a_refused_close_only_changes_the_reason(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.paste_picture(1, "ctrl-v");
+    let id = ui.keep(1);
+    let told = ui.refusals();
+    assert!(!ui.cx.simulate_close());
+    ui.tick(1000);
+    assert_eq!(told.get(), 1);
+    ui.error(id, ErrorCode::Denied);
+    assert_eq!(told.get(), 1);
+    assert_eq!(
+        ui.update(|p, _, cx| p.refusal(cx)).as_deref(),
+        Some("Try later. Close the window again to drop it.")
+    );
+}
+
 #[gpui::test(iterations = 20)]
 fn a_picture_twice_stands_where_it_was_pasted_first(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());

@@ -19,7 +19,7 @@ const TITLE: f32 = 40.;
 pub(super) struct Layer {
     pub content: Dialog,
     pub focus: FocusHandle,
-    previous: Option<FocusHandle>,
+    previous: Option<Keyboard>,
 }
 
 /// Where a new thread can run.
@@ -59,7 +59,7 @@ impl Shell {
             .layer
             .take()
             .and_then(|layer| layer.previous)
-            .or_else(|| window.focused(cx));
+            .or_else(|| self.keyboard(window, cx));
         match &content {
             Dialog::Projects(picker, _) => picker.update(cx, |picker, cx| picker.focus(window, cx)),
             Dialog::Add(add, _) => add.update(cx, |add, cx| add.focus(window, cx)),
@@ -91,10 +91,9 @@ impl Shell {
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_picture(window, cx);
-        if let Some(previous) = self.layer.take().and_then(|l| l.previous) {
-            previous.focus(window, cx);
-        } else {
-            self.restore(window, cx);
+        match self.layer.take().and_then(|l| l.previous) {
+            Some(previous) => self.go_back(previous, window, cx),
+            None => self.restore(window, cx),
         }
         self.settle(window, cx);
         cx.notify();
