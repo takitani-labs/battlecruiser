@@ -4,9 +4,24 @@ use bc_engine::{
 };
 use bc_proto::Failure;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Acp(pub &'static Agent);
+
+/// No settings are longer than this.
+const MOST: u64 = 1024 * 1024;
+
+/// What a file says that anybody may have put there. To open a pipe would wait for its other end.
+fn words(file: &Path) -> Option<String> {
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let file = fs::File::open(file).ok()?;
+    file.take(MOST).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 impl Engine for Acp {
     fn name(&self) -> &'static str {
@@ -52,7 +67,7 @@ impl Engine for Acp {
         let person = var(&spec.env, "HOME").map(Path::new);
         let version = person
             .zip(agent.version)
-            .and_then(|(person, file)| fs::read_to_string(person.join(file)).ok())
+            .and_then(|(person, file)| words(&person.join(file)))
             .unwrap_or_default();
         let first: Vec<_> = agent
             .first
@@ -87,9 +102,7 @@ impl Engine for Acp {
 
         let folders = person.into_iter().chain(spec.cwd.ancestors());
         let settings = folders.flat_map(|folder| agent.settings.iter().map(|at| folder.join(at)));
-        let settings: String = settings
-            .filter_map(|file| fs::read_to_string(file).ok())
-            .collect();
+        let settings: String = settings.filter_map(|file| words(&file)).collect();
         let mut env = clean(spec.env, agent.vendor);
         env.retain(|(name, _)| {
             let key = agent.keys.lines().find(|key| name == key);

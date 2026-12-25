@@ -4,8 +4,9 @@ use bc_engine::{Cx, Engine, Event, Spec};
 use bc_proto::{Failure, Outcome};
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::process::Command;
 
 fn engine(name: &str) -> Box<dyn Engine> {
     let mut engines = bc_engine_acp::engines().into_iter();
@@ -282,6 +283,44 @@ fn a_service_in_the_settings_of_opencode_gets_its_key() {
     // Only where it is the whole name.
     let longer = r#"{"apiKey":"{env:MY_HF_TOKEN}{env:HF_TOKEN_OF_MINE}"}"#;
     assert_eq!(kept(&names, "work/opencode.json", longer), [""; 0]);
+}
+
+#[test]
+fn any_file_can_have_the_name_of_the_settings_of_opencode() {
+    let key = "{env:HF_TOKEN}";
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path().join("me");
+    write(person.join("bin/opencode"));
+    let settings = temp.path().join("opencode.json");
+    let kept = || {
+        let mut spec = spec(&person, ".local/share/opencode");
+        spec.cwd = temp.path().into();
+        spec.env.push(("HF_TOKEN".into(), "x".into()));
+        let env = engine("opencode").session(spec).unwrap().launch.env;
+        env.iter().any(|(name, _)| name == "HF_TOKEN")
+    };
+    assert!(!kept());
+    let long = |spaces| [" ".repeat(spaces).as_bytes(), key.as_bytes()].concat();
+    for (text, reads) in [
+        (key.into(), true),
+        // It was not saved as UTF-8.
+        ([b"{\"name\":\"Jos\xe9\"}", key.as_bytes()].concat(), true),
+        (long(1000 * 1000), true),
+        (long(1024 * 1024), false),
+    ] {
+        fs::write(&settings, &text).unwrap();
+        assert_eq!(kept(), reads, "{}", text.len());
+    }
+    fs::remove_file(&settings).unwrap();
+    // A reader and a writer of a pipe wait for each other, so this one waits until the tests are over.
+    let pipe = Command::new("mkfifo").arg(&settings).status().unwrap();
+    assert!(pipe.success());
+    let writer = settings.clone();
+    std::thread::spawn(move || fs::write(writer, key));
+    assert!(!kept());
+    fs::remove_file(&settings).unwrap();
+    symlink("/dev/zero", &settings).unwrap();
+    assert!(!kept());
 }
 
 #[test]
