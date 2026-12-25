@@ -315,6 +315,17 @@ test("what counts does not connect again before its time", async () => {
   assert.equal(sockets.length, before + 1);
 });
 
+test("the heading says on which branch the thread works", async () => {
+  const about = (worktree) => {
+    push({ thread: { ...threads[6], worktree } });
+    return worktree?.branch ? "importer, personal, fix-importer" : "importer, personal";
+  };
+  for (const worktree of [{ branch: "fix-importer" }, { branch: null }, null]) {
+    const text = about(worktree);
+    await until(() => $("about").textContent === text);
+  }
+});
+
 test("a call opens into its body, with the end of what a program printed", async () => {
   const part = { format: "output", bytes: 5000, total: 9000, file: null };
   change({ items: [item(3004, 3000, tool("Test it"), { parts: [part] })] });
