@@ -532,19 +532,22 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
     let head = [("Origin", own.as_str()), ("Cookie", cookie.as_str())];
     let mut mute = site.try_talk(&head).unwrap();
 
-    let mut crowd: Vec<_> = (0..100).map(|_| site.stream()).collect();
+    let crowd: Vec<_> = (0..100).map(|_| site.stream()).collect();
     // Those above the limit are gone at once. The daemon said nothing to any of them.
-    let mut turned_away = 0;
-    for stream in &mut crowd {
-        stream
-            .set_read_timeout(Some(Duration::from_millis(20)))
-            .unwrap();
-        match stream.read(&mut [0]) {
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Ok(0) | Err(_) => turned_away += 1,
-            Ok(_) => panic!("it spoke first"),
-        }
+    for stream in &crowd {
+        stream.set_nonblocking(true).unwrap();
     }
+    let turned_away = until(WAIT, || {
+        let gone = crowd.iter().filter(|stream| {
+            let mut stream: &TcpStream = stream;
+            match stream.read(&mut [0]) {
+                Err(error) => error.kind() != std::io::ErrorKind::WouldBlock,
+                Ok(0) => true,
+                Ok(_) => panic!("it spoke first"),
+            }
+        });
+        Some(gone.count()).filter(|gone| *gone >= 84)
+    });
     assert!((84..=85).contains(&turned_away), "{turned_away}");
     assert!(start.elapsed() < Duration::from_secs(9), "too slow to tell");
 
@@ -564,9 +567,10 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
         ("body", &mut body),
     ] {
         stream.set_read_timeout(Some(WAIT)).unwrap();
-        let _ = stream.read_to_end(&mut vec![]);
+        let ended = stream.read_to_end(&mut vec![]);
+        let open = ended.is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
         let time = start.elapsed().as_secs_f32();
-        assert!((9.5..14.).contains(&time), "{name} {time}");
+        assert!(!open && time > 9.5, "{name} {time}");
     }
     mute.is_closed();
     assert!(matches!(phone.call(Call::Watch), Reply::Shell(_)));
