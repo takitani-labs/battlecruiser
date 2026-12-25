@@ -51,7 +51,9 @@ fn the_shell_of_a_removed_worktree_says_what_brings_it_back(cx: &mut TestAppCont
     // It is back, and nobody has to find that out by trying.
     host.broken = None;
     app.has(worktree("x", false), cx);
-    assert_eq!(offers(cx).unwrap().2, Some("Start a shell"));
+    let (_, body, label) = offers(cx).unwrap();
+    assert_eq!(body, "It starts in the folder of the thread.");
+    assert_eq!(label, Some("Start a shell"));
     assert!(cx.debug_bounds("start shell").is_some());
     key(cx, "enter");
     host.serve(&app, cx);

@@ -256,7 +256,7 @@ impl Terminal {
             ),
             State::None => (
                 "No shell runs here",
-                "It starts in the folder of the thread, and stays until you end it.",
+                "It starts in the folder of the thread.",
                 Some("Start a shell"),
             ),
             State::Failed(why) => ("The shell did not start", why, Some("Try again")),
