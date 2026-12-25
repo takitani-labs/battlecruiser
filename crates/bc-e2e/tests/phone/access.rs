@@ -172,6 +172,8 @@ fn a_phone_that_was_here_is_known_after_a_crash() {
     let pass = site.pair(&mut window);
     let seen = |window: &mut Window| paired(window).pop().is_some_and(|p| p.seen > p.paired);
     assert!(!seen(&mut window));
+    // Both times are in milliseconds.
+    std::thread::sleep(Duration::from_millis(2));
     let mut phone = site.talk(&pass);
     phone.call(Call::Watch);
     assert!(seen(&mut window));
