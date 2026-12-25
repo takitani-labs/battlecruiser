@@ -21,7 +21,9 @@ fn a_name_stays_in_its_line_whatever_it_is() {
         ("src/deep/a.rs", "a.rs", "src/deep"),
         ("my notes/São João.md", "São João.md", "my notes"),
         ("src/a\nb\t\u{1b}[31m.rs", "a\\nb\\t\\u{1b}[31m.rs", "src"),
-        ("lib/", "", "lib"),
+        ("lib/", "lib/", ""),
+        ("lib/inner/", "inner/", "lib"),
+        ("/", "/", ""),
         ("", "", ""),
     ] {
         let path = FilePath::Text(path.into());
@@ -51,6 +53,7 @@ fn what_a_diff_cannot_show_is_said() {
         file,
         gone: false,
         lines: None,
+        failed: None,
     };
     for (kind, note) in [
         (ChangeKind::Added, ""),
@@ -84,7 +87,7 @@ fn what_a_diff_cannot_show_is_said() {
         ..file(ChangeKind::Moved, "new/a.rs")
     });
     assert_eq!(notes(&moved), "It was old/a\\n.rs.");
-    moved.lines = Some(Err("Git says: fatal: no.".into()));
+    moved.failed = Some("Git says: fatal: no.".into());
     assert_eq!(notes(&moved), "It was old/a\\n.rs. Git says: fatal: no.");
     moved.gone = true;
     assert_eq!(notes(&moved), "This file has no changes any more.");
@@ -92,8 +95,7 @@ fn what_a_diff_cannot_show_is_said() {
 
 #[gpui::test]
 fn what_is_cut_or_empty_is_said(cx: &mut gpui::TestAppContext) {
-    use super::super::diff::Diff;
-    use crate::transcript::body::Body;
+    use super::super::diff::{Diff, Lines};
     use gpui::AppContext as _;
     let mut notes = |kind, bytes, total| {
         let part = Part {
@@ -102,11 +104,12 @@ fn what_is_cut_or_empty_is_said(cx: &mut gpui::TestAppContext) {
             total,
             file: None,
         };
-        let diff = cx.new(|_| Diff::new(Body::new(Format::Diff, String::new())));
+        let diff = cx.new(|_| Diff::new(Lines::read(String::new())));
         super::notes(&Open {
             file: file(kind, "a"),
             gone: false,
-            lines: Some(Ok((part, diff))),
+            lines: Some((part, diff)),
+            failed: None,
         })
     };
     assert_eq!(notes(ChangeKind::Changed, 100, 100), "");

@@ -370,6 +370,9 @@ impl Pane {
             if let Some(stop) = &mut local.stopping {
                 stop.watch = self.open.take();
             }
+            if local.draft.loaded && local.draft.is_blank() {
+                local.start.forget();
+            }
             if local.draft.dirty {
                 self.sync_draft(place, cx);
             } else {

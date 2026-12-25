@@ -12,7 +12,7 @@ use gpui::{
 pub(super) struct Start {
     chosen: Option<bool>,
     /// What the last thread of the project was when somebody came here. It must not change under the hands of who writes.
-    last: bool,
+    last: Option<bool>,
     /// Whether the project is in one, once the daemon has said it.
     repository: Option<bool>,
 }
@@ -24,9 +24,16 @@ impl Start {
 
     /// `None` where there is nothing to choose.
     pub fn in_worktree(&self) -> Option<bool> {
+        let last = self.last.unwrap_or_default();
         // Until the daemon answers, a thread that had a worktree says enough about the project.
-        let possible = self.repository.unwrap_or(self.last);
-        possible.then(|| self.chosen.unwrap_or(self.last))
+        let possible = self.repository.unwrap_or(last);
+        possible.then(|| self.chosen.unwrap_or(last))
+    }
+
+    /// Nothing is written here, so the next time it is like the last thread again.
+    pub fn forget(&mut self) {
+        self.chosen = None;
+        self.last = None;
     }
 }
 
@@ -36,11 +43,10 @@ impl Pane {
             return;
         };
         let place = Place::NewIn(project);
+        let last = self.store.read(cx).newest(Some(project));
+        let last = last.is_some_and(|thread| thread.worktree.is_some());
         let local = self.local.entry(place).or_default();
-        if local.draft.is_blank() {
-            let last = self.store.read(cx).newest(Some(project));
-            local.start.last = last.is_some_and(|t| t.worktree.is_some());
-        }
+        local.start.last.get_or_insert(last);
         let answer = self.call(Call::InRepository { project }, cx);
         cx.spawn(async move |this, cx| {
             if let Ok(Reply::InRepository(is)) = answer.await {

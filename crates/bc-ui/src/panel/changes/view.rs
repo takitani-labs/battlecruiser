@@ -1,4 +1,4 @@
-use super::{Asked, Changes, Found, Open};
+use super::{Changes, Found, Open};
 use crate::format::{bytes, count, counted};
 use crate::keys::{self, context};
 use crate::theme::{CONTROL, GUTTER, HEIGHT, Palette, Themed as _};
@@ -29,11 +29,12 @@ fn shown(path: &FilePath) -> String {
     text
 }
 
-/// The name of a file, and the folder that it is in.
+/// The name of a file, and the folder that it is in. A repository inside this one ends with a slash.
 fn split(path: &FilePath) -> (String, String) {
     let path = shown(path);
-    match path.rsplit_once('/') {
-        Some((folder, name)) => (name.into(), folder.into()),
+    let end = path.trim_end_matches('/').len();
+    match path.get(..end).and_then(|path| path.rfind('/')) {
+        Some(at) => (path[at + 1..].into(), path[..at].into()),
         None => (path, String::new()),
     }
 }
@@ -86,14 +87,8 @@ pub(super) fn notes(open: &Open) -> String {
     if let Some(from) = &file.from {
         notes.push(format!("It was {}.", shown(from)));
     }
-    let part = match &open.lines {
-        Some(Ok((part, _))) => Some(part),
-        Some(Err(why)) => {
-            notes.push(why.clone());
-            None
-        }
-        None => None,
-    };
+    notes.extend(open.failed.clone());
+    let part = open.lines.as_ref().map(|(part, _)| part);
     let none = part.is_some_and(|part| part.total == 0);
     notes.push(match file.kind {
         _ if file.binary => "It is binary or very large, so there are no lines to show.".into(),
@@ -117,13 +112,15 @@ pub(super) fn notes(open: &Open) -> String {
 impl Changes {
     /// Why there is nothing.
     pub(super) fn sentence(&self) -> String {
+        if let Some(why) = &self.failed {
+            return why.clone();
+        }
         match &self.found {
             None if self.list.slow => "Reading the changes".into(),
             None => String::new(),
             Some(Found::NoRepository) => {
                 "The folder of this thread is in no git repository.".into()
             }
-            Some(Found::Failed(why)) => why.clone(),
             Some(Found::Some(_)) => match &self.worktree {
                 None => "Everything is committed.".into(),
                 worktree => format!("Nothing has changed {}.", since(worktree.as_ref())),
@@ -144,7 +141,7 @@ impl Changes {
                     .child(div().cut().child(since(self.worktree.as_ref())))
                     .child(lines(all.lines, p).pl(px(8.)))
             }
-            Some(Found::Failed(why)) => text.text_color(p.fault).child(why.clone()),
+            _ if self.failed.is_some() => text.text_color(p.fault).child(self.sentence()),
             _ => text.child(self.sentence()),
         };
         let reload = action("read-again", Look::Ghost, cx)
@@ -152,7 +149,7 @@ impl Changes {
             .px(px(8.))
             .tooltip(|window, cx| Tooltip::new("Read again (Ctrl+R)").build(window, cx))
             .child(icon("bc/reload.svg", 16., p.text_2))
-            .on_click(cx.listener(|this, _, _, cx| this.read(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.read_again(cx)));
         div()
             .min_h(px(HEIGHT))
             .flex()
@@ -203,6 +200,15 @@ impl Changes {
 
     fn head(&self, cx: &Context<Self>) -> Div {
         let p = cx.palette();
+        // Without files it stands in the place of their number.
+        let failed = self.failed.clone().filter(|_| !self.files().is_empty());
+        let fault = |name: &'static str, why: String| {
+            div()
+                .debug_selector(move || name.into())
+                .py(px(4.))
+                .text_color(p.fault)
+                .child(why)
+        };
         div()
             .flex_none()
             .pl(px(16.))
@@ -213,14 +219,9 @@ impl Changes {
             .t13()
             .text_color(p.text_2)
             .child(self.summary(cx))
+            .children(failed.map(|why| fault("failed", why)))
             .children(self.worktree.as_ref().map(|w| self.branch(w, cx)))
-            .children(self.refused.clone().map(|why| {
-                div()
-                    .debug_selector(|| "refused".into())
-                    .py(px(4.))
-                    .text_color(p.fault)
-                    .child(why)
-            }))
+            .children(self.refused.clone().map(|why| fault("refused", why)))
     }
 
     fn row(&self, row: usize, focused: bool, cx: &Context<Self>) -> Option<Div> {
@@ -410,13 +411,13 @@ impl Changes {
     fn file(&self, open: &Open, cx: &Context<Self>) -> Div {
         let page = div().flex_1().min_h_0().flex().flex_col();
         let page = page.child(self.way(open, cx));
-        let slow = matches!(self.diff, Asked { slow: true, .. }) && open.lines.is_none();
+        let slow = self.diff.slow && open.lines.is_none();
         page.when(slow, |d| {
             let p = cx.palette();
             let text = div().px(px(16.)).pt(px(12.)).t13().text_color(p.text_2);
             d.child(text.child("Reading the diff"))
         })
-        .when_some(self.lines().filter(|_| !open.gone), |d, diff| {
+        .when_some(self.lines(), |d, diff| {
             let diff = AnyView::from(diff.clone());
             let diff = diff.cached(StyleRefinement::default().size_full());
             d.child(div().flex_1().min_h_0().m(px(2.)).child(diff))
@@ -442,12 +443,16 @@ impl Render for Changes {
             .flex_col()
             .track_focus(&self.focus)
             .key_context(context::CHANGES)
-            .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.go(Move::Up, cx)))
-            .on_action(cx.listener(|s, _: &keys::Down, _, cx| s.go(Move::Down, cx)))
-            .on_action(cx.listener(|s, _: &keys::PageUp, _, cx| s.go(Move::PageUp, cx)))
-            .on_action(cx.listener(|s, _: &keys::PageDown, _, cx| s.go(Move::PageDown, cx)))
-            .on_action(cx.listener(|s, _: &keys::First, _, cx| s.go(Move::First, cx)))
-            .on_action(cx.listener(|s, _: &keys::Last, _, cx| s.go(Move::Last, cx)))
+            .on_action(cx.listener(|s, _: &keys::Up, window, cx| s.go(Move::Up, window, cx)))
+            .on_action(cx.listener(|s, _: &keys::Down, window, cx| s.go(Move::Down, window, cx)))
+            .on_action(
+                cx.listener(|s, _: &keys::PageUp, window, cx| s.go(Move::PageUp, window, cx)),
+            )
+            .on_action(
+                cx.listener(|s, _: &keys::PageDown, window, cx| s.go(Move::PageDown, window, cx)),
+            )
+            .on_action(cx.listener(|s, _: &keys::First, window, cx| s.go(Move::First, window, cx)))
+            .on_action(cx.listener(|s, _: &keys::Last, window, cx| s.go(Move::Last, window, cx)))
             .on_action(cx.listener(|s, _: &keys::Pick, window, cx| {
                 if s.open.is_none() {
                     s.pick(s.cursor, window, cx);
@@ -456,7 +461,7 @@ impl Render for Changes {
             .on_action(cx.listener(|s, _: &keys::Left, window, cx| s.step(false, window, cx)))
             .on_action(cx.listener(|s, _: &keys::Right, window, cx| s.step(true, window, cx)))
             .on_action(cx.listener(|s, aside: &keys::Aside, _, cx| s.aside(aside.0, cx)))
-            .on_action(cx.listener(|s, _: &keys::ReadAgain, _, cx| s.read(cx)))
+            .on_action(cx.listener(|s, _: &keys::ReadAgain, _, cx| s.read_again(cx)))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::back))
             .child(page)

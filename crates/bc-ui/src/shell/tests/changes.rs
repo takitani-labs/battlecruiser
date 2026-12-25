@@ -10,6 +10,8 @@ use bc_proto::{
 use gpui::{MouseButton, Pixels};
 use std::time::Duration;
 
+mod lines;
+
 const KEY: &str = "ctrl-shift-d";
 /// So long a thread is in sight before git is asked.
 const MOMENT: Duration = Duration::from_millis(150);
@@ -317,8 +319,18 @@ fn both_the_list_and_the_open_file_are_read_again(cx: &mut TestAppContext) {
     assert_eq!(after.1, before.1);
     assert_eq!(after.2, before.2);
     assert_eq!(after.0, before.0.map(|n| n + 10));
+    // Many came before it meanwhile, and the way back leads to its row.
+    let mut files = many(300);
+    files.insert(0, changed("b"));
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(files.clone()), cx);
+    files.splice(0..0, (0..100).map(|i| changed(&format!("a/{i:03}"))));
+    app.reply(app.asks_for("b"), diff(&new), cx);
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(files), cx);
     key(cx, "escape");
     assert_eq!(app.see(cx, Changes::chosen).unwrap(), "b");
+    assert!(cx.debug_bounds("file 100").is_some());
 }
 
 #[gpui::test]
@@ -345,8 +357,23 @@ fn the_place_in_the_list_stays_with_its_file(cx: &mut TestAppContext) {
     key(cx, "ctrl-r");
     app.reply(app.asks_all(), all(other), cx);
     assert_eq!(app.see(cx, Changes::chosen), Some(next));
+    // Its row is in sight also when a screenful comes above it at the top of the list.
+    key(cx, "home down down ctrl-r");
+    let chosen = app.see(cx, Changes::chosen).unwrap();
+    let mut more = (0..100)
+        .map(|i| changed(&format!("a/{i:03}")))
+        .collect::<Vec<_>>();
+    more.extend(many(200));
+    more.push(changed(&chosen));
+    more.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
+    let row = more.iter().position(|f| f.path.to_string() == chosen);
+    app.reply(app.asks_all(), all(more), cx);
+    assert_eq!(app.see(cx, Changes::chosen).unwrap(), chosen);
+    assert!(row.unwrap() >= 100);
+    let name = format!("file {}", row.unwrap()).leak();
+    assert!(cx.debug_bounds(name).is_some());
     // What is on the screen stays, also when most of it goes.
-    key(cx, "ctrl-r");
+    key(cx, "end ctrl-r");
     app.reply(app.asks_all(), all(many(3)), cx);
     assert_eq!(app.see(cx, Changes::chosen).unwrap(), "src/file-000002.rs");
     assert_eq!(app.see(cx, Changes::top).0.unwrap(), "src/file-000000.rs");
@@ -359,7 +386,8 @@ fn a_file_that_has_no_changes_any_more_says_so(cx: &mut TestAppContext) {
     app.reply(app.asks_for("b"), diff("@@ -1 +1 @@\n-b\n"), cx);
     key(cx, "ctrl-r");
     app.reply(app.asks_all(), all(vec![changed("a"), changed("c")]), cx);
-    app.reply(app.asks_for("b"), diff(""), cx);
+    // Of a file without changes there is nothing to ask.
+    app.asks_nothing();
     assert_eq!(
         app.see(cx, Changes::open).unwrap(),
         ("b".into(), "This file has no changes any more.".into())
@@ -374,11 +402,59 @@ fn a_file_that_has_no_changes_any_more_says_so(cx: &mut TestAppContext) {
     );
     app.reply(app.asks_for("b"), diff("@@ -1 +1 @@\n-b2\n"), cx);
     assert!(app.see(cx, Changes::diff).is_some());
+    // It has its own place again, not that of the one that took it meanwhile.
+    key(cx, "right");
+    app.reply(app.asks_for("c"), diff("@@ -1 +1 @@\n-c\n"), cx);
+    key(cx, "left");
+    app.reply(app.asks_for("b"), diff("@@ -1 +1 @@\n-b2\n"), cx);
     key(cx, "ctrl-r");
     app.reply(app.asks_all(), all(vec![changed("a"), changed("c")]), cx);
-    app.reply(app.asks_for("b"), diff(""), cx);
     key(cx, "right");
-    app.asks_for("c");
+    app.reply(app.asks_for("c"), diff("@@ -1 +1 @@\n-c\n"), cx);
+    // Behind the last one there is nothing, and before it is the one that was.
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    key(cx, "right");
+    app.asks_nothing();
+    key(cx, "left");
+    app.asks_for("a");
+    key(cx, "escape");
+    assert_eq!(app.see(cx, Changes::chosen).unwrap(), "a");
+}
+
+#[gpui::test]
+fn what_was_read_stays_when_git_fails_later(cx: &mut TestAppContext) {
+    let files = many(1000);
+    let (app, cx) = with(cx, files.clone());
+    key(cx, "end pageup");
+    let place = (app.see(cx, Changes::top), app.see(cx, Changes::chosen));
+    key(cx, "ctrl-r");
+    app.fails(app.asks_all(), "Git took too long.", cx);
+    assert_eq!(app.see(cx, Changes::says), "Git took too long.");
+    assert!(cx.debug_bounds("failed").is_some());
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(files.clone()), cx);
+    assert!(cx.debug_bounds("failed").is_none());
+    assert_eq!(
+        (app.see(cx, Changes::top), app.see(cx, Changes::chosen)),
+        place
+    );
+    // The same in a file.
+    key(cx, "enter");
+    let path = place.1.unwrap();
+    app.reply(app.asks_for(&path), diff(&numbered(1..500)), cx);
+    key(cx, "pagedown");
+    let top = app.lines(cx).read_with(cx, |diff, _| diff.top());
+    key(cx, "ctrl-r");
+    app.fails(app.asks_all(), "Git took too long.", cx);
+    app.fails(app.asks_for(&path), "Git took too long.", cx);
+    assert_eq!(app.see(cx, Changes::open).unwrap().1, "Git took too long.");
+    assert_eq!(app.lines(cx).read_with(cx, |diff, _| diff.top()), top);
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(files), cx);
+    app.reply(app.asks_for(&path), diff(&numbered(1..500)), cx);
+    assert_eq!(app.see(cx, Changes::open).unwrap().1, "");
+    assert_eq!(app.lines(cx).read_with(cx, |diff, _| diff.top()), top);
 }
 
 #[gpui::test]
@@ -460,6 +536,20 @@ fn a_worktree_is_removed_at_once_or_the_daemon_says_why_not(cx: &mut TestAppCont
         "Some of it is not committed: a."
     );
     assert!(cx.debug_bounds("refused").is_some());
+    // It is still true when the tab comes back, and old after the next turn.
+    key(cx, &format!("{KEY} {KEY}"));
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("refused").is_some());
+    app.turn(Some(Outcome::Completed), cx);
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("refused").is_none());
+    // The answer can come while the tab is not in sight.
+    let id = remove(&app, cx);
+    key(cx, KEY);
+    app.fails(id, "Some of it is not committed: a.", cx);
+    key(cx, KEY);
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("refused").is_some());
     let id = remove(&app, cx);
     assert!(cx.debug_bounds("refused").is_none());
     app.has(worktree("x", true), cx);
@@ -471,9 +561,16 @@ fn a_worktree_is_removed_at_once_or_the_daemon_says_why_not(cx: &mut TestAppCont
     focused(cx, context::CHANGES);
     // The next message brings it back, maybe on another branch.
     app.has(worktree("y", false), cx);
-    app.asks_all();
+    app.reply(app.asks_all(), all(vec![changed("b")]), cx);
     assert!(cx.debug_bounds("remove worktree").is_some());
     assert_eq!(app.see(cx, |c| c.worktree().cloned()), worktree("y", false));
+    // What happens to it out of sight is one question with the next look.
+    key(cx, KEY);
+    app.has(worktree("y", true), cx);
+    app.asks_nothing();
+    key(cx, KEY);
+    app.reply(app.asks_all(), all(vec![changed("b")]), cx);
+    app.asks_nothing();
 }
 
 #[gpui::test]
@@ -489,98 +586,14 @@ fn the_buttons_can_be_reached_and_pressed_with_keys(cx: &mut TestAppContext) {
     assert_eq!(app.call().1, Call::RemoveWorktree { thread: ONE });
     // The button does nothing now, so the list has the keys again.
     focused(cx, context::CHANGES);
-    key(cx, "down enter");
+    // A key of the list leads out of a button.
+    key(cx, "tab down");
+    focused(cx, context::CHANGES);
+    key(cx, "enter");
     app.asks_for("b");
     key(cx, "tab enter");
     assert_eq!(app.see(cx, Changes::open), None);
     focused(cx, context::CHANGES);
-}
-
-#[gpui::test]
-fn text_can_be_selected_and_copied(cx: &mut TestAppContext) {
-    let (app, cx) = with(cx, vec![changed("src/a.rs"), changed("src/b.rs")]);
-    let copied = |cx: &mut VisualTestContext| {
-        key(cx, "ctrl-c");
-        cx.read_from_clipboard().and_then(|item| item.text())
-    };
-    key(cx, "down");
-    assert_eq!(copied(cx).unwrap(), "src/b.rs");
-    key(cx, "enter");
-    let text = "@@ -1,2 +1,2 @@\n fn maçã() {\n-    old(one)\n+    new(one)\n }\n";
-    app.reply(app.asks_for("src/b.rs"), diff(text), cx);
-    assert_eq!(copied(cx).unwrap(), text);
-    let lines = app.lines(cx);
-    let place = |row, at, cx: &mut VisualTestContext| {
-        cx.run_until_parked();
-        lines.read_with(cx, |diff, _| diff.place(row, at))
-    };
-    let drag = |from, to, cx: &mut VisualTestContext| {
-        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-        cx.run_until_parked();
-    };
-    // Backwards and forwards, over the end of a line.
-    let (from, to) = (place(1, 6, cx), place(2, 8, cx));
-    for (from, to) in [(from, to), (to, from)] {
-        drag(from, to, cx);
-        assert_eq!(copied(cx).unwrap(), "çã() {\n-    old");
-    }
-    let old = place(2, 6, cx);
-    cx.simulate_event(gpui::MouseDownEvent {
-        position: old,
-        button: MouseButton::Left,
-        click_count: 2,
-        ..Default::default()
-    });
-    assert_eq!(copied(cx).unwrap(), "old");
-    // The first press takes back the selection, the second one leaves the file.
-    key(cx, "escape");
-    assert_eq!(copied(cx).unwrap(), text);
-    key(cx, "escape");
-    assert_eq!(app.see(cx, Changes::open), None);
-}
-
-#[gpui::test]
-fn a_selection_outlives_an_answer_that_brings_nothing_new(cx: &mut TestAppContext) {
-    let (app, cx) = with(cx, vec![changed("a")]);
-    key(cx, "enter");
-    let text = numbered(1..9);
-    app.reply(app.asks_for("a"), diff(&text), cx);
-    let lines = app.lines(cx);
-    let at = lines.read_with(cx, |diff, _| diff.place(3, 2));
-    cx.simulate_event(gpui::MouseDownEvent {
-        position: at,
-        button: MouseButton::Left,
-        click_count: 2,
-        ..Default::default()
-    });
-    let selected = |cx: &mut VisualTestContext| lines.read_with(cx, |diff, _| diff.selection());
-    assert_eq!(selected(cx).unwrap(), "line");
-    app.turn(Some(Outcome::Completed), cx);
-    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
-    app.reply(app.asks_for("a"), diff(&text), cx);
-    assert_eq!(selected(cx).unwrap(), "line");
-}
-
-#[gpui::test]
-fn long_lines_go_aside_as_far_as_they_reach(cx: &mut TestAppContext) {
-    let (app, cx) = with(cx, vec![changed("a"), changed("b")]);
-    key(cx, "enter");
-    let text = format!("@@ -1 +1 @@\n+{}\n+short\n", "word ".repeat(100_000));
-    app.reply(app.asks_for("a"), diff(&text), cx);
-    let left =
-        |app: &Fixture, cx: &VisualTestContext| app.lines(cx).read_with(cx, |diff, _| diff.left());
-    key(cx, "shift-left");
-    assert_eq!(left(&app, cx), px(0.));
-    key(cx, "shift-right shift-right");
-    assert_eq!(left(&app, cx), px(2. * 8. * 7.2));
-    key(cx, "shift-left");
-    assert_eq!(left(&app, cx), px(8. * 7.2));
-    key(cx, "right");
-    app.reply(app.asks_for("b"), diff("@@ -1 +1 @@\n+short\n"), cx);
-    key(cx, "shift-right");
-    assert_eq!(left(&app, cx), px(0.));
 }
 
 #[gpui::test]
@@ -624,25 +637,6 @@ fn it_is_drawn_only_when_it_changed(cx: &mut TestAppContext) {
     let before = FRAMES.get();
     wait(cx, Duration::from_secs(10));
     assert_eq!(FRAMES.get(), before);
-}
-
-#[gpui::test]
-fn dragging_the_scroll_bar_selects_nothing(cx: &mut TestAppContext) {
-    let (app, cx) = with(cx, vec![changed("a")]);
-    key(cx, "enter");
-    app.reply(app.asks_for("a"), diff(&numbered(1..2000)), cx);
-    let panel = cx.debug_bounds("panel").unwrap();
-    let from = point(panel.right() - px(6.), panel.top() + px(140.));
-    cx.simulate_mouse_move(from, None, Modifiers::none());
-    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    for by in [100., 200.] {
-        let to = from + point(px(0.), px(by));
-        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
-    }
-    let lines = app.lines(cx);
-    assert_eq!(lines.read_with(cx, |diff, _| diff.selection()), None);
-    let top: (_, _, Pixels) = lines.read_with(cx, |diff, _| diff.top());
-    assert!(top.0.unwrap() > 10, "{top:?}");
 }
 
 #[gpui::test]

@@ -136,8 +136,30 @@ fn the_choice_stays_while_somebody_writes(cx: &mut TestAppContext) {
     newer.worktree = worktree();
     ui.push(ServerMsg::Thread(newer));
     assert_eq!(ui.choice(), Some(false));
+    let id = {
+        ui.show(Showing::Thread(TWO));
+        ui.saves(Place::NewIn(PROJECT), "a")
+    };
+    ui.show(NEW);
+    assert_eq!(ui.text(), "a");
+    assert_eq!(ui.choice(), Some(false));
+    // The daemon has it, so the window lets go of the text until somebody comes back.
+    ui.reply(id, Ok(Reply::Done));
     ui.show(Showing::Thread(TWO));
     ui.show(NEW);
+    assert_eq!(ui.text(), "");
+    assert_eq!(ui.choice(), Some(false));
+    loop {
+        let (id, call) = ui.next();
+        if call
+            == (Call::Draft {
+                place: Place::NewIn(PROJECT),
+            })
+        {
+            ui.reply(id, Ok(Reply::Draft("a".into())));
+            break;
+        }
+    }
     assert_eq!(ui.text(), "a");
     assert_eq!(ui.choice(), Some(false));
     // With nothing written it is like the last thread again.

@@ -6,10 +6,9 @@ mod view;
 use super::*;
 use crate::keys;
 use crate::store::{CallFailed, ConversationEvent, Link, StoreEvent};
-use crate::transcript::body::Body;
 use crate::widgets::Move;
-use bc_proto::{Call, ChangedFile, Format, Part, Reply, ThreadId, Worktree};
-use diff::Diff;
+use bc_proto::{Call, ChangedFile, FilePath, Part, Reply, ThreadId, Worktree};
+use diff::{Diff, Lines};
 use gpui::{ClipboardItem, ScrollStrategy, Task, UniformListScrollHandle, point, px};
 use std::time::Duration;
 use view::ROW;
@@ -35,7 +34,9 @@ pub struct Changes {
     /// As the thread last had it.
     worktree: Option<Worktree>,
     found: Option<Found>,
-    /// The file that Enter opens.
+    /// Why there is nothing newer.
+    failed: Option<String>,
+    /// The file that Enter opens. While one is open: its place in the list, or the one that it would have.
     cursor: usize,
     scroll: UniformListScrollHandle,
     open: Option<Open>,
@@ -50,7 +51,6 @@ pub struct Changes {
 
 enum Found {
     NoRepository,
-    Failed(String),
     Some(bc_proto::Changes),
 }
 
@@ -60,7 +60,9 @@ struct Open {
     file: ChangedFile,
     /// The list does not have it any more.
     gone: bool,
-    lines: Option<Result<(Part, Entity<Diff>), String>>,
+    lines: Option<(Part, Entity<Diff>)>,
+    /// Why there are no newer lines.
+    failed: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -82,9 +84,14 @@ impl Found {
     fn files(&self) -> &[ChangedFile] {
         match self {
             Self::Some(changes) => &changes.files,
-            _ => &[],
+            Self::NoRepository => &[],
         }
     }
+}
+
+/// The files are in this order.
+fn place(files: &[ChangedFile], path: &FilePath) -> usize {
+    files.partition_point(|file| file.path.as_bytes() < path.as_bytes())
 }
 
 impl View for Changes {
@@ -102,6 +109,7 @@ impl View for Changes {
             listening: vec![],
             worktree: None,
             found: None,
+            failed: None,
             cursor: 0,
             scroll: UniformListScrollHandle::new(),
             open: None,
@@ -119,13 +127,16 @@ impl View for Changes {
         self.list = Asked::default();
         self.diff = Asked::default();
         if !shown {
+            if let Some(diff) = self.lines() {
+                diff.update(cx, |diff, _| diff.let_go());
+            }
             return;
         }
         let ended = cx.subscribe(&self.thread, |this, _, event, cx| {
             if let ConversationEvent::Changed(change) = event
                 && change.turns.iter().any(|turn| turn.end.is_some())
             {
-                this.read(cx);
+                this.read_again(cx);
             }
         });
         let changed = cx.subscribe(&self.store, |this, store, event, cx| match event {
@@ -134,11 +145,11 @@ impl View for Changes {
             _ => {}
         });
         self.listening = vec![ended, changed];
-        self.look_at_worktree(cx);
         self.wait = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SHORT).await;
             let _ = this.update(cx, |this, cx| this.read(cx));
         }));
+        self.look_at_worktree(cx);
     }
 
     fn opened(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -162,7 +173,7 @@ impl Changes {
         let removed = |worktree: &Option<Worktree>| worktree.as_ref().map(|w| w.removed);
         let other = removed(&self.worktree) != removed(&worktree);
         self.worktree = worktree;
-        if other && self.found.is_some() {
+        if other && self.wait.is_none() {
             self.ask(What::List, cx);
         }
         cx.notify();
@@ -171,10 +182,15 @@ impl Changes {
     /// All of it again. What is in sight stays until the answer is there.
     fn read(&mut self, cx: &mut Context<Self>) {
         self.wait = None;
+        self.ask(What::List, cx);
+    }
+
+    /// Something may have changed, so why the worktree had to stay is old.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
         if self.refused.take().is_some() {
             cx.notify();
         }
-        self.ask(What::List, cx);
+        self.read(cx);
     }
 
     fn asked(&mut self, what: What) -> &mut Asked {
@@ -209,11 +225,11 @@ impl Changes {
         });
         self.asked(what).task = Some(cx.spawn(async move |this, cx| {
             let mut answer = answer.await;
-            let mut body = None;
+            let mut lines = None;
             if let Ok(Reply::Diff { text, .. }) = &mut answer {
                 let text = std::mem::take(text);
-                let read = async move { Body::new(Format::Diff, text) };
-                body = Some(cx.background_spawn(read).await);
+                let read = async move { Lines::read(text) };
+                lines = Some(cx.background_spawn(read).await);
             }
             drop(slow);
             let _ = this.update(cx, |this, cx| {
@@ -222,13 +238,13 @@ impl Changes {
                     cx.notify();
                 }
                 let open = this.open.as_ref().map(|open| &open.file.path);
-                match (answer, body) {
+                match (answer, lines) {
                     // Somebody has gone on to another file.
                     _ if matches!(what, What::Diff) && of.as_ref() != open => {}
                     (Ok(Reply::Changes(changes)), _) => {
                         this.found(changes.map_or(Found::NoRepository, Found::Some), cx)
                     }
-                    (Ok(Reply::Diff { part, .. }), Some(body)) => this.opened_at(part, body, cx),
+                    (Ok(Reply::Diff { part, .. }), Some(lines)) => this.has(part, lines, cx),
                     (Ok(_), _) => {}
                     (Err(error), _) => this.failed(what, &error, cx),
                 }
@@ -244,12 +260,12 @@ impl Changes {
         let refused = matches!(error, CallFailed::Refused(_));
         match (what, &mut self.open) {
             (What::List, _) if refused || self.found.is_none() => {
-                self.found = Some(Found::Failed(error.to_string()));
+                self.failed = Some(error.to_string());
                 self.ask(What::Diff, cx);
                 cx.notify();
             }
             (What::Diff, Some(open)) if refused || open.lines.is_none() => {
-                open.lines = Some(Err(error.to_string()));
+                open.failed = Some(error.to_string());
                 cx.notify();
             }
             _ => {}
@@ -259,44 +275,53 @@ impl Changes {
     fn found(&mut self, found: Found, cx: &mut Context<Self>) {
         let files = found.files();
         // Where a file of the old list is in the new one, or would be.
-        let place = |row: usize| {
-            let path = self.files().get(row)?.path.as_bytes();
-            Some(files.partition_point(|file| file.path.as_bytes() < path))
-        };
+        let now = |row: usize| Some(place(files, &self.files().get(row)?.path));
+        let cursor = now(self.cursor).unwrap_or(self.cursor);
         let handle = self.scroll.0.borrow().base_handle.clone();
         let offset = handle.offset();
+        let height = handle.bounds().size.height;
         let top = (-offset.y / px(ROW)).max(0.) as usize;
+        let seen = (top..=top + (height / px(ROW)) as usize).contains(&self.cursor);
         if top > 0
-            && let Some(now) = place(top)
+            && let Some(now) = now(top)
         {
             let by = px((top as f32 - now as f32) * ROW);
             handle.set_offset(point(offset.x, (offset.y + by).min(px(0.))));
         }
-        let last = files.len().saturating_sub(1);
-        self.cursor = place(self.cursor).unwrap_or(self.cursor).min(last);
         if let Some(open) = &mut self.open {
-            let file = files.iter().find(|file| file.path == open.file.path);
+            self.cursor = place(files, &open.file.path);
+            let file = files.get(self.cursor);
+            let file = file.filter(|file| file.path == open.file.path);
             open.gone = file.is_none();
             open.file = file.unwrap_or(&open.file).clone();
+        } else {
+            self.cursor = cursor.min(files.len().saturating_sub(1));
+            if seen {
+                self.reveal();
+            }
         }
         self.found = Some(found);
-        self.ask(What::Diff, cx);
+        self.failed = None;
+        if self.open.as_ref().is_some_and(|open| !open.gone) {
+            self.ask(What::Diff, cx);
+        }
         cx.notify();
     }
 
-    fn opened_at(&mut self, part: Part, body: Body, cx: &mut Context<Self>) {
+    fn has(&mut self, part: Part, lines: Lines, cx: &mut Context<Self>) {
         let Some(open) = &mut self.open else {
             return;
         };
+        if open.failed.take().is_some() {
+            cx.notify();
+        }
         match &mut open.lines {
-            Some(Ok((known, diff))) => {
-                if diff.read(cx).source() == body.source {
-                    return;
-                }
+            Some((_, diff)) if diff.read(cx).source() == lines.source() => return,
+            Some((known, diff)) => {
                 *known = part;
-                diff.update(cx, |diff, cx| diff.replace(body, cx));
+                diff.update(cx, |diff, cx| diff.replace(lines, cx));
             }
-            lines => *lines = Some(Ok((part, cx.new(|_| Diff::new(body))))),
+            none => *none = Some((part, cx.new(|_| Diff::new(lines)))),
         }
         cx.notify();
     }
@@ -305,8 +330,10 @@ impl Changes {
         self.found.as_ref().map_or(&[], Found::files)
     }
 
+    /// What there is to see of the open file.
     fn lines(&self) -> Option<&Entity<Diff>> {
-        let (part, diff) = self.open.as_ref()?.lines.as_ref()?.as_ref().ok()?;
+        let open = self.open.as_ref().filter(|open| !open.gone)?;
+        let (part, diff) = open.lines.as_ref()?;
         (part.total > 0).then_some(diff)
     }
 
@@ -316,7 +343,9 @@ impl Changes {
         }
     }
 
-    fn go(&mut self, to: Move, cx: &mut Context<Self>) {
+    fn go(&mut self, to: Move, window: &mut Window, cx: &mut Context<Self>) {
+        // A button can have it, and then nothing shows where the cursor is.
+        self.focus.focus(window, cx);
         if self.open.is_some() {
             if let Some(diff) = self.lines() {
                 diff.update(cx, |diff, cx| diff.go(to, cx));
@@ -341,11 +370,11 @@ impl Changes {
             return;
         };
         self.cursor = row;
-        self.reveal();
         self.open = Some(Open {
             file,
             gone: false,
             lines: None,
+            failed: None,
         });
         self.ask(What::Diff, cx);
         self.keep_focus(window, cx);
@@ -368,6 +397,8 @@ impl Changes {
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = None;
+        self.cursor = self.cursor.min(self.files().len().saturating_sub(1));
+        self.reveal();
         self.keep_focus(window, cx);
         cx.notify();
     }
@@ -461,7 +492,6 @@ impl Changes {
     }
 
     pub(crate) fn diff(&self) -> Option<Entity<Diff>> {
-        let open = self.open.as_ref()?;
-        self.lines().filter(|_| !open.gone).cloned()
+        self.lines().cloned()
     }
 }
