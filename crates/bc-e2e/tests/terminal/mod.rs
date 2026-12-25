@@ -178,14 +178,17 @@ fn a_shell_ends_with_a_daemon_that_fails() {
 #[test]
 fn a_client_that_reads_nothing_is_dropped() {
     let mut home = started();
+    // Each call is answered with 2 MB.
+    let line = ("e".to_owned() + &"\u{301}".repeat(16)).repeat(80) + "\n";
+    home.write("project/marks", &line.repeat(500));
     let mut slow = Terminal::open(&home);
-    slow.number("done", "seq 100000 105000; echo done=1");
+    slow.number("done", "cat marks; echo done=1");
     let (from, to) = (0, u64::MAX);
     let lines = Call::Terminal {
         thread: T,
         call: Do::Lines { from, to },
     };
-    for _ in 0..1_000 {
+    for _ in 0..100 {
         slow.w.request(lines.clone());
     }
     until(WAIT, || {
