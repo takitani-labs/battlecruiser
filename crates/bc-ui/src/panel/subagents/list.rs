@@ -27,6 +27,8 @@ pub struct List {
     thread: Entity<Conversation>,
     /// The keyboard is somewhere in the tab.
     focus: FocusHandle,
+    /// The field above the rows, which gets the keyboard first.
+    field: FocusHandle,
     listening: Option<Subscription>,
     all: Vec<Subagent>,
     /// What the filter compares, for those that it has seen.
@@ -39,16 +41,19 @@ pub struct List {
     clock: Clock,
     #[cfg(test)]
     pub drawings: usize,
+    #[cfg(test)]
+    pub ringed: Option<ItemId>,
 }
 
 /// Open this one.
 impl EventEmitter<ItemId> for List {}
 
 impl List {
-    pub fn new(thread: Entity<Conversation>, focus: FocusHandle) -> Self {
+    pub fn new(thread: Entity<Conversation>, focus: FocusHandle, field: FocusHandle) -> Self {
         Self {
             thread,
             focus,
+            field,
             listening: None,
             all: vec![],
             names: HashMap::new(),
@@ -60,6 +65,8 @@ impl List {
             clock: Clock::default(),
             #[cfg(test)]
             drawings: 0,
+            #[cfg(test)]
+            ringed: None,
         }
     }
 
@@ -261,11 +268,13 @@ impl List {
 
 impl Render for List {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // What contains the focus is known from the frame before, which may not have had the field.
+        let focused = self.field.is_focused(window) || self.focus.contains_focused(window, cx);
         #[cfg(test)]
         {
             self.drawings += 1;
+            self.ringed = self.cursor.filter(|_| focused);
         }
-        let focused = self.focus.contains_focused(window, cx);
         let now = now();
         let rows = uniform_list(
             "subagents",

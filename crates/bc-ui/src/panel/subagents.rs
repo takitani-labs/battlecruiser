@@ -80,7 +80,8 @@ impl View for Subagents {
     ) -> Self {
         let focus = cx.focus_handle();
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter subagents"));
-        let list = cx.new(|_| List::new(thread.clone(), focus.clone()));
+        let field = filter.focus_handle(cx);
+        let list = cx.new(|_| List::new(thread.clone(), focus.clone(), field));
         let subscriptions = [
             cx.subscribe_in(&list, window, |this, _, id, window, cx| {
                 this.step_into(*id, window, cx);
@@ -494,5 +495,10 @@ impl Subagents {
     /// How often the list was drawn.
     pub fn drawings(&self, cx: &App) -> usize {
         self.list.read(cx).drawings
+    }
+
+    /// The row that was drawn as the one that Enter opens.
+    pub fn ringed(&self, cx: &App) -> Option<ItemId> {
+        self.list.read(cx).ringed
     }
 }

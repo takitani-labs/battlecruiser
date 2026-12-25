@@ -3,8 +3,8 @@
 use super::*;
 use crate::keys::{self, context};
 use gpui::{
-    Global, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Styled as _,
-    Subscription, div,
+    Global, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Subscription,
+    div,
 };
 use std::cell::RefCell;
 use std::rc::Rc;

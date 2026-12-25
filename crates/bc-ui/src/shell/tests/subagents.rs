@@ -224,6 +224,19 @@ fn the_list_has_every_one_and_follows_them(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_row_that_enter_opens_is_marked_from_the_first_frame(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, DONE), agent(2001, 0, RUNS)]);
+    let ringed = |cx: &VisualTestContext| app.agents(cx).read_with(cx, |v, cx| v.ringed(cx));
+    key(cx, KEY);
+    assert_eq!(ringed(cx), Some(ItemId(2001)));
+    key(cx, "down enter escape");
+    assert_eq!(ringed(cx), Some(ItemId(2000)));
+    key(cx, "escape");
+    focused(cx, context::COMPOSER);
+    assert_eq!(ringed(cx), None);
+}
+
+#[gpui::test]
 fn the_filter_finds_by_title_and_sort(cx: &mut TestAppContext) {
     let all: Vec<_> = (2000..2200).map(|id| agent(id, 0, DONE)).collect();
     let (app, cx) = open(cx, TILED, &all);
