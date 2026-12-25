@@ -56,7 +56,7 @@ pub fn last_line(
     let words = |content: &Content| {
         let line = match content {
             Content::Tool(tool) => rows::line(&tool.label),
-            Content::Text(text) => rows::line(text),
+            Content::Text(text) => plain(&rows::line(text)),
             _ => return None,
         };
         (!line.is_empty()).then_some(line)
@@ -80,6 +80,12 @@ pub fn last_line(
         }
     }
     Ok(live.map(|(_, line)| line))
+}
+
+/// A line of Markdown without the signs that a report often begins with.
+fn plain(line: &str) -> String {
+    let line = line.trim_start_matches('#').replace("**", "");
+    line.replace('`', "").trim().to_owned()
 }
 
 /// The turn that a subagent is.

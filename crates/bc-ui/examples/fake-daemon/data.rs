@@ -158,6 +158,7 @@ struct Pen<'a> {
     live: Live,
     at: Millis,
     account: AccountId,
+    subagents: Vec<Subagent>,
 }
 
 impl Pen<'_> {
@@ -292,18 +293,108 @@ impl Pen<'_> {
         self.call(call, Status::Done, 60, &[(Format::Diff, DIFF.into())]);
     }
 
-    fn done(self, thread: ThreadId) {
-        let (page, live) = (self.page, self.live);
-        let transcript = Transcript {
-            page,
-            live,
+    /// Hands something to a subagent, whose part `work` writes. The next thing here happens at the same time.
+    fn agent(&mut self, title: &str, sort: &str, status: Status, work: impl FnOnce(&mut Pen<'_>)) {
+        let call = tool(
+            "Agent",
+            ToolKind::Agent,
+            &format!("Agent: {title}"),
+            sort,
+            "",
+        );
+        let id = self.item(Content::Tool(call), status, 0);
+        let page = Page {
+            turns: vec![Turn {
+                id: TurnId(id.0),
+                account: self.account,
+                by_agent: false,
+                at: self.at,
+                end: None,
+            }],
             ..Default::default()
+        };
+        let mut pen = Pen {
+            world: &mut *self.world,
+            page,
+            live: Live::default(),
+            at: self.at,
+            account: self.account,
+            subagents: vec![],
+        };
+        let asked = format!("{title}. Say what you find in a few sentences.");
+        pen.item(Content::User(asked.into()), Status::Done, 0);
+        if let Some(first) = pen.page.items.first_mut() {
+            first.id = id;
+        }
+        work(&mut pen);
+        pen.at += 6 * SECOND;
+        let ended = (status != Status::Running).then_some(pen.at);
+        match status {
+            Status::Running => pen.live.activity = Activity::Working,
+            Status::Done => pen.end(Outcome::Completed),
+            Status::Stopped => pen.end(Outcome::Stopped),
+            Status::Failed => pen.end(Outcome::Failed(Failure::Agent {
+                message: "API Error: 529 Overloaded".into(),
+            })),
+        }
+        let subagents = std::mem::take(&mut pen.subagents);
+        let mut entry = Subagent {
+            id,
+            parent: None,
+            title: title.into(),
+            sort: sort.into(),
+            status,
+            at: self.at,
+            ended,
+            calls: 0,
+            line: String::new(),
+        };
+        count(&mut entry, &pen.page);
+        pen.done(ThreadId(id.0));
+        self.subagents.push(entry);
+        self.subagents
+            .extend(subagents.into_iter().map(|inside| Subagent {
+                parent: inside.parent.or(Some(id)),
+                ..inside
+            }));
+        if let Some(call) = self.page.items.last_mut() {
+            call.ended = ended;
+        }
+    }
+
+    fn done(self, thread: ThreadId) {
+        let transcript = Transcript {
+            page: self.page,
+            live: self.live,
+            subagents: self.subagents,
         };
         self.world.transcripts.insert(thread, transcript);
     }
 }
 
-pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bool) -> World {
+/// How many calls it has made, and the last thing it did.
+pub fn count(entry: &mut Subagent, page: &Page) {
+    let calls = page.items.iter().filter_map(|i| match &i.content {
+        Content::Tool(tool) => Some(&tool.label),
+        _ => None,
+    });
+    entry.calls = calls.count() as u32;
+    let line = page.items.iter().rev().find_map(|i| match &i.content {
+        Content::Tool(tool) => Some(tool.label.as_str()),
+        Content::Text(text) => text.lines().next(),
+        _ => None,
+    });
+    entry.line = line.unwrap_or_default().replace("**", "");
+}
+
+pub fn world(
+    threads: usize,
+    rows: usize,
+    folders: usize,
+    subagents: usize,
+    bare: bool,
+    agents: bool,
+) -> World {
     let model = |id: &str, name: &str, efforts: &[&str]| Model {
         id: id.into(),
         name: name.into(),
@@ -337,8 +428,9 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
         bodies: HashMap::new(),
         drafts: HashMap::new(),
         pictures: HashMap::new(),
-        last_id: 1000,
+        last_id: threads.max(1000) as i64,
         folders,
+        subagents,
         hurry: false,
         clients: HashMap::new(),
     };
@@ -362,7 +454,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
     let limit = State::Limited {
         until: Some(now() + 72 * MINUTE),
     };
-    let known: [(&str, usize, usize, State, Millis, bool); 11] = [
+    let known: [(&str, usize, usize, State, Millis, bool); 13] = [
         (
             "Pick a retry budget for the bulk endpoint",
             0,
@@ -444,6 +536,22 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
             4 * HOUR,
             false,
         ),
+        (
+            "Check every page of the site",
+            2,
+            0,
+            State::Working,
+            4 * MINUTE,
+            false,
+        ),
+        (
+            "Go through the whole archive",
+            5,
+            1,
+            State::Working,
+            5 * HOUR,
+            false,
+        ),
     ];
     let threads = if threads == 0 {
         0
@@ -496,6 +604,7 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
         live,
         at: since - 20 * MINUTE,
         account,
+        subagents: vec![],
     };
     match id.0 {
         1 => {
@@ -645,22 +754,11 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
                 0,
                 &[(Format::Command, "make pages YEAR=2024".into())],
             );
-            let agent = tool(
-                "Agent",
-                ToolKind::Agent,
-                "Agent: check the links",
-                "Explore",
-                "41 calls",
-            );
-            pen.call(
-                agent,
-                Status::Running,
-                0,
-                &[(
-                    Format::Markdown,
-                    "Check every link of the new pages.".into(),
-                )],
-            );
+            pen.agent("Check the links", "Explore", Status::Running, |pen| {
+                for n in 1..=41 {
+                    pen.read(&format!("page_{n}.html"), 60);
+                }
+            });
             pen.text("The build runs in the background. It takes about 15 minutes.");
             pen.end(Outcome::Completed);
             pen.live.background = vec!["make pages YEAR=2024".into(), "Check the links".into()];
@@ -825,6 +923,8 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
                 why: "Claude's API is busy".into(),
             };
         }
+        12 => check_the_site(&mut pen, since),
+        13 => go_through_the_archive(&mut pen, since),
         n => {
             pen.turn(&format!("Look at step number {n}."));
             pen.command(
@@ -837,4 +937,135 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
         }
     }
     pen.done(id);
+}
+
+/// A subagent in each state, three deep.
+fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
+    pen.at = since;
+    pen.turn("Check every page of the site and fix what is out of date. Split it up.");
+    pen.text("I will first look at what there is.");
+    pen.agent("List the pages", "Explore", Status::Done, |pen| {
+        for n in 0..12 {
+            let list = "guides/start.html\nguides/limits.html";
+            pen.command(&format!("List folder {n}"), "ls pages", list);
+        }
+        pen.failed_test();
+        pen.text(RICH);
+    });
+    pen.agent("Read the old sitemap", "Explore", Status::Failed, |pen| {
+        pen.read("sitemap.xml", 340);
+    });
+    pen.at += MINUTE;
+    pen.text("There are 212 pages. Each of the others takes a part of them.");
+    pen.agent(
+        "Compare the pages with the archive of last year",
+        "general-purpose",
+        Status::Stopped,
+        |pen| {
+            for n in 0..5 {
+                pen.read(&format!("archive_{n}.html"), 80);
+            }
+        },
+    );
+    pen.agent(
+        "Check the links of the guides",
+        "general-purpose",
+        Status::Running,
+        |pen| {
+            pen.text(
+                "The guides link to each other and to other sites. Those go to another agent.",
+            );
+            pen.agent("List all links", "Explore", Status::Done, |pen| {
+                pen.command(
+                    "Find every link",
+                    "rg -o 'href=[^ >]+' guides",
+                    "href=/start",
+                );
+                pen.text("There are 318 links, 41 of them to other sites.");
+            });
+            pen.agent(
+                "Follow the links to other sites",
+                "Explore",
+                Status::Running,
+                |pen| {
+                    for n in 0..26 {
+                        pen.command(&format!("Ask for link {n}"), "curl -sI", "HTTP/2 200");
+                    }
+                    pen.text("Four of them answer with a redirect.");
+                    pen.agent(
+                        "Read where the redirects lead",
+                        "Explore",
+                        Status::Running,
+                        |pen| pen.command("Follow the first one", "curl -sIL", "HTTP/2 301"),
+                    );
+                },
+            );
+            pen.edit();
+        },
+    );
+    pen.agent(
+        "Rewrite the pages that name an old version, and list those where that is not enough",
+        "writer",
+        Status::Running,
+        |pen| {
+            for n in 0..7 {
+                pen.read(&format!("guide_{n}.md"), 120);
+                pen.edit();
+            }
+        },
+    );
+    pen.text("Two are at work. I will go through the start page meanwhile.");
+    pen.at = now() - 8 * SECOND;
+    pen.agent("Take back this one", "Explore", Status::Running, |pen| {
+        pen.read("index.html", 40);
+    });
+    pen.live.activity = Activity::Working;
+}
+
+/// As many as there are after weeks. The last fifty run, and the first of those has done very much.
+fn go_through_the_archive(pen: &mut Pen<'_>, since: Millis) {
+    let all = pen.world.subagents;
+    let done = all.saturating_sub(50);
+    let letter = |pen: &mut Pen<'_>, n: usize, status: Status, steps: usize| {
+        let sort = ["Explore", "general-purpose", "archivist"][n % 3];
+        pen.at += SECOND;
+        pen.agent(&format!("Read letter {n}"), sort, status, |pen| {
+            for step in 0..steps {
+                let label = format!("Read page {step}");
+                pen.command(&label, "cat page.txt", "Dear Sir or Madam,");
+                if step % 9 == 8 {
+                    pen.text(&format!("Page {step} says nothing about the harbour."));
+                }
+            }
+            if status != Status::Running {
+                pen.text("It asks for the price of a boat.");
+            }
+        });
+    };
+    pen.at = since - (done as Millis / 10 + 1) * MINUTE;
+    for first in (0..done).step_by(10) {
+        pen.turn(&format!("Go through box {} of the archive.", first / 10));
+        for n in first..(first + 10).min(done) {
+            let status = match n % 17 {
+                3 => Status::Failed,
+                9 => Status::Stopped,
+                _ => Status::Done,
+            };
+            letter(pen, n, status, n % 9);
+        }
+        pen.at += 30 * SECOND;
+        pen.text("This box is done.");
+        pen.end(Outcome::Completed);
+    }
+    pen.at = since;
+    pen.turn("Now all that is left, at once.");
+    for n in done..all {
+        letter(
+            pen,
+            n,
+            Status::Running,
+            if n == done { 5000 } else { n % 9 },
+        );
+    }
+    pen.live.activity = Activity::Working;
 }

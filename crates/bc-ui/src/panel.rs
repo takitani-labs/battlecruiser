@@ -7,11 +7,13 @@ use gpui::{
     SharedString, Subscription, Window,
 };
 
+pub mod subagents;
 #[cfg(test)]
 pub(crate) mod tests;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
+    Subagents,
     #[cfg(test)]
     Sample,
     #[cfg(test)]
@@ -34,6 +36,14 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 
 /// From left to right.
 pub const TABS: &[About] = &[
+    About {
+        tab: Tab::Subagents,
+        name: "Subagents",
+        icon: "bc/branches.svg",
+        key: "Ctrl+Shift+S",
+        says: subagents::says,
+        make: make::<subagents::Subagents>,
+    },
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]
@@ -60,7 +70,6 @@ pub trait View: Render + Focusable {
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>);
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "no tab uses it yet"))]
 pub fn make<V: View>(
     thread: Entity<Conversation>,
     store: Entity<Store>,

@@ -14,7 +14,7 @@ use crate::format::now;
 use crate::previews::{Photo, Previews};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Transcript, TranscriptEvent};
-use bc_proto::{Call, Config, Place, ProjectId, RequestId, ThreadId, TurnId};
+use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
@@ -45,6 +45,7 @@ impl Showing {
 pub enum PaneEvent {
     Started(ThreadId),
     Pictures(Vec<Photo>, usize),
+    Subagent(ItemId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +146,7 @@ impl Pane {
                         pictures.iter().copied().map(Photo::from).collect(),
                         *index,
                     )),
+                    TranscriptEvent::Subagent(id) => cx.emit(PaneEvent::Subagent(*id)),
                     TranscriptEvent::Leave => this.focus_composer(window, cx),
                     TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
                     TranscriptEvent::TakeBack(request) => {

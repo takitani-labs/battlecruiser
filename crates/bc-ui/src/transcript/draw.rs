@@ -1,5 +1,6 @@
 mod blocks;
 mod call;
+mod subagent;
 mod text;
 
 use super::body::Content;
@@ -88,6 +89,9 @@ impl Draw<'_, '_> {
                 thinking,
                 last,
             } => self.markdown(segment, *thinking, *last),
+            Kind::Call {
+                inside: Some(s), ..
+            } => self.subagent(s),
             Kind::Fold { .. } | Kind::Call { .. } => self.call(),
             Kind::Part {
                 content,

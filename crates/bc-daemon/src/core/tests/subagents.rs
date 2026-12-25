@@ -214,11 +214,11 @@ fn a_thread_hears_only_the_entries_and_one_for_each_batch() {
 #[test]
 fn an_entry_follows_a_text_while_it_is_written() {
     let mut c = nested();
-    let text = Content::Text("One".into());
+    let text = Content::Text("## **One".into());
     c.ev(inside(4, Some(2), Status::Running, text));
     let out = c.ev(Event::Append {
         key: Key(4),
-        text: " line\nand more".into(),
+        text: "** `line`\nand more".into(),
     });
     let [ServerMsg::Subagents(news)] = &pushes(&out)[..] else {
         panic!()

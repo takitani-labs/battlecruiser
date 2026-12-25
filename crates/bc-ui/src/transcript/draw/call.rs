@@ -53,6 +53,7 @@ impl Draw<'_, '_> {
                 status,
                 at,
                 ended,
+                ..
             } => {
                 let path = match tool.kind {
                     ToolKind::Command => "icons/square-terminal.svg",

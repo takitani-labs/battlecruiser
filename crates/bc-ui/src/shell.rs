@@ -90,6 +90,7 @@ impl Shell {
                 PaneEvent::Pictures(photos, index) => {
                     this.pictures(photos.clone(), *index, window, cx)
                 }
+                PaneEvent::Subagent(id) => this.open_subagent(*id, window, cx),
             }),
             cx.subscribe(&store, |this, store, event, cx| {
                 if *event == crate::store::StoreEvent::Link

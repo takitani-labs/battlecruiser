@@ -4,7 +4,8 @@ use crate::link::{self, Daemon, Down, Event};
 use crate::names;
 use bc_proto::{
     Account, AccountId, Append, Call, CallError, Change, ClientMsg, Page, Place, Project,
-    ProjectId, Prompt, Recent, Reply, ServerMsg, Shell, Thread, ThreadId, Transcript, encode,
+    ProjectId, Prompt, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread, ThreadId,
+    Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -383,7 +384,10 @@ impl Store {
                 }
                 None
             }
-            ServerMsg::Subagents(_) => None,
+            ServerMsg::Subagents(news) => {
+                self.with_open(news.thread, cx, |open, cx| open.subagents(news, cx));
+                None
+            }
             ServerMsg::Reply { id, result } => {
                 match (self.waiting.remove(&id)?, result) {
                     (Waiting::Watch, Ok(Reply::Shell(shell))) => {
@@ -486,6 +490,8 @@ pub(crate) enum ConversationEvent {
     Changed(Change),
     /// The end of a running text.
     Appended(Append),
+    /// What became different in the list of subagents.
+    Subagents(Subagents),
     /// Older turns came in front of the ones that were there.
     Prepended { turns: usize, items: usize },
 }
@@ -559,6 +565,21 @@ impl Conversation {
         if let Loaded::Ready(transcript) = &mut self.loaded {
             transcript.apply(change.clone());
             self.tell(ConversationEvent::Changed(change), cx);
+        }
+    }
+
+    fn subagents(&mut self, news: Subagents, cx: &mut Context<Self>) {
+        let Loaded::Ready(transcript) = &mut self.loaded else {
+            return;
+        };
+        let status = |s: &Subagent| Subagent::find(&transcript.subagents, s.id).map(|s| s.status);
+        let counts = !news.removed.is_empty()
+            || (news.changed.iter()).any(|new| status(new) != Some(new.status));
+        transcript.apply_subagents(news.clone());
+        cx.emit(ConversationEvent::Subagents(news));
+        // Many at work change their lines all the time. Only who shows them draws that, and hears it as an event.
+        if counts {
+            cx.notify();
         }
     }
 

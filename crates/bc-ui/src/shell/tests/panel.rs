@@ -10,9 +10,9 @@ use gpui::{MouseButton, Pixels};
 use std::rc::Rc;
 use std::time::Duration;
 
-const WIDE: f32 = 1600.;
+pub(super) const WIDE: f32 = 1600.;
 /// The window beside another one on the same screen.
-const TILED: f32 = 929.;
+pub(super) const TILED: f32 = 929.;
 
 const SAMPLE: &str = "ctrl-shift-x";
 const CONSOLE: &str = "ctrl-shift-y";
@@ -28,7 +28,7 @@ fn open(cx: &mut TestAppContext, width: f32) -> (Fixture, Log, &mut VisualTestCo
     (app, log, cx)
 }
 
-fn text(turn: TurnId, id: i64) -> Item {
+pub(super) fn text(turn: TurnId, id: i64) -> Item {
     Item {
         id: ItemId(id),
         turn: Some(turn),
@@ -41,7 +41,7 @@ fn text(turn: TurnId, id: i64) -> Item {
 }
 
 /// More than fits into the window.
-fn long(thread: ThreadId) -> Transcript {
+pub(super) fn long(thread: ThreadId) -> Transcript {
     let turn = TurnId(thread.0);
     let mut t = Transcript::default();
     t.page.turns.push(Turn {
@@ -55,7 +55,7 @@ fn long(thread: ThreadId) -> Transcript {
     t
 }
 
-fn resize(cx: &mut VisualTestContext, width: f32) {
+pub(super) fn resize(cx: &mut VisualTestContext, width: f32) {
     cx.simulate_resize(size(px(width), px(713.)));
     cx.run_until_parked();
 }
@@ -64,7 +64,7 @@ fn width(cx: &mut VisualTestContext, name: &'static str) -> Option<f32> {
     cx.debug_bounds(name).map(|b| b.size.width.into())
 }
 
-fn press(cx: &mut VisualTestContext, name: &'static str) {
+pub(super) fn press(cx: &mut VisualTestContext, name: &'static str) {
     let at = cx.debug_bounds(name).unwrap().center();
     cx.simulate_click(at, Modifiers::none());
 }
@@ -95,7 +95,7 @@ fn drag(cx: &mut VisualTestContext, by: f32) {
 }
 
 impl Fixture {
-    fn tab(&self, cx: &VisualTestContext) -> Option<Tab> {
+    pub(super) fn tab(&self, cx: &VisualTestContext) -> Option<Tab> {
         self.shell
             .read_with(cx, |s, _| s.panel.made().and(s.panel.tab()))
     }
@@ -112,11 +112,11 @@ impl Fixture {
     }
 
     /// The row at the top, and how much of it is above.
-    fn at(&self, cx: &VisualTestContext) -> (usize, Pixels) {
+    pub(super) fn at(&self, cx: &VisualTestContext) -> (usize, Pixels) {
         self.shell.read_with(cx, |s, cx| s.pane.read(cx).at(cx))
     }
 
-    fn live(&self, live: Live, cx: &mut VisualTestContext) {
+    pub(super) fn live(&self, live: Live, cx: &mut VisualTestContext) {
         let change = Change {
             thread: ONE,
             turns: vec![],

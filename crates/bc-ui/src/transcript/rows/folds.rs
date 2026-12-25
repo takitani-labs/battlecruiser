@@ -111,7 +111,7 @@ impl Model {
                 }
                 for call in group {
                     if (!folded && (!closed || call.status == Status::Failed))
-                        || (call.status == Status::Running && turn.end.is_some())
+                        || (call.status == Status::Running && (turn.end.is_some() || agent(call)))
                     {
                         self.item(call, turn.account, rows);
                     }
@@ -200,6 +200,10 @@ fn empty(item: &Item) -> bool {
 
 fn regular_call(item: &Item) -> bool {
     matches!(&item.content,Content::Tool(tool) if tool.kind!=ToolKind::Question)
+}
+
+fn agent(item: &Item) -> bool {
+    matches!(&item.content, Content::Tool(tool) if tool.kind == ToolKind::Agent)
 }
 
 fn summary(group: &[&Item]) -> Kind {

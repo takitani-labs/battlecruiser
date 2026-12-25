@@ -62,10 +62,10 @@ In the end
   "Count bytes in notes.txt" "general-purpose" Running 0 ""
   "Count bytes in notes.txt" "general-purpose" Running 1 "Read notes.txt"
   "Count bytes in notes.txt" "general-purpose" Running 2 "Count bytes in notes.txt"
-  "Count bytes in notes.txt" "general-purpose" Running 2 "The file exists, and `wc -c` reports **17 bytes** for `notes.txt`."
-  "Count bytes in notes.txt" "general-purpose" Done 2 "The file exists, and `wc -c` reports **17 bytes** for `notes.txt`."
+  "Count bytes in notes.txt" "general-purpose" Running 2 "The file exists, and wc -c reports 17 bytes for notes.txt."
+  "Count bytes in notes.txt" "general-purpose" Done 2 "The file exists, and wc -c reports 17 bytes for notes.txt."
 In the end
-  "Count bytes in notes.txt" "general-purpose" Done 2 "The file exists, and `wc -c` reports **17 bytes** for `notes.txt`."
+  "Count bytes in notes.txt" "general-purpose" Done 2 "The file exists, and wc -c reports 17 bytes for notes.txt."
     - "Your job is narrow. In the working directory /home/dev/demo, read the file notes.txt (use the Read tool), then run `wc -c notes.txt` with the Bash tool from that directory. Report the byte count that wc prints. If notes.txt does not exist there, say so and report what you found instead. Do not modify any files. Keep the report to a few lines: the exact wc output and the number."
     - "Read notes.txt"
     - "Count bytes in notes.txt"

@@ -76,6 +76,7 @@ pub(crate) mod context {
     pub const PANEL: &str = "Panel";
     /// It gets every key for itself but those of the panel's tabs.
     pub const TERMINAL: &str = "Terminal";
+    pub const SUBAGENTS: &str = "Subagents";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -176,7 +177,12 @@ pub fn bind(cx: &mut App) {
     );
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), OpenRow(n - 1), global)));
 
-    for list in [context::SIDEBAR, context::TRANSCRIPT, context::KEYS] {
+    for list in [
+        context::SIDEBAR,
+        context::TRANSCRIPT,
+        context::KEYS,
+        context::SUBAGENTS,
+    ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([
             KeyBinding::new("up", Up, Some(list)),
@@ -252,8 +258,13 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pageup", PageUp, Some(&composer)),
         KeyBinding::new("pagedown", PageDown, Some(&composer)),
     ]);
-    // The filter of the sidebar moves the cursor of its list.
-    for around in [context::SIDEBAR, context::PICKER, context::ADD_PROJECT] {
+    // A filter moves the cursor of its list.
+    for around in [
+        context::SIDEBAR,
+        context::PICKER,
+        context::ADD_PROJECT,
+        context::SUBAGENTS,
+    ] {
         let field = field(around);
         cx.bind_keys([
             KeyBinding::new("up", Up, Some(&field)),
@@ -265,13 +276,17 @@ pub fn bind(cx: &mut App) {
         ]);
     }
     let rename = field(context::RENAME);
-    let sidebar = field(context::SIDEBAR);
     cx.bind_keys([
         KeyBinding::new("enter", Pick, Some(&rename)),
         KeyBinding::new("escape", Back, Some(&rename)),
-        KeyBinding::new("home", First, Some(&sidebar)),
-        KeyBinding::new("end", Last, Some(&sidebar)),
     ]);
+    for around in [context::SIDEBAR, context::SUBAGENTS] {
+        let field = field(around);
+        cx.bind_keys([
+            KeyBinding::new("home", First, Some(&field)),
+            KeyBinding::new("end", Last, Some(&field)),
+        ]);
+    }
     let path = field(context::ADD_PROJECT);
     cx.bind_keys([
         KeyBinding::new("tab", Descend, Some(&path)),
@@ -346,6 +361,14 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Home, End", "First or last row"),
             ("Enter", "Open or expand"),
             ("Ctrl+C", "Copy a transcript row"),
+        ],
+    ),
+    (
+        "Subagents",
+        &[
+            ("Up, Down", "Move by row"),
+            ("Enter", "Open"),
+            ("Esc", "Go back a step"),
         ],
     ),
     (

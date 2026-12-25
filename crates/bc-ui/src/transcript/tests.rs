@@ -1,6 +1,7 @@
 mod opening;
 mod pictures;
 mod selection;
+mod subagents;
 mod updates;
 
 use super::Transcript;
@@ -23,6 +24,10 @@ impl Transcript {
     pub(crate) fn at(&self) -> (usize, Pixels) {
         let top = self.list.logical_scroll_top();
         (top.item_ix, top.offset_in_item)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
     }
 
     pub(crate) fn counts(&self) -> bool {
@@ -156,6 +161,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
                 }
                 TranscriptEvent::TakeBack(request) => request.to_string(),
                 TranscriptEvent::PickAccount => "pick".into(),
+                TranscriptEvent::Subagent(id) => format!("subagent {}", id.0),
                 TranscriptEvent::Leave => "leave".into(),
             })
             .unwrap();

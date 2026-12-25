@@ -1,6 +1,8 @@
 use super::*;
+use crate::panel::subagents::Subagents;
 use crate::panel::{About, Tab};
 use crate::theme::{HEIGHT, SIDEBAR};
+use bc_proto::ItemId;
 use gpui::{AnyView, DragMoveEvent, EmptyView, Pixels, SharedString, Stateful, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
 
@@ -63,6 +65,19 @@ impl Shell {
         self.overlay = false;
         self.take_focus(window, cx);
         self.panel.pushed = false;
+    }
+
+    pub(super) fn open_subagent(
+        &mut self,
+        id: ItemId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_tab(Tab::Subagents, window, cx);
+        let view = self.panel.made().map(|made| made.view().downcast());
+        if let Some(Ok(view)) = view {
+            view.update(cx, |view: &mut Subagents, cx| view.open(id, window, cx));
+        }
     }
 
     /// Opens the tab, goes to it, or closes it from inside.
@@ -166,7 +181,10 @@ impl Shell {
     }
 
     pub(super) fn tab_buttons(&self, cx: &Context<Self>) -> impl Iterator<Item = Stateful<Div>> {
-        self.panel.tabs().map(move |(about, says)| {
+        let some = |(about, says): &(&About, Option<SharedString>)| {
+            about.tab != Tab::Subagents || says.is_some()
+        };
+        self.panel.tabs().filter(some).map(move |(about, says)| {
             self.tab_button(about, says, false, cx)
                 .tooltip(move |window, cx| {
                     Tooltip::new(format!("{} ({})", about.name, about.key)).build(window, cx)

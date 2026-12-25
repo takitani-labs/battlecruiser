@@ -40,11 +40,28 @@ impl Subagent {
     }
 }
 
+impl Subagents {
+    /// `all` is the list of the thread.
+    pub fn apply(self, all: &mut Vec<Subagent>) {
+        if !self.removed.is_empty() {
+            all.retain(|s| !self.removed.contains(&s.id));
+        }
+        for entry in self.changed {
+            put(all, entry, |s| s.id);
+        }
+    }
+}
+
 impl Transcript {
     pub fn apply_subagents(&mut self, news: Subagents) {
-        self.subagents.retain(|s| !news.removed.contains(&s.id));
-        for entry in news.changed {
-            put(&mut self.subagents, entry, |s| s.id);
-        }
+        news.apply(&mut self.subagents);
+    }
+}
+
+impl Subagent {
+    /// `all` is the list of a thread.
+    pub fn find(all: &[Subagent], id: ItemId) -> Option<&Subagent> {
+        let at = all.binary_search_by_key(&id, |s| s.id).ok()?;
+        all.get(at)
     }
 }

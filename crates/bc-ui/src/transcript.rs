@@ -8,6 +8,7 @@ mod interaction;
 mod markdown;
 mod rows;
 mod selection;
+mod subagents;
 mod update;
 
 use crate::format::now;
@@ -33,6 +34,10 @@ use std::time::Duration;
 pub struct Transcript {
     store: Entity<Store>,
     open: Option<(Entity<Conversation>, Subscription)>,
+    /// The thread, when this is one of its subagents.
+    within: Option<(Entity<Conversation>, Subscription)>,
+    /// It was out of sight and shows what it had then, until the same pages are here again.
+    returning: bool,
     previews: Entity<Previews>,
     _subscriptions: [Subscription; 3],
     focus: FocusHandle,
@@ -72,6 +77,7 @@ pub enum TranscriptEvent {
     /// The message goes back into the composer.
     TakeBack(RequestId),
     Pictures(Vec<bc_proto::Picture>, usize),
+    Subagent(ItemId),
     /// Escape: back to the composer.
     Leave,
 }
@@ -117,6 +123,8 @@ impl Transcript {
         Self {
             store,
             open: None,
+            within: None,
+            returning: false,
             _subscriptions: [
                 active,
                 changed,
@@ -149,12 +157,11 @@ impl Transcript {
         if self.conversation() == conversation.as_ref() {
             return;
         }
-        self.open = conversation.map(|open| {
-            let changed = cx.subscribe(&open, |this, _, event: &ConversationEvent, cx| {
-                this.changed(event, cx)
-            });
-            (open, changed)
-        });
+        self.open = None;
+        self.returning = false;
+        if let Some(open) = conversation {
+            self.listen(open, cx);
+        }
         self.model = Model::default();
         self.list.splice(0..self.rows.len(), 0);
         self.rows.clear();
