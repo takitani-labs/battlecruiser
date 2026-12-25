@@ -9,10 +9,10 @@ const PROJECT: f32 = 180.;
 /// With less than this a path or a branch says nothing.
 const PATH: f32 = 80.;
 
-/// The folder that a thread works in.
+/// The folder that a thread works in, while it is there.
 fn place(worktree: Option<&Worktree>, project: Option<&Project>) -> Option<String> {
     match worktree {
-        Some(worktree) if worktree.removed => Some("Worktree removed".into()),
+        Some(worktree) if worktree.removed => None,
         Some(worktree) => Some(short_path(&worktree.folder)),
         None => project.map(|project| short_path(&project.path)),
     }
@@ -107,6 +107,16 @@ impl Shell {
             .border_b_1()
             .border_color(p.line)
             .child(names)
+            .when(worktree.is_some_and(|w| w.removed), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "worktree removed".into())
+                        .flex_none()
+                        .t12()
+                        .text_color(p.text_3)
+                        .child("Worktree removed"),
+                )
+            })
             .when(!buttons.is_empty(), |d| {
                 // The last one stands over the button that closes the panel.
                 let buttons = div().flex_none().flex().gap(px(4.)).children(buttons);
@@ -125,8 +135,11 @@ fn a_folder_that_is_gone_is_not_shown() {
         folder: "/work/studio--worktrees/x".into(),
         removed,
     };
-    let place = |worktree: Option<Worktree>| place(worktree.as_ref(), Some(&project)).unwrap();
-    assert_eq!(place(None), "/work/studio");
-    assert_eq!(place(Some(worktree(false))), "/work/studio--worktrees/x");
-    assert_eq!(place(Some(worktree(true))), "Worktree removed");
+    let place = |worktree: Option<Worktree>| place(worktree.as_ref(), Some(&project));
+    assert_eq!(place(None).unwrap(), "/work/studio");
+    assert_eq!(
+        place(Some(worktree(false))).unwrap(),
+        "/work/studio--worktrees/x"
+    );
+    assert_eq!(place(Some(worktree(true))), None);
 }

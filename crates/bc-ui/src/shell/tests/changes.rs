@@ -565,9 +565,11 @@ fn a_worktree_is_removed_at_once_or_the_daemon_says_why_not(cx: &mut TestAppCont
         "Some of it is not committed: a."
     );
     assert!(cx.debug_bounds("refused").is_some());
-    // It is still true when the tab comes back, and old after the next turn.
+    // What was in the way can be gone when the tab comes back, and after the next turn.
     key(cx, &format!("{KEY} {KEY}"));
     app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("refused").is_none());
+    app.fails(remove(&app, cx), "Some of it is not committed: a.", cx);
     assert!(cx.debug_bounds("refused").is_some());
     app.turn(Some(Outcome::Completed), cx);
     app.reply(app.asks_all(), all(vec![changed("a")]), cx);
@@ -730,6 +732,24 @@ fn the_header_and_the_sidebar_show_a_worktree(cx: &mut TestAppContext) {
     );
     assert_eq!(branch.size.width, px(80.));
     assert!(title.right() <= branch.left());
+}
+
+#[gpui::test]
+fn the_header_says_that_a_worktree_is_removed_whatever_the_title(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, TILED);
+    app.has(worktree("x", false), cx);
+    assert!(cx.debug_bounds("worktree removed").is_none());
+    app.has(worktree("x", true), cx);
+    assert!(cx.debug_bounds("path").is_none());
+    let whole = cx.debug_bounds("worktree removed").unwrap().size;
+    let mut long = thread(1);
+    long.title = "A title that goes on ".repeat(20);
+    long.worktree = worktree(&"a-branch-that-goes-on-".repeat(5), true);
+    app.push(ServerMsg::Thread(long), cx);
+    let [branch, words, button] =
+        ["branch", "worktree removed", "show Changes"].map(|name| cx.debug_bounds(name).unwrap());
+    assert_eq!(words.size, whole);
+    assert!(branch.right() <= words.left() && words.right() <= button.left());
 }
 
 #[gpui::test]

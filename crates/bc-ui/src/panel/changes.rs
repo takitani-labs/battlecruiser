@@ -129,6 +129,8 @@ impl View for Changes {
         self.list = Asked::default();
         self.diff = Asked::default();
         if !shown {
+            // It was read, and what was in the way can be gone when the tab comes back.
+            self.refused = None;
             if let Some(diff) = self.lines() {
                 diff.update(cx, |diff, _| diff.let_go());
             }
