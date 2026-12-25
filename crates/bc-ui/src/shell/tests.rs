@@ -471,6 +471,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(3))));
 }
 
+mod chords;
 mod panel;
 mod pictures;
 mod shortcuts;

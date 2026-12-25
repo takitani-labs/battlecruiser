@@ -18,6 +18,7 @@ use gpui::{
 use gpui_component::theme::ThemeMode;
 use std::time::Duration;
 
+mod kept;
 mod keyboard;
 mod mouse;
 
