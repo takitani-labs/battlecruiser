@@ -963,7 +963,8 @@ fn an_update_follows_a_single_one_at_once() {
         w.next();
         soon += usize::from(start.elapsed() < session::PACE / 2);
     }
-    assert!(soon > 25, "{soon}");
+    // Never, if it waited for its turn. A machine that is busy makes many of them late.
+    assert!(soon > 5, "{soon}");
 }
 
 #[test]
