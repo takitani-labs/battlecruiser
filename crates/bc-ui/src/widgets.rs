@@ -7,14 +7,14 @@ pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _, Global, Hsla,
-    InteractiveElement, IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Svg, Task, WeakEntity, Window, anchored, deferred, div,
-    point, prelude::FluentBuilder as _, px, svg,
+    InteractiveElement, IntoElement, ParentElement as _, Pixels, ScrollStrategy, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle, WeakEntity,
+    Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
 use gpui_component::native_menu::NativeMenu;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What a frame of our own surrounds. The menu that an `Input` brings along reads the whole clipboard to see whether there
 /// is anything to paste, and waits for the program that holds it.
@@ -142,6 +142,36 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, off: bool, cx: &App) -
         .t13()
         .when(selected, |d| d.bg(p.selected))
         .when(!selected && !off, |d| d.hover(move |s| s.bg(hover)))
+}
+
+/// Where a key takes the cursor of a list.
+#[derive(Clone, Copy)]
+pub enum Move {
+    First,
+    Last,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+}
+
+impl Move {
+    /// From the row `at` of so many that are `height` high. The one it leads to comes into sight.
+    pub fn go(self, at: usize, rows: usize, height: f32, list: &UniformListScrollHandle) -> usize {
+        let last = rows.saturating_sub(1);
+        let seen = list.0.borrow().base_handle.bounds().size.height;
+        let page = ((seen / px(height)) as usize).max(1);
+        let row = match self {
+            Self::First => 0,
+            Self::Last => last,
+            Self::Up => at.saturating_sub(1),
+            Self::Down => at.saturating_add(1).min(last),
+            Self::PageUp => at.saturating_sub(page),
+            Self::PageDown => at.saturating_add(page).min(last),
+        };
+        list.scroll_to_item(row, ScrollStrategy::Nearest);
+        row
+    }
 }
 
 /// Makes a control reachable by Tab, with a ring that shows for keyboard users only and moves nothing.
@@ -336,6 +366,10 @@ pub fn dialog(
     deferred(scrim).with_priority(2)
 }
 
+/// When the first clock began. Those that count whole seconds tick together from then on, and share a frame.
+struct Start(Instant);
+impl Global for Start {}
+
 /// Repaints its view at a fixed interval, for text that counts time. Off unless something counts.
 #[derive(Default)]
 pub struct Clock(Option<(Duration, Task<()>)>);
@@ -351,9 +385,20 @@ impl Clock {
             return;
         }
         self.0 = every.map(|every| {
+            let now = cx.background_executor().now();
+            if !cx.has_global::<Start>() {
+                cx.set_global(Start(now));
+            }
+            let start = cx.global::<Start>().0;
             let ticks = cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(every).await;
+                    let past = cx.background_executor().now().duration_since(start);
+                    let early = match every.subsec_nanos() {
+                        0 => past.subsec_nanos(),
+                        _ => 0,
+                    };
+                    let wait = every.saturating_sub(Duration::from_nanos(early.into()));
+                    cx.background_executor().timer(wait).await;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
                         break;
                     }

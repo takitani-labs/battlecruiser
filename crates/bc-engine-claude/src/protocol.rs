@@ -115,7 +115,9 @@ impl Wire {
                 }
             }
             "background_tasks_changed" => self.calls.background(&frame["tasks"], cx),
-            "task_started" | "task_progress" | "task_notification" => self.calls.task(frame, cx),
+            "task_started" | "task_progress" | "task_notification" => {
+                self.calls.task(frame, &mut self.blocks.next, cx)
+            }
             _ => {}
         }
     }
@@ -124,7 +126,8 @@ impl Wire {
         let parent = match frame.get("parent_tool_use_id") {
             None | Some(Value::Null) => None,
             Some(id) => {
-                let Some(key) = self.calls.key(id) else {
+                let agent = || self.calls.agent(string(frame, "agent_id"));
+                let Some(key) = self.calls.key(id).or_else(agent) else {
                     return;
                 };
                 Some(key)
@@ -146,7 +149,8 @@ impl Wire {
             return;
         };
         if frame["type"] == "user" {
-            self.calls.results(frame, content, cx);
+            self.calls
+                .results(frame, content, &mut self.blocks.next, cx);
         } else if frame["is_api_error_message"] == true || message["model"] == "<synthetic>" {
             self.blocks.discard(parent, cx);
             if frame["is_api_error_message"] == true {

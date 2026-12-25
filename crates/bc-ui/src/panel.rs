@@ -8,11 +8,13 @@ use gpui::{
     SharedString, StyleRefinement, Styled as _, Subscription, Window,
 };
 
+pub mod subagents;
 #[cfg(test)]
 pub(crate) mod tests;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
+    Subagents,
     #[cfg(test)]
     Sample,
     #[cfg(test)]
@@ -35,6 +37,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 
 /// From left to right.
 pub const TABS: &[About] = &[
+    subagents::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]
@@ -69,7 +72,6 @@ pub trait View: Render + Focusable {
     fn opened(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "no tab uses it yet"))]
 pub fn make<V: View>(
     thread: Entity<Conversation>,
     store: Entity<Store>,
@@ -155,7 +157,11 @@ impl Panel {
 
     /// What is in sight.
     pub fn made(&self) -> Option<&dyn Made> {
-        let tab = self.tab?;
+        self.made_for(self.tab?)
+    }
+
+    /// Also out of sight.
+    pub fn made_for(&self, tab: Tab) -> Option<&dyn Made> {
         let (_, made) = self.views.iter().find(|(of, _)| *of == tab)?;
         Some(&**made)
     }

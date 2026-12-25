@@ -1,6 +1,7 @@
 mod opening;
 mod pictures;
 mod selection;
+mod subagents;
 mod updates;
 
 use super::Transcript;
@@ -25,8 +26,24 @@ impl Transcript {
         (top.item_ix, top.offset_in_item)
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
     pub(crate) fn counts(&self) -> bool {
         self.clock.runs()
+    }
+
+    /// What came bit by bit looks as if all of it had been there when it was opened.
+    pub(crate) fn assert_like_new(&self, when: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (store, previews) = (self.store.clone(), self.previews.clone());
+        let new = cx.new(|cx| Transcript::new(store, previews, window, cx));
+        new.update(cx, |new, cx| {
+            new.show(self.conversation().cloned(), cx);
+            new.model.open.clone_from(&self.model.open);
+            new.rebuild(cx);
+            assert_eq!(self.rows, new.rows, "{when}");
+        });
     }
 
     /// Another one after each draw.
@@ -66,9 +83,9 @@ fn data(text: &str) -> proto::Transcript {
         page: Page {
             turns: vec![turn],
             items: vec![item(Content::Text(text.into()))],
-            more: false,
+            more: None,
         },
-        live: Live::default(),
+        ..Default::default()
     }
 }
 
@@ -156,6 +173,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
                 }
                 TranscriptEvent::TakeBack(request) => request.to_string(),
                 TranscriptEvent::PickAccount => "pick".into(),
+                TranscriptEvent::Subagent(id) => format!("subagent {}", id.0),
                 TranscriptEvent::Leave => "leave".into(),
             })
             .unwrap();
@@ -290,7 +308,7 @@ fn tail_follow_page_keys_and_reset(cx: &mut TestAppContext) {
 #[gpui::test]
 fn older_rows_keep_the_same_pixel(cx: &mut TestAppContext) {
     let mut t = data(&"another\n\n".repeat(100));
-    t.page.more = true;
+    t.page.more = Some(TURN.0);
     let (f, cx) = setup(cx, t);
     cx.simulate_keystrokes("home");
     f.wheel(-46., cx);
@@ -697,7 +715,14 @@ impl Fixture {
 fn a_second_account_does_not_make_the_way_up_jump(cx: &mut TestAppContext) {
     let page = short_turns(1, 1);
     let live = Live::default();
-    let (f, cx) = setup(cx, proto::Transcript { page, live });
+    let (f, cx) = setup(
+        cx,
+        proto::Transcript {
+            page,
+            live,
+            ..Default::default()
+        },
+    );
     let mut other = short_turns(31, 2);
     f.push(
         ServerMsg::Change(Change {
@@ -732,9 +757,16 @@ fn a_second_account_does_not_make_the_way_up_jump(cx: &mut TestAppContext) {
 #[gpui::test]
 fn older_turns_of_another_account_move_nothing_in_sight(cx: &mut TestAppContext) {
     let mut page = short_turns(31, 1);
-    page.more = true;
+    page.more = Some(310);
     let live = Live::default();
-    let (f, cx) = setup(cx, proto::Transcript { page, live });
+    let (f, cx) = setup(
+        cx,
+        proto::Transcript {
+            page,
+            live,
+            ..Default::default()
+        },
+    );
     cx.simulate_keystrokes("home");
     f.wheel(-46., cx);
     cx.run_until_parked();

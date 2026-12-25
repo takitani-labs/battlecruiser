@@ -4,6 +4,7 @@ use std::time::Duration;
 mod persistence;
 mod scenarios;
 mod simulation;
+mod subagents;
 
 const T: ThreadId = ThreadId(1);
 const A: AccountId = AccountId(1);

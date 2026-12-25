@@ -17,10 +17,9 @@ Background(["Check it"])
 TurnEnded(Completed)
 #4 in #2 Done Text("Let me look at it.")
 #5 in #2 Running Bash Command "say hi" "echo hi" "" | Command "echo hi"
-#2 Running Agent Agent "Agent: Check it" "Running say hi" ""
 #5 in #2 Done Bash Command "say hi" "echo hi" "" | Command "echo hi" Output "hi"
 #6 in #2 Done Text("SUB REPORT: all fine")
-#2 Done Agent Agent "Agent: Check it" "general-purpose" "1 call" | Markdown "SUBAGENT-PROMPT do it" Markdown "SUB REPORT: all fine"
+#2 Done Agent Agent "Agent: Check it" "general-purpose" "" | Markdown "SUBAGENT-PROMPT do it" Markdown "SUB REPORT: all fine"
 Background([])
 TurnStarted { by_agent: true }
 #7 Running Text("slow ")

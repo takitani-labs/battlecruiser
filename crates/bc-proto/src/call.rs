@@ -10,13 +10,15 @@ pub enum Call {
     /// `Shell`, then every change to an account, a project, a thread or a draft, until the socket closes.
     Watch,
 
-    /// `Opened` with the newest turns, then every `Change` and `Append` of the thread, until `Close`.
+    /// `Opened` with the newest turns, then every `Change`, `Append` and `Subagents` of the thread, until `Close`.
+    /// A subagent opens like a thread: `Subagent::thread`.
     Open { thread: ThreadId },
     /// `Done`
     Close { thread: ThreadId },
-    /// `Older`: the turns before the oldest one the client has, which is `before`.
+    /// `Older`: what is before the oldest that the client has. `before` is `Page::more`.
     Older { thread: ThreadId, before: i64 },
-    /// `Body`: all that the daemon keeps of it. `part` is the index in `Item::parts`.
+    /// `Body`: all that the daemon keeps of it. `part` is the index in `Item::parts`. An item inside a subagent has
+    /// them as well, so this reads from any item of any thread, whatever the client has open.
     Body { item: ItemId, part: u32 },
 
     /// `Thread`: creates one and sends its first message. The draft goes if it is still `was`.

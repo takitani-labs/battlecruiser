@@ -3,7 +3,7 @@ use super::document::{Checkpoint, Document};
 use super::rows::{Key, Kind, PartId, Row, markdown_rows, missing, thinking_detail};
 use super::{Transcript, now};
 use crate::store::{CallFailed, ConversationEvent};
-use bc_proto::{Call, Content, Item, ItemId, Page, Part, Reply, ToolKind};
+use bc_proto::{Call, Content, Item, ItemId, Page, Part, Reply, Subagent, ToolKind};
 use gpui::{AppContext as _, Context, ListOffset};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -35,6 +35,18 @@ impl Transcript {
                 }
                 return;
             }
+            ConversationEvent::Subagents(news) => return self.subagents_changed(news, cx),
+            // A subagent is one turn, whose rows belong together over all of its pages.
+            ConversationEvent::Prepended { turns: 0, items }
+                if page.items.first().is_some_and(|i| i.turn.is_some()) =>
+            {
+                for item in &page.items[..(*items).min(page.items.len())] {
+                    self.parse(item, false, cx);
+                }
+                self.model
+                    .protect(page, &self.rows, self.list.is_following_tail());
+                return self.rebuild(cx);
+            }
             ConversationEvent::Prepended { turns, items } => {
                 let first = page
                     .turns
@@ -53,6 +65,7 @@ impl Transcript {
                 let rows = self
                     .model
                     .page(turns, older, page.turns.last().map(|t| t.id), now());
+                let rows = self.with_subagents(rows, cx);
                 let end = self.rows.partition_point(|row| row.before(first));
                 self.replace(0..end, rows);
                 cx.notify();
@@ -64,9 +77,13 @@ impl Transcript {
                 self.model
                     .documents
                     .retain(|id, _| item(page, *id).is_some());
+                let agents = self.subagents(cx);
                 self.model.open.retain(|key| match *key {
                     Key::Work(id) => page.turns.iter().any(|t| t.id == id),
-                    Key::Group(id) | Key::Call(id) | Key::Thinking(id) | Key::Message(id, _) => {
+                    Key::Call(id) => {
+                        item(page, id).is_some() && Subagent::find(agents, id).is_none()
+                    }
+                    Key::Group(id) | Key::Thinking(id) | Key::Message(id, _) => {
                         item(page, id).is_some()
                     }
                     Key::Pending(id, _) => data.live.pending.iter().any(|p| p.request == id),
@@ -279,12 +296,13 @@ impl Transcript {
                 page.items.partition_point(|i| i.id.0 < id.0),
             )
         });
-        let mut rows = self.model.page(
+        let rows = self.model.page(
             &page.turns[turn..],
             &page.items[first..],
             page.turns.last().map(|t| t.id),
             now(),
         );
+        let mut rows = self.with_subagents(rows, cx);
         self.model.pending(data, &mut rows);
         if start == 0
             && let Some(why) = open.missing()

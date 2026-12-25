@@ -105,6 +105,7 @@ pub(super) fn running(live: Live) -> bc_proto::Transcript {
             ..Page::default()
         },
         live,
+        ..Default::default()
     }
 }
 

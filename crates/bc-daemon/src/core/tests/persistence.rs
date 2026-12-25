@@ -247,12 +247,12 @@ fn whole_turns_and_interstitial_notices_have_exactly_one_page() {
     assert_eq!(all.page.items.len(), 5);
     c.page_size = 1;
     let mut t = c.current();
-    assert!(t.page.more);
+    assert_eq!(t.page.more, Some(t.page.items[0].id.0));
     assert_eq!(t.page.items.len(), 4);
     assert_eq!(t.page.items[0].turn, None);
     let Reply::Older(p) = c.ok(Call::Older {
         thread: T,
-        before: t.page.oldest().unwrap(),
+        before: t.page.more.unwrap(),
     }) else {
         panic!()
     };
@@ -261,7 +261,7 @@ fn whole_turns_and_interstitial_notices_have_exactly_one_page() {
     c.page_size = 200;
     c.ok(send(3, A));
     c.ev(text(4, &"x".repeat(1024 * 1024), Status::Running));
-    assert!(c.current().page.more);
+    assert!(c.current().page.more.is_some());
     assert_eq!(c.current().page.turns.len(), 1);
 }
 
@@ -337,6 +337,20 @@ fn a_constraint_only_reverts_its_own_step() {
     );
     assert_eq!(c.current().page.items.len(), 1);
     assert_eq!(c.active[&T].process, Process::Up);
+}
+
+#[test]
+fn a_message_that_was_not_stored_does_not_reach_the_agent() {
+    let mut c = started();
+    // The thread is saved after the message.
+    c.db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON threads WHEN (SELECT count(*) FROM pending)=2
+         BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    )
+    .unwrap();
+    let out = c.call_as(1, send(2, A));
+    assert_eq!(commands(&out), [&Control::Retire { interrupt: true }]);
+    assert!(out.iter().any(|o| matches!(o, Out::Drop(1))));
 }
 
 #[test]

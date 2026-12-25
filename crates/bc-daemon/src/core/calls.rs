@@ -139,17 +139,16 @@ impl Core {
                 self.out.push(Out::Scan);
                 Ok(Reply::Shell(shell))
             }
-            Call::Open { thread } | Call::Older { thread, .. }
-                if !self.exists(Place::Thread(thread))? =>
-            {
-                Err(error(ErrorCode::NotFound))
-            }
-            Call::Open { thread } => {
-                let value = self.snapshot(thread)?;
-                self.clients.entry(token.0).or_default().open.insert(thread);
-                Ok(Reply::Opened(value))
-            }
-            Call::Older { thread, before } => Ok(Reply::Older(self.page(thread, before)?)),
+            Call::Open { thread } => match self.transcript(thread)? {
+                Some(value) => {
+                    self.clients.entry(token.0).or_default().open.insert(thread);
+                    Ok(Reply::Opened(value))
+                }
+                None => Err(error(ErrorCode::NotFound)),
+            },
+            Call::Older { thread, before } => (self.older(thread, before)?)
+                .map(Reply::Older)
+                .ok_or_else(|| error(ErrorCode::NotFound)),
             Call::Close { thread } => {
                 self.clients
                     .entry(token.0)
@@ -257,7 +256,7 @@ impl Core {
         Ok(())
     }
 
-    fn exists(&self, place: Place) -> Sql<bool> {
+    pub(super) fn exists(&self, place: Place) -> Sql<bool> {
         let (sql, id) = match place {
             Place::Thread(t) if self.active.contains_key(&t) => return Ok(true),
             Place::Thread(t) => ("SELECT EXISTS(SELECT 1 FROM threads WHERE id=?)", t.0),
@@ -277,6 +276,7 @@ impl Core {
         Ok(Transcript {
             live,
             page: self.page(id, i64::MAX)?,
+            subagents: db::subagents(&self.db, id)?,
         })
     }
 

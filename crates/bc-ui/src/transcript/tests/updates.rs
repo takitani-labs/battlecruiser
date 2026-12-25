@@ -21,8 +21,9 @@ fn arbitrary_changes_and_appends_match_a_fresh_snapshot(cx: &mut TestAppContext)
             (state >> 32) as usize % n
         };
         let mut initial = data("starting");
-        initial.page.more = true;
+        initial.page.more = Some(TURN.0);
         if pick(2) == 0 {
+            initial.page.more = Some(9);
             initial.page.items.insert(
                 0,
                 Item {
@@ -47,14 +48,7 @@ fn arbitrary_changes_and_appends_match_a_fresh_snapshot(cx: &mut TestAppContext)
             f.store.update(cx, |store, cx| store.receive(events, cx));
             cx.run_until_parked();
             f.view.update_in(cx, |v, window, cx| {
-                let fresh =
-                    cx.new(|cx| Transcript::new(f.store.clone(), v.previews.clone(), window, cx));
-                fresh.update(cx, |fresh, cx| {
-                    fresh.show(v.conversation().cloned(), cx);
-                    fresh.model.open.clone_from(&v.model.open);
-                    fresh.rebuild(cx);
-                    assert_eq!(v.rows, fresh.rows, "seed {seed}");
-                });
+                v.assert_like_new(&format!("seed {seed}"), window, cx);
             });
         };
         let mut page = ended("older").page;
@@ -380,7 +374,7 @@ fn an_answered_question_is_read_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_refused_older_page_is_said_and_not_asked_for_again(cx: &mut TestAppContext) {
     let mut t = data("newest");
-    t.page.more = true;
+    t.page.more = Some(TURN.0);
     let (f, cx) = setup(cx, t.clone());
     let (id, call) = next_call(&f.sent);
     assert!(matches!(call, Call::Older { .. }));

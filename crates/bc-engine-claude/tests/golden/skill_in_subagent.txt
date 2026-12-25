@@ -1,0 +1,21 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+> {"type":"user","uuid":"af9fe9f9-5645-410d-93f8-94a113e1e4fa","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN:skillfork please"}]}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+TurnStarted { by_agent: false }
+Read(af9fe9f9-5645-410d-93f8-94a113e1e4fa)
+Session("00000000-0000-4000-8000-000000000018")
+#1 Running Skill Other "Skill" "" ""
+#1 Running Skill Other "Skill" "forky" "" | Plain "{\n  \"skill\": \"forky\",\n  \"args\": \"now\"\n}"
+#1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+#2 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
+#2 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
+#3 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go"
+#4 in #3 Running Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf"
+#4 in #3 Done Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf" Output "leaf"
+#5 in #3 Done Text("LEAF REPORT")
+#3 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go" Markdown "LEAF REPORT"
+#6 in #1 Done Text("FORK REPORT")
+#1 Done Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n" Markdown "FORK REPORT"
+#7 Running Text("main over")
+#7 Done Text("main over")
+TurnEnded(Completed)

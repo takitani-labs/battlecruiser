@@ -1,4 +1,5 @@
 use crate::theme::{Palette, Themed as _};
+use bc_proto::Status;
 use gpui::{
     AnyElement, App, BorderStyle, Bounds, Hsla, IntoElement as _, Styled as _, canvas, fill, point,
     px, quad, size, svg, transparent_black,
@@ -20,6 +21,15 @@ pub enum Mark {
 }
 
 impl Mark {
+    /// What went well or was stopped has none.
+    pub fn of(status: Status) -> Option<Self> {
+        match status {
+            Status::Running => Some(Self::Working),
+            Status::Failed => Some(Self::Failed),
+            Status::Done | Status::Stopped => None,
+        }
+    }
+
     pub fn color(self, p: &Palette) -> Hsla {
         match self {
             Self::Approval | Self::Question => p.ask,

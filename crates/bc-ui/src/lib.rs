@@ -16,6 +16,7 @@ mod previews;
 mod rank;
 pub mod shell;
 pub mod store;
+mod subagent;
 pub mod theme;
 mod transcript;
 mod widgets;

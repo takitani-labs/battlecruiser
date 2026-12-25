@@ -60,8 +60,13 @@ pub(crate) fn row(name: &str, input: &Value, paths: &Paths) -> Tool {
         "WebSearch" => (Fetch, "Search the web".into(), get("query").into()),
         "Agent" | "Task" => (
             Agent,
-            with_detail("Agent", &line(get("description")), ": "),
+            agent_label(get("description")),
             get("subagent_type").into(),
+        ),
+        "Workflow" => (
+            Agent,
+            nonempty(&input["name"]).map_or("Workflow".into(), agent_label),
+            "workflow".into(),
         ),
         "AskUserQuestion" => (Question, questions::label(input), String::new()),
         _ => {
@@ -75,7 +80,6 @@ pub(crate) fn row(name: &str, input: &Value, paths: &Paths) -> Tool {
                 "TaskStop" => ("Stop background task".into(), get("task_id")),
                 "TaskOutput" => ("Read background output".into(), get("task_id")),
                 "Monitor" => ("Monitor".into(), get("description")),
-                "Workflow" => ("Workflow".into(), get("name")),
                 _ => other(name, input),
             };
             (Other, label, detail.into())
@@ -133,6 +137,12 @@ pub(crate) fn input_parts(tool: &Tool, input: &Value) -> Vec<NewPart> {
             string(input, "new_source").into(),
         ),
         ToolKind::Fetch => add(&mut parts, Format::Plain, string(input, "prompt").into()),
+        ToolKind::Agent if tool.name == "Workflow" => {
+            let script = nonempty(&input["script"]).map_or_else(|| pretty(input), str::to_owned);
+            if input.is_object() {
+                add(&mut parts, Format::Source { from: 1 }, script);
+            }
+        }
         ToolKind::Agent => add(&mut parts, Format::Markdown, string(input, "prompt").into()),
         ToolKind::Question => add(
             &mut parts,

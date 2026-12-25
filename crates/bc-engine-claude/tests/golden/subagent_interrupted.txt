@@ -6,7 +6,6 @@ Read(bb8d54c6-3c9c-48e8-9e2f-d3d788952540)
 Session("623e1b6e-c22c-4de4-98d4-715d31f7d24e")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: A" "general-purpose" "" | Markdown "SUBAGENT-PROMPT x"
-#1 Running Agent Agent "Agent: A" "Running sleep 5" ""
 #2 in #1 Running Bash Command "Run" "sleep 5" "" | Command "sleep 5"
 > {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
 #1 Stopped Agent Agent "Agent: A" "general-purpose" "" | Markdown "SUBAGENT-PROMPT x"

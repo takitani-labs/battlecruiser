@@ -18,7 +18,7 @@ fn turn(r: &Row<'_>) -> Result<Turn> {
     })
 }
 
-fn decode(r: &Row<'_>) -> Result<Item> {
+pub(super) fn decode(r: &Row<'_>) -> Result<Item> {
     Ok(Item {
         id: ItemId(r.get(0)?),
         turn: r.get::<_, Option<i64>>(1)?.map(TurnId),
@@ -55,12 +55,9 @@ pub fn save_item(
 }
 
 pub fn body(db: &Connection, item: ItemId, part: u32) -> Result<Option<String>> {
-    db.prepare_cached(
-        "SELECT text FROM bodies JOIN items ON items.id=item
-         WHERE item=? AND part=? AND parent IS NULL",
-    )?
-    .query_row(params![item.0, part], |r| r.get(0))
-    .optional()
+    db.prepare_cached("SELECT text FROM bodies WHERE item=? AND part=?")?
+        .query_row(params![item.0, part], |r| r.get(0))
+        .optional()
 }
 
 pub fn page(
@@ -118,7 +115,7 @@ pub fn page(
         bytes = bytes.saturating_add(json(&t)?.len());
         page.turns.push(t);
         if bytes >= 1024 * 1024 || page.items.len() >= limit {
-            page.more = current.is_some();
+            page.more = current.is_some().then_some(upper);
             break;
         }
     }

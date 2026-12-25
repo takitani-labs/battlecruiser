@@ -332,6 +332,32 @@ fn interleaved_lanes_match_by_message_index_and_kind() {
 }
 
 #[test]
+fn an_agent_whose_task_started_first_is_there_once() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    let events = line(
+        w,
+        json!({"type":"system","subtype":"task_started","task_id":"t","tool_use_id":"a","task_type":"local_agent"}),
+    );
+    assert!(matches!(
+        events.as_slice(),
+        [Event::Item { key: Key(1), .. }]
+    ));
+    let block = json!({"type":"tool_use","id":"a","name":"Agent","input":{}});
+    for event in [
+        json!({"type":"message_start","message":{"id":"m"}}),
+        json!({"type":"content_block_start","index":0,"content_block":block}),
+    ] {
+        line(w, json!({"type":"stream_event","event":event}));
+    }
+    let events = line(
+        w,
+        json!({"type":"assistant","message":{"id":"m","content":[block]}}),
+    );
+    assert_eq!(events, [Event::Removed(Key(2))]);
+}
+
+#[test]
 fn error_details_are_per_turn_and_reset_timestamps_cannot_overflow() {
     let mut wire = common::wire();
     for (ty, name) in [

@@ -8,6 +8,7 @@ mod protocol;
 mod questions;
 mod result;
 mod tools;
+mod workflow;
 
 use serde_json::Value;
 

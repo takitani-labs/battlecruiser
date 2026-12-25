@@ -1,8 +1,7 @@
-use super::threads::Move;
 use super::*;
 use crate::format::count;
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
-use crate::widgets::{Look, action, button, field, icon, input, keycap};
+use crate::widgets::{Look, Move, action, button, field, icon, input, keycap};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 
 impl Shell {

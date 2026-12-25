@@ -2,13 +2,13 @@ use crate::*;
 use serde::{Deserialize, Serialize};
 
 /// Whole turns with all their items, plus what happened between them, oldest first.
-/// Work inside a subagent is not here: its call stands for it.
+/// Work inside a subagent is not here: its call stands for it, and `Subagent::thread` opens it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Page {
     pub turns: Vec<Turn>,
     pub items: Vec<Item>,
-    /// There are older ones.
-    pub more: bool,
+    /// What to pass as `before` in `Call::Older`, if there are older ones.
+    pub more: Option<i64>,
 }
 
 /// A thread as a client holds it. Folding every push into it gives what `Call::Open` would return, apart from how far
@@ -17,6 +17,9 @@ pub struct Page {
 pub struct Transcript {
     pub page: Page,
     pub live: Live,
+    /// All of them, oldest first. Empty in the transcript of a subagent.
+    #[serde(default)]
+    pub subagents: Vec<Subagent>,
 }
 
 /// What became of a thread in one step of the daemon. Apply all of it before drawing.
@@ -48,10 +51,11 @@ impl Transcript {
     pub fn apply(&mut self, change: Change) {
         let page = &mut self.page;
         // An old turn that is not loaded can still change: a subagent it started may finish hours later.
-        let floor = page.floor();
+        let floor = page.more;
         let loaded = |id: i64| floor.is_none_or(|floor| id >= floor);
         for turn in change.turns {
-            if loaded(turn.id.0) {
+            // The turn of a subagent is older than everything in it, and there from the start.
+            if loaded(turn.id.0) || page.turns.iter().any(|t| t.id == turn.id) {
                 put(&mut page.turns, turn, |t| t.id);
             }
         }
@@ -71,7 +75,7 @@ impl Transcript {
     }
 
     pub fn append(&mut self, append: &Append) -> Result<(), OutOfStep> {
-        if self.page.floor().is_some_and(|floor| append.item.0 < floor) {
+        if self.page.more.is_some_and(|floor| append.item.0 < floor) {
             return Ok(());
         }
         let items = &mut self.page.items;
@@ -92,20 +96,7 @@ impl Transcript {
     }
 }
 
-impl Page {
-    fn floor(&self) -> Option<i64> {
-        self.more.then(|| self.oldest()).flatten()
-    }
-
-    /// What to pass as `before` in `Call::Older`.
-    pub fn oldest(&self) -> Option<i64> {
-        let turn = self.turns.first().map(|t| t.id.0);
-        let item = self.items.first().map(|i| i.id.0);
-        turn.into_iter().chain(item).min()
-    }
-}
-
-fn put<T, K: Ord>(list: &mut Vec<T>, new: T, key: impl Fn(&T) -> K) {
+pub(crate) fn put<T, K: Ord>(list: &mut Vec<T>, new: T, key: impl Fn(&T) -> K) {
     match list.binary_search_by_key(&key(&new), &key) {
         Ok(at) => list[at] = new,
         Err(at) => list.insert(at, new),

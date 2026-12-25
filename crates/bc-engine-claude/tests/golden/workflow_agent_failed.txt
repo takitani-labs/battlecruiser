@@ -1,0 +1,31 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"68234e4e-8ea2-4da4-977b-7fd3832fa2d6","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN run wf_fails"}]}}
+TurnStarted { by_agent: false }
+Read(68234e4e-8ea2-4da4-977b-7fd3832fa2d6)
+Session("00000000-0000-4000-8000-000000000010")
+#1 Running Workflow Agent "Workflow" "workflow" ""
+#1 Running Workflow Agent "Workflow" "workflow" "" | Source { from: 1 } "export const meta = { name: 'job', description: 'Does the job', phases: [] }\nconst r = await parallel([\n  () => agent('WF bad one', { label: 'bad' }),\n  () => agent('WF good one', { label: 'good' }),\n  () => agent('WF schema one', { label: 'shape', schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] } }),\n])\nlog('all three are back')\nreturn r"
+Background(["Does the job"])
+#1 Running Workflow Agent "Agent: job" "workflow" ""
+#1 Running Workflow Agent "Agent: job" "workflow" ""
+#2 Running Text("main ")
++2 "reply 2"
+#2 Done Text("main reply 2")
+#3 in #1 Running Agent Agent "Agent: bad" "" "" | Markdown "WF bad one"
+#4 in #1 Running Agent Agent "Agent: good" "" "" | Markdown "WF good one"
+Progress { key: Key(4), calls: 0, line: "Waiting to start" }
+#5 in #1 Running Agent Agent "Agent: shape" "" "" | Markdown "WF schema one"
+#5 in #1 Done Agent Agent "Agent: shape" "" "" | Markdown "WF schema one" Markdown "{\"ok\":true}"
+Progress { key: Key(5), calls: 1, line: "StructuredOutput" }
+TurnEnded(Completed)
+#3 in #1 Failed Agent Agent "Agent: bad" "" "failed" | Markdown "WF bad one" Plain "API Error: 400 agent bad"
+Progress { key: Key(4), calls: 0, line: "" }
+#4 in #1 Done Agent Agent "Agent: good" "" "" | Markdown "WF good one" Markdown "fine"
+#1 Done Workflow Agent "Agent: job" "workflow" ""
+Background([])
+TurnStarted { by_agent: true }
+#6 Running Text("main ")
++6 "reply 9"
+#6 Done Text("main reply 9")
+TurnEnded(Completed)

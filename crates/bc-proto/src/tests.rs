@@ -55,12 +55,12 @@ fn text_that_does_not_continue_is_refused() {
 fn a_change_to_a_turn_that_is_not_loaded_is_not_shown() {
     let newest = Page {
         items: vec![text(50, 49, Status::Done, "new")],
-        more: true,
+        more: Some(50),
         ..Page::default()
     };
     let mut t = Transcript {
         page: newest,
-        live: Live::default(),
+        ..Transcript::default()
     };
     t.apply(change(vec![text(7, 4, Status::Done, "old")]));
     assert_eq!(t.page.items.len(), 1);
@@ -68,7 +68,6 @@ fn a_change_to_a_turn_that_is_not_loaded_is_not_shown() {
         items: vec![text(7, 4, Status::Done, "old")],
         ..Page::default()
     });
-    assert_eq!(t.page.oldest(), Some(7));
     t.apply(change(vec![text(6, 4, Status::Done, "older")]));
     assert_eq!(
         t.page.items.iter().map(|i| i.id.0).collect::<Vec<_>>(),
@@ -77,15 +76,40 @@ fn a_change_to_a_turn_that_is_not_loaded_is_not_shown() {
 }
 
 #[test]
+fn a_turn_that_is_there_changes_also_when_its_first_items_are_not_loaded() {
+    let turn = |id, end| Turn {
+        id: TurnId(id),
+        account: AccountId(1),
+        by_agent: false,
+        at: 0,
+        end,
+    };
+    let mut t = Transcript::default();
+    t.page.turns.push(turn(4, None));
+    t.page.items.push(text(50, 4, Status::Done, "new"));
+    t.page.more = Some(50);
+    let end = Some(End {
+        at: 9,
+        outcome: Outcome::Stopped,
+    });
+    t.apply(Change {
+        turns: vec![turn(3, end.clone()), turn(4, end.clone())],
+        ..change(vec![text(4, 4, Status::Done, "asked")])
+    });
+    assert_eq!(t.page.turns, [turn(4, end)]);
+    assert_eq!(t.page.items.len(), 1);
+}
+
+#[test]
 fn an_append_before_a_partial_page_can_wait_for_that_page() {
     let mut t = Transcript::default();
     t.page.items.push(text(50, 49, Status::Running, "new"));
-    t.page.more = true;
+    t.page.more = Some(50);
     assert_eq!(t.append(&append(7, 9, "old")), Ok(()));
     assert_eq!(t.append(&append(50, 0, "bad offset")), Err(OutOfStep));
     assert_eq!(t.append(&append(51, 0, "unknown")), Err(OutOfStep));
     assert_eq!(t.page.items, [text(50, 49, Status::Running, "new")]);
-    t.page.more = false;
+    t.page.more = None;
     assert_eq!(t.append(&append(7, 9, "old")), Err(OutOfStep));
 }
 
@@ -101,6 +125,40 @@ fn removed_items_go() {
         ..change(vec![])
     });
     assert_eq!(t.page.items, [text(6, 4, Status::Running, "b")]);
+}
+
+fn subagent(id: i64, calls: u32) -> Subagent {
+    Subagent {
+        id: ItemId(id),
+        parent: (id > 5).then_some(ItemId(5)),
+        title: "check the links".into(),
+        sort: "Explore".into(),
+        status: Status::Running,
+        at: 1,
+        ended: None,
+        calls,
+        line: "Edit importer.rs".into(),
+    }
+}
+
+#[test]
+fn entries_of_the_list_replace_each_other_and_go() {
+    let mut t = Transcript::default();
+    let mut push = |changed, removed| {
+        let news = Subagents {
+            thread: ThreadId(1),
+            changed,
+            removed,
+        };
+        news.apply(&mut t.subagents);
+        t.subagents.clone()
+    };
+    push(vec![subagent(9, 0), subagent(5, 1)], vec![]);
+    let all = push(vec![subagent(7, 0), subagent(9, 4)], vec![]);
+    assert_eq!(all, [subagent(5, 1), subagent(7, 0), subagent(9, 4)]);
+    let left = push(vec![subagent(5, 2)], vec![ItemId(9), ItemId(7), ItemId(99)]);
+    assert_eq!(left, [subagent(5, 2)]);
+    assert_eq!(left[0].thread(), ThreadId(5));
 }
 
 #[test]
@@ -169,7 +227,8 @@ fn a_reply_survives_the_wire() {
                 items: vec![text(5, 4, Status::Done, "a\nb")],
                 ..Page::default()
             },
-            live: Live::default(),
+            subagents: vec![subagent(3, 7)],
+            ..Transcript::default()
         })),
         Err(CallError {
             code: ErrorCode::OtherAccount,

@@ -4,7 +4,7 @@ use super::*;
 
 pub(super) type Known = (&'static str, usize, usize, State, Millis, bool);
 
-/// The first is thread 12. They run on the first two accounts after those of Claude.
+/// The first is thread 14. They run on the first two accounts after those of Claude.
 pub(super) const THREADS: [Known; 7] = [
     (
         "Pick a name for the export format",
@@ -109,7 +109,7 @@ pub(super) fn write(pen: &mut Pen, thread: ThreadId) {
         why: why.into(),
     };
     match thread.0 {
-        12 => {
+        14 => {
             pen.turn("The export writes three formats and none has a name that a customer knows.");
             run(
                 pen,
@@ -137,7 +137,7 @@ pub(super) fn write(pen: &mut Pen, thread: ThreadId) {
             let ask = Ask::Questions(questions);
             pen.live.asks.push(OpenAsk { id: AskId(12), ask });
         }
-        13 => {
+        15 => {
             pen.turn("The login takes eight seconds on the staging server. File a ticket for it.");
             run(
                 pen,
@@ -164,7 +164,7 @@ pub(super) fn write(pen: &mut Pen, thread: ThreadId) {
             pen.live.asks.push(OpenAsk { id: AskId(13), ask });
             pen.live.activity = Activity::Working;
         }
-        14 => {
+        16 => {
             pen.turn("The nightly sync takes four hours. Find out where the time goes.");
             run(
                 pen,
@@ -173,14 +173,14 @@ pub(super) fn write(pen: &mut Pen, thread: ThreadId) {
             );
             pen.live.activity = retry(0, 0, "Reconnecting... waiting for network");
         }
-        15 => {
+        17 => {
             pen.turn("The login test fails once in twenty runs. Find out why.");
             pen.text("I run it fifty times and keep the output of the runs that fail.");
             let why =
                 "stream disconnected before completion: stream closed before response.completed";
             pen.live.activity = retry(2, 5, why);
         }
-        16 => {
+        18 => {
             let one = pen.account;
             pen.account = AccountId(one.0 - 1);
             pen.turn("Move the settings of the importer into one file.");
@@ -206,7 +206,7 @@ pub(super) fn write(pen: &mut Pen, thread: ThreadId) {
             pen.turn("Continue.");
             pen.end(Outcome::Failed(Failure::NoSession));
         }
-        17 => {
+        19 => {
             if let Some(thread) = pen.world.threads.get_mut(&thread) {
                 thread.config.model = Some("gpt-5.4-mini".into());
                 thread.config.effort = None;

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Blocks {
-    next: u64,
+    pub next: u64,
     lanes: BTreeMap<Option<Key>, Lane>,
 }
 
@@ -61,7 +61,7 @@ impl Kind {
     }
 }
 
-fn allocate(next: &mut u64) -> Key {
+pub(crate) fn allocate(next: &mut u64) -> Key {
     *next = next.saturating_add(1);
     Key(*next)
 }
@@ -212,6 +212,11 @@ impl Blocks {
             }
         }
         if let Kind::Tool(id) = kind {
+            if calls.key(&block["id"]).is_some() {
+                // It is there since its task started.
+                cx.events.extend(key.map(Event::Removed));
+                return;
+            }
             let key = key.unwrap_or_else(|| allocate(&mut self.next));
             calls.start(id, key, parent, block, paths, cx);
         } else if let Some(text) = text.filter(|s| !s.trim().is_empty()) {

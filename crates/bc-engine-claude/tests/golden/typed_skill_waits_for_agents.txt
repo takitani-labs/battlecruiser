@@ -1,0 +1,38 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"94c564e4-b718-4176-ae2e-9acb43dbe8b1","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/forky now"}]}}
+TurnStarted { by_agent: false }
+Read(94c564e4-b718-4176-ae2e-9acb43dbe8b1)
+#1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+Background(["Look at one"])
+#2 in #1 Running Agent Agent "Agent: Look at one" "general-purpose" "" | Markdown "CHILD one"
+Background(["Look at one", "Look at two"])
+#3 in #1 Running Agent Agent "Agent: Look at two" "general-purpose" "" | Markdown "CHILD two"
+#4 in #3 Done Text("I look at two.")
+#5 in #2 Done Text("I look at one.")
+#6 in #3 Running Bash Command "Look at two" "sleep 1; echo two" "" | Command "sleep 1; echo two"
+#7 in #2 Running Bash Command "Look at one" "sleep 1; echo one" "" | Command "sleep 1; echo one"
+#7 in #2 Done Bash Command "Look at one" "sleep 1; echo one" "" | Command "sleep 1; echo one" Output "one"
+#6 in #3 Done Bash Command "Look at two" "sleep 1; echo two" "" | Command "sleep 1; echo two" Output "two"
+#8 in #2 Done Text("ONE HAS A BUG")
+#2 in #1 Done Agent Agent "Agent: Look at one" "general-purpose" "" | Markdown "CHILD one" Markdown "ONE HAS A BUG"
+Background(["Look at two"])
+#9 in #3 Done Text("TWO HAS A BUG")
+#3 in #1 Done Agent Agent "Agent: Look at two" "general-purpose" "" | Markdown "CHILD two" Markdown "TWO HAS A BUG"
+Background([])
+#1 Done Skill Agent "Agent: /forky" "general-purpose" ""
+Session("00000000-0000-4000-8000-000000000024")
+#10 in #1 Running Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
+#10 in #1 Done Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
+#11 in #1 Running Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
+#11 in #1 Done Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
+#12 in #1 Running Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
+#12 in #1 Done Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
+#13 in #1 Done Text("BOTH HAVE A BUG")
+#14 Done Notice(Said { warning: false, text: "BOTH HAVE A BUG" })
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#15 Running Text("main ")
++15 "reply"
+#15 Done Text("main reply")
+TurnEnded(Completed)

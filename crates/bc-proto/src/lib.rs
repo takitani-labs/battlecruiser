@@ -6,17 +6,19 @@ mod call;
 pub mod home;
 mod model;
 mod prompt;
+mod subagent;
 mod transcript;
 
 pub use call::*;
 pub use model::*;
 pub use prompt::*;
+pub use subagent::*;
 pub use transcript::*;
 
 use serde::{Deserialize, Serialize};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 4;
+pub const PROTO: u32 = 5;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -77,6 +79,7 @@ pub enum ServerMsg {
     // After `Call::Open`, for that thread.
     Change(Change),
     Append(Append),
+    Subagents(Subagents),
 }
 
 /// One line of the socket, newline included.

@@ -1,7 +1,9 @@
 use super::*;
-use bc_proto::{Content, ErrorCode, Item, ItemId, Live, Status};
+use bc_proto::{Content, ErrorCode, Item, ItemId, Status};
 use gpui::TestAppContext;
 use smol::channel::Receiver;
+use std::cell::Cell;
+use std::rc::Rc;
 
 const ONE: ThreadId = ThreadId(1);
 
@@ -29,13 +31,13 @@ fn text(id: i64, text: &str) -> Item {
 
 fn transcript(items: Vec<Item>, more: bool) -> Reply {
     let page = Page {
+        more: more.then(|| items[0].id.0),
         items,
-        more,
         ..Page::default()
     };
     Reply::Opened(Transcript {
         page,
-        live: Live::default(),
+        ..Default::default()
     })
 }
 
@@ -226,5 +228,57 @@ fn labels_name_the_agent_once_there_is_another(cx: &mut TestAppContext) {
     ] {
         store.update(cx, |store, cx| store.push(ServerMsg::Account(new), cx));
         assert_eq!(store.read_with(cx, |s, _| s.label(&claude)), label);
+    }
+}
+
+#[gpui::test]
+fn a_subagent_that_goes_on_is_an_event_and_only_the_counts_wake_all(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let open = store.update(cx, |store, cx| store.conversation(ONE, cx));
+    let (id, _) = next_call(&sent);
+    store.update(cx, |store, cx| {
+        store.reply(id, Ok(transcript(vec![], false)), cx)
+    });
+    let (heard, woken) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let _listening = cx.update(|cx| {
+        let (heard, woken) = (heard.clone(), woken.clone());
+        [
+            cx.subscribe(&open, move |_, event, _| {
+                assert!(matches!(event, ConversationEvent::Subagents(_)));
+                heard.set(heard.get() + 1);
+            }),
+            cx.observe(&open, move |_, _| woken.set(woken.get() + 1)),
+        ]
+    });
+    let one = |line: &str, status| Subagent {
+        id: ItemId(5),
+        parent: None,
+        title: String::new(),
+        sort: String::new(),
+        status,
+        at: 0,
+        ended: None,
+        calls: 0,
+        line: line.into(),
+    };
+    let runs = Status::Running;
+    let steps = [
+        (vec![one("", runs)], vec![], 1),
+        (vec![one("Read a page", runs)], vec![], 1),
+        (vec![one("Read a page", Status::Done)], vec![], 2),
+        (vec![], vec![ItemId(5)], 3),
+    ];
+    for (n, (changed, removed, wakes)) in steps.into_iter().enumerate() {
+        let news = Subagents {
+            thread: ONE,
+            changed: changed.clone(),
+            removed,
+        };
+        let news = Event::Message(Box::new(ServerMsg::Subagents(news)));
+        store.update(cx, |store, cx| store.receive(vec![news], cx));
+        cx.run_until_parked();
+        assert_eq!((heard.get(), woken.get()), (n + 1, wakes));
+        let all = open.read_with(cx, |open, _| open.transcript().unwrap().subagents.clone());
+        assert_eq!(all, changed);
     }
 }

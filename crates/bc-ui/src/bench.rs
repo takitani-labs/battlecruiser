@@ -162,7 +162,11 @@ async fn load(
     while open.read_with(cx, |open, _| matches!(open.loaded(), Loaded::Not)) {
         pause(10, cx).await;
     }
-    while all && open.read_with(cx, |open, _| open.transcript().is_some_and(|t| t.page.more)) {
+    while all
+        && open.read_with(cx, |open, _| {
+            open.transcript().is_some_and(|t| t.page.more.is_some())
+        })
+    {
         open.update(cx, |open, cx| open.load_older(cx));
         pause(10, cx).await;
     }

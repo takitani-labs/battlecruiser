@@ -107,6 +107,14 @@ impl Transcript {
         let row = &self.rows[ix];
         self.cursor = Some(key);
         let toggle = match (&row.kind, key) {
+            (
+                Kind::Call {
+                    inside: Some(s), ..
+                },
+                _,
+            ) => {
+                return cx.emit(TranscriptEvent::Subagent(s.id));
+            }
             (Kind::Fold { .. } | Kind::Call { .. }, _) => key,
             (Kind::Message { .. }, Key::Pending(request, _)) => {
                 return cx.emit(TranscriptEvent::TakeBack(request));

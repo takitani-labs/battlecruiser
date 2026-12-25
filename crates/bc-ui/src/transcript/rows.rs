@@ -57,6 +57,8 @@ pub enum Kind {
     },
     Call {
         tool: Box<Tool>,
+        /// When it is a subagent.
+        inside: Option<Box<Subagent>>,
         status: Status,
         at: Millis,
         ended: Option<Millis>,
@@ -265,6 +267,7 @@ impl Model {
                     key,
                     kind: Kind::Call {
                         tool: Box::new(tool.clone()),
+                        inside: None,
                         status: item.status,
                         at: item.at,
                         ended: item.ended,

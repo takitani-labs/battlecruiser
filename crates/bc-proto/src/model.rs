@@ -218,7 +218,7 @@ pub enum ToolKind {
     Edit,
     Search,
     Fetch,
-    /// A subagent.
+    /// A subagent. The first part is what it was asked, and the last one its report, or why it failed.
     Agent,
     Question,
     Other,

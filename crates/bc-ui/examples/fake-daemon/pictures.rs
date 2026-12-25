@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn the_long_thread_keeps_only_a_number_for_every_fifth_message() {
-        let world = crate::data::world(11, 10000, 0, false, false);
+        let world = crate::data::world(11, 10000, 0, 0, false, false);
         let messages = world.transcripts[&ThreadId(10)]
             .page
             .items

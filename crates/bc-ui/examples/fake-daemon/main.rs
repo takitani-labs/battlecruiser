@@ -2,12 +2,15 @@
 //! that answers with canned text. It keeps nothing.
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
-//!     [--folders N] [--bare] [--no-accounts] [--agents] [--hurry] [--picture FILE]
+//!     [--folders N] [--subagents N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. With `--hurry` the agent answers in a
-//! second. `--picture` only writes a screenshot to paste.
+//! second. Thread 12 has a subagent in each state. Thread 13 has a hundred, or as many as `--subagents` says, of which
+//! 50 run. With `--busy` those that run go on: one of thread 12 is taken back after 10 seconds, and one ends after 20.
+//! `--picture` only writes a screenshot to paste.
 
+mod busy;
 mod data;
 mod pictures;
 
@@ -36,6 +39,8 @@ struct World {
     last_id: i64,
     /// What `ListFolder` pretends to find, besides what is there.
     folders: usize,
+    /// How many thread 13 has.
+    subagents: usize,
     hurry: bool,
     clients: HashMap<thread::ThreadId, Client>,
 }
@@ -72,6 +77,7 @@ fn main() -> std::io::Result<()> {
         number("--threads").unwrap_or(40),
         number("--rows").unwrap_or(400),
         number("--folders").unwrap_or(0),
+        number("--subagents").unwrap_or(100),
         has("--bare"),
         has("--agents"),
     );
@@ -80,6 +86,10 @@ fn main() -> std::io::Result<()> {
     }
     world.hurry = has("--hurry");
     let world = Arc::new(Mutex::new(world));
+    if has("--busy") {
+        let world = world.clone();
+        thread::spawn(move || busy::go_on(&world));
+    }
     let socket = home::socket(&home);
     std::fs::create_dir_all(&home)?;
     let _ = std::fs::remove_file(&socket);
@@ -183,9 +193,18 @@ impl World {
                 None => Err(not_found("thread")),
                 Some(all) => {
                     client.open.insert(thread);
-                    let page = page(&all.page, i64::MAX);
-                    let live = all.live.clone();
-                    Ok(Reply::Opened(Transcript { page, live }))
+                    let page = match self.threads.contains_key(&thread) {
+                        true => page(&all.page, i64::MAX),
+                        false => Page {
+                            turns: all.page.turns.clone(),
+                            ..inside(&all.page, i64::MAX)
+                        },
+                    };
+                    Ok(Reply::Opened(Transcript {
+                        page,
+                        live: all.live.clone(),
+                        subagents: all.subagents.clone(),
+                    }))
                 }
             },
             Call::Close { thread } => {
@@ -195,7 +214,10 @@ impl World {
             Call::Older { thread, before } => self
                 .transcripts
                 .get(&thread)
-                .map(|t| Reply::Older(page(&t.page, before)))
+                .map(|t| match self.threads.contains_key(&thread) {
+                    true => Reply::Older(page(&t.page, before)),
+                    false => Reply::Older(inside(&t.page, before)),
+                })
                 .ok_or_else(|| not_found("thread")),
             Call::Body { item, part } => self
                 .bodies
@@ -679,7 +701,18 @@ fn page(all: &Page, before: i64) -> Page {
     Page {
         turns: turns[skipped..].to_vec(),
         items: items.cloned().collect(),
-        more: skipped > 0,
+        more: (skipped > 0).then_some(from),
+    }
+}
+
+/// The last items of a subagent before `before`. It is one turn, which comes with the newest of them.
+fn inside(all: &Page, before: i64) -> Page {
+    let end = all.items.partition_point(|i| i.id.0 < before);
+    let from = end.saturating_sub(200);
+    Page {
+        turns: vec![],
+        items: all.items[from..end].to_vec(),
+        more: (from > 0).then(|| all.items[from].id.0),
     }
 }
 
@@ -735,7 +768,7 @@ mod tests {
 
     #[test]
     fn a_departing_client_closes_its_writer() {
-        let world = Arc::new(Mutex::new(data::world(0, 0, 0, true, false)));
+        let world = Arc::new(Mutex::new(data::world(0, 0, 0, 0, true, false)));
         let (socket, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let server = world.clone();

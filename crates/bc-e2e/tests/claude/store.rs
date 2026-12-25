@@ -15,14 +15,12 @@ fn wait(cx: &mut TestAppContext, mut ready: impl FnMut(&mut TestAppContext) -> b
 
 fn load_all(open: &Entity<Conversation>, cx: &mut TestAppContext) -> usize {
     let mut pages = 0;
-    while open.read_with(cx, |open, _| open.transcript().unwrap().page.more) {
-        let before = open.read_with(cx, |open, _| open.transcript().unwrap().page.oldest());
+    let more = |cx: &mut TestAppContext| {
+        open.read_with(cx, |open, _| open.transcript().unwrap().page.more)
+    };
+    while let Some(before) = more(cx) {
         open.update(cx, |open, cx| open.load_older(cx));
-        wait(cx, |cx| {
-            open.read_with(cx, |open, _| {
-                open.transcript().unwrap().page.oldest() < before
-            })
-        });
+        wait(cx, |cx| more(cx).is_none_or(|next| next < before));
         pages += 1;
     }
     pages
@@ -52,8 +50,7 @@ fn compare(
     for conversation in open {
         let thread = conversation.read_with(cx, |c, _| c.thread());
         let mut expected = reader.open(thread);
-        while expected.page.more {
-            let before = expected.page.oldest().unwrap();
+        while let Some(before) = expected.page.more {
             let Reply::Older(older) = reader.call(Call::Older { thread, before }) else {
                 panic!()
             };
@@ -157,7 +154,9 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
         store.read_with(cx, |s, _| {
             s.link() == &Link::Online
                 && s.thread(second).is_some_and(|t| t.title == "While offline")
-        }) && open[0].read_with(cx, |c, _| c.transcript().is_some_and(|t| t.page.more))
+        }) && open[0].read_with(cx, |c, _| {
+            c.transcript().is_some_and(|t| t.page.more.is_some())
+        })
     });
     assert_eq!(load_all(&open[0], cx), 3);
     home.write(&format!("{SECOND}/fixture"), "background_command_wakes");

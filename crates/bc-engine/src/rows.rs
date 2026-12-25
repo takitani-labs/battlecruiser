@@ -52,6 +52,16 @@ pub fn host(url: &str) -> &str {
     }
 }
 
+/// The call that starts a subagent, such as "Agent: check the links".
+pub fn agent_label(title: &str) -> String {
+    line(&with_detail("Agent", title, ": "))
+}
+
+/// The title in it. A subagent that has none is an "Agent".
+pub fn agent_title(label: &str) -> &str {
+    label.strip_prefix("Agent: ").unwrap_or(label)
+}
+
 pub fn call_count(n: u64) -> String {
     if n == 1 {
         "1 call".into()

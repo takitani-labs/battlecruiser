@@ -394,6 +394,16 @@ pub(crate) const SHORTCUTS: &[Group] = &[
         ],
     ),
     (
+        "Subagents",
+        &[
+            ("Up, Down", "Move by row"),
+            ("PageUp, PageDown", "Move by page"),
+            ("Home, End", "First or last row"),
+            ("Enter", "Open"),
+            ("Esc", "Go back a step"),
+        ],
+    ),
+    (
         "Add project",
         &[
             ("Enter", "Go into the folder, or add the repository"),

@@ -1,0 +1,38 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"34bed0ab-fd30-48c4-95b9-7f2ddd6c37be","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN fail twice"}]}}
+TurnStarted { by_agent: false }
+Read(34bed0ab-fd30-48c4-95b9-7f2ddd6c37be)
+Session("00000000-0000-4000-8000-000000000021")
+#1 Running Agent Agent "Agent" "" ""
+#1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look"
+Background(["Look around"])
+#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#2 Running ToolSearch Other "Load tools" "" ""
+#2 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
+#2 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
+#3 Running Text("main ")
++3 "waits"
+#3 Done Text("main waits")
+#1 Failed Agent Agent "Agent: Look around" "general-purpose" "failed" | Markdown "CHILD look" Plain "Agent terminated early due to an API error: API Error: 400 first reason (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)"
+Background([])
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#4 Running SendMessage Other "Message" "" ""
+#4 Running SendMessage Other "Message" "Again" "" | Plain "{\n  \"to\": \"aa4265c4c6c31cda4\",\n  \"summary\": \"Again\",\n  \"message\": \"try again\",\n  \"type\": \"message\",\n  \"recipient\": \"aa4265c4c6c31cda4\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"try again\"\n}"
+Background(["Look around"])
+#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#4 Running SendMessage Other "Message" "Again" "background" | Plain "{\n  \"to\": \"aa4265c4c6c31cda4\",\n  \"summary\": \"Again\",\n  \"message\": \"try again\",\n  \"type\": \"message\",\n  \"recipient\": \"aa4265c4c6c31cda4\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"try again\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent aa4265c\",\"resumedAgentId\":\"aa4265c4c6c31cda4\",\"pin\":{\"id\":\"aa4265c4c6c31cda4\",\"name\":\"aa4265c4c6c31cda4\",\"ref\":\"a6169d\"}}"
+#5 in #1 Done User(Prompt { text: "try again", pictures: [] })
+#6 Running Text("main ")
++6 "reply"
+#6 Done Text("main reply")
+TurnEnded(Completed)
+#1 Failed Agent Agent "Agent: Look around" "general-purpose" "failed" | Markdown "CHILD look" Plain "Agent terminated early due to an API error: API Error: 400 second reason (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)"
+#4 Failed SendMessage Other "Message" "Again" "failed" | Plain "{\n  \"to\": \"aa4265c4c6c31cda4\",\n  \"summary\": \"Again\",\n  \"message\": \"try again\",\n  \"type\": \"message\",\n  \"recipient\": \"aa4265c4c6c31cda4\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"try again\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent aa4265c\",\"resumedAgentId\":\"aa4265c4c6c31cda4\",\"pin\":{\"id\":\"aa4265c4c6c31cda4\",\"name\":\"aa4265c4c6c31cda4\",\"ref\":\"a6169d\"}}" Plain "Agent terminated early due to an API error: API Error: 400 second reason (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)"
+Background([])
+TurnStarted { by_agent: true }
+#7 Running Text("main ")
++7 "reply"
+#7 Done Text("main reply")
+TurnEnded(Completed)
