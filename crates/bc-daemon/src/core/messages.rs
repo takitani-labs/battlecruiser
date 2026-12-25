@@ -89,9 +89,15 @@ impl Run {
             }
             return Ok(None);
         }
-        self.remove(c, request)?;
+        self.give_back(c, request)?;
         self.end_unbegun(c)?;
         Ok(Some(Ok(Reply::Done)))
+    }
+
+    fn give_back(&mut self, c: &Core, request: RequestId) -> Sql<()> {
+        c.db.prepare_cached("INSERT OR IGNORE INTO taken_back VALUES(?)")?
+            .execute([request.as_bytes()])?;
+        self.remove(c, request)
     }
 
     fn remove(&mut self, c: &Core, request: RequestId) -> Sql<()> {
@@ -118,7 +124,7 @@ impl Run {
             self.remove(c, request)?;
             self.insert(c, Content::User(prompt), Some(request))?;
         } else if !back.is_empty() {
-            self.remove(c, request)?;
+            self.give_back(c, request)?;
         } else {
             p.state = PendingState::NotSent;
             c.db.prepare_cached("UPDATE pending SET state=? WHERE request=?")?

@@ -260,7 +260,7 @@ fn a_phone_is_here_until_it_is_forgotten_or_the_door_closes() {
 fn rows(db: &Connection) -> Vec<String> {
     let mut all = vec![];
     let tables = "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'phone%' \
-                  AND name<>'sqlite_sequence' ORDER BY name";
+                  AND name NOT IN ('sqlite_sequence','taken_back') ORDER BY name";
     let mut tables = db.prepare(tables).unwrap();
     let tables = tables.query_map([], |r| r.get::<_, String>(0)).unwrap();
     for table in tables.map(Result::unwrap) {
@@ -297,7 +297,7 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
         },
     });
     let Core { mut db, now, .. } = c;
-    db.execute_batch("DROP TABLE phones; DROP TABLE phone_access;")
+    db.execute_batch("DROP TABLE phones; DROP TABLE phone_access; DROP TABLE taken_back;")
         .unwrap();
     db.pragma_update(None, "user_version", 2).unwrap();
     let before = rows(&db);

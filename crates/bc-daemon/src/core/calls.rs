@@ -61,6 +61,17 @@ impl Core {
             self.reply(token, Ok(reply));
             return Ok(());
         }
+        // A phone that slept can come with it hours later.
+        if let Call::Start { request, .. } | Call::Send { request, .. } = &call
+            && db::taken_back(&self.db, *request)?
+        {
+            let gone = CallError {
+                code: ErrorCode::Gone,
+                message: "This message was taken back.".into(),
+            };
+            self.reply(token, Err(gone));
+            return Ok(());
+        }
         if let Call::Start { prompt, .. } | Call::Send { prompt, .. } = &call
             && let Err(error) = check_message(prompt)
         {

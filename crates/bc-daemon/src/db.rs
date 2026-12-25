@@ -213,6 +213,11 @@ pub fn known(db: &Connection, request: RequestId) -> Result<Option<ThreadId>> {
     .optional()
 }
 
+pub fn taken_back(db: &Connection, request: RequestId) -> Result<bool> {
+    db.prepare_cached("SELECT 1 FROM taken_back WHERE request=?")?
+        .exists([request.as_bytes()])
+}
+
 /// Its text and its pictures are two columns, one after the other.
 fn prompt(r: &Row<'_>, i: usize) -> Result<Prompt> {
     Ok(Prompt {
