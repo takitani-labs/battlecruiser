@@ -1,4 +1,4 @@
-use super::panel::{TILED, WIDE, asking, long, press, resize};
+use super::panel::{TILED, WIDE, asking, long, press, resize, width};
 use super::shortcuts::{ONE, TWO};
 use super::*;
 use crate::keys::context::TERMINAL;
@@ -165,6 +165,12 @@ fn pressed(key: Key, shift: bool, ctrl: bool) -> proto::Call {
         alt: false,
     };
     proto::Call::Input(Input::Key { key, mods })
+}
+
+/// Until a tab that came along asks for its shell.
+fn wait(cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
 }
 
 /// A window with two threads.
@@ -372,13 +378,80 @@ fn the_keys_for_the_next_thread_lead_out_of_a_shell(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn after_a_shell_escape_does_what_the_status_line_says(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        for runs in [true, false] {
+            let (app, mut host, cx) = window(cx, size);
+            let button = |cx: &mut VisualTestContext| width(cx, "stop").unwrap();
+            let esc = button(cx);
+            key(cx, OPEN);
+            host.serve(&app, cx);
+            key(cx, "escape escape");
+            assert_eq!(
+                host.serve(&app, cx),
+                [Key::Escape, Key::Escape].map(|key| pressed(key, false, false))
+            );
+            host.up = runs;
+            host.serve(&app, cx);
+            // Where no shell runs, Escape leads out too.
+            key(cx, if runs { OPEN } else { "escape" });
+            host.serve(&app, cx);
+            focused(cx, context::COMPOSER);
+            assert_eq!(button(cx) == esc, runs);
+            key(cx, "escape");
+            let why = cx.debug_bounds("Esc led out of the tab. Ctrl+. stops.");
+            if runs {
+                let stop = Call::Stop {
+                    thread: ONE,
+                    force: false,
+                };
+                assert_eq!(app.call().1, stop);
+                assert!(why.is_none());
+            } else {
+                assert!(app.sent.is_empty());
+                assert!(why.is_some());
+                key(cx, "left");
+                assert_eq!(button(cx), esc);
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn a_shell_goes_on_behind_the_conversation_of_another_thread(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 100);
+    resize(cx, TILED);
+    wait(cx);
+    host.serve(&app, cx);
+    assert_eq!(app.tab(cx), Some(Tab::Terminal));
+    key(cx, "ctrl-tab");
+    wait(cx);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+    assert_eq!(host.serve(&app, cx), [proto::Call::Close]);
+    host.lines.push(row("done meanwhile", false));
+    // There is no room for it yet.
+    key(cx, "ctrl-shift-tab");
+    wait(cx);
+    assert_eq!(app.tab(cx), None);
+    assert_eq!(host.serve(&app, cx), []);
+    resize(cx, WIDE);
+    wait(cx);
+    // It asks for the shell that runs, and starts none.
+    let asked = host.serve(&app, cx);
+    assert!(matches!(asked[..], [proto::Call::Show(_)]), "{asked:?}");
+    assert_eq!(app.tab(cx), Some(Tab::Terminal));
+    let view = app.terminal(cx);
+    let sees = view.read_with(cx, |view, _| view.text_in_sight());
+    assert!(sees.ends_with("line 98\nline 99\ndone meanwhile"), "{sees}");
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
 fn another_thread_shows_its_shell_or_offers_one(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 3);
     press(cx, "field");
-    let wait = |cx: &mut VisualTestContext| {
-        cx.executor().advance_clock(Duration::from_millis(100));
-        cx.run_until_parked();
-    };
     // Nothing is asked about a thread that only passes.
     for thread in ["ctrl-2", "ctrl-3", "ctrl-4", "ctrl-2"] {
         key(cx, thread);
