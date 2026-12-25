@@ -29,7 +29,7 @@ impl Talk {
     /// In the conversation `s`, before the first message.
     pub fn open(agent: &str) -> Self {
         let mut talk = Self::new(json!({"agent":agent}));
-        talk.answer(json!({}));
+        talk.hello(json!({}));
         talk.answer(json!({"sessionId":"s"}));
         if talk.lines.last().unwrap()["method"] == "session/set_mode" {
             talk.answer(json!({}));
@@ -69,6 +69,10 @@ impl Talk {
 
     pub fn answer(&mut self, result: Value) -> Vec<Event> {
         self.says(json!({"jsonrpc":"2.0","id":self.id,"result":result}))
+    }
+
+    pub fn hello(&mut self, can: Value) -> Vec<Event> {
+        self.answer(json!({"protocolVersion":1,"agentCapabilities":can}))
     }
 
     pub fn update(&mut self, update: Value) -> Vec<Event> {

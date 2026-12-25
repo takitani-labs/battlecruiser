@@ -3,11 +3,14 @@
 mod common;
 #[path = "replay/golden.rs"]
 mod golden;
+#[path = "replay/rules.rs"]
+mod rules;
 
-use bc_engine::{Command, Cx, Event, Image, Key};
-use bc_proto::{Answer, Content, Notice, Status};
-use serde_json::Value;
-use std::collections::{HashMap, HashSet, VecDeque};
+use bc_engine::{Command, Cx, Event, Image};
+use bc_proto::Answer;
+use rules::{Rules, spoil};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::fs;
 
 const AGENTS: [&str; 6] = ["kimi", "grok", "antigravity", "gemini", "opencode", "muse"];
@@ -130,60 +133,16 @@ fn command(told: &Value) -> Command {
 }
 
 #[test]
-fn turns_alternate_and_nothing_runs_on_after_one() {
+fn turns_items_and_streamed_text_agree() {
     for name in fixtures() {
-        let mut open = false;
-        let mut running = HashSet::new();
-        let (mut prompts, mut read, mut ended) = (0, 0, 0);
+        println!("{name}");
+        let mut rules = Rules::default();
+        let mut session = Value::Null;
+        let mut prompts = 0;
+        let mut said = String::new();
         for step in replay(&name, false) {
             let prompt = |line: &&Value| line["method"] == "session/prompt";
             prompts += step.lines.iter().filter(prompt).count();
-            for event in step.events {
-                match event {
-                    Event::TurnStarted { by_agent } => {
-                        assert!(!open && !by_agent, "{name}");
-                        open = true;
-                    }
-                    Event::Read(_) => {
-                        assert!(open, "{name}");
-                        read += 1;
-                    }
-                    Event::TurnEnded(_) => {
-                        // An agent that cannot open the conversation begins no turn.
-                        assert!(open || read == 0, "{name}");
-                        assert!(running.is_empty(), "{name}");
-                        ended += usize::from(open);
-                        open = false;
-                    }
-                    Event::Item { key, status, .. } => {
-                        if status == Status::Running {
-                            assert!(open, "{name}");
-                            running.insert(key);
-                        } else {
-                            running.remove(&key);
-                        }
-                    }
-                    Event::Removed(key) => {
-                        running.remove(&key);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        assert!(!open, "{name}");
-        assert_eq!((prompts, prompts), (read, ended), "{name}");
-    }
-}
-
-#[test]
-fn keys_references_and_streamed_text_agree() {
-    for name in fixtures() {
-        let mut session = Value::Null;
-        let mut next = 1;
-        let mut items = HashSet::new();
-        let mut streams = HashMap::<Key, String>::new();
-        let (mut said, mut shown) = (String::new(), String::new());
-        for step in replay(&name, false) {
             let params = &step.frame["params"];
             let update = &params["update"];
             // Before that an old conversation is told again.
@@ -196,55 +155,63 @@ fn keys_references_and_streamed_text_agree() {
             {
                 said.push_str(update["content"]["text"].as_str().unwrap());
             }
-            for event in step.events {
-                match event {
-                    Event::Item {
-                        key,
-                        parent,
-                        status,
-                        content,
-                        ..
-                    } => {
-                        assert_eq!(parent, None);
-                        if items.insert(key) {
-                            assert_eq!(key.0, next, "{name}");
-                            next += 1;
-                        }
-                        match content {
-                            Content::Text(text) | Content::Thinking(text)
-                                if status == Status::Running =>
-                            {
-                                assert!(!text.trim().is_empty(), "{name}");
-                                assert!(streams.insert(key, text).is_none(), "{name}");
-                            }
-                            Content::Text(text) => {
-                                assert_eq!(streams.remove(&key).as_ref(), Some(&text), "{name}");
-                                shown.push_str(&text);
-                            }
-                            Content::Thinking(text) => {
-                                assert_eq!(streams.remove(&key), Some(text), "{name}");
-                            }
-                            Content::Notice(Notice::Said {
-                                warning: false,
-                                text,
-                            }) => shown.push_str(&text),
-                            _ => {}
-                        }
-                    }
-                    Event::Append { key, text } => streams.get_mut(&key).unwrap().push_str(&text),
-                    Event::Removed(key) => assert!(items.contains(&key), "{name}"),
-                    _ => {}
-                }
-            }
+            step.events.into_iter().for_each(|event| rules.check(event));
         }
-        assert!(streams.is_empty(), "{name}");
+        assert!(!rules.open && rules.streams.is_empty());
+        assert_eq!((prompts, prompts), (rules.read, rules.ended));
         let words = |text: &str| {
             let words = text.split_whitespace().map(str::to_owned);
             words.collect::<String>()
         };
         // Antigravity says there that the turn failed.
         let said = said.split("\n⚠").next().unwrap();
-        assert_eq!(words(said), words(&shown), "{name}");
+        assert_eq!(words(said), words(&rules.shown));
+    }
+}
+
+#[test]
+fn an_odd_value_in_any_place_breaks_no_rule() {
+    let odd = [
+        Value::Null,
+        json!(-1.5),
+        json!(u64::MAX),
+        json!(""),
+        json!("é"),
+        json!("completed"),
+        json!([]),
+        json!([7, "x", {}]),
+        json!({}),
+        json!({"type":"diff","path":"/a.rs"}),
+    ];
+    let mut dice = 1_u64;
+    let mut roll = |sides: usize| {
+        dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (dice >> 33) as usize % sides
+    };
+    for name in fixtures() {
+        let recording = fs::read_to_string(format!("tests/fixtures/{name}.ndjson")).unwrap();
+        let records = recording.lines().map(serde_json::from_str::<Value>);
+        let records: Vec<_> = records.map(Result::unwrap).collect();
+        for _ in 0..20 {
+            println!("{name}");
+            let mut wire = common::wire(&records[0]["open"]);
+            let mut rules = Rules::default();
+            let mut cx = Cx::default();
+            wire.open(&mut cx);
+            for record in &records[1..] {
+                if let Some(told) = record.get("do") {
+                    wire.command(command(told), &mut cx);
+                } else if let Some(frame) = record.get("out") {
+                    let mut frame = frame.clone();
+                    if roll(4) == 0 {
+                        spoil(&mut frame, &mut roll(40), &odd[roll(odd.len())]);
+                    }
+                    println!("{frame}");
+                    wire.line(frame.to_string().as_bytes(), &mut cx);
+                }
+                cx.events.drain(..).for_each(|event| rules.check(event));
+            }
+        }
     }
 }
 

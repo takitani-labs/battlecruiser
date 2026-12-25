@@ -2,6 +2,7 @@ use crate::{diff, list, nonempty, string};
 use bc_engine::{NewPart, plain_output, rows::*};
 use bc_proto::{Ask, Changed, Format, Status, Tool, ToolKind};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(crate) fn is_diff(block: &Value) -> bool {
@@ -29,9 +30,11 @@ fn field<'a>(call: &'a Value, names: &[&str]) -> &'a str {
         .unwrap_or_default()
 }
 
+const COMMAND: [&str; 3] = ["command", "commandline", "cmd"];
+
 /// Without an input the title is all there is. OpenCode begins with the name of the tool there.
 fn command(call: &Value) -> &str {
-    let command = field(call, &["command", "commandline", "cmd"]);
+    let command = field(call, &COMMAND);
     let title = string(call, "title");
     if command.is_empty() && title != string(call, "name") {
         title
@@ -40,18 +43,51 @@ fn command(call: &Value) -> &str {
     }
 }
 
-fn path(call: &Value) -> &str {
-    nonempty(&call["locations"][0]["path"])
-        .or_else(|| {
-            let diff = list(&call["content"]).iter().find(|b| is_diff(b))?;
-            nonempty(&diff["path"])
-        })
-        .unwrap_or_else(|| {
-            field(
-                call,
-                &["path", "filepath", "targetfile", "absolutepath", "file"],
-            )
-        })
+/// The changes by file, in the order in which they came.
+fn changes(call: &Value) -> Vec<(&str, Vec<&Value>)> {
+    let mut places = HashMap::new();
+    let mut files: Vec<(&str, Vec<&Value>)> = Vec::new();
+    for diff in list(&call["content"]).iter().filter(|b| is_diff(b)) {
+        let path = string(diff, "path");
+        let place = *places.entry(path).or_insert(files.len());
+        match files.get_mut(place) {
+            Some((_, diffs)) => diffs.push(diff),
+            None => files.push((path, vec![diff])),
+        }
+    }
+    files
+}
+
+/// The files that the call is about, each once.
+fn files(call: &Value) -> Vec<&str> {
+    let changed: Vec<_> = changes(call).into_iter().map(|(path, _)| path).collect();
+    let mut seen = HashSet::new();
+    let located: Vec<_> = list(&call["locations"])
+        .iter()
+        .filter_map(|location| nonempty(&location["path"]))
+        .filter(|path| seen.insert(*path))
+        .collect();
+    if changed.len() > 1 || (located.is_empty() && !changed.is_empty()) {
+        return changed;
+    }
+    if !located.is_empty() {
+        return located;
+    }
+    let names = ["path", "filepath", "targetfile", "absolutepath", "file"];
+    Some(field(call, &names))
+        .filter(|path| !path.is_empty())
+        .into_iter()
+        .collect()
+}
+
+/// The whole input as text.
+fn input(call: &Value) -> String {
+    match &call["rawInput"] {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Object(fields) if fields.is_empty() => String::new(),
+        input => pretty(input),
+    }
 }
 
 pub(crate) fn row(call: &Value, paths: &Paths) -> Tool {
@@ -59,13 +95,26 @@ pub(crate) fn row(call: &Value, paths: &Paths) -> Tool {
     let title = nonempty(&call["title"])
         .or_else(|| nonempty(&call["name"]))
         .unwrap_or("Tool");
-    let path = path(call);
-    let folder = || {
-        let folder = Path::new(path).parent().map(|p| paths.display(p));
-        folder.unwrap_or_default()
+    let files = files(call);
+    let about = |action: &'static str, files: &[&str]| match files {
+        [] => (phrase(title, action).into(), String::new()),
+        [path] => {
+            let folder = Path::new(path).parent().map(|p| paths.display(p));
+            (file_label(action, path), folder.unwrap_or_default())
+        }
+        _ => (format!("{action} {} files", files.len()), String::new()),
     };
     let kind = match string(call, "kind") {
         "read" if !field(call, &["pattern"]).is_empty() => "search",
+        // It runs something else, and the input says what.
+        "execute"
+            if field(call, &COMMAND).is_empty()
+                && !command(call).is_empty()
+                && !input(call).is_empty() =>
+        {
+            "other"
+        }
+        "" | "other" if !changes(call).is_empty() => "edit",
         kind => kind,
     };
     let prompt = field(call, &["prompt"]);
@@ -75,19 +124,20 @@ pub(crate) fn row(call: &Value, paths: &Paths) -> Tool {
             let command = command(call);
             (Command, purpose(call, command).into(), command.into())
         }
-        "read" if !path.is_empty() => (Read, file_label("Read", path), folder()),
-        "edit" if files(call).len() > 1 => {
-            (Edit, format!("Edit {} files", files(call).len()), folder())
+        "read" => {
+            let (label, detail) = about("Read", &files);
+            (Read, label, detail)
         }
-        "edit" if !path.is_empty() => {
-            let whole = !field(call, &["content"]).is_empty();
-            let action = if whole { "Write" } else { "Edit" };
-            (Edit, file_label(action, path), folder())
+        "edit" | "delete" | "move" => {
+            let (label, detail) = match kind {
+                "delete" => about("Delete", &files),
+                // From there to the others.
+                "move" => about("Move", files.get(..1).unwrap_or_default()),
+                _ if field(call, &["content"]).is_empty() => about("Edit", &files),
+                _ => about("Write", &files),
+            };
+            (Edit, label, detail)
         }
-        "delete" if !path.is_empty() => (Edit, file_label("Delete", path), folder()),
-        "move" if !path.is_empty() => (Edit, file_label("Move", path), folder()),
-        "read" => (Read, phrase(title, "Read").into(), String::new()),
-        "edit" | "delete" | "move" => (Edit, phrase(title, "Edit").into(), String::new()),
         "search" => {
             let pattern = field(call, &["pattern", "query", "regex"]);
             let place = field(call, &["glob", "include"]);
@@ -160,21 +210,8 @@ fn purpose<'a>(call: &'a Value, command: &str) -> &'a str {
     if said.is_empty() { title } else { said }
 }
 
-/// The paths that the call changes, each once.
-fn files(call: &Value) -> Vec<&str> {
-    let mut files: Vec<&str> = Vec::new();
-    for diff in list(&call["content"]).iter().filter(|b| is_diff(b)) {
-        let path = string(diff, "path");
-        if !files.contains(&path) {
-            files.push(path);
-        }
-    }
-    files
-}
-
 pub(crate) fn input_parts(tool: &Tool, call: &Value) -> Vec<NewPart> {
     let mut parts = Vec::new();
-    let input = &call["rawInput"];
     match tool.kind {
         ToolKind::Command => add(&mut parts, Format::Command, command(call).into()),
         ToolKind::Agent => add(
@@ -183,21 +220,30 @@ pub(crate) fn input_parts(tool: &Tool, call: &Value) -> Vec<NewPart> {
             field(call, &["prompt"]).into(),
         ),
         ToolKind::Fetch => add(&mut parts, Format::Plain, field(call, &["prompt"]).into()),
-        ToolKind::Other if input.as_object().is_some_and(|o| !o.is_empty()) => {
-            add(&mut parts, Format::Plain, pretty(input))
-        }
+        ToolKind::Other => add(&mut parts, Format::Plain, input(call)),
         _ => {}
     }
     parts
 }
 
-/// How a call ended: its note, and its input with what came of it.
+/// What came of a call: its note, and its input with the result. One that did not end is one that failed.
 pub(crate) fn end(call: &Value, tool: &mut Tool, paths: &Paths) -> (Status, Vec<NewPart>) {
     let mut parts = input_parts(tool, call);
-    let failed = call["status"] == "failed";
-    let text = said(call, command(call));
+    let failed = call["status"] != "completed";
+    let known = match tool.kind {
+        ToolKind::Command => [command(call), &tool.label],
+        _ => ["", ""],
+    };
+    let text = if call["status"] == "in_progress" && call["rawInput"].is_null() {
+        // Until the call runs, Kimi writes the input there as it comes.
+        String::new()
+    } else {
+        said(call, &known)
+    };
     if tool.kind == ToolKind::Command {
-        let code = exit_code(call, failed.then_some(&text)).filter(|code| *code != 0);
+        let code = call["exit"].as_i64();
+        let code = code.or_else(|| code_in(failed.then_some(&text)?));
+        let code = code.filter(|code| *code != 0);
         add(&mut parts, Format::Output, plain_output(&text));
         if let Some(code) = code {
             tool.note = format!("exit {code}");
@@ -220,16 +266,16 @@ pub(crate) fn end(call: &Value, tool: &mut Tool, paths: &Paths) -> (Status, Vec<
 }
 
 fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>) {
-    let diffs: Vec<_> = list(&call["content"])
-        .iter()
-        .filter(|b| is_diff(b))
-        .collect();
-    let source = match diffs[..] {
+    let changes = changes(call);
+    let source = match &changes[..] {
         [] => field(call, &["content"]),
-        [only] if string(only, "oldText").is_empty() => {
-            tool.label = file_label("Create", path(call));
-            string(only, "newText")
-        }
+        [(path, diffs)] => match diffs[..] {
+            [only] if string(only, "oldText").is_empty() => {
+                tool.label = file_label("Create", path);
+                string(only, "newText")
+            }
+            _ => "",
+        },
         _ => "",
     };
     if !source.is_empty() {
@@ -237,20 +283,19 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
         add(parts, Format::Source { from: 1 }, source.into());
         return;
     }
-    let files = files(call);
     let mut changed = Changed {
         added: 0,
         removed: 0,
     };
-    for file in &files {
+    for (file, diffs) in &changes {
         let mut text = String::new();
-        for diff in diffs.iter().filter(|diff| string(diff, "path") == *file) {
+        for diff in diffs {
             let (lines, hunks) = diff::unified(string(diff, "oldText"), string(diff, "newText"));
             changed.added += lines.added;
             changed.removed += lines.removed;
             text.push_str(&hunks);
         }
-        if files.len() > 1 && !text.is_empty() {
+        if changes.len() > 1 && !text.is_empty() {
             add(parts, Format::Plain, paths.display(Path::new(file)));
         }
         add(parts, Format::Diff, text);
@@ -258,12 +303,14 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
     if changed.added + changed.removed > 0 {
         tool.changed = Some(changed);
     } else {
-        add(parts, Format::Plain, said(call, ""));
+        add(parts, Format::Plain, said(call, &[]));
     }
 }
 
-/// The text of a call, without what only says the command again.
-fn said(call: &Value, command: &str) -> String {
+/// The text of a call, without the blocks that only say again what is `known`.
+fn said(call: &Value, known: &[&str]) -> String {
+    let bare = |text: &str| text.trim_matches(['`', '\n']).to_owned();
+    let known: Vec<_> = known.iter().map(|text| bare(text)).collect();
     let mut text = String::new();
     for block in list(&call["content"]) {
         let block = &block["content"];
@@ -272,7 +319,7 @@ fn said(call: &Value, command: &str) -> String {
             .or_else(|| nonempty(&block["uri"]))
             .unwrap_or_default();
         let inner = words.trim_matches(['`', '\n']);
-        if inner.is_empty() || (!command.is_empty() && inner == command) {
+        if inner.is_empty() || known.iter().any(|text| text == inner) {
             continue;
         }
         if !text.is_empty() && !text.ends_with('\n') {
@@ -283,49 +330,40 @@ fn said(call: &Value, command: &str) -> String {
     text
 }
 
-/// The protocol has no place for it. A failed command can say it in words.
-fn exit_code(call: &Value, failed: Option<&String>) -> Option<i64> {
-    let output = &call["rawOutput"];
-    let inner = output
-        .as_str()
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .unwrap_or_default();
+/// The protocol has no place for it. Some agents say it in what they add.
+pub(crate) fn exit_code(output: &Value) -> Option<i64> {
+    let text = output.as_str().unwrap_or_default();
+    let inner = serde_json::from_str::<Value>(text).unwrap_or_default();
     [output, &inner]
         .into_iter()
         .flat_map(|output| [&output["exit_code"], &output["metadata"]["exit"]])
         .find_map(Value::as_i64)
-        .or_else(|| {
-            let text = failed?.to_lowercase();
-            let (_, rest) = text.rsplit_once("exit code")?;
-            let digits: String = rest
-                .trim_start_matches([':', ' '])
-                .chars()
-                .take(9)
-                .take_while(char::is_ascii_digit)
-                .collect();
-            digits.parse().ok()
-        })
+}
+
+/// Others say it in words.
+fn code_in(text: &str) -> Option<i64> {
+    let text = text.to_lowercase();
+    let (_, rest) = text.rsplit_once("exit code")?;
+    let digits: String = rest
+        .trim_start_matches([':', ' '])
+        .chars()
+        .take(9)
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
 }
 
 pub(crate) fn ask(call: &Value, asked: &Value, paths: &Paths) -> Ask {
     let tool = row(call, paths);
     let (title, subject) = match tool.kind {
         ToolKind::Command => ("Run a command".into(), command(call).into()),
-        ToolKind::Edit | ToolKind::Read if !path(call).is_empty() => {
-            (tool.label, path(call).into())
+        ToolKind::Edit | ToolKind::Read if !files(call).is_empty() => {
+            (tool.label, files(call).join("\n"))
         }
-        ToolKind::Other | ToolKind::Agent => {
-            let input = &call["rawInput"];
-            let input = if input.is_null() {
-                String::new()
-            } else {
-                pretty(input)
-            };
-            (format!("Use {}", tool.label), input)
-        }
+        ToolKind::Other | ToolKind::Agent => (format!("Use {}", tool.label), input(call)),
         _ => (tool.label, tool.detail),
     };
-    let reason = said(asked, &subject);
+    let reason = said(asked, &[&subject]);
     Ask::Approval {
         title,
         subject,

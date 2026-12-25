@@ -5,7 +5,7 @@ mod common;
 mod talk;
 
 use bc_engine::{Event, Key, NewPart};
-use bc_proto::{Changed, Content, Format, Status, Tool, ToolKind};
+use bc_proto::{Ask, Changed, Content, Format, Status, Tool, ToolKind};
 use serde_json::{Value, json};
 use talk::Talk;
 
@@ -313,6 +313,143 @@ mod from_the_protocol {
     }
 
     #[test]
+    fn a_late_word_is_no_row_and_a_new_call_may_have_an_old_id() {
+        let mut talk = Talk::turn("gemini");
+        let word = |kind: &str, status: &str| {
+            json!({
+                "sessionUpdate":kind,"toolCallId":"c","title":"ls","kind":"execute","status":status
+            })
+        };
+        assert_eq!(talk.update(word("tool_call_update", "in_progress")), []);
+        for n in 1..3 {
+            assert_eq!(shown(talk.update(word("tool_call", "pending"))).0, Key(n));
+            let (key, status, ..) = shown(talk.update(word("tool_call_update", "completed")));
+            assert_eq!((key, status), (Key(n), Status::Done));
+            assert_eq!(talk.update(word("tool_call_update", "completed")), []);
+        }
+    }
+
+    #[test]
+    fn a_call_that_never_ended_shows_what_it_said_and_no_change() {
+        let said = |call: Value| {
+            let mut talk = Talk::turn("gemini");
+            let mut call = call;
+            call["sessionUpdate"] = "tool_call".into();
+            call["toolCallId"] = "c".into();
+            talk.update(call);
+            let mut events = talk.answer(json!({"stopReason":"end_turn"}));
+            events.pop();
+            let (_, status, tool, parts) = shown(events);
+            assert_eq!((status, &*tool.note), (Status::Stopped, ""));
+            assert_eq!(tool.changed, None);
+            parts
+        };
+        let command = part(Format::Command, "make");
+        for (call, output) in [
+            (
+                json!({"rawInput":{"command":"make"},"content":[text("half of it")]}),
+                Some("half of it"),
+            ),
+            // One tells the command and its purpose there.
+            (
+                json!({"title":"make","content":[text("make\n"), text("`make`")]}),
+                None,
+            ),
+            (
+                json!({
+                    "rawInput":{"command":"make","description":"Build it"},"content":[text("Build it")]
+                }),
+                None,
+            ),
+            // Another tells its input before it runs.
+            (
+                json!({"title":"make","status":"in_progress","content":[text("{\"command\":\"ma")]}),
+                None,
+            ),
+        ] {
+            let mut call = call;
+            call["kind"] = "execute".into();
+            let mut parts = vec![command.clone()];
+            parts.extend(output.map(|text| part(Format::Output, text)));
+            assert_eq!(said(call), parts);
+        }
+        let diff = json!({"type":"diff","path":"/a.rs","oldText":"a","newText":"b"});
+        assert_eq!(said(json!({"kind":"edit","content":[diff]})), []);
+    }
+
+    #[test]
+    fn a_call_about_several_files_counts_them() {
+        let at = |paths: &[&str]| -> Value { paths.iter().map(|p| json!({"path":p})).collect() };
+        let two = at(&["/home/me/project/src/a.rs", "/b.rs", "/b.rs"]);
+        for (call, label, detail) in [
+            (
+                json!({"kind":"delete","locations":two}),
+                "Delete 2 files",
+                "",
+            ),
+            (json!({"kind":"read","locations":two}), "Read 2 files", ""),
+            (json!({"kind":"move","locations":two}), "Move a.rs", "src"),
+        ] {
+            let (_, tool, _) = ended(call);
+            assert_eq!((&*tool.label, &*tool.detail), (label, detail));
+        }
+
+        const FILES: usize = 20_000;
+        let diffs: Vec<_> = (0..FILES)
+            .map(|n| json!({"type":"diff","path":format!("/{n}"),"oldText":"a\n","newText":"b\n"}))
+            .collect();
+        let call = json!({"toolCallId":"c","kind":"edit","title":"x","content":diffs});
+        let events = Talk::turn("gemini").says(json!({
+            "id":1,"method":"session/request_permission","params":{
+                "toolCall":call,"options":[{"kind":"allow_once","optionId":"a"}]
+            }
+        }));
+        let Event::Asked {
+            what: Ask::Approval { title, subject, .. },
+            ..
+        } = &events[1]
+        else {
+            panic!("{:?}", events[1])
+        };
+        assert_eq!(title, "Edit 20000 files");
+        assert_eq!(subject.lines().count(), FILES);
+        let (_, tool, parts) = ended(call);
+        assert_eq!(tool.label, "Edit 20000 files");
+        assert_eq!(parts.len(), 2 * FILES);
+    }
+
+    #[test]
+    fn a_call_is_what_its_input_says() {
+        let input = json!({"job":7,"stop":true});
+        let (_, tool, parts) =
+            ended(json!({"kind":"execute","title":"Stop the job","rawInput":input}));
+        assert_eq!((tool.kind, &*tool.label), (ToolKind::Other, "Stop the job"));
+        assert_eq!(
+            parts,
+            [part(Format::Plain, "{\n  \"job\": 7,\n  \"stop\": true\n}")]
+        );
+
+        let diff = json!({"type":"diff","path":"/a.rs","oldText":"a\n","newText":"b\n"});
+        for kind in [json!("other"), Value::Null] {
+            let (_, tool, parts) = ended(json!({"kind":kind,"title":"patch","content":[diff]}));
+            assert_eq!((tool.kind, &*tool.label), (ToolKind::Edit, "Edit a.rs"));
+            assert_eq!(parts[0].format, Format::Diff);
+        }
+
+        for (input, shown) in [
+            (json!("a patch\nof two lines"), "a patch\nof two lines"),
+            (json!([1]), "[\n  1\n]"),
+        ] {
+            let (_, _, parts) = ended(json!({"title":"apply","rawInput":input}));
+            assert_eq!(parts, [part(Format::Plain, shown)]);
+        }
+        for nothing in [Value::Null, json!({}), json!("")] {
+            let (_, _, parts) = ended(json!({"title":"apply","rawInput":nothing}));
+            assert_eq!(parts, []);
+        }
+    }
+
+    #[test]
     fn a_very_large_result_arrives_whole() {
         let output = "a line of the output\n".repeat(200_000);
         let (_, _, parts) =
@@ -345,8 +482,10 @@ mod from_the_protocol {
             call
         };
         assert_eq!(
-            talk.update(call(json!({"title":"cat log","kind":"execute"})))
-                .len(),
+            talk.update(call(
+                json!({"sessionUpdate":"tool_call","title":"cat log","kind":"execute"})
+            ))
+            .len(),
             1
         );
         for n in 0..1000 {

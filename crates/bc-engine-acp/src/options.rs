@@ -46,14 +46,14 @@ impl Choice {
         }
     }
 
-    fn set(&self, value: &str) -> Result<Option<(&'static str, Value)>, ()> {
+    fn set(&self, value: &str) -> Option<Option<(&'static str, Value)>> {
         if self.current == value {
-            return Ok(None);
+            return Some(None);
         }
         if self.values.iter().all(|(id, _)| id != value) {
-            return Err(());
+            return None;
         }
-        Ok(Some(match &self.option {
+        Some(Some(match &self.option {
             Some(option) => (
                 "session/set_config_option",
                 json!({"configId":option,"value":value}),
@@ -105,12 +105,14 @@ impl Offer {
         models
     }
 
-    /// The request for it, or none when it is so already. An error when that is not offered.
-    pub fn request(&self, setting: &Setting) -> Result<Option<(&'static str, Value)>, ()> {
+    /// The request for it, or none when it is so already. An error says what is not offered.
+    pub fn request(&self, setting: &Setting) -> Result<Option<(&'static str, Value)>, String> {
         match setting {
             Setting::Mode(id) => Ok(Some(("session/set_mode", json!({"modeId":id})))),
-            Setting::Model(id) => self.models.set(id),
-            Setting::Effort(id) => self.efforts.set(id),
+            Setting::Model(id) => (self.models.set(id)).ok_or(format!("no model \"{id}\" here")),
+            Setting::Effort(id) => {
+                (self.efforts.set(id)).ok_or(format!("no effort \"{id}\" for this model"))
+            }
         }
     }
 

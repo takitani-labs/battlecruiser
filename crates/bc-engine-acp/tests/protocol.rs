@@ -60,9 +60,55 @@ mod from_the_protocol {
             .map(|(kind, id)| json!({"optionId":id,"name":"x","kind":kind}))
             .collect();
         json!({"id":id,"method":"session/request_permission","params":{
-            "sessionId":"s","options":options,
-            "toolCall":{"toolCallId":"c","title":"rm notes.txt","kind":"execute","rawInput":{"command":"rm notes.txt"}}
+            "sessionId":"s","options":options,"toolCall":{
+                "toolCallId":"c","title":"rm notes.txt","kind":"execute",
+                "rawInput":{"command":"rm notes.txt"}
+            }
         }})
+    }
+
+    fn permission_for(id: u64, call: Value) -> Value {
+        let options = [("allow_once", "a".into()), ("reject_once", "r".into())];
+        let mut request = permission(id.into(), &options);
+        request["params"]["toolCall"] = call;
+        request
+    }
+
+    fn asked(ask: &str, title: &str, subject: &str, reason: &str) -> Event {
+        Event::Asked {
+            ask: ask.into(),
+            what: Ask::Approval {
+                title: title.into(),
+                subject: subject.into(),
+                reason: reason.into(),
+            },
+        }
+    }
+
+    /// The rows among the events: the number of each, its state, and its words.
+    fn rows(events: &[Event]) -> Vec<(u64, Status, String)> {
+        let row = |event: &Event| match event {
+            Event::Item {
+                key,
+                status,
+                content: Content::Tool(tool),
+                ..
+            } => {
+                let words = [&*tool.label, &*tool.detail, &*tool.note];
+                let words: Vec<_> = words.into_iter().filter(|w| !w.is_empty()).collect();
+                Some((key.0, *status, words.join(" | ")))
+            }
+            _ => None,
+        };
+        events.iter().filter_map(row).collect()
+    }
+
+    fn row(key: u64, status: Status, words: &str) -> (u64, Status, String) {
+        (key, status, words.into())
+    }
+
+    fn text(text: &str) -> Value {
+        json!({"type":"content","content":{"type":"text","text":text}})
     }
 
     fn outcome(id: Value, option: Option<&str>) -> Value {
@@ -93,16 +139,14 @@ mod from_the_protocol {
             for id in [json!(0), json!("0")] {
                 let mut talk = Talk::turn("gemini");
                 let ask = id.to_string();
+                let events = talk.says(permission(id.clone(), options));
                 assert_eq!(
-                    talk.says(permission(id.clone(), options)),
-                    [Event::Asked {
-                        ask: ask.clone(),
-                        what: Ask::Approval {
-                            title: "Run a command".into(),
-                            subject: "rm notes.txt".into(),
-                            reason: String::new(),
-                        }
-                    }]
+                    rows(&events),
+                    [row(1, Status::Running, "Run | rm notes.txt")]
+                );
+                assert_eq!(
+                    events[1..],
+                    [asked(&ask, "Run a command", "rm notes.txt", "")]
                 );
                 assert_eq!(talk.written(), [Value::Null; 0]);
                 for _ in 0..2 {
@@ -125,14 +169,15 @@ mod from_the_protocol {
             1
         );
         talk.message(1);
-        assert_eq!(
-            talk.says(permission(json!(2), &[("allow_once", "a".into())]))
-                .len(),
-            1
-        );
+        talk.says(permission(json!(2), &[("allow_once", "a".into())]));
         talk.written();
+        let events = talk.answer(json!({"stopReason":"end_turn"}));
         assert_eq!(
-            talk.answer(json!({"stopReason":"end_turn"})),
+            rows(&events),
+            [row(1, Status::Stopped, "Run | rm notes.txt")]
+        );
+        assert_eq!(
+            events[1..],
             [
                 Event::AskWithdrawn("1".into()),
                 Event::AskWithdrawn("2".into()),
@@ -175,6 +220,192 @@ mod from_the_protocol {
     }
 
     #[test]
+    fn a_question_is_about_the_newest_word_and_all_that_is_known() {
+        let mut talk = Talk::turn("gemini");
+        talk.update(json!({
+            "sessionUpdate":"tool_call","toolCallId":"c","title":"x","kind":"execute",
+            "rawInput":{"command":"cargo test"},"content":[text("so far")]
+        }));
+        // Less than what is known, and a reason.
+        assert_eq!(
+            talk.says(permission_for(
+                1,
+                json!({"toolCallId":"c","title":"Bash","content":[text("It runs programs.")]})
+            )),
+            [asked(
+                "1",
+                "Run a command",
+                "cargo test",
+                "It runs programs."
+            )]
+        );
+        let events = talk.says(permission_for(
+            2,
+            json!({"toolCallId":"c","rawInput":{"command":"cargo test --all"}}),
+        ));
+        assert_eq!(
+            rows(&events),
+            [row(1, Status::Running, "Run | cargo test --all")]
+        );
+        assert_eq!(
+            events[1..],
+            [asked("2", "Run a command", "cargo test --all", "")]
+        );
+        // The reason is no output, and what it did say is not lost.
+        let events = talk.update(
+            json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"}),
+        );
+        let [Event::Item { parts, .. }] = &events[..] else {
+            panic!("{events:?}")
+        };
+        assert_eq!(parts.as_ref().unwrap()[1].text, "so far");
+
+        // A call without a name is known by its question alone.
+        assert_eq!(
+            talk.says(permission_for(
+                3,
+                json!({"title":"Look","kind":"other","rawInput":{"where":"here"}})
+            )),
+            [asked("3", "Use Look", "{\n  \"where\": \"here\"\n}", "")]
+        );
+        for call in [Value::Null, json!("c"), json!(["c"])] {
+            let events = talk.says(permission_for(4, call));
+            assert_eq!(events, [asked("4", "Use Tool", "", "")]);
+            talk.told(Command::Answer {
+                ask: "4".into(),
+                answer: Answer::Deny,
+            });
+        }
+    }
+
+    #[test]
+    fn a_question_can_be_the_first_word_about_a_call() {
+        let deny = |ask: &str| Command::Answer {
+            ask: ask.into(),
+            answer: Answer::Deny,
+        };
+        let done =
+            || json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"});
+        let mut talk = Talk::turn("gemini");
+        talk.says(permission(json!(1), &[("reject_once", "r".into())]));
+        talk.told(deny("1"));
+        assert_eq!(
+            rows(&talk.update(done())),
+            [row(1, Status::Failed, "Run | rm notes.txt | denied")]
+        );
+        // It asks once more, and the answer is another one.
+        talk.says(permission(json!(2), &[("allow_once", "a".into())]));
+        talk.told(deny("2"));
+        talk.says(permission(json!(3), &[("allow_once", "a".into())]));
+        talk.told(Command::Answer {
+            ask: "3".into(),
+            answer: Answer::Allow,
+        });
+        assert_eq!(
+            rows(&talk.update(done())),
+            [row(2, Status::Done, "Run | rm notes.txt")]
+        );
+    }
+
+    #[test]
+    fn an_agent_can_take_its_question_back() {
+        for id in [json!(1), json!("1")] {
+            let mut talk = Talk::turn("gemini");
+            talk.says(permission(id.clone(), &[("allow_once", "a".into())]));
+            let cancel = json!({"method":"$/cancel_request","params":{"requestId":id}});
+            let ask = id.to_string();
+            assert_eq!(talk.says(cancel.clone()), [Event::AskWithdrawn(ask)]);
+            assert_eq!(talk.written(), [outcome(id, None)]);
+            assert_eq!(talk.says(cancel), []);
+            assert_eq!(talk.written(), [Value::Null; 0]);
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_with_its_turn() {
+        let mut talk = Talk::turn("gemini");
+        for n in 1..4 {
+            let call = json!({
+                "sessionUpdate":"tool_call","toolCallId":"c","title":"ls","kind":"execute","status":"completed"
+            });
+            assert_eq!(rows(&talk.update(call)), [row(n, Status::Done, "Run | ls")]);
+            talk.written();
+            talk.told(Command::Interrupt);
+            assert_eq!(talk.written()[0]["method"], "session/cancel");
+            assert_eq!(
+                talk.answer(json!({"stopReason":"cancelled"})),
+                [Event::TurnEnded(Outcome::Stopped)]
+            );
+            let ask = json!(n);
+            let options = [("allow_once", "a".into())];
+            assert_eq!(
+                talk.says(permission(ask.clone(), &options)),
+                [asked(&ask.to_string(), "Run a command", "rm notes.txt", "")]
+            );
+            talk.told(Command::Answer {
+                ask: ask.to_string(),
+                answer: Answer::Allow,
+            });
+            assert_eq!(talk.written(), [outcome(ask, Some("a"))]);
+            assert_eq!(talk.message(n.into()), read(n.into()));
+        }
+    }
+
+    #[test]
+    fn a_stopped_command_did_not_fail_and_an_edit_that_was_made_stays_made() {
+        for (kind, status, shown) in [
+            ("execute", "completed", Status::Stopped),
+            ("execute", "failed", Status::Stopped),
+            ("edit", "completed", Status::Done),
+            ("edit", "failed", Status::Stopped),
+        ] {
+            let mut talk = Talk::turn("gemini");
+            talk.update(json!({
+                "sessionUpdate":"tool_call","toolCallId":"c","title":"x","kind":kind
+            }));
+            talk.told(Command::Interrupt);
+            let events = talk.update(json!({
+                "sessionUpdate":"tool_call_update","toolCallId":"c","status":status,
+                "rawOutput":{"exit_code":130}
+            }));
+            let rows = rows(&events);
+            assert_eq!((rows[0].0, rows[0].1), (1, shown), "{kind} {status}");
+            assert!(!rows[0].2.contains("exit"), "{rows:?}");
+        }
+    }
+
+    #[test]
+    fn a_failure_after_which_the_agent_goes_on_is_a_warning() {
+        let say = |text: &str| json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}});
+        let mut talk = Talk::turn("antigravity");
+        assert_eq!(
+            talk.update(say("⚠ agent executor error: the network is gone")),
+            []
+        );
+        assert_eq!(
+            talk.answer(json!({"stopReason":"end_turn"})),
+            [ended(agent("the network is gone"))]
+        );
+        let call =
+            json!({"sessionUpdate":"tool_call","toolCallId":"c","title":"ls","kind":"execute"});
+        for (n, more) in [(2, say("Hello")), (3, call)] {
+            talk.message(n);
+            assert_eq!(
+                talk.update(say("⚠ agent executor error: the network is gone")),
+                []
+            );
+            let events = talk.update(more);
+            let Event::Item { key: Key(key), .. } = events[0] else {
+                panic!("{events:?}")
+            };
+            assert_eq!(events[0], said(key, true, "the network is gone"));
+            assert_eq!(events.len(), 2);
+            let events = talk.answer(json!({"stopReason":"end_turn"}));
+            assert_eq!(events.last(), Some(&Event::TurnEnded(Outcome::Completed)));
+        }
+    }
+
+    #[test]
     fn an_interrupt_cancels_the_turn_and_gives_back_all_that_waits() {
         let mut talk = Talk::turn("gemini");
         for n in 2..5000 {
@@ -198,10 +429,12 @@ mod from_the_protocol {
         assert_eq!(talk.message(5000), []);
         let mut expected = vec![Event::TurnEnded(Outcome::Stopped)];
         expected.extend(read(5000));
+        let events = talk.refuse(json!({"code":-32603,"message":"Aborted"}));
         assert_eq!(
-            talk.refuse(json!({"code":-32603,"message":"Aborted"})),
-            expected
+            rows(&events),
+            [row(1, Status::Stopped, "Run | rm notes.txt")]
         );
+        assert_eq!(events[1..], expected);
         assert_eq!(talk.written().len(), 1);
         assert_eq!(
             talk.answer(json!({"stopReason":"end_turn"})),
@@ -216,7 +449,7 @@ mod from_the_protocol {
         let mut talk = Talk::new(json!({"agent":"kimi"}));
         assert_eq!(talk.message(1), []);
         assert_eq!(talk.told(Command::Interrupt), [unread(1)]);
-        talk.answer(json!({}));
+        talk.hello(json!({}));
         assert_eq!(talk.message(2), []);
         assert_eq!(talk.told(Command::Interrupt), [unread(2)]);
         assert_eq!(talk.answer(json!({"sessionId":"s"})).len(), 1);
@@ -292,7 +525,7 @@ mod from_the_protocol {
             let mut talk = Talk::new(json!({"agent":"gemini","resume":"s"}));
             talk.message(1);
             talk.written();
-            assert_eq!(talk.answer(json!({"agentCapabilities":can})), []);
+            assert_eq!(talk.hello(can.clone()), []);
             // It tells the old conversation again.
             for kind in [
                 "user_message_chunk",
@@ -315,10 +548,34 @@ mod from_the_protocol {
         let mut talk = Talk::new(json!({"agent":"gemini","resume":"s"}));
         talk.message(1);
         assert_eq!(
-            talk.answer(json!({"agentCapabilities":{}})),
+            talk.hello(json!({})),
             [ended(Failure::NoSession), unread(1)]
         );
-        assert_eq!(talk.message(2), [unread(2)]);
+        for n in 2..4 {
+            assert_eq!(talk.message(n), [ended(Failure::NoSession), unread(n)]);
+        }
+    }
+
+    #[test]
+    fn a_conversation_that_did_not_open_says_why_to_every_message() {
+        let other = agent("Gemini speaks another version of its protocol than Battlecruiser.");
+        for version in [json!(2), json!("1"), Value::Null] {
+            let mut talk = Talk::new(json!({"agent":"gemini"}));
+            assert_eq!(
+                talk.answer(json!({"protocolVersion":version})),
+                [ended(other.clone())]
+            );
+            assert_eq!(talk.message(1), [ended(other.clone()), unread(1)]);
+        }
+        let mut talk = Talk::new(json!({"agent":"gemini"}));
+        talk.hello(json!({}));
+        talk.written();
+        let full = json!({"code":-32603,"message":"disk full"});
+        assert_eq!(talk.refuse(full), [ended(agent("disk full"))]);
+        assert_eq!(talk.message(1), [ended(agent("disk full")), unread(1)]);
+        assert_eq!(talk.told(Command::Interrupt), []);
+        assert_eq!(talk.message(2), [ended(agent("disk full")), unread(2)]);
+        assert_eq!(talk.written(), [Value::Null; 0]);
     }
 
     #[test]
@@ -331,9 +588,7 @@ mod from_the_protocol {
             ),
         ] {
             let mut talk = Talk::new(json!({"agent":"gemini","resume":"s"}));
-            talk.answer(json!({"agentCapabilities":{
-                "loadSession":true,"sessionCapabilities":{"resume":{}}
-            }}));
+            talk.hello(json!({"loadSession":true,"sessionCapabilities":{"resume":{}}}));
             assert_eq!(talk.refuse(error.clone()), []);
             assert_eq!(talk.lines.last().unwrap()["method"], "session/load");
             assert_eq!(talk.refuse(error), [ended(failure)]);
@@ -358,7 +613,7 @@ mod from_the_protocol {
         assert_eq!(talk.message(2), read(2));
 
         let mut talk = Talk::new(json!({"agent":"gemini"}));
-        talk.answer(json!({"agentCapabilities":{"promptCapabilities":{"image":true}}}));
+        talk.hello(json!({"promptCapabilities":{"image":true}}));
         talk.answer(json!({"sessionId":"s"}));
         talk.written();
         assert_eq!(talk.told(picture(1)), read(1));
@@ -376,7 +631,7 @@ mod from_the_protocol {
             efforts: efforts.iter().map(|e| (*e).into()).collect(),
         };
         let mut talk = Talk::new(json!({"agent":"gemini","model":"c","effort":"high"}));
-        talk.answer(json!({}));
+        talk.hello(json!({}));
         let models = |now: &str| {
             json!({"id":"m","category":"model","currentValue":now,"options":[
                 {"group":"one","name":"One","options":[{"value":"a","name":"A"},{"value":"b"}]},
@@ -432,7 +687,7 @@ mod from_the_protocol {
     fn what_is_not_offered_is_skipped_with_a_word_about_it() {
         let mut talk = Talk::new(json!({"agent":"kimi","model":"x","effort":"y"}));
         talk.message(1);
-        talk.answer(json!({}));
+        talk.hello(json!({}));
         talk.answer(json!({"sessionId":"s"}));
         let mut expected = vec![
             said(

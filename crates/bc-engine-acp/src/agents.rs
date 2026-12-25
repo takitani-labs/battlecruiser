@@ -178,7 +178,7 @@ pub(crate) static ALL: [Agent; 6] = [
         mode: Some("allowAll"),
         names_first: false,
         limit: &["usage limit"],
-        signed_out: &["not logged in", "log in to muse"],
+        signed_out: &[],
         no_session: &["sessionnotfound"],
         failed: None,
         child: None,

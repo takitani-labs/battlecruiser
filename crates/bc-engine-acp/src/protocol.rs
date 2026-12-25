@@ -6,12 +6,15 @@ use crate::{
     list, nonempty,
     options::{Offer, Setting},
     string,
+    tools::is_diff,
     words::{Kind, Words, notice},
 };
 use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
 use bc_proto::{Answer, Failure, Outcome, RequestId, Status};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
+
+const VERSION: u64 = 1;
 
 pub(crate) struct Wire {
     agent: &'static Agent,
@@ -46,7 +49,7 @@ enum Step {
     /// Nothing. It is there for the next message.
     Idle,
     /// It could not open the conversation.
-    Over,
+    Over(Failure),
 }
 
 struct Message {
@@ -105,7 +108,7 @@ impl Wire {
 
     fn answered(&mut self, answer: Result<&Value, &Value>, cx: &mut Cx) {
         match (std::mem::replace(&mut self.step, Step::Idle), answer) {
-            (Step::Hello, Ok(hello)) => self.hello(&hello["agentCapabilities"], cx),
+            (Step::Hello, Ok(hello)) => self.hello(hello, cx),
             (Step::Open, Ok(session)) => self.opened(session, cx),
             (Step::Hello, Err(error)) => {
                 self.give_up(failure(self.agent, &self.login, error), cx);
@@ -127,17 +130,34 @@ impl Wire {
                 match answer {
                     Ok(answer) => self.offer.answered(answer),
                     Err(error) => {
-                        self.refused(&setting, Some(failure::message(error)), cx);
+                        let title = self.agent.title;
+                        let why = failure::message(error);
+                        let text = match setting {
+                            Setting::Mode(_) => format!(
+                                "{title} may ask before it acts. It did not take full access: {why}"
+                            ),
+                            Setting::Model(id) | Setting::Effort(id) => {
+                                format!("{title} did not take \"{id}\": {why}")
+                            }
+                        };
+                        notice(true, text, &mut self.last, cx);
                     }
                 }
                 self.settle(cx);
             }
             (Step::Turn, answer) => self.ended(answer, cx),
-            (step @ (Step::Idle | Step::Over), _) => self.step = step,
+            (step @ (Step::Idle | Step::Over(_)), _) => self.step = step,
         }
     }
 
-    fn hello(&mut self, can: &Value, cx: &mut Cx) {
+    fn hello(&mut self, hello: &Value, cx: &mut Cx) {
+        if hello["protocolVersion"] != VERSION {
+            let title = self.agent.title;
+            let message =
+                format!("{title} speaks another version of its protocol than Battlecruiser.");
+            return self.give_up(Failure::Agent { message }, cx);
+        }
+        let can = &hello["agentCapabilities"];
         self.pictures = can["promptCapabilities"]["image"] == true;
         self.load = can["loadSession"] == true;
         if self.session.is_none() {
@@ -189,37 +209,20 @@ impl Wire {
                     params["sessionId"] = json!(self.session);
                     return self.send(Step::Setting(setting), method, params, cx);
                 }
-                Err(()) => self.refused(&setting, None, cx),
+                Err(missing) => {
+                    let title = self.agent.title;
+                    let text = format!("{title} has {missing}, so it runs on its own.");
+                    notice(true, text, &mut self.last, cx);
+                }
             }
         }
-        self.step = Step::Idle;
         self.next(cx);
     }
 
-    /// `why` when the agent said no, none when it does not offer that.
-    fn refused(&mut self, setting: &Setting, why: Option<String>, cx: &mut Cx) {
-        let title = self.agent.title;
-        let text = match (setting, why) {
-            (Setting::Mode(_), why) => format!(
-                "{title} may ask before it acts. It did not take full access: {}",
-                why.unwrap_or_default()
-            ),
-            (Setting::Model(id) | Setting::Effort(id), Some(why)) => {
-                format!("{title} did not take \"{id}\": {why}")
-            }
-            (Setting::Model(id), None) => {
-                format!("{title} has no model \"{id}\" here, so it runs on its own.")
-            }
-            (Setting::Effort(id), None) => {
-                format!("{title} has no effort \"{id}\" for this model, so it runs on its own.")
-            }
-        };
-        notice(true, text, &mut self.last, cx);
-    }
-
     fn give_up(&mut self, failure: Failure, cx: &mut Cx) {
-        self.step = Step::Over;
-        cx.events.push(Event::TurnEnded(Outcome::Failed(failure)));
+        let outcome = Outcome::Failed(failure.clone());
+        self.step = Step::Over(failure);
+        cx.events.push(Event::TurnEnded(outcome));
         self.forget(cx);
     }
 
@@ -237,8 +240,6 @@ impl Wire {
                 cx.events.push(Event::Unread(message.request));
                 continue;
             }
-            self.stopping = false;
-            self.words.close(Status::Done, cx);
             cx.events.push(Event::TurnStarted { by_agent: false });
             cx.events.push(Event::Read(message.request));
             let mut prompt = Vec::with_capacity(message.pictures.len() + 1);
@@ -260,11 +261,12 @@ impl Wire {
 
     fn ended(&mut self, answer: Result<&Value, &Value>, cx: &mut Cx) {
         let title = self.agent.title;
+        let stopping = std::mem::take(&mut self.stopping);
         let sentence = |message: String| Failure::Agent { message };
         let reason = answer.map(|answer| string(answer, "stopReason"));
         let outcome = match (reason, self.failed.take()) {
             (Ok("cancelled"), _) => Outcome::Stopped,
-            (Err(_), _) if self.stopping => Outcome::Stopped,
+            (Err(_), _) if stopping => Outcome::Stopped,
             (Err(error), _) => Outcome::Failed(failure(self.agent, &self.login, error)),
             (Ok(_), Some(text)) => {
                 Outcome::Failed(failure(self.agent, &self.login, &json!({"message":text})))
@@ -286,7 +288,7 @@ impl Wire {
             Status::Done
         };
         self.words.end_turn(status, cx);
-        self.calls.end_turn(cx);
+        self.calls.end_turn(&self.paths, &mut self.last, cx);
         self.withdraw(cx);
         cx.events.push(Event::TurnEnded(outcome));
         self.next(cx);
@@ -319,17 +321,23 @@ impl Wire {
                 let kind = Kind::Thinking;
                 self.words.chunk(kind, message, text, &mut self.last, cx);
             }
-            "tool_call" | "tool_call_update" if turn => {
-                if self.calls.is_new(update) {
-                    self.goes_on(cx);
-                    self.words.close(Status::Done, cx);
-                }
+            "tool_call" if turn => self.call(update, cx),
+            "tool_call_update" if turn => {
                 self.calls
                     .update(update, self.stopping, &self.paths, &mut self.last, cx);
             }
             "plan" if turn => self.words.plan(&update["entries"], &mut self.last, cx),
             _ => {}
         }
+    }
+
+    fn call(&mut self, word: &Value, cx: &mut Cx) {
+        if self.calls.begin(word) {
+            self.goes_on(cx);
+            self.words.close(Status::Done, cx);
+        }
+        self.calls
+            .update(word, self.stopping, &self.paths, &mut self.last, cx);
     }
 
     /// What it called a failure did not end the turn.
@@ -360,6 +368,19 @@ impl Wire {
             if self.stopping {
                 open.answer(None, cx);
             } else if !self.asks.contains_key(&ask) {
+                if matches!(self.step, Step::Turn) && call.is_object() {
+                    // It says what the call is, and in its text only why it asks.
+                    let mut word = call.clone();
+                    let mut diffs = list(&call["content"])
+                        .iter()
+                        .filter(|b| is_diff(b))
+                        .peekable();
+                    word["content"] = match diffs.peek() {
+                        Some(_) => diffs.cloned().collect(),
+                        None => Value::Null,
+                    };
+                    self.call(&word, cx);
+                }
                 cx.events.push(Event::Asked {
                     ask: ask.clone(),
                     what: self.calls.ask(call, &self.paths),
@@ -415,7 +436,7 @@ impl Open {
 impl Protocol for Wire {
     fn open(&mut self, cx: &mut Cx) {
         let params = json!({
-            "protocolVersion":1,
+            "protocolVersion":VERSION,
             "clientCapabilities":{
                 "fs":{"readTextFile":false,"writeTextFile":false},"terminal":false
             },
@@ -438,9 +459,9 @@ impl Protocol for Wire {
                     text,
                     pictures,
                 });
-                match self.step {
+                match &self.step {
                     Step::Idle => self.next(cx),
-                    Step::Over => self.forget(cx),
+                    Step::Over(failure) => self.give_up(failure.clone(), cx),
                     _ => {}
                 }
             }
@@ -454,9 +475,7 @@ impl Protocol for Wire {
             Command::Interrupt => self.interrupt(cx),
             Command::Answer { ask, answer } => {
                 if let Some(open) = self.asks.remove(&ask) {
-                    if answer != Answer::Allow {
-                        self.calls.deny(&open.call);
-                    }
+                    self.calls.answered(&open.call, answer != Answer::Allow);
                     open.answer(Some(answer), cx);
                 }
             }
@@ -472,6 +491,13 @@ impl Protocol for Wire {
         match frame["method"].as_str() {
             Some(method) if asks => self.request(id, method, &frame["params"], cx),
             Some("session/update") => self.update(&frame["params"], cx),
+            Some("$/cancel_request") => {
+                let ask = frame["params"]["requestId"].to_string();
+                if let Some(open) = self.asks.remove(&ask) {
+                    open.answer(None, cx);
+                    cx.events.push(Event::AskWithdrawn(ask));
+                }
+            }
             Some(_) => {}
             None if *id == self.sent => {
                 if frame["error"].is_object() {
