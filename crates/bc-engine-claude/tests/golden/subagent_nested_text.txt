@@ -14,9 +14,9 @@ Session("00000000-0000-4000-8000-000000000006")
 #6 in #4 Running Bash Command "say deep" "echo deep" "" | Command "echo deep"
 #6 in #4 Done Bash Command "say deep" "echo deep" "" | Command "echo deep" Output "deep"
 #7 in #4 Done Text("GRAND REPORT")
-#4 in #2 Done Agent Agent "Agent: Inner look" "general-purpose" "1 call" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
+#4 in #2 Done Agent Agent "Agent: Inner look" "general-purpose" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
 #8 in #2 Done Text("CHILD REPORT")
-#2 Done Agent Agent "Agent: Outer look" "general-purpose" "1 call" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
+#2 Done Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
 #9 Running Text("done")
 #9 Done Text("done")
 TurnEnded(Completed)

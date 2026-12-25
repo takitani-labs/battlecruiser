@@ -305,7 +305,7 @@ impl Window {
             match self.message() {
                 ServerMsg::Change(change) => t.apply(change),
                 ServerMsg::Append(append) => t.append(&append).unwrap(),
-                ServerMsg::Subagents(news) => t.apply_subagents(news),
+                ServerMsg::Subagents(news) => news.apply(&mut t.subagents),
                 _ => {}
             }
         }

@@ -145,11 +145,12 @@ fn subagent(id: i64, calls: u32) -> Subagent {
 fn entries_of_the_list_replace_each_other_and_go() {
     let mut t = Transcript::default();
     let mut push = |changed, removed| {
-        t.apply_subagents(Subagents {
+        let news = Subagents {
             thread: ThreadId(1),
             changed,
             removed,
-        });
+        };
+        news.apply(&mut t.subagents);
         t.subagents.clone()
     };
     push(vec![subagent(9, 0), subagent(5, 1)], vec![]);

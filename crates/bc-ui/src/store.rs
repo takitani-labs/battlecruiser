@@ -574,7 +574,7 @@ impl Conversation {
         let status = |s: &Subagent| Subagent::find(&transcript.subagents, s.id).map(|s| s.status);
         let counts = !news.removed.is_empty()
             || (news.changed.iter()).any(|new| status(new) != Some(new.status));
-        transcript.apply_subagents(news.clone());
+        news.clone().apply(&mut transcript.subagents);
         cx.emit(ConversationEvent::Subagents(news));
         // Many at work change their lines all the time. Only who shows them draws that, and hears it as an event.
         if counts {

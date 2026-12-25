@@ -38,6 +38,12 @@ impl Subagent {
     pub fn thread(&self) -> ThreadId {
         ThreadId(self.id.0)
     }
+
+    /// `all` is the list of a thread.
+    pub fn find(all: &[Subagent], id: ItemId) -> Option<&Subagent> {
+        let at = all.binary_search_by_key(&id, |s| s.id).ok()?;
+        all.get(at)
+    }
 }
 
 impl Subagents {
@@ -49,19 +55,5 @@ impl Subagents {
         for entry in self.changed {
             put(all, entry, |s| s.id);
         }
-    }
-}
-
-impl Transcript {
-    pub fn apply_subagents(&mut self, news: Subagents) {
-        news.apply(&mut self.subagents);
-    }
-}
-
-impl Subagent {
-    /// `all` is the list of a thread.
-    pub fn find(all: &[Subagent], id: ItemId) -> Option<&Subagent> {
-        let at = all.binary_search_by_key(&id, |s| s.id).ok()?;
-        all.get(at)
     }
 }

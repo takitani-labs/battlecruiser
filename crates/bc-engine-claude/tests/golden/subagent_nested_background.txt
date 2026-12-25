@@ -15,7 +15,7 @@ Background(["Outer look", "Inner look"])
 #3 in #1 Running Agent Agent "Agent: Inner look" "general-purpose" ""
 #2 Done Text("main reply 2")
 #4 in #1 Done Text("CHILD REPORT")
-#1 Done Agent Agent "Agent: Outer look" "general-purpose" "1 call" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
+#1 Done Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
 Background(["Inner look"])
 #5 in #3 Done Text("Deep look.")
 #6 in #3 Running Bash Command "Say deep" "sleep 1; echo deep" "" | Command "sleep 1; echo deep"
@@ -27,7 +27,7 @@ TurnStarted { by_agent: true }
 TurnEnded(Completed)
 #6 in #3 Done Bash Command "Say deep" "sleep 1; echo deep" "" | Command "sleep 1; echo deep" Output "deep"
 #8 in #3 Done Text("GRAND REPORT")
-#3 in #1 Done Agent Agent "Agent: Inner look" "general-purpose" "1 call" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
+#3 in #1 Done Agent Agent "Agent: Inner look" "general-purpose" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
 Background([])
 TurnStarted { by_agent: true }
 #9 Running Text("main ")

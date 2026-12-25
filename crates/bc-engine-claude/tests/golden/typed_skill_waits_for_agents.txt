@@ -15,10 +15,10 @@ Background(["Look at one", "Look at two"])
 #7 in #2 Done Bash Command "Look at one" "sleep 1; echo one" "" | Command "sleep 1; echo one" Output "one"
 #6 in #3 Done Bash Command "Look at two" "sleep 1; echo two" "" | Command "sleep 1; echo two" Output "two"
 #8 in #2 Done Text("ONE HAS A BUG")
-#2 in #1 Done Agent Agent "Agent: Look at one" "general-purpose" "1 call" | Markdown "CHILD one" Markdown "ONE HAS A BUG"
+#2 in #1 Done Agent Agent "Agent: Look at one" "general-purpose" "" | Markdown "CHILD one" Markdown "ONE HAS A BUG"
 Background(["Look at two"])
 #9 in #3 Done Text("TWO HAS A BUG")
-#3 in #1 Done Agent Agent "Agent: Look at two" "general-purpose" "1 call" | Markdown "CHILD two" Markdown "TWO HAS A BUG"
+#3 in #1 Done Agent Agent "Agent: Look at two" "general-purpose" "" | Markdown "CHILD two" Markdown "TWO HAS A BUG"
 Background([])
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000024")

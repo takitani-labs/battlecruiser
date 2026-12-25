@@ -145,9 +145,6 @@ fn structured(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option
             add(parts, Format::Markdown, result.into());
         }
         "Agent" | "Task" => {
-            if let Some(n) = data["totalToolUseCount"].as_u64() {
-                tool.note = call_count(n);
-            }
             if data["status"] != "async_launched" {
                 data["content"].as_array()?;
                 add(parts, Format::Markdown, texts(&data["content"]));

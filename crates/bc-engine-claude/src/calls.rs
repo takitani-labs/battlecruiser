@@ -28,8 +28,6 @@ struct Call {
     phase: Phase,
     /// What it says to a subagent.
     message: String,
-    /// The calls that a subagent made until it rested.
-    made: u64,
     workflow: Workflow,
 }
 
@@ -107,7 +105,6 @@ impl Calls {
                 call.show(key, Status::Running, parts, cx);
             } else {
                 call.workflow.end(key, cx);
-                call.made = data["totalToolUseCount"].as_u64().unwrap_or_default();
                 let parts = call.take_parts(input, status);
                 call.show(key, status, Some(parts), cx);
                 self.rest(key);
@@ -350,7 +347,6 @@ impl Call {
             announced: false,
             phase: Phase::Foreground,
             message: String::new(),
-            made: 0,
             workflow: Workflow::default(),
         }
     }
@@ -415,15 +411,6 @@ impl Call {
             String::new()
         };
         let agent = self.tool.kind == ToolKind::Agent;
-        if self.tool.name == "Workflow" && status == Status::Done {
-            self.tool.note = match self.workflow.count() {
-                1 => "1 agent".into(),
-                n => format!("{n} agents"),
-            };
-        } else if agent && let Some(n) = frame["usage"]["tool_uses"].as_u64() {
-            self.made = self.made.saturating_add(n);
-            self.tool.note = rows::call_count(self.made);
-        }
         let mut parts = None;
         if agent && self.parts.is_empty() {
             // It was woken, and keeps the report that its call has. The answer is with the message.

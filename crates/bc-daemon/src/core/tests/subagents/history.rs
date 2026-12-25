@@ -74,7 +74,7 @@ impl Walk {
                             ServerMsg::Subagents(news) => {
                                 assert!(lists.insert(client), "one push for each batch");
                                 let t = self.windows.get_mut(&open(news.thread)).unwrap();
-                                t.apply_subagents(news);
+                                news.apply(&mut t.subagents);
                             }
                             _ => {}
                         }

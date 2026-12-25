@@ -10,7 +10,7 @@ Session("00000000-0000-4000-8000-000000000002")
 #3 in #1 Running Bash Command "Print one" "echo one" "" | Command "echo one"
 #3 in #1 Done Bash Command "Print one" "echo one" "" | Command "echo one" Output "one"
 #4 in #1 Done Text("FIRST REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "1 call" | Markdown "CHILD look" Markdown "FIRST REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look" Markdown "FIRST REPORT"
 #5 Running ToolSearch Other "Load tools" "" ""
 #5 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
 #5 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
@@ -23,7 +23,7 @@ Background(["Look around"])
 #8 Running Text("main ")
 +8 "reply"
 #9 in #1 Done Text("SECOND REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "1 call"
+#1 Done Agent Agent "Agent: Look around" "general-purpose" ""
 #6 Done SendMessage Other "Message" "Do the rest" "" | Plain "{\n  \"to\": \"ac878dfb31c6f2cf9\",\n  \"summary\": \"Do the rest\",\n  \"message\": \"and now the rest\",\n  \"type\": \"message\",\n  \"recipient\": \"ac878dfb31c6f2cf9\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now the rest\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent ac878df\",\"resumedAgentId\":\"ac878dfb31c6f2cf9\",\"pin\":{\"id\":\"ac878dfb31c6f2cf9\",\"name\":\"ac878dfb31c6f2cf9\",\"ref\":\"c1df75\"}}" Markdown "SECOND REPORT"
 Background([])
 #8 Done Text("main reply")

@@ -69,7 +69,7 @@ fn listing(recording: &str) -> String {
                 ServerMsg::Change(change) => t.apply(change.clone()),
                 ServerMsg::Append(append) => t.append(append).unwrap(),
                 ServerMsg::Subagents(news) => {
-                    t.apply_subagents(news.clone());
+                    news.clone().apply(&mut t.subagents);
                     for one in &news.changed {
                         writeln!(out, "{}", entry(&t.subagents, one)).unwrap();
                     }

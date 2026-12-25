@@ -34,7 +34,7 @@ impl Draw<'_, '_> {
             .text_color(p.text_3);
         let mut sign = None;
         let mut failures = 0;
-        let (label, detail, path, agent) = match &self.row.kind {
+        let (label, detail, path) = match &self.row.kind {
             Kind::Fold {
                 label,
                 detail,
@@ -45,7 +45,6 @@ impl Draw<'_, '_> {
                     label.clone(),
                     detail.clone(),
                     "icons/gallery-vertical-end.svg",
-                    false,
                 )
             }
             Kind::Call {
@@ -98,12 +97,7 @@ impl Draw<'_, '_> {
                 {
                     right = right.child(took(end.saturating_sub(*at)));
                 }
-                (
-                    short(&tool.label),
-                    short(&tool.detail),
-                    path,
-                    tool.kind == ToolKind::Agent,
-                )
+                (short(&tool.label), short(&tool.detail), path)
             }
             _ => return div(),
         };
@@ -114,7 +108,6 @@ impl Draw<'_, '_> {
         };
         let failed = sign == Some(Mark::Failed);
         let ink = if failed { p.fault } else { p.text_2 };
-        let hover = if agent { p.fill } else { p.panel };
         let group = matches!(key, Key::Group(_));
         let counted = failures > 0 && !group;
         let failures = || {
@@ -126,11 +119,11 @@ impl Draw<'_, '_> {
                     .child(format!("{} failed", count(failures as u64)))
             })
         };
-        div().when(agent, |d| d.py(px(4.))).child(
+        div().child(
             div()
                 .id("toggle")
                 .w_full()
-                .h(px(if agent { 48. } else { 24. }))
+                .h(px(24.))
                 .px(px(8.))
                 .gap(px(8.))
                 .t13()
@@ -138,29 +131,17 @@ impl Draw<'_, '_> {
                 .flex()
                 .items_center()
                 .rounded(px(CONTROL))
-                .when(agent, |d| d.bg(p.panel))
-                .hover(move |s| s.bg(hover))
+                .hover(|s| s.bg(p.panel))
                 .on_click(
                     self.cx
                         .listener(move |this, _, _, cx| this.activate(key, cx)),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(agent, |d| {
-                            d.size(px(32.)).bg(p.fill_hover).rounded(px(CONTROL))
-                        })
-                        .child(icon(path, if agent { 18. } else { 16. }, ink)),
-                )
+                .child(icon(path, 16., ink))
                 .child(
                     div()
                         .cut()
                         .medium()
                         .when(failed, |d| d.text_color(p.text))
-                        .when(agent, |d| d.t14().bold().text_color(p.text))
                         .child(label),
                 )
                 .when(group, |d| d.children(failures()))
@@ -172,11 +153,8 @@ impl Draw<'_, '_> {
                             true => d.flex_none(),
                             false => d.flex_1(),
                         })
-                        .when(!agent && matches!(self.row.kind, Kind::Call { .. }), |d| {
-                            d.mono()
-                        })
+                        .when(matches!(self.row.kind, Kind::Call { .. }), |d| d.mono())
                         .text_color(p.text_3)
-                        .when(agent, |d| d.t12().text_color(p.text_2))
                         .child(detail),
                 )
                 .when(!group, |d| d.children(failures()))

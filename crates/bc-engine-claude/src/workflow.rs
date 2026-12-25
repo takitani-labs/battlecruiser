@@ -54,9 +54,8 @@ impl Agent {
                 label: rows::agent_label(string(agent, "label")),
                 detail: rows::line(&sort.join(", ")),
                 note: match status {
-                    Status::Done => rows::call_count(calls.into()),
                     Status::Failed => "failed".into(),
-                    Status::Running | Status::Stopped => String::new(),
+                    _ => String::new(),
                 },
                 changed: None,
             },
@@ -99,10 +98,6 @@ fn calls(count: &Value) -> u32 {
 }
 
 impl Workflow {
-    pub fn count(&self) -> usize {
-        self.agents.len()
-    }
-
     /// `frame` has all of them, or only how many calls some have made.
     pub fn progress(
         &mut self,

@@ -9,7 +9,7 @@ Session("00000000-0000-4000-8000-000000000020")
 #2 in #1 Running Bash Command "Print one" "echo one" "" | Command "echo one"
 #2 in #1 Done Bash Command "Print one" "echo one" "" | Command "echo one" Output "one"
 #3 in #1 Done Text("FIRST REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "1 call" | Markdown "CHILD:thenfails go" Markdown "FIRST REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:thenfails go" Markdown "FIRST REPORT"
 #4 Running ToolSearch Other "Load tools" "" ""
 #4 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
 #4 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"

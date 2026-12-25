@@ -319,7 +319,7 @@ fn a_message_wakes_a_subagent_that_had_come_back() {
     feed(w, call("Agent", "first", json!({"prompt":"look"})));
     let start = |id: &str| system("task_started", json!({"task_id":"job","tool_use_id":id}));
     feed(w, start("first"));
-    let report = json!({"status":"completed","totalToolUseCount":2,"content":[{"type":"text","text":"one"}]});
+    let report = json!({"status":"completed","content":[{"type":"text","text":"one"}]});
     feed(w, done("first", report));
 
     let input = json!({"to":"job","summary":"Go on","message":"and the rest"});
@@ -358,12 +358,12 @@ fn a_message_wakes_a_subagent_that_had_come_back() {
         system(
             "task_notification",
             json!({"task_id":"job","tool_use_id":"more","status":"completed","summary":"two",
-                "summary_is_report":true,"usage":{"tool_uses":1}}),
+                "summary_is_report":true}),
         ),
     );
     let rows: Vec<_> = events.iter().map(row).collect();
     // The first call keeps its report. The second one is the answer to the message.
-    assert_eq!(rows[0], (1, Status::Done, "3 calls", None));
+    assert_eq!(rows[0], (1, Status::Done, "", None));
     let (key, status, note, parts) = &rows[1];
     assert_eq!((*key, *status, *note), (2, Status::Done, ""));
     assert_eq!(parts.as_ref().unwrap().last(), Some(&"two"));
@@ -452,7 +452,7 @@ fn a_workflow_sends_only_the_agents_that_changed() {
     let events = progress(w, &agents);
     assert_eq!(
         row(&events[0]),
-        (9, Status::Done, "3 calls", Some(vec!["look", "fine"]))
+        (9, Status::Done, "", Some(vec!["look", "fine"]))
     );
     assert!(
         matches!(&events[1], Event::Progress { key: Key(9), calls: 3, line } if line == "Bash: ls")
@@ -480,7 +480,7 @@ fn a_workflow_sends_only_the_agents_that_changed() {
     let events = feed(w, system("task_notification", end));
     assert_eq!(events.len(), 999);
     assert!(events[..998].iter().all(|e| row(e).1 == Status::Stopped));
-    assert_eq!(row(&events[998]), (1, Status::Done, "1000 agents", None));
+    assert_eq!(row(&events[998]), (1, Status::Done, "", None));
 }
 
 #[test]

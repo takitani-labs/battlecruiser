@@ -5,7 +5,7 @@ TurnStarted { by_agent: false }
 Read(b6272b54-c310-442b-b574-9cdcea9fedfc)
 #1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
 #2 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go"
-#2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "1 call"
+#2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" ""
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000019")
 #3 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"

@@ -83,7 +83,7 @@ impl World {
             removed,
         };
         if let Some(t) = self.transcripts.get_mut(&thread) {
-            t.apply_subagents(news.clone());
+            news.clone().apply(&mut t.subagents);
         }
         self.tell(ServerMsg::Subagents(news), Some(thread));
     }

@@ -12,7 +12,7 @@ Background(["Wait behind"])
 #3 in #1 Done Text("REPORT")
 #2 in #1 Stopped Bash Command "Wait behind" "sleep 1; echo late" ""
 Background([])
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "1 call" | Markdown "CHILD look" Markdown "REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look" Markdown "REPORT"
 #4 Running Text("main ")
 +4 "reply 4"
 #4 Done Text("main reply 4")

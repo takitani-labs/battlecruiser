@@ -21,7 +21,10 @@ impl Reader {
         match self.window.message() {
             ServerMsg::Change(change) => self.of(change.thread).apply(change),
             ServerMsg::Append(append) => self.of(append.thread).append(&append).unwrap(),
-            ServerMsg::Subagents(news) => self.of(news.thread).apply_subagents(news),
+            ServerMsg::Subagents(news) => {
+                let t = self.of(news.thread);
+                news.apply(&mut t.subagents);
+            }
             ServerMsg::Reply { result, .. } => return Some(result.unwrap()),
             _ => {}
         }

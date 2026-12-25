@@ -19,7 +19,7 @@ Background(["Look around"])
 #5 in #2 Running Bash Command "Print the rest" "echo rest" "" | Command "echo rest"
 #5 in #2 Done Bash Command "Print the rest" "echo rest" "" | Command "echo rest" Output "rest"
 #6 in #2 Done Text("SECOND REPORT")
-#2 Done SendMessage Agent "Agent: Look around" "general-purpose" "1 call" | Markdown "and now the rest" Markdown "SECOND REPORT"
+#2 Done SendMessage Agent "Agent: Look around" "general-purpose" "" | Markdown "and now the rest" Markdown "SECOND REPORT"
 Background([])
 TurnEnded(Completed)
 TurnStarted { by_agent: true }
