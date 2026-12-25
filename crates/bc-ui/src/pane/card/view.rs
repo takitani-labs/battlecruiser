@@ -1,4 +1,4 @@
-use super::{Answer, Ask, Card, Pane, Question, takes_own_words};
+use super::{Answer, Ask, Card, Pane, Question};
 use crate::keys::{self, context};
 use crate::marks::Mark;
 use crate::theme::{CARD, COLUMN, CONTROL, SMALL, Themed as _};
@@ -225,7 +225,7 @@ impl Card {
                 }));
             rows.push(row.into_any_element());
         }
-        if takes_own_words(q) {
+        if !q.choices_only {
             let own = q.choices.len();
             let name = if own == 0 {
                 "Your answer"

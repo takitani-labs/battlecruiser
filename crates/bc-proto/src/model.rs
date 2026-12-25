@@ -350,6 +350,9 @@ pub struct Question {
     pub text: String,
     /// More than one choice may be picked.
     pub multi: bool,
+    /// No answer in other words is taken.
+    #[serde(default)]
+    pub choices_only: bool,
     pub choices: Vec<Choice>,
 }
 

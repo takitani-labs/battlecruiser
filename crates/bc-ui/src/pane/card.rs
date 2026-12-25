@@ -17,13 +17,6 @@ struct Response {
     own: SharedString,
 }
 
-/// An engine gives a field that is a yes or a no these two choices and says nothing about them.
-fn takes_own_words(question: &Question) -> bool {
-    let choices = question.choices.iter();
-    let choices = choices.map(|c| (c.label.as_str(), c.text.as_str()));
-    !choices.eq([("Yes", ""), ("No", "")])
-}
-
 impl Response {
     fn labels(&self, question: &Question) -> Vec<String> {
         let own = (!self.own.trim().is_empty()).then(|| self.own.to_string());
@@ -261,7 +254,7 @@ impl Pane {
         let Some(place) = self.place() else {
             return false;
         };
-        let own = |card: &&mut Card| card.question().is_some_and(takes_own_words);
+        let own = |card: &&mut Card| card.question().is_some_and(|q| !q.choices_only);
         let Some(card) = self.card_mut().filter(own) else {
             return false;
         };
@@ -311,7 +304,7 @@ impl Pane {
             return;
         };
         let (len, multi) = (question.choices.len(), question.multi);
-        let own = takes_own_words(question);
+        let own = !question.choices_only;
         let Some(response) = card.responses.get_mut(card.page) else {
             return;
         };
