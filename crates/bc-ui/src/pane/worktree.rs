@@ -1,11 +1,12 @@
 use super::{Pane, Showing};
 use crate::theme::Themed as _;
-use crate::widgets::{Type as _, icon, pill};
+use crate::widgets::{fitted, icon, pill};
 use bc_proto::{Call, Place, Reply};
 use gpui::{
     Context, Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div,
+    Styled as _, div, prelude::FluentBuilder as _,
 };
+use gpui_component::tooltip::Tooltip;
 
 /// Whether the thread that somebody writes gets a worktree of its own.
 #[derive(Default)]
@@ -87,16 +88,25 @@ impl Pane {
             true => ("bc/worktree.svg", "New worktree"),
             false => ("icons/folder.svg", "Project folder"),
         };
-        let control = pill("start", false, cx)
-            .debug_selector(|| "start".into())
-            .max_w_full()
-            .overflow_hidden()
-            .child(icon(path, 14., cx.palette().text_2))
-            .child(div().cut().child(label))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.toggle_worktree(cx);
-                this.focus_composer(window, cx);
-            }));
-        Some(div().min_w_0().child(control))
+        let pane = cx.weak_entity();
+        Some(fitted(move |whole, cx| {
+            let pane = pane.clone();
+            pill("start", false, cx)
+                .debug_selector(|| "start".into())
+                .whitespace_nowrap()
+                .child(icon(path, 14., cx.palette().text_2))
+                .when(whole, |d| {
+                    d.child(div().debug_selector(|| "start label".into()).child(label))
+                })
+                .tooltip(move |window, cx| {
+                    Tooltip::new(format!("{label} (Ctrl+Shift+W)")).build(window, cx)
+                })
+                .on_click(move |_, window, cx| {
+                    let _ = pane.update(cx, |this, cx| {
+                        this.toggle_worktree(cx);
+                        this.focus_composer(window, cx);
+                    });
+                })
+        }))
     }
 }

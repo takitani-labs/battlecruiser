@@ -211,3 +211,47 @@ fn it_asks_again_when_the_connection_is_back(cx: &mut TestAppContext) {
     ui.repository(true);
     assert_eq!(ui.choice(), Some(false));
 }
+
+/// The words of the others say what the thread will run with.
+#[gpui::test]
+fn the_choice_of_a_place_loses_its_word_before_another_one_is_cut(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.threads.clear();
+    let mut ui = Ui::new(cx, s);
+    ui.show(NEW);
+    ui.repository(true);
+    ui.draft("");
+    let widths = |ui: &mut Ui, window: usize| {
+        ui.cx
+            .simulate_resize(gpui::size(gpui::px(window as f32), gpui::px(700.)));
+        ui.cx.run_until_parked();
+        let mut width = |name| Some(ui.cx.debug_bounds(name)?.size.width);
+        let others = ["account", "model", "effort"].map(|name| width(name).unwrap());
+        let send = ui.cx.debug_bounds("send").unwrap();
+        let start = ui.cx.debug_bounds("start").unwrap();
+        assert!(start.right() <= send.left(), "{window}");
+        let word = ui.cx.debug_bounds("start label").is_some();
+        (others, word, start.size.width)
+    };
+    let (whole, word, wide) = widths(&mut ui, 900);
+    assert!(word);
+    let mut narrow = None;
+    for window in (300..900).rev().step_by(4) {
+        let (others, word, own) = widths(&mut ui, window);
+        if word {
+            assert_eq!((others, own, narrow), (whole, wide, None), "{window}");
+        } else if narrow.is_none() {
+            assert_eq!(others, whole, "{window}");
+            narrow = Some(own);
+        } else {
+            assert_eq!(narrow, Some(own), "{window}");
+        }
+    }
+    assert!(narrow.unwrap() < wide / 2.);
+    let (others, word, _) = widths(&mut ui, 300);
+    assert!(!word && others[0] < whole[0]);
+    // It works without its word.
+    ui.click("start");
+    assert_eq!(ui.choice(), Some(true));
+    assert!(ui.focused());
+}
