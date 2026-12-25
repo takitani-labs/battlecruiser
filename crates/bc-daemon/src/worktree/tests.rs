@@ -87,7 +87,7 @@ impl Repo {
 
     /// The branch that it had checked out, or the commit.
     fn remove(&self, worktree: &Worktree) -> Result<String, String> {
-        let (head, done) = remove::remove(&self.git, worktree);
+        let (head, done) = remove::remove(&self.git, worktree, || true);
         let (Head::Branch(name) | Head::Commit(name)) = done.map(|()| head.unwrap())?;
         Ok(name)
     }

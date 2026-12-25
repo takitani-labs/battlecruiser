@@ -126,7 +126,7 @@ impl Drop for Home {
         self.terminals.stop();
         self.terminals.wait();
         let running = &self.terminals.lock().running;
-        let ended = running.iter().all(JoinHandle::is_finished);
+        let ended = running.iter().all(|(_, thread)| thread.is_finished());
         assert!(ended || std::thread::panicking());
     }
 }
@@ -143,7 +143,7 @@ impl Window<'_> {
             while asks && let Some(asked) = hub.recv().await {
                 if let Input::Folder(_, answer) = asked.input {
                     let folder = self.home.folder.path().join("here");
-                    return answer.send(Some(folder.display().to_string())).unwrap();
+                    return answer.send(Ok(folder.display().to_string())).unwrap();
                 }
             }
         };
@@ -590,6 +590,25 @@ fn ending_a_shell_ends_what_it_runs() {
     wait_for(|| gone(shell) && gone(front));
     assert!(home.folder.path().join("here/left").exists());
     assert_eq!(home.busy(), []);
+}
+
+#[test]
+fn shells_are_cleared_away_only_when_none_of_them_runs_something() {
+    let home = home_with_folder("/bin/sh");
+    let (mut w, mut idle) = (home.window(1), home.window(2));
+    idle.thread = ThreadId(2);
+    idle.open(SIZE);
+    w.open(SIZE);
+    let (shell, other) = (w.number("echo =$$"), idle.number("echo =$$"));
+    w.number("sh -c 'echo =1; exec cat'");
+    assert!(!home.terminals.clear(&[T, ThreadId(2)]));
+    assert_eq!(idle.number("echo =7"), 7);
+    // Nothing of it is left when this returns.
+    assert!(home.terminals.clear(&[ThreadId(2), ThreadId(3)]));
+    assert!(gone(other) && !gone(shell));
+    idle.until(|screen| screen.frame.ended);
+    assert!(home.terminals.clear(&[ThreadId(2)]));
+    assert_eq!(home.busy(), [T]);
 }
 
 #[test]

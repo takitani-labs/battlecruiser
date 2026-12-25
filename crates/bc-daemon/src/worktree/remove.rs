@@ -22,10 +22,18 @@ const HALF_DONE: [(&str, &str); 7] = [
 const NAMED: [&str; 3] = ["--branches", "--tags", "--remotes"];
 const NO_BRANCH: &str = "The last commit there is on no branch.";
 
-/// What the folder had checked out, once it is gone, and what the person gets to know.
-pub fn remove(git: &Git, worktree: &Worktree) -> (Option<Head>, Result<(), String>) {
+/// What the folder had checked out, once it is gone, and what the person gets to know. Last of all, `clear` says whether
+/// the shells there are gone.
+pub fn remove(
+    git: &Git,
+    worktree: &Worktree,
+    clear: impl FnOnce() -> bool,
+) -> (Option<Head>, Result<(), String>) {
     let head = check(git, worktree).and_then(|head| {
         let commit = make::find(git, Path::new(&worktree.repository), &head)?;
+        if !clear() {
+            return Err("A program still runs in a terminal of this worktree.".into());
+        }
         put_aside(git, worktree, &commit)?;
         Ok(head)
     });

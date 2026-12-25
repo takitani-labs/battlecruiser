@@ -1,6 +1,8 @@
 use super::*;
 
 const WORKS: &str = "An agent still works in this worktree.";
+const GOES: &str = "This worktree is already being removed.";
+const GONE: &str = "Its worktree is removed. The next message brings it back.";
 
 /// A thread that waits for its worktree. The database has nothing of it yet.
 pub(super) struct Starting {
@@ -99,23 +101,35 @@ impl Core {
         Ok(())
     }
 
-    /// Whether an agent of another thread works in this folder, or below it.
-    fn others_work_in(&self, folder: &str, id: ThreadId) -> Sql<bool> {
+    /// The threads in this folder, or below it.
+    fn inside(&self, folder: &str) -> Sql<Vec<ThreadId>> {
         let mut inside = self.db.prepare_cached(
-            "SELECT id FROM threads WHERE id<>?1 AND (cwd=?2 OR substr(cwd,1,length(?2)+1)=?2||'/')",
+            "SELECT id FROM threads WHERE cwd=?1 OR substr(cwd,1,length(?1)+1)=?1||'/'",
         )?;
-        let mut inside = inside.query_map(params![id.0, folder], |r| r.get(0).map(ThreadId))?;
-        inside.try_fold(false, |busy, id| {
-            Ok(busy || self.active.get(&id?).is_some_and(Run::busy))
+        let inside = inside.query_map([folder], |r| r.get(0).map(ThreadId))?;
+        inside.collect()
+    }
+
+    /// Where a new shell of this thread starts.
+    pub(super) fn folder(&self, id: ThreadId) -> Sql<Result<String, CallError>> {
+        let Some(folder) = db::cwd(&self.db, id)? else {
+            return Ok(Err(error(ErrorCode::NotFound)));
+        };
+        let goes = self.active.get(&id).is_some_and(|r| r.removing.is_some());
+        let gone = db::worktree(&self.db, id)?.1.is_some_and(|w| w.removed);
+        Ok(match (goes, gone) {
+            (true, _) => Err(busy(GOES)),
+            (_, true) => Err(busy(GONE)),
+            _ => Ok(folder),
         })
     }
 }
 
-fn busy(message: &str) -> Result<Reply, CallError> {
-    Err(CallError {
+fn busy(message: &str) -> CallError {
+    CallError {
         code: ErrorCode::Busy,
         message: message.into(),
-    })
+    }
 }
 
 impl Run {
@@ -132,10 +146,10 @@ impl Run {
             })));
         }
         if self.removing.is_some() {
-            return Ok(Some(busy("This worktree is already being removed.")));
+            return Ok(Some(Err(busy(GOES))));
         }
         if self.busy() {
-            return Ok(Some(busy(WORKS)));
+            return Ok(Some(Err(busy(WORKS))));
         }
         self.release(c, Outcome::Stopped, false)?;
         self.removing = Some(token);
@@ -151,17 +165,20 @@ impl Run {
         if self.removing.is_some()
             && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
         {
-            if !c.others_work_in(&worktree.path, self.row.id)? {
+            let inside = c.inside(&worktree.path)?;
+            let works = |id| c.active.get(id).is_some_and(Run::busy);
+            if !inside.iter().any(works) {
                 self.process = Process::Leaving;
                 c.out.push(Out::Git(Job::Remove {
                     thread: self.row.id,
                     worktree,
+                    inside,
                 }));
                 return Ok(());
             }
             let token = self.removing.take();
             self.resolved
-                .extend(token.map(|token| (token, busy(WORKS))));
+                .extend(token.map(|token| (token, Err(busy(WORKS)))));
         }
         if self.waiting().next().is_some() {
             self.start(c)?;

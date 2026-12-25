@@ -3,15 +3,16 @@ use bc_proto::terminal::{Call as Do, Input, Key, Lines, Row, Screen, Size};
 use bc_proto::*;
 use std::fs;
 use std::io::Read as _;
+use std::process::Command;
 use std::time::Instant;
 
-const SIZE: Size = Size {
+pub const SIZE: Size = Size {
     columns: 80,
     rows: 24,
 };
 
 /// A window with the terminal of the thread open.
-struct Terminal {
+pub struct Terminal {
     w: Window,
     screen: Screen,
 }
@@ -29,13 +30,18 @@ fn started() -> Home {
 
 fn started_with(agent: &str) -> (Home, Window) {
     let mut home = Home::new(agent);
+    let mut w = home.spawn(with_shells(&home));
+    w.start(&home);
+    (home, w)
+}
+
+/// A daemon whose shells are the same everywhere.
+pub fn with_shells(home: &Home) -> Command {
     let mut cmd = home.command();
     cmd.env("SHELL", "/bin/sh")
         .env("PATH", "/usr/bin:/bin")
         .env("PS1", ">\n");
-    let mut w = home.spawn(cmd);
-    w.start(&home);
-    (home, w)
+    cmd
 }
 
 /// A program that ignores the hangup. When a test fails or is killed, nobody is left to end it but itself.
@@ -60,7 +66,7 @@ fn refused(home: &Home, message: ClientMsg) {
 }
 
 impl Terminal {
-    fn open(home: &Home) -> Self {
+    pub fn open(home: &Home) -> Self {
         let mut terminal = Self {
             w: home.window(),
             screen: Screen::default(),
@@ -80,13 +86,19 @@ impl Terminal {
         self.screen.apply(update);
     }
 
-    fn run(&mut self, line: &str) {
+    pub fn run(&mut self, line: &str) {
         let key = Input::Key {
             key: Key::Enter,
             mods: Default::default(),
         };
         for input in [Input::Text(line.into()), key] {
             assert_eq!(self.call(Do::Input(input)), Reply::Done);
+        }
+    }
+
+    pub fn ended(&mut self) {
+        while !self.screen.frame.ended {
+            self.update(Do::Next);
         }
     }
 
@@ -99,7 +111,7 @@ impl Terminal {
     }
 
     /// Runs what prints `name=` and a number.
-    fn number(&mut self, name: &str, line: &str) -> i32 {
+    pub fn number(&mut self, name: &str, line: &str) -> i32 {
         self.run(line);
         let found = |rows: &[String]| -> Option<i32> {
             let mut rows = rows.iter().filter_map(|row| row.strip_prefix(name));

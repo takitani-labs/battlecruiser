@@ -203,6 +203,25 @@ fn another_worktree_inside_is_in_the_way() {
 }
 
 #[test]
+fn shells_end_last_and_one_that_runs_something_keeps_the_worktree() {
+    let repo = Repo::new();
+    let worktree = repo.made("x");
+    let path = Path::new(&worktree.path);
+    put(&path.join("new"), "");
+    let not_asked = || panic!("another reason came first");
+    assert_eq!(remove::remove(&repo.git, &worktree, not_asked).0, None);
+    fs::remove_file(path.join("new")).unwrap();
+    let why = "A program still runs in a terminal of this worktree.";
+    let removed = remove::remove(&repo.git, &worktree, || false);
+    assert_eq!(removed, (None, Err(why.into())));
+    assert_eq!(
+        (repo.beside(), repo.held()),
+        (vec!["repo--worktrees".into()], "".into())
+    );
+    assert!(path.join("file").exists());
+}
+
+#[test]
 fn what_cannot_be_deleted_does_not_leave_half_a_worktree() {
     let repo = Repo::new();
     repo.write(".gitignore", "cache\n");
@@ -212,7 +231,7 @@ fn what_cannot_be_deleted_does_not_leave_half_a_worktree() {
     put(&path.join("cache/locked"), "");
     let mode = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
     mode(&path.join("cache"), 0o555).unwrap();
-    let (branch, done) = remove::remove(&repo.git, &worktree);
+    let (branch, done) = remove::remove(&repo.git, &worktree, || true);
     assert_eq!(branch, Some(on("x")));
     let aside = path.with_file_name("x.removed-1");
     let why = format!(
@@ -225,7 +244,7 @@ fn what_cannot_be_deleted_does_not_leave_half_a_worktree() {
     make::bring_back(&repo.git, &worktree).unwrap();
     assert!(path.join("file").exists());
     // The next one has another name, and tries again.
-    let (branch, done) = remove::remove(&repo.git, &worktree);
+    let (branch, done) = remove::remove(&repo.git, &worktree, || true);
     assert_eq!(branch, Some(on("x")));
     assert!(done.unwrap_err().starts_with(&why));
     assert!(aside.exists() && !path.with_file_name("x.removed-2").exists());
@@ -311,7 +330,7 @@ fn the_last_commit_comes_back_whatever_becomes_of_its_branch() {
             let push = ["push", "--quiet", "origin", "HEAD:refs/heads/review"];
             said(&repo.git, path, &push);
         }
-        let head = remove::remove(&repo.git, &worktree).0.unwrap();
+        let head = remove::remove(&repo.git, &worktree, || true).0.unwrap();
         assert_eq!(repo.held(), format!("refs/battlecruiser/x {work}\n"));
         let removed = Worktree {
             head,

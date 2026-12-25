@@ -37,7 +37,7 @@ pub enum Input {
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
     /// Asks where the thread works.
-    Folder(ThreadId, oneshot::Sender<Option<String>>),
+    Folder(ThreadId, oneshot::Sender<Result<String, CallError>>),
     /// The shell of the thread has started one, or has the terminal for itself again.
     Program(ThreadId, bool),
     Phone(phones::AtDoor),
@@ -314,7 +314,7 @@ impl Core {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
             Input::Folder(id, answer) if !self.stopping => {
-                let _ = answer.send(db::cwd(&self.db, id)?);
+                let _ = answer.send(self.folder(id)?);
             }
             Input::Program(thread, runs) => {
                 if runs {

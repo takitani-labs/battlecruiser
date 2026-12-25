@@ -81,6 +81,8 @@ pub enum Job {
     Remove {
         thread: ThreadId,
         worktree: Worktree,
+        /// The threads that can have a shell there.
+        inside: Vec<ThreadId>,
     },
     Head {
         thread: ThreadId,
@@ -100,8 +102,9 @@ pub enum Job {
 }
 
 impl Job {
-    /// `None` when there is nothing to tell. Files of its own are in `scratch`.
-    pub fn run(self, scratch: PathBuf) -> Option<Input> {
+    /// `None` when there is nothing to tell. Files of its own are in `scratch`, and `clear` ends the shells of threads
+    /// unless one runs something.
+    pub fn run(self, scratch: PathBuf, clear: impl Fn(&[ThreadId]) -> bool) -> Option<Input> {
         let git = Git {
             scratch,
             ..Git::new()
@@ -116,8 +119,12 @@ impl Job {
                 let made = make::make(&git, Path::new(&project), &title, &taken);
                 Input::Made(request, made.map_err(failed))
             }
-            Self::Remove { thread, worktree } => {
-                let (head, removed) = remove::remove(&git, &worktree);
+            Self::Remove {
+                thread,
+                worktree,
+                inside,
+            } => {
+                let (head, removed) = remove::remove(&git, &worktree, || clear(&inside));
                 let result = removed.map(|()| Reply::Done).map_err(|message| CallError {
                     code: ErrorCode::Busy,
                     message,

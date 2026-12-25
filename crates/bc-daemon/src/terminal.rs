@@ -116,7 +116,7 @@ struct Inner {
     stopped: bool,
     all: HashMap<ThreadId, Terminal>,
     /// Also of shells that were told to end.
-    running: Vec<JoinHandle<()>>,
+    running: Vec<(ThreadId, JoinHandle<()>)>,
 }
 
 enum Terminal {
@@ -144,6 +144,16 @@ impl Inner {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn end(&self, which: impl Fn(ThreadId) -> bool) {
+        for (thread, terminal) in &self.all {
+            if let Terminal::Up { tell, .. } = terminal
+                && which(*thread)
+            {
+                let _ = tell.send(Command::End);
+            }
         }
     }
 
@@ -183,8 +193,8 @@ impl Terminals {
         let (answer, cwd) = oneshot::channel();
         let _ = self.hub.send(Input::Folder(thread, answer).into()).await;
         match cwd.await {
-            Ok(Some(cwd)) => self.open(&mut self.lock(), caller, thread, cwd.as_ref(), size),
-            Ok(None) => caller.reply(Err(error(ErrorCode::NotFound))),
+            Ok(Ok(cwd)) => self.open(&mut self.lock(), caller, thread, cwd.as_ref(), size),
+            Ok(Err(error)) => caller.reply(Err(error)),
             Err(_) => caller.reply(Err(error(ErrorCode::Stopping))),
         }
     }
@@ -212,8 +222,8 @@ impl Terminals {
             });
             match started {
                 Ok((pty, running)) => {
-                    inner.running.retain(|thread| !thread.is_finished());
-                    inner.running.push(running);
+                    inner.running.retain(|(_, thread)| !thread.is_finished());
+                    inner.running.push((thread, running));
                     inner.all.insert(thread, Terminal::Up { tell, pty });
                 }
                 Err(error) => return caller.reply(Err(session::failed(error))),
@@ -281,17 +291,29 @@ impl Terminals {
     pub fn stop(&self) {
         let mut inner = self.lock();
         inner.stopped = true;
-        for terminal in inner.all.values() {
-            if let Terminal::Up { tell, .. } = terminal {
-                let _ = tell.send(Command::End);
-            }
-        }
+        inner.end(|_| true);
     }
 
     /// Until nothing of them is left.
     pub fn wait(&self) {
+        self.wait_for(|_| true);
+    }
+
+    /// Ends the shells of these threads, unless one of them runs something.
+    pub fn clear(&self, threads: &[ThreadId]) -> bool {
+        if self.busy().iter().any(|thread| threads.contains(thread)) {
+            return false;
+        }
+        self.lock().end(|thread| threads.contains(&thread));
+        self.wait_for(|thread| threads.contains(&thread));
+        true
+    }
+
+    fn wait_for(&self, which: impl Fn(ThreadId) -> bool) {
         let until = Instant::now() + 3 * shell::GRACE;
-        while self.lock().running.iter().any(|t| !t.is_finished()) && Instant::now() < until {
+        let runs =
+            |(thread, running): &(_, JoinHandle<()>)| which(*thread) && !running.is_finished();
+        while self.lock().running.iter().any(runs) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
     }

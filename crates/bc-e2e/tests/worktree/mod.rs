@@ -1,4 +1,6 @@
 use crate::support::*;
+use crate::terminal::{Terminal, with_shells};
+use bc_proto::terminal::Call as Do;
 use bc_proto::*;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -164,6 +166,47 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
     let gone = "The worktree of this thread is gone, and so is its branch other.";
     assert_eq!(error, gone);
     assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+    home.stop(true);
+}
+
+#[test]
+fn a_shell_in_a_worktree_keeps_it_while_it_runs_something_and_ends_with_it_otherwise() {
+    let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
+    let mut w = home.spawn(with_shells(&home));
+    let project = w.project(&home);
+    w.call(start(1, project));
+    w.ended();
+    let folder = home.path("project--worktrees/arruma-o-login-ja");
+    let mut t = Terminal::open(&home);
+    let old = t.number("shell", "echo shell=$$");
+    let works_in = |shell: i32| fs::read_link(format!("/proc/{shell}/cwd")).unwrap();
+    assert_eq!(works_in(old), folder);
+
+    // An agent that waits for a message leaves, but a program does not.
+    t.number("front", "sh -c 'echo front=1; read line'");
+    let error = w.result(Call::RemoveWorktree { thread: T }).unwrap_err();
+    let why = "A program still runs in a terminal of this worktree.";
+    assert_eq!((error.code, &*error.message), (ErrorCode::Busy, why));
+    assert!(folder.join("order").exists());
+    t.run("");
+    t.number("back", "echo back=1");
+    assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
+    assert!(gone(old) && !folder.exists());
+    t.ended();
+
+    let open = Call::Terminal {
+        thread: T,
+        call: Do::Open(crate::terminal::SIZE),
+    };
+    let error = w.result(open).unwrap_err();
+    let why = "Its worktree is removed. The next message brings it back.";
+    assert_eq!((error.code, &*error.message), (ErrorCode::Busy, why));
+    home.write("a/script", "in m2\nout begin\nout read\nout done\neof");
+    w.call(send(2, 1));
+    w.ended();
+    let new = Terminal::open(&home).number("shell", "echo shell=$$");
+    assert_ne!(new, old);
+    assert_eq!(works_in(new), folder);
     home.stop(true);
 }
 

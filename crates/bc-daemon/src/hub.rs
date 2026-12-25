@@ -332,8 +332,8 @@ impl Hub {
                 self.answer(token, move || pictures.data(id, small).map(Reply::Data))
             }
             Out::Git(job) => {
-                let scratch = self.scratch.clone();
-                self.blocking(move || job.run(scratch))
+                let (scratch, terminals) = (self.scratch.clone(), self.terminals.clone());
+                self.blocking(move || job.run(scratch, |threads| terminals.clear(threads)))
             }
             Out::Phones(on) => {
                 let before = self.phones.take();

@@ -37,20 +37,21 @@ fn a_shell_that_runs_something_is_not_interrupted() {
     assert!(c.stopping);
 }
 
+/// Nobody answers when the daemon stops.
+pub fn folder(c: &mut Core, thread: ThreadId) -> Option<Result<String, CallError>> {
+    let (answer, mut asked) = oneshot::channel();
+    c.apply(Input::Folder(thread, answer));
+    asked.try_recv().ok()
+}
+
 #[test]
 fn where_a_shell_starts() {
     let mut c = started();
-    let mut folder = |thread| {
-        let (answer, mut asked) = oneshot::channel();
-        c.apply(Input::Folder(thread, answer));
-        let folder = asked.try_recv();
-        c.apply(Input::Stop(None, thread == T));
-        folder
-    };
-    assert_eq!(folder(T), Ok(Some("/p".into())));
-    assert_eq!(folder(ThreadId(99)), Ok(None));
-    // It stops by now.
-    assert!(folder(T).is_err());
+    assert_eq!(folder(&mut c, T), Some(Ok("/p".into())));
+    let unknown = folder(&mut c, ThreadId(99)).unwrap().unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+    c.apply(Input::Stop(None, false));
+    assert_eq!(folder(&mut c, T), None);
 }
 
 #[test]

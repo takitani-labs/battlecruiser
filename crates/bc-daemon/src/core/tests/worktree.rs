@@ -1,3 +1,4 @@
+use super::shells::folder;
 use super::*;
 
 const NEW: Place = Place::NewIn(P);
@@ -227,6 +228,7 @@ fn a_worktree_goes_when_its_agent_has_left() {
     let job = Job::Remove {
         thread: T,
         worktree: worktree(),
+        inside: vec![T],
     };
     assert_eq!(jobs(&out), [&job]);
     assert_eq!(reply(c.call_as(1, remove()), 1), twice);
@@ -354,6 +356,7 @@ fn a_worktree_stays_while_somebody_works_in_it() {
     c.ev(Event::Background(vec![]));
 
     // Its folder can be a project of its own, with other threads. One starts while the agent is on its way out.
+    let mut other = Reply::Done;
     for (n, path, busy) in [
         (2, "/r--worktrees/fix-it-2", false),
         (3, "/r--worktrees/fix-it", true),
@@ -363,7 +366,7 @@ fn a_worktree_stays_while_somebody_works_in_it() {
             panic!()
         };
         assert_eq!(answers(&c.call_as(9, remove())), []);
-        c.ok(Call::Start {
+        other = c.ok(Call::Start {
             request: req(n),
             project,
             config: config(A),
@@ -384,6 +387,40 @@ fn a_worktree_stays_while_somebody_works_in_it() {
         }
     }
     assert_eq!(c.active.len(), 2);
+
+    // The shells of both can be there.
+    let Reply::Thread(other) = other else {
+        panic!()
+    };
+    c.apply(Input::Exit(other, crashed()));
+    let out = c.call_as(9, remove());
+    let [Job::Remove { inside, .. }] = jobs(&out)[..] else {
+        panic!()
+    };
+    assert_eq!(inside.len(), 2);
+    assert!(inside.contains(&T) && inside.contains(&other));
+}
+
+#[test]
+fn no_shell_starts_in_a_worktree_that_goes_or_is_gone() {
+    let said = |c: &mut Core| folder(c, T).unwrap().map_err(|error| error.message);
+    let there = Ok("/r--worktrees/fix-it/app".into());
+    let mut c = waiting();
+    let unknown = folder(&mut c, T).unwrap().unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+    c = rested();
+    assert_eq!(said(&mut c), there);
+    c.call_as(9, remove());
+    let goes = "This worktree is already being removed.";
+    assert_eq!(said(&mut c), Err(goes.into()));
+    c.exit();
+    assert_eq!(said(&mut c), Err(goes.into()));
+    c.apply(removed("fix-it"));
+    let gone = "Its worktree is removed. The next message brings it back.";
+    assert_eq!(said(&mut c), Err(gone.into()));
+    c.call_as(1, send(2, A));
+    c.apply(branch("fix-it"));
+    assert_eq!(said(&mut c), there);
 }
 
 #[test]
