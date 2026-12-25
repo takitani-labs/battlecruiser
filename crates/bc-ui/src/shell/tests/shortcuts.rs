@@ -114,11 +114,11 @@ use bc_proto::{
     PendingState, Question, RequestId, Transcript, Turn, TurnId,
 };
 
-const ONE: ThreadId = ThreadId(1);
-const TWO: ThreadId = ThreadId(2);
+pub(super) const ONE: ThreadId = ThreadId(1);
+pub(super) const TWO: ThreadId = ThreadId(2);
 
 impl Fixture {
-    fn opened(&self, thread: ThreadId, t: Transcript, cx: &mut VisualTestContext) {
+    pub(super) fn opened(&self, thread: ThreadId, t: Transcript, cx: &mut VisualTestContext) {
         loop {
             let (id, call) = next_call(&self.sent);
             match call {
@@ -257,7 +257,7 @@ fn clicking_a_waiting_thread_shows_its_question_without_stealing_focus(cx: &mut 
         }),
         cx,
     );
-    click(cx, 50., 98.);
+    click(cx, 50., 140.);
     assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
     let question = Question {
         header: "Indentation".into(),

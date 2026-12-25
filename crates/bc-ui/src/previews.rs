@@ -1,11 +1,12 @@
 use crate::picture;
 use crate::store::{CallFailed, Link, Store, StoreEvent};
-use crate::theme::Themed as _;
+use crate::theme::{CONTROL, Themed as _};
+use crate::widgets::icon;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{Call, ErrorCode, Picture, PictureId, Reply};
 use gpui::{
     App, AppContext as _, Context, Div, Entity, ObjectFit, ParentElement as _, RenderImage,
-    Styled as _, StyledImage as _, Task, Window, canvas, div, img,
+    Styled as _, StyledImage as _, Task, Window, canvas, div, img, prelude::FluentBuilder as _, px,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -157,13 +158,18 @@ impl Previews {
                 .inset_0(),
             );
         match self.entries.get(&id).map(|e| &e.state) {
-            Some(State::Ready(image)) => area.child(img(image.clone()).size_full().object_fit(fit)),
+            Some(State::Ready(image)) => area.child(
+                img(image.clone())
+                    .size_full()
+                    .object_fit(fit)
+                    .when(!matches!(view, View::Dialog), |i| i.rounded(px(CONTROL))),
+            ),
             Some(State::Missing) => area
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(p.text_3)
-                .child("×"),
+                .child(icon("icons/circle-x.svg", 16., p.text_3)),
             _ => area,
         }
     }

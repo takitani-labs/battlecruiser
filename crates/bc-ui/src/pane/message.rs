@@ -74,6 +74,10 @@ impl Draft {
         self.tiles.iter().filter_map(Tile::kept)
     }
 
+    pub fn is_blank(&self) -> bool {
+        self.tiles.is_empty() && self.text.chars().all(char::is_whitespace)
+    }
+
     pub fn prompt(&self) -> Prompt {
         Prompt {
             text: self.text.to_string(),
@@ -398,8 +402,15 @@ impl Pane {
         self.close_if_saved(window, cx);
     }
 
-    pub(super) fn edit(&mut self, place: Place, text: Rope, cx: &mut Context<Self>) {
+    pub(super) fn edit(
+        &mut self,
+        place: Place,
+        text: Rope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.local.entry(place).or_default().draft.edit(text);
+        self.sync_settings(window, cx);
         self.forget_refusal();
         cx.notify();
         if matches!(self.close, Close::Waiting { .. }) {
@@ -448,7 +459,7 @@ impl Pane {
     fn not_saved(&mut self, place: Place, why: String, cx: &mut Context<Self>) {
         self.local.entry(place).or_default().draft.refused = Some(why);
         if matches!(self.close, Close::Waiting { .. }) {
-            self.close = Close::Refused;
+            self.refuse(Close::Refused, cx);
         }
         cx.notify();
     }
@@ -639,7 +650,7 @@ impl Pane {
                     {
                         format!(
                             "This thread now runs on {}. Send again to use it.",
-                            account.name
+                            store.label(account)
                         )
                     }
                     // With what comes back it is another message.

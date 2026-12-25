@@ -1,4 +1,5 @@
 use super::Draw;
+use crate::theme::MONO_FONT;
 use crate::transcript::body::Content;
 use crate::transcript::rows::Kind;
 use gpui::{
@@ -16,6 +17,7 @@ impl Draw<'_, '_> {
         let text = self.row.text();
         let selected = self.view.selection.selected(self.ix, text.len());
         let mut spans = vec![];
+        let mut code = vec![];
         let mut paint = |r: Range<usize>, style: HighlightStyle| {
             let start = r.start.max(part.start);
             let end = r.end.min(part.end);
@@ -45,10 +47,15 @@ impl Draw<'_, '_> {
         if let Some(segment) = self.row.segment() {
             for (range, s) in &segment.text.spans {
                 paint(at..range.start, HighlightStyle::default());
+                let start = range.start.max(part.start);
+                let end = range.end.min(part.end);
+                if s.code && start < end {
+                    code.push((start - part.start..end - part.start, MONO_FONT.into()));
+                }
                 paint(
                     range.clone(),
                     HighlightStyle {
-                        font_weight: s.bold.then_some(FontWeight::BOLD),
+                        font_weight: s.bold.then_some(FontWeight::SEMIBOLD),
                         font_style: s.italic.then_some(FontStyle::Italic),
                         underline: s.link.is_some().then_some(UnderlineStyle {
                             thickness: px(1.),
@@ -59,7 +66,7 @@ impl Draw<'_, '_> {
                             thickness: px(1.),
                             color: None,
                         }),
-                        background_color: s.code.then_some(self.p.panel),
+                        background_color: s.code.then_some(self.p.code),
                         ..Default::default()
                     },
                 );
@@ -94,7 +101,7 @@ impl Draw<'_, '_> {
             paint(
                 i..at,
                 HighlightStyle {
-                    background_color: Some(self.p.panel),
+                    background_color: Some(self.p.fill),
                     ..Default::default()
                 },
             );
@@ -103,7 +110,9 @@ impl Draw<'_, '_> {
         let Some(s) = text.get(part.clone()) else {
             return div();
         };
-        let text = StyledText::new(s).with_highlights(spans);
+        let text = StyledText::new(s)
+            .with_highlights(spans)
+            .with_font_family_overrides(code);
         let layout = text.layout().clone();
         div()
             .relative()
