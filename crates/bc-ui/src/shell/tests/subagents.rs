@@ -5,8 +5,8 @@ use crate::panel::subagents::Subagents;
 use crate::panel::{Tab, subagents};
 use crate::transcript::TranscriptEvent;
 use bc_proto::{
-    Activity, Append, CallError, Change, Content, End, ErrorCode, Item, ItemId, Outcome, Page,
-    Status, Subagent, Subagents as News, Tool, ToolKind, Transcript, Turn, TurnId,
+    Activity, Append, CallError, Change, Content, End, ErrorCode, Item, ItemId, Live, Outcome,
+    Page, Status, Subagent, Subagents as News, Tool, ToolKind, Transcript, Turn, TurnId,
 };
 use gpui::{Bounds, Pixels, ScrollDelta, ScrollWheelEvent};
 use std::cell::Cell;
@@ -422,7 +422,7 @@ fn the_path_keeps_something_of_every_step(cx: &mut TestAppContext) {
     });
     let (app, cx) = open(cx, WIDE, &all);
     key(cx, KEY);
-    // As it opens, and as narrow as it gets.
+    // As narrow as a window makes it, and as somebody can.
     for width in [480., 360.] {
         app.shell.update(cx, |s, cx| {
             s.panel.width = px(width);
@@ -750,6 +750,65 @@ fn a_hidden_tab_lets_go_of_everything(cx: &mut TestAppContext) {
     assert_eq!(app.tab(cx), Some(Tab::Subagents));
     app.push(ServerMsg::Thread(thread(1)), cx);
     assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
+}
+
+#[gpui::test]
+fn escapes_from_two_deep_stop_nothing(cx: &mut TestAppContext) {
+    let all = [agent(2000, 0, RUNS), agent(3000, 2000, RUNS)];
+    for size in [WIDE, TILED] {
+        let (app, cx) = open(cx, size, &all);
+        let live = Live {
+            activity: Activity::Working,
+            ..Default::default()
+        };
+        app.live(live, cx);
+        key(cx, &format!("{KEY} enter"));
+        app.give(2000, inside(2000, Some(&all[1])), cx);
+        key(cx, &format!("home{} enter", " down".repeat(31)));
+        app.give(3000, inside(3000, None), cx);
+        app.asked();
+        let stop = Call::Stop {
+            thread: ONE,
+            force: false,
+        };
+        key(cx, "escape escape");
+        focused(cx, "Input");
+        key(cx, "escape");
+        focused(cx, context::COMPOSER);
+        key(cx, "escape");
+        assert!(!app.asked().contains(&stop));
+        key(cx, "ctrl-.");
+        assert_eq!(app.asked(), [stop]);
+    }
+}
+
+#[gpui::test]
+fn after_another_thread_the_tab_begins_with_its_list(cx: &mut TestAppContext) {
+    let all = [agent(2000, 0, RUNS), agent(2001, 0, RUNS)];
+    let (app, cx) = open(cx, TILED, &all);
+    key(cx, &format!("{KEY} down enter"));
+    app.give(2001, inside(2001, None), cx);
+    key(cx, "home down down");
+    key(cx, "ctrl-2");
+    assert_eq!(app.showing(cx), Some(Showing::Thread(TWO)));
+    assert_eq!(app.tab(cx), None);
+    assert!(app.asked().contains(&Call::Close {
+        thread: ThreadId(2001)
+    }));
+    assert!(place(cx, "transcript").is_some());
+    key(cx, "ctrl-1");
+    let again = Reply::Opened(having(&all));
+    app.answer(Call::Open { thread: ONE }, again, cx);
+    assert_eq!(app.tab(cx), None);
+    resize(cx, WIDE);
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    focused(cx, context::COMPOSER);
+    let view = app.agents(cx);
+    let (inside, mark) = view.read_with(cx, |v, cx| (v.inside().is_some(), v.cursor(cx)));
+    assert_eq!((inside, mark), (false, Some(ItemId(2000))));
+    assert!(!app.asked().contains(&Call::Open {
+        thread: ThreadId(2001)
+    }));
 }
 
 #[gpui::test]

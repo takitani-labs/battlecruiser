@@ -221,7 +221,7 @@ impl Pane {
                         .is_some_and(|t| t.live.asks.is_empty())
                     && this.running(cx)
                 {
-                    if !keys::held(cx) {
+                    if !keys::held(cx) && keys::leaving(cx).is_none() {
                         this.stop_turn(cx);
                     }
                 } else {
