@@ -736,6 +736,17 @@ fn the_header_and_the_sidebar_show_a_worktree(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn whoever_points_at_a_branch_sees_all_of_its_name(cx: &mut TestAppContext) {
+    const WHOLE: &str = "whole let-people-sign-in-with-a-link-retry";
+    let (app, cx) = open(cx, TILED);
+    app.has(worktree("let-people-sign-in-with-a-link-retry", false), cx);
+    let at = cx.debug_bounds("branch").unwrap().center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    wait(cx, Duration::from_secs(1));
+    assert!(cx.debug_bounds(WHOLE).is_some());
+}
+
+#[gpui::test]
 fn the_header_says_that_a_worktree_is_removed_whatever_the_title(cx: &mut TestAppContext) {
     let (app, cx) = open(cx, TILED);
     app.has(worktree("x", false), cx);

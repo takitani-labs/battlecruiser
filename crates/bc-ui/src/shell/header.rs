@@ -3,6 +3,8 @@ use crate::format::{branch, short_path};
 use crate::theme::BAR;
 use crate::widgets::avatar;
 use bc_proto::{Project, Worktree};
+use gpui::{SharedString, StyledText};
+use gpui_component::tooltip::Tooltip;
 
 /// The most that the name of a project takes from the title.
 const PROJECT: f32 = 180.;
@@ -16,6 +18,19 @@ fn place(worktree: Option<&Worktree>, project: Option<&Project>) -> Option<Strin
         Some(worktree) => Some(short_path(&worktree.folder)),
         None => project.map(|project| short_path(&project.path)),
     }
+}
+
+/// One line without its middle when there is no room: branches differ at their ends.
+fn ends(name: StyledText) -> Div {
+    let line = div().min_w_0().overflow_hidden().whitespace_nowrap();
+    line.text_ellipsis_middle().child(name)
+}
+
+fn whole(name: SharedString) -> Tooltip {
+    Tooltip::element(move |_, _| {
+        let name = name.clone();
+        div().debug_selector(|| format!("whole {name}")).child(name)
+    })
 }
 
 impl Shell {
@@ -59,7 +74,9 @@ impl Shell {
                     .child(t.title.clone())
             }))
             .children(worktree.map(|worktree| {
+                let name = SharedString::from(branch(worktree).to_owned());
                 div()
+                    .id("branch")
                     .debug_selector(|| "branch".into())
                     // What the title leaves. A title that shrinks with it loses a word for a fraction of a pixel.
                     .flex_grow_1()
@@ -71,7 +88,8 @@ impl Shell {
                     .t12()
                     .text_color(p.text_2)
                     .child(icon("bc/worktree.svg", 14., p.text_2))
-                    .child(div().cut().child(branch(worktree).to_owned()))
+                    .child(ends(StyledText::new(name.clone())))
+                    .tooltip(move |window, cx| whole(name.clone()).build(window, cx))
             }));
         // It has a second line, out of sight, for the path when there is no room for it.
         let names = div()
@@ -142,4 +160,26 @@ fn a_folder_that_is_gone_is_not_shown() {
         "/work/studio--worktrees/x"
     );
     assert_eq!(place(Some(worktree(true))), None);
+}
+
+#[gpui::test]
+fn a_branch_without_room_keeps_both_of_its_ends(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    let mut shown = |width: f32| {
+        let name = StyledText::new("let-people-sign-in-retry");
+        let layout = name.layout().clone();
+        let space = gpui::size(px(width), px(20.));
+        cx.draw(gpui::Point::default(), space, |_, _| {
+            div().w(px(width)).flex().child(ends(name))
+        });
+        layout.text()
+    };
+    assert_eq!(shown(1000.), "let-people-sign-in-retry");
+    let cut = shown(120.);
+    let (first, last) = cut.split_once('\u{2026}').unwrap();
+    assert!(first.len() > 2 && last.len() > 2, "{cut}");
+    assert!(
+        "let-people".starts_with(first) && "in-retry".ends_with(last),
+        "{cut}"
+    );
 }
