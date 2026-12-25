@@ -227,11 +227,12 @@ fn arguments_and_environment_of_every_agent() {
 /// Which of these variables OpenCode gets, with this in the file.
 fn kept(names: &[&str], file: &str, settings: &str) -> Vec<String> {
     let temp = tempfile::tempdir().unwrap();
-    let person = temp.path();
+    let person = temp.path().join("me");
     write(person.join("bin/opencode"));
-    write(person.join(file));
-    fs::write(person.join(file), settings).unwrap();
-    let mut spec = spec(person, ".local/share/opencode");
+    write(temp.path().join(file));
+    fs::write(temp.path().join(file), settings).unwrap();
+    let mut spec = spec(&person, ".local/share/opencode");
+    spec.cwd = temp.path().join("work/client");
     spec.env = spec.env.into_iter().take(2).collect();
     spec.env
         .extend(names.iter().map(|name| (name.into(), "x".into())));
@@ -267,21 +268,20 @@ fn a_service_in_the_settings_of_opencode_gets_its_key() {
     }}"#;
     let names = ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "HF_TOKEN"];
     for file in [
-        ".config/opencode/opencode.json",
-        ".config/opencode/opencode.jsonc",
-        "opencode.json",
-        "project/opencode.json",
-        "project/opencode.jsonc",
-        "project/.opencode/opencode.json",
-        "project/.opencode/opencode.jsonc",
+        "me/.config/opencode/opencode.json",
+        "me/.config/opencode/opencode.jsonc",
+        "work/client/opencode.json",
+        "work/opencode.jsonc",
+        "work/client/.opencode/opencode.json",
+        "work/.opencode/opencode.jsonc",
     ] {
         let left = kept(&names, file, settings);
         assert_eq!(left, ["OPENROUTER_API_KEY", "HF_TOKEN"], "{file}");
     }
-    assert_eq!(kept(&names, "project/notes.txt", settings), [""; 0]);
+    assert_eq!(kept(&names, "work/client/notes.txt", settings), [""; 0]);
     // Only where it is the whole name.
     let longer = r#"{"apiKey":"{env:MY_HF_TOKEN}{env:HF_TOKEN_OF_MINE}"}"#;
-    assert_eq!(kept(&names, "opencode.json", longer), [""; 0]);
+    assert_eq!(kept(&names, "work/opencode.json", longer), [""; 0]);
 }
 
 #[test]

@@ -287,6 +287,7 @@ fn a_long_text_after_the_turn_keeps_its_code_whole() {
         ("  ~~~\n", "  ~~~\n"),
         ("````md\n```\n", "````\n"),
         ("- one\n  ```\n~~~\n", "  ```\n"),
+        ("```\n```rust\n", "```\n"),
     ] {
         let mut whole = begin.to_owned();
         for n in 0..2000 {
@@ -294,8 +295,18 @@ fn a_long_text_after_the_turn_keeps_its_code_whole() {
         }
         whole.push_str(end);
         for n in 0..400 {
-            whole.push_str(&format!("Line {n} é.\n"));
+            whole.push_str(&format!("``Line {n}`` é.\n"));
         }
+        // While the turn lasts it is one row that grows.
+        let mut talk = Talk::first("opencode");
+        talk.update(chunk("m", "Look:\n"));
+        talk.update(chunk("m", &whole));
+        let more = Event::Append {
+            key: Key(1),
+            text: "More.\nAnd more.".into(),
+        };
+        assert_eq!(talk.update(chunk("m", "More.\nAnd more.")), [more]);
+
         let mut talk = Talk::first("opencode");
         talk.update(chunk("m", "Look:\n"));
         talk.completed();
@@ -460,6 +471,13 @@ fn what_the_agent_does_by_itself_can_fail() {
         // In a turn of the person the answer says it.
         assert_eq!(failed(&mut talk), []);
         assert_eq!(turns(talk.completed()), [over(Outcome::Completed)]);
+        // It tries again after an error that is not the end.
+        let again = json!({"sessionUpdate":"retry_state","error":error});
+        assert_eq!(talk.grok(again), []);
+        // The rest of what was stopped comes while the conversation closes.
+        talk.update(call("d"));
+        talk.told(Command::Interrupt);
+        assert_eq!(failed(&mut talk), []);
     }
 }
 

@@ -72,6 +72,16 @@ fn a_message_is_read_when_the_agent_is_done_with_what_it_does_by_itself() {
         talk.update(done(id));
         assert_eq!(talk.rests("muse"), []);
     }
+    // So is one that it asks about first.
+    let ask = permission(9.into(), &[("allow_once", "a".into())]);
+    own(&mut talk);
+    assert_eq!(talk.says(ask)[0], started(true));
+    talk.told(Command::Answer {
+        ask: "9".into(),
+        answer: Answer::Allow,
+    });
+    talk.update(done("c"));
+    talk.rests("muse");
     own(&mut talk);
     assert_eq!(talk.rests("muse"), []);
     assert_eq!(turns(talk.update(call("g"))), read(2));
@@ -95,9 +105,12 @@ fn a_command_that_is_over_brings_the_agent_to_work_before_the_message() {
         talk
     };
     let mut talk = begin();
+    talk.update(chunk("l", "It runs there."));
     talk.completed();
     talk.update(done("a"));
     assert_eq!(talk.message(2), []);
+    // About the last turn.
+    assert_eq!(talk.rests("muse"), []);
     assert_eq!(
         turns(talk.update(chunk("m", "It is over."))),
         [started(true)]
