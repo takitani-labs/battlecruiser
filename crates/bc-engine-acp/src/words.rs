@@ -3,8 +3,8 @@ use bc_engine::{Cx, Event, Key, NewPart};
 use bc_proto::{Content, Format, Notice, Status, Tool, ToolKind};
 use serde_json::Value;
 
-/// A notice is written again for each piece that comes, so a long one goes on in another.
-const NOTICE: usize = 4000;
+/// A row that ended is written again for each piece that still comes, so a long text goes on in another.
+const LATE: usize = 4000;
 
 /// What the agent writes. It comes in pieces, and nothing says which is the last.
 #[derive(Default)]
@@ -18,14 +18,14 @@ struct Open {
     message: String,
     key: Option<Key>,
     text: String,
+    /// How it ended with its turn.
+    ended: Option<Status>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
     Text,
     Thinking,
-    /// Outside of a turn.
-    Notice,
 }
 
 impl Kind {
@@ -33,10 +33,6 @@ impl Kind {
         match self {
             Self::Text => Content::Text(text),
             Self::Thinking => Content::Thinking(text),
-            Self::Notice => Content::Notice(Notice::Said {
-                warning: false,
-                text,
-            }),
         }
     }
 }
@@ -46,11 +42,12 @@ impl Words {
         if text.is_empty() {
             return;
         }
-        if self
-            .open
-            .as_ref()
-            .is_some_and(|open| open.kind != kind || open.message != message)
-        {
+        let more = |open: &Open| {
+            open.kind == kind
+                && open.message == message
+                && !(open.ended.is_some() && message.is_empty())
+        };
+        if !self.open.as_ref().is_some_and(more) {
             self.close(Status::Done, cx);
         }
         let open = self.open.get_or_insert_with(|| Open {
@@ -58,9 +55,10 @@ impl Words {
             message: message.into(),
             key: None,
             text: String::new(),
+            ended: None,
         });
         open.text.push_str(text);
-        if let Some(key) = open.key.filter(|_| kind != Kind::Notice) {
+        if let Some(key) = open.key.filter(|_| open.ended.is_none()) {
             cx.events.push(Event::Append {
                 key,
                 text: text.into(),
@@ -77,35 +75,52 @@ impl Words {
         cx.events.push(Event::Item {
             key,
             parent: None,
-            status: if kind == Kind::Notice {
-                Status::Done
-            } else {
-                Status::Running
-            },
+            status: open.ended.unwrap_or(Status::Running),
             content: kind.content(open.text.clone()),
             parts: None,
         });
-        if kind == Kind::Notice && open.text.len() > NOTICE {
-            self.open = None;
+        if open.ended.is_some() && open.text.len() > LATE {
+            open.key = None;
+            open.text.clear();
         }
     }
 
+    /// Whether the agent has begun to write and did nothing else since.
+    pub fn writes(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| open.kind == Kind::Text && open.key.is_some())
+    }
+
+    /// Whether this is more of what it wrote at the end of the last turn.
+    pub fn late(&self, kind: Kind, message: &str) -> bool {
+        let late =
+            |open: &Open| open.ended.is_some() && open.kind == kind && open.message == message;
+        !message.is_empty() && self.open.as_ref().is_some_and(late)
+    }
+
     pub fn close(&mut self, status: Status, cx: &mut Cx) {
-        if let Some(open) = self.open.take()
-            && let Some(key) = open.key.filter(|_| open.kind != Kind::Notice)
-        {
-            cx.events.push(Event::Item {
-                key,
-                parent: None,
-                status,
-                content: open.kind.content(open.text),
-                parts: None,
-            });
+        self.end(status, cx);
+        self.open = None;
+    }
+
+    fn end(&mut self, status: Status, cx: &mut Cx) {
+        if let Some(open) = self.open.as_mut().filter(|open| open.ended.is_none()) {
+            open.ended = Some(status);
+            if let Some(key) = open.key {
+                cx.events.push(Event::Item {
+                    key,
+                    parent: None,
+                    status,
+                    content: open.kind.content(open.text.clone()),
+                    parts: None,
+                });
+            }
         }
     }
 
     pub fn end_turn(&mut self, status: Status, cx: &mut Cx) {
-        self.close(status, cx);
+        self.end(status, cx);
         self.plan = None;
     }
 

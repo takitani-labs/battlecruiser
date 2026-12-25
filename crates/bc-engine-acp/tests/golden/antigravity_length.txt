@@ -2,8 +2,8 @@
 < {"message":"8b766e43-82cc-45f5-b884-89d81e21a662","text":"SCENE LENGTH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"d985d50e-db89-4a87-8aeb-56086a97d90c","prompt":[{"type":"text","text":"SCENE LENGTH please"}]}}
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [] gemini-4-hydrogen "Gemini 4 Hydrogen" [] gemini-4-argon "Gemini 4 Argon" [] gemini-3.8-flash "Gemini 3.8 Flash" [] gemini-3.7-flash "Gemini 3.7 Flash" []
 Session("d985d50e-db89-4a87-8aeb-56086a97d90c")
-Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
 TurnStarted { by_agent: false }
 Read(8b766e43-82cc-45f5-b884-89d81e21a662)
 #1 Running Text("This ")

@@ -1,0 +1,41 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"f23976f8-198d-4760-96f5-4a03b9fd9fb1","text":"SCENE BACKSLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d53e82c72fferQ7r4StBHqiVUy","prompt":[{"type":"text","text":"SCENE BACKSLOW please"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [] opencode/big-pickle "OpenCode / Big Pickle" [] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" []
+Session("ses_d53e82c72fferQ7r4StBHqiVUy")
+TurnStarted { by_agent: false }
+Read(f23976f8-198d-4760-96f5-4a03b9fd9fb1)
+#1 Running shell Command "Run" "" ""
+#1 Running shell Command "Run" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+#1 Running shell Command "Run" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+Background(["sleep 5; echo finished > /home/me/project/late.txt; echo finished"])
+#2 Running Text("It ")
++2 "runs in the background."
+#2 Done Text("It runs in the background.")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Text("Working ")
+#1 Done shell Command "Run" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" ""
+Background([])
+#3 Done Text("Working ")
+TurnEnded(Completed)
+< {"message":"51158e63-a5ea-4e72-8d79-6101e1b72235","text":"SCENE HELLO second","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d53e82c72fferQ7r4StBHqiVUy","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+TurnStarted { by_agent: false }
+Read(51158e63-a5ea-4e72-8d79-6101e1b72235)
+< {"message":"c53f224f-37c4-44eb-b778-6dca105e7a96","text":"SCENE HELLO third","pictures":[]}
+#3 Done Text("Working on it ")
+#3 Done Text("Working on it and ")
+#3 Done Text("Working on it and done with it.")
+#4 Running Text("Hello ")
++4 "there."
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"ses_d53e82c72fferQ7r4StBHqiVUy","prompt":[{"type":"text","text":"SCENE HELLO third"}]}}
+#4 Done Text("Hello there.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(c53f224f-37c4-44eb-b778-6dca105e7a96)
+#5 Running Text("Hello ")
++5 "there."
+#5 Done Text("Hello there.")
+TurnEnded(Completed)

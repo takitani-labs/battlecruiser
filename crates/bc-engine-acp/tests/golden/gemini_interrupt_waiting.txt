@@ -2,10 +2,10 @@
 < {"message":"a3f8e5e5-22ba-4b66-ac69-1988c49f2a43","text":"SCENE SLOW please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"485c4e6a-7e70-48cc-a849-a3a3a0742f5d","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
-Session("485c4e6a-7e70-48cc-a849-a3a3a0742f5d")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(a3f8e5e5-22ba-4b66-ac69-1988c49f2a43)
+Session("485c4e6a-7e70-48cc-a849-a3a3a0742f5d")
 #1 Running Text("This ")
 +1 "takes a while."
 #1 Done Text("This takes a while.")

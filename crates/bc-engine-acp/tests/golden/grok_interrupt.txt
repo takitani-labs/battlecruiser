@@ -2,8 +2,8 @@
 < {"message":"eafa1746-ce8d-4c5e-8f00-de31a5fb7cfe","text":"SCENE SLOW please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa50-4a7f-7133-b2e5-e478b9171078","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
-Session("01a2aa50-4a7f-7133-b2e5-e478b9171078")
 Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa50-4a7f-7133-b2e5-e478b9171078")
 TurnStarted { by_agent: false }
 Read(eafa1746-ce8d-4c5e-8f00-de31a5fb7cfe)
 #1 Running Text("This ")

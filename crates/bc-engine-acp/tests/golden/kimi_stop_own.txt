@@ -1,0 +1,34 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"25aa177d-42f0-4ea4-b610-12d1fa239706","text":"SCENE BACKSLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8"}}
+Models scripted "scripted-1" [off on] other "scripted-2" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8","prompt":[{"type":"text","text":"SCENE BACKSLOW please"}]}}
+Session("session_d3c8bb54-375b-476b-8780-b11d19c919a8")
+TurnStarted { by_agent: false }
+Read(25aa177d-42f0-4ea4-b610-12d1fa239706)
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+Background(["Wait a bit"])
+#2 Running Text("It ")
++2 "runs in the background."
+#2 Done Text("It runs in the background.")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Text("Working ")
+< "interrupt"
+> {"jsonrpc":"2.0","id":5,"method":"session/close","params":{"sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8"}}
+#3 Stopped Text("Working ")
+TurnEnded(Stopped)
+#1 Stopped Bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" ""
+Background([])
+< {"message":"e44a0a24-74d0-423c-a59a-c5cb4008a78a","text":"SCENE HELLO second","pictures":[]}
+> {"jsonrpc":"2.0","id":6,"method":"session/resume","params":{"sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8","cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":7,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8"}}
+> {"jsonrpc":"2.0","id":8,"method":"session/prompt","params":{"sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+TurnStarted { by_agent: false }
+Read(e44a0a24-74d0-423c-a59a-c5cb4008a78a)
+#4 Running Text("Hello ")
++4 "there."
+#4 Done Text("Hello there.")
+TurnEnded(Completed)

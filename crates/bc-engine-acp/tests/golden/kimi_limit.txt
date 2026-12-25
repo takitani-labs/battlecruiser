@@ -2,9 +2,9 @@
 < {"message":"ec4bddbb-ef9b-4185-8c37-275f03511daf","text":"SCENE LIMIT please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d2efb35f-a25c-4c6a-b0c9-c9ef35ac7948"}}
-Session("session_d2efb35f-a25c-4c6a-b0c9-c9ef35ac7948")
-Models scripted "scripted-1" [off on] other "scripted-2" [off on]
+Models scripted "scripted-1" [off on] other "scripted-2" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_d2efb35f-a25c-4c6a-b0c9-c9ef35ac7948","prompt":[{"type":"text","text":"SCENE LIMIT please"}]}}
+Session("session_d2efb35f-a25c-4c6a-b0c9-c9ef35ac7948")
 TurnStarted { by_agent: false }
 Read(ec4bddbb-ef9b-4185-8c37-275f03511daf)
 #1 Running Text("Model request failed; retrying (attempt 2) · in 1s · rate_limit · 429 · You have reached your usage limit for this billing cycle.\n\n")

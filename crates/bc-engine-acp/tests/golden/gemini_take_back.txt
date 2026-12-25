@@ -2,10 +2,10 @@
 < {"message":"7e389b51-a2d8-4306-8968-f37f0304860b","text":"SCENE TALK please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"39d4757f-276e-4995-80ad-03066dc17e38","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
-Session("39d4757f-276e-4995-80ad-03066dc17e38")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(7e389b51-a2d8-4306-8968-f37f0304860b)
+Session("39d4757f-276e-4995-80ad-03066dc17e38")
 #1 Running Text("One ")
 < {"message":"b5bc1699-d5e4-4051-9345-5cdbc61ba4f5","text":"SCENE HELLO second","pictures":[]}
 < {"take_back":"b5bc1699-d5e4-4051-9345-5cdbc61ba4f5"}

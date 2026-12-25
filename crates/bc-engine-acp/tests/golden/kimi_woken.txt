@@ -1,0 +1,32 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"fe32b94d-f6aa-432c-9363-c8af56489502","text":"SCENE BACK please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_61405ee2-2fd1-4bb9-9bbc-8db54c2c5e6f"}}
+Models scripted "scripted-1" [off on] other "scripted-2" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_61405ee2-2fd1-4bb9-9bbc-8db54c2c5e6f","prompt":[{"type":"text","text":"SCENE BACK please"}]}}
+Session("session_61405ee2-2fd1-4bb9-9bbc-8db54c2c5e6f")
+TurnStarted { by_agent: false }
+Read(fe32b94d-f6aa-432c-9363-c8af56489502)
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+Background(["Wait a bit"])
+#2 Running Text("It ")
++2 "runs in the background."
+#2 Done Text("It runs in the background.")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Thinking("It ")
++3 "is done now."
+#3 Done Thinking("It is done now.")
+#4 Running Bash Command "Run" "" ""
+#4 Running Bash Command "Run" "echo woken > woken.txt" "" | Command "echo woken > woken.txt"
+#4 Done Bash Command "Run" "echo woken > woken.txt" "" | Command "echo woken > woken.txt" | Output "Command executed successfully."
+#5 Running Write Edit "Edit" "" ""
+#5 Running Write Edit "Write woken2.txt" "" ""
+#5 Done Write Edit "Write woken2.txt" "" "2 lines" | Source { from: 1 } "one\ntwo\n"
+#6 Running Text("The ")
++6 "background work is done, and I wrote two files."
+#1 Done Bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" ""
+Background([])
+#6 Done Text("The background work is done, and I wrote two files.")
+TurnEnded(Completed)

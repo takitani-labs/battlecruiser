@@ -10,6 +10,8 @@ pub struct Talk {
     pub lines: Vec<Value>,
     /// The number of the last request.
     pub id: Value,
+    /// The conversation, once the engine named it.
+    pub session: Option<String>,
 }
 
 impl Talk {
@@ -19,6 +21,7 @@ impl Talk {
             wire: common::wire(&open),
             lines: Vec::new(),
             id: Value::Null,
+            session: None,
         };
         let mut cx = Cx::default();
         talk.wire.open(&mut cx);
@@ -54,7 +57,15 @@ impl Talk {
             }
             self.lines.push(line);
         }
-        cx.events
+        let mut events = cx.events;
+        events.retain(|event| match event {
+            Event::Session(id) => {
+                assert_eq!(self.session.replace(id.clone()), None);
+                false
+            }
+            _ => true,
+        });
+        events
     }
 
     pub fn raw(&mut self, line: &[u8]) -> Vec<Event> {

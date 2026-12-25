@@ -4,7 +4,9 @@ use serde_json::Value;
 
 /// What an error of the agent says, and whom it says it about.
 pub(crate) fn failure(agent: &Agent, login: &str, error: &Value) -> Failure {
-    if error["code"] == -32000 || says(error, agent.signed_out) {
+    // Gemini uses the code for all that goes wrong before a session, so the protocol's words for it count too.
+    let signed_out = error["code"] == -32000 && says(error, &["authentication required"]);
+    if signed_out || says(error, agent.signed_out) {
         Failure::SignedOut {
             command: login.into(),
         }
@@ -25,7 +27,7 @@ pub(crate) fn no_session(agent: &Agent, error: &Value) -> bool {
     error["code"] == -32002 || says(error, agent.no_session)
 }
 
-fn says(error: &Value, words: &[&str]) -> bool {
+pub(crate) fn says(error: &Value, words: &[&str]) -> bool {
     let error = error.to_string().to_lowercase();
     words.iter().any(|word| error.contains(word))
 }

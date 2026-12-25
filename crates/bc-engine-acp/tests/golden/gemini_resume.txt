@@ -2,9 +2,9 @@
 < {"message":"897c1b6f-d74e-4aff-b1b3-12c4136e2815","text":"SCENE RUN again","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
-Session("d83f9359-a6b4-412c-8d67-afc1e070ee5d")
 TurnStarted { by_agent: false }
 Read(897c1b6f-d74e-4aff-b1b3-12c4136e2815)
+Session("d83f9359-a6b4-412c-8d67-afc1e070ee5d")
 #1 Running Thinking("****\nI")
 +1 "****\nshould count the lines."
 #1 Done Thinking("****\nI****\nshould count the lines.")

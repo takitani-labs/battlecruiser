@@ -2,11 +2,18 @@ use crate::{list, nonempty};
 use bc_proto::Model;
 use serde_json::{Value, json};
 
+/// What some call the effort that nobody chose.
+const DEFAULT: &str = "default";
+
 /// What a session can be set to.
+#[derive(Clone)]
 pub(crate) enum Setting {
     Mode(&'static str),
     Model(String),
     Effort(String),
+    /// Back to it. An agent can go on with what an old conversation was set to.
+    DefaultModel(String),
+    DefaultEffort,
 }
 
 /// What it offers. The efforts are those of the model that it runs on now.
@@ -83,24 +90,19 @@ impl Offer {
 
     /// The one it runs on comes first.
     pub fn models(&self) -> Vec<Model> {
-        let efforts: Vec<_> = self
-            .efforts
-            .values
-            .iter()
-            .map(|(id, _)| id.clone())
-            // No choice says the same.
-            .filter(|id| id != "default")
-            .collect();
-        let (mut models, others): (Vec<_>, Vec<_>) = self
-            .models
-            .values
-            .iter()
-            .map(|(id, name)| Model {
-                id: id.clone(),
-                name: name.clone(),
-                efforts: efforts.clone(),
-            })
+        let model = |(id, name): &(String, String)| Model {
+            id: id.clone(),
+            name: name.clone(),
+            efforts: Vec::new(),
+        };
+        let (mut models, others): (Vec<_>, Vec<_>) = (self.models.values.iter().map(model))
             .partition(|model| model.id == self.models.current);
+        // Those of the others are not known here.
+        for model in &mut models {
+            let efforts = self.efforts.values.iter().map(|(id, _)| id.clone());
+            // No choice says the same.
+            model.efforts = efforts.filter(|id| id != DEFAULT).collect();
+        }
         models.extend(others);
         models
     }
@@ -113,6 +115,8 @@ impl Offer {
             Setting::Effort(id) => {
                 (self.efforts.set(id)).ok_or(format!("no effort \"{id}\" for this model"))
             }
+            Setting::DefaultModel(id) => Ok(self.models.set(id).flatten()),
+            Setting::DefaultEffort => Ok(self.efforts.set(DEFAULT).flatten()),
         }
     }
 

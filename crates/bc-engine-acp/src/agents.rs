@@ -12,6 +12,8 @@ pub(crate) struct Agent {
     pub env: &'static [(&'static str, &'static str)],
     /// The prefixes of the variables that would lead it to another account.
     pub vendor: &'static [&'static str],
+    /// The end of the names that keys have. It works with every service that it finds a key for.
+    pub keys: Option<&'static str>,
     pub home: &'static str,
     /// The variable that names another home, and the folder that has them.
     pub homes: Option<(&'static str, &'static str)>,
@@ -27,10 +29,34 @@ pub(crate) struct Agent {
     pub signed_out: &'static [&'static str],
     /// About a conversation that it does not have.
     pub no_session: &'static [&'static str],
+    /// It keeps a conversation only once it has answered.
+    pub forgets: bool,
     /// Begins the message that it writes instead of failing the turn.
     pub failed: Option<&'static str>,
-    /// In the `_meta` of what a subagent does, when that comes in the name of the conversation itself.
-    pub child: Option<&'static str>,
+    /// Updates that say nothing to the person: what a subagent does, when that comes in the name of the conversation.
+    pub skips: &'static [Mark],
+    /// A call that goes on after its turn.
+    pub runs_on: &'static [Mark],
+    /// The updates that end such a call, with the place of the name that the call had for it.
+    pub over: &'static [(&'static str, &'static str)],
+    /// When such a call is over between two turns, it says no more than what it does by itself then.
+    pub wakes: bool,
+    pub rests: Rest,
+    /// In the error for a message that comes while it does something by itself. The others keep the message.
+    pub busy: Option<&'static str>,
+}
+
+/// A place in an update, and a word that is there.
+pub(crate) type Mark = (&'static str, &'static str);
+
+/// How the end of what it does by itself is known. What it writes comes last.
+pub(crate) enum Rest {
+    /// It says so with this update.
+    Said(&'static str),
+    /// This update comes after each of its steps.
+    Step(&'static str),
+    /// It says nothing, so that ends when it begins to write.
+    Silent,
 }
 
 pub(crate) static ALL: [Agent; 6] = [
@@ -45,6 +71,7 @@ pub(crate) static ALL: [Agent; 6] = [
         args: &["acp"],
         env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1")],
         vendor: &["KIMI_", "MOONSHOT_"],
+        keys: None,
         home: ".kimi-code",
         homes: Some(("KIMI_CODE_HOME", ".kimi-code-profiles")),
         signed_in: &["credentials"],
@@ -52,11 +79,17 @@ pub(crate) static ALL: [Agent; 6] = [
         // Its "yolo" still asks about what it finds dangerous.
         mode: Some("auto"),
         names_first: true,
-        limit: &["usage limit", "rate_limit", "quota"],
+        limit: &["usage limit", "rate_limit"],
         signed_out: &[],
         no_session: &["unknown sessionid"],
+        forgets: false,
         failed: None,
-        child: None,
+        skips: &[],
+        runs_on: &[("/rawInput/run_in_background", "true")],
+        over: &[],
+        wakes: true,
+        rests: Rest::Said("usage_update"),
+        busy: Some("turn.agent_busy"),
     },
     Agent {
         name: "grok",
@@ -68,6 +101,7 @@ pub(crate) static ALL: [Agent; 6] = [
         args: &["agent", "--always-approve", "stdio"],
         env: &[("GROK_DISABLE_AUTOUPDATER", "1")],
         vendor: &["GROK_", "XAI_"],
+        keys: None,
         home: ".grok",
         homes: None,
         signed_in: &["auth.json"],
@@ -77,8 +111,20 @@ pub(crate) static ALL: [Agent; 6] = [
         limit: &["usage limit", "rate_limit", "status 429"],
         signed_out: &["unauthorized (401)"],
         no_session: &["fs_not_found"],
+        forgets: false,
         failed: None,
-        child: None,
+        skips: &[],
+        runs_on: &[
+            ("/rawOutput/type", "BackgroundTaskStarted"),
+            ("/rawOutput/text", "Subagent started in background"),
+        ],
+        over: &[
+            ("task_completed", "/task_snapshot/task_id"),
+            ("subagent_finished", "/subagent_id"),
+        ],
+        wakes: false,
+        rests: Rest::Said("turn_completed"),
+        busy: None,
     },
     Agent {
         name: "antigravity",
@@ -93,9 +139,13 @@ pub(crate) static ALL: [Agent; 6] = [
             "AGY_",
             "ANTIGRAVITY_",
             "GEMINI_",
-            "GOOGLE_GEMINI_",
             "GOOGLE_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_CLOUD_",
+            "GOOGLE_GEMINI_",
+            "GOOGLE_GENAI_",
         ],
+        keys: None,
         home: ".gemini/antigravity-cli",
         homes: None,
         // The token itself is in the keyring where there is one.
@@ -110,8 +160,14 @@ pub(crate) static ALL: [Agent; 6] = [
         limit: &["resource_exhausted", "error 429"],
         signed_out: &["unauthenticated"],
         no_session: &[],
+        forgets: false,
         failed: Some("⚠ agent executor error: "),
-        child: None,
+        skips: &[],
+        runs_on: &[],
+        over: &[],
+        wakes: false,
+        rests: Rest::Silent,
+        busy: None,
     },
     Agent {
         name: "gemini",
@@ -122,18 +178,39 @@ pub(crate) static ALL: [Agent; 6] = [
         version: None,
         args: &["--acp", "--approval-mode", "yolo", "--skip-trust"],
         env: &[],
-        vendor: &["GEMINI_", "GOOGLE_GEMINI_", "GOOGLE_API_KEY"],
+        vendor: &[
+            "GEMINI_",
+            "GOOGLE_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_CLOUD_",
+            "GOOGLE_GEMINI_",
+            "GOOGLE_GENAI_",
+            "GOOGLE_VERTEX_",
+        ],
+        keys: None,
         home: ".gemini",
         homes: None,
         signed_in: &["oauth_creds.json"],
         login: "gemini",
         mode: None,
         names_first: false,
-        limit: &["\"code\":429", "resource_exhausted", "quota"],
-        signed_out: &["unauthenticated"],
+        limit: &["\"code\":429"],
+        signed_out: &[
+            "unauthenticated",
+            "api key is missing",
+            // It opened a browser, and nobody signed in there.
+            "authentication timed out",
+            "failed to open browser",
+        ],
         no_session: &["invalid session identifier"],
+        forgets: true,
         failed: None,
-        child: None,
+        skips: &[],
+        runs_on: &[],
+        over: &[],
+        wakes: false,
+        rests: Rest::Silent,
+        busy: None,
     },
     Agent {
         name: "opencode",
@@ -147,7 +224,38 @@ pub(crate) static ALL: [Agent; 6] = [
             ("OPENCODE_CONFIG_CONTENT", r#"{"permission":"allow"}"#),
             ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
         ],
-        vendor: &["OPENCODE_"],
+        // It begins with the model of another service when one of them is set.
+        vendor: &[
+            "OPENCODE_",
+            "ABLIT_KEY",
+            "AICORE_",
+            "ANTHROPIC_",
+            "AWS_",
+            "AZURE_",
+            "BAILING_API_TOKEN",
+            "CLOUDFLARE_",
+            "COPILOT_GITHUB_TOKEN",
+            "DATABRICKS_",
+            "DIGITALOCEAN_ACCESS_TOKEN",
+            "FRIENDLI_TOKEN",
+            "GCLOUD_PROJECT",
+            "GCP_PROJECT",
+            "GITLAB_TOKEN",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_CLOUD_",
+            "GOOGLE_VERTEX_",
+            "HF_TOKEN",
+            "INFOMANIAK_PRODUCT_ID",
+            "MODAL_PROXY_TOKEN",
+            "NEON_AI_GATEWAY_",
+            "OPENAI_",
+            "RUNINFRA_GATEWAY_KEY",
+            "SNOWFLAKE_",
+            "SUBMODEL_INSTAGEN_ACCESS_KEY",
+            "WATSONX_AI_",
+            "ZENIFRA_AI_KEY",
+        ],
+        keys: Some("_API_KEY"),
         home: ".local/share/opencode",
         homes: None,
         signed_in: &["auth.json"],
@@ -156,9 +264,15 @@ pub(crate) static ALL: [Agent; 6] = [
         names_first: false,
         limit: &["provider.quota", "usage limit"],
         signed_out: &[],
-        no_session: &["session not found", "invalid session id"],
+        no_session: &["invalid session id"],
+        forgets: false,
         failed: None,
-        child: Some("opencode/child-session"),
+        skips: &[("/_meta/opencode~1child-session/id", "")],
+        runs_on: &[("/rawOutput/metadata/status", "running")],
+        over: &[],
+        wakes: true,
+        rests: Rest::Silent,
+        busy: None,
     },
     Agent {
         name: "muse",
@@ -171,16 +285,23 @@ pub(crate) static ALL: [Agent; 6] = [
         args: &["acp", "--disable-sandbox", "--trust-workspace"],
         env: &[],
         vendor: &["MUSE_", "META_"],
+        keys: None,
         home: ".config/muse",
         homes: None,
         signed_in: &["auth.json"],
         login: "muse login",
         mode: Some("allowAll"),
         names_first: false,
-        limit: &["usage limit"],
-        signed_out: &[],
+        limit: &["usage limit", "[rate_limited]"],
+        signed_out: &["log in to muse", "authrequired"],
         no_session: &["sessionnotfound"],
+        forgets: false,
         failed: None,
-        child: None,
+        skips: &[("/title", "backgroundTerminalCompletion")],
+        runs_on: &[("/rawOutput", "background_running")],
+        over: &[],
+        wakes: false,
+        rests: Rest::Step("usage_update"),
+        busy: None,
     },
 ];

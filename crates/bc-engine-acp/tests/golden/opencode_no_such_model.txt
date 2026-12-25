@@ -2,10 +2,10 @@
 < {"message":"e0fa22f9-03d6-4deb-8520-df6e23db2642","text":"SCENE HELLO x","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a68a41ffejiIt1cmhkmLBFx","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
-Session("ses_d55a68a41ffejiIt1cmhkmLBFx")
-Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [] opencode/big-pickle "OpenCode / Big Pickle" [] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" []
 #1 Done Notice(Said { warning: true, text: "OpenCode has no model \"nonesuch\" here, so it runs on its own." })
 #2 Done Notice(Said { warning: true, text: "OpenCode has no effort \"nonesuch\" for this model, so it runs on its own." })
+Session("ses_d55a68a41ffejiIt1cmhkmLBFx")
 TurnStarted { by_agent: false }
 Read(e0fa22f9-03d6-4deb-8520-df6e23db2642)
 #3 Running Text("Hello ")

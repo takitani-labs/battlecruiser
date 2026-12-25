@@ -1,5 +1,5 @@
 use bc_engine::{Event, Key};
-use bc_proto::{Content, Notice, Status};
+use bc_proto::{Content, Status};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -8,19 +8,21 @@ use std::collections::{HashMap, HashSet};
 pub struct Rules {
     pub open: bool,
     pub read: usize,
-    pub ended: usize,
     /// What the agent said.
     pub shown: String,
     pub streams: HashMap<Key, String>,
+    /// The texts that ended. More can come after the turn.
+    texts: HashMap<Key, String>,
     running: HashSet<Key>,
+    background: usize,
     last: u64,
 }
 
 impl Rules {
     pub fn check(&mut self, event: Event) {
         match event {
-            Event::TurnStarted { by_agent } => {
-                assert!(!self.open && !by_agent);
+            Event::TurnStarted { .. } => {
+                assert!(!self.open);
                 self.open = true;
             }
             Event::Read(_) => {
@@ -30,10 +32,10 @@ impl Rules {
             Event::TurnEnded(_) => {
                 // An agent that cannot open the conversation begins no turn.
                 assert!(self.open || self.read == 0);
-                assert!(self.running.is_empty());
-                self.ended += usize::from(self.open);
+                assert_eq!(self.running.len(), self.background);
                 self.open = false;
             }
+            Event::Background(calls) => self.background = calls.len(),
             Event::Item {
                 key,
                 parent,
@@ -47,7 +49,8 @@ impl Rules {
                     self.last = key.0;
                 }
                 if status == Status::Running {
-                    assert!(self.open);
+                    // Only a call that is there already runs on.
+                    assert!(self.open || self.running.contains(&key));
                     self.running.insert(key);
                 } else {
                     self.running.remove(&key);
@@ -70,14 +73,17 @@ impl Rules {
                 assert!(self.streams.insert(key, text).is_none());
             }
             Content::Text(text) => {
-                assert_eq!(self.streams.remove(&key).as_ref(), Some(&text));
-                self.shown.push_str(&text);
+                let before = match self.streams.remove(&key) {
+                    Some(stream) => {
+                        assert_eq!(stream, text);
+                        String::new()
+                    }
+                    None => self.texts.remove(&key).unwrap_or_default(),
+                };
+                self.shown.push_str(text.strip_prefix(&before).unwrap());
+                self.texts.insert(key, text);
             }
             Content::Thinking(text) => assert_eq!(self.streams.remove(&key), Some(text)),
-            Content::Notice(Notice::Said {
-                warning: false,
-                text,
-            }) => self.shown.push_str(&text),
             _ => {}
         }
     }

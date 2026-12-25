@@ -6,14 +6,15 @@ use crate::{
     list, nonempty,
     options::{Offer, Setting},
     permission::Permission,
-    string,
     tools::is_diff,
-    words::{Kind, Words, notice},
+    words::{Words, notice},
 };
 use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
-use bc_proto::{Answer, Failure, Outcome, RequestId, Status};
+use bc_proto::{Answer, Failure, Outcome, RequestId};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
+
+mod turn;
 
 const VERSION: u64 = 1;
 
@@ -23,14 +24,20 @@ pub(crate) struct Wire {
     login: String,
     /// The conversation. Until it is open, the one to open.
     session: Option<String>,
-    settings: VecDeque<Setting>,
+    named: bool,
+    settings: Vec<Setting>,
+    /// Those that are still to be made.
+    unset: VecDeque<Setting>,
     offer: Offer,
     step: Step,
     /// The number of our last request. Each waits for the answer to the one before.
     sent: u64,
     pictures: bool,
     load: bool,
+    close: bool,
     waiting: VecDeque<Message>,
+    /// A turn is open that the agent began by itself.
+    alone: bool,
     stopping: bool,
     /// What the agent wrote instead of failing the turn.
     failed: Option<String>,
@@ -46,7 +53,10 @@ enum Step {
     Hello,
     Open,
     Setting(Setting),
-    Turn,
+    /// The message is there while the agent can still refuse it.
+    Turn(Option<Held>),
+    /// To end what the agent does by itself. The conversation is opened again after that.
+    Close,
     /// Nothing. It is there for the next message.
     Idle,
     /// It could not open the conversation.
@@ -55,8 +65,37 @@ enum Step {
 
 struct Message {
     request: RequestId,
-    text: String,
-    pictures: Vec<Image>,
+    pictures: bool,
+    /// The blocks of the prompt.
+    prompt: Value,
+}
+
+struct Held {
+    message: Message,
+    read: bool,
+}
+
+impl Message {
+    fn new(request: RequestId, text: String, pictures: Vec<Image>) -> Self {
+        let mut prompt = Vec::with_capacity(pictures.len() + 1);
+        let any = !pictures.is_empty();
+        for picture in pictures {
+            let mut block = json!({"type":"image","mimeType":picture.media_type});
+            // Inside json! it would be copied.
+            block["data"] = Value::String(picture.base64);
+            prompt.push(block);
+        }
+        if !any || !text.trim().is_empty() {
+            let mut block = json!({"type":"text"});
+            block["text"] = Value::String(text);
+            prompt.push(block);
+        }
+        Self {
+            request,
+            pictures: any,
+            prompt: Value::Array(prompt),
+        }
+    }
 }
 
 impl Wire {
@@ -65,40 +104,41 @@ impl Wire {
         paths: Paths,
         login: String,
         session: Option<String>,
-        model: Option<String>,
-        effort: Option<String>,
+        settings: Vec<Setting>,
     ) -> Self {
-        let settings = (agent.mode.map(Setting::Mode).into_iter())
-            .chain(model.map(Setting::Model))
-            .chain(effort.map(Setting::Effort));
         Self {
             agent,
             paths,
             login,
             session,
-            settings: settings.collect(),
+            named: false,
+            settings,
+            unset: VecDeque::new(),
             offer: Offer::default(),
             step: Step::Hello,
             sent: 0,
             pictures: false,
             load: false,
+            close: false,
             waiting: VecDeque::new(),
+            alone: false,
             stopping: false,
             failed: None,
             asks: BTreeMap::new(),
             last: 0,
             words: Words::default(),
-            calls: Calls::new(agent.names_first),
+            calls: Calls::new(agent),
         }
     }
 
-    fn send(&mut self, step: Step, method: &str, params: Value, cx: &mut Cx) {
+    fn send(&mut self, step: Step, method: &str, params: &Value, cx: &mut Cx) {
         self.step = step;
         self.sent += 1;
-        let mut line = json!({"jsonrpc":"2.0","id":self.sent,"method":method});
+        let id = self.sent;
         // Inside json! it would copy every picture again.
-        line["params"] = params;
-        cx.lines.push(line.to_string());
+        cx.lines.push(format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{params}}}"#
+        ));
     }
 
     fn answered(&mut self, answer: Result<&Value, &Value>, cx: &mut Cx) {
@@ -131,8 +171,13 @@ impl Wire {
                             Setting::Mode(_) => format!(
                                 "{title} may ask before it acts. It did not take full access: {why}"
                             ),
-                            Setting::Model(id) | Setting::Effort(id) => {
+                            Setting::Model(id)
+                            | Setting::DefaultModel(id)
+                            | Setting::Effort(id) => {
                                 format!("{title} did not take \"{id}\": {why}")
+                            }
+                            Setting::DefaultEffort => {
+                                format!("{title} did not go back to its default effort: {why}")
                             }
                         };
                         notice(true, text, &mut self.last, cx);
@@ -140,7 +185,8 @@ impl Wire {
                 }
                 self.settle(cx);
             }
-            (Step::Turn, answer) => self.ended(answer, cx),
+            (Step::Turn(held), answer) => self.answer(held, answer, cx),
+            (Step::Close, _) => self.reopen("session/resume", cx),
             (step @ (Step::Idle | Step::Over(_)), _) => self.step = step,
         }
     }
@@ -155,10 +201,12 @@ impl Wire {
         let can = &hello["agentCapabilities"];
         self.pictures = can["promptCapabilities"]["image"] == true;
         self.load = can["loadSession"] == true;
+        let sessions = &can["sessionCapabilities"];
+        self.close = sessions["close"].is_object() && sessions["resume"].is_object();
         if self.session.is_none() {
             let params = json!({"cwd":self.paths.cwd.to_string_lossy(),"mcpServers":[]});
-            self.send(Step::Open, "session/new", params, cx);
-        } else if can["sessionCapabilities"]["resume"].is_object() {
+            self.send(Step::Open, "session/new", &params, cx);
+        } else if sessions["resume"].is_object() {
             self.reopen("session/resume", cx);
         } else if std::mem::take(&mut self.load) {
             self.reopen("session/load", cx);
@@ -171,7 +219,7 @@ impl Wire {
         let params = json!({
             "sessionId":self.session,"cwd":self.paths.cwd.to_string_lossy(),"mcpServers":[]
         });
-        self.send(Step::Open, method, params, cx);
+        self.send(Step::Open, method, &params, cx);
     }
 
     fn opened(&mut self, answer: &Value, cx: &mut Cx) {
@@ -185,24 +233,28 @@ impl Wire {
         if let Some(id) = nonempty(&answer["sessionId"]) {
             self.session = Some(id.into());
         }
-        let Some(id) = &self.session else {
+        if self.session.is_none() {
             let message = format!("{} did not open a conversation.", self.agent.title);
             return self.give_up(Failure::Agent { message }, cx);
-        };
-        cx.events.push(Event::Session(id.clone()));
+        }
         if !models.is_empty() {
             cx.events.push(Event::Models(models));
         }
+        self.unset = self.settings.iter().cloned().collect();
         self.settle(cx);
     }
 
+    fn is_open(&self) -> bool {
+        matches!(self.step, Step::Turn(_) | Step::Idle | Step::Setting(_))
+    }
+
     fn settle(&mut self, cx: &mut Cx) {
-        while let Some(setting) = self.settings.pop_front() {
+        while let Some(setting) = self.unset.pop_front() {
             match self.offer.request(&setting) {
                 Ok(None) => {}
                 Ok(Some((method, mut params))) => {
                     params["sessionId"] = json!(self.session);
-                    return self.send(Step::Setting(setting), method, params, cx);
+                    return self.send(Step::Setting(setting), method, &params, cx);
                 }
                 Err(missing) => {
                     let title = self.agent.title;
@@ -226,122 +278,6 @@ impl Wire {
         cx.events.extend(unread);
     }
 
-    /// The next turn, when a message waits for one.
-    fn next(&mut self, cx: &mut Cx) {
-        while let Some(message) = self.waiting.pop_front() {
-            if !message.pictures.is_empty() && !self.pictures {
-                let text = format!("{} does not take pictures.", self.agent.title);
-                notice(true, text, &mut self.last, cx);
-                cx.events.push(Event::Unread(message.request));
-                continue;
-            }
-            cx.events.push(Event::TurnStarted { by_agent: false });
-            cx.events.push(Event::Read(message.request));
-            let mut prompt = Vec::with_capacity(message.pictures.len() + 1);
-            for picture in message.pictures {
-                let mut block = json!({"type":"image","mimeType":picture.media_type});
-                block["data"] = Value::String(picture.base64);
-                prompt.push(block);
-            }
-            if prompt.is_empty() || !message.text.trim().is_empty() {
-                let mut block = json!({"type":"text"});
-                block["text"] = Value::String(message.text);
-                prompt.push(block);
-            }
-            let mut params = json!({"sessionId":self.session});
-            params["prompt"] = Value::Array(prompt);
-            return self.send(Step::Turn, "session/prompt", params, cx);
-        }
-    }
-
-    fn ended(&mut self, answer: Result<&Value, &Value>, cx: &mut Cx) {
-        let title = self.agent.title;
-        let stopping = std::mem::take(&mut self.stopping);
-        let sentence = |message: String| Failure::Agent { message };
-        let reason = answer.map(|answer| string(answer, "stopReason"));
-        let outcome = match (reason, self.failed.take()) {
-            (Ok("cancelled"), _) => Outcome::Stopped,
-            (Err(_), _) if stopping => Outcome::Stopped,
-            (Err(error), _) => Outcome::Failed(failure(self.agent, &self.login, error)),
-            (Ok(_), Some(text)) => {
-                Outcome::Failed(failure(self.agent, &self.login, &json!({"message":text})))
-            }
-            (Ok("refusal"), _) => {
-                Outcome::Failed(sentence(format!("{title} declined to answer this.")))
-            }
-            (Ok("max_tokens"), _) => Outcome::Failed(sentence(format!(
-                "{title} reached the longest answer that its model can give."
-            ))),
-            (Ok("max_turn_requests"), _) => Outcome::Failed(sentence(format!(
-                "{title} reached its limit of steps in one turn."
-            ))),
-            (Ok(_), None) => Outcome::Completed,
-        };
-        let status = if outcome == Outcome::Stopped {
-            Status::Stopped
-        } else {
-            Status::Done
-        };
-        self.words.end_turn(status, cx);
-        self.calls.end_turn(&self.paths, &mut self.last, cx);
-        self.withdraw(cx);
-        cx.events.push(Event::TurnEnded(outcome));
-        self.next(cx);
-    }
-
-    fn update(&mut self, params: &Value, cx: &mut Cx) {
-        let update = &params["update"];
-        let child = |name| !update["_meta"][name].is_null();
-        if !matches!(self.step, Step::Turn | Step::Idle | Step::Setting(_))
-            || params["sessionId"].as_str() != self.session.as_deref()
-            || self.agent.child.is_some_and(child)
-        {
-            return;
-        }
-        let turn = matches!(self.step, Step::Turn);
-        let text = string(&update["content"], "text");
-        let message = string(update, "messageId");
-        match string(update, "sessionUpdate") {
-            "agent_message_chunk" if !text.is_empty() => {
-                self.goes_on(cx);
-                let failed = self.agent.failed.filter(|_| turn);
-                if let Some(text) = failed.and_then(|start| text.trim().strip_prefix(start)) {
-                    self.failed = Some(text.into());
-                    return;
-                }
-                let kind = if turn { Kind::Text } else { Kind::Notice };
-                self.words.chunk(kind, message, text, &mut self.last, cx);
-            }
-            "agent_thought_chunk" if turn => {
-                let kind = Kind::Thinking;
-                self.words.chunk(kind, message, text, &mut self.last, cx);
-            }
-            "tool_call" if turn => self.call(update, cx),
-            "tool_call_update" if turn => {
-                self.calls
-                    .update(update, self.stopping, &self.paths, &mut self.last, cx);
-            }
-            "plan" if turn => self.words.plan(&update["entries"], &mut self.last, cx),
-            _ => {}
-        }
-    }
-
-    fn call(&mut self, word: &Value, cx: &mut Cx) {
-        if self.calls.begin(word) {
-            self.goes_on(cx);
-            self.words.close(Status::Done, cx);
-        }
-        self.calls
-            .update(word, self.stopping, &self.paths, &mut self.last, cx);
-    }
-
-    /// What it called a failure did not end the turn.
-    fn goes_on(&mut self, cx: &mut Cx) {
-        if let Some(text) = self.failed.take() {
-            notice(true, text, &mut self.last, cx);
-        }
-    }
-
     fn request(&mut self, id: &Value, method: &str, params: &Value, cx: &mut Cx) {
         let error = if method != "session/request_permission" {
             json!({"code":-32601,"message":"Method not found"})
@@ -355,13 +291,14 @@ impl Wire {
     }
 
     fn asked(&mut self, ask: String, permission: Permission, call: &Value, cx: &mut Cx) {
-        if self.stopping {
+        if self.stopping || !self.is_open() {
             return permission.answer(None, cx);
         }
         if self.asks.contains_key(&ask) {
             return;
         }
-        if matches!(self.step, Step::Turn) && call.is_object() {
+        self.acts(cx);
+        if call.is_object() {
             // It says what the call is, and in its text only why it asks.
             let mut word = call.clone();
             let mut diffs = list(&call["content"])
@@ -379,18 +316,6 @@ impl Wire {
             what: self.calls.ask(call, &self.paths),
         });
         self.asks.insert(ask, permission);
-    }
-
-    fn interrupt(&mut self, cx: &mut Cx) {
-        self.forget(cx);
-        if !matches!(self.step, Step::Turn) || self.stopping {
-            return;
-        }
-        self.stopping = true;
-        let params = json!({"sessionId":self.session});
-        cx.lines
-            .push(json!({"jsonrpc":"2.0","method":"session/cancel","params":params}).to_string());
-        self.withdraw(cx);
     }
 
     fn withdraw(&mut self, cx: &mut Cx) {
@@ -412,7 +337,7 @@ impl Protocol for Wire {
                 "name":"battlecruiser","title":"Battlecruiser","version":env!("CARGO_PKG_VERSION")
             }
         });
-        self.send(Step::Hello, "initialize", params, cx);
+        self.send(Step::Hello, "initialize", &params, cx);
     }
 
     fn command(&mut self, command: Command, cx: &mut Cx) {
@@ -422,15 +347,11 @@ impl Protocol for Wire {
                 text,
                 pictures,
             } => {
-                self.waiting.push_back(Message {
-                    request,
-                    text,
-                    pictures,
-                });
+                self.waiting
+                    .push_back(Message::new(request, text, pictures));
                 match &self.step {
-                    Step::Idle => self.next(cx),
                     Step::Over(failure) => self.give_up(failure.clone(), cx),
-                    _ => {}
+                    _ => self.next(cx),
                 }
             }
             Command::TakeBack(id) => {
@@ -459,7 +380,10 @@ impl Protocol for Wire {
         let asks = id.is_string() || id.is_number();
         match frame["method"].as_str() {
             Some(method) if asks => self.request(id, method, &frame["params"], cx),
-            Some("session/update") => self.update(&frame["params"], cx),
+            Some("session/update") => {
+                self.update(&frame["params"], cx);
+                self.rests(&frame["params"], cx);
+            }
             Some("$/cancel_request") => {
                 let ask = frame["params"]["requestId"].to_string();
                 if let Some(permission) = self.asks.remove(&ask) {
@@ -467,7 +391,7 @@ impl Protocol for Wire {
                     cx.events.push(Event::AskWithdrawn(ask));
                 }
             }
-            Some(_) => {}
+            Some(_) => self.rests(&frame["params"], cx),
             None if *id == self.sent => {
                 if frame["error"].is_object() {
                     self.answered(Err(&frame["error"]), cx);

@@ -2,9 +2,9 @@
 < {"message":"0c140768-12c3-436d-8117-aac0e0be113f","text":"SCENE SLOW please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa53-9788-70d0-b1b6-e1bb52a7b8b8"}}
-Session("01a2aa53-9788-70d0-b1b6-e1bb52a7b8b8")
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa53-9788-70d0-b1b6-e1bb52a7b8b8","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Session("01a2aa53-9788-70d0-b1b6-e1bb52a7b8b8")
 TurnStarted { by_agent: false }
 Read(0c140768-12c3-436d-8117-aac0e0be113f)
 #1 Running Text("This ")

@@ -25,9 +25,8 @@ fn an_old_conversation_opens_in_the_way_that_the_agent_offers() {
         }
         let call = json!({"sessionUpdate":"tool_call","toolCallId":"c","title":"old"});
         assert_eq!(talk.update(call), []);
-        let mut events = vec![Event::Session("s".into())];
-        events.extend(read(1));
-        assert_eq!(talk.answer(json!({})), events);
+        assert_eq!(talk.session, None);
+        assert_eq!(talk.answer(json!({})), read(1));
         let written = talk.written();
         let written: Vec<_> = written.iter().map(|line| &line["method"]).collect();
         assert_eq!(written[..written.len() - 1], *methods);
@@ -105,17 +104,14 @@ fn models_and_efforts_come_from_what_the_session_offers() {
     let events = talk.answer(json!({
         "sessionId":"s","configOptions":[models("b"),efforts(&["default","low"])]
     }));
-    let low = &["low"];
+    // It says nothing about the efforts of the others.
     assert_eq!(
         events,
-        [
-            Event::Session("s".into()),
-            Event::Models(vec![
-                model("b", "b", low),
-                model("a", "A", low),
-                model("c", "C", low),
-            ])
-        ]
+        [Event::Models(vec![
+            model("b", "b", &["low"]),
+            model("a", "A", &[]),
+            model("c", "C", &[]),
+        ])]
     );
     let set = |line: &Value| (line["method"].clone(), line["params"].clone());
     let option = "session/set_config_option";
@@ -171,4 +167,110 @@ fn what_is_not_offered_is_skipped_with_a_word_about_it() {
         talk.refuse(json!({"code":-32602,"message":"no such mode"})),
         expected
     );
+}
+
+#[test]
+fn a_conversation_is_named_once_the_agent_keeps_it() {
+    let words = json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"x"}});
+    // Gemini forgets one in which it never answered.
+    let mut talk = Talk::open("gemini");
+    for n in 1..4 {
+        talk.message(n);
+        talk.refuse(json!({"code":500,"message":"x"}));
+        assert_eq!(talk.session, None);
+    }
+    talk.message(4);
+    talk.update(words.clone());
+    assert_eq!(talk.session.as_deref(), Some("s"));
+    for agent in ["kimi", "grok", "antigravity", "opencode", "muse"] {
+        let mut talk = Talk::open(agent);
+        assert_eq!(talk.session, None);
+        talk.message(1);
+        assert_eq!(talk.session.as_deref(), Some("s"), "{agent}");
+        talk.answer(json!({"stopReason":"end_turn"}));
+        talk.message(2);
+    }
+}
+
+#[test]
+fn a_session_without_an_id_did_not_open() {
+    for answer in [
+        json!({}),
+        json!({"sessionId":" "}),
+        json!({"sessionId":7}),
+        Value::Null,
+    ] {
+        let mut talk = Talk::new(json!({"agent":"gemini"}));
+        talk.hello(json!({}));
+        let failure = agent("Gemini did not open a conversation.");
+        assert_eq!(talk.answer(answer), [ended(failure.clone())]);
+        assert_eq!(talk.message(1), [ended(failure), unread(1)]);
+    }
+}
+
+/// The settings that the engine makes when an old conversation opens on the model `b` and the effort `high`.
+fn set_back(mut open: Value, efforts: &[&str]) -> Vec<Value> {
+    open["agent"] = "opencode".into();
+    let choice = |id: &str, category: &str, now: &str, values: &[&str]| {
+        let options: Vec<_> = values.iter().map(|v| json!({"value":v})).collect();
+        json!({"id":id,"category":category,"currentValue":now,"options":options})
+    };
+    let options = json!([
+        choice("model", "model", "b", &["a", "b"]),
+        choice("effort", "thought_level", "high", efforts)
+    ]);
+    let mut talk = Talk::new(open);
+    talk.hello(json!({"sessionCapabilities":{"resume":{}}}));
+    talk.written();
+    let mut set = Vec::new();
+    let mut events = talk.answer(json!({"sessionId":"s","configOptions":options}));
+    events.retain(|event| !matches!(event, Event::Models(_)));
+    while let Some(line) = talk.written().pop() {
+        assert_eq!(line["method"], "session/set_config_option");
+        set.push(line["params"]["value"].clone());
+        events.extend(talk.answer(json!({})));
+    }
+    // Nobody chose the default, so nothing is said about it.
+    assert_eq!(events, []);
+    set
+}
+
+#[test]
+fn an_old_conversation_goes_back_to_the_default() {
+    let efforts = &["default", "high"];
+    for (open, set) in [
+        (
+            json!({"resume":"s","first_model":"a"}),
+            &["a", "default"][..],
+        ),
+        (json!({"resume":"s","first_model":"b"}), &["default"]),
+        (json!({"resume":"s","first_model":"gone"}), &["default"]),
+        (json!({"resume":"s"}), &["default"]),
+        (
+            json!({"resume":"s","first_model":"a","model":"b","effort":"high"}),
+            &[],
+        ),
+        (json!({"first_model":"a"}), &[]),
+    ] {
+        assert_eq!(set_back(open.clone(), efforts), set, "{open}");
+    }
+    let open = json!({"resume":"s","first_model":"a"});
+    assert_eq!(set_back(open, &["high", "low"]), ["a"]);
+}
+
+#[test]
+fn a_default_that_the_agent_does_not_take_is_said() {
+    let mut talk = Talk::new(json!({"agent":"grok","resume":"s","first_model":"a"}));
+    talk.hello(json!({"sessionCapabilities":{"resume":{}}}));
+    let models = json!({"currentModelId":"b","availableModels":[{"modelId":"a"},{"modelId":"b"}]});
+    let efforts = json!([{"id":"e","category":"thought_level","currentValue":"high","options":[{"value":"default"}]}]);
+    talk.answer(json!({"models":models,"configOptions":efforts}));
+    assert_eq!(talk.lines.last().unwrap()["params"]["modelId"], "a");
+    let mut refused = || talk.refuse(json!({"code":-32603,"message":"not today"}));
+    assert_eq!(
+        refused(),
+        [said(1, true, "Grok did not take \"a\": not today")]
+    );
+    let effort = "Grok did not go back to its default effort: not today";
+    assert_eq!(refused(), [said(2, true, effort)]);
 }

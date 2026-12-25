@@ -240,10 +240,13 @@ mod from_the_protocol {
                 [part(Format::Command, "true"), part(Format::Output, words)]
             );
         }
-        let grep = "tests.rs: exit code 3";
-        let (status, tool, _) =
-            ended(json!({"kind":"execute","title":"grep","content":[text(grep)]}));
-        assert_eq!((status, &*tool.note), (Status::Done, ""));
+        // What a command prints is not about the command.
+        for printed in ["tests.rs: exit code 3", r#"{"exit_code":1}"#] {
+            let (status, tool, _) = ended(json!({
+                "kind":"execute","title":"cat log","content":[text(printed)],"rawOutput":printed
+            }));
+            assert_eq!((status, &*tool.note), (Status::Done, ""));
+        }
 
         let (status, tool, parts) = ended(json!({
             "kind":"edit","title":"x","status":"failed","content":[
@@ -279,6 +282,56 @@ mod from_the_protocol {
         talk.message(2);
         let plan = json!({"sessionUpdate":"plan","entries":[{"content":"Again"}]});
         assert_eq!(shown(talk.update(plan)).0, Key(2));
+    }
+
+    #[test]
+    fn a_plan_ends_the_text_before_it() {
+        let mut talk = Talk::turn("antigravity");
+        let mut say = |update: &str| {
+            talk.update(json!({
+                "sessionUpdate":update,"content":{"type":"text","text":"x"},"entries":[{"content":"Look"}]
+            }))
+        };
+        assert_eq!(say("agent_message_chunk").len(), 1);
+        let events = say("plan");
+        assert!(matches!(
+            events[..],
+            [
+                Event::Item {
+                    key: Key(1),
+                    status: Status::Done,
+                    content: Content::Text(_),
+                    ..
+                },
+                Event::Item {
+                    key: Key(2),
+                    content: Content::Tool(_),
+                    ..
+                }
+            ]
+        ));
+        assert!(matches!(
+            say("agent_message_chunk")[..],
+            [Event::Item {
+                key: Key(3),
+                status: Status::Running,
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn a_result_is_the_text_of_all_its_blocks() {
+        let block = |content: Value| json!({"type":"content","content":content});
+        let read = |blocks: &[Value]| {
+            let (_, _, parts) = ended(json!({"kind":"read","title":"x","content":blocks}));
+            parts
+        };
+        let file = block(json!({"type":"resource","resource":{"uri":"file:///a","text":"one"}}));
+        let link = block(json!({"type":"resource_link","uri":"file:///b","name":"b"}));
+        let blocks = [file, link, text("two\n"), text("three")];
+        let words = "one\nfile:///b\ntwo\nthree";
+        assert_eq!(read(&blocks), [part(Format::Plain, words)]);
     }
 
     #[test]

@@ -12,8 +12,8 @@ enum Side {
     New,
 }
 
-/// The hunks of a unified diff. The lines are numbered from the start of the texts.
-pub(crate) fn unified(old: &str, new: &str) -> (Changed, String) {
+/// The hunks of a unified diff. The texts begin after `skipped` lines of the file.
+pub(crate) fn unified(old: &str, new: &str, skipped: usize) -> (Changed, String) {
     let old: Vec<_> = old.lines().collect();
     let new: Vec<_> = new.lines().collect();
     let sides = compare(&old, &new);
@@ -42,7 +42,7 @@ pub(crate) fn unified(old: &str, new: &str) -> (Changed, String) {
         changed.added += added as u32;
         changed.removed += removed as u32;
         // An empty range names the line before it.
-        let place = |at: usize, n: usize| format!("{},{n}", at + usize::from(n > 0));
+        let place = |at: usize, n: usize| format!("{},{n}", skipped + at + usize::from(n > 0));
         let _ = writeln!(
             text,
             "@@ -{} +{} @@",

@@ -2,8 +2,8 @@
 < {"message":"c4a83667-aee4-4741-9749-d3f5a0654654","text":"SCENE SEARCH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"0d66c3e2-f58a-425f-acca-565899f75616","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [] gemini-4-hydrogen "Gemini 4 Hydrogen" [] gemini-4-argon "Gemini 4 Argon" [] gemini-3.8-flash "Gemini 3.8 Flash" [] gemini-3.7-flash "Gemini 3.7 Flash" []
 Session("0d66c3e2-f58a-425f-acca-565899f75616")
-Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [low medium high xhigh] gemini-4-hydrogen "Gemini 4 Hydrogen" [low medium high xhigh] gemini-4-argon "Gemini 4 Argon" [low medium high xhigh] gemini-3.8-flash "Gemini 3.8 Flash" [low medium high xhigh] gemini-3.7-flash "Gemini 3.7 Flash" [low medium high xhigh]
 TurnStarted { by_agent: false }
 Read(c4a83667-aee4-4741-9749-d3f5a0654654)
 #1 Running run_command Command "Search" "grep -n alpha *" "" | Command "grep -n alpha *"

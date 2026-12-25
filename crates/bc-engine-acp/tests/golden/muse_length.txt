@@ -2,9 +2,9 @@
 < {"message":"4279ce35-6e20-4469-9758-f8049fb1c9c2","text":"SCENE LENGTH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa5c-e4ef-7da1-859c-a4a961bd0f09"}}
-Session("01a2aa5c-e4ef-7da1-859c-a4a961bd0f09")
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa5c-e4ef-7da1-859c-a4a961bd0f09","prompt":[{"type":"text","text":"SCENE LENGTH please"}]}}
+Session("01a2aa5c-e4ef-7da1-859c-a4a961bd0f09")
 TurnStarted { by_agent: false }
 Read(4279ce35-6e20-4469-9758-f8049fb1c9c2)
 #1 Running Text("This ")

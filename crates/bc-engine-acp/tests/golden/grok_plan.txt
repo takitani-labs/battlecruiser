@@ -2,8 +2,8 @@
 < {"message":"34c4d760-4197-46ac-86bc-73bf3638ea6d","text":"SCENE PLAN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa57-c68a-7942-ba1e-ae4d3c7a3edf","prompt":[{"type":"text","text":"SCENE PLAN please"}]}}
-Session("01a2aa57-c68a-7942-ba1e-ae4d3c7a3edf")
 Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa57-c68a-7942-ba1e-ae4d3c7a3edf")
 TurnStarted { by_agent: false }
 Read(34c4d760-4197-46ac-86bc-73bf3638ea6d)
 #1 Done plan Other "Plan" "" "0 of 3" | Markdown "- [ ] Read the notes\n- [ ] Change them\n- [ ] Check the result"

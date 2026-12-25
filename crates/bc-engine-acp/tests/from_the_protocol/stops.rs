@@ -48,7 +48,7 @@ fn an_interrupt_before_the_prompt_was_sent_gives_the_message_back() {
     talk.hello(json!({}));
     assert_eq!(talk.message(2), []);
     assert_eq!(talk.told(Command::Interrupt), [unread(2)]);
-    assert_eq!(talk.answer(json!({"sessionId":"s"})).len(), 1);
+    assert_eq!(talk.answer(json!({"sessionId":"s"})), []);
     assert_eq!(talk.message(3), []);
     assert_eq!(talk.told(Command::Interrupt), [unread(3)]);
     assert_eq!(talk.message(4), []);
@@ -91,21 +91,17 @@ fn a_waiting_message_can_be_taken_back_and_one_that_was_read_cannot() {
 fn a_stop_ends_with_its_turn() {
     let mut talk = Talk::turn("gemini");
     for n in 1..4 {
-        let call = json!({
-            "sessionUpdate":"tool_call","toolCallId":"c","title":"ls","kind":"execute","status":"completed"
-        });
-        assert_eq!(rows(&talk.update(call)), [row(n, Status::Done, "Run | ls")]);
-        talk.written();
         talk.told(Command::Interrupt);
         assert_eq!(talk.written()[0]["method"], "session/cancel");
         assert_eq!(
             talk.answer(json!({"stopReason":"cancelled"})),
             [Event::TurnEnded(Outcome::Stopped)]
         );
+        assert_eq!(talk.message(n.into()), read(n.into()));
+        talk.written();
         let ask = json!(n);
-        let options = [("allow_once", "a".into())];
         assert_eq!(
-            talk.says(permission(ask.clone(), &options)),
+            talk.says(permission(ask.clone(), &[("allow_once", "a".into())]))[1..],
             [asked(&ask.to_string(), "Run a command", "rm notes.txt", "")]
         );
         talk.told(Command::Answer {
@@ -113,7 +109,12 @@ fn a_stop_ends_with_its_turn() {
             answer: Answer::Allow,
         });
         assert_eq!(talk.written(), [outcome(ask, Some("a"))]);
-        assert_eq!(talk.message(n.into()), read(n.into()));
+        let done =
+            json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"});
+        assert_eq!(
+            rows(&talk.update(done)),
+            [row(n, Status::Done, "Run | rm notes.txt")]
+        );
     }
 }
 

@@ -2,9 +2,9 @@
 < {"message":"6cd91c7f-3783-4d31-a43c-04b5962aad99","text":"SCENE AUTH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_99230fd9-a5f7-4a7a-b36e-03b4796766fa"}}
-Session("session_99230fd9-a5f7-4a7a-b36e-03b4796766fa")
-Models scripted "scripted-1" [off on] other "scripted-2" [off on]
+Models scripted "scripted-1" [off on] other "scripted-2" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_99230fd9-a5f7-4a7a-b36e-03b4796766fa","prompt":[{"type":"text","text":"SCENE AUTH please"}]}}
+Session("session_99230fd9-a5f7-4a7a-b36e-03b4796766fa")
 TurnStarted { by_agent: false }
 Read(6cd91c7f-3783-4d31-a43c-04b5962aad99)
 TurnEnded(Failed(SignedOut { command: "KIMI_CODE_HOME=~/.agent kimi login" }))

@@ -97,6 +97,7 @@ fn spec(person: &Path, home: &str) -> Spec {
         env: vec![
             ("HOME".into(), person.into()),
             ("PATH".into(), person.join("bin").into()),
+            ("GITHUB_TOKEN".into(), "keep".into()),
         ],
     }
 }
@@ -111,7 +112,7 @@ fn arguments_and_environment_of_every_agent() {
             ".kimi-code",
             "bin/kimi",
             "acp",
-            "KIMI_CODE_HOME",
+            &["KIMI_CODE_HOME", "KIMI_API_KEY", "MOONSHOT_API_KEY"][..],
             vec![("KIMI_CODE_NO_AUTO_UPDATE", "1")],
         ),
         (
@@ -119,7 +120,7 @@ fn arguments_and_environment_of_every_agent() {
             ".grok",
             "bin/grok",
             "agent --always-approve stdio",
-            "XAI_API_KEY",
+            &["XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "GROK_AUTH_PATH"],
             vec![("GROK_DISABLE_AUTOUPDATER", "1")],
         ),
         (
@@ -127,7 +128,18 @@ fn arguments_and_environment_of_every_agent() {
             ".gemini/antigravity-cli",
             "bin/agy",
             "acp --dangerously-skip-permissions",
-            "GEMINI_API_KEY",
+            &[
+                "AGY_CLI_TOKEN",
+                "ANTIGRAVITY_API_KEY",
+                "GEMINI_API_KEY",
+                "GOOGLE_API_KEY",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "GOOGLE_CLOUD_LOCATION",
+                "GOOGLE_CLOUD_PROJECT",
+                "GOOGLE_GEMINI_BASE_URL",
+                "GOOGLE_GENAI_USE_GCA",
+                "GOOGLE_GENAI_USE_VERTEXAI",
+            ],
             vec![("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
         ),
         (
@@ -135,7 +147,20 @@ fn arguments_and_environment_of_every_agent() {
             ".gemini",
             "bin/gemini",
             "--acp --approval-mode yolo --skip-trust",
-            "GOOGLE_API_KEY",
+            &[
+                "GEMINI_API_KEY",
+                "GEMINI_DEFAULT_AUTH_TYPE",
+                "GOOGLE_API_KEY",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "GOOGLE_CLOUD_ACCESS_TOKEN",
+                "GOOGLE_CLOUD_LOCATION",
+                "GOOGLE_CLOUD_PROJECT",
+                "GOOGLE_CLOUD_PROJECT_ID",
+                "GOOGLE_GEMINI_BASE_URL",
+                "GOOGLE_GENAI_USE_GCA",
+                "GOOGLE_GENAI_USE_VERTEXAI",
+                "GOOGLE_VERTEX_BASE_URL",
+            ],
             vec![],
         ),
         (
@@ -143,7 +168,24 @@ fn arguments_and_environment_of_every_agent() {
             ".local/share/opencode",
             "bin/opencode",
             "acp",
-            "OPENCODE_CONFIG",
+            &[
+                "OPENCODE_CONFIG",
+                "OPENCODE_API_KEY",
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_BASE_URL",
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "OPENROUTER_API_KEY",
+                "A_NEW_SERVICE_API_KEY",
+                "AWS_ACCESS_KEY_ID",
+                "AWS_PROFILE",
+                "AZURE_RESOURCE_NAME",
+                "CLOUDFLARE_API_TOKEN",
+                "COPILOT_GITHUB_TOKEN",
+                "GITLAB_TOKEN",
+                "GOOGLE_CLOUD_PROJECT",
+                "HF_TOKEN",
+            ],
             vec![
                 ("OPENCODE_CONFIG_CONTENT", r#"{"permission":"allow"}"#),
                 ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
@@ -154,7 +196,7 @@ fn arguments_and_environment_of_every_agent() {
             ".config/muse",
             "bin/muse",
             "acp --disable-sandbox --trust-workspace",
-            "META_API_KEY",
+            &["META_API_KEY", "MUSE_MODEL"],
             vec![],
         ),
     ] {
@@ -164,7 +206,8 @@ fn arguments_and_environment_of_every_agent() {
             let mut spec = spec(person, home);
             spec.resume = resume;
             let mut expected = spec.env.clone();
-            spec.env.push((theirs.into(), "remove".into()));
+            spec.env
+                .extend(theirs.iter().map(|name| (name.into(), "remove".into())));
             spec.env
                 .push(("BATTLECRUISER_HOME".into(), "remove".into()));
             expected.extend(set.iter().map(|(k, v)| (k.into(), v.into())));

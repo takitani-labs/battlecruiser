@@ -2,8 +2,8 @@
 < {"message":"accf87d7-21a9-45bb-a506-9a0636eb337b","text":"SCENE BROKEN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a49761ffeRjpP9jU2rd4DmG","prompt":[{"type":"text","text":"SCENE BROKEN please"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [] opencode/big-pickle "OpenCode / Big Pickle" [] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" []
 Session("ses_d55a49761ffeRjpP9jU2rd4DmG")
-Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
 TurnStarted { by_agent: false }
 Read(accf87d7-21a9-45bb-a506-9a0636eb337b)
 TurnEnded(Failed(Agent { message: "The request is not valid." }))

@@ -2,8 +2,8 @@
 < {"message":"2aa4a7ea-2610-4222-8a5b-c3ed97dcfd0e","text":"SCENE RUN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa50-33f4-7fe3-8fb1-1cb565deaa34","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
-Session("01a2aa50-33f4-7fe3-8fb1-1cb565deaa34")
 Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa50-33f4-7fe3-8fb1-1cb565deaa34")
 TurnStarted { by_agent: false }
 Read(2aa4a7ea-2610-4222-8a5b-c3ed97dcfd0e)
 #1 Running Thinking("I ")
@@ -28,7 +28,7 @@ Read(be46d36e-bc40-438d-ae34-80b3178fa196)
 #5 Done read_file Read "Read notes.txt" "" "" | Plain "1→alpha\nbeta\ngamma\n"
 #6 Running search_replace Other "search_replace" "" "" | Plain "{\n  \"file_path\": \"/home/me/project/notes.txt\",\n  \"old_string\": \"beta\",\n  \"new_string\": \"BETA\"\n}"
 #6 Running search_replace Edit "Edit notes.txt" "" ""
-#6 Done search_replace Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,1 +1,1 @@\n-beta\n+BETA\n"
+#6 Done search_replace Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -2,1 +2,1 @@\n-beta\n+BETA\n"
 #7 Running Text("I ")
 +7 "changed `beta` to `BETA`."
 #7 Done Text("I changed `beta` to `BETA`.")

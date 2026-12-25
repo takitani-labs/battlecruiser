@@ -2,8 +2,8 @@
 < {"message":"db3b4e96-cbe6-4848-abcb-e4788efe186d","text":"SCENE RUN again","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb"}}
-Session("01a2aa53-83f3-7d70-b616-d7a255a33fcb")
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa53-83f3-7d70-b616-d7a255a33fcb","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
+Session("01a2aa53-83f3-7d70-b616-d7a255a33fcb")
 TurnStarted { by_agent: false }
 Read(db3b4e96-cbe6-4848-abcb-e4788efe186d)
 #1 Running Thinking("I ")

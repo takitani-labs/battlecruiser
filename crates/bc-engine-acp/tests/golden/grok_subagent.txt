@@ -2,8 +2,8 @@
 < {"message":"8506dba8-ebc3-4aa0-be12-e4bd38ee2aea","text":"SCENE SUB please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa57-c93c-7042-a02a-508f17781d5c","prompt":[{"type":"text","text":"SCENE SUB please"}]}}
-Session("01a2aa57-c93c-7042-a02a-508f17781d5c")
 Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa57-c93c-7042-a02a-508f17781d5c")
 TurnStarted { by_agent: false }
 Read(8506dba8-ebc3-4aa0-be12-e4bd38ee2aea)
 #1 Running spawn_subagent Agent "Agent: Count the lines" "" "" | Markdown "SCENE RUN please"

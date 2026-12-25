@@ -2,10 +2,10 @@
 < {"message":"f24c7703-436c-4a0f-8a22-1a0f1fb32447","text":"SCENE EDIT please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ee010336-fdd2-4d80-bccd-74ce97d19659","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
-Session("ee010336-fdd2-4d80-bccd-74ce97d19659")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(f24c7703-436c-4a0f-8a22-1a0f1fb32447)
+Session("ee010336-fdd2-4d80-bccd-74ce97d19659")
 #1 Running read Read "Read notes.txt" "" ""
 #1 Done read Read "Read notes.txt" "" ""
 #2 Running edit Edit "Edit notes.txt" "" ""

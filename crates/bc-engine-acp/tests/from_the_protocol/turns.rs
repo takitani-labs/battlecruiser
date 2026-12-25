@@ -89,19 +89,50 @@ fn errors_say_whom_they_are_about() {
         name: "usage limit".into(),
         until,
     };
-    let signed_out = Failure::SignedOut {
-        command: "gemini".into(),
+    let signed_out = |command: &str| Failure::SignedOut {
+        command: command.into(),
     };
     for (name, error, failure) in [
-        ("gemini", json!({"code":-32000,"message":"x"}), signed_out),
+        (
+            "grok",
+            json!({"code":-32000,"message":"Authentication required: go and sign in"}),
+            signed_out("grok login"),
+        ),
+        // The code is the first that is free, and programs use it for anything.
+        (
+            "grok",
+            json!({"code":-32000,"message":"disk full"}),
+            agent("disk full"),
+        ),
+        (
+            "grok",
+            json!({"code":-32603,"message":"407 Proxy Authentication Required"}),
+            agent("407 Proxy Authentication Required"),
+        ),
+        (
+            // What its program says when nobody signed in at the page that it opened.
+            "gemini",
+            json!({"code":-32000,"message":"Authentication timed out after 5 minutes."}),
+            signed_out("gemini"),
+        ),
         (
             "gemini",
-            json!({"code":1,"message":"Quota exceeded. It resets at 2026-01-02T03:04:05Z."}),
+            json!({"code":-32000,"message":"Failed to open browser: spawn xdg-open ENOENT"}),
+            signed_out("gemini"),
+        ),
+        (
+            "gemini",
+            json!({"code":500,"message":"disk quota exceeded"}),
+            agent("disk quota exceeded"),
+        ),
+        (
+            "gemini",
+            json!({"code":429,"message":"It resets at 2026-01-02T03:04:05Z."}),
             limit(Some(1_767_323_045_000)),
         ),
         (
             "gemini",
-            json!({"message":"x","data":{"status":"RESOURCE_EXHAUSTED","reset":"99999-01-01T00:00:00Z"}}),
+            json!({"code":429,"message":"x","data":{"reset":"99999-01-01T00:00:00Z"}}),
             limit(None),
         ),
         (
@@ -130,40 +161,6 @@ fn errors_say_whom_they_are_about() {
         let mut talk = Talk::turn(name);
         assert_eq!(talk.refuse(error), [ended(failure)]);
     }
-}
-
-#[test]
-fn what_is_said_outside_of_a_turn_is_a_notice() {
-    let mut talk = Talk::open("gemini");
-    let mut chunk = |text: &str| {
-        talk.update(json!({
-            "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}
-        }))
-    };
-    assert_eq!(chunk("A new version"), [said(1, false, "A new version")]);
-    assert_eq!(chunk(" is out."), [said(1, false, "A new version is out.")]);
-    let long = "x".repeat(4000);
-    let whole = format!("A new version is out.{long}");
-    assert_eq!(chunk(&long), [said(1, false, &whole)]);
-    assert_eq!(chunk("More"), [said(2, false, "More")]);
-    for quiet in [
-        json!({"sessionUpdate":"available_commands_update","availableCommands":[{"name":"x"}]}),
-        json!({"sessionUpdate":"current_mode_update","currentModeId":"x"}),
-        json!({"sessionUpdate":"usage_update","used":1,"size":2}),
-        json!({"sessionUpdate":"tool_call","toolCallId":"c","title":"x"}),
-        json!({"sessionUpdate":"plan","entries":[{"content":"x"}]}),
-    ] {
-        assert_eq!(talk.update(quiet), []);
-    }
-    // The answer to a message is no part of it.
-    talk.message(1);
-    let events = talk.update(json!({
-        "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello"}
-    }));
-    assert!(matches!(
-        &events[..],
-        [Event::Item { key: Key(3), content: Content::Text(text), .. }] if text == "Hello"
-    ));
 }
 
 #[test]

@@ -2,9 +2,9 @@
 < {"message":"278be85b-7734-45e0-a8b5-6d3ec9eff9ff","text":"SCENE SEARCH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa58-e04f-7563-8461-b2440e317099"}}
-Session("01a2aa58-e04f-7563-8461-b2440e317099")
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa58-e04f-7563-8461-b2440e317099","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Session("01a2aa58-e04f-7563-8461-b2440e317099")
 TurnStarted { by_agent: false }
 Read(278be85b-7734-45e0-a8b5-6d3ec9eff9ff)
 #1 Running search Search "Search" "alpha" ""

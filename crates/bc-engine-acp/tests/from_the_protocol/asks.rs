@@ -173,12 +173,7 @@ fn a_question_can_be_the_first_word_about_a_call() {
 #[test]
 fn a_question_that_outlives_its_turn_is_withdrawn_and_answered() {
     let mut talk = Talk::open("gemini");
-    // Work that goes on after a turn can ask too.
-    assert_eq!(
-        talk.says(permission(json!(1), &[("allow_once", "a".into())]))
-            .len(),
-        1
-    );
+    talk.says(permission(json!(1), &[("allow_once", "a".into())]));
     talk.message(1);
     talk.says(permission(json!(2), &[("allow_once", "a".into())]));
     talk.written();
@@ -262,4 +257,42 @@ fn a_request_that_nobody_knows_gets_an_error() {
         assert_eq!(written[0]["id"], id);
         assert_eq!(written[0]["error"]["code"], code);
     }
+}
+
+#[test]
+fn a_question_says_its_command_once() {
+    for (words, reason) in [
+        ("cargo test", ""),
+        ("```\ncargo test\n```", ""),
+        ("`cargo test`", ""),
+        ("cargo test\n", ""),
+        ("cargo test is slow", "cargo test is slow"),
+    ] {
+        let mut talk = Talk::turn("gemini");
+        let call = json!({
+            "toolCallId":"c","title":"cargo test","kind":"execute",
+            "rawInput":{"command":"cargo test"},"content":[text(words)]
+        });
+        assert_eq!(
+            talk.says(permission_for(1, call))[1..],
+            [asked("1", "Run a command", "cargo test", reason)]
+        );
+    }
+}
+
+#[test]
+fn a_question_without_a_conversation_is_answered_at_once() {
+    let mut talk = Talk::new(json!({"agent":"gemini"}));
+    let asks = |talk: &mut Talk, n: u64| {
+        talk.written();
+        let events = talk.says(permission(n.into(), &[("allow_once", "a".into())]));
+        assert_eq!(events, []);
+        assert_eq!(talk.written(), [outcome(n.into(), None)]);
+    };
+    asks(&mut talk, 1);
+    talk.hello(json!({}));
+    asks(&mut talk, 2);
+    talk.refuse(json!({"code":-32603,"message":"disk full"}));
+    asks(&mut talk, 3);
+    assert_eq!(talk.message(1), [ended(agent("disk full")), unread(1)]);
 }

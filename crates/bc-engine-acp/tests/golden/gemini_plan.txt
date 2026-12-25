@@ -2,10 +2,10 @@
 < {"message":"5bb75aae-5ecd-43f5-89c8-81d3ab5cbedf","text":"SCENE PLAN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"e11d19e9-8aa6-4235-bc0a-12c61d8fd781","prompt":[{"type":"text","text":"SCENE PLAN please"}]}}
-Session("e11d19e9-8aa6-4235-bc0a-12c61d8fd781")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(5bb75aae-5ecd-43f5-89c8-81d3ab5cbedf)
+Session("e11d19e9-8aa6-4235-bc0a-12c61d8fd781")
 #1 Running think Other "Update topic to: \"Notes\"" "" ""
 #1 Done think Other "Update topic to: \"Notes\"" "" "" | Plain "## 📂 Topic: **Notes**\n\n**Summary:**\nReading the notes\n\n> [!STRATEGY]\n> **Intent:** Look at the notes"
 #2 Running think Other "Update topic to: \"Notes\"" "" ""

@@ -76,6 +76,7 @@ fn row(key: u64, status: Status, words: &str) -> (u64, Status, String) {
 mod from_the_protocol {
     mod asks;
     mod opening;
+    mod own;
     mod stops;
     mod turns;
 }

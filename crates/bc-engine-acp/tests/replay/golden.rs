@@ -51,7 +51,6 @@ pub fn garbage(session: &str, id: u64) -> Vec<Vec<u8>> {
         r#"{"sessionUpdate":"tool_call_update","toolCallId":7,"status":"completed"}"#,
         r#"{"sessionUpdate":"plan"}"#,
         r#"{"sessionUpdate":"plan","entries":[null,7,{"content":7}]}"#,
-        r#"{"sessionUpdate":"usage_update","used":"x"}"#,
         r#"{"sessionUpdate":"config_option_update","configOptions":7}"#,
     ] {
         lines.push(

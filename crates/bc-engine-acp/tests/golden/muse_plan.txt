@@ -2,9 +2,9 @@
 < {"message":"d7635a23-4f3a-492c-853c-5e709c59aa30","text":"SCENE PLAN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa58-ec9e-7a73-892d-c326d86b1d53"}}
-Session("01a2aa58-ec9e-7a73-892d-c326d86b1d53")
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa58-ec9e-7a73-892d-c326d86b1d53","prompt":[{"type":"text","text":"SCENE PLAN please"}]}}
+Session("01a2aa58-ec9e-7a73-892d-c326d86b1d53")
 TurnStarted { by_agent: false }
 Read(d7635a23-4f3a-492c-853c-5e709c59aa30)
 #1 Done plan Other "Plan" "" "0 of 3" | Markdown "- [ ] Read the notes\n- [ ] Change them\n- [ ] Check the result"

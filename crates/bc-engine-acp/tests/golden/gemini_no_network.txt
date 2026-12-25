@@ -1,0 +1,5 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"69a90795-0ff2-4360-b4ba-1a0e795cc56a","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+TurnEnded(Failed(Agent { message: "request to https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist failed, reason: getaddrinfo EAI_AGAIN cloudcode-pa.googleapis.com" }))
+Unread(69a90795-0ff2-4360-b4ba-1a0e795cc56a)

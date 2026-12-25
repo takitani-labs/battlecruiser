@@ -191,6 +191,15 @@ pub(crate) fn row(call: &Value, paths: &Paths) -> Tool {
     }
 }
 
+/// A call in a few words.
+pub(crate) fn about(tool: &Tool) -> String {
+    if tool.label == "Run" {
+        tool.detail.clone()
+    } else {
+        tool.label.clone()
+    }
+}
+
 /// A title of one word is the name of a tool.
 fn phrase<'a>(title: &'a str, word: &'static str) -> &'a str {
     if title.contains(' ') { title } else { word }
@@ -290,7 +299,8 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
     for (file, diffs) in &changes {
         let mut text = String::new();
         for diff in diffs {
-            let (lines, hunks) = diff::unified(string(diff, "oldText"), string(diff, "newText"));
+            let (old, new) = (string(diff, "oldText"), string(diff, "newText"));
+            let (lines, hunks) = diff::unified(old, new, skipped(diff));
             changed.added += lines.added;
             changed.removed += lines.removed;
             text.push_str(&hunks);
@@ -307,8 +317,19 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
     }
 }
 
+/// The protocol has no place for the line where a part of a file begins. Grok adds it.
+fn skipped(diff: &Value) -> usize {
+    let own = &diff["_meta"];
+    let line = [&own["details"][0]["old_line"], &own["old_line"]]
+        .into_iter()
+        .find_map(Value::as_u64);
+    line.map_or(0, |line| {
+        line.saturating_sub(1).min(u32::MAX.into()) as usize
+    })
+}
+
 /// The text of a call, without the blocks that only say again what is `known`.
-fn said(call: &Value, known: &[&str]) -> String {
+pub(crate) fn said(call: &Value, known: &[&str]) -> String {
     let bare = |text: &str| text.trim_matches(['`', '\n']).to_owned();
     let known: Vec<_> = known.iter().map(|text| bare(text)).collect();
     let mut text = String::new();
@@ -332,11 +353,8 @@ fn said(call: &Value, known: &[&str]) -> String {
 
 /// The protocol has no place for it. Some agents say it in what they add.
 pub(crate) fn exit_code(output: &Value) -> Option<i64> {
-    let text = output.as_str().unwrap_or_default();
-    let inner = serde_json::from_str::<Value>(text).unwrap_or_default();
-    [output, &inner]
+    [&output["exit_code"], &output["metadata"]["exit"]]
         .into_iter()
-        .flat_map(|output| [&output["exit_code"], &output["metadata"]["exit"]])
         .find_map(Value::as_i64)
 }
 

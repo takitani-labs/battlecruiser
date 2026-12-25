@@ -2,9 +2,9 @@
 < {"message":"855b40e6-dd86-4d2f-886b-b274160be23e","text":"SCENE SEARCH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d0646abf-470d-4cbf-ad8d-90ee935346c6"}}
-Session("session_d0646abf-470d-4cbf-ad8d-90ee935346c6")
-Models scripted "scripted-1" [off on] other "scripted-2" [off on]
+Models scripted "scripted-1" [off on] other "scripted-2" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_d0646abf-470d-4cbf-ad8d-90ee935346c6","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Session("session_d0646abf-470d-4cbf-ad8d-90ee935346c6")
 TurnStarted { by_agent: false }
 Read(855b40e6-dd86-4d2f-886b-b274160be23e)
 #1 Running Grep Read "Read" "" ""

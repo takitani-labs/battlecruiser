@@ -143,11 +143,17 @@ fn turns_items_and_streamed_text_agree() {
         for step in replay(&name, false) {
             let prompt = |line: &&Value| line["method"] == "session/prompt";
             prompts += step.lines.iter().filter(prompt).count();
+            // It is sent again.
+            prompts -= usize::from(step.frame["error"]["data"]["code"] == "turn.agent_busy");
             let params = &step.frame["params"];
             let update = &params["update"];
-            // Before that an old conversation is told again.
-            if let Some(Event::Session(id)) = step.events.first() {
-                session = id.as_str().into();
+            // An old conversation is told again before the first prompt, and one that is closed says nothing.
+            for line in &step.lines {
+                match line["method"].as_str() {
+                    Some("session/prompt") => session = line["params"]["sessionId"].clone(),
+                    Some("session/close") => session = Value::Null,
+                    _ => {}
+                }
             }
             if params["sessionId"] == session
                 && update["sessionUpdate"] == "agent_message_chunk"
@@ -158,7 +164,7 @@ fn turns_items_and_streamed_text_agree() {
             step.events.into_iter().for_each(|event| rules.check(event));
         }
         assert!(!rules.open && rules.streams.is_empty());
-        assert_eq!((prompts, prompts), (rules.read, rules.ended));
+        assert_eq!(prompts, rules.read);
         let words = |text: &str| {
             let words = text.split_whitespace().map(str::to_owned);
             words.collect::<String>()

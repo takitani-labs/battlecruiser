@@ -1,8 +1,9 @@
-use crate::{agents::Agent, protocol::Wire};
+use crate::{agents::Agent, options::Setting, protocol::Wire};
 use bc_engine::{
     Engine, Found, Launch, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::Failure;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -72,9 +73,24 @@ impl Engine for Acp {
             cwd: spec.cwd.clone(),
             person: person.map(Path::to_owned),
         };
-        let protocol = Wire::new(agent, paths, login, spec.resume, spec.model, spec.effort);
+        let resumed = spec.resume.is_some();
+        let model = match spec.model {
+            None if resumed => spec.first_model.map(Setting::DefaultModel),
+            model => model.map(Setting::Model),
+        };
+        let effort = match spec.effort {
+            None => resumed.then_some(Setting::DefaultEffort),
+            effort => effort.map(Setting::Effort),
+        };
+        let mode = agent.mode.map(Setting::Mode);
+        let settings = mode.into_iter().chain(model).chain(effort).collect();
+        let protocol = Wire::new(agent, paths, login, spec.resume, settings);
 
         let mut env = clean(spec.env, agent.vendor);
+        let key = |name: &OsStr| {
+            (agent.keys).is_some_and(|end| name.as_encoded_bytes().ends_with(end.as_bytes()))
+        };
+        env.retain(|(name, _)| !key(name));
         if let Some((name, _)) = agent.homes.filter(|_| !default) {
             env.push((name.into(), spec.home.into_os_string()));
         }

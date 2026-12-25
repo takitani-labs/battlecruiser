@@ -2,10 +2,10 @@
 < {"message":"29e6aa54-4a46-4e88-8b42-d573add3fbba","text":"SCENE RUN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
-Session("d83f9359-a6b4-412c-8d67-afc1e070ee5d")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(29e6aa54-4a46-4e88-8b42-d573add3fbba)
+Session("d83f9359-a6b4-412c-8d67-afc1e070ee5d")
 #1 Running Thinking("****\nI")
 +1 "****\nshould count the lines."
 #1 Done Thinking("****\nI****\nshould count the lines.")

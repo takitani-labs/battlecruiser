@@ -2,8 +2,8 @@
 < {"message":"a3bc81de-da40-4194-bd40-da606e96f67b","text":"SCENE PICTURE what is it","pictures":[{"mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YWREEmIY1TCqYfhqAAAUBCwQ4b89uwAAAABJRU5ErkJggg=="}]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a6bbf0ffeNreJ5PDmXhQCgc","prompt":[{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YWREEmIY1TCqYfhqAAAUBCwQ4b89uwAAAABJRU5ErkJggg=="},{"type":"text","text":"SCENE PICTURE what is it"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [] opencode/big-pickle "OpenCode / Big Pickle" [] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" []
 Session("ses_d55a6bbf0ffeNreJ5PDmXhQCgc")
-Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [low medium high] opencode/big-pickle "OpenCode / Big Pickle" [low medium high] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [low medium high] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [low medium high] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [low medium high]
 TurnStarted { by_agent: false }
 Read(a3bc81de-da40-4194-bd40-da606e96f67b)
 #1 Running Text("I ")

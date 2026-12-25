@@ -2,10 +2,10 @@
 < {"message":"f3f42825-715a-49e0-8077-e7c87a62403e","text":"SCENE PICTURE what is it","pictures":[{"mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAL0lEQVR4nO3NMQ0AAAgDsGmafwHIwgQJT5P+zbQvIhaLxWKxWCwWi8VisVgsFt9ZZ2RTand3OIAAAAAASUVORK5CYII="}]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"675da25a-2399-41c9-b647-264342c32a96","prompt":[{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAL0lEQVR4nO3NMQ0AAAgDsGmafwHIwgQJT5P+zbQvIhaLxWKxWCwWi8VisVgsFt9ZZ2RTand3OIAAAAAASUVORK5CYII="},{"type":"text","text":"SCENE PICTURE what is it"}]}}
-Session("675da25a-2399-41c9-b647-264342c32a96")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(f3f42825-715a-49e0-8077-e7c87a62403e)
+Session("675da25a-2399-41c9-b647-264342c32a96")
 #1 Running Text("I ")
 +1 "see one picture."
 #1 Done Text("I see one picture.")

@@ -2,10 +2,10 @@
 < {"message":"499bf133-65c9-4852-ac74-a8bd15b0e7e9","text":"SCENE LENGTH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"2d6e62bd-fa73-40ef-97da-bdf8726f6c1e","prompt":[{"type":"text","text":"SCENE LENGTH please"}]}}
-Session("2d6e62bd-fa73-40ef-97da-bdf8726f6c1e")
 Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
 TurnStarted { by_agent: false }
 Read(499bf133-65c9-4852-ac74-a8bd15b0e7e9)
+Session("2d6e62bd-fa73-40ef-97da-bdf8726f6c1e")
 #1 Running Text("This ")
 +1 "is cut"
 #1 Done Text("This is cut")
