@@ -6,8 +6,8 @@ use crate::widgets::{Look, Move, Type as _, action, button, icon, ring};
 use bc_proto::{ChangeKind, Changed, ChangedFile, FilePath, Worktree};
 use gpui::{
     AnyView, Context, Div, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    StyledText, Window, div, prelude::FluentBuilder as _, px, uniform_list,
+    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, StyledText, Window, div, prelude::FluentBuilder as _, px, uniform_list,
 };
 use gpui_component::scroll::Scrollbar;
 use gpui_component::tooltip::Tooltip;
@@ -51,20 +51,27 @@ fn kind(file: &ChangedFile, p: &Palette) -> (&'static str, Hsla) {
     }
 }
 
-/// "+12 -3"
+/// "+12  -3", as one text: a list has many of them in sight.
 fn lines(lines: Changed, p: &Palette) -> Div {
-    let number = |sign: &str, n: u32, ink| {
-        let text = (n > 0).then(|| format!("{sign}{}", count(n.into())));
-        text.map(|text| div().text_color(ink).child(text))
+    let number = |sign: &str, n: u32| match n {
+        0 => String::new(),
+        n => format!("{sign}{}", count(n.into())),
     };
+    let mut text = number("+", lines.added);
+    let removed = number("-", lines.removed);
+    if !text.is_empty() && !removed.is_empty() {
+        text.push_str("  ");
+    }
+    let from = text.len();
+    text.push_str(&removed);
+    let red = (lines.removed > 0).then(|| (from..text.len(), HighlightStyle::color(p.del)));
+    let text = StyledText::new(text).with_highlights(red);
     div()
         .flex_none()
-        .flex()
-        .gap(px(8.))
         .t12()
         .figures()
-        .children(number("+", lines.added, p.add))
-        .children(number("-", lines.removed, p.del))
+        .text_color(p.add)
+        .child(text)
 }
 
 fn since(worktree: Option<&Worktree>) -> String {
@@ -224,7 +231,7 @@ impl Changes {
             .children(self.refused.clone().map(|why| fault("refused", why)))
     }
 
-    fn row(&self, row: usize, focused: bool, cx: &Context<Self>) -> Option<Div> {
+    fn row(&self, row: usize, focused: bool, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let p = cx.palette();
         let file = self.files().get(row)?;
         let (name, folder) = split(&file.path);
@@ -242,7 +249,8 @@ impl Changes {
         let card = div()
             .id(row)
             .debug_selector(|| format!("file {row}"))
-            .size_full()
+            .w_full()
+            .h(px(ROW))
             .px(px(8.))
             .flex()
             .items_center()
@@ -262,9 +270,7 @@ impl Changes {
             .child(div().flex_1().cut().t13().text_color(p.text).child(path))
             .child(self.amount(file, cx).pl(px(8.)))
             .on_click(cx.listener(move |this, _, window, cx| this.pick(row, window, cx)));
-        // With the edge of the list its text begins where that of the head does.
-        let row = div().w_full().h(px(ROW)).pl(px(6.)).pr(px(GUTTER));
-        Some(row.child(card))
+        Some(card)
     }
 
     fn amount(&self, file: &ChangedFile, cx: &Context<Self>) -> Div {
@@ -288,6 +294,9 @@ impl Changes {
             }),
         )
         .size_full()
+        // With the edge of the list its text begins where that of the head does.
+        .pl(px(6.))
+        .pr(px(GUTTER))
         .track_scroll(&self.scroll);
         div()
             .relative()
