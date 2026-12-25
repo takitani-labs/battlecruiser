@@ -338,9 +338,10 @@ fn an_approval_of_thousands_of_files_draws_the_ones_in_sight(cx: &mut TestAppCon
         })
     };
     assert_eq!(seen("").0, 0);
-    assert_eq!(seen("pagedown").0, page);
+    // The reason comes first, and is higher than a line.
+    assert_eq!(seen("pagedown").0, page - 1);
     assert_eq!(seen("pageup").0, 0);
-    assert_eq!(seen("down down").0, 2);
+    assert_eq!(seen("down down").0, 1);
     let (top, drawn) = seen("end");
     assert!(top > 5000 - page && top < 5001, "{top}");
     assert!(drawn < 200, "{drawn}");
@@ -353,7 +354,7 @@ fn an_approval_of_thousands_of_files_draws_the_ones_in_sight(cx: &mut TestAppCon
 fn an_approval_draws_what_is_in_sight_of_any_long_text(cx: &mut TestAppContext) {
     // One endless line, and many that are short.
     for (text, most) in [
-        ("echo one two three ".repeat(5000), 10),
+        ("echo one two three ".repeat(6000), 10),
         ("ls\n".repeat(3000), 200),
     ] {
         let mut live = edits(1, "Why.");
@@ -378,6 +379,39 @@ fn an_approval_draws_what_is_in_sight_of_any_long_text(cx: &mut TestAppContext) 
         }
         let top = ui.update(|p, _, _| p.long().unwrap().logical_scroll_top());
         assert_eq!((top.item_ix, top.offset_in_item), (0, px(0.)));
+    }
+}
+
+#[gpui::test]
+fn the_reason_of_an_approval_stands_above_what_is_asked(cx: &mut TestAppContext) {
+    for files in [1, 60, 400, 5000] {
+        for reason in ["Why.", ""] {
+            let mut ui = open(cx, account("Kimi", vec![]), running(edits(files, reason)));
+            small(&mut ui);
+            let words = ui.cx.debug_bounds("words").unwrap();
+            let shown = ui.cx.debug_bounds("reason");
+            assert_eq!(shown.is_some(), !reason.is_empty(), "{files}");
+            if let Some(shown) = shown {
+                assert_eq!(shown.top(), words.top(), "{files}");
+                assert!(shown.bottom() < words.bottom(), "{files}");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn the_thumb_of_a_long_approval_is_where_the_reader_is_or_not_there(cx: &mut TestAppContext) {
+    for (files, thumb) in [(400, true), (1000, true), (1001, false), (5000, false)] {
+        let mut ui = open(cx, account("Kimi", vec![]), running(edits(files, "Why.")));
+        small(&mut ui);
+        let words = ui.cx.debug_bounds("words").unwrap();
+        // A press on the track goes to that part of all lines.
+        let track = gpui::point(words.right() - px(6.), words.center().y);
+        ui.cx.simulate_click(track, Modifiers::default());
+        ui.cx.run_until_parked();
+        let top = ui.update(|p, _, _| p.long().unwrap().logical_scroll_top().item_ix);
+        let expected = if thumb { files / 2 } else { 0 };
+        assert!(top.abs_diff(expected) < 20, "{files}: {top}");
     }
 }
 

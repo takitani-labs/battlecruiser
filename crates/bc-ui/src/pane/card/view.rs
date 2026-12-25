@@ -125,7 +125,10 @@ impl Card {
         let text = self
             .text(Block::Reason, reason, cx)
             .text_color(cx.palette().text_2);
-        (!reason.is_empty()).then(|| div().pt(px(8.)).child(text))
+        (!reason.is_empty()).then(|| {
+            let reason = div().debug_selector(|| "reason".into());
+            reason.pb(px(8.)).child(text)
+        })
     }
 
     fn title(&self, title: &str, cx: &Context<Pane>) -> Div {
@@ -481,15 +484,15 @@ impl Pane {
                 let words = if let Some(long) = &card.long {
                     words
                         .child(long.draw(cx).min_h_0())
-                        .vertical_scrollbar(&long.list)
+                        .when(long.thumb, |d| d.vertical_scrollbar(&long.list))
                 } else {
                     let all = div()
                         .id("words")
                         .pr(px(GUTTER))
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
-                        .child(card.mono(Block::Body, subject, cx).mt_0())
-                        .children(card.reason(cx));
+                        .children(card.reason(cx))
+                        .child(card.mono(Block::Body, subject, cx).mt_0());
                     words.child(all).vertical_scrollbar(&self.scroll)
                 };
                 let content = div()

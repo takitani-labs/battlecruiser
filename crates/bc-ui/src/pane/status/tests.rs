@@ -164,9 +164,11 @@ fn the_last_running_call_yields_to_an_unread_message() {
             prompt: Default::default(),
             state,
         }];
-        assert_eq!(
-            describe(&t, "Claude", None, None),
-            Line::Working(t.page.turns[0].at, expected.into())
-        );
+        for agent in ["Claude", "Kimi"] {
+            assert_eq!(
+                describe(&t, agent, None, None),
+                Line::Working(t.page.turns[0].at, expected.replace("Claude", agent))
+            );
+        }
     }
 }

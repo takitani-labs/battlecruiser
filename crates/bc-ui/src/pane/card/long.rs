@@ -11,11 +11,17 @@ use std::ops::Range;
 /// More lines than this are drawn only where they can be seen, and so is what takes as much room.
 const MOST: usize = 100;
 
-/// What is asked in many lines, like the names of all the files that change. The reason comes after the last one.
+/// Up to this many are measured before the first one is drawn. Only then the thumb of the scrollbar is in the right place.
+const MEASURED: usize = 1000;
+
+/// What is asked in many lines, like the names of all the files that change. The reason comes before the first one.
 pub(super) struct Long {
     text: SharedString,
     lines: Vec<Range<usize>>,
+    /// The rows of the list before them.
+    before: usize,
     pub list: ListState,
+    pub thumb: bool,
 }
 
 impl Long {
@@ -27,11 +33,19 @@ impl Long {
             return None;
         };
         let lines: Vec<_> = chunks(subject, 1).map(|(line, _)| line).collect();
-        let rows = lines.len() + usize::from(!reason.is_empty());
-        (lines.len() > MOST || subject.len() > MOST * 100).then(|| Self {
+        let more_than = |most| lines.len() > most || subject.len() > most * 100;
+        if !more_than(MOST) {
+            return None;
+        }
+        let thumb = !more_than(MEASURED);
+        let before = usize::from(!reason.is_empty());
+        let list = ListState::new(before + lines.len(), ListAlignment::Top, px(200.));
+        Some(Self {
             text: subject.clone().into(),
             lines,
-            list: ListState::new(rows, ListAlignment::Top, px(200.)),
+            before,
+            list: if thumb { list.measure_all() } else { list },
+            thumb,
         })
     }
 
@@ -51,9 +65,10 @@ impl Long {
 impl Card {
     fn row(&self, row: usize, cx: &Context<Pane>) -> Option<Div> {
         let long = self.long.as_ref()?;
-        let Some(line) = long.lines.get(row) else {
+        let Some(row) = row.checked_sub(long.before) else {
             return Some(self.reason(cx)?.pr(px(GUTTER)));
         };
+        let line = long.lines.get(row)?;
         let line = self
             .piece(Block::Body, &long.text, line.clone(), cx)
             .mono()
