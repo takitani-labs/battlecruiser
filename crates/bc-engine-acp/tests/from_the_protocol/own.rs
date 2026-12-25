@@ -591,19 +591,55 @@ fn a_command_that_the_agent_ended_is_not_ended_twice() {
 fn a_helper_of_grok_that_runs_on_is_over_when_it_says_so() {
     let mut talk = Talk::first("grok");
     let input = json!({"description":"Nap","prompt":"Sleep"});
-    talk.update(json!({"sessionUpdate":"tool_call","toolCallId":"a","title":"spawn","kind":"other","rawInput":input}));
-    let said = "Subagent started in background\nsubagent_id: one";
-    let mut word = done("a");
-    word["rawOutput"] = json!({"type":"Text","text":said});
-    word["content"] = json!([{"type":"content","content":{"type":"text","text":said}}]);
-    assert_eq!(turns(talk.update(word)), [background(&["Agent: Nap"])]);
+    for id in ["one", "two", "three"] {
+        talk.update(json!({"sessionUpdate":"tool_call","toolCallId":id,"title":"spawn","kind":"other","rawInput":input}));
+        let said = format!("Subagent started in background\nsubagent_id: {id}");
+        let mut word = done(id);
+        word["rawOutput"] = json!({"type":"Text","text":said});
+        word["content"] = json!([{"type":"content","content":{"type":"text","text":said}}]);
+        talk.update(word);
+    }
     talk.completed();
-    let mut finished =
-        |id: &str| talk.grok(json!({"sessionUpdate":"subagent_finished","subagent_id":id}));
-    assert_eq!(finished("another"), []);
-    let events = finished("one");
-    assert_eq!(rows(&events), [row(1, Status::Done, "Agent: Nap")]);
-    assert_eq!(turns(events), [background(&[])]);
+    // The row, and what is below it: the prompt and what it reported, not that it had started.
+    let mut finished = |id: &str, status: &str, output: Value| {
+        let events = talk.grok(json!({"sessionUpdate":"subagent_finished","subagent_id":id,"status":status,"output":output}));
+        let parts = events.iter().find_map(|event| match event {
+            Event::Item { parts, .. } => parts.clone(),
+            _ => None,
+        });
+        let parts = parts.into_iter().flatten().map(|part| part.text);
+        let left = turns(events.clone());
+        (rows(&events), parts.collect::<Vec<_>>(), left)
+    };
+    let nap = "Agent: Nap";
+    assert_eq!(
+        finished("another", "completed", "I napped.".into()),
+        (vec![], vec![], vec![])
+    );
+    assert_eq!(
+        finished("two", "completed", "I napped.".into()),
+        (
+            vec![row(2, Status::Done, nap)],
+            vec!["Sleep".into(), "I napped.".into()],
+            vec![background(&[nap, nap])]
+        )
+    );
+    assert_eq!(
+        finished("one", "completed", Value::Null),
+        (
+            vec![row(1, Status::Done, nap)],
+            vec!["Sleep".into()],
+            vec![background(&[nap])]
+        )
+    );
+    assert_eq!(
+        finished("three", "failed", "No bed.".into()),
+        (
+            vec![row(3, Status::Failed, "Agent: Nap | failed")],
+            vec!["Sleep".into(), "No bed.".into()],
+            vec![background(&[])]
+        )
+    );
 }
 
 #[test]

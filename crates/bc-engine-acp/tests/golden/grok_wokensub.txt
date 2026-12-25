@@ -13,7 +13,7 @@ Background(["Agent: Nap"])
 +2 "helper works."
 #2 Done Text("The helper works.")
 TurnEnded(Completed)
-#1 Done spawn_subagent Agent "Agent: Nap" "" "" | Markdown "SCENE NAP please" | Markdown "Subagent started in background.\nsubagent_id: 01a2ac17-a20f-7f62-ae5c-625d8bce4af3\ndescription: Nap\n\nWhen you need its result, use get_command_or_subagent_output with task_ids=[\"01a2ac17-a20f-7f62-ae5c-625d8bce4af3\"] and a positive timeout_ms."
+#1 Done spawn_subagent Agent "Agent: Nap" "" "" | Markdown "SCENE NAP please" | Markdown "I napped."
 Background([])
 TurnStarted { by_agent: true }
 #3 Running Thinking("It ")

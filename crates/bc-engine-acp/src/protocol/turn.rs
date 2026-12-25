@@ -210,7 +210,8 @@ impl Wire {
         }
         let over = self.agent.over.iter().find(|(over, _)| *over == kind);
         if let Some(name) = over.and_then(|(_, place)| update.pointer(place)?.as_str()) {
-            self.calls.over(name, &self.paths, &mut self.last, cx);
+            self.calls
+                .over(name, update, &self.paths, &mut self.last, cx);
         }
         let wrote = self.words.writes() && !self.calls.any();
         let done = match self.agent.rests {

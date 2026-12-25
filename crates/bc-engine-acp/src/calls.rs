@@ -4,7 +4,7 @@ use crate::{
 };
 use bc_engine::{Cx, Event, Key, NewPart, rows::Paths};
 use bc_proto::{Ask, Content, Status, Tool, ToolKind};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const FIELDS: [&str; 7] = [
@@ -136,14 +136,19 @@ impl Calls {
     }
 
     /// The agent says elsewhere that what it calls `name` is over.
-    pub fn over(&mut self, name: &str, paths: &Paths, last: &mut u64, cx: &mut Cx) {
+    pub fn over(&mut self, name: &str, update: &Value, paths: &Paths, last: &mut u64, cx: &mut Cx) {
         let named = |call: &Call| call.background.as_ref().is_some_and(|b| b.contains(name));
         let id = self.open.iter().find(|(_, call)| named(call));
         if let Some(mut call) = id
             .map(|(id, _)| id.clone())
             .and_then(|id| self.open.remove(&id))
         {
-            call.state["status"] = "completed".into();
+            let status = nonempty(&update["status"]).unwrap_or("completed");
+            call.state["status"] = status.into();
+            // Without another word, the call still has the one that it runs on.
+            if call.background == Some(tools::said(&call.state, &[])) {
+                call.state["content"] = json!([{"content": {"text": update["output"]}}]);
+            }
             self.ended(call, false, paths, last, cx);
         }
     }
