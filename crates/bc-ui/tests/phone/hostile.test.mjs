@@ -51,6 +51,10 @@ test("so does the time for one more letter of an answer", () => {
   }
 });
 
+test("a line of any length is read", () => {
+  for (const piece of ["1", " "]) assert.equal(grow({}, `a\n${fill(piece, 6_000_000)}`).keep, 0);
+});
+
 test("an address of any length costs no more than the text around it", () => {
   const links = (text) => parse(text).flatMap(({ runs }) => runs ?? []).filter(({ link }) => link).length;
   const long = (length) => `https://a.example/${"x".repeat(length - 18)}`;
@@ -129,7 +133,8 @@ test("a text that grows reads the same as all of it at once", () => {
     }
   }
   const before = grow({}, "[a]\n\n1\n\n2\n\n3");
-  assert(grow(before, "[a]\n\n1\n\n2\n\n3\n\n[a]: https://a.example").blocks[0].runs[0].link);
+  for (const front of ["", "- ", "> ", "\u3000", "\ufeff", "\f"])
+    assert(grow(before, `[a]\n\n1\n\n2\n\n3\n\n${front}[a]: https://a.example`).blocks[0].runs[0].link, JSON.stringify(front));
 });
 
 test("what an approval shows is what runs", () => {

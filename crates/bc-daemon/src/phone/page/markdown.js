@@ -426,8 +426,8 @@ function addresses(runs, out) {
 	}
 }
 
-// Goes over the end of no line, so that each is looked at once.
-const DEFINES = /(?:^|[\n\r])[[\s>*+\d.\)\-]--[\n\r]]*\[[^\]\n\r]*\]:/v;
+// Goes over the end of no line, so that each is looked at once. No letter is in front of a definition.
+const DEFINES = /(?:^|[\n\r])[^a-z[\n\r]*\[[^\]\n\r]*\]:/i;
 
 /** Reads a text that grew. `keep` of the blocks that were `shown` stay, and the `fresh` ones follow. */
 export function grow({ source = "", blocks = [] }, text) {
