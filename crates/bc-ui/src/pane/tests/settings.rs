@@ -385,9 +385,14 @@ fn an_empty_draft_does_not_hold_on_to_an_account(cx: &mut TestAppContext) {
     ui.keys("a");
     project.config = Some(config(1));
     ui.push(ServerMsg::Project(project));
-    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+    let runs = |ui: &mut Ui| ui.update(|p, _, cx| (p.config(cx), p.placeholder.clone()));
+    let (chosen, asks) = runs(&mut ui);
+    assert_eq!(chosen, Some(config(2)));
+    assert!(asks.ends_with("as team-max"), "{asks}");
     ui.keys("backspace");
-    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(1)));
+    let (chosen, asks) = runs(&mut ui);
+    assert_eq!(chosen, Some(config(1)));
+    assert!(asks.ends_with("as client-max"), "{asks}");
 }
 
 #[gpui::test]

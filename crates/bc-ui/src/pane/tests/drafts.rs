@@ -159,7 +159,7 @@ fn a_refused_last_save_keeps_the_window_open_until_another_close(cx: &mut TestAp
 fn a_text_that_is_too_long_to_save_keeps_the_window_open(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     let text = "a".repeat(message::MAX_TEXT + 1);
-    ui.update(|p, _, cx| p.edit(Place::Thread(ONE), text.into(), cx));
+    ui.update(|p, w, cx| p.edit(Place::Thread(ONE), text.into(), w, cx));
     assert!(!ui.cx.simulate_close());
     ui.tick(1500);
     assert!(refusal(&mut ui).starts_with("This text is too long"));

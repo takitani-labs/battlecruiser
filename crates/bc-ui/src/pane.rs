@@ -159,12 +159,12 @@ impl Pane {
                     }
                 },
             ),
-            cx.subscribe(&field, |this, field, event, cx| {
+            cx.subscribe_in(&field, window, |this, field, event, window, cx| {
                 if matches!(event, InputEvent::Change)
                     && let Some(place) = this.place()
                 {
                     this.awaiting = false;
-                    this.edit(place, field.read(cx).text().clone(), cx);
+                    this.edit(place, field.read(cx).text().clone(), window, cx);
                 }
             }),
             cx.subscribe(&answer, |this, field, event, cx| {
