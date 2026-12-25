@@ -78,8 +78,15 @@ fn main() -> std::io::Result<()> {
     if has("--no-accounts") {
         world.accounts.clear();
     }
+    if has("--agents") && !world.threads.is_empty() {
+        data::acp::add(&mut world, number("--rows").unwrap_or(400));
+    }
     world.hurry = has("--hurry");
     let world = Arc::new(Mutex::new(world));
+    thread::spawn({
+        let world = world.clone();
+        move || data::acp::last_words(&world)
+    });
     let socket = home::socket(&home);
     std::fs::create_dir_all(&home)?;
     let _ = std::fs::remove_file(&socket);
@@ -275,7 +282,7 @@ impl World {
                 let gone = pending.len() == before;
                 self.change(thread, |_| {});
                 if gone {
-                    Err(error(ErrorCode::Gone, "Claude has read it."))
+                    Err(error(ErrorCode::Gone, "The agent has read it."))
                 } else {
                     Ok(Reply::Done)
                 }
@@ -590,6 +597,7 @@ fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, prompt: &Prompt) {
         }
         world.change(thread, |t| t.live.activity = Activity::Working);
         world.read(thread);
+        data::acp::runs(&mut world, thread);
     }
     if !words(
         world,
