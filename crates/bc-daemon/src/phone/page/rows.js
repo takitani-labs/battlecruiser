@@ -7,6 +7,9 @@ const isCall = ({ content }) => content.tool && content.tool.kind !== "question"
 const isEmpty = ({ content }) => (content.text ?? content.thinking)?.trim() === "";
 const failures = (items) => items.filter(({ content, status }) => content.tool && status === "failed").length;
 
+/** A kind that came after this page was written. */
+export const unknown = (what) => `Not shown on the phone: ${kind(what)}`.replaceAll("_", " ");
+
 // `view` has the keys that are `open`, `now`, and `account(id)`, which returns the name of an account and of its agent.
 // A row with the same key is the same place on the screen.
 export function rows({ page, live }, view) {
@@ -38,14 +41,17 @@ function single(item, view, add) {
 	else if (tool) add(`c${id}`, "call", { item });
 	else if (notice?.said) add(`n${id}`, "said", notice.said);
 	else if (notice) add(`n${id}`, "divider", { text: told(notice, view) });
+	else if ((text ?? thinking) === undefined) add(`n${id}`, "divider", { text: unknown(content) });
 	else if (!isEmpty(item)) {
 		const [detail] = (thinking ?? "").slice(0, 512).split(/\r?\n/);
 		if (text || add(`t${id}`, "fold", { label: "Thinking", detail })) add(`a${id}`, "answer", { item });
 	}
 }
 
-function told({ switched, compacted }, view) {
+function told(notice, view) {
+	const { switched, compacted } = notice;
 	if (switched) return `Switched from ${view.account(switched.from).name} to ${view.account(switched.to).name}`;
+	if (!compacted) return unknown(notice);
 	const [from, to] = [compacted.before, compacted.after].map((n) => n !== null && tokens(n));
 	const sizes = from && to ? `${from} to ${to}` : from ? `from ${from}` : to && `to ${to}`;
 	return `Conversation compacted${sizes ? `, ${sizes} tokens` : ""}`;
@@ -72,7 +78,7 @@ function whole({ id, account, at, end, by_agent }, all, view, add) {
 			answers.length > 1 ||
 			(items.some(({ content }) => content.thinking) && !(completed && answer)) ||
 			calls.some((item) => completed || (isCall(item) && item.status !== "running"));
-		const label = `${ENDED[outcome]} ${took(elapsed)}`;
+		const label = `${ENDED[outcome] ?? "Ended after"} ${took(elapsed)}`;
 		const detail = calls.length ? counted(calls.length, "call") : "";
 		if (work) folded = !add(`w${id}`, "fold", { label, detail, failed: failures(items) });
 		else if (outcome === "stopped") add(`w${id}`, "said", { text: label });

@@ -2,30 +2,195 @@ use super::transcript::document::{Checkpoint, Document};
 use super::transcript::rows::{Key, Kind, Model, Row};
 use super::*;
 use std::collections::HashSet;
+use std::iter::successors;
 
-fn pick(dice: &mut Dice, all: &[&str]) -> String {
-    dice.pick(all).to_string()
+// Every kind that there is, each named by the one before it. One that is new does not build until it has a place here,
+// and then the page has to show it the way the window does.
+
+fn states() -> Vec<State> {
+    let next = |state: &State| {
+        Some(match state {
+            State::Approval => State::Question,
+            State::Question => State::Working,
+            State::Working => State::Background,
+            State::Background => State::Limited { until: None },
+            State::Limited { until: None } => State::Limited { until: Some(NOW) },
+            State::Limited { .. } => State::Failed,
+            State::Failed => State::Idle,
+            State::Idle => return None,
+        })
+    };
+    successors(Some(State::Approval), next).collect()
+}
+
+fn statuses() -> Vec<Status> {
+    let next = |status: &Status| {
+        Some(match status {
+            Status::Running => Status::Done,
+            Status::Done => Status::Failed,
+            Status::Failed => Status::Stopped,
+            Status::Stopped => return None,
+        })
+    };
+    successors(Some(Status::Running), next).collect()
+}
+
+fn tools() -> Vec<ToolKind> {
+    let next = |kind: &ToolKind| {
+        Some(match kind {
+            ToolKind::Command => ToolKind::Read,
+            ToolKind::Read => ToolKind::Edit,
+            ToolKind::Edit => ToolKind::Search,
+            ToolKind::Search => ToolKind::Fetch,
+            ToolKind::Fetch => ToolKind::Agent,
+            ToolKind::Agent => ToolKind::Question,
+            ToolKind::Question => ToolKind::Other,
+            ToolKind::Other => return None,
+        })
+    };
+    successors(Some(ToolKind::Command), next).collect()
+}
+
+fn notices() -> Vec<Notice> {
+    let compacted = |before, after| Notice::Compacted { before, after };
+    let said = |warning| Notice::Said {
+        warning,
+        text: "Careful".into(),
+    };
+    let next = |notice: &Notice| {
+        Some(match notice {
+            Notice::Compacted {
+                before: Some(150_000),
+                ..
+            } => compacted(Some(1_250_000), None),
+            Notice::Compacted {
+                before: Some(_), ..
+            } => compacted(None, Some(900)),
+            Notice::Compacted { after: Some(_), .. } => compacted(None, None),
+            Notice::Compacted { .. } => Notice::Switched {
+                from: AccountId(1),
+                to: AccountId(2),
+            },
+            Notice::Switched { .. } => said(true),
+            Notice::Said { warning: true, .. } => said(false),
+            Notice::Said { .. } => return None,
+        })
+    };
+    successors(Some(compacted(Some(150_000), Some(12_000))), next).collect()
+}
+
+fn contents(dice: &mut Dice, words: &str) -> Vec<Content> {
+    let kind = *dice.pick(&tools());
+    let notice = dice.pick(&notices()).clone();
+    let next = |content: &Content| {
+        Some(match content {
+            Content::User(_) => Content::Text(words.into()),
+            Content::Text(_) => Content::Thinking(words.into()),
+            Content::Thinking(_) => Content::Tool(Tool {
+                name: String::new(),
+                kind,
+                label: "Run it".into(),
+                detail: String::new(),
+                note: String::new(),
+                changed: None,
+            }),
+            Content::Tool(_) => Content::Notice(notice.clone()),
+            Content::Notice(_) => return None,
+        })
+    };
+    successors(Some(Content::User(words.into())), next).collect()
+}
+
+fn failures(dice: &mut Dice) -> Vec<Failure> {
+    let until = *dice.pick(&[
+        None,
+        Some(NOW - 5_000_000),
+        Some(NOW + 7_300_000),
+        Some(NOW + 400_000_000),
+    ]);
+    let exited = |code, signal, error: &str| Failure::Exited {
+        code,
+        signal,
+        error: error.into(),
+    };
+    let next = |failure: &Failure| {
+        Some(match failure {
+            Failure::NoProgram { .. } => Failure::NoFolder {
+                path: "/srv/gone".into(),
+            },
+            Failure::NoFolder { .. } => Failure::SignedOut {
+                command: "claude auth login".into(),
+            },
+            Failure::SignedOut { .. } => Failure::Limit {
+                name: "5-hour limit".into(),
+                until,
+            },
+            Failure::Limit { .. } => Failure::NoSession,
+            Failure::NoSession => Failure::SessionLost,
+            Failure::SessionLost => exited(Some(1), None, "a\nb"),
+            Failure::Exited { code: Some(_), .. } => exited(None, Some(9), ""),
+            Failure::Exited {
+                signal: Some(_), ..
+            } => exited(None, None, "No such file"),
+            Failure::Exited { .. } => Failure::DaemonStopped,
+            Failure::DaemonStopped => Failure::Agent {
+                message: "It is overloaded".into(),
+            },
+            Failure::Agent { .. } => return None,
+        })
+    };
+    let first = Failure::NoProgram {
+        path: "/opt/claude".into(),
+    };
+    successors(Some(first), next).collect()
+}
+
+fn outcomes(dice: &mut Dice) -> Vec<Outcome> {
+    let failure = dice.roll(100) as usize;
+    let failures = failures(dice);
+    let failure = &failures[failure % failures.len()];
+    let next = |outcome: &Outcome| {
+        Some(match outcome {
+            Outcome::Completed => Outcome::Stopped,
+            Outcome::Stopped => Outcome::Failed(failure.clone()),
+            Outcome::Failed(_) => return None,
+        })
+    };
+    successors(Some(Outcome::Completed), next).collect()
+}
+
+fn waits() -> Vec<PendingState> {
+    let next = |state: &PendingState| {
+        Some(match state {
+            PendingState::Waiting => PendingState::NotSent,
+            PendingState::NotSent => PendingState::Unsure,
+            PendingState::Unsure => return None,
+        })
+    };
+    successors(Some(PendingState::Waiting), next).collect()
+}
+
+fn formats() -> Vec<Format> {
+    let next = |format: &Format| {
+        Some(match format {
+            Format::Command => Format::Output,
+            Format::Output => Format::Source { from: 3 },
+            Format::Source { .. } => Format::Diff,
+            Format::Diff => Format::Markdown,
+            Format::Markdown => Format::Plain,
+            Format::Plain => return None,
+        })
+    };
+    successors(Some(Format::Command), next).collect()
 }
 
 pub fn orders() -> Value {
     let mut dice = Dice(11);
+    let states = states();
     let list = |dice: &mut Dice| {
         let mut threads: Vec<Thread> = (1..=dice.roll(40) + 1)
             .map(|id| {
-                let state = match dice.roll(8) {
-                    0 => json!({ "limited": { "until": null } }),
-                    1 => json!({ "limited": { "until": 1_700_000_000_000i64 } }),
-                    n => json!(
-                        [
-                            "approval",
-                            "question",
-                            "working",
-                            "background",
-                            "failed",
-                            "idle"
-                        ][n as usize - 2]
-                    ),
-                };
+                let state = *dice.pick(&states);
                 let thread = json!({
                     "id": id, "project": 1, "title": "", "state": state, "since": 0,
                     "returned": dice.roll(9), "unseen": false,
@@ -50,76 +215,47 @@ fn config() -> Config {
     }
 }
 
-fn item(dice: &mut Dice, id: i64, turn: Option<i64>) -> Value {
-    let words = pick(
-        dice,
-        &[
-            "",
-            "  \n",
-            "One",
-            "Two\nlines",
-            "\u{e9}\u{4e00}\u{1f600}",
-            "**bold**\r\nand more",
-        ],
-    );
-    let content = match dice.roll(12) {
-        0 => json!({ "user": { "text": words, "pictures": [] } }),
-        1..4 => json!({ "text": words }),
-        4 => json!({ "thinking": words }),
-        5 => json!({ "notice": { "said": { "warning": dice.roll(2) == 0, "text": "Careful" } } }),
-        6 => json!({ "notice": match dice.roll(5) {
-            0 => json!({ "compacted": { "before": 150_000, "after": 12_000 } }),
-            1 => json!({ "compacted": { "before": 1_250_000, "after": null } }),
-            2 => json!({ "compacted": { "before": null, "after": 900 } }),
-            3 => json!({ "compacted": { "before": null, "after": null } }),
-            _ => json!({ "switched": { "from": 1, "to": 2 } }),
-        }}),
-        _ => {
-            let kinds = [
-                "command", "read", "edit", "search", "fetch", "agent", "question", "other",
-            ];
-            json!({ "tool": {
-                "name": "", "kind": pick(dice, &kinds), "label": "Run it", "detail": "", "note": "", "changed": null,
-            }})
-        }
-    };
-    json!({
-        "id": id, "turn": turn, "at": id, "ended": null, "parts": [], "content": content,
-        "status": pick(dice, &["running", "done", "done", "done", "failed", "stopped"]),
-    })
+fn item(dice: &mut Dice, id: i64, turn: Option<i64>) -> Item {
+    let words = *dice.pick(&[
+        "",
+        "  \n",
+        "One",
+        "Two\nlines",
+        "\u{e9}\u{4e00}\u{1f600}",
+        "**bold**\r\nand more",
+    ]);
+    // Most of a transcript is text and calls that went well.
+    let mut contents = contents(dice, words);
+    contents.retain(|content| {
+        dice.roll(4) == 0 || matches!(content, Content::Text(_) | Content::Tool(_))
+    });
+    Item {
+        id: ItemId(id),
+        turn: turn.map(TurnId),
+        at: id,
+        ended: None,
+        status: match dice.roll(3) {
+            0 => *dice.pick(&statuses()),
+            _ => Status::Done,
+        },
+        content: dice.pick(&contents).clone(),
+        parts: vec![],
+    }
 }
 
-fn turn(dice: &mut Dice, id: i64) -> Value {
-    let outcome = match dice.roll(16) {
-        0..6 => json!("completed"),
-        6 | 7 => json!("stopped"),
-        n => json!({ "failed": match n {
-            8 => json!({ "no_program": { "path": "/opt/claude" } }),
-            9 => json!({ "no_folder": { "path": "/srv/gone" } }),
-            10 => json!({ "signed_out": { "command": "claude auth login" } }),
-            11 => json!({ "limit": { "name": "5-hour limit", "until": pick_until(dice) } }),
-            12 => json!(pick(dice, &["no_session", "session_lost", "daemon_stopped"])),
-            13 => json!({ "agent": { "message": "It is overloaded" } }),
-            _ => match dice.roll(3) {
-                0 => json!({ "exited": { "code": 1, "signal": null, "error": "a\nb" } }),
-                1 => json!({ "exited": { "code": null, "signal": 9, "error": "" } }),
-                _ => json!({ "exited": { "code": null, "signal": null, "error": "No such file" } }),
-            },
-        }}),
+fn turn(dice: &mut Dice, id: i64) -> Turn {
+    let outcomes = outcomes(dice);
+    let end = End {
+        at: id * 1000 + dice.roll(9_000_000) as i64,
+        outcome: dice.pick(&outcomes).clone(),
     };
-    let end = (dice.roll(6) > 0)
-        .then(|| json!({ "at": id * 1000 + dice.roll(9_000_000) as i64, "outcome": outcome }));
-    json!({ "id": id, "account": 1 + dice.roll(2), "by_agent": dice.roll(5) == 0, "at": id * 1000, "end": end })
-}
-
-fn pick_until(dice: &mut Dice) -> Value {
-    [
-        json!(null),
-        json!(NOW - 5_000_000),
-        json!(NOW + 7_300_000),
-        json!(NOW + 400_000_000),
-    ][dice.roll(4) as usize]
-        .clone()
+    Turn {
+        id: TurnId(id),
+        account: AccountId(1 + dice.roll(2) as i64),
+        by_agent: dice.roll(5) == 0,
+        at: id * 1000,
+        end: (dice.roll(6) > 0).then_some(end),
+    }
 }
 
 const NOW: i64 = 1_700_000_000_000;
@@ -140,11 +276,11 @@ fn transcript_of(dice: &mut Dice, from: i64, count: u64) -> Transcript {
             id += 1 + dice.roll(2) as i64;
         }
     }
-    from_value(json!({
-        "page": { "turns": turns, "items": items, "more": dice.roll(2) == 0 },
-        "live": to_value(Live::default()).unwrap(),
-    }))
-    .unwrap()
+    let more = dice.roll(2) == 0;
+    Transcript {
+        page: Page { turns, items, more },
+        live: Live::default(),
+    }
 }
 
 /// What pushes make of a transcript, one by one.
@@ -175,7 +311,7 @@ pub fn transcripts() -> Value {
                         _ => 0,
                     };
                     let at = size + dice.roll(8) / 7;
-                    let text = pick(&mut dice, &[" more", "\u{e9}", "\u{1f600}\n", ""]);
+                    let text = *dice.pick(&[" more", "\u{e9}", "\u{1f600}\n", ""]);
                     json!({ "append": { "thread": 1, "item": target.id, "at": at, "text": text } })
                 }
                 _ => {
@@ -259,10 +395,12 @@ pub fn rows() -> Value {
     for round in 0..120 {
         let mut held = transcript_of(&mut dice, 100, 1 + round % 4);
         if round % 3 == 0 {
-            held.live.pending = from_value(json!([
-                { "request": RequestId::from_u128(round as u128), "prompt": { "text": "Later", "pictures": [] }, "state": "waiting" },
-            ]))
-            .unwrap();
+            let pending = |(i, state)| Pending {
+                request: RequestId::from_u128(i as u128 + 1),
+                prompt: "Later".into(),
+                state,
+            };
+            held.live.pending = waits().into_iter().enumerate().map(pending).collect();
         }
         let mut model = Model::default();
         model.names.insert(AccountId(1), "personal".into());
@@ -305,12 +443,7 @@ pub fn hints() -> Value {
     let mut all = vec![];
     for (bytes, total) in [(10, 10), (1000, 5_000_000), (300_000, 400_000)] {
         for file in [None, Some("/tmp/out.txt".to_string())] {
-            for format in [
-                Format::Output,
-                Format::Plain,
-                Format::Markdown,
-                Format::Source { from: 3 },
-            ] {
+            for format in formats() {
                 let part = Part {
                     format,
                     bytes,

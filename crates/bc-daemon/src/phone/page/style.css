@@ -62,7 +62,7 @@ summary { padding: 11px 0; }
 .bold { font-weight: 600; }
 .thread .ask { padding: 0 8px; border-radius: var(--near); background: var(--ask); color: var(--ask-ink); }
 .fault, .failure strong, #why { color: var(--fault); }
-#rest, #older, .divider { display: block; text-align: center; }
+#rest, #older, .divider, #ask > small { display: block; text-align: center; }
 #rows > * { margin-top: var(--gap); }
 .message, .failure, #ask > div, #offline { display: grid; gap: var(--near); padding: var(--gap); border-radius: var(--near); }
 .answer, .answer > div:not(.wide), blockquote, li { display: flex; flex-direction: column; gap: 10px; }

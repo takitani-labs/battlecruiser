@@ -192,10 +192,12 @@ function drawThread(now) {
 
 const more = (left, onclick) => left && h("button.more", { onclick }, `Show ${left} more`);
 const folds = (key) => () => {
-	if (!open.delete(key)) open.add(key);
+	const opens = !open.delete(key);
+	if (opens) open.add(key);
 	following = false;
 	draw();
-	talk.onscroll();
+	// What opened is still on its way, and whoever opened it reads it from its start.
+	if (!opens) talk.onscroll();
 };
 
 const line = ({ key, open }, { label, detail }, last) =>
@@ -286,56 +288,72 @@ async function earlier() {
 	draw();
 }
 
-// A part of a call is asked for when somebody opens it.
+// A part of a call is asked for when somebody opens it, and again when it grew. What is here stays until more has come.
 function body(item, part, i) {
-	const el = h("div.body");
-	const key = `${item}.${i}.${part.bytes}`;
-	const show = (text, lines) => {
+	const key = `${item}.${i}`;
+	const one = bodies.get(key) ?? { el: h("div.body"), lines: 40, bytes: -1 };
+	if (bodies.size > 50) bodies.clear();
+	bodies.set(key, one);
+	one.part = part;
+	const show = () => {
+		const { el, text, part } = one;
 		const { format } = part;
 		const tail = format === "output";
-		const [some, left] = piece(text, lines, tail);
-		const button = more(left, () => steady(() => show(text, lines * 10)));
+		const [some, left] = piece(text, one.lines, tail);
+		const button = more(left, () => {
+			one.lines *= 10;
+			steady(show);
+		});
 		const prose = format === "markdown";
 		const pre = prose ? h("div.answer") : h("pre", format === "diff" ? diff(some) : some);
 		if (prose) markdown(pre, some);
 		const below = hint(part);
 		el.replaceChildren(...[tail && button, pre, !tail && button, below && h("small", below)].filter(Boolean));
 	};
-	if (bodies.has(key)) show(bodies.get(key), 40);
-	else
-		link.call({ body: { item, part: i } }).then((answer) => {
-			if (!answer?.Ok) return el.append(h("small", answer?.Err.message ?? "There was no answer. Open it again."));
-			if (bodies.size > 50) bodies.clear();
-			bodies.set(key, answer.Ok.body);
-			steady(() => show(answer.Ok.body, 40));
-		});
-	return el;
+	const ask = async () => {
+		const { bytes } = one.part;
+		if (one.asks || one.bytes === bytes) return;
+		one.asks = true;
+		const answer = await link.call({ body: { item, part: i } });
+		one.asks = false;
+		if (answer?.Ok) {
+			Object.assign(one, { bytes, text: answer.Ok.body });
+			steady(show);
+			ask();
+		} else if (one.bytes < 0) one.el.replaceChildren(h("small", answer?.Err.message ?? "There was no answer. Open it again."));
+	};
+	if (one.bytes >= 0) show();
+	ask();
+	return one.el;
 }
 
-function image(id, small) {
-	const key = id + small;
-	const get = async () => {
-		const answer = await link.call({ picture: { id, small } });
-		// A browser looks at the bytes to learn which kind of picture it is.
-		if (answer?.Ok) return `data:image/png;base64,${answer.Ok.data}`;
-		pictures.delete(key);
-	};
-	if (!pictures.has(key)) pictures.set(key, get());
-	return pictures.get(key);
+async function picture(id, small) {
+	const answer = await link.call({ picture: { id, small } });
+	// A browser looks at the bytes to learn which kind of picture it is.
+	return answer?.Ok && `data:image/png;base64,${answer.Ok.data}`;
+}
+// Only the small ones are kept.
+function preview(id) {
+	if (!pictures.has(id)) {
+		pictures.set(id, picture(id, true));
+		pictures.get(id).then((url) => url || pictures.delete(id));
+	}
+	return pictures.get(id);
 }
 const images = (all) =>
 	all.map(({ id, width, height, bytes: size }) => {
 		const img = h("img", { alt: "Picture", width, height });
-		image(id, true).then((url) => url && (img.src = url));
+		preview(id).then((url) => url && (img.src = url));
 		const onclick = async () => {
 			$.large.replaceChildren(`Loading ${bytes(size)}`);
 			$.large.showModal();
-			const src = await image(id, false);
-			$.large.replaceChildren(src ? h("img", { src, alt: "Picture" }) : "The picture did not arrive. Try again.");
+			const src = await picture(id, false);
+			if ($.large.open) $.large.replaceChildren(src ? h("img", { src, alt: "Picture" }) : "The picture did not arrive. Try again.");
 		};
 		return h("button.picture", { onclick }, img);
 	});
 $.large.onclick = () => $.large.close();
+$.large.onclose = () => $.large.replaceChildren();
 
 function drawAsk([ask, ...others]) {
 	if (ask && !asks.has(ask.id)) asks.set(ask.id, begin(ask));
@@ -350,7 +368,9 @@ function drawAsk([ask, ...others]) {
 	};
 	const at = ask && `${ask.id}.${state.at}`;
 	if ($.ask.at !== at) [$.ask.at, $.ask.scrollTop] = [at, 0];
-	fill($.ask, ask ? [{ key: ask.id, others: others.length, ...state }] : [], () => card(ask, state, others.length, answer, later));
+	// Two rows, because what is typed into a card would lose the keyboard when another one takes its place.
+	fill($.ask, [ask && { key: ask.id, ...state }, others.length && { key: 0, others: others.length }].filter(Boolean), ({ others }) =>
+		others ? h("small", `${others} more after this`) : card(ask, state, answer, later));
 }
 
 const grow = () => {
@@ -361,7 +381,8 @@ const grow = () => {
 let saving = 0;
 function drawDraft(agent) {
 	const { mine, why } = write.draft(here);
-	if ($.text.value !== mine.text) {
+	// A field has only one kind of line end.
+	if ($.text.value !== mine.text.replace(/\r\n?/g, "\n")) {
 		$.text.value = mine.text;
 		grow();
 	}

@@ -1,7 +1,7 @@
 // What an agent asks, on a card: an approval, or questions one after the other.
 
 import { h } from "./dom.js";
-import { visible } from "./rows.js";
+import { unknown, visible } from "./rows.js";
 
 const picked = ({ multi }, { picks, own }) => (own.trim() ? [...(multi ? picks : []), own] : picks);
 
@@ -9,7 +9,8 @@ const picked = ({ multi }, { picks, own }) => (own.trim() ? [...(multi ? picks :
 export const begin = ({ id, ask }) => ({ at: 0, parts: ask.questions?.map((_, i) => ({ picks: [], own: sessionStorage[`${id}.${i}`] ?? "" })), since: performance.now(), turn: 0 });
 
 /** `answer(what)` sends it, and `later()` draws the card again. */
-export function card({ id, ask: { approval, questions } }, state, others, answer, later) {
+export function card({ id, ask }, state, answer, later) {
+	const { approval, questions } = ask;
 	const button = (name, text, onclick, disabled = state.busy) =>
 		h(name, { disabled }, text, {
 			// The keyboard stays, so that nothing moves away from under the finger.
@@ -22,11 +23,12 @@ export function card({ id, ask: { approval, questions } }, state, others, answer
 				later();
 			},
 		});
-	const below = [state.why && h("p.fault", state.why), others > 0 && h("small", `${others} more after this`)];
+	const below = state.why && h("p.fault", state.why);
 	if (approval)
-		return h("div", h("strong", approval.title), approval.reason && h("p", approval.reason), h("pre", visible(approval.subject)),
+		return h("div", h("strong", visible(approval.title)), approval.reason && h("p", visible(approval.reason)), h("pre", visible(approval.subject)),
 			h("div.buttons", button("button", "Deny", () => answer("deny")), button("button", "Allow", () => answer("allow"))), below);
 
+	if (!questions) return h("div", h("p", unknown(ask)), h("p", "Answer it on the computer."));
 	const [question, part] = [questions[state.at], state.parts[state.at]];
 	const decline = button("button", "Don't answer", () => answer("deny"));
 	if (!question) return h("div", decline, below);

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { markdown } from "../../../bc-daemon/src/phone/page/dom.js";
 import { show, until } from "../../../bc-e2e/tests/phone/browser.mjs";
 
 const page = "../../../bc-daemon/src/phone/page";
@@ -17,7 +18,7 @@ Object.assign(threads[6], { title: "Fix the importer", state: "question", unseen
 
 const live = { activity: "resting", pending: [], asks: [], background: [] };
 const item = (id, turn, content, more) => ({ id, turn, at: id * 1000, ended: id * 1000, status: "done", parts: [], content, ...more });
-const tool = (label, kind = "command") => ({ tool: { name: "Bash", kind, label, detail: "ls", note: "", changed: null } });
+const tool = (label, kind = "command", note = "") => ({ tool: { name: "Bash", kind, label, detail: "ls", note, changed: null } });
 const turns = (from, count) => {
   const page = { turns: [], items: [], more: from > 1000 };
   for (let id = from; id < from + count * 10; id += 10) {
@@ -27,12 +28,18 @@ const turns = (from, count) => {
   return page;
 };
 
+/** Waits for a moment, for what must not happen. */
+const pause = (ms = 30) => new Promise((next) => setTimeout(next, ms));
+
 // What the daemon was asked, and what it says.
 const calls = [];
 const sockets = [];
 let drafts = { text: "", pictures: [] };
 let transcript = { page: turns(2000, 20), live };
 let mute = false;
+// Answers about bodies that wait, while there is such a list.
+let held = null;
+let hello = null;
 const ANSWERS = {
   watch: () => ({ shell: { accounts: [account], projects: [project], threads } }),
   open: () => ({ opened: structuredClone(transcript) }),
@@ -54,13 +61,18 @@ class Socket {
     setTimeout(() => this.onmessage?.({ data: JSON.stringify(message) }));
   }
   send(text) {
-    const { hello, call } = JSON.parse(text);
-    if (hello) return this.hear({ welcome: { proto: hello.proto, build: hello.build } });
+    const { hello: said, call } = JSON.parse(text);
+    if (said) hello = said;
+    if (said) return mute !== true && this.hear({ welcome: { proto: hello.proto, build: hello.build } });
     const [what, value] = typeof call.call === "string" ? [call.call] : Object.entries(call.call)[0];
     calls.push([what, value]);
     // The name of a call: only the next one of these stays without an answer.
     if (mute === what) mute = false;
-    else if (!mute) this.hear({ reply: { id: call.id, result: { Ok: ANSWERS[what]?.(value) ?? "done" } } });
+    else if (!mute) {
+      const answer = () => this.hear({ reply: { id: call.id, result: { Ok: ANSWERS[what]?.(value) ?? "done" } } });
+      if (what === "body" && held) held.push(answer);
+      else answer();
+    }
   }
   close() {
     this.readyState = 3;
@@ -70,9 +82,10 @@ const asked = (what) => calls.filter(([name]) => name === what).map(([, value]) 
 const push = (message) => sockets.at(-1).hear(message);
 const change = (more) => push({ change: { thread: 7, turns: [], items: [], removed: [], live: null, ...more } });
 
-const location = { hash: "", host: "100.64.0.1:7447", reloads: 0, reload() { this.reloads++; } };
+const location = { hash: "", host: "100.64.0.1:7447", reloads: 0, reload() { this.reloads++; }, went: [], replace(to) { this.went.push(to); } };
 const document = show(html.replaceAll("{build}", "b1").replace("{proto}", "4"), { location, WebSocket: Socket, fetch: async () => ({ status: 200 }) });
 const $ = (id) => document.getElementById(id);
+localStorage.setItem("secret", "s1");
 await import(`${page}/app.js`);
 // What appears under a finger is not chosen by it, so a clock that a test moves tells how long a card is there.
 let clock = 0;
@@ -91,6 +104,17 @@ test("the list has what needs the person first, and says how much more there is"
   $("filter").enter("nothing such");
   assert.equal($("rest").textContent, "No thread matches.");
   $("filter").enter("");
+});
+
+test("more threads come as somebody scrolls down", () => {
+  const list = $("threads").parentNode;
+  const scroll = (scrollTop) => list.onscroll({ target: { scrollTop, scrollHeight: 6000, clientHeight: 800 } });
+  assert.equal($("threads").children.length, 60);
+  scroll(1000);
+  assert.equal($("threads").children.length, 60);
+  scroll(4000);
+  assert.equal($("threads").children.length, 120);
+  assert.equal($("rest").textContent, "4,880 more");
 });
 
 test("one tap opens a thread and one more answers it", async () => {
@@ -133,6 +157,27 @@ test("several questions, own words, and an approval", async () => {
   change({ live: { ...live, asks: [{ id: 9003, ask: { questions: [] } }] } });
   await press("button", "Don't answer");
   assert.equal(asked("answer").at(-1).answer, "deny");
+  change({ live });
+  await until(() => !$("ask").children.length);
+});
+
+test("who types an answer keeps the field when somebody else asks too", async () => {
+  const one = { id: 9010, ask: { questions: [{ header: "A", text: "", multi: false, choices: [] }] } };
+  change({ live: { ...live, asks: [one] } });
+  const field = await until(() => $("ask").find("textarea"));
+  field.enter("Neith");
+  change({ live: { ...live, asks: [one, { ...one, id: 9011 }] } });
+  await until(() => $("ask").find("small", "1 more after this"));
+  assert.equal($("ask").find("textarea"), field);
+  change({ live });
+  await until(() => !$("ask").children.length);
+});
+
+test("an approval hides nothing", async () => {
+  const approval = { title: "Read\u200b a file", subject: "x", reason: "safe\u202e" };
+  change({ live: { ...live, asks: [{ id: 9012, ask: { approval } }] } });
+  assert.equal((await until(() => $("ask").find("strong"))).textContent, "Read\\u{200b} a file");
+  assert.equal($("ask").find("p").textContent, "safe\\u{202e}");
   change({ live });
   await until(() => !$("ask").children.length);
 });
@@ -205,6 +250,55 @@ test("a call opens into its body, with the end of what a program printed", async
   assert.match(body.textContent, /Cut here: 5 KB of 9 KB are kept./);
   body.find("button.more", "Show 460 lines more").click();
   assert.match(body.textContent, /line 100\n/);
+  $("rows").find("button.open", "Test it").click();
+});
+
+test("a call that is opened at the end is read from its start", async () => {
+  const [talk, rows] = [$("talk"), $("rows")];
+  // Nobody has opened it yet, so that its body is still on its way when it opens.
+  const part = { format: "output", bytes: 5000, total: 5000, file: null };
+  change({ items: [item(3007, 3000, tool("Read it"), { parts: [part] })] });
+  const call = await until(() => rows.find("button.call", "Read it"));
+  $("end").click();
+  assert.equal(talk.scrollTop, talk.scrollHeight - 500);
+  const top = talk.scrollTop;
+  call.click();
+  await until(() => rows.find("div.body", "line 499"));
+  await pause();
+  assert.equal(talk.scrollTop, top);
+  assert.equal($("end").hidden, false);
+  rows.find("button.open", "Read it").click();
+  assert.equal($("end").hidden, true);
+});
+
+test("output that grows stays on the screen, and is asked for once at a time", async () => {
+  const at = asked("body").length;
+  const was = ANSWERS.body;
+  let lines = 0;
+  ANSWERS.body = () => ({ body: Array.from({ length: lines }, (_, i) => `out ${i}`).join("\n") });
+  const grow = (n) => {
+    lines = n;
+    const parts = [{ format: "output", bytes: 10 * n, total: 10 * n, file: null }];
+    change({ items: [item(3006, 3000, tool("Grow it", "command", `${n} lines`), { status: "running", parts })] });
+    return until(() => $("rows").find("button.call", `${n} lines`));
+  };
+  (await grow(100)).click();
+  (await until(() => $("rows").find("button.more", "Show 60 lines"))).click();
+  held = [];
+  for (let n = 101; n <= 140; n++) {
+    await grow(n);
+    assert($("rows").find("div.body", "out 0\nout 1\n"), String(n));
+  }
+  assert.equal(asked("body").length, at + 2);
+  const waiting = held;
+  held = null;
+  for (const answer of waiting) answer();
+  await until(() => $("rows").find("div.body", "out 139"));
+  assert($("rows").find("div.body", "out 0\nout 1\n"), "what somebody asked to see stays too");
+  await pause();
+  assert(asked("body").length <= at + 3);
+  $("rows").find("button.open", "Grow it").click();
+  ANSWERS.body = was;
 });
 
 test("pictures come from the daemon", async () => {
@@ -215,6 +309,57 @@ test("pictures come from the daemon", async () => {
   $("rows").find("button.picture").click();
   await until(() => $("large").open && $("large").find("img"));
   assert.deepEqual(asked("picture"), [{ id: "ab", small: true }, { id: "ab", small: false }]);
+  // The large one is as heavy as the picture itself.
+  $("large").click();
+  assert.equal($("large").childNodes.length, 0);
+  $("rows").find("button.picture").click();
+  await until(() => $("large").find("img"));
+  assert.equal(asked("picture").length, 3);
+  $("large").click();
+});
+
+test("a draft with the line ends of Windows is written into the field once", async () => {
+  push({ draft: { place: { thread: 7 }, prompt: { text: "a\r\nb", pictures: [] } } });
+  await until(() => $("text").value === "a\nb");
+  const { sets } = $("text");
+  for (let i = 0; i < 5; i++) {
+    push({ thread: { ...threads[6], title: `Title ${i}` } });
+    await until(() => $("title").textContent === `Title ${i}`);
+  }
+  assert.equal($("text").sets, sets);
+  push({ draft: { place: { thread: 7 }, prompt: { text: "", pictures: [] } } });
+  await until(() => $("text").value === "");
+});
+
+test("an answer of any number of blocks is drawn", () => {
+  const el = document.createElement("div");
+  markdown(el, "#\n".repeat(200_000));
+  assert.equal(el.childNodes.length, 200_000);
+});
+
+test("a kind that the page does not know is a quiet line, and all around it stays", async () => {
+  const id = 2900;
+  change({
+    turns: [{ id, account: 1, by_agent: false, at: 0, end: { at: 5000, outcome: { put_aside: {} } } }],
+    items: [
+      item(id + 1, id, { image_made: { id: "x" } }),
+      item(id + 2, id, "pause"),
+      item(id + 3, id, { notice: { effort_changed: { from: "low" } } }),
+      item(id + 4, id, { notice: "resting" }),
+      item(id + 5, id, tool("Fly", "rocket")),
+      item(id + 6, id, { text: "The rest" }),
+    ],
+    live: { ...live, asks: [{ id: 9013, ask: { plan: { text: "x" } } }], activity: "dreaming" },
+  });
+  const lines = ["image made", "pause", "effort changed", "resting"].map((what) => `Not shown on the phone: ${what}`);
+  await until(() => $("rows").find("div.answer", "The rest"));
+  for (const line of lines) assert.equal($("rows").find("small.divider", line).textContent, line);
+  assert($("rows").find("button.call", "Ended after 5.0s") && !$("rows").find("button.call", "Thinking"));
+  assert.match($("ask").textContent, /Not shown on the phone: plan.*Answer it on the computer/);
+  assert(!$("ask").find("button"));
+  assert(!$("rows").textContent.includes("undefined"));
+  change({ live });
+  await until(() => !$("ask").children.length);
 });
 
 test("a message goes out once, and is here until then", async () => {
@@ -232,7 +377,7 @@ test("a message goes out once, and is here until then", async () => {
   await until(() => $("offline").hidden && asked("send").length === 2);
   assert.deepEqual(asked("send")[1], first);
   await until(() => !$("rows").find("div.message", "On its way"));
-  assert.equal(localStorage.getItem("waiting"), null);
+  assert.deepEqual(Object.keys(localStorage), ["secret"]);
 });
 
 test("hostile text stays text", async () => {
@@ -298,4 +443,24 @@ test("the way back, and a new version", async () => {
   assert.deepEqual(asked("close").at(-1), { thread: 7 });
   push({ welcome: { proto: 4, build: "b2" } });
   await until(() => location.reloads === 1);
+});
+
+test("who has only the cookie pairs again", async () => {
+  assert.deepEqual(hello, { proto: 4, build: "b1", secret: "s1" });
+  const lose = async (code) => {
+    const all = sockets.length;
+    sockets.at(-1).onclose({ code });
+    await until(() => sockets.length > all && sockets.at(-1).readyState === 1);
+  };
+  mute = true;
+  // What another tab got meanwhile counts.
+  localStorage.setItem("secret", "s2");
+  await lose(1006);
+  assert.equal(hello.secret, "s2");
+  assert.deepEqual(location.went, []);
+  // This one ends before the daemon said anything.
+  await lose(1006);
+  assert.deepEqual([location.went, localStorage.getItem("secret")], [[], "s2"]);
+  await lose(4001);
+  assert.deepEqual([location.went, localStorage.getItem("secret")], [["/pair"], null]);
 });
