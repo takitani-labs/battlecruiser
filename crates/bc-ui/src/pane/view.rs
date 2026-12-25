@@ -1,61 +1,97 @@
 use super::{
-    Pane, Setting, Showing,
+    Local, Pane, Setting, Showing,
     message::composing,
     now,
     settings::{limit, model},
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
-use crate::marks::flag;
-use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, chip, hoist, input, popover};
-use bc_proto::{AccountId, Call, Place, ProjectId};
+use crate::theme::{BAR, CARD, COLUMN, HEIGHT, Themed as _};
+use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
+use bc_proto::{Call, Place, ProjectId};
 use gpui::{
-    Anchor, AnyView, Context, Div, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
+
+/// The most that the name of a project takes from the title of a thread.
+const PROJECT: f32 = 180.;
+/// With less than this a path says nothing.
+const PATH: f32 = 80.;
 
 impl Pane {
     fn header(&self, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let store = self.store.read(cx);
         let header = div()
-            .h(px(40.))
-            .px(px(16.))
+            .h(px(BAR))
+            .px(px(24.))
             .flex_none()
             .flex()
             .items_center()
             .border_b_1()
-            .border_color(p.line)
-            .t12()
-            .text_color(p.text_3);
+            .border_color(p.line);
         let Some(Showing::Thread(id)) = self.showing else {
             return header;
         };
         let Some(thread) = store.thread(id) else {
             return header;
         };
-        let line = div()
-            .w_full()
+        let project = store.project(thread.project);
+        let title = div()
+            .h_full()
             .min_w_0()
+            .max_w_full()
             .flex()
-            .items_baseline()
+            .items_center()
             .gap(px(12.))
+            .when_some(project, |d, project| {
+                d.child(avatar(&project.name, store.tint(project.id), 24., cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(PROJECT))
+                            .cut()
+                            .t13()
+                            .medium()
+                            .text_color(p.text_2)
+                            .child(project.name.clone()),
+                    )
+                    .child(icon("icons/chevron-right.svg", 14., p.text_3))
+            })
             .child(
                 div()
+                    .debug_selector(|| "title".into())
                     .cut()
                     .t14()
                     .bold()
-                    .text_color(p.text)
                     .child(thread.title.clone()),
-            )
-            .when_some(store.project(thread.project), |d, project| {
-                d.child(div().cut().child(project.name.clone()))
-                    .child(div().ml_auto().cut().child(short_path(&project.path)))
-            });
-        header.child(line)
+            );
+        // It has a second line, out of sight, for the path when there is no room for it.
+        let names = div()
+            .w_full()
+            .h(px(24.))
+            .overflow_hidden()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(12.))
+            .child(title)
+            .children(project.map(|project| {
+                div()
+                    .debug_selector(|| "path".into())
+                    .h_full()
+                    .flex_1()
+                    .min_w(px(PATH))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .t12()
+                    .text_color(p.text_3)
+                    .child(div().cut().child(short_path(&project.path)))
+            }));
+        header.child(names)
     }
 
     fn new_thread(&self, id: ProjectId, cx: &Context<Self>) -> Div {
@@ -78,15 +114,15 @@ impl Pane {
             .items_center()
             .gap(px(8.))
             .px(px(16.))
+            .child(avatar(&project.name, store.tint(id), 48., cx))
             .child(
                 div()
+                    .heading()
                     .max_w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().t14().bold().cut().child(project.name.clone()))
-                    .child(path),
+                    .cut()
+                    .child(project.name.clone()),
             )
+            .child(path)
             .when(empty, |d| {
                 d.child(
                     button("remove", "Remove this project", Look::Ghost, cx)
@@ -116,13 +152,7 @@ impl Pane {
         .detach();
     }
 
-    fn setting(
-        &self,
-        what: Setting,
-        label: String,
-        account: Option<AccountId>,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn setting(&self, what: Setting, label: String, cx: &Context<Self>) -> Div {
         let id = match what {
             Setting::Account => "account",
             Setting::Model => "model",
@@ -136,10 +166,7 @@ impl Pane {
             .max_w_full()
             .overflow_hidden()
             .whitespace_nowrap()
-            .when_some(account, |d, id| {
-                d.pl(px(30.))
-                    .child(div().absolute().left(px(8.)).child(flag(id, px(16.), cx)))
-            })
+            .when(open, |d| d.bg(cx.palette().selected))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, _| {
@@ -167,15 +194,24 @@ impl Pane {
             })
     }
 
+    /// Quiet while it would do nothing.
+    pub(super) fn send_look(&self) -> Look {
+        let ready = |s: &Local| !s.draft.is_blank() && !s.draft.locked() && !s.configuring;
+        if self.current().is_some_and(ready) {
+            Look::Primary
+        } else {
+            Look::Off
+        }
+    }
+
     fn deck(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let store = self.store.read(cx);
         let config = self.config(cx);
         let account = config.as_ref().and_then(|c| store.account(c.account));
-        let account_id = account.map(|a| a.id);
         let name = match account {
-            Some(a) if let Some(time) = limit(a, now()) => format!("{}, {time}", a.name),
-            Some(a) => a.name.clone(),
+            Some(a) if let Some(time) = limit(a, now()) => format!("{}, {time}", store.label(a)),
+            Some(a) => store.label(a),
             None => "Choose an account".into(),
         };
         let model = config
@@ -192,33 +228,34 @@ impl Pane {
         let effort = config
             .and_then(|c| c.effort)
             .unwrap_or_else(|| "Default effort".into());
-        let sending = self.current().is_some_and(|s| s.draft.locked());
-        let off = sending || self.current().is_some_and(|s| s.configuring) || account.is_none();
-        let look = if off {
-            Look::Off
+        let look = self.send_look();
+        let ink = if look == Look::Primary {
+            p.on_primary
         } else {
-            account_id.map_or(Look::Off, Look::Account)
+            p.text_3
         };
         let controls = div()
-            .ml(px(-8.))
-            .h(px(28.))
+            .h(px(HEIGHT))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .child(self.setting(Setting::Account, name, account_id, cx))
-            .child(self.setting(Setting::Model, model, None, cx))
-            .child(self.setting(Setting::Effort, effort, None, cx))
+            .gap(px(8.))
+            .child(self.setting(Setting::Account, name, cx))
+            .child(self.setting(Setting::Model, model, cx))
+            .child(self.setting(Setting::Effort, effort, cx))
             .child(
                 button("send", "Send", look, cx)
+                    .child(icon("icons/arrow-up.svg", 16., ink))
                     .ml_auto()
                     .debug_selector(|| "send".into())
-                    .when(!off, |d| {
+                    .when(look != Look::Off, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
                     }),
             );
+        let sending = self.current().is_some_and(|s| s.draft.locked());
         let field = div()
             .key_context(context::COMPOSER)
-            .min_h(px(42.))
+            .min_h(px(40.))
+            .px(px(4.))
             .debug_selector(|| "field".into())
             .capture_action(cx.listener(|this, key: &Enter, window, cx| {
                 if !key.shift {
@@ -274,45 +311,35 @@ impl Pane {
             .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| {
                 this.transcript.update(cx, |t, cx| t.page(true, cx))
             }))
-            .child(input(&self.field, sending, cx).t14().line_height(px(20.)));
+            .child(input(&self.field, sending, cx).prose());
         let error = self.refusal(cx).or_else(|| self.current()?.draft.fault()).or_else(|| {
             (self.current()?.draft.pending() && *store.link() != crate::store::Link::Online)
                 .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
         });
-        let content = div()
-            .flex_1()
+        let focused = self.field.focus_handle(cx).is_focused(window);
+        let content = frame(focused, cx)
+            .w_full()
+            .max_w(px(COLUMN))
             .min_w_0()
-            .pl(px(12.))
-            .pt(px(5.))
-            .pb(px(8.))
+            .p(px(12.))
+            .bg(p.raised)
+            .rounded(px(CARD))
             .t14()
             .when_some(error, |d, error| {
                 d.child(div().t13().text_color(p.fault).pb(px(4.)).child(error))
             })
             .children(self.strip(window, cx))
             .child(field)
-            .child(div().h(px(6.)))
+            .child(div().h(px(8.)))
             .child(controls);
-        let edge = account_id.map_or_else(
-            || div().w(px(32.)).flex_none().bg(p.panel_press),
-            |a| hoist(a, cx),
-        );
         div()
-            .bg(p.panel)
-            .border_t_1()
-            .border_color(p.seam)
             .flex_none()
             .flex()
             .justify_center()
             .px(px(16.))
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(860.))
-                    .flex()
-                    .child(edge)
-                    .child(content),
-            )
+            .pt(px(8.))
+            .pb(px(16.))
+            .child(content)
     }
 }
 

@@ -7,6 +7,7 @@ mod format;
 mod keys;
 pub mod link;
 mod marks;
+mod names;
 mod pane;
 mod picker;
 mod picture;

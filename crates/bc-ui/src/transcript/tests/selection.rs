@@ -181,7 +181,7 @@ fn copy_in_a_markdown_part_uses_the_code_block(cx: &mut TestAppContext) {
     let at = f.view.read_with(cx, |v, _| v.frame.position(first, 0));
     cx.simulate_mouse_move(at, None, Modifiers::default());
     assert_eq!(f.view.read_with(cx, |v, _| v.hovered), Some(first));
-    cx.simulate_click(point(px(848.), at.y - px(6.)), Modifiers::default());
+    cx.simulate_click(point(px(786.), at.y - px(6.)), Modifiers::default());
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
 }
 
@@ -207,16 +207,16 @@ fn horizontal_scroll_reaches_the_end_and_clamps_after_resize_and_replacement(
         ..Default::default()
     });
     let offset = |cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.horizontal[&key]);
-    assert_eq!(offset(cx), px(243. * 7.2 - 400.));
+    assert_eq!(offset(cx), px(243. * 7.2 - 428.));
     cx.simulate_resize(size(px(900.), px(400.)));
     cx.run_until_parked();
-    assert_eq!(offset(cx), px(243. * 7.2 - 792.));
+    assert_eq!(offset(cx), px(243. * 7.2 - 720.));
     t.page.items[0].parts[0] = part(Format::Output, "ok");
     f.reset(t, cx);
     f.body(0, "ok", cx);
     assert_eq!(offset(cx), px(0.));
     assert_eq!(
         f.view.read_with(cx, |v, _| v.frame.position(key, 0).x),
-        px(77.)
+        px(91.)
     );
 }
