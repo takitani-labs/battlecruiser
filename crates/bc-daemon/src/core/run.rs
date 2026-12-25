@@ -1,4 +1,5 @@
 use super::*;
+use bc_engine::rows;
 
 pub(super) fn change(thread: ThreadId) -> Change {
     Change {
@@ -45,6 +46,7 @@ impl Run {
             begun: false,
             process: Process::None,
             live: db::live(db, id)?,
+            background: vec![],
             asks: HashMap::new(),
             back: HashMap::new(),
             resolved: vec![],
@@ -58,7 +60,7 @@ impl Run {
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.turn.is_some() || !self.live.asks.is_empty() || !self.live.background.is_empty()
+        self.turn.is_some() || !self.live.asks.is_empty() || !self.background.is_empty()
     }
 
     fn state(&self) -> State {
@@ -73,11 +75,34 @@ impl Run {
             State::Question
         } else if self.turn.is_some() {
             State::Working
-        } else if self.rest == State::Idle && !self.live.background.is_empty() {
+        } else if self.rest == State::Idle && !self.background.is_empty() {
             State::Background
         } else {
             self.rest
         }
+    }
+
+    /// After a turn an agent names what it started itself, but not always what that started. The list of subagents counts
+    /// all of them.
+    fn in_background(&self, c: &Core) -> Sql<Vec<String>> {
+        let mut all = self.background.clone();
+        if all.is_empty() || self.turn.is_some() {
+            return Ok(all);
+        }
+        let mut named: Vec<_> = (all.iter())
+            .map(|name| rows::agent_title(&rows::agent_label(name)).to_owned())
+            .collect();
+        let mut agents = db::working_subagents(&c.db, self.row.id)?;
+        // One that the agent started itself is always named, and another one can have the same title.
+        agents.sort_by_key(|agent| agent.parent.is_some());
+        for agent in agents {
+            if let Some(at) = named.iter().position(|name| *name == agent.title) {
+                named.swap_remove(at);
+            } else if agent.parent.is_some() {
+                all.push(agent.title);
+            }
+        }
+        Ok(all)
     }
 
     pub(super) fn changed(&mut self) {
@@ -86,6 +111,11 @@ impl Run {
 
     pub(super) fn publish(&mut self, c: &mut Core, before: Thread, rest: State) -> Sql<()> {
         let id = self.row.id;
+        let background = self.in_background(c)?;
+        if background != self.live.background {
+            self.live.background = background;
+            self.changed();
+        }
         self.row.state = self.state();
         if self.row.state != before.state {
             self.row.since = c.now;
@@ -267,9 +297,9 @@ impl Run {
         self.keys.clear();
         self.hidden.clear();
         self.asks.clear();
-        if !self.live.asks.is_empty() || !self.live.background.is_empty() {
+        if !self.live.asks.is_empty() || !self.background.is_empty() {
             self.live.asks.clear();
-            self.live.background.clear();
+            self.background.clear();
             self.changed();
         }
         for request in self.waiting().map(|p| p.request).collect::<Vec<_>>() {
@@ -450,8 +480,7 @@ impl Run {
             }
             Event::AskWithdrawn(key) => self.withdraw(&key),
             Event::Background(work) => {
-                self.live.background = work;
-                self.changed();
+                self.background = work;
             }
             Event::Working => self.activity(Activity::Working),
             Event::Compacting => self.activity(Activity::Compacting),

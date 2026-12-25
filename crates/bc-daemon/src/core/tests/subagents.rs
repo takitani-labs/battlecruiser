@@ -467,6 +467,48 @@ fn a_text_that_is_being_written_is_only_on_the_newest_page() {
     assert_eq!(words(&t), ["look", "Agent: inner"]);
 }
 
+/// The list of subagents counts all that work, and so does what says that something runs on.
+#[test]
+fn what_runs_on_after_a_turn_has_the_subagents_of_subagents_too() {
+    let mut c = nested();
+    c.ev(Event::Read(req(1)));
+    c.ev(agent(4, None, "inner"));
+    let work = ["outer", "npm run dev", "inner"].map(String::from).to_vec();
+    c.ev(Event::Background(work.clone()));
+    assert_eq!(c.current().live.background, work);
+    let mut t = opened(&mut c, T);
+    let mut ev = |c: &mut Core, event| {
+        follow(&mut t, T, &c.ev(event));
+        assert_eq!(t.live, c.current().live);
+        t.live.background.clone()
+    };
+    // The agent started one of the same name itself.
+    let all = ["outer", "npm run dev", "inner", "inner"];
+    assert_eq!(ev(&mut c, end()), all);
+    let working = |c: &Core| {
+        let all = c.current().subagents;
+        all.iter().filter(|s| s.status == Status::Running).count()
+    };
+    assert_eq!(working(&c), 3);
+    let deep = ev(&mut c, agent(5, Some(2), "deep"));
+    assert_eq!((deep.len(), &*deep[4]), (5, "deep"));
+    // An agent can name one that another one started.
+    let named = ["outer", "npm run dev", "inner", "deep\nand more"];
+    let named = ev(&mut c, Event::Background(named.map(String::from).to_vec()));
+    assert_eq!(named.len(), 5);
+    let ended = |key, parent, title: &str| {
+        let content = call(ToolKind::Agent, &format!("Agent: {title}"));
+        inside(key, Some(parent), Status::Done, content)
+    };
+    ev(&mut c, ended(5, 2, "deep"));
+    let rest = ev(&mut c, Event::Background(work));
+    assert_eq!(rest, all);
+    assert_eq!(ev(&mut c, ended(2, 1, "inner")), all[..3]);
+    assert_eq!(c.row().state, State::Background);
+    assert!(ev(&mut c, Event::Background(vec![])).is_empty());
+    assert_eq!(c.row().state, State::Idle);
+}
+
 #[test]
 fn nothing_runs_when_its_process_is_gone() {
     let gone: [fn(&mut Core) -> Vec<Out>; 4] = [

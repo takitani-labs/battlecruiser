@@ -33,6 +33,13 @@ pub fn subagents(db: &Connection, thread: ThreadId) -> Result<Vec<Subagent>> {
         .collect()
 }
 
+pub fn working_subagents(db: &Connection, thread: ThreadId) -> Result<Vec<Subagent>> {
+    let sql = format!("{ENTRY} WHERE thread=? AND calls IS NOT NULL AND ended IS NULL ORDER BY id");
+    db.prepare_cached(&sql)?
+        .query_map([thread.0], entry)?
+        .collect()
+}
+
 pub fn subagent(db: &Connection, id: ItemId) -> Result<Option<Subagent>> {
     db.prepare_cached(&format!("{ENTRY} WHERE id=? AND calls IS NOT NULL"))?
         .query_row([id.0], entry)

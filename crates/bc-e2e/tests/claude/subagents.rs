@@ -95,6 +95,11 @@ fn three_at_work() -> (Home, Reader, [ThreadId; 3]) {
     );
     let t = &w.open[&T];
     assert_eq!(outcome(t), &Outcome::Completed);
+    // As many as in the list, which the phone does not have.
+    assert_eq!(
+        t.live.background,
+        ["Outer look", "Other look", "Inner look"]
+    );
     let [outer, other, inner] = &t.subagents[..] else {
         panic!()
     };

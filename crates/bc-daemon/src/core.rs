@@ -149,6 +149,8 @@ struct Run {
     begun: bool,
     process: Process,
     live: Live,
+    /// What the agent left running, in its own words.
+    background: Vec<String>,
     asks: HashMap<String, AskId>,
     back: HashMap<RequestId, Vec<Token>>,
     resolved: Vec<(Token, Result<Reply, CallError>)>,
