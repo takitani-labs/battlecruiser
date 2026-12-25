@@ -144,7 +144,7 @@ fn version_two_gets_the_list_of_its_subagents() {
         })
         .collect();
     // SQLite's functions on text stop there.
-    let before_nul = tricky.split('\0').next().unwrap();
+    let before_nul = tricky.split('\0').next().unwrap().trim_end();
     let wide = "é".repeat(200);
     let cut = format!("{wide}…");
     assert_eq!(

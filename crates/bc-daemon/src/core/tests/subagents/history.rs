@@ -98,8 +98,10 @@ impl Walk {
             .filter(|(_, kind)| kinds.contains(kind))
             .map(|(key, _)| *key)
             .collect();
-        let at = self.random(found.len().max(1) as u64) as usize;
-        found.get(at).copied()
+        // Rather one of the newest.
+        let back = self.random(found.len().max(1) as u64);
+        let back = self.random(back + 1) as usize;
+        found.iter().rev().nth(back).copied()
     }
 
     fn event(&mut self) -> Event {
