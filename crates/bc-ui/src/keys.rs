@@ -74,7 +74,7 @@ pub(crate) mod context {
     pub const CARD: &str = "Card";
     /// Beside the conversation or over it.
     pub const PANEL: &str = "Panel";
-    /// It gets every key for itself but those of the panel's tabs.
+    /// It gets every key for itself but those that `bind` keeps for the window everywhere.
     pub const TERMINAL: &str = "Terminal";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
@@ -144,11 +144,12 @@ pub(crate) fn held(cx: &App) -> bool {
 /// Once, after `gpui_component::init`: at equal depth the later binding wins.
 pub fn bind(cx: &mut App) {
     watch(cx);
-    // A terminal gets these keys for itself.
+    // A terminal gets these keys for itself, and leaves the window the others.
     let global = Some("!Terminal && !Picker");
+    let always = Some("!Picker");
     cx.bind_keys([
         KeyBinding::new("ctrl-n", NewThread, global),
-        KeyBinding::new("ctrl-shift-n", NewThreadIn, global),
+        KeyBinding::new("ctrl-shift-n", NewThreadIn, always),
         KeyBinding::new("ctrl-o", AddProject, global),
         KeyBinding::new("ctrl-k", FilterThreads, global),
         KeyBinding::new("ctrl-b", ToggleSidebar, global),
@@ -156,9 +157,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", PreviousThread, global),
         KeyBinding::new("ctrl-j", NextNeedsYou, global),
         KeyBinding::new("f2", RenameThread, global),
-        KeyBinding::new("ctrl-shift-a", PickAccount, global),
-        KeyBinding::new("ctrl-shift-m", PickModel, global),
-        KeyBinding::new("ctrl-shift-e", PickEffort, global),
+        KeyBinding::new("ctrl-shift-a", PickAccount, always),
+        KeyBinding::new("ctrl-shift-m", PickModel, always),
+        KeyBinding::new("ctrl-shift-e", PickEffort, always),
         KeyBinding::new("ctrl-.", StopTurn, Some("!Terminal")),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
@@ -167,7 +168,7 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys(TABS.iter().map(|about| {
         let key = about.key.to_ascii_lowercase().replace('+', "-");
-        KeyBinding::new(&key, OpenTab(about.tab), Some("!Picker"))
+        KeyBinding::new(&key, OpenTab(about.tab), always)
     }));
     // This window and the component library have these everywhere.
     cx.bind_keys(
@@ -176,7 +177,12 @@ pub fn bind(cx: &mut App) {
     );
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), OpenRow(n - 1), global)));
 
-    for list in [context::SIDEBAR, context::TRANSCRIPT, context::KEYS] {
+    for list in [
+        context::SIDEBAR,
+        context::TRANSCRIPT,
+        context::KEYS,
+        "Panel && !Terminal",
+    ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([
             KeyBinding::new("up", Up, Some(list)),
@@ -252,8 +258,13 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pageup", PageUp, Some(&composer)),
         KeyBinding::new("pagedown", PageDown, Some(&composer)),
     ]);
-    // The filter of the sidebar moves the cursor of its list.
-    for around in [context::SIDEBAR, context::PICKER, context::ADD_PROJECT] {
+    // A filter moves the cursor of its list.
+    for around in [
+        context::SIDEBAR,
+        context::PANEL,
+        context::PICKER,
+        context::ADD_PROJECT,
+    ] {
         let field = field(around);
         cx.bind_keys([
             KeyBinding::new("up", Up, Some(&field)),
@@ -264,13 +275,17 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("escape", Back, Some(&field)),
         ]);
     }
+    for around in [context::SIDEBAR, context::PANEL] {
+        let field = field(around);
+        cx.bind_keys([
+            KeyBinding::new("home", First, Some(&field)),
+            KeyBinding::new("end", Last, Some(&field)),
+        ]);
+    }
     let rename = field(context::RENAME);
-    let sidebar = field(context::SIDEBAR);
     cx.bind_keys([
         KeyBinding::new("enter", Pick, Some(&rename)),
         KeyBinding::new("escape", Back, Some(&rename)),
-        KeyBinding::new("home", First, Some(&sidebar)),
-        KeyBinding::new("end", Last, Some(&sidebar)),
     ]);
     let path = field(context::ADD_PROJECT);
     cx.bind_keys([

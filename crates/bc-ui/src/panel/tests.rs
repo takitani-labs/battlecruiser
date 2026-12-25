@@ -1,11 +1,12 @@
-//! Two tabs that only the tests have: one that listens to its thread, and one that keeps every key like a terminal.
+//! Tabs that only the tests have: one that listens to its thread, and one that keeps every key like a terminal.
 
 use super::*;
 use crate::keys::{self, context};
 use gpui::{
-    Global, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Styled as _,
-    Subscription, div,
+    Global, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Subscription,
+    div,
 };
+use gpui_component::input::InputState;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -56,6 +57,8 @@ pub struct Sample {
     listening: Option<Subscription>,
     /// A step into the tab, which Escape takes back.
     pub deep: bool,
+    /// It draws no place for the focus.
+    pub bare: bool,
 }
 
 impl Sample {
@@ -77,6 +80,7 @@ impl View for Sample {
             focus: cx.focus_handle(),
             listening: None,
             deep: false,
+            bare: false,
         };
         sample.log("made", cx);
         sample
@@ -90,6 +94,10 @@ impl View for Sample {
             })
         });
     }
+
+    fn opened(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.log("opened", cx);
+    }
 }
 
 impl Focusable for Sample {
@@ -101,6 +109,9 @@ impl Focusable for Sample {
 impl Render for Sample {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.log("drawn", cx);
+        if self.bare {
+            return div();
+        }
         div()
             .size_full()
             .track_focus(&self.focus)
@@ -147,5 +158,72 @@ impl Render for Console {
                 Log::add(cx, format!("key {}", event.keystroke.key));
             }))
             .child("Console")
+    }
+}
+
+/// A field over something that is cached, like a list with its filter.
+pub struct Filtered {
+    field: Entity<InputState>,
+    list: Entity<List>,
+}
+
+struct List;
+
+impl Render for List {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        Log::add(cx, "list drawn".into());
+        div().size_full()
+    }
+}
+
+impl View for Filtered {
+    const CACHED: bool = false;
+
+    fn new(
+        _: Entity<Conversation>,
+        _: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            field: cx.new(|cx| InputState::new(window, cx)),
+            list: cx.new(|_| List),
+        }
+    }
+
+    fn shown(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) {}
+}
+
+impl Focusable for Filtered {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.field.focus_handle(cx)
+    }
+}
+
+impl Render for Filtered {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = AnyView::from(self.list.clone());
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(crate::widgets::input(&self.field, false, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .child(list.cached(StyleRefinement::default().size_full())),
+            )
+    }
+}
+
+impl Panel {
+    /// In the place of the tab in sight.
+    pub fn put<V: View>(&mut self, window: &mut Window, cx: &mut App) {
+        let (thread, store) = (self.thread.clone().unwrap(), self.store.clone());
+        let made = make::<V>(thread, store, window, cx);
+        let (_, view) = (self.views.iter_mut())
+            .find(|(tab, _)| Some(*tab) == self.tab)
+            .unwrap();
+        *view = made;
     }
 }

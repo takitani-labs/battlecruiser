@@ -1,5 +1,6 @@
 use super::{Pane, Showing, now};
 use crate::format::running;
+use crate::keys::{NextNeedsYou, context, in_part};
 use crate::marks::{Mark, mark};
 use crate::store::{CallFailed, Conversation};
 use crate::theme::{COLUMN, Themed as _};
@@ -9,9 +10,10 @@ use bc_proto::{
     Transcript,
 };
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px,
+    AnyView, App, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::InputState;
 use std::collections::HashSet;
@@ -139,9 +141,9 @@ impl Line {
     }
 }
 
-pub(super) enum Press {
-    Stop { force: bool },
-    Answer,
+/// The person pressed it.
+pub(super) struct Stop {
+    pub force: bool,
 }
 
 pub(super) struct StatusLine {
@@ -152,7 +154,7 @@ pub(super) struct StatusLine {
     clock: Clock,
 }
 
-impl EventEmitter<Press> for StatusLine {}
+impl EventEmitter<Stop> for StatusLine {}
 
 impl StatusLine {
     pub fn new(field: Entity<InputState>, card: FocusHandle) -> Self {
@@ -209,15 +211,17 @@ impl Render for StatusLine {
                 .child(text)
                 .children(key.map(|k| keycap(k, cx)))
                 .debug_selector(|| "stop".into())
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Press::Stop { force })))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Stop { force })))
         });
         let away = waiting && !self.card.contains_focused(window, cx);
         let answer = away.then(|| {
             button("answer", "Answer", Look::Ghost, cx)
                 .px(px(8.))
-                .child(keycap("Ctrl+J", cx))
+                .when(!in_part(window, context::TERMINAL), |d| {
+                    d.child(keycap("Ctrl+J", cx))
+                })
                 .debug_selector(|| "answer".into())
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Press::Answer)))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(NextNeedsYou), cx))
         });
         div()
             .h(px(40.))
@@ -259,6 +263,12 @@ impl Pane {
         }
         // Before it is loaded: a failed thread can have something in the background too.
         matches!(self.showing, Some(Showing::Thread(id)) if self.store.read(cx).thread(id).is_some_and(|t| t.state != State::Idle))
+    }
+
+    /// The status line, while the agent waits for an answer.
+    pub fn waiting(&self, cx: &App) -> Option<AnyView> {
+        let waits = matches!(self.status.read(cx).line, Line::Waiting(..));
+        waits.then(|| self.status.clone().into())
     }
 
     pub(super) fn sync_status(&self, cx: &mut Context<Self>) {

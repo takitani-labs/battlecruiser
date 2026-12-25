@@ -71,7 +71,6 @@ impl Shell {
         let pane = cx.new(|cx| Pane::new(store.clone(), window, cx));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter threads"));
         let threads = cx.new(|_| Threads::new(store.clone(), sidebar.clone()));
-        let shell = cx.weak_entity();
         let subscriptions = vec![
             cx.on_focus_lost(window, |_, w, cx| cx.defer_in(w, Self::restore)),
             cx.on_focus(&focus, window, |_, w, cx| cx.defer_in(w, Self::restore)),
@@ -80,6 +79,7 @@ impl Shell {
                 this.open(Showing::Thread(*id), window, cx);
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
+                PaneEvent::Refused => this.uncover(window, cx),
                 PaneEvent::Started(id) => {
                     this.threads
                         .update(cx, |list, cx| list.select(Some(*id), false, cx));
@@ -103,21 +103,12 @@ impl Shell {
                     this.refilter(cx);
                 }
             }),
-            cx.intercept_keystrokes(move |_, window, cx| {
-                let _ = shell.update(cx, |this, cx| {
-                    if this.panel.pushed {
-                        // Whoever uses the panel keeps the focus in it, unless this key gives it back.
-                        cx.defer_in(window, |this, _, _| this.panel.pushed = false);
-                    }
-                });
-            }),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.overlay = false;
+                this.settle(window, cx);
                 if !this.visible(window) && this.sidebar.contains_focused(window, cx) {
                     this.focus_main(window, cx);
                 }
-                this.rest_covered(window, cx);
-                this.settle(window, cx);
                 cx.notify();
             }),
         ];
@@ -149,6 +140,7 @@ impl Shell {
                 });
             }));
         }
+        shell.settle(window, cx);
         shell.sync(window, cx);
         shell
     }
@@ -170,6 +162,10 @@ impl Shell {
                 Some(Showing::Thread(id)) => store.thread(id).is_none(),
             };
             if missing {
+                // Somebody may write to a new one whose project is gone. The rest is not for a tab.
+                if let Some(Showing::New(_)) = self.pane.read(cx).showing() {
+                    self.uncover(window, cx);
+                }
                 let first = self.threads.read(cx).order.first().copied();
                 self.show(first.map(Showing::Thread), false, window, cx);
             }
@@ -180,7 +176,7 @@ impl Shell {
                 self.add_project(window, cx);
             }
         }
-        self.panel.ask(cx);
+        self.panel.refresh(cx);
         cx.notify();
     }
 
@@ -197,7 +193,6 @@ impl Shell {
     ) {
         self.pane.update(cx, |pane, cx| pane.show(what, window, cx));
         self.panel.from = None;
-        self.panel.pushed = false;
         self.show_tab(self.panel.tab(), window, cx);
         let selected = match what {
             Some(Showing::Thread(id)) => Some(id),
@@ -224,6 +219,7 @@ impl Shell {
 
     /// The composer, or the panel over it.
     fn focus_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle(window, cx);
         if self.covered(window) {
             return self.focus_panel(window, cx);
         }
@@ -284,6 +280,11 @@ impl Shell {
         let store = self.store.read(cx);
         let order = &self.threads.read(cx).order;
         let current = self.pane.read(cx).showing();
+        let news = |id| store.thread(id).is_some_and(|t| t.unseen);
+        if matches!(current, Some(Showing::Thread(id)) if news(id)) && self.covered(window) {
+            self.uncover(window, cx);
+            return self.close_overlay(window, cx);
+        }
         let start = order
             .iter()
             .position(|id| current == Some(Showing::Thread(*id)))
@@ -324,17 +325,13 @@ impl Shell {
         } else {
             self.hidden = !show;
         }
-        self.rest_covered(window, cx);
+        self.settle(window, cx);
         if filter {
             window.focus(&self.filter.focus_handle(cx), cx);
         } else if show && narrow(window) {
             self.sidebar.focus(window, cx);
-        } else {
-            let inside = in_part(window, context::PANEL);
-            self.settle(window, cx);
-            if !inside && !in_part(window, context::PANEL) {
-                self.focus_main(window, cx);
-            }
+        } else if !in_part(window, context::PANEL) {
+            self.focus_main(window, cx);
         }
         cx.notify();
     }
