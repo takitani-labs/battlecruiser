@@ -9,9 +9,8 @@ const ROOM: f32 = 960.;
 /// What the conversation keeps, and the least and the first width of the panel.
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
-pub(super) const FIRST: f32 = 480.;
-/// In a narrower panel only the tab in sight has its name.
-const NAMES: f32 = 460.;
+/// In a narrower one only the tab in sight has its name.
+pub(super) const FIRST: f32 = 540.;
 
 /// The border between the two, while it is dragged.
 struct Edge;
@@ -250,7 +249,7 @@ impl Shell {
             // The question names a key, unless the tab takes it.
             cx.defer_in(window, |_, _, cx| cx.notify());
         }
-        let names = beside.unwrap_or(window.viewport_size().width) >= px(NAMES);
+        let names = beside.unwrap_or(window.viewport_size().width) >= px(FIRST);
         let p = cx.palette();
         let panel = div()
             .debug_selector(|| "panel".into())

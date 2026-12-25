@@ -156,8 +156,8 @@ fn it_stands_beside_the_conversation_only_where_both_have_room(cx: &mut TestAppC
     let (app, _, cx) = open(cx, WIDE);
     assert_eq!(width(cx, "panel"), None);
     key(cx, SAMPLE);
-    assert_eq!(width(cx, "panel"), Some(480.));
-    assert_eq!(width(cx, "transcript"), Some(WIDE - 304. - 480.));
+    assert_eq!(width(cx, "panel"), Some(540.));
+    assert_eq!(width(cx, "transcript"), Some(WIDE - 304. - 540.));
     // The content has exactly 960, and both have what is left of it.
     resize(cx, 304. + 960.);
     assert_eq!(width(cx, "panel"), Some(480.));
@@ -169,8 +169,8 @@ fn it_stands_beside_the_conversation_only_where_both_have_room(cx: &mut TestAppC
     assert!(cx.debug_bounds("title").is_some());
     // Without its sidebar this window has the room.
     key(cx, "ctrl-b");
-    assert_eq!(width(cx, "panel"), Some(480.));
-    assert_eq!(width(cx, "transcript"), Some(304. + 959. - 480.));
+    assert_eq!(width(cx, "panel"), Some(540.));
+    assert_eq!(width(cx, "transcript"), Some(304. + 959. - 540.));
     key(cx, "ctrl-b");
     assert_eq!(width(cx, "transcript"), None);
     assert_eq!(app.tab(cx), Some(Tab::Sample));
@@ -181,7 +181,7 @@ fn it_stands_beside_the_conversation_only_where_both_have_room(cx: &mut TestAppC
 fn its_border_goes_as_far_as_both_can_be_read(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, WIDE);
     key(cx, SAMPLE);
-    drag(cx, -100.);
+    drag(cx, -40.);
     assert_eq!(width(cx, "panel"), Some(580.));
     focused(cx, "Sample");
     drag(cx, -2000.);
@@ -209,7 +209,7 @@ fn its_border_goes_as_far_as_both_can_be_read(cx: &mut TestAppContext) {
 fn a_drag_starts_only_at_the_border_and_ends_with_the_button(cx: &mut TestAppContext) {
     let (_, _, cx) = open(cx, WIDE);
     key(cx, SAMPLE);
-    drag(cx, -20.);
+    drag(cx, 40.);
     let edge = cx.debug_bounds("edge").unwrap().center();
     for by in [-200., 100.] {
         cx.simulate_mouse_move(edge + point(px(by), px(0.)), None, Modifiers::none());
