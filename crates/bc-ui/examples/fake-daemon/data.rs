@@ -153,6 +153,13 @@ pub fn parts(all: &[(Format, String)]) -> Vec<Part> {
     all.iter().map(part).collect()
 }
 
+/// Each agent has one conversation in a thread, whichever of its accounts has it.
+pub fn talks(sessions: &mut Vec<AccountId>, account: AccountId, all: &[Account]) {
+    let engine = |id| all.iter().find(|a| a.id == id).map(|a| &a.engine);
+    sessions.retain(|id| engine(*id) != engine(account));
+    sessions.push(account);
+}
+
 /// Writes one thread, with ids that only grow.
 struct Pen<'a> {
     world: &'a mut World,
@@ -295,7 +302,10 @@ impl Pen<'_> {
     }
 
     fn done(self, thread: ThreadId) {
-        let (page, live) = (self.page, self.live);
+        let (page, mut live) = (self.page, self.live);
+        for turn in &page.turns {
+            talks(&mut live.sessions, turn.account, &self.world.accounts);
+        }
         self.world
             .transcripts
             .insert(thread, Transcript { page, live });

@@ -130,9 +130,9 @@ pub fn add(world: &mut World, rows: usize) {
             "Gemini",
             "client",
             "Translate the help pages",
-            State::Idle,
+            State::Failed,
             10 * MINUTE,
-            |pen, _| plain(pen),
+            |pen, _| signed_out(pen),
         ),
         (
             "OpenCode",
@@ -214,6 +214,27 @@ fn plain(pen: &mut Pen) {
     );
     pen.text("At the third of five files. The next one is `src/parse.rs`.");
     pen.end(Outcome::Completed);
+}
+
+/// The sign-in ended before the last message was sent.
+fn signed_out(pen: &mut Pen) {
+    plain(pen);
+    pen.world.last_id += 1;
+    pen.page.turns.push(Turn {
+        id: TurnId(pen.world.last_id),
+        account: pen.account,
+        by_agent: false,
+        at: pen.at,
+        end: None,
+    });
+    pen.at += 2 * SECOND;
+    let command = "gemini".into();
+    pen.end(Outcome::Failed(Failure::SignedOut { command }));
+    pen.live.pending.push(Pending {
+        request: RequestId::from_u128(71),
+        prompt: "Go on with the next one.".into(),
+        state: PendingState::NotSent,
+    });
 }
 
 fn ask(pen: &mut Pen, title: &str, subject: String, reason: &str) {

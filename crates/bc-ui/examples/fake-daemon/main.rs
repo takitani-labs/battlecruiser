@@ -456,6 +456,7 @@ impl World {
         let account = self.threads[&thread].config.account;
         let turn = TurnId(self.next_id());
         let prompt = prompt.clone();
+        let accounts = self.accounts.clone();
         self.change(thread, |t| {
             let state = PendingState::Waiting;
             t.live.pending.push(Pending {
@@ -471,6 +472,7 @@ impl World {
                     at: now(),
                     end: None,
                 });
+                data::talks(&mut t.live.sessions, account, &accounts);
                 t.live.activity = Activity::Starting;
             }
         });
