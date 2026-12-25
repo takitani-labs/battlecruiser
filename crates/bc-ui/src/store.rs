@@ -8,7 +8,7 @@ use bc_proto::{
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::time::Duration;
 
@@ -24,6 +24,8 @@ pub struct Store {
     tints: HashMap<ProjectId, usize>,
     several: bool,
     threads: HashMap<ThreadId, Thread>,
+    /// The threads in whose shell a program is in front.
+    programs: HashSet<ThreadId>,
     /// Until the daemon has looked, nothing.
     recent: Option<Vec<Recent>>,
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
@@ -50,6 +52,7 @@ pub(crate) enum StoreEvent {
     Accounts,
     Projects,
     Threads,
+    Programs,
     Recent,
     Draft(Place, DraftNews),
 }
@@ -101,8 +104,17 @@ impl Store {
     /// Find the daemon (including reading its build) on the worker that connects to it.
     pub fn new(daemon: impl FnOnce() -> Daemon + Send + 'static, cx: &mut Context<Self>) -> Self {
         let (events, incoming) = link::events();
+        let (terminal, shown) = link::events();
         let (restart, told) = bounded(1);
-        let link = cx.background_spawn(async move { link::run(daemon(), events, told).await });
+        let link = async move { link::run(daemon(), events, terminal, told).await };
+        let link = cx.background_spawn(link);
+        // Ends with the link.
+        cx.spawn(async move |this, cx| {
+            while let Ok(event) = shown.recv().await {
+                let _ = this.update(cx, |this, cx| this.receive(vec![event], cx));
+            }
+        })
+        .detach();
         let apply = cx.spawn(async move |this, cx| {
             while let Ok(first) = incoming.recv().await {
                 let mut batch = vec![first];
@@ -127,6 +139,7 @@ impl Store {
             tints: HashMap::new(),
             several: false,
             threads: HashMap::new(),
+            programs: HashSet::new(),
             recent: None,
             open: HashMap::new(),
             send: None,
@@ -193,6 +206,10 @@ impl Store {
 
     pub fn thread(&self, id: ThreadId) -> Option<&Thread> {
         self.threads.get(&id)
+    }
+
+    pub(crate) fn runs_program(&self, id: ThreadId) -> bool {
+        self.programs.contains(&id)
     }
 
     /// Nothing is kept for later: offline it fails at once, so that no old message is sent after a reconnect.
@@ -290,6 +307,7 @@ impl Store {
                 Event::Up { send } => {
                     self.send = Some(send);
                     self.link = Link::Online;
+                    self.programs.clear();
                     self.ask(Call::Watch, Waiting::Watch);
                     let open: Vec<ThreadId> = self.open.keys().copied().collect();
                     for thread in open {
@@ -329,6 +347,7 @@ impl Store {
             StoreEvent::Accounts,
             StoreEvent::Projects,
             StoreEvent::Threads,
+            StoreEvent::Programs,
             StoreEvent::Recent,
         ] {
             if changed.contains(&event) {
@@ -365,6 +384,14 @@ impl Store {
             ServerMsg::Thread(thread) => {
                 self.threads.insert(thread.id, thread);
                 Some(StoreEvent::Threads)
+            }
+            ServerMsg::Program { thread, runs } => {
+                if runs {
+                    self.programs.insert(thread);
+                } else {
+                    self.programs.remove(&thread);
+                }
+                Some(StoreEvent::Programs)
             }
             ServerMsg::Draft { place, prompt } => {
                 cx.emit(StoreEvent::Draft(place, DraftNews::Changed(prompt)));

@@ -46,7 +46,7 @@ fn listen(socket: PathBuf, build: &str, count: usize, restart: Receiver<()>) -> 
     let (events, heard) = super::events();
     // The program is never started here: every daemon of these tests listens.
     let program = Some((PathBuf::from("/nowhere/battlecruiserd"), build.to_string()));
-    let link = run(Daemon { socket, program }, events, restart);
+    let link = run(Daemon { socket, program }, events.clone(), events, restart);
     let mut out = Vec::new();
     let mut held = Vec::new();
     let hear = async {
@@ -248,6 +248,7 @@ fn a_daemon_that_ends_after_each_greeting_is_asked_less_and_less() {
             socket,
             program: None,
         },
+        events.clone(),
         events,
         bounded(1).1,
     );
@@ -318,7 +319,7 @@ fn after_a_busy_daemon_of_another_version(restart_it: bool) {
     });
     let (events, heard) = super::events();
     let program = None;
-    let link = run(Daemon { socket, program }, events, restart);
+    let link = run(Daemon { socket, program }, events.clone(), events, restart);
     let mut said = Vec::new();
     let hear = async {
         while let Event::Down(down) = heard.recv().await.unwrap() {

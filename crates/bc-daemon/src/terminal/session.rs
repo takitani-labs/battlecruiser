@@ -1,7 +1,7 @@
 use super::emulator::{Emulator, fit};
 use super::shell::{self, Pty, Shell};
 use super::{Caller, Command, Commands, Terminals, keys};
-use crate::core::{Client, error};
+use crate::core::{Client, Input, error};
 use bc_proto::terminal::{Call, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
 use std::collections::{HashMap, VecDeque};
@@ -15,6 +15,9 @@ use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
 const PACE: Duration = Duration::from_millis(8);
+/// Whoever starts a program or ends it causes output or input at that moment. A program that ends sooner than this is
+/// not worth a word.
+const LOOK: Duration = Duration::from_millis(300);
 const READ: usize = 64 * 1024;
 /// A program that leaves this much unread gets no more.
 const MAX_UNREAD: usize = 1024 * 1024;
@@ -30,6 +33,9 @@ struct Session {
     /// What the program has not read.
     input: VecDeque<u8>,
     viewers: Vec<Viewer>,
+    /// Whether a program is in front, as the hub knows it, and when to look again.
+    runs: bool,
+    look: Option<Instant>,
 }
 
 struct Viewer {
@@ -70,11 +76,19 @@ pub fn run(
         ended: false,
         input: VecDeque::new(),
         viewers: vec![],
+        runs: false,
+        look: None,
     };
-    let serving = AssertUnwindSafe(|| runtime.block_on(session.serve(&mut shell, &mut commands)));
+    let hub = &terminals.hub;
+    let tell = |runs| hub.try_send(Input::Program(id, runs).into()).is_ok();
+    let serving = session.serve(&mut shell, &mut commands, tell);
+    let serving = AssertUnwindSafe(|| runtime.block_on(serving));
     if !matches!(catch_unwind(serving), Ok(Ok(()))) {
         log!("The terminal of thread {} failed", id.0);
         session.emulator = Emulator::new(size);
+    }
+    if session.runs {
+        let _ = hub.blocking_send(Input::Program(id, false).into());
     }
     let left = session.end();
     terminals.ended(id, cwd, commands, left);
@@ -89,11 +103,22 @@ pub fn failed(error: io::Error) -> CallError {
 }
 
 impl Session {
-    async fn serve(&mut self, shell: &mut Shell, commands: &mut Commands) -> io::Result<()> {
+    async fn serve(
+        &mut self,
+        shell: &mut Shell,
+        commands: &mut Commands,
+        tell: impl Fn(bool) -> bool,
+    ) -> io::Result<()> {
         let pty = AsyncFd::new(self.pty.clone())?;
         let mut buf = vec![0; READ];
         while !self.ended {
             self.publish();
+            if self.look.is_some_and(|at| at <= Instant::now()) {
+                let runs = shell::has_program(&self.pty);
+                let told = runs == self.runs || tell(runs);
+                self.look = (!told).then(|| Instant::now() + LOOK);
+                self.runs = if told { runs } else { self.runs };
+            }
             let wake = self.wake();
             tokio::select! {
                 biased;
@@ -139,16 +164,22 @@ impl Session {
 
     fn changed(&mut self, answers: Vec<u8>) {
         self.version += 1;
+        self.look_soon();
         if self.input.len() < MAX_UNREAD {
             self.input.extend(answers);
         }
+    }
+
+    fn look_soon(&mut self) {
+        self.look.get_or_insert_with(|| Instant::now() + LOOK);
     }
 
     /// When there is something to do although nothing happens.
     fn wake(&self) -> Option<Instant> {
         let waiting = self.viewers.iter().filter(|v| v.is_behind(self.version));
         let held = self.emulator.held_until();
-        waiting.map(|viewer| viewer.due).chain(held).min()
+        let due = waiting.map(|viewer| viewer.due);
+        due.chain(held).chain(self.look).min()
     }
 
     fn publish(&mut self) {
@@ -203,11 +234,11 @@ impl Session {
             Some(viewer) if matches!(call, Call::Input(_)) => {
                 viewer.due = viewer.due.min(Instant::now());
             }
-            None if !matches!(call, Call::Open(_)) => return,
+            None if !matches!(call, Call::Open(_) | Call::Show(_)) => return,
             _ => {}
         }
         let reply = match call {
-            Call::Open(size) => {
+            Call::Open(size) | Call::Show(size) => {
                 self.close(client);
                 self.resize(size);
                 return self.viewers.push(Viewer {
@@ -229,6 +260,7 @@ impl Session {
                 return caller.reply(Err(error(ErrorCode::Busy)));
             }
             Call::Input(input) => {
+                self.look_soon();
                 self.input.extend(keys::bytes(input, self.emulator.mode()));
                 Reply::Done
             }

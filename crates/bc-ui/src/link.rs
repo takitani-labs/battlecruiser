@@ -1,7 +1,7 @@
 //! The connection to the daemon. It starts one when none runs, replaces one of another build, and reconnects for as
 //! long as the window lives.
 
-use bc_proto::{ClientMsg, PROTO, ServerMsg, encode, home};
+use bc_proto::{ClientMsg, PROTO, Reply, ServerMsg, encode, home};
 use smol::channel::{Receiver, Sender, bounded, unbounded};
 use smol::future;
 use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
@@ -60,8 +60,13 @@ pub enum Down {
     OldWindow,
 }
 
-/// Ends when nobody receives `events` any more.
-pub(crate) async fn run(daemon: Daemon, events: Sender<Event>, restart: Receiver<()>) {
+/// Ends when nobody receives `events` any more. What a terminal shows goes to `terminal`, where nothing holds it up.
+pub(crate) async fn run(
+    daemon: Daemon,
+    events: Sender<Event>,
+    terminal: Sender<Event>,
+    restart: Receiver<()>,
+) {
     // Two windows of different builds would replace each other's daemon forever, so each does it once at most.
     let mut may_replace = true;
     let mut wait = Wait::new();
@@ -87,7 +92,7 @@ pub(crate) async fn run(daemon: Daemon, events: Sender<Event>, restart: Receiver
                 }
                 let up = Instant::now();
                 let writing = write(stream.get_ref().clone(), outgoing);
-                let ended = future::or(read(stream, &events), writing).await;
+                let ended = future::or(read(stream, &events, &terminal), writing).await;
                 // What ends it at once would do so again, for example a full disk.
                 if up.elapsed() > PATIENCE {
                     wait = Wait::new();
@@ -347,11 +352,22 @@ async fn next(stream: &mut BufReader<UnixStream>, line: &mut Vec<u8>) -> io::Res
     Ok(serde_json::from_slice(line)?)
 }
 
-async fn read(mut stream: BufReader<UnixStream>, events: &Sender<Event>) -> io::Result<()> {
+async fn read(
+    mut stream: BufReader<UnixStream>,
+    events: &Sender<Event>,
+    terminal: &Sender<Event>,
+) -> io::Result<()> {
     let mut line = Vec::new();
     loop {
         let msg = Box::new(next(&mut stream, &mut line).await?);
-        if events.send(Event::Message(msg)).await.is_err() {
+        let to = match &*msg {
+            ServerMsg::Reply {
+                result: Ok(Reply::Terminal(_) | Reply::Lines(_)),
+                ..
+            } => terminal,
+            _ => events,
+        };
+        if to.send(Event::Message(msg)).await.is_err() {
             return Ok(());
         }
     }

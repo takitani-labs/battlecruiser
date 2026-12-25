@@ -137,6 +137,10 @@ impl Core {
                 };
                 self.clients.entry(token.0).or_default().watching = true;
                 self.out.push(Out::Scan);
+                for thread in self.programs.clone() {
+                    let program = ServerMsg::Program { thread, runs: true };
+                    self.send(vec![token.0], program);
+                }
                 Ok(Reply::Shell(shell))
             }
             Call::Open { thread } | Call::Older { thread, .. }

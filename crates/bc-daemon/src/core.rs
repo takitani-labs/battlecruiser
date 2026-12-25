@@ -28,6 +28,8 @@ pub enum Input {
     Exit(ThreadId, Failure),
     /// Asks where the thread works.
     Folder(ThreadId, oneshot::Sender<Option<String>>),
+    /// The shell of the thread has started one, or has the terminal for itself again.
+    Program(ThreadId, bool),
     Tick,
     Stop(Option<Client>, bool),
     Deadline,
@@ -98,6 +100,8 @@ pub struct Core {
     limited: HashMap<AccountId, i64>,
     /// Threads whose shell runs something. Up to date whenever `interrupted` is asked.
     pub shells: HashSet<ThreadId>,
+    /// As the shells themselves say it.
+    programs: HashSet<ThreadId>,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -146,6 +150,7 @@ impl Core {
             page_size: 200,
             limited: HashMap::new(),
             shells: HashSet::new(),
+            programs: HashSet::new(),
         })
     }
 
@@ -278,6 +283,14 @@ impl Core {
             }
             Input::Folder(id, answer) if !self.stopping => {
                 let _ = answer.send(db::cwd(&self.db, id)?);
+            }
+            Input::Program(thread, runs) => {
+                if runs {
+                    self.programs.insert(thread);
+                } else {
+                    self.programs.remove(&thread);
+                }
+                self.push(None, ServerMsg::Program { thread, runs });
             }
             Input::Tick => {
                 let idle = self

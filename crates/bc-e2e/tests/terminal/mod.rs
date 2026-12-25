@@ -113,7 +113,11 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
     let seen = a.screen.clone();
     drop(a);
 
-    let mut b = Terminal::open(&home);
+    let mut b = Terminal {
+        w: home.window(),
+        screen: Screen::default(),
+    };
+    b.update(Do::Show(SIZE));
     let same = |screen: &Screen| texts(&screen.rows).contains(&format!("shell={shell}"));
     assert!(same(&seen) && same(&b.screen));
     let Reply::Lines(Lines { rows, .. }) = b.call(Do::Lines {
@@ -127,7 +131,14 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
 
     // It holds up a stop only while it runs something.
     let line = "sh -c 'trap \"\" HUP; echo front=$$; while :; do sleep 1000; done'";
+    let mut c = home.window();
+    c.call(Call::Watch);
     let front = b.number("front", line);
+    let runs = ServerMsg::Program {
+        thread: T,
+        runs: true,
+    };
+    while c.message() != runs {}
     refused(&home, ClientMsg::Stop { if_idle: true });
     home.stop(false);
     // It got a signal that nothing survives.

@@ -93,8 +93,13 @@ pub fn is_busy(pty: &File, connected: &[(Pid, Place)]) -> bool {
         return false;
     };
     let here = place(OsStr::from_bytes(name.as_bytes()));
-    tcgetpgrp(pty).is_ok_and(|front| front != shell)
-        || (connected.iter()).any(|(pid, place)| *pid != shell && Some(*place) == here)
+    has_program(pty) || (connected.iter()).any(|(pid, place)| *pid != shell && Some(*place) == here)
+}
+
+/// Whether something is in front of the shell. That costs next to nothing to know.
+pub fn has_program(pty: &File) -> bool {
+    let (shell, front) = (tcgetsid(pty), tcgetpgrp(pty));
+    shell.is_ok() && front.is_ok() && shell != front
 }
 
 /// Whether systemd started this daemon itself, and not something that started it.

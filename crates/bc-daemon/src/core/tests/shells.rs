@@ -52,3 +52,32 @@ fn where_a_shell_starts() {
     // It stops by now.
     assert!(folder(T).is_err());
 }
+
+#[test]
+fn every_window_knows_where_a_program_runs() {
+    let told = |out: Vec<Out>| -> Vec<_> {
+        let programs = out.into_iter().filter_map(|out| match out {
+            Out::Send(mut to, message) => match *message {
+                ServerMsg::Program { thread, runs } => {
+                    to.sort();
+                    Some((to, thread, runs))
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        programs.collect()
+    };
+    let watch = |client| Input::Call(Token(client, 1), Call::Watch);
+    let mut c = started();
+    c.apply(watch(1));
+    let out = c.apply(Input::Program(T, true));
+    assert_eq!(told(out), [(vec![1], T, true)]);
+    // One that comes later.
+    c.apply(Input::Hello(7, PROTO));
+    assert_eq!(told(c.apply(watch(7))), [(vec![7], T, true)]);
+    let out = c.apply(Input::Program(T, false));
+    assert_eq!(told(out), [(vec![1, 7], T, false)]);
+    c.apply(Input::Hello(8, PROTO));
+    assert_eq!(told(c.apply(watch(8))), []);
+}

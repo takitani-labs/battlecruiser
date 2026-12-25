@@ -74,6 +74,11 @@ pub enum ServerMsg {
         place: Place,
         prompt: Prompt,
     },
+    /// Whether a program is in front in the shell of this thread. A new client hears of each where one is.
+    Program {
+        thread: ThreadId,
+        runs: bool,
+    },
 
     // After `Call::Open`, for that thread.
     Change(Change),

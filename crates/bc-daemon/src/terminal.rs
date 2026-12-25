@@ -105,6 +105,7 @@ enum Command {
 pub struct Terminals {
     /// Of every shell.
     env: Env,
+    hub: Sender,
     inner: Mutex<Inner>,
 }
 
@@ -159,9 +160,10 @@ impl Inner {
 }
 
 impl Terminals {
-    pub fn new(env: Env) -> Self {
+    pub fn new(env: Env, hub: Sender) -> Self {
         Self {
             env: bc_engine::clean(env, &OTHERS),
+            hub,
             inner: Mutex::default(),
         }
     }
@@ -171,18 +173,12 @@ impl Terminals {
     }
 
     /// For the clients of the socket only: nothing else may reach a shell.
-    pub async fn call(
-        self: &Arc<Self>,
-        hub: &Sender,
-        caller: Caller,
-        thread: ThreadId,
-        call: Call,
-    ) {
+    pub async fn call(self: &Arc<Self>, caller: Caller, thread: ThreadId, call: Call) {
         let Call::Open(size) = call else {
             return self.lock().tell(caller, thread, call);
         };
         let (answer, cwd) = oneshot::channel();
-        let _ = hub.send(Input::Folder(thread, answer).into()).await;
+        let _ = self.hub.send(Input::Folder(thread, answer).into()).await;
         match cwd.await {
             Ok(Some(cwd)) => self.open(&mut self.lock(), caller, thread, cwd.as_ref(), size),
             Ok(None) => caller.reply(Err(error(ErrorCode::NotFound))),

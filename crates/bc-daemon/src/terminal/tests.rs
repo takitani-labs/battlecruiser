@@ -1,6 +1,8 @@
 use super::*;
+use crate::hub::Incoming;
 use bc_proto::terminal::{Frame, Input as Did, Key, Lines, Mods, Row, Screen, Update};
 use rustix::process::{Pid, test_kill_process};
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
@@ -19,6 +21,8 @@ const SIZE: Size = Size {
 struct Home {
     folder: tempfile::TempDir,
     terminals: Arc<Terminals>,
+    /// What the terminals ask and tell the hub.
+    hub: RefCell<mpsc::Receiver<Incoming>>,
     rt: Runtime,
 }
 
@@ -57,10 +61,12 @@ fn home_with(shell: &str, more: &[(&str, &str)]) -> Home {
     ];
     let env = env.iter().chain(more);
     let env = env.map(|(name, value)| (name.into(), value.into()));
-    let terminals = Arc::new(Terminals::new(env.collect()));
+    let (tell, hub) = mpsc::channel(1000);
+    let terminals = Arc::new(Terminals::new(env.collect(), tell));
     Home {
         folder,
         terminals,
+        hub: hub.into(),
         rt: tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -89,6 +95,19 @@ impl Home {
     fn busy(&self) -> Vec<ThreadId> {
         self.terminals.busy().into_iter().collect()
     }
+
+    /// The next time a program came to the front or left it.
+    fn program(&self) -> (ThreadId, bool) {
+        let mut hub = self.hub.borrow_mut();
+        let told = async { timeout(WAIT, hub.recv()).await };
+        match self.rt.block_on(told) {
+            Ok(Some(Incoming {
+                input: Input::Program(thread, runs),
+                ..
+            })) => (thread, runs),
+            _ => panic!("no word of a program"),
+        }
+    }
 }
 
 impl Drop for Home {
@@ -105,21 +124,17 @@ impl Window<'_> {
     fn send(&mut self, call: Call) {
         self.last += 1;
         let caller = Caller::new(Token(self.client, self.last), self.way.clone());
-        // The hub, which knows the folder of each thread.
-        let (hub, mut asked) = mpsc::channel::<crate::hub::Incoming>(1);
-        let folder = self.home.folder.path().join("here");
+        let asks = matches!(call, Call::Open(_));
+        let call = self.home.terminals.call(caller, self.thread, call);
+        // The hub knows the folder of each thread.
+        let mut hub = self.home.hub.borrow_mut();
         let answer = async {
-            if let Some(asked) = asked.recv().await
-                && let Input::Folder(thread, answer) = asked.input
-            {
-                let folder = (thread == self.thread).then(|| folder.display().to_string());
-                answer.send(folder).unwrap();
+            while asks && let Some(asked) = hub.recv().await {
+                if let Input::Folder(_, answer) = asked.input {
+                    let folder = self.home.folder.path().join("here");
+                    return answer.send(Some(folder.display().to_string())).unwrap();
+                }
             }
-        };
-        let call = async {
-            let terminals = &self.home.terminals;
-            terminals.call(&hub, caller, self.thread, call).await;
-            drop(hub);
         };
         self.home.rt.block_on(async { tokio::join!(call, answer) });
     }
@@ -597,6 +612,42 @@ fn a_shell_at_its_prompt_is_not_busy() {
 }
 
 #[test]
+fn the_hub_hears_of_a_program_in_front() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.number("sh -c 'echo =1; exec sleep 1000'");
+    assert_eq!(home.program(), (T, true));
+    // Not in front any more, but it goes on.
+    w.control('z');
+    assert_eq!(home.program(), (T, false));
+    assert_eq!(home.busy(), [T]);
+    w.run("fg");
+    assert_eq!(home.program(), (T, true));
+    assert_eq!(w.call(Call::End), Ok(Reply::Done));
+    assert_eq!(home.program(), (T, false));
+}
+
+#[test]
+fn to_show_a_shell_starts_none() {
+    let home = home_with_folder("/bin/sh");
+    let mut a = home.window(1);
+    assert_eq!(a.code(Call::Show(SIZE)), ErrorCode::Gone);
+    a.open(SIZE);
+    let shell = a.number("echo =$$");
+    let mut b = home.window(2);
+    let Ok(Reply::Terminal(update)) = b.call(Call::Show(SIZE)) else {
+        panic!("no screen");
+    };
+    b.screen.apply(update);
+    b.run("echo =$$");
+    assert_eq!(b.number("echo =$$"), shell);
+    a.control('d');
+    a.until(|screen| screen.frame.ended);
+    assert_eq!(b.code(Call::Show(SIZE)), ErrorCode::Gone);
+}
+
+#[test]
 fn a_folder_that_is_gone() {
     let home = home("/bin/sh");
     let mut w = home.window(1);
@@ -611,10 +662,9 @@ fn a_folder_that_is_gone() {
     // A thread that nobody knows, and a terminal that this client has not opened.
     let mut other = home.window(2);
     assert_eq!(other.code(Call::Next), ErrorCode::Gone);
-    let (hub, asked) = mpsc::channel(1);
-    drop(asked);
+    home.hub.borrow_mut().close();
     let caller = Caller::new(Token(2, 9), other.way.clone());
-    let call = home.terminals.call(&hub, caller, T, Call::Open(SIZE));
+    let call = home.terminals.call(caller, T, Call::Open(SIZE));
     home.rt.block_on(call);
     assert_eq!(other.reply().1.unwrap_err().code, ErrorCode::Stopping);
 }

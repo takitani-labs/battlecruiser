@@ -14,6 +14,8 @@ pub enum Call {
     /// `Terminal`, about an empty `Screen`. Starts the person's shell in the folder of the thread, unless it runs
     /// already: then that one takes the size.
     Open(Size),
+    /// The same, but starts nothing: `Gone` when no shell runs.
+    Show(Size),
     /// `Terminal`: what is different from what the client has, once something is. While output floods, that is every
     /// 8 ms. The client asks again when it has dealt with that. It gets the newest state then, not all in between.
     /// `Gone` for the first when it asks twice.
@@ -210,9 +212,13 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 
 impl Screen {
     pub fn apply(&mut self, update: Update) {
-        let rows = 0..update.frame.size.rows;
-        let kept = rows.map(|row| self.line(&update.frame, row).cloned());
-        self.rows = kept.map(Option::unwrap_or_default).collect();
+        let mut old = std::mem::take(&mut self.rows);
+        let kept = (0..update.frame.size.rows).map(|row| {
+            let at = self.frame.place(&update.frame, row);
+            let row = at.and_then(|at| old.get_mut(at));
+            row.map(std::mem::take).unwrap_or_default()
+        });
+        self.rows = kept.collect();
         for (at, row) in update.rows {
             if let Some(old) = self.rows.get_mut(usize::from(at)) {
                 *old = row;
@@ -225,19 +231,21 @@ impl Screen {
     pub fn since(&self, old: &Self) -> Option<Update> {
         let rows = self.rows.iter().enumerate();
         let rows = rows.map(|(at, row)| (at as u16, row));
-        let changed = rows.filter(|(at, row)| old.line(&self.frame, *at).unwrap_or(&BLANK) != *row);
+        let before = |at| old.rows.get(old.frame.place(&self.frame, at)?);
+        let changed = rows.filter(|(at, row)| before(*at).unwrap_or(&BLANK) != *row);
         let update = Update {
             frame: self.frame,
             rows: changed.map(|(at, row)| (at, row.clone())).collect(),
         };
         (update.frame != old.frame || !update.rows.is_empty()).then_some(update)
     }
+}
 
-    /// The line that has the same number as this row of another frame.
-    fn line(&self, frame: &Frame, row: u16) -> Option<&Row> {
-        let number = frame.top.checked_add(u64::from(row))?;
-        let at = number.checked_sub(self.frame.top)?;
-        self.rows.get(usize::try_from(at).ok()?)
+impl Frame {
+    /// Which row here has the line that is in this row of the other one.
+    fn place(&self, other: &Self, row: u16) -> Option<usize> {
+        let line = other.top.checked_add(u64::from(row))?;
+        usize::try_from(line.checked_sub(self.top)?).ok()
     }
 }
 

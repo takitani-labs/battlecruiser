@@ -124,7 +124,7 @@ async fn client(
             // Past the hub, which can wait for the disk.
             if let Call::Terminal { thread, call } = call {
                 let caller = Caller::new(Token(id, call_id), window.clone());
-                terminals.call(&hub, caller, thread, call).await;
+                terminals.call(caller, thread, call).await;
                 continue;
             }
             if hub

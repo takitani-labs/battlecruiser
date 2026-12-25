@@ -86,7 +86,7 @@ pub async fn serve(
     let (tx, rx) = mpsc::channel(1024);
     let lookup = engines.clone();
     let found = tokio::task::spawn_blocking(move || accounts(&lookup)).await?;
-    let terminals = Arc::new(Terminals::new(std::env::vars_os().collect()));
+    let terminals = Arc::new(Terminals::new(std::env::vars_os().collect(), tx.clone()));
     let hub = Hub {
         tx: tx.clone(),
         rt: Handle::current(),
