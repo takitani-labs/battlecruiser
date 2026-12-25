@@ -2,12 +2,33 @@
 
 use super::*;
 use crate::link::{Down, Event};
+use bc_proto::{Place, Prompt};
 
 fn says(app: &Fixture, cx: &VisualTestContext) -> Option<String> {
     app.shell.read_with(cx, |s, _| {
         let (_, says) = s.panel.tabs().find(|(tab, _)| tab.tab == Tab::Sample)?;
         Some(says?.to_string())
     })
+}
+
+/// The frames of ten seconds in which nothing happens.
+fn idle(cx: &mut VisualTestContext) -> usize {
+    let before = FRAMES.get();
+    for _ in 0..20 {
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+    }
+    FRAMES.get() - before
+}
+
+/// Somebody writes to the first thread in another window.
+fn written_elsewhere(app: &Fixture, cx: &mut VisualTestContext) {
+    let prompt = Prompt {
+        text: "from another window".into(),
+        ..Default::default()
+    };
+    let place = Place::Thread(ONE);
+    app.push(ServerMsg::Draft { place, prompt }, cx);
 }
 
 #[gpui::test]
@@ -103,6 +124,65 @@ fn a_question_under_the_panel_stands_below_the_tab(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds("answer").is_none());
     }
     assert!(widths[1] < widths[0], "a terminal keeps Ctrl+J: {widths:?}");
+}
+
+#[gpui::test]
+fn a_question_beside_a_tab_stands_only_in_the_conversation(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, SAMPLE);
+    app.live(asking(ONE).live, cx);
+    let answer = cx.debug_bounds("answer").unwrap();
+    assert!(!cx.debug_bounds("panel").unwrap().contains(&answer.center()));
+}
+
+#[gpui::test]
+fn a_question_under_a_tab_waits_without_a_frame(cx: &mut TestAppContext) {
+    for elsewhere in [false, true] {
+        let (app, _, cx) = open(cx, TILED);
+        assert!(idle(cx) > 0);
+        key(cx, SAMPLE);
+        idle(cx);
+        // Either way the field of the composer gets a text.
+        if elsewhere {
+            app.live(asking(ONE).live, cx);
+            written_elsewhere(&app, cx);
+        } else {
+            key(cx, "ctrl-2");
+            app.opened(TWO, asking(TWO), cx);
+        }
+        assert!(cx.debug_bounds("answer").is_some());
+        idle(cx);
+        assert_eq!(idle(cx), 0);
+    }
+}
+
+#[gpui::test]
+#[ignore = "the component library blinks in a field without the keyboard once its text is set"]
+fn a_composer_that_comes_back_beside_a_tab_does_not_blink(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    assert!(idle(cx) > 0);
+    key(cx, SAMPLE);
+    idle(cx);
+    key(cx, "ctrl-2");
+    app.opened(TWO, long(TWO), cx);
+    resize(cx, WIDE);
+    focused(cx, "Sample");
+    idle(cx);
+    assert_eq!(idle(cx), 0);
+}
+
+#[gpui::test]
+#[ignore = "the component library blinks in a field without the keyboard once its text is set"]
+fn a_draft_from_another_window_does_not_blink(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    assert!(idle(cx) > 0);
+    key(cx, "shift-f6 shift-f6");
+    focused(cx, context::SIDEBAR);
+    idle(cx);
+    assert_eq!(idle(cx), 0);
+    written_elsewhere(&app, cx);
+    idle(cx);
+    assert_eq!(idle(cx), 0);
 }
 
 #[gpui::test]
