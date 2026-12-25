@@ -796,15 +796,15 @@ fn the_buttons_open_and_close_it(cx: &mut TestAppContext) {
 fn a_narrow_panel_keeps_its_buttons(cx: &mut TestAppContext) {
     let (_, _, cx) = open(cx, WIDE);
     key(cx, SAMPLE);
+    let icon = px(32.);
+    let console = "tab Console with a name that is far too long";
+    assert!(cx.debug_bounds(console).unwrap().size.width > icon);
     drag(cx, 2000.);
-    let [panel, open, other, close] = [
-        "panel",
-        "tab Sample",
-        "tab Console with a name that is far too long",
-        "close panel",
-    ]
-    .map(|name| cx.debug_bounds(name).unwrap());
+    let [panel, open, other, close] =
+        ["panel", "tab Sample", console, "close panel"].map(|name| cx.debug_bounds(name).unwrap());
     assert_eq!(panel.size.width, px(360.));
+    // Only the tab in sight has a name now.
+    assert_eq!(other.size.width, icon);
     assert!(panel.left() < open.left() && open.right() < other.left());
     assert!(other.right() < close.left() && close.right() < panel.right());
 }

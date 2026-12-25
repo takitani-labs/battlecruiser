@@ -10,6 +10,8 @@ const ROOM: f32 = 960.;
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
 pub(super) const FIRST: f32 = 480.;
+/// In a narrower panel only the tab in sight has its name.
+const NAMES: f32 = 460.;
 
 /// The border between the two, while it is dragged.
 struct Edge;
@@ -154,9 +156,9 @@ impl Shell {
         }
     }
 
-    /// In the header of the thread it has no name, and in the row of the panel it has one.
     fn tab_button(
         &self,
+        id: &str,
         about: &'static About,
         says: Option<SharedString>,
         named: bool,
@@ -165,7 +167,7 @@ impl Shell {
         let p = cx.palette();
         let shown = self.panel.tab() == Some(about.tab);
         let ink = if shown { p.text } else { p.text_2 };
-        let id = format!("{} {}", if named { "tab" } else { "show" }, about.name);
+        let id = format!("{id} {}", about.name);
         action(SharedString::from(id.clone()), Look::Ghost, cx)
             .debug_selector(|| id)
             .px(px(8.))
@@ -176,12 +178,8 @@ impl Shell {
             })
             .child(icon(about.icon, 16., ink))
             .when(named, |d| {
-                // In a narrow panel the names give way, that of the tab in sight last.
-                let digits = says.as_ref().map_or(0, |says| says.chars().count());
-                d.gap(px(6.))
-                    .flex_shrink(if shown { 1. } else { 50. })
-                    .min_w(px(44. + 8. * digits as f32))
-                    .child(div().cut().child(about.name))
+                let name = div().cut().child(about.name);
+                d.flex_shrink_1().min_w_0().gap(px(6.)).child(name)
             })
             .children(says.map(|says| {
                 div()
@@ -195,7 +193,7 @@ impl Shell {
 
     pub(super) fn tab_buttons(&self, cx: &Context<Self>) -> impl Iterator<Item = Stateful<Div>> {
         self.panel.tabs().map(move |(about, says)| {
-            self.tab_button(about, says, false, cx)
+            self.tab_button("show", about, says, false, cx)
                 .on_click(cx.listener(move |s, _, window, cx| {
                     if s.panel.tab() == Some(about.tab) {
                         s.close_panel(window, cx);
@@ -207,10 +205,11 @@ impl Shell {
     }
 
     /// What leads from tab to tab and out of the panel.
-    fn tab_row(&self, about: &'static About, cx: &Context<Self>) -> Div {
+    fn tab_row(&self, shown: &'static About, names: bool, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let tabs = self.panel.tabs().map(|(about, says)| {
-            self.tab_button(about, says, true, cx)
+            let named = names || about.tab == shown.tab;
+            self.tab_button("tab", about, says, named, cx)
                 .on_click(cx.listener(move |s, _, window, cx| s.open_tab(about.tab, window, cx)))
         });
         let tabs = div().flex_1().min_w_0().flex().gap(px(4.)).children(tabs);
@@ -220,12 +219,12 @@ impl Shell {
             .flex_none()
             .t12()
             .text_color(p.text_3)
-            .child(about.key);
+            .child(shown.key);
         let close = action("close-panel", Look::Ghost, cx)
             .debug_selector(|| "close panel".into())
             .px(px(8.))
             .child(icon("icons/close.svg", 16., p.text_2))
-            .tooltip(|window, cx| Tooltip::new(format!("Close ({})", about.key)).build(window, cx))
+            .tooltip(|window, cx| Tooltip::new(format!("Close ({})", shown.key)).build(window, cx))
             .on_click(cx.listener(|s, _, window, cx| s.close_panel(window, cx)));
         div()
             .h(px(HEIGHT + 8.))
@@ -243,12 +242,23 @@ impl Shell {
             .child(close)
     }
 
-    pub(super) fn side(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn side(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let made = self.panel.made()?;
         let focus = made.focus_handle(cx);
-        // Before the first frame of the tab, the window does not know yet where its focus is.
-        let inside = focus.is_focused(window) || in_part(window, context::PANEL);
+        // The window knows only after the first frame of a tab in what part its focus is.
+        let known = in_part(window, context::PANEL);
+        let inside = known || focus.is_focused(window);
         let beside = self.beside(window);
+        // It covers a question too.
+        let question = match beside {
+            Some(_) => None,
+            None => self.pane.read(cx).waiting(cx),
+        };
+        if question.is_some() && inside && !known {
+            // The question names a key, unless the tab takes it.
+            cx.defer_in(window, |_, _, cx| cx.notify());
+        }
+        let names = beside.unwrap_or(window.viewport_size().width) >= px(NAMES);
         let p = cx.palette();
         let panel = div()
             .debug_selector(|| "panel".into())
@@ -257,7 +267,7 @@ impl Shell {
             .h_full()
             .flex()
             .flex_col()
-            .child(self.tab_row(self.panel.about()?, cx))
+            .child(self.tab_row(self.panel.about()?, names, cx))
             .child(place(focus))
             .child(
                 div()
@@ -266,11 +276,7 @@ impl Shell {
                     .overflow_hidden()
                     .child(made.view()),
             )
-            // It covers a question too.
-            .when(beside.is_none(), |d| {
-                let line = self.pane.read(cx).waiting(cx);
-                d.children(line.map(|line| div().border_t_1().border_color(p.line).child(line)))
-            })
+            .children(question.map(|line| div().border_t_1().border_color(p.line).child(line)))
             .when(inside, |d| {
                 let ring = div().debug_selector(|| "panel ring".into());
                 d.child(ring.absolute().inset_0().border_2().border_color(p.focus))

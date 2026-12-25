@@ -214,8 +214,8 @@ impl Render for StatusLine {
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(Stop { force })))
         });
         let away = waiting && !self.card.contains_focused(window, cx);
-        // A terminal takes this key. Before the first frame of a tab, the window does not know yet what it is.
-        let works = in_part(window, context::SHELL) && !in_part(window, context::TERMINAL);
+        // A terminal takes this key.
+        let works = !in_part(window, context::TERMINAL);
         let answer = away.then(|| {
             button("answer", "Answer", Look::Ghost, cx)
                 .px(px(8.))

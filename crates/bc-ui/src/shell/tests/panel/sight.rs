@@ -94,12 +94,10 @@ fn a_question_under_the_panel_stands_below_the_tab(cx: &mut TestAppContext) {
         press(cx, "answer");
         assert_eq!(app.tab(cx), None);
         focused(cx, context::CARD);
-        // The first frame of a terminal names no key that it takes. The line goes with the question.
+        // Also when the question was there before the tab. The line goes with it.
         key(cx, tab);
-        let again = cx.debug_bounds("answer").unwrap().size.width;
-        if tab == CONSOLE {
-            assert_eq!(again, answer.size.width);
-        }
+        let again = cx.debug_bounds("answer").unwrap();
+        assert_eq!(again.size.width, answer.size.width);
         app.live(Live::default(), cx);
         assert!(app.tab(cx).is_some());
         assert!(cx.debug_bounds("answer").is_none());
