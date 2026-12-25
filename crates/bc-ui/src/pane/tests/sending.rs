@@ -77,6 +77,31 @@ fn retries_reuse_the_request_until_an_edit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_message_that_was_taken_back_goes_out_as_another_one(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("a enter");
+    let (_, request) = ui.sent("a");
+    disconnect(&mut ui);
+    reconnect(&mut ui);
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("enter");
+    let (id, same) = ui.sent("a");
+    assert_eq!(request, same);
+    ui.error(id, ErrorCode::Gone);
+    assert_eq!(ui.text(), "a");
+    assert_eq!(
+        ui.fault().unwrap(),
+        "Try later. Press Enter to send it as a new one."
+    );
+    let id = ui.saves(Place::Thread(ONE), "a");
+    ui.reply(id, Ok(Reply::Done));
+    ui.keys("enter");
+    let (_, other) = ui.sent("a");
+    assert_ne!(request, other);
+}
+
+#[gpui::test]
 fn changed_in_another_window(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.keys("a enter");

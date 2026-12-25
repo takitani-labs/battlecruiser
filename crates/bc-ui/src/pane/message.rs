@@ -639,6 +639,8 @@ impl Pane {
                 let store = self.store.read(cx);
                 draft.delivery = match error {
                     CallFailed::Unanswered => Delivery::Unanswered(request),
+                    // It never goes out under this id again.
+                    CallFailed::Refused(e) if e.code == ErrorCode::Gone => Delivery::Editing,
                     _ => Delivery::Refused(request),
                 };
                 draft.error = Some(match error {
@@ -656,6 +658,9 @@ impl Pane {
                     // With what comes back it is another message.
                     CallFailed::Unanswered if returned.is_empty() => {
                         format!("{error} Press Enter to send it again. It is never sent twice.")
+                    }
+                    CallFailed::Refused(e) if e.code == ErrorCode::Gone => {
+                        format!("{error} Press Enter to send it as a new one.")
                     }
                     _ => error.to_string(),
                 });
