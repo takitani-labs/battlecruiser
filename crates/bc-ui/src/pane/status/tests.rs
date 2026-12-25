@@ -92,6 +92,9 @@ fn messages_and_priority() {
         describe(&t, "Claude", Some(Mark::Approval), None),
         Line::Waiting("Claude".into(), Mark::Approval)
     );
+    let says = |mark| Line::Waiting("Claude".into(), mark).text(0);
+    assert_eq!(says(Mark::Approval), "Claude is waiting for your approval");
+    assert_eq!(says(Mark::Question), "Claude is waiting for your answer");
     t.live.background = vec!["npm run dev".into(), "reviewer agent".into()];
     assert_eq!(
         describe(&t, "Claude", None, Some("Next".into())).text(0),

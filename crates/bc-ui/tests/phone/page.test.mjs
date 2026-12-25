@@ -144,6 +144,7 @@ test("several questions, own words, and an approval", async () => {
     clock += 400;
     button.click();
   };
+  await until(() => $("status").textContent.includes("is waiting for your answer"));
   await press("button.choice", "One");
   await press("button.choice", "Three");
   await until(() => $("ask").find("button.picked", "Three"));
@@ -155,6 +156,7 @@ test("several questions, own words, and an approval", async () => {
   assert($("ask").find("small", "1 more after this"));
   change({ live: { ...live, asks: [{ id: 9002, ask: { approval: { title: "Run a command", subject: "rm\u202e -rf x", reason: "" } } }] } });
   assert.equal((await until(() => $("ask").find("pre"))).textContent, "rm\\u{202e} -rf x");
+  assert($("status").textContent.includes("is waiting for your approval"));
   await press("button", "Allow");
   assert.equal(asked("answer").at(-1).answer, "allow");
   change({ live: { ...live, asks: [{ id: 9003, ask: { questions: [] } }] } });

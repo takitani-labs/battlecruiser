@@ -174,7 +174,10 @@ export function status({ page, live }, agent, now) {
 	const say = (text, detail = "", stop = true, mark = "working") => ({ text, detail, stop, mark });
 	const what = kind(activity);
 	if (what === "stopping") return say("Stopping", "", false);
-	if (asks.length) return say(`${agent} is waiting for your answer`, "", true, asks[0].ask.approval ? "approval" : "question");
+	if (asks.length) {
+		const [wanted, mark] = asks[0].ask.approval ? ["approval", "approval"] : ["answer", "question"];
+		return say(`${agent} is waiting for your ${wanted}`, "", true, mark);
+	}
 	if (what === "retrying") {
 		const { attempt, of, at, why } = activity.retrying;
 		const when = at > now ? `in ${Math.ceil((at - now) / 1000)}s` : "now";

@@ -106,6 +106,9 @@ impl Line {
         match self {
             Self::Idle => String::new(),
             Self::Stopping(_) => "Stopping".into(),
+            Self::Waiting(agent, Mark::Approval) => {
+                format!("{agent} is waiting for your approval")
+            }
             Self::Waiting(agent, _) => format!("{agent} is waiting for your answer"),
             Self::Retry {
                 at,
