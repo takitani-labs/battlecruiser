@@ -252,10 +252,16 @@ fn the_rest_of_a_message_stays_with_it() {
         talk.update(say("m", "One"));
         talk.completed();
         assert_eq!(shown(talk.update(say("m", " two"))), (1, "One two".into()));
-        // Each piece writes the whole row again, so a long one goes on in another.
-        let whole = format!("One two{long}");
-        assert_eq!(shown(talk.update(say("m", &long))), (1, whole));
-        assert_eq!(shown(talk.update(say("m", "More"))), (2, "More".into()));
+        // Each piece writes the whole row again, so a long one goes on in another, but only at a new line.
+        let mut whole = format!("One two{long}");
+        assert_eq!(shown(talk.update(say("m", &long))), (1, whole.clone()));
+        whole.push_str(" more");
+        assert_eq!(shown(talk.update(say("m", " more"))), (1, whole.clone()));
+        whole.push_str(".\n");
+        let events = talk.update(say("m", ".\nNext"));
+        let [end, next] = <[Event; 2]>::try_from(events).unwrap();
+        assert_eq!(shown(vec![end]), (1, whole));
+        assert_eq!(shown(vec![next]), (2, "Next".into()));
         assert_eq!(talk.update(say("n", "New"))[0], started(true));
     }
     // Antigravity thinks and writes under one id.
@@ -270,6 +276,54 @@ fn the_rest_of_a_message_stays_with_it() {
     talk.update(chunk("", "One"));
     talk.completed();
     assert_eq!(talk.update(chunk("", "two"))[0], started(true));
+}
+
+#[test]
+fn a_long_text_after_the_turn_keeps_its_code_whole() {
+    for (begin, end) in [
+        ("```rust\n", "```\n"),
+        ("  ~~~\n", "  ~~~\n"),
+        ("````md\n```\n", "````\n"),
+        ("- one\n  ```\n~~~\n", "  ```\n"),
+    ] {
+        let mut whole = begin.to_owned();
+        for n in 0..2000 {
+            whole.push_str(&format!("let n{n} = \"é\"; // ``` is not the end\n"));
+        }
+        whole.push_str(end);
+        for n in 0..400 {
+            whole.push_str(&format!("Line {n} é.\n"));
+        }
+        let mut talk = Talk::first("opencode");
+        talk.update(chunk("m", "Look:\n"));
+        talk.completed();
+        let mut rows: Vec<(u64, String)> = Vec::new();
+        let letters: Vec<_> = whole.chars().collect();
+        for piece in letters.chunks(97) {
+            for event in talk.update(chunk("m", &String::from_iter(piece))) {
+                match event {
+                    Event::Item {
+                        key,
+                        status: Status::Done,
+                        content: Content::Text(text),
+                        ..
+                    } => match rows.last_mut().filter(|row| row.0 == key.0) {
+                        Some(row) => {
+                            assert!(text.starts_with(&row.1));
+                            row.1 = text;
+                        }
+                        None => rows.push((key.0, text)),
+                    },
+                    event => panic!("{event:?}"),
+                }
+            }
+        }
+        let texts: Vec<_> = rows.iter().map(|row| row.1.as_str()).collect();
+        assert_eq!(texts.concat(), format!("Look:\n{whole}"));
+        assert!(texts[0].ends_with(end), "{begin}");
+        assert!(texts.len() > 1 && texts[1..].iter().all(|text| text.len() < 4200));
+        assert!(texts.iter().all(|text| text.ends_with('\n')));
+    }
 }
 
 #[test]

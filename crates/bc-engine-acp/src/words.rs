@@ -3,7 +3,8 @@ use bc_engine::{Cx, Event, Key, NewPart};
 use bc_proto::{Content, Format, Notice, Status, Tool, ToolKind};
 use serde_json::Value;
 
-/// A row that ended is written again for each piece that still comes, so a long text goes on in another.
+/// A row that ended is written again for each piece that still comes, so a longer text goes on in another at the next
+/// line.
 const LATE: usize = 4000;
 
 /// What the agent writes. It comes in pieces, and nothing says which is the last.
@@ -57,6 +58,9 @@ impl Words {
             text: String::new(),
             ended: None,
         });
+        let late = open.ended.is_some() && open.text.len() > LATE;
+        let cut = late.then(|| next_line(&open.text, text)).flatten();
+        let (text, rest) = text.split_at(cut.unwrap_or(text.len()));
         open.text.push_str(text);
         if let Some(key) = open.key.filter(|_| open.ended.is_none()) {
             cx.events.push(Event::Append {
@@ -79,9 +83,10 @@ impl Words {
             content: kind.content(open.text.clone()),
             parts: None,
         });
-        if open.ended.is_some() && open.text.len() > LATE {
+        if cut.is_some() {
             open.key = None;
             open.text.clear();
+            self.chunk(kind, message, rest, last, cx);
         }
     }
 
@@ -170,6 +175,29 @@ impl Words {
             }]),
         });
     }
+}
+
+/// Where a line begins in `more`, which comes after `text`, outside of a code block.
+fn next_line(text: &str, more: &str) -> Option<usize> {
+    let whole = [text, more].concat();
+    let mut code = None;
+    let mut at = 0;
+    for line in whole.split_inclusive('\n') {
+        if at >= text.len() && code.is_none() {
+            break;
+        }
+        at += line.len();
+        let line = line.trim();
+        let mark = line.chars().next().filter(|c| "`~".contains(*c));
+        let marks = mark.map_or(0, |c| line.len() - line.trim_start_matches(c).len());
+        code = match code {
+            None if marks >= 3 => Some((mark, marks)),
+            Some((c, n)) if c == mark && marks >= n && marks == line.len() => None,
+            code => code,
+        };
+    }
+    let begins = code.is_none() && whole.get(..at)?.ends_with('\n');
+    begins.then(|| at.checked_sub(text.len())).flatten()
 }
 
 pub(crate) fn notice(warning: bool, text: String, last: &mut u64, cx: &mut Cx) {
