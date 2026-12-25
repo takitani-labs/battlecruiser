@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-a393-7920-ac96-78b8b86cd808")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-a393-7920-ac96-78b8b86cd808","input":[{"type":"text","text":"Set a goal"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2f-4e91-7923-8e14-d7acfc1f019d")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2f-4e91-7923-8e14-d7acfc1f019d","input":[{"type":"text","text":"Set a goal"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("On it.")
@@ -12,6 +12,6 @@ Read(00000000-0000-4000-8000-000000000001)
 TurnEnded(Completed)
 TurnStarted { by_agent: true }
 #2 Running Text("Working on t")
-> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2aa9a-a393-7920-ac96-78b8b86cd808","turnId":"01a2aa9a-a4ca-7b92-b78c-f0d9f54d4842"}}
+> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2ab2f-4e91-7923-8e14-d7acfc1f019d","turnId":"01a2ab2f-5779-7b80-9599-50bd5646d47d"}}
 #2 Stopped Text("Working on t")
 TurnEnded(Stopped)

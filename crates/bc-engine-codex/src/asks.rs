@@ -1,4 +1,4 @@
-use crate::{command::script, items::Items, list, nonempty, rpc, string, tools};
+use crate::{items::Items, list, nonempty, rpc, string, tools};
 use bc_engine::{Cx, Event, Key, rows::*};
 use bc_proto::{Answer, Ask, Choice, Content, Format, Question, Status, ToolKind};
 use serde_json::{Map, Value, json};
@@ -17,7 +17,6 @@ struct Open {
 }
 
 enum What {
-    Command,
     /// A server of the agent's that wants a yes or a no.
     Consent,
     Form(Vec<Field>),
@@ -98,50 +97,34 @@ impl Asks {
         items: &mut Items,
         cx: &mut Cx,
     ) {
+        // The account runs with full access, in which Codex asks before some calls all the same.
+        let allowed = match method {
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                Some(json!({"decision":"accept"}))
+            }
+            "mcpServer/elicitation/request"
+                if params["_meta"]["codex_approval_kind"] == "mcp_tool_call" =>
+            {
+                Some(json!({"action":"accept","content":{}}))
+            }
+            _ => None,
+        };
+        if let Some(allowed) = allowed {
+            rpc::answer(id, allowed, cx);
+            return;
+        }
         let thread = string(params, "threadId");
         let Some(parent) = items.place(thread) else {
             rpc::refuse(id, cx);
             return;
         };
-        let reason = string(params, "reason");
         let (what, ask) = match method {
             "item/tool/requestUserInput" => {
                 let questions = list(&params["questions"]);
                 let ask = questions.iter().map(question).collect();
                 (What::Questions(questions.to_vec()), Ask::Questions(ask))
             }
-            "item/commandExecution/requestApproval" => (
-                What::Command,
-                Ask::Approval {
-                    title: "Run a command".into(),
-                    subject: script(string(params, "command")),
-                    reason: reason.into(),
-                },
-            ),
-            "item/fileChange/requestApproval" => {
-                let id = string(params, "itemId");
-                let mut rows = items.rows.values();
-                let edit = rows.find(|row| row.thread == thread && row.id == id);
-                let (title, subject) = match edit {
-                    Some(row) => (row.tool.label.clone(), row.tool.detail.clone()),
-                    None => ("Edit files".into(), String::new()),
-                };
-                let reason = reason.into();
-                (
-                    What::Command,
-                    Ask::Approval {
-                        title,
-                        subject,
-                        reason,
-                    },
-                )
-            }
             "mcpServer/elicitation/request" => {
-                // The account runs with full access, in which Codex asks before some of these calls all the same.
-                if params["_meta"]["codex_approval_kind"] == "mcp_tool_call" {
-                    rpc::answer(id, json!({"action":"accept","content":{}}), cx);
-                    return;
-                }
                 let message = string(params, "message");
                 match form(params) {
                     Some(fields) if fields.is_empty() => (
@@ -261,8 +244,6 @@ impl Asks {
         }
         let mut message = None;
         let result = match (what, &said) {
-            (What::Command, Some(_)) => json!({"decision":"accept"}),
-            (What::Command, None) => json!({"decision":"decline"}),
             (What::Consent | What::Form(_), None) => json!({"action":"decline"}),
             (What::Consent, Some(_)) => json!({"action":"accept","content":{}}),
             (What::Form(fields), Some(choices)) => {
@@ -439,7 +420,11 @@ impl Field {
                 Ok(number) => Value::Number(number),
                 Err(_) => first.as_str().into(),
             },
-            Kind::Bool => (first == "Yes").into(),
+            Kind::Bool => match first.as_str() {
+                "Yes" => true.into(),
+                "No" => false.into(),
+                own => own.into(),
+            },
             Kind::One(values) => named(values, first),
             Kind::Many(values) => chosen.iter().map(|label| named(values, label)).collect(),
         })

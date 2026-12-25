@@ -3,35 +3,35 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-8b46-7963-adf4-c8c8a263300f")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-8b46-7963-adf4-c8c8a263300f","input":[{"type":"text","text":"Ask me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-c3bc-7a83-bb08-e217c409f248")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-c3bc-7a83-bb08-e217c409f248","input":[{"type":"text","text":"Ask me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 #1 Done Notice(Said { warning: true, text: "Under-development features enabled: default_mode_request_user_input. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /home/me/.codex-profiles/personal/config.toml." })
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #2 Running request_user_input Question ("2 questions: Style, Name", "", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs: One character\n- [ ] Spaces (Recommended): Many\n\nWhat name?\n\n- [ ] demo: As the folder\n- [ ] other: Say which\n"
-Asked { ask: "0 01a2aa9a-8b88-7282-b864-b8839f9f3a82", what: Questions([Question { header: "Style", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "One character", preview: None }, Choice { label: "Spaces (Recommended)", text: "Many", preview: None }] }, Question { header: "Name", text: "What name?", multi: false, choices: [Choice { label: "demo", text: "As the folder", preview: None }, Choice { label: "other", text: "Say which", preview: None }] }]) }
+Asked { ask: "0 01a2ab2e-c41d-7bd0-80d9-9186c73b75ca", what: Questions([Question { header: "Style", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "One character", preview: None }, Choice { label: "Spaces (Recommended)", text: "Many", preview: None }] }, Question { header: "Name", text: "What name?", multi: false, choices: [Choice { label: "demo", text: "As the folder", preview: None }, Choice { label: "other", text: "Say which", preview: None }] }]) }
 > {"id":0,"result":{"answers":{"style":{"answers":["Tabs"]},"name":{"answers":["mine"]}}}}
 #2 Done request_user_input Question ("2 questions: Style, Name", "Tabs; mine", "") | Markdown "Tabs or spaces?\n\n- [x] Tabs: One character\n- [ ] Spaces (Recommended): Many\n\nWhat name?\n\n- [ ] demo: As the folder\n- [ ] other: Say which\n\nmine\n"
 #3 Running Text("Tabs it is.")
 #3 Done Text("Tabs it is.")
 TurnEnded(Completed)
-> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-8b46-7963-adf4-c8c8a263300f","input":[{"type":"text","text":"Ask again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2e-c3bc-7a83-bb08-e217c409f248","input":[{"type":"text","text":"Ask again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #4 Running request_user_input Question ("2 questions: Style, Name", "", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs: One character\n- [ ] Spaces (Recommended): Many\n\nWhat name?\n\n- [ ] demo: As the folder\n- [ ] other: Say which\n"
-Asked { ask: "1 01a2aa9a-8cbf-78f1-bbf4-ac4fc51f6b60", what: Questions([Question { header: "Style", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "One character", preview: None }, Choice { label: "Spaces (Recommended)", text: "Many", preview: None }] }, Question { header: "Name", text: "What name?", multi: false, choices: [Choice { label: "demo", text: "As the folder", preview: None }, Choice { label: "other", text: "Say which", preview: None }] }]) }
+Asked { ask: "1 01a2ab2e-c513-7ca3-b59a-e55377c4df11", what: Questions([Question { header: "Style", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "One character", preview: None }, Choice { label: "Spaces (Recommended)", text: "Many", preview: None }] }, Question { header: "Name", text: "What name?", multi: false, choices: [Choice { label: "demo", text: "As the folder", preview: None }, Choice { label: "other", text: "Say which", preview: None }] }]) }
 > {"id":1,"result":{"answers":{}}}
 #4 Done request_user_input Question ("2 questions: Style, Name", "", "declined") | Markdown "Tabs or spaces?\n\n- [ ] Tabs: One character\n- [ ] Spaces (Recommended): Many\n\nWhat name?\n\n- [ ] demo: As the folder\n- [ ] other: Say which\n"
 #5 Running Text("I choose mys")
 +5 "elf."
 #5 Done Text("I choose myself.")
 TurnEnded(Completed)
-> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-8b46-7963-adf4-c8c8a263300f","input":[{"type":"text","text":"And again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2ab2e-c3bc-7a83-bb08-e217c409f248","input":[{"type":"text","text":"And again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000003)
 #6 Running request_user_input Question ("2 questions: Style, Name", "", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs: One character\n- [ ] Spaces (Recommended): Many\n\nWhat name?\n\n- [ ] demo: As the folder\n- [ ] other: Say which\n"
-Asked { ask: "2 01a2aa9a-8d40-7502-9207-4900a853bb58", what: Questions([Question { header: "Style", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "One character", preview: None }, Choice { label: "Spaces (Recommended)", text: "Many", preview: None }] }, Question { header: "Name", text: "What name?", multi: false, choices: [Choice { label: "demo", text: "As the folder", preview: None }, Choice { label: "other", text: "Say which", preview: None }] }]) }
-> {"id":7,"method":"turn/interrupt","params":{"threadId":"01a2aa9a-8b46-7963-adf4-c8c8a263300f","turnId":"01a2aa9a-8d40-7502-9207-4900a853bb58"}}
-AskWithdrawn("2 01a2aa9a-8d40-7502-9207-4900a853bb58")
+Asked { ask: "2 01a2ab2e-c5a4-7073-a6c9-feaa75809d1c", what: Questions([Question { header: "Style", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "One character", preview: None }, Choice { label: "Spaces (Recommended)", text: "Many", preview: None }] }, Question { header: "Name", text: "What name?", multi: false, choices: [Choice { label: "demo", text: "As the folder", preview: None }, Choice { label: "other", text: "Say which", preview: None }] }]) }
+> {"id":7,"method":"turn/interrupt","params":{"threadId":"01a2ab2e-c3bc-7a83-bb08-e217c409f248","turnId":"01a2ab2e-c5a4-7073-a6c9-feaa75809d1c"}}
+AskWithdrawn("2 01a2ab2e-c5a4-7073-a6c9-feaa75809d1c")
 #6 Stopped request_user_input Question ("2 questions: Style, Name", "", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs: One character\n- [ ] Spaces (Recommended): Many\n\nWhat name?\n\n- [ ] demo: As the folder\n- [ ] other: Say which\n"
 TurnEnded(Stopped)

@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-984c-7800-b292-7f8e20d1898b")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-984c-7800-b292-7f8e20d1898b","input":[{"type":"text","text":"Use a helper"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-d3ab-7021-93d4-7a28d45f1976")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-d3ab-7021-93d4-7a28d45f1976","input":[{"type":"text","text":"Use a helper"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 #1 Done Notice(Said { warning: true, text: "Model metadata for `gpt-5.4` not found. Defaulting to fallback metadata; this can degrade performance and cause issues." })
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)

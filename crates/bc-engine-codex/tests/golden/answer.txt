@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra] gpt-6.2-astra "GPT-6.2-Astra" [low medium high xhigh max ultra] gpt-6.1-terra "GPT-6.1 Terra" [low medium high xhigh max ultra] gpt-6.1-sol "GPT-6.1-Sol" [low medium high xhigh max ultra] gpt-6-astra "GPT-6-Astra" [low medium high xhigh max ultra] gpt-6-sol "GPT-6-Sol" [low medium high xhigh max ultra] gpt-6-luna "GPT-6-Luna" [low medium high xhigh max] gpt-5.6-sol "GPT-5.6-Sol" [low medium high xhigh max ultra] gpt-5.6-terra "GPT-5.6-Terra" [low medium high xhigh max ultra] gpt-5.6-luna "GPT-5.6-Luna" [low medium high xhigh max] gpt-5.5 "GPT-5.5" [low medium high xhigh]
-Session("01a2aa9a-7c2f-7f93-b7d5-2ab0bec989fb")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-7c2f-7f93-b7d5-2ab0bec989fb","input":[{"type":"text","text":"What is this?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-5464-7633-9523-90e18b513781")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-5464-7633-9523-90e18b513781","input":[{"type":"text","text":"What is this?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Thinking("**Reading**\n\nI ")
@@ -14,7 +14,7 @@ Read(00000000-0000-4000-8000-000000000001)
 +2 "l demo with two files."
 #2 Done Text("It is a small demo with two files.")
 TurnEnded(Completed)
-> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-7c2f-7f93-b7d5-2ab0bec989fb","input":[{"type":"text","text":"Thanks"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2e-5464-7633-9523-90e18b513781","input":[{"type":"text","text":"Thanks"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #3 Running Text("You are welc")

@@ -7,11 +7,16 @@ use std::time::Duration;
 
 /// The windows of each limit, as last reported. A report leaves out what it does not know.
 #[derive(Default)]
-pub(crate) struct Limits(BTreeMap<String, [Value; 2]>);
+pub(crate) struct Limits {
+    all: BTreeMap<String, [Value; 2]>,
+    /// The one that was reported last. A refusal comes with a report of its own limit.
+    last: String,
+}
 
 impl Limits {
     pub fn update(&mut self, report: &Value) {
-        let known = self.0.entry(string(report, "limitId").into()).or_default();
+        self.last = string(report, "limitId").into();
+        let known = self.all.entry(self.last.clone()).or_default();
         for (window, name) in known.iter_mut().zip(["primary", "secondary"]) {
             if report[name].is_object() {
                 window.clone_from(&report[name]);
@@ -19,12 +24,14 @@ impl Limits {
         }
     }
 
-    /// Of several that are used up, the one that lasts longest.
-    fn reached(&self) -> Option<Failure> {
-        let windows = self.0.values().flatten();
-        let window = windows
-            .filter(|w| w["usedPercent"].as_f64().is_some_and(|used| used >= 100.))
-            .max_by_key(|w| w["resetsAt"].as_i64())?;
+    /// Of several windows of a limit that are used up, the one that lasts longest.
+    fn reached(&self) -> Failure {
+        let limits = self.all.iter();
+        let window = limits
+            .flat_map(|(id, windows)| windows.iter().map(move |w| (*id == self.last, w)))
+            .filter(|(_, w)| w["usedPercent"].as_f64().is_some_and(|used| used >= 100.))
+            .max_by_key(|(last, w)| (*last, w["resetsAt"].as_i64()));
+        let window = window.map_or(&Value::Null, |(_, window)| window);
         let minutes = window["windowDurationMins"].as_u64().unwrap_or_default();
         let name = match minutes.saturating_add(30) / 60 {
             0 => "usage limit".into(),
@@ -34,10 +41,10 @@ impl Limits {
             hours => format!("{hours}-hour limit"),
         };
         let until = window["resetsAt"].as_i64();
-        Some(Failure::Limit {
+        Failure::Limit {
             name,
             until: until.and_then(|s| s.checked_mul(1000)),
-        })
+        }
     }
 }
 
@@ -48,10 +55,8 @@ fn status(error: &Value) -> Option<u64> {
 
 pub(crate) fn failure(error: &Value, limits: &Limits, login: &str) -> Failure {
     let info = &error["codexErrorInfo"];
-    if info == "usageLimitExceeded"
-        && let Some(limit) = limits.reached()
-    {
-        return limit;
+    if info == "usageLimitExceeded" {
+        return limits.reached();
     }
     if info == "unauthorized" || status(error) == Some(401) {
         return Failure::SignedOut {
@@ -61,6 +66,10 @@ pub(crate) fn failure(error: &Value, limits: &Limits, login: &str) -> Failure {
     let message = string(error, "message");
     // Codex passes some refusals on as the body it got.
     let body: Value = serde_json::from_str(message).unwrap_or_default();
+    // The thoughts in a conversation can only be read for the account that had them.
+    if body["error"]["code"] == "invalid_encrypted_content" {
+        return Failure::NoSession;
+    }
     let inside = nonempty(&body["detail"]).or_else(|| nonempty(&body["error"]["message"]));
     Failure::Agent {
         message: inside.unwrap_or(message).into(),
@@ -70,7 +79,7 @@ pub(crate) fn failure(error: &Value, limits: &Limits, login: &str) -> Failure {
 /// For a conversation that could not be opened.
 pub(crate) fn not_opened(error: &Value) -> Failure {
     let message = string(error, "message");
-    if message.starts_with("no rollout found") || message.starts_with("invalid session id") {
+    if message.starts_with("no rollout found") {
         return Failure::NoSession;
     }
     // The rest quotes the settings.
@@ -84,20 +93,23 @@ pub(crate) fn not_opened(error: &Value) -> Failure {
     }
 }
 
-/// Codex says which attempt it is only in its text: "Reconnecting... 2/5".
-pub(crate) fn retry(error: &Value) -> Option<Event> {
-    let (_, count) = string(error, "message").rsplit_once(' ')?;
-    let (attempt, of) = count.split_once('/')?;
-    let why = match status(error) {
-        Some(code) => format!("The API answered {code}"),
-        None => {
-            nonempty(&error["additionalDetails"]).map_or("The connection was lost".into(), line)
-        }
+/// Codex says which attempt it is only in its text: "Reconnecting... 2/5". Without a network it does not count them.
+pub(crate) fn retry(error: &Value) -> Event {
+    let message = string(error, "message");
+    let count = message.rsplit_once(' ').and_then(|(_, count)| {
+        let (attempt, of) = count.split_once('/')?;
+        Some((attempt.parse().ok()?, of.parse().ok()?))
+    });
+    let why = match (status(error), nonempty(&error["additionalDetails"])) {
+        (Some(code), _) => format!("The API answered {code}"),
+        (None, _) if count.is_none() => line(message),
+        (None, details) => details.map_or("The connection was lost".into(), line),
     };
-    Some(Event::Retrying {
-        attempt: attempt.parse().ok()?,
-        of: of.parse().ok()?,
+    let (attempt, of) = count.unwrap_or_default();
+    Event::Retrying {
+        attempt,
+        of,
         after: Duration::ZERO,
         why,
-    })
+    }
 }

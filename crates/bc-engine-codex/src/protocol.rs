@@ -9,7 +9,7 @@ use crate::{
     string,
 };
 use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
-use bc_proto::{Model, Notice, Outcome, RequestId};
+use bc_proto::{Failure, Model, Notice, Outcome, RequestId};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -43,6 +43,8 @@ pub(crate) struct Wire {
     messages: Messages,
     /// Written before there was a conversation to put them in.
     waiting: Vec<(RequestId, Value)>,
+    /// Why there will be none.
+    unopened: Option<Failure>,
     turn: Option<String>,
     stopping: bool,
     paused: bool,
@@ -65,6 +67,7 @@ impl Wire {
             asks: Asks::default(),
             messages: Messages::default(),
             waiting: vec![],
+            unopened: None,
             turn: None,
             stopping: false,
             paused: false,
@@ -124,7 +127,7 @@ impl Wire {
         };
         let (result, error) = (&frame["result"], &frame["error"]);
         match sent {
-            Sent::Initialize if error.is_object() => self.give_up(error, cx),
+            Sent::Initialize if error.is_object() => self.not_opened(error, cx),
             Sent::Initialize => {
                 cx.lines.push(json!({"method":"initialized"}).to_string());
                 self.rpc.ask(Sent::Models, "model/list", json!({}), cx);
@@ -133,11 +136,13 @@ impl Wire {
             Sent::Models => self.list_models(result, cx),
             Sent::Thread => {
                 let Some(id) = nonempty(&result["thread"]["id"]) else {
-                    self.give_up(error, cx);
+                    self.not_opened(error, cx);
                     return;
                 };
                 self.items.main = id.into();
-                cx.events.push(Event::Session(id.into()));
+                if self.start.resume.is_none() {
+                    cx.events.push(Event::Session(id.into()));
+                }
                 for (request, input) in std::mem::take(&mut self.waiting) {
                     self.message(id, Some(request), input, cx);
                 }
@@ -146,7 +151,7 @@ impl Wire {
                 let turn = nonempty(&result["turn"]["id"]);
                 // Before the message goes back, or nothing would say why.
                 if turn.is_none() && self.turn.is_none() && self.messages.only(id) {
-                    self.give_up(error, cx);
+                    self.give_up(failure::not_opened(error), cx);
                 }
                 self.messages.accepted(id, turn, cx);
             }
@@ -154,8 +159,13 @@ impl Wire {
         }
     }
 
-    fn give_up(&mut self, error: &Value, cx: &mut Cx) {
+    fn not_opened(&mut self, error: &Value, cx: &mut Cx) {
         let failure = failure::not_opened(error);
+        self.unopened = Some(failure.clone());
+        self.give_up(failure, cx);
+    }
+
+    fn give_up(&mut self, failure: Failure, cx: &mut Cx) {
         cx.events.push(Event::TurnEnded(Outcome::Failed(failure)));
         self.give_back(cx);
     }
@@ -243,10 +253,13 @@ impl Wire {
             "turn/plan/updated" => self.items.plan(thread, params, cx),
             "error" if params["willRetry"] == true => {
                 self.items.forget_texts(thread, cx);
-                if let Some(retry) = failure::retry(&params["error"]).filter(|_| main) {
+                if main {
                     self.paused = true;
-                    cx.events.push(retry);
+                    cx.events.push(failure::retry(&params["error"]));
                 }
+            }
+            "thread/status/changed" if params["status"]["type"] == "notLoaded" => {
+                self.items.closed(thread, cx);
             }
             "serverRequest/resolved" => self.asks.resolved(&params["requestId"], cx),
             "account/rateLimits/updated" if params["rateLimits"].is_object() => {
@@ -256,7 +269,7 @@ impl Wire {
                 let count = params["tokenUsage"]["last"]["totalTokens"].as_u64();
                 self.tokens = count.or(self.tokens);
             }
-            "warning" | "guardianWarning" => self.say(string(params, "message"), "", cx),
+            "warning" => self.say(string(params, "message"), "", cx),
             "configWarning" | "deprecationNotice" => {
                 // What is wrong inside a file is told with what stands there, and that can be a token.
                 let start = &params["range"]["start"];
@@ -286,7 +299,7 @@ impl Wire {
         }
         if !text.is_empty() && self.said.insert(text.clone()) && !old {
             let warning = true;
-            self.items.notice(None, Notice::Said { warning, text }, cx);
+            self.items.notice(Notice::Said { warning, text }, cx);
         }
     }
 
@@ -306,7 +319,7 @@ impl Wire {
                 self.working(cx);
                 let (before, after) = (self.before.take(), self.tokens);
                 let notice = Notice::Compacted { before, after };
-                self.items.notice(None, notice, cx);
+                self.items.notice(notice, cx);
             }
             "agentMessage" if item["delivery"] == "async" => {
                 if done && !list(&item["questions"]).is_empty() {
@@ -344,6 +357,11 @@ impl Wire {
             "failed" => Outcome::Failed(failure(&turn["error"], &self.limits, &self.login)),
             _ => Outcome::Completed,
         };
+        // Another account may have it in its files and still be refused by the service. Until it is not, the
+        // conversation belongs to the account that had it before.
+        if outcome == Outcome::Completed && self.start.resume.take().is_some() {
+            cx.events.push(Event::Session(main));
+        }
         // One that was stopped before it began is none.
         if self.turn.take().is_some() || matches!(outcome, Outcome::Failed(_)) {
             cx.events.push(Event::TurnEnded(outcome));
@@ -373,6 +391,9 @@ impl Protocol for Wire {
                 let input = input(text, pictures);
                 if self.items.main.is_empty() {
                     self.waiting.push((request, input));
+                    if let Some(failure) = self.unopened.clone() {
+                        self.give_up(failure, cx);
+                    }
                 } else {
                     let main = self.items.main.clone();
                     self.message(&main, Some(request), input, cx);

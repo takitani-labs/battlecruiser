@@ -213,6 +213,13 @@ fn a_conversation_of_another_account_is_opened_where_it_is() {
     let default = keep(".codex", "2024/01/01", "two");
     keep(".codex-profiles/personal", "2026/12/24", "three");
     keep(".codex-profiles/client", "2026/12/24", "three");
+    let packed = |file: &PathBuf| PathBuf::from(format!("{}.zst", file.display()));
+    let five = keep(".codex-profiles/client", "2026/11/24", "five");
+    fs::rename(&five, packed(&five)).unwrap();
+    let six = keep(".codex-profiles/client", "2026/11/24", "six");
+    fs::write(packed(&six), "").unwrap();
+    let seven = keep(".codex-profiles/personal", "2026/11/24", "seven");
+    fs::rename(&seven, packed(&seven)).unwrap();
     fs::write(person.join(".codex-profiles/note"), "").unwrap();
     for (id, path) in [
         ("one", Some(other)),
@@ -220,6 +227,9 @@ fn a_conversation_of_another_account_is_opened_where_it_is() {
         ("three", None),
         ("wo", None),
         ("four", None),
+        ("five", Some(packed(&five))),
+        ("six", Some(six)),
+        ("seven", None),
         ("../../etc", None),
     ] {
         let mut spec = common::spec(person);

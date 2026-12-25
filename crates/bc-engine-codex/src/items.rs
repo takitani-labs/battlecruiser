@@ -90,10 +90,10 @@ impl Items {
         }
     }
 
-    pub fn notice(&mut self, parent: Option<Key>, notice: Notice, cx: &mut Cx) {
+    pub fn notice(&mut self, notice: Notice, cx: &mut Cx) {
         cx.events.push(Event::Item {
             key: self.key(),
-            parent,
+            parent: None,
             status: Status::Done,
             content: Content::Notice(notice),
             parts: None,

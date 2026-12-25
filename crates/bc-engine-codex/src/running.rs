@@ -38,6 +38,12 @@ impl Row {
         self.tool.name == "commandExecution"
     }
 
+    /// Whether it goes on when its turn ends, and Codex tells of its end after that.
+    fn outlives(&self, stopped: bool) -> bool {
+        let mcp = self.tool.name.starts_with("mcp__");
+        self.is_command() || self.tool.kind == ToolKind::Agent || (mcp && !stopped)
+    }
+
     fn stop(&mut self, key: Key, cx: &mut Cx) {
         self.tool.note.clear();
         cx.events.push(Event::Item {
@@ -128,7 +134,7 @@ impl Items {
                 }
             } else if row.thread != thread || row.phase != Phase::Turn {
                 continue;
-            } else if agent || row.is_command() {
+            } else if row.outlives(stopped) {
                 row.phase = Phase::After;
             } else {
                 row.phase = Phase::Missing;
@@ -155,25 +161,31 @@ impl Items {
             return;
         }
         let running = list(&result["data"]);
-        self.rows.retain(|key, row| {
-            if row.thread != thread || !row.is_command() {
-                return true;
-            }
+        let rows = self.rows.iter_mut();
+        for (key, row) in rows.filter(|(_, row)| row.thread == thread && row.is_command()) {
             let command = running.iter().find(|c| string(c, "itemId") == row.id);
             match (row.phase, command) {
                 (Phase::Killed, Some(command)) => {
                     let params = json!({"threadId":thread,"processId":command["processId"]});
                     rpc.call("thread/backgroundTerminals/terminate", params, cx);
                 }
-                (Phase::Killed, None) => return false,
                 (Phase::After, None) => {
                     row.phase = Phase::Missing;
                     row.stop(*key, cx);
                 }
                 _ => {}
             }
-            true
-        });
+        }
+        self.tell_background(cx);
+    }
+
+    /// An agent can close one that it has. What that one left running goes with it, and Codex does not always say so.
+    pub fn closed(&mut self, thread: &str, cx: &mut Cx) {
+        let rows = self.rows.iter_mut().filter(|(_, row)| row.thread == thread);
+        for (key, row) in rows.filter(|(_, row)| row.phase == Phase::After) {
+            row.phase = Phase::Missing;
+            row.stop(*key, cx);
+        }
         self.tell_background(cx);
     }
 }

@@ -132,7 +132,8 @@ fn elsewhere(id: &str, home: &Path, person: &Path) -> Option<PathBuf> {
         .find_map(|(_, other)| conversation(&other, id))
 }
 
-/// Codex keeps them by year, month and day, so the newest is found first.
+/// Codex keeps them by year, month and day, so the newest is found first. It can pack one that was not used for a week,
+/// and unpacks it when it goes on.
 fn conversation(home: &Path, id: &str) -> Option<PathBuf> {
     let ending = format!("-{id}.jsonl");
     let mut folders = vec![(home.join("sessions"), 3)];
@@ -142,10 +143,14 @@ fn conversation(home: &Path, id: &str) -> Option<PathBuf> {
         if below > 0 {
             paths.sort();
             folders.extend(paths.into_iter().map(|path| (path, below - 1)));
-        } else if let Some(file) = paths
-            .into_iter()
-            .find(|path| path.to_string_lossy().ends_with(&ending))
-        {
+            continue;
+        }
+        paths.retain(|path| {
+            let name = path.to_string_lossy();
+            name.trim_end_matches(".zst").ends_with(&ending)
+        });
+        // Both are there while Codex packs or unpacks it, and then the packed one can be in the middle of that.
+        if let Some(file) = paths.into_iter().min() {
             return Some(file);
         }
     }

@@ -2,27 +2,27 @@
 > {"method":"initialized"}
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Session("01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37","input":[{"type":"text","text":"Tell me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-776c-7b21-b2a5-1108c21e7d04")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-776c-7b21-b2a5-1108c21e7d04","input":[{"type":"text","text":"Tell me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("I begin with")
-> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-776c-7b21-b2a5-1108c21e7d04","input":[{"type":"text","text":"Be short"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37","input":[{"type":"text","text":"Be short"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 Removed(Key(1))
 Read(00000000-0000-4000-8000-000000000002)
 #2 Running Text("Short then.")
 #2 Done Text("Short then.")
 TurnEnded(Completed)
-> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-776c-7b21-b2a5-1108c21e7d04","input":[{"type":"text","text":"Run something slow"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37","input":[{"type":"text","text":"Run something slow"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000003)
 #3 Running commandExecution Command ("Run", "echo begin; sleep 3; echo end", "") | Command "echo begin; sleep 3; echo end"
-> {"id":7,"method":"turn/start","params":{"threadId":"01a2aa9a-776c-7b21-b2a5-1108c21e7d04","input":[{"type":"text","text":"And say hello"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
+> {"id":7,"method":"turn/start","params":{"threadId":"01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37","input":[{"type":"text","text":"And say hello"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
 Read(00000000-0000-4000-8000-000000000004)
 #4 Running Text("I heard you.")
 #4 Done Text("I heard you.")
-> {"id":8,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa9a-776c-7b21-b2a5-1108c21e7d04"}}
+> {"id":8,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37"}}
 Background(["echo begin; sleep 3; echo end"])
 TurnEnded(Completed)
 #3 Done commandExecution Command ("Run", "echo begin; sleep 3; echo end", "") | Command "echo begin; sleep 3; echo end" Output "begin\nend\n"

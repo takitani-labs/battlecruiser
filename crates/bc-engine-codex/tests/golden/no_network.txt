@@ -1,0 +1,14 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2ab30-2fa2-7262-9ab3-52a26c8cba05")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab30-2fa2-7262-9ab3-52a26c8cba05","input":[{"type":"text","text":"Hello"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+Retrying { attempt: 0, of: 0, after: 0ns, why: "Reconnecting... waiting for network" }
+Retrying { attempt: 0, of: 0, after: 0ns, why: "Reconnecting... waiting for network" }
+> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2ab30-2fa2-7262-9ab3-52a26c8cba05","turnId":"01a2ab30-307e-7751-bf2f-a1b040588ca6"}}
+Working
+TurnEnded(Stopped)

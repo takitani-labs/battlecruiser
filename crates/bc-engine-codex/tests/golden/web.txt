@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-9e0a-7673-b6c8-5f971f41790e")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-9e0a-7673-b6c8-5f971f41790e","input":[{"type":"text","text":"Which crate reads CSV?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-dbb8-7650-8ffb-fe0054166339")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-dbb8-7650-8ffb-fe0054166339","input":[{"type":"text","text":"Which crate reads CSV?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running webSearch Fetch ("Search the web", "rust csv crate", "") |
@@ -16,7 +16,7 @@ Read(00000000-0000-4000-8000-000000000001)
 #4 Running Text("Use csv.")
 #4 Done Text("Use csv.")
 TurnEnded(Completed)
-> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-9e0a-7673-b6c8-5f971f41790e","input":[{"type":"text","text":"Rest a little"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2e-dbb8-7650-8ffb-fe0054166339","input":[{"type":"text","text":"Rest a little"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #5 Running sleep Other ("Wait", "300ms", "") |

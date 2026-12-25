@@ -3,4 +3,5 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 #1 Done Notice(Said { warning: true, text: "Invalid configuration; using defaults.\n/home/me/.codex-profiles/personal/config.toml, line 13" })
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
 TurnEnded(Failed(Agent { message: "Codex cannot read the settings of this account." }))

@@ -7,7 +7,7 @@ const CODEX: &str = env!("CARGO_BIN_EXE_fake-codex");
 const PERSONAL: &str = ".codex-profiles/a-personal";
 const CLIENT: &str = ".codex-profiles/client";
 /// The conversation that the recordings of "resume" go on with.
-const SESSION: &str = "01a2aa9a-9ec6-71e0-8382-8ab9899a3941";
+const SESSION: &str = "01a2ab2f-25a0-7c23-b49f-b708325ccf82";
 
 fn start(fixture: &str) -> (Home, Window) {
     let mut home = Home::new("");
@@ -111,6 +111,36 @@ fn a_conversation_goes_on_in_a_new_process_and_with_another_account() {
     let t = w.ended();
     assert_eq!(outcome(&t), &Outcome::Failed(Failure::SessionLost));
     assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+    home.stop(true);
+}
+
+/// The service that refused this was scripted, after what other clients report. Nobody has seen it from the real one.
+#[test]
+fn never_seen_for_real_a_conversation_refused_elsewhere_goes_on_where_it_was() {
+    let (mut home, mut w) = start("resume_before");
+    w.ended();
+    process_ended(&home, 1);
+    for (count, account, home_of, fixture, end) in [
+        (
+            2,
+            2,
+            CLIENT,
+            "other_account_refused",
+            Outcome::Failed(Failure::NoSession),
+        ),
+        (3, 1, PERSONAL, "account_back", Outcome::Completed),
+    ] {
+        home.write(&format!("{home_of}/fixture"), fixture);
+        w.call(Call::Configure {
+            thread: T,
+            config: config(account),
+        });
+        w.call(send(count, account));
+        assert_eq!(outcome(&w.ended()), &end);
+        process_ended(&home, usize::try_from(count).unwrap());
+    }
+    let resumed = told(&home, PERSONAL, "thread/resume").remove(0);
+    assert_eq!(resumed["threadId"], SESSION);
     home.stop(true);
 }
 

@@ -228,7 +228,6 @@ fn a_session_that_does_not_open_says_why() {
     for (at, text, failure) in [
         (1, "Not initialized", agent("Not initialized")),
         (3, "no rollout found for thread id x", Failure::NoSession),
-        (3, "invalid session id: x", Failure::NoSession),
         (3, "Not now", agent("Not now")),
         (
             3,
@@ -245,7 +244,9 @@ fn a_session_that_does_not_open_says_why() {
         }
         let error = json!({"id":at,"error":{"code":-32600,"message":text}});
         let failed = Event::TurnEnded(Outcome::Failed(failure));
-        assert_eq!(hear(w, error), [failed, unread(1)]);
+        assert_eq!(hear(w, error), [failed.clone(), unread(1)]);
+        // The person can have stopped by then and write again, and nothing else would say why nobody answers.
+        assert_eq!(tell(w, message(2)), (vec![failed, unread(2)], vec![]));
     }
     let mut wire = common::opened(spec());
     let w = wire.as_mut();
@@ -328,7 +329,7 @@ fn unknown_requests_get_an_error() {
     for (id, method, thread) in [
         (json!(0), "item/permissions/requestApproval", "main"),
         (json!("a"), "account/chatgptAuthTokens/refresh", ""),
-        (json!(1), "item/commandExecution/requestApproval", "nobody"),
+        (json!(1), "item/tool/requestUserInput", "nobody"),
         (json!(2), "something/new", "main"),
     ] {
         let request = json!({"id":id,"method":method,"params":{"threadId":thread}});
@@ -502,28 +503,14 @@ fn questions_that_the_agent_does_not_wait_for_outlive_the_turn() {
 }
 
 #[test]
-fn unrecorded_an_edit_that_needs_approval_is_named_by_its_row() {
+fn unrecorded_an_edit_needs_no_approval_and_neither_does_a_thread_not_heard_of() {
     let mut wire = in_turn();
-    let w = wire.as_mut();
-    let edit = json!({"type":"fileChange","id":"edit","status":"inProgress","changes":[
-        {"path":"/home/me/demo/src/a.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-a\n+b\n"}
-    ]});
-    hear(w, item(false, edit));
-    let method = "item/fileChange/requestApproval";
-    let (name, what) = ask(w, 0, method, json!({"itemId":"edit","reason":"Outside"}));
-    assert_eq!(
-        what,
-        Ask::Approval {
-            title: "Edit a.rs".into(),
-            subject: "src".into(),
-            reason: "Outside".into()
-        }
-    );
-    let (result, shown) = answer(w, &name, Answer::Allow);
-    assert_eq!((result, shown), (json!({"decision":"accept"}), None));
-    let (name, _) = ask(w, 1, method, json!({"itemId":"other"}));
-    let (result, _) = answer(w, &name, Answer::Deny);
-    assert_eq!(result, json!({"decision":"decline"}));
+    for (id, thread) in ["main", "nobody"].into_iter().enumerate() {
+        let params = json!({"threadId":thread,"turnId":"one","itemId":"edit","reason":"Outside"});
+        let request = json!({"id":id,"method":"item/fileChange/requestApproval","params":params});
+        let accepted = json!({"id":id,"result":{"decision":"accept"}});
+        assert_eq!(line(wire.as_mut(), request), (vec![], vec![accepted]));
+    }
 }
 
 fn form(properties: Value) -> Value {
@@ -544,6 +531,9 @@ fn unrecorded_forms_use_the_names_of_choices_and_answer_with_their_values() {
         "tags":{"type":"array","items":{"anyOf":[{"const":1,"title":"One"},{"const":2,"title":"Two"}]}},
         "days":{"type":"array","items":{"type":"string","enum":["mon","tue"]}},
         "count":{"type":"number"},
+        "now":{"type":"boolean"},
+        "later":{"type":"boolean"},
+        "sure":{"type":"boolean"},
         "skipped":{"type":"string"}
     });
     let (name, what) = ask(w, 0, method, form(properties));
@@ -558,7 +548,7 @@ fn unrecorded_forms_use_the_names_of_choices_and_answer_with_their_values() {
     assert_eq!(labels(&questions[1]), ["Core", "Web"]);
     assert_eq!(
         questions.iter().map(|q| q.multi).collect::<Vec<_>>(),
-        [false, false, true, true, false, false]
+        [false, false, true, true, false, false, false, false, false]
     );
     let said = choices(&[
         &["Small"],
@@ -566,12 +556,18 @@ fn unrecorded_forms_use_the_names_of_choices_and_answer_with_their_values() {
         &["One", "Two"],
         &["tue"],
         &["1.5"],
+        &["Yes"],
+        &["No"],
+        &["Yes, but only today"],
         &[],
     ]);
     let (result, _) = answer(w, &name, said);
     assert_eq!(
         result["content"],
-        json!({"size":"s","team":"t2","tags":[1,2],"days":["tue"],"count":1.5})
+        json!({
+            "size":"s","team":"t2","tags":[1,2],"days":["tue"],"count":1.5,
+            "now":true,"later":false,"sure":"Yes, but only today"
+        })
     );
 
     for (id, strange) in [json!({"a":{"type":"object"}}), json!({"a":7}), json!([])]
@@ -627,7 +623,7 @@ fn limits(id: &str, primary: Value, secondary: Value) -> Value {
 }
 
 #[test]
-fn a_usage_limit_is_the_window_that_is_full_and_lasts_longest() {
+fn a_usage_limit_is_the_full_window_that_lasts_longest_of_the_limit_reported_last() {
     let window = |used: f64, minutes: u64, resets: i64| json!({"usedPercent":used,"windowDurationMins":minutes,"resetsAt":resets});
     let limit = |name: &str, until| Failure::Limit {
         name: name.into(),
@@ -652,10 +648,15 @@ fn a_usage_limit_is_the_window_that_is_full_and_lasts_longest() {
             limit("monthly limit", None),
         ),
         (
+            vec![
+                limits("other", window(100., 10080, 9), Value::Null),
+                limits("codex", window(100., 300, 5), Value::Null),
+            ],
+            limit("5-hour limit", Some(5000)),
+        ),
+        (
             vec![limits("codex", window(99.9, 300, 5), Value::Null)],
-            Failure::Agent {
-                message: "Buy more".into(),
-            },
+            limit("usage limit", None),
         ),
     ] {
         let mut wire = in_turn();
@@ -697,6 +698,43 @@ fn a_failure_without_a_known_kind_is_told_in_the_words_of_codex() {
         hear(wire.as_mut(), failed(json!("unauthorized"), "Sign in")).as_slice(),
         [Event::TurnEnded(Outcome::Failed(Failure::SignedOut { .. }))]
     ));
+}
+
+/// The service that refused this was scripted, after what other clients report. Nobody has seen it from the real one.
+#[test]
+fn never_seen_for_real_a_conversation_with_thoughts_that_the_service_cannot_read_is_none() {
+    let refused = json!({"error":{
+        "type":"invalid_request_error","code":"invalid_encrypted_content","message":"Could not be verified."
+    }});
+    let mut wire = in_turn();
+    assert_eq!(
+        hear(wire.as_mut(), failed(json!("other"), &refused.to_string())),
+        [Event::TurnEnded(Outcome::Failed(Failure::NoSession))]
+    );
+}
+
+#[test]
+fn a_resumed_conversation_belongs_to_the_account_when_the_service_has_answered() {
+    let mut wire = common::wire(resumed());
+    let w = wire.as_mut();
+    w.open(&mut Cx::default());
+    line(w, json!({"id":1,"result":{}}));
+    assert_eq!(
+        hear(w, json!({"id":3,"result":{"thread":{"id":"main"}}})),
+        []
+    );
+    let mut turn = |status: &str| {
+        hear(w, started("one"));
+        hear(w, ended("one", status))
+    };
+    let completed = Event::TurnEnded(Outcome::Completed);
+    assert_eq!(turn("interrupted"), [Event::TurnEnded(Outcome::Stopped)]);
+    assert_eq!(turn("failed").len(), 1);
+    assert_eq!(
+        turn("completed"),
+        [Event::Session("main".into()), completed.clone()]
+    );
+    assert_eq!(turn("completed"), [completed]);
 }
 
 #[test]
@@ -768,6 +806,17 @@ fn a_stop_during_compaction_ends_it() {
     );
 }
 
+fn of(thread: &str, mut frame: Value) -> Value {
+    frame["params"]["threadId"] = thread.into();
+    frame
+}
+
+/// What is told of an agent called "look", which is in the thread "child".
+fn agent(kind: &str, thread: &str, name: &str) -> Value {
+    let path = format!("/root/{name}");
+    json!({"type":"subAgentActivity","id":"s","kind":kind,"agentThreadId":thread,"agentPath":path})
+}
+
 fn command(id: &str, done: bool) -> Value {
     let status = if done { "completed" } else { "inProgress" };
     let words = format!("/bin/bash -lc 'work {id}'");
@@ -808,22 +857,15 @@ fn unrecorded_a_command_that_codex_lost_does_not_stay_in_the_background() {
 
 #[test]
 fn unrecorded_what_an_agent_begins_after_the_stop_is_stopped_too() {
-    let of_child = |mut frame: Value| {
-        frame["params"]["threadId"] = "child".into();
-        frame
-    };
-    let spawned = json!({
-        "type":"subAgentActivity","id":"s","kind":"started","agentThreadId":"child","agentPath":"/root/look"
-    });
     let mut wire = in_turn();
     let w = wire.as_mut();
-    hear(w, item(true, spawned));
+    hear(w, item(false, agent("started", "child", "look")));
     tell(w, Command::Interrupt);
     let (_, lines) = line(w, ended("one", "interrupted"));
     assert_eq!(lines[0]["method"], "turn/interrupt");
     assert_eq!(lines[0]["params"]["threadId"], "child");
-    hear(w, of_child(command("late", false)));
-    let (events, lines) = line(w, of_child(ended("two", "interrupted")));
+    hear(w, of("child", command("late", false)));
+    let (events, lines) = line(w, of("child", ended("two", "interrupted")));
     assert!(!events.iter().any(|e| matches!(e, Event::Background(_))));
     let running = json!({"data":[{"itemId":"late","processId":"7"}],"nextCursor":null});
     let (_, lines) = line(w, json!({"id":lines[0]["id"],"result":running}));
@@ -836,19 +878,163 @@ fn unrecorded_what_an_agent_begins_after_the_stop_is_stopped_too() {
 
 #[test]
 fn a_tool_that_never_ended_is_stopped_with_the_turn() {
+    for (kind, status) in [("webSearch", "completed"), ("mcpToolCall", "interrupted")] {
+        let mut wire = in_turn();
+        let w = wire.as_mut();
+        let call = |done| {
+            let call = json!({"type":kind,"id":"x","server":"s","tool":"t","status":"completed"});
+            item(done, call)
+        };
+        hear(w, call(false));
+        let mut events = hear(w, ended("one", status));
+        assert!(matches!(events.pop(), Some(Event::TurnEnded(_))));
+        assert_eq!(row(events.pop()).0, Status::Stopped);
+        assert_eq!(events, []);
+        assert_eq!(row(hear(w, call(true)).pop()).0, Status::Done);
+    }
+}
+
+#[test]
+fn work_that_begins_between_two_turns_is_in_the_background() {
     let mut wire = in_turn();
     let w = wire.as_mut();
-    let call = |done| {
-        item(
-            done,
-            json!({"type":"mcpToolCall","id":"x","server":"s","tool":"t","status":"completed"}),
+    hear(w, ended("one", "completed"));
+    assert_eq!(
+        hear(w, command("late", false)).pop(),
+        Some(Event::Background(vec!["work late".into()]))
+    );
+}
+
+#[test]
+fn unrecorded_a_command_that_ends_during_the_stop_keeps_its_row() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let begun = hear(w, command("a", false));
+    let [Event::Item { key, .. }] = begun.as_slice() else {
+        panic!("{begun:?}")
+    };
+    tell(w, Command::Interrupt);
+    let (_, lines) = line(w, ended("one", "interrupted"));
+    // It is no longer in the list, and its end is told after that.
+    let none = json!({"data":[],"nextCursor":null});
+    assert_eq!(hear(w, json!({"id":lines[0]["id"],"result":none})), []);
+    let ended = hear(w, command("a", true));
+    assert!(matches!(
+        ended.as_slice(),
+        [Event::Item { key: same, status: Status::Stopped, .. }] if same == key
+    ));
+}
+
+#[test]
+fn what_an_agent_says_and_counts_is_its_own() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, item(false, agent("started", "child", "look")));
+    let tokens = |count: u64| {
+        let last = json!({"totalTokens":count});
+        note(
+            "thread/tokenUsage/updated",
+            json!({"tokenUsage":{"last":last}}),
         )
     };
-    hear(w, call(false));
-    let mut events = hear(w, ended("one", "completed"));
-    assert_eq!(events.pop(), Some(Event::TurnEnded(Outcome::Completed)));
-    assert_eq!(row(events.pop()).0, Status::Stopped);
-    assert_eq!(row(hear(w, call(true)).pop()).0, Status::Done);
+    let retry = json!({"willRetry":true,"error":{"message":"Reconnecting... 2/5"}});
+    hear(w, tokens(7));
+    assert_eq!(hear(w, of("child", tokens(9))), []);
+    assert_eq!(hear(w, of("child", note("error", retry))), []);
+    let compaction = |done| item(done, json!({"type":"contextCompaction","id":"c"}));
+    hear(w, compaction(false));
+    assert!(matches!(
+        hear(w, compaction(true)).as_slice(),
+        [
+            Event::Working,
+            Event::Item {
+                content: Content::Notice(Notice::Compacted {
+                    before: Some(7),
+                    ..
+                }),
+                ..
+            }
+        ]
+    ));
+
+    let said = json!({"type":"agentMessage","id":"m","text":"Found it"});
+    let thought = json!({"type":"reasoning","id":"r","summary":["Not said"]});
+    for own in [said, thought] {
+        hear(w, of("child", item(true, own)));
+    }
+    let (_, _, _, report) = row(hear(w, of("child", ended("two", "completed"))).pop());
+    assert_eq!(report, "Found it");
+}
+
+#[test]
+fn what_an_agent_was_writing_stays_at_a_stop() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, item(false, agent("started", "child", "look")));
+    let begun = json!({"type":"agentMessage","id":"m","text":"Half of"});
+    hear(w, of("child", item(false, begun)));
+    tell(w, Command::Interrupt);
+    let (events, _) = line(w, ended("one", "interrupted"));
+    let half = Content::Text("Half of".into());
+    assert!(events.iter().any(|event| matches!(event,
+        Event::Item { status: Status::Stopped, content, .. } if *content == half)));
+}
+
+#[test]
+fn unrecorded_an_agent_of_an_agent_can_begin_while_it_is_being_named() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, item(false, agent("started", "child", "look")));
+    let inner = agent("started", "inner", "look/count");
+    let mut events = hear(w, of("child", item(false, inner.clone())));
+    events.extend(hear(w, of("inner", started("two"))));
+    events.extend(hear(w, of("child", item(true, inner))));
+    let [
+        Event::Item {
+            parent: Some(Key(1)),
+            content: Content::Tool(tool),
+            ..
+        },
+    ] = events.as_slice()
+    else {
+        panic!("{events:?}")
+    };
+    assert_eq!(tool.label, "Agent: count");
+}
+
+#[test]
+fn unrecorded_an_agent_of_an_earlier_process_can_begin_before_the_message_to_it_is_told() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, of("child", started("two")));
+    let mut events = hear(w, item(false, agent("interacted", "child", "look")));
+    let named = events.pop();
+    assert!(matches!(&named, Some(Event::Item { key: Key(1), .. })));
+    assert_eq!(events.len(), 1);
+    let ended = hear(w, of("child", ended("two", "completed"))).pop();
+    for event in [named, ended] {
+        let Some(Event::Item {
+            content: Content::Tool(tool),
+            ..
+        }) = event
+        else {
+            panic!("{event:?}")
+        };
+        assert_eq!(tool.label, "Agent: look");
+    }
+}
+
+#[test]
+fn unrecorded_an_agent_that_writes_to_the_thread_of_the_person_does_not_own_it() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, item(false, agent("started", "child", "look")));
+    hear(w, of("child", item(false, agent("interacted", "main", ""))));
+    let events = hear(w, command("own", false));
+    assert!(matches!(
+        events.as_slice(),
+        [Event::Item { parent: None, .. }]
+    ));
 }
 
 #[test]

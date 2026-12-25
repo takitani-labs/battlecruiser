@@ -18,7 +18,7 @@ fn fixtures() -> Vec<String> {
         .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 37);
+    assert!(files.len() >= 46);
     files
 }
 
@@ -118,7 +118,7 @@ impl Player {
                 let result = &input["result"];
                 let answers = result["answers"].as_object();
                 let answers = answers.or(result["content"].as_object());
-                let denied = result["decision"] == "decline" || result["action"] == "decline";
+                let denied = result["action"] == "decline";
                 let answer = match (what, answers) {
                     _ if denied => Answer::Deny,
                     (Ask::Questions(_), Some(all)) if !all.is_empty() => {
@@ -230,7 +230,8 @@ fn replay(name: &str, mode: &Mode) -> Vec<Step> {
 fn words(tool: &Tool) -> String {
     match tool.kind {
         ToolKind::Agent => tool.label.replacen("Agent: ", "", 1),
-        _ => tool.detail.clone(),
+        ToolKind::Command => tool.detail.clone(),
+        _ => format!("{} {}", tool.label, tool.detail),
     }
 }
 

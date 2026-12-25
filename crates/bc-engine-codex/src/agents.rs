@@ -64,7 +64,8 @@ fn called(name: &str, task: &str) -> String {
 impl Items {
     /// The current models name an agent and keep its task to themselves.
     pub fn activity(&mut self, thread: &str, item: &Value, done: bool, cx: &mut Cx) {
-        let Some(child) = nonempty(&item["agentThreadId"]).filter(|_| done) else {
+        // By the end of it the agent can have begun, and then nobody would know whose it is.
+        let Some(child) = nonempty(&item["agentThreadId"]).filter(|_| !done) else {
             return;
         };
         let path = string(item, "agentPath");
@@ -111,11 +112,14 @@ impl Items {
     fn message(&mut self, thread: &str, child: &str, name: &str, words: &str, cx: &mut Cx) {
         let tool = tools::tool("send_message", ToolKind::Other, "Message", name);
         self.row(thread, tool, Status::Done, words, cx);
-        if let Some(parent) = self.place(thread)
-            && let Some(agent) = self.agents.get_mut(child)
-        {
-            (agent.of, agent.parent) = (thread.into(), parent);
-        }
+        // An agent also writes to whoever it works for.
+        let Some(parent) = self.place(thread).filter(|_| child != self.main) else {
+            return;
+        };
+        self.name(child, name, "", cx);
+        let new = || Agent::new(thread, parent, name, "");
+        let agent = self.agents.entry(child.into()).or_insert_with(new);
+        (agent.of, agent.parent) = (thread.into(), parent);
     }
 
     fn row(&mut self, thread: &str, tool: Tool, status: Status, words: &str, cx: &mut Cx) {
@@ -142,9 +146,13 @@ impl Items {
         if self.place(child).is_none() {
             let agent = Agent::new(thread, parent, name, task);
             self.begin(child, agent, cx);
-            return;
+        } else {
+            self.name(child, name, task, cx);
         }
-        // It began before anything said whose it is.
+    }
+
+    /// For one that began before anything said whose it is.
+    fn name(&mut self, child: &str, name: &str, task: &str, cx: &mut Cx) {
         let Some(agent) = self.agents.get_mut(child) else {
             return;
         };

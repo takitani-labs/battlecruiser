@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-8e25-7171-9ce8-652f9d2c8d49")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-8e25-7171-9ce8-652f9d2c8d49","input":[{"type":"text","text":"Look at the tickets"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2e-c4a8-74e3-8c1b-1b1e58bfab6b")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2e-c4a8-74e3-8c1b-1b1e58bfab6b","input":[{"type":"text","text":"Look at the tickets"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running mcp__tickets__search Other ("tickets: search", "retry", "") | Plain "{\n  \"query\": \"retry\",\n  \"limit\": 3\n}"
@@ -21,17 +21,17 @@ Read(00000000-0000-4000-8000-000000000001)
 #4 Done mcp__tickets__delete Other ("tickets: delete", "TIC-1", "") | Plain "{\n  \"query\": \"TIC-1\"\n}" Plain "Gone"
 #5 Running mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}"
 > {"id":4,"result":{"action":"accept","content":{}}}
-Asked { ask: "5 01a2aa9a-8e5e-78f3-8d49-b114d78d3f10", what: Questions([Question { header: "", text: "Which project?\n\nPoints", multi: false, choices: [] }, Question { header: "Project", text: "Where to file it", multi: false, choices: [Choice { label: "core", text: "", preview: None }, Choice { label: "web", text: "", preview: None }] }, Question { header: "", text: "Title", multi: false, choices: [] }, Question { header: "", text: "Urgent", multi: false, choices: [Choice { label: "Yes", text: "", preview: None }, Choice { label: "No", text: "", preview: None }] }]) }
-> {"id":5,"result":{"action":"accept","content":{"points":3,"project":"web","title":"Retry fails","urgent":true}}}
-#5 Done mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}" Plain "{\"action\": \"accept\", \"content\": {\"points\": 3, \"project\": \"web\", \"title\": \"Retry fails\", \"urgent\": true}}"
+Asked { ask: "5 01a2ab2e-c5ad-78a3-afb6-70e9138a2ec2", what: Questions([Question { header: "", text: "Which project?\n\nPoints", multi: false, choices: [] }, Question { header: "Project", text: "Where to file it", multi: false, choices: [Choice { label: "core", text: "", preview: None }, Choice { label: "web", text: "", preview: None }] }, Question { header: "", text: "Title", multi: false, choices: [] }, Question { header: "", text: "Urgent", multi: false, choices: [Choice { label: "Yes", text: "", preview: None }, Choice { label: "No", text: "", preview: None }] }]) }
+> {"id":5,"result":{"action":"accept","content":{"points":3,"project":"web","title":"Retry fails","urgent":"Only today"}}}
+#5 Done mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}" Plain "{\"action\": \"accept\", \"content\": {\"points\": 3, \"project\": \"web\", \"title\": \"Retry fails\", \"urgent\": \"Only today\"}}"
 #6 Running mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}"
 > {"id":6,"result":{"action":"accept","content":{}}}
-Asked { ask: "7 01a2aa9a-8e5e-78f3-8d49-b114d78d3f10", what: Questions([Question { header: "", text: "Which project?\n\nPoints", multi: false, choices: [] }, Question { header: "Project", text: "Where to file it", multi: false, choices: [Choice { label: "core", text: "", preview: None }, Choice { label: "web", text: "", preview: None }] }, Question { header: "", text: "Title", multi: false, choices: [] }, Question { header: "", text: "Urgent", multi: false, choices: [Choice { label: "Yes", text: "", preview: None }, Choice { label: "No", text: "", preview: None }] }]) }
+Asked { ask: "7 01a2ab2e-c5ad-78a3-afb6-70e9138a2ec2", what: Questions([Question { header: "", text: "Which project?\n\nPoints", multi: false, choices: [] }, Question { header: "Project", text: "Where to file it", multi: false, choices: [Choice { label: "core", text: "", preview: None }, Choice { label: "web", text: "", preview: None }] }, Question { header: "", text: "Title", multi: false, choices: [] }, Question { header: "", text: "Urgent", multi: false, choices: [Choice { label: "Yes", text: "", preview: None }, Choice { label: "No", text: "", preview: None }] }]) }
 > {"id":7,"result":{"action":"decline"}}
 #6 Done mcp__tickets__ask Other ("tickets: ask", "form", "") | Plain "{\n  \"query\": \"form\"\n}" Plain "{\"action\": \"decline\"}"
 #7 Running mcp__tickets__ask Other ("tickets: ask", "confirm", "") | Plain "{\n  \"query\": \"confirm\"\n}"
 > {"id":8,"result":{"action":"accept","content":{}}}
-Asked { ask: "9 01a2aa9a-8e5e-78f3-8d49-b114d78d3f10", what: Approval { title: "tickets asks", subject: "File the ticket?", reason: "" } }
+Asked { ask: "9 01a2ab2e-c5ad-78a3-afb6-70e9138a2ec2", what: Approval { title: "tickets asks", subject: "File the ticket?", reason: "" } }
 > {"id":9,"result":{"action":"accept","content":{}}}
 #7 Done mcp__tickets__ask Other ("tickets: ask", "confirm", "") | Plain "{\n  \"query\": \"confirm\"\n}" Plain "{\"action\": \"accept\", \"content\": {}}"
 #8 Running mcp__tickets__ask Other ("tickets: ask", "url", "") | Plain "{\n  \"query\": \"url\"\n}"

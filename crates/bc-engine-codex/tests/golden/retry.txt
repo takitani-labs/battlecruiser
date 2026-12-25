@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-a3a5-7381-813b-d70bc15edd9e")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-a3a5-7381-813b-d70bc15edd9e","input":[{"type":"text","text":"Tell me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2f-46d0-7572-bd8d-317796a7d2b8")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2f-46d0-7572-bd8d-317796a7d2b8","input":[{"type":"text","text":"Tell me"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("Half of it")
@@ -14,7 +14,7 @@ Working
 #2 Running Text("Whole now.")
 #2 Done Text("Whole now.")
 TurnEnded(Completed)
-> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-a3a5-7381-813b-d70bc15edd9e","input":[{"type":"text","text":"Again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2f-46d0-7572-bd8d-317796a7d2b8","input":[{"type":"text","text":"Again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 Retrying { attempt: 1, of: 2, after: 0ns, why: "We’re currently experiencing high demand, which may cause temporary errors." }

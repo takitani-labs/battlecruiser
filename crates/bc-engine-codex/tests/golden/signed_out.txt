@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-b830-7822-a36e-dfd87d3da95b")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-b830-7822-a36e-dfd87d3da95b","input":[{"type":"text","text":"Hello"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2f-4f52-7162-8710-31d15991f520")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2f-4f52-7162-8710-31d15991f520","input":[{"type":"text","text":"Hello"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 Retrying { attempt: 1, of: 1, after: 0ns, why: "The API answered 401" }

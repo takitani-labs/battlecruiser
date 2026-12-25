@@ -3,12 +3,15 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa9a-9ec6-71e0-8382-8ab9899a3941")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-9ec6-71e0-8382-8ab9899a3941","input":[{"type":"text","text":"First"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2ab2f-25a0-7c23-b49f-b708325ccf82")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2ab2f-25a0-7c23-b49f-b708325ccf82","input":[{"type":"text","text":"First"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
-#1 Running commandExecution Command ("Run", "echo one", "") | Command "echo one"
-#1 Done commandExecution Command ("Run", "echo one", "") | Command "echo one" Output "one\n"
-#2 Running Text("One.")
-#2 Done Text("One.")
+#1 Running Thinking("**Counting**\n\nI")
++1 " count to one."
+#1 Done Thinking("**Counting**\n\nI count to one.")
+#2 Running commandExecution Command ("Run", "echo one", "") | Command "echo one"
+#2 Done commandExecution Command ("Run", "echo one", "") | Command "echo one" Output "one\n"
+#3 Running Text("One.")
+#3 Done Text("One.")
 TurnEnded(Completed)
