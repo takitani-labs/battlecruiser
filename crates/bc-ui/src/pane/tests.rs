@@ -109,6 +109,26 @@ pub(super) fn running(live: Live) -> bc_proto::Transcript {
     }
 }
 
+/// For the tests of the shell.
+impl Pane {
+    pub(crate) fn text(&self, cx: &App) -> String {
+        self.field.read(cx).value().to_string()
+    }
+
+    pub(crate) fn at(&self, cx: &App) -> (usize, gpui::Pixels) {
+        self.transcript.read(cx).at()
+    }
+
+    /// Something in it counts time.
+    pub(crate) fn counts(&self, cx: &App) -> bool {
+        self.status.read(cx).counts() || self.transcript.read(cx).counts()
+    }
+
+    pub(crate) fn last_frame(&self, cx: &App) -> Rc<dyn std::any::Any> {
+        self.transcript.read(cx).last_frame()
+    }
+}
+
 struct TestShell(Entity<Pane>, Rc<Cell<usize>>);
 
 impl Render for TestShell {
@@ -297,6 +317,20 @@ impl<'a> Ui<'a> {
 
     fn fault(&mut self) -> Option<String> {
         self.update(|pane, _, _| pane.current().unwrap().draft.fault())
+    }
+
+    /// Counts how often the pane tells the window from now on that it does not close.
+    fn refusals(&mut self) -> Rc<Cell<usize>> {
+        let told = Rc::new(Cell::new(0));
+        let count = told.clone();
+        let heard = move |_, event: &PaneEvent, _: &mut App| {
+            if matches!(event, PaneEvent::Refused) {
+                count.set(count.get() + 1);
+            }
+        };
+        let pane = self.pane.clone();
+        self.cx.update(|_, cx| cx.subscribe(&pane, heard).detach());
+        told
     }
 
     fn focused(&mut self) -> bool {

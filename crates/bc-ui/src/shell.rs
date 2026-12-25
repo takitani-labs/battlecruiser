@@ -3,6 +3,8 @@
 mod add_project;
 mod dialog;
 mod folders;
+mod header;
+mod panel;
 mod pictures;
 mod sidebar;
 mod start;
@@ -12,10 +14,11 @@ mod threads;
 
 use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
+use crate::panel::Panel;
 use crate::store::Store;
-use crate::theme::Themed as _;
-use crate::widgets::{Look, Type as _, button, focused_field, reveal_caret};
-use bc_proto::{ProjectId, Thread, ThreadId};
+use crate::theme::{NARROW, Themed as _};
+use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
+use bc_proto::{ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -31,6 +34,7 @@ use threads::Threads;
 pub struct Shell {
     store: Entity<Store>,
     pane: Entity<Pane>,
+    panel: Panel,
     focus: FocusHandle,
     sidebar: FocusHandle,
     threads: Entity<Threads>,
@@ -46,12 +50,17 @@ pub struct Shell {
     _subscriptions: Vec<Subscription>,
 }
 
-fn narrow(window: &Window) -> bool {
-    window.viewport_size().width < px(860.)
+/// Where F6 goes, from left to right.
+#[derive(PartialEq)]
+enum Part {
+    Sidebar,
+    Transcript,
+    Composer,
+    Panel,
 }
 
-fn newest<'a>(threads: impl Iterator<Item = &'a Thread>) -> Option<&'a Thread> {
-    threads.max_by_key(|t| (t.returned, t.id))
+fn narrow(window: &Window) -> bool {
+    window.viewport_size().width < px(NARROW)
 }
 
 impl Shell {
@@ -70,10 +79,13 @@ impl Shell {
                 this.open(Showing::Thread(*id), window, cx);
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
+                PaneEvent::Refused => this.uncover(window, cx),
                 PaneEvent::Started(id) => {
                     this.threads
                         .update(cx, |list, cx| list.select(Some(*id), false, cx));
-                    cx.notify();
+                    // The person waits for an answer, so nothing covers it.
+                    let tab = this.panel.tab().filter(|_| this.beside(window).is_some());
+                    this.show_tab(tab, window, cx);
                 }
                 PaneEvent::Pictures(photos, index) => {
                     this.pictures(photos.clone(), *index, window, cx)
@@ -93,13 +105,15 @@ impl Shell {
             }),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.overlay = false;
+                this.settle(window, cx);
                 if !this.visible(window) && this.sidebar.contains_focused(window, cx) {
-                    this.focus_composer(window, cx);
+                    this.focus_main(window, cx);
                 }
                 cx.notify();
             }),
         ];
         let mut shell = Self {
+            panel: Panel::new(store.clone(), px(panel::FIRST)),
             store,
             pane,
             focus,
@@ -147,6 +161,10 @@ impl Shell {
                 Some(Showing::Thread(id)) => store.thread(id).is_none(),
             };
             if missing {
+                // Somebody may write to a new one whose project is gone. The rest is not for a tab.
+                if let Some(Showing::New(_)) = self.pane.read(cx).showing() {
+                    self.uncover(window, cx);
+                }
                 let first = self.threads.read(cx).order.first().copied();
                 self.show(first.map(Showing::Thread), false, window, cx);
             }
@@ -157,6 +175,7 @@ impl Shell {
                 self.add_project(window, cx);
             }
         }
+        self.panel.refresh(cx);
         cx.notify();
     }
 
@@ -172,6 +191,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.pane.update(cx, |pane, cx| pane.show(what, window, cx));
+        self.panel.from = None;
+        self.show_tab(self.panel.tab(), window, cx);
         let selected = match what {
             Some(Showing::Thread(id)) => Some(id),
             _ => None,
@@ -180,7 +201,7 @@ impl Shell {
             .update(cx, |list, cx| list.select(selected, reveal, cx));
         if self.layer.is_none() {
             self.overlay = false;
-            self.focus_composer(window, cx);
+            self.focus_main(window, cx);
         }
         cx.notify();
     }
@@ -191,11 +212,17 @@ impl Shell {
         } else if self.overlay {
             self.sidebar.focus(window, cx);
         } else {
-            self.focus_composer(window, cx);
+            self.focus_main(window, cx);
         }
     }
 
-    fn focus_composer(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The composer, or the panel over it.
+    fn focus_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle(window, cx);
+        if self.covered(window) {
+            return self.focus_panel(window, cx);
+        }
+        self.panel.from = None;
         if self.pane.read(cx).showing().is_some() {
             self.pane
                 .update(cx, |pane, cx| pane.focus_composer(window, cx));
@@ -212,7 +239,7 @@ impl Shell {
             None => None,
         };
         current
-            .or_else(|| newest(store.threads()).map(|t| t.project))
+            .or_else(|| store.newest(None).map(|t| t.project))
             .or_else(|| {
                 let mut projects = store.projects();
                 let one = projects.next()?;
@@ -244,6 +271,7 @@ impl Shell {
 
     fn needs_you(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pane.update(cx, |pane, cx| pane.go_to_ask(window, cx)) {
+            self.uncover(window, cx);
             self.overlay = false;
             cx.notify();
             return;
@@ -251,6 +279,11 @@ impl Shell {
         let store = self.store.read(cx);
         let order = &self.threads.read(cx).order;
         let current = self.pane.read(cx).showing();
+        let news = |id| store.thread(id).is_some_and(|t| t.unseen);
+        if matches!(current, Some(Showing::Thread(id)) if news(id)) && self.covered(window) {
+            self.uncover(window, cx);
+            return self.close_overlay(window, cx);
+        }
         let start = order
             .iter()
             .position(|id| current == Some(Showing::Thread(*id)))
@@ -268,6 +301,7 @@ impl Shell {
             .or_else(|| others.find(|t| t.unseen))
             .map(|t| (t.id, t.needs_you()));
         if let Some((id, asks)) = next {
+            self.uncover(window, cx);
             self.open_row(Some(id), window, cx);
             if asks {
                 self.pane.update(cx, |pane, cx| pane.await_ask(window, cx));
@@ -290,33 +324,60 @@ impl Shell {
         } else {
             self.hidden = !show;
         }
+        self.settle(window, cx);
         if filter {
             window.focus(&self.filter.focus_handle(cx), cx);
         } else if show && narrow(window) {
             self.sidebar.focus(window, cx);
-        } else {
-            self.focus_composer(window, cx);
+        } else if !in_part(window, context::PANEL) {
+            self.focus_main(window, cx);
         }
         cx.notify();
     }
 
     fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let sidebar = in_part(window, context::SIDEBAR);
-        let transcript = in_part(window, context::TRANSCRIPT);
-        let visible = self.visible(window);
-        if visible && !sidebar && transcript != forward {
-            self.sidebar.focus(window, cx);
+        let covered = self.covered(window);
+        let thread = self.pane.read(cx).thread().is_some();
+        // The panel can show a transcript too.
+        let here = if in_part(window, context::SIDEBAR) {
+            Part::Sidebar
+        } else if in_part(window, context::PANEL) {
+            Part::Panel
+        } else if in_part(window, context::TRANSCRIPT) {
+            Part::Transcript
         } else {
-            self.overlay = false;
-            if !transcript
-                && (sidebar == forward || !visible)
-                && self.pane.read(cx).showing().is_some()
-            {
-                self.pane
-                    .update(cx, |pane, cx| pane.focus_transcript(window, cx));
-            } else {
-                self.focus_composer(window, cx);
+            Part::Composer
+        };
+        let mut parts = vec![];
+        for (part, there) in [
+            (Part::Sidebar, self.visible(window)),
+            (Part::Transcript, thread && !covered),
+            (Part::Composer, !covered),
+            (Part::Panel, self.panel.made().is_some()),
+        ] {
+            if there {
+                parts.push(part);
             }
+        }
+        if !forward {
+            parts.reverse();
+        }
+        let at = parts.iter().position(|part| *part == here);
+        let next = at.map_or(0, |at| (at + 1) % parts.len());
+        let Some(next) = parts.get(next) else {
+            return;
+        };
+        self.overlay &= *next == Part::Sidebar;
+        if !covered {
+            self.panel.from = None;
+        }
+        match next {
+            Part::Sidebar => self.sidebar.focus(window, cx),
+            Part::Transcript => self
+                .pane
+                .update(cx, |pane, cx| pane.focus_transcript(window, cx)),
+            Part::Composer => self.focus_main(window, cx),
+            Part::Panel => self.focus_panel(window, cx),
         }
         cx.notify();
     }
@@ -332,18 +393,23 @@ impl Shell {
             self.refilter(cx);
         } else if self.overlay || in_part(window, context::SIDEBAR) {
             self.close_overlay(window, cx);
+        } else if self.covered(window) {
+            self.close_panel(window, cx);
+        } else if in_part(window, context::PANEL) {
+            self.focus_main(window, cx);
         }
     }
 
     fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = false;
-        self.focus_composer(window, cx);
+        self.focus_main(window, cx);
         cx.notify();
     }
 
     fn globals(&self, root: Div, cx: &Context<Self>) -> Div {
         root.on_key_down(cx.listener(|s, event, window, cx| {
-            if !in_part(window, "Input") && s.pane.read(cx).showing().is_some() {
+            let field = in_part(window, "Input") || in_part(window, context::TERMINAL);
+            if !field && !s.covered(window) && s.pane.read(cx).showing().is_some() {
                 s.pane
                     .update(cx, |pane, cx| pane.type_in_composer(event, window, cx));
                 if s.overlay && !s.sidebar.contains_focused(window, cx) {
@@ -374,10 +440,12 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::NextPart, w, cx| s.cycle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
+        .on_action(cx.listener(|s, tab: &keys::OpenTab, w, cx| s.tab_key(tab.0, w, cx)))
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = false;
+        self.uncover(window, cx);
         self.pane
             .update(cx, |pane, cx| pane.pick(setting, window, cx));
         cx.notify();
@@ -394,6 +462,7 @@ impl Render for Shell {
         if !visible || self.threads.read(cx).shown.is_empty() {
             self.threads.update(cx, |list, cx| list.clock.set(None, cx));
         }
+        let covered = self.covered(window);
         let pane = div()
             .flex_1()
             .min_w_0()
@@ -409,23 +478,35 @@ impl Render for Shell {
                         .flex_none()
                         .flex()
                         .items_center()
-                        .bg(p.panel)
+                        .bg(p.sidebar)
                         .border_b_1()
-                        .border_color(p.seam)
+                        .border_color(p.line)
                         .child(
-                            button("threads", "Threads", Look::Ghost, cx)
+                            action("threads", Look::Ghost, cx)
+                                .child(icon("icons/panel-left.svg", 16., p.text_2))
+                                .child("Threads")
                                 .on_click(cx.listener(|s, _, w, cx| s.toggle(false, w, cx))),
                         ),
                 )
             })
             .children(self.banner(cx))
-            .child(div().flex_1().min_h_0().map(|d| {
-                if self.pane.read(cx).showing().is_some() {
-                    d.child(self.pane.clone())
-                } else {
-                    d.child(self.start(visible, cx))
-                }
-            }));
+            .children(self.header(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(!covered, |d| {
+                        d.child(div().flex_1().min_w_0().h_full().map(|d| {
+                            if self.pane.read(cx).showing().is_some() {
+                                d.child(self.pane.clone())
+                            } else {
+                                d.child(self.start(cx))
+                            }
+                        }))
+                    })
+                    .children(self.side(window, cx)),
+            );
         let p = cx.palette();
         div()
             .relative()
@@ -459,14 +540,29 @@ impl Render for Shell {
                 s.pane.update(cx, |pane, cx| pane.stop_turn(cx));
             }))
             .when(self.layer.is_none(), |d| self.globals(d, cx))
-            .when(visible && !self.overlay, |d| d.child(self.sidebar(cx)))
+            .when(visible && !self.overlay, |d| {
+                d.child(self.sidebar(window, cx))
+            })
             .child(pane)
             .when(self.overlay, |d| {
-                d.child(div().absolute().inset_0().occlude().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|s, _, window, cx| s.close_overlay(window, cx)),
-                ))
-                .child(self.sidebar(cx).absolute().top_0().left_0().occlude())
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(p.scrim)
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|s, _, window, cx| s.close_overlay(window, cx)),
+                        ),
+                )
+                .child(
+                    self.sidebar(window, cx)
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .occlude(),
+                )
             })
             .children(self.dialog(window, cx))
     }

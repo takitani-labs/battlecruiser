@@ -1,4 +1,5 @@
-use super::Draw;
+use super::{AGENT, Draw};
+use crate::theme::{COLUMN, CONTROL, LINE, SMALL, UI_FONT};
 use crate::transcript::body::Line;
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind};
@@ -20,17 +21,19 @@ impl Draw<'_, '_> {
             _ => return div(),
         };
         let first = index == segment.block;
+        // What an agent was asked and wrote is quieter than the conversation.
+        let part = matches!(self.row.key, Key::Body(..));
+        let height = if part { 20. } else { 24. };
 
         let content = match &segment.shape {
             Shape::Rule => div().my(px(6.)).h(px(1.)).bg(p.line),
             Shape::Prose(level) => {
                 let size = match level {
-                    1 => 18.,
-                    2 => 16.,
-                    3 => 15.,
-                    _ => 14.,
+                    1 => 20.,
+                    2 => 18.,
+                    _ => 16.,
                 };
-                self.plain().min_h(px(21.)).when(*level > 0, |d| {
+                self.plain().min_h(px(height)).when(*level > 0, |d| {
                     d.bold().text_size(px(size)).line_height(px(size * 1.5))
                 })
             }
@@ -39,8 +42,8 @@ impl Draw<'_, '_> {
                 .px(px(12.))
                 .mono()
                 .t13()
-                .when(first, |d| d.pt(px(12.)))
-                .when(segment.last, |d| d.pb(px(12.)))
+                .when(first, |d| d.pt(px(12.)).rounded_t(px(CONTROL)))
+                .when(segment.last, |d| d.pb(px(12.)).rounded_b(px(CONTROL)))
                 .child(self.mono_line(key, *columns, 0, 7.8, 20.)),
             Shape::Table { columns, cells } => {
                 let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
@@ -50,14 +53,14 @@ impl Draw<'_, '_> {
                 let mut line = div()
                     .flex()
                     .flex_none()
-                    .when(first, |d| d.bold().bg(p.panel));
+                    .when(first, |d| d.bold().bg(p.well).rounded_t(px(CONTROL)));
                 for ((width, align), r) in columns.iter().zip(cells) {
                     let right = left + least(*width);
                     if right <= offset {
                         (origin, left) = (right, right);
                         continue;
                     }
-                    if left > offset + px(860.) {
+                    if left > offset + px(COLUMN) {
                         break;
                     }
                     line = line.child(
@@ -70,8 +73,6 @@ impl Draw<'_, '_> {
                             .py(px(4.))
                             .when(*align == Alignment::Right, |d| d.justify_end())
                             .when(*align == Alignment::Center, |d| d.justify_center())
-                            .border_r_1()
-                            .border_color(p.line)
                             .child(self.range(r.clone())),
                     );
                     natural += px(*width as f32);
@@ -96,17 +97,18 @@ impl Draw<'_, '_> {
                 Marker::Dot => div().size(px(4.)).rounded(px(2.)).bg(p.text_3),
                 Marker::Number(n) => div().flex_none().child(format!("{n}.")),
                 Marker::Task(checked) => div()
-                    .size(px(13.))
+                    .size(px(16.))
+                    .rounded(px(SMALL))
                     .border_1()
-                    .border_color(p.line_strong)
+                    .border_color(p.edge)
                     .when(*checked, |d| {
-                        d.child(div().m(px(2.)).size(px(7.)).bg(p.text_2))
+                        d.child(crate::widgets::icon("icons/check.svg", 14., p.text))
                     }),
             };
             body = body.child(
                 div()
                     .w(px(indent))
-                    .h(px(21.))
+                    .h(px(height))
                     .pr(px(6.))
                     .flex_none()
                     .flex()
@@ -138,24 +140,30 @@ impl Draw<'_, '_> {
                     .bottom_0()
                     .left(px(x))
                     .w(px(2.))
-                    .bg(p.line_strong),
+                    .bg(p.edge),
             );
         }
         let prose = matches!(segment.shape, Shape::Prose(_) | Shape::Rule);
-        div()
-            .pl(px(44.))
-            .pr(px(12.))
-            .t14()
-            .when(thinking, |d| d.text_color(p.text_2))
+        let text = div()
+            .px(px(8.))
+            .prose()
+            .when(thinking || segment.quotes > 0, |d| d.text_color(p.text_2))
             .pt(px(if index == 0 {
-                4.
+                8.
             } else if segment.gap {
-                9.
+                12.
             } else {
                 0.
             }))
             .when(last, |d| d.pb(px(4.)))
-            .child(div().when(prose, |d| d.max_w(px(664.))).child(body))
+            .child(div().when(prose, |d| d.max_w(px(720.))).child(body));
+        if !part {
+            return text;
+        }
+        // The line begins under the middle of the agent's icon.
+        let text = text.t13().text_color(p.text_2);
+        let text = text.pl(px(AGENT - 17.)).border_l_1().border_color(p.edge);
+        div().pl(px(24.)).when(last, |d| d.pb(px(12.))).child(text)
     }
 
     pub(super) fn part(&self, line: &Line, first: bool, last: bool, columns: usize) -> Div {
@@ -171,8 +179,8 @@ impl Draw<'_, '_> {
             .bg(p.well)
             .relative()
             .text_color(p.text)
-            .when(first, |d| d.pt(pad))
-            .when(last, |d| d.pb(pad));
+            .when(first, |d| d.pt(pad).rounded_t(px(CONTROL)))
+            .when(last, |d| d.pb(pad).rounded_b(px(CONTROL)));
         well = match line.kind {
             Format::Command => well
                 .text_color(p.text_2)
@@ -180,7 +188,7 @@ impl Draw<'_, '_> {
                 .flex()
                 .min_w_0()
                 .when(first, |d| d.child(div().flex_none().child("$ ")))
-                .child(self.plain().flex_1().min_h(px(18.))),
+                .child(self.plain().flex_1().min_h(px(LINE))),
             Format::Diff | Format::Source { .. } => {
                 let (bg, ink, num) = match line.sign {
                     Some('+') => (p.add_ground, p.add, p.text_2),
@@ -199,7 +207,7 @@ impl Draw<'_, '_> {
                 let row = div()
                     .w_full()
                     .flex()
-                    .h(px(18.))
+                    .h(px(LINE))
                     .bg(bg)
                     .whitespace_nowrap()
                     .when(diff, |d| d.child(number(line.old)))
@@ -217,17 +225,17 @@ impl Draw<'_, '_> {
                         columns,
                         usize::from(line.sign.is_some()),
                         7.2,
-                        18.,
+                        LINE,
                     )));
                 well.child(row)
             }
             _ => well
                 .px(px(12.))
-                .child(self.mono_line(key, columns, 0, 7.2, 18.)),
+                .child(self.mono_line(key, columns, 0, 7.2, LINE)),
         };
         well = self.copy_on_hover(well, key, first);
         div()
-            .pl(px(44.))
+            .px(px(8.))
             .when(first, |d| d.pt(px(2.)))
             .when(last, |d| d.pb(px(6.)))
             .child(well)
@@ -240,15 +248,17 @@ impl Draw<'_, '_> {
         }
         let button = div()
             .id("copy-text")
+            .rounded(px(SMALL))
+            .py(px(4.))
             .absolute()
             .top(px(2.))
             .right(px(4.))
             .px(px(6.))
-            .font_family(crate::theme::UI_FONT)
+            .font_family(UI_FONT)
             .t12()
             .text_color(self.p.text_2)
             .bg(self.p.raised)
-            .hover(|s| s.underline())
+            .hover(|s| s.text_color(self.p.text))
             .child("Copy")
             .on_click(
                 self.cx
