@@ -136,20 +136,27 @@ fn what_is_too_large_ends_the_connection() {
 fn a_phone_that_does_not_read_is_dropped_and_delays_nobody() {
     let (mut home, mut window, site) = open(DONE);
     let cookie = site.pair(&mut window);
+    let rename = |title: &str| Call::Rename {
+        thread: T,
+        title: title.into(),
+    };
+    window.call(rename(&"a".repeat(1024 * 1024)));
     let mut asleep = site.talk(&cookie);
-    asleep.call(Call::Watch);
     let mut awake = site.talk(&cookie);
     awake.call(Call::Watch);
-    let title = "a".repeat(1024 * 1024);
-    for i in 0..80 {
-        window.call(Call::Rename {
-            thread: T,
-            title: format!("{i}{title}"),
-        });
-        assert!(
-            matches!(awake.message(), ServerMsg::Thread(t) if t.title.starts_with(&i.to_string()))
+    // Every answer holds the title.
+    for id in 1..=80 {
+        let call = Call::Watch;
+        let line = String::from_utf8(encode(&ClientMsg::Call { id, call })).unwrap();
+        let _ = asleep.socket.send(Message::text(line));
+        let place = Place::Thread(T);
+        assert_eq!(
+            awake.call(Call::Draft { place }),
+            Reply::Draft(Prompt::default())
         );
     }
+    window.call(rename("b"));
+    assert!(matches!(awake.message(), ServerMsg::Thread(t) if t.title == "b"));
     asleep.is_closed();
     let known = phones(&mut window, |_| true);
     assert!(known.paired[0].here, "the other one is still there");
