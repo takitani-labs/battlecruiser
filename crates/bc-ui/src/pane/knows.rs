@@ -26,11 +26,10 @@ impl Knows {
             Some(had) if had.id != account.id && !account.shares => {
                 Self::Elsewhere(store.label(had))
             }
-            Some(had) if last.is_some() => match had.id == account.id || account.engine == "claude"
-            {
-                true => Self::All,
-                false => Self::Perhaps,
-            },
+            Some(had) if last.is_some() => {
+                let seen = had.id == account.id || account.engine == "claude";
+                if seen { Self::All } else { Self::Perhaps }
+            }
             None if t.live.sessions.is_empty() => Self::Nothing,
             _ => Self::Part,
         }
