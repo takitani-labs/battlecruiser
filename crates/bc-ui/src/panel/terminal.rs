@@ -56,6 +56,8 @@ pub struct Terminal {
     id: ThreadId,
     store: Entity<Store>,
     focus: FocusHandle,
+    /// As the daemon knows it.
+    active: bool,
     state: State,
     screen: Screen,
     past: Past,
@@ -98,6 +100,7 @@ impl View for Terminal {
             id: thread.read(cx).thread(),
             store,
             focus: cx.focus_handle(),
+            active: false,
             state: State::Unknown,
             screen: Screen::default(),
             past: Past::default(),
@@ -123,6 +126,7 @@ impl View for Terminal {
 
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !shown {
+            self.tell_focus(false, cx);
             if self.listening.take().is_some() {
                 drop(self.call(Call::Close, cx));
             }
@@ -140,10 +144,9 @@ impl View for Terminal {
                     this.attach(false, cx);
                 }
             }),
-            // The cursor shows whether keys go there.
-            cx.on_focus(focus, window, |_, _, cx| cx.notify()),
-            cx.on_blur(focus, window, |_, _, cx| cx.notify()),
-            cx.observe_window_activation(window, |_, _, cx| cx.notify()),
+            cx.on_focus(focus, window, Self::refocus),
+            cx.on_blur(focus, window, Self::refocus),
+            cx.observe_window_activation(window, Self::refocus),
         ];
         (self.wants, self.notice) = (Some(false), None);
         cx.notify();
@@ -172,6 +175,12 @@ impl Terminal {
 
     fn is_active(&self, window: &Window) -> bool {
         self.focus.is_focused(window) && window.is_window_active()
+    }
+
+    /// The cursor shows whether keys go there.
+    fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tell_focus(self.is_active(window), cx);
+        cx.notify();
     }
 
     fn selects(&self) -> bool {

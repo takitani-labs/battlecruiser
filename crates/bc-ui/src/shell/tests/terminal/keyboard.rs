@@ -139,3 +139,35 @@ fn a_key_leads_from_the_shell_to_the_composer_and_one_back(cx: &mut TestAppConte
     let typed = |call: &proto::Call| matches!(call, proto::Call::Input(_));
     assert!(!asked.iter().any(typed), "{asked:?}");
 }
+
+#[gpui::test]
+fn the_daemon_knows_whether_keys_go_there(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 3);
+    let mut told = |cx: &mut VisualTestContext| {
+        host.serve(&app, cx);
+        std::mem::take(&mut host.focus)
+    };
+    assert_eq!(told(cx), [true]);
+    press(cx, "field");
+    assert_eq!(told(cx), [false]);
+    key(cx, OPEN);
+    assert_eq!(told(cx), [true]);
+    // Another window of the desktop.
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert_eq!(told(cx), [false]);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert_eq!(told(cx), [true]);
+    // Without its tab, and with it again.
+    key(cx, OPEN);
+    assert_eq!(told(cx), [false]);
+    key(cx, OPEN);
+    assert_eq!(told(cx), [true]);
+    // It comes along with another thread, and the keyboard stays in the composer.
+    press(cx, "field");
+    assert_eq!(told(cx), [false]);
+    key(cx, "ctrl-2");
+    assert!(told(cx).is_empty());
+    assert_eq!(app.tab(cx), Some(Tab::Terminal));
+}

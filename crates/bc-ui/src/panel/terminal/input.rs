@@ -17,6 +17,8 @@ use std::time::Duration;
 
 /// Escaped in JSON a character can become six.
 const MOST: usize = MAX_CALL_BYTES / 8;
+/// What GPUI makes of one turn of a wheel, in lines.
+const TURN: f32 = 3.;
 /// How often it scrolls while a selection is pulled over the edge.
 const PULL: Duration = Duration::from_millis(50);
 
@@ -204,16 +206,21 @@ impl Terminal {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let cell = self.cell(event.position).filter(|_| self.is_live());
+        let mouse = self.screen.frame.mouse && cell.is_some();
+        let each = if mouse { TURN } else { 1. };
         let turned = self.wheel + f32::from(event.delta.pixel_delta(px(LINE)).y) / LINE;
-        let lines = turned.trunc();
-        self.wheel = turned - lines;
+        let lines = (turned / each).trunc();
+        self.wheel = turned - lines * each;
         if lines == 0. {
             return;
         }
-        if self.is_live() && self.screen.frame.alternate {
+        if let Some((column, row)) = cell.filter(|_| mouse || self.screen.frame.alternate) {
             let input = Input::Wheel {
                 up: lines > 0.,
                 lines: lines.abs() as u16,
+                column,
+                row,
             };
             return self.tell(input, cx);
         }
@@ -234,6 +241,17 @@ impl Terminal {
         let line = line.min(place.bottom.saturating_sub(1));
         let column = (from.x / cells.width).clamp(0., f32::from(cells.size.columns));
         Some((Touch { line, column }, row.min(0) + (row - last).max(0)))
+    }
+
+    /// The column and row on the screen. `None` over the scrollback.
+    fn cell(&self, at: Point<Pixels>) -> Option<(u16, u16)> {
+        let frame = &self.screen.frame;
+        let (Touch { line, column }, _) = self.touch(at)?;
+        let row = u16::try_from(line.checked_sub(frame.top)?).ok()?;
+        Some((
+            (column as u16).min(frame.size.columns.saturating_sub(1)),
+            row.min(frame.size.rows.saturating_sub(1)),
+        ))
     }
 
     pub(super) fn press(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {

@@ -302,6 +302,7 @@ impl Emulator {
                 shape,
             }),
             alternate,
+            mouse: mode.intersects(TermMode::MOUSE_MODE),
             ended: false,
         }
     }

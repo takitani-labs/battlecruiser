@@ -8,15 +8,38 @@ pub fn bytes(input: Input, mode: TermMode) -> Vec<u8> {
         Input::Text(text) => text.into_bytes(),
         Input::Key { key, mods } => press(key, mods, application).into_bytes(),
         Input::Paste(text) => paste(&text, mode.contains(TermMode::BRACKETED_PASTE)).into_bytes(),
-        Input::Wheel { up, lines }
+        Input::Wheel {
+            up,
+            lines,
+            column,
+            row,
+        } if mode.intersects(TermMode::MOUSE_MODE) => {
+            turn(up, column, row, mode).repeat(lines.into())
+        }
+        Input::Wheel { up, lines, .. }
             if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) =>
         {
             let key = if up { Key::Up } else { Key::Down };
             let arrow = press(key, Mods::default(), application);
             arrow.repeat(lines.into()).into_bytes()
         }
-        Input::Wheel { .. } => vec![],
+        Input::Focus(on) if mode.contains(TermMode::FOCUS_IN_OUT) => {
+            if on { b"\x1b[I" } else { b"\x1b[O" }.to_vec()
+        }
+        Input::Wheel { .. } | Input::Focus(_) => vec![],
     }
+}
+
+/// The wheel is two buttons of the mouse. They are pressed and never released.
+fn turn(up: bool, column: u16, row: u16, mode: TermMode) -> Vec<u8> {
+    let button = if up { 64 } else { 65 };
+    let [column, row] = [column, row].map(|at| at.saturating_add(1));
+    if mode.contains(TermMode::SGR_MOUSE) {
+        return format!("\x1b[<{button};{column};{row}M").into_bytes();
+    }
+    // One byte for each, which goes no further.
+    let byte = |n: u16| 32 + n.min(223) as u8;
+    vec![0x1b, b'[', b'M', byte(button), byte(column), byte(row)]
 }
 
 fn press(key: Key, mods: Mods, application: bool) -> String {

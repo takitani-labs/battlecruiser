@@ -214,6 +214,7 @@ impl Shell {
             oldest: if self.runs() { top as u64 } else { 0 },
             cursor: (!self.floods).then_some(cursor),
             alternate: self.runs(),
+            mouse: false,
             ended: self.ended,
         };
         Screen { frame, rows: shown }

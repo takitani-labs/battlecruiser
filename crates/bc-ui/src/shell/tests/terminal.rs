@@ -32,6 +32,7 @@ struct Host {
     lines: Vec<Row>,
     oldest: u64,
     alternate: bool,
+    mouse: bool,
     /// What the window has, and the call that waits for more.
     shown: Screen,
     next: Option<u64>,
@@ -39,6 +40,8 @@ struct Host {
     broken: Option<&'static str>,
     /// Those of the window, each time it told them.
     colors: Vec<Colors>,
+    /// Whether keys go there, each time the window told it.
+    focus: Vec<bool>,
 }
 
 fn row(text: &str, continues: bool) -> Row {
@@ -88,12 +91,13 @@ impl Host {
                 shape: Shape::Block,
             }),
             alternate: self.alternate,
+            mouse: self.mouse,
             ended: !self.up,
         };
         Screen { frame, rows: shown }
     }
 
-    /// Answers what the window asks, until it asks for nothing more. Returns that, without `Next` and the colours.
+    /// Answers what the window asks, until it asks for nothing more. Returns that, without `Next`, colours and focus.
     fn serve(&mut self, app: &Fixture, cx: &mut VisualTestContext) -> Vec<proto::Call> {
         let mut asked = vec![];
         cx.run_until_parked();
@@ -132,6 +136,11 @@ impl Host {
                     }
                     proto::Call::Colors(colors) => {
                         self.colors.push(*colors);
+                        app.push(done(id, Ok(Reply::Done)), cx);
+                        continue;
+                    }
+                    proto::Call::Input(Input::Focus(on)) => {
+                        self.focus.push(*on);
                         app.push(done(id, Ok(Reply::Done)), cx);
                         continue;
                     }
@@ -713,7 +722,7 @@ fn what_moves_up_stays_in_sight_before_the_daemon_says_it_again(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn the_wheel_scrolls_and_sends_arrows_to_a_full_screen_program(cx: &mut TestAppContext) {
+fn the_wheel_scrolls_unless_the_program_has_it(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 200);
     let end = app.sees(cx).0;
     let wheel = |by: f32, cx: &mut VisualTestContext| wheel(&app, by, cx);
@@ -732,16 +741,43 @@ fn the_wheel_scrolls_and_sends_arrows_to_a_full_screen_program(cx: &mut TestAppC
     wheel(LINE * 3., cx);
     wheel(LINE * -2., cx);
     key(cx, "shift-pageup");
-    assert_eq!(
-        host.serve(&app, cx),
-        [
-            proto::Call::Input(Input::Wheel { up: true, lines: 3 }),
-            proto::Call::Input(Input::Wheel {
-                up: false,
-                lines: 2
-            }),
-            pressed(Key::PageUp, true, false),
-        ]
+    let turned = |up, lines| {
+        proto::Call::Input(Input::Wheel {
+            up,
+            lines,
+            column: 12,
+            row: 5,
+        })
+    };
+    let page = pressed(Key::PageUp, true, false);
+    let expected = [turned(true, 3), turned(false, 2), page];
+    assert_eq!(host.serve(&app, cx), expected);
+    // One that asked for the mouse hears of each turn once, whether it covers the lines or not.
+    host.mouse = true;
+    for alternate in [true, false] {
+        host.alternate = alternate;
+        host.serve(&app, cx);
+        for by in [3., 3., -6., -1., -1.] {
+            wheel(LINE * by, cx);
+        }
+        assert_eq!(
+            host.serve(&app, cx),
+            [turned(true, 1), turned(true, 1), turned(false, 2)]
+        );
+        wheel(-LINE, cx);
+        assert_eq!(host.serve(&app, cx), [turned(false, 1)]);
+    }
+    // What was before is not the program's.
+    key(cx, "shift-pageup");
+    let above = app.sees(cx).0;
+    wheel(LINE * 6., cx);
+    assert_eq!(app.sees(cx).0, above - 6);
+    let asked = host.serve(&app, cx);
+    assert!(
+        asked
+            .iter()
+            .all(|call| matches!(call, proto::Call::Lines { .. })),
+        "{asked:?}"
     );
 }
 
@@ -817,7 +853,9 @@ fn it_comes_back_with_the_connection(cx: &mut TestAppContext) {
         store: app.store.clone(),
     };
     host.next = None;
+    host.focus.clear();
     let asked = host.serve(&app, cx);
+    assert_eq!(host.focus, [true]);
     // Then the banner about the connection goes, and there is more room.
     assert!(
         matches!(asked[..], [proto::Call::Show(_), proto::Call::Resize(_)]),

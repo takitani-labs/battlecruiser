@@ -133,9 +133,19 @@ fn a_paste_cannot_leave_its_brackets_or_press_keys() {
     }
 }
 
+/// Three lines or turns over the tenth column of the fourth row.
+fn turned(up: bool) -> Input {
+    Input::Wheel {
+        up,
+        lines: 3,
+        column: 9,
+        row: 3,
+    }
+}
+
 #[test]
 fn the_wheel_moves_a_full_screen_program_only() {
-    let wheel = |up, mode| send(Input::Wheel { up, lines: 3 }, mode);
+    let wheel = |up, mode| send(turned(up), mode);
     let full = TermMode::default() | TermMode::ALT_SCREEN;
     assert_eq!(wheel(true, full), "\x1b[A\x1b[A\x1b[A");
     assert_eq!(
@@ -145,6 +155,44 @@ fn the_wheel_moves_a_full_screen_program_only() {
     assert_eq!(wheel(true, TermMode::default()), "");
     // Less asks for this when it wants to be left alone.
     assert_eq!(wheel(true, full - TermMode::ALTERNATE_SCROLL), "");
+}
+
+#[test]
+fn a_program_that_asked_for_the_mouse_has_the_wheel_as_that() {
+    let full = TermMode::default() | TermMode::ALT_SCREEN | TermMode::APP_CURSOR;
+    for asked in [
+        TermMode::MOUSE_REPORT_CLICK,
+        TermMode::MOUSE_DRAG,
+        TermMode::MOUSE_MOTION,
+    ] {
+        for mode in [full | asked, TermMode::NONE | asked] {
+            let wheel = |up| send(turned(up), mode | TermMode::SGR_MOUSE);
+            assert_eq!(wheel(true), "\x1b[<64;10;4M".repeat(3));
+            assert_eq!(wheel(false), "\x1b[<65;10;4M".repeat(3));
+            assert_eq!(send(turned(true), mode), "\x1b[M`*$".repeat(3));
+            assert_eq!(send(turned(false), mode), "\x1b[Ma*$".repeat(3));
+        }
+    }
+    let far = Input::Wheel {
+        up: true,
+        lines: 1,
+        column: u16::MAX,
+        row: 222,
+    };
+    let sent = bytes(far.clone(), TermMode::MOUSE_DRAG);
+    assert_eq!(sent, b"\x1b[M`\xff\xff");
+    let sent = send(far, TermMode::MOUSE_DRAG | TermMode::SGR_MOUSE);
+    assert_eq!(sent, "\x1b[<64;65535;223M");
+}
+
+#[test]
+fn only_a_program_that_asked_hears_of_the_focus() {
+    let asked = TermMode::default() | TermMode::FOCUS_IN_OUT;
+    let focus = |on, mode| send(Input::Focus(on), mode);
+    assert_eq!(focus(true, asked), "\x1b[I");
+    assert_eq!(focus(false, asked), "\x1b[O");
+    assert_eq!(focus(true, TermMode::default()), "");
+    assert_eq!(focus(false, TermMode::default()), "");
 }
 
 #[test]

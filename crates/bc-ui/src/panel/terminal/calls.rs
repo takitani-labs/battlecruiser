@@ -65,6 +65,8 @@ impl Terminal {
         }));
         self.colors = None;
         self.tell_colors(cx);
+        let active = std::mem::take(&mut self.active);
+        self.tell_focus(active, cx);
     }
 
     fn until_painted(&mut self) -> Receiver<()> {
@@ -208,6 +210,14 @@ impl Terminal {
         if self.listening.is_some() && self.colors != Some(colors) {
             self.colors = Some(colors);
             drop(self.call(Call::Colors(colors), cx));
+        }
+    }
+
+    /// Whether keys go there. Some programs want to know, as an editor that then reads its file again.
+    pub(super) fn tell_focus(&mut self, active: bool, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.active, active);
+        if before != active && self.listening.is_some() {
+            drop(self.call(Call::Input(Input::Focus(active)), cx));
         }
     }
 

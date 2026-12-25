@@ -61,8 +61,17 @@ pub enum Input {
     },
     /// From the clipboard. Of its control characters only line breaks and tabs reach the program.
     Paste(String),
-    /// Only a full-screen program gets it. Elsewhere the wheel moves through the scrollback, which is up to the client.
-    Wheel { up: bool, lines: u16 },
+    /// The wheel over that cell of the screen. A program that asked for the mouse gets that many turns of it, and moves
+    /// several lines for each. Another full-screen program gets arrows. Elsewhere the wheel moves through the scrollback,
+    /// which is up to the client.
+    Wheel {
+        up: bool,
+        lines: u16,
+        column: u16,
+        row: u16,
+    },
+    /// Whether keys go there. Only a program that asked for it hears this.
+    Focus(bool),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +135,8 @@ pub struct Frame {
     /// A full-screen program covers the lines, and its rows borrow their numbers. It has no scrollback, and the wheel is
     /// its own.
     pub alternate: bool,
+    /// The program asked for the mouse, so the wheel is its own. A client keeps clicks and drags to itself.
+    pub mouse: bool,
     /// The shell is gone. This is the last of it, and `Call::Open` starts a new one.
     pub ended: bool,
 }

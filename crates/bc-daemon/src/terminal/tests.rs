@@ -380,12 +380,44 @@ fn a_full_screen_program_and_back() {
     w.input(Did::Wheel {
         up: false,
         lines: 1,
+        column: 0,
+        row: 0,
     });
     w.until_line("033 O A 033 O B");
     assert!(!w.screen.frame.alternate);
     w.until_line("before");
     w.until_line("=1");
     assert_eq!(w.number("echo =2"), 2);
+}
+
+#[test]
+fn a_program_gets_the_wheel_and_the_focus_if_it_asked_for_them() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    let both = |w: &mut Window| {
+        w.input(Did::Wheel {
+            up: true,
+            lines: 2,
+            column: 6,
+            row: 1,
+        });
+        w.input(Did::Focus(true));
+        w.input(Did::Focus(false));
+    };
+    // Not a shell at its prompt.
+    w.until_prompt();
+    both(&mut w);
+    let program = "printf '\\033[?1002;1006;1004h'; stty raw -echo; printf '=2\\r\\n'; \
+        got=$(dd bs=1 count=26 2>/dev/null | od -An -c -w26); stty sane; \
+        printf '\\033[?1002;1006;1004l'; echo $got";
+    std::fs::write(home.folder.path().join("here/asks"), program).unwrap();
+    assert!(!w.screen.frame.mouse);
+    w.run("sh ./asks");
+    w.until(|screen| screen.frame.mouse && texts(&screen.rows).contains(&"=2".into()));
+    both(&mut w);
+    w.until_line("033 [ < 6 4 ; 7 ; 2 M 033 [ < 6 4 ; 7 ; 2 M 033 [ I 033 [ O");
+    assert!(!w.screen.frame.mouse);
 }
 
 #[test]
