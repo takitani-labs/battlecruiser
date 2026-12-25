@@ -333,6 +333,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
         transcripts: HashMap::new(),
         bodies: HashMap::new(),
         drafts: HashMap::new(),
+        shells: crate::shells::some(),
         pictures: HashMap::new(),
         last_id: 1000,
         folders,
