@@ -12,6 +12,11 @@ pub struct Explanation {
     pub command: Option<SharedString>,
 }
 
+/// Only the account with this name goes on with the conversation for sure.
+pub fn elsewhere(had: &str) -> String {
+    format!("{had} had this conversation last. Choose that one to go on, or start a new thread.")
+}
+
 pub fn explain(
     failure: &Failure,
     agent: &str,
@@ -70,7 +75,7 @@ pub fn explain(
         ),
         Failure::NoSession => (
             format!("{name} can't open this conversation"),
-            "Another account had it last. Choose that one to go on, or start a new thread.".into(),
+            elsewhere("Another account"),
         ),
         Failure::Exited {
             code,

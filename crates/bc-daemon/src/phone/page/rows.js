@@ -148,7 +148,7 @@ const FAILURES = {
 	],
 	no_session: (_, { name }) => [
 		`${name} can't open this conversation`,
-		"Another account had it last. Choose that one to go on, or start a new thread.",
+		"Another account had this conversation last. Choose that one to go on, or start a new thread.",
 	],
 	exited({ code, signal, error }, { agent, elapsed }) {
 		if (code === null && signal === null) return [`${agent} could not be started`, error];

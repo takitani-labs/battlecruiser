@@ -94,7 +94,7 @@ fn a_change_of_account_says_what_the_next_agent_knows(cx: &mut TestAppContext) {
     let kimi = "Kimi knows only its own part of this thread. The next message runs on Kimi client.";
     let claude =
         "Claude knows only its own part of this thread. The next message runs on Claude personal.";
-    let only = "Kimi client can't open this conversation. Choose Kimi personal to go on, or start a new thread.";
+    let only = "Kimi personal had this conversation last. Choose that one to go on, or start a new thread.";
     for (turns, sessions, to, text) in [
         (&[1][..], &[1][..], 2, goes),
         // It was asked nothing yet, or it lost what it had.
@@ -142,7 +142,10 @@ fn an_account_without_the_conversation_is_named_until_another_is_chosen(cx: &mut
             ui.opened(t);
         }
         let next = ui.update(|p, _, cx| p.next_message(cx)).unwrap();
-        assert!(next.starts_with("Kimi client can't open"), "{next}");
+        assert!(
+            next.starts_with("Kimi personal had this conversation last."),
+            "{next}"
+        );
     }
     // The daemon says so when the conversation begins there after all.
     ui.live(Live {
@@ -246,7 +249,7 @@ fn what_an_account_does_not_have_is_said_until_the_next_message(cx: &mut TestApp
 fn the_names_of_accounts_can_take_a_second_line(cx: &mut TestAppContext) {
     for (name, height) in [("client".into(), 20.), ("client ".repeat(40), 40.)] {
         let mut world = world();
-        world.accounts[3].name = name;
+        world.accounts[2].name = name;
         let t = thread_of(&[3], &[3], Outcome::Completed);
         let mut ui = choose(cx, world, t, 3, config(4));
         let line = ui.update(|p, _, cx| p.next_message(cx)).unwrap();

@@ -12,6 +12,7 @@ mod subagents;
 mod update;
 
 pub(crate) use document::chunks;
+pub(crate) use failure::elsewhere;
 
 use crate::format::now;
 use crate::keys::{self, context};

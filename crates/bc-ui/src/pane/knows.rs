@@ -1,5 +1,6 @@
 use super::Pane;
 use crate::store::Store;
+use crate::transcript::elsewhere;
 use bc_proto::{Account, AccountId, Transcript};
 use gpui::App;
 
@@ -11,7 +12,7 @@ pub(super) enum Knows {
     All,
     /// Another agent was at work here since, or its own never was.
     Part,
-    /// Only the account with this label can open the conversation.
+    /// The account with this label had the conversation, and another one can be refused it.
     Elsewhere(String),
 }
 
@@ -36,9 +37,7 @@ impl Knows {
             Self::All if fallback.is_none() => format!("{runs} The conversation goes with it."),
             Self::Nothing | Self::All => runs.into(),
             Self::Part => format!("{agent} knows only its own part of this thread. {runs}"),
-            Self::Elsewhere(had) => format!(
-                "{label} can't open this conversation. Choose {had} to go on, or start a new thread."
-            ),
+            Self::Elsewhere(had) => elsewhere(had),
         }
     }
 }

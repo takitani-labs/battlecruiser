@@ -425,7 +425,7 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
         (
             NoSession,
             "first can't open this conversation",
-            "Another account had it last.",
+            "Another account had this conversation last.",
             true,
         ),
         (
