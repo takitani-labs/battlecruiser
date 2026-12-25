@@ -305,6 +305,16 @@ test("what counts goes on without taking anything away", async () => {
   assert.deepEqual(asked("stop"), [{ thread: 7, force: false }]);
 });
 
+test("what counts does not connect again before its time", async () => {
+  assert.match($("status").textContent, /^Working for \d+s/);
+  const before = sockets.length;
+  sockets.at(-1).onclose();
+  await until(() => !$("offline").hidden);
+  assert.equal(sockets.length, before);
+  await until(() => $("offline").hidden);
+  assert.equal(sockets.length, before + 1);
+});
+
 test("a call opens into its body, with the end of what a program printed", async () => {
   const part = { format: "output", bytes: 5000, total: 9000, file: null };
   change({ items: [item(3004, 3000, tool("Test it"), { parts: [part] })] });

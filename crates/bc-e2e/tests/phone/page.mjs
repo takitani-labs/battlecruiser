@@ -91,13 +91,13 @@ for (const [when, text] of [["before", "from the phone"], ["after", "once more"]
   $("text").enter(text);
   cut = when;
   $("write").onsubmit({ preventDefault() {} });
-  await until(() => $("rows").find("div.message", "On its way"), when);
+  await until(() => $("rows").find("div.message", "On its way"), `${when}: on its way`);
   const once = () => {
     assert.equal([...$("rows").children].filter((row) => row.textContent.includes(text)).length, 1, when);
     return true;
   };
-  await until(() => once() && !$("offline").hidden, when);
-  await until(() => once() && $("offline").hidden && !$("rows").find("div.message", "On its way"), when);
+  await until(() => once() && !$("offline").hidden, `${when}: offline`);
+  await until(() => once() && $("offline").hidden && !$("rows").find("div.message", "On its way"), `${when}: there`);
   assert.equal($("text").value, "");
 }
 await until(() => $("rows").find("strong", "mundo"));

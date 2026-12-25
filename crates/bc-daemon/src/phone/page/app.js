@@ -136,7 +136,8 @@ function draw() {
 	const now = Date.now();
 	const says = here ? drawThread(now) : drawList(now);
 	const counts = /\ds\b/.test(says);
-	if (counts) link.check(30_000);
+	// Without a connection it comes back by itself, after a while.
+	if (counts && connected) link.check(30_000);
 	tick = setTimeout(later, counts ? 1000 : 60_000);
 }
 
