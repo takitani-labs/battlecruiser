@@ -281,6 +281,17 @@ test("the end of a turn is seen by who has it in front of them", async () => {
   assert.deepEqual(asked("seen"), [{ thread: 7, turn: 3000 }]);
 });
 
+test("the page makes room for the keyboard and none for two fingers", () => {
+  const view = (more) => {
+    Object.assign(visualViewport, more);
+    visualViewport.onresize();
+    return [document.body.style.height, document.body.style.top];
+  };
+  assert.deepEqual(view({ height: 400, offsetTop: 30, scale: 1 }), ["400px", "30px"]);
+  assert.deepEqual(view({ height: 200, offsetTop: 90, scale: 2 }), ["400px", "30px"]);
+  assert.deepEqual(view({ height: 800, offsetTop: 0, scale: 1 }), ["800px", "0px"]);
+});
+
 test("the way back, and a new version", async () => {
   $("back").click();
   assert(!$("list").hidden);

@@ -400,7 +400,9 @@ document.onvisibilitychange = () => {
 window.ononline = () => link.check();
 document.onpointerdown = () => link.check(30_000);
 const fit = () => {
-	const { height, offsetTop } = visualViewport;
+	const { height, offsetTop, scale } = visualViewport;
+	// Two fingers make the text larger and leave the page as it is.
+	if (scale > 1.01) return;
 	Object.assign(document.body.style, { height: `${height}px`, top: `${offsetTop}px` });
 };
 visualViewport.onresize = visualViewport.onscroll = fit;
