@@ -13,6 +13,50 @@ In the end
     - "say hi"
     - "SUB REPORT: all fine"
 
+# skill_in_subagent
+  "/forky" "general-purpose" Running 0 ""
+  "/forky" "general-purpose" Running 1 "Say forked"
+  "/forky" "general-purpose" Running 2 "Agent: Inner of fork"
+    "Inner of fork" "general-purpose" Running 0 ""
+    "Inner of fork" "general-purpose" Running 1 "Say leaf"
+    "Inner of fork" "general-purpose" Running 1 "LEAF REPORT"
+    "Inner of fork" "general-purpose" Done 1 "LEAF REPORT"
+  "/forky" "general-purpose" Running 2 "FORK REPORT"
+  "/forky" "general-purpose" Done 2 "FORK REPORT"
+In the end
+  "/forky" "general-purpose" Done 2 "FORK REPORT"
+    - "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+    - "Say forked"
+    - "Agent: Inner of fork"
+    - "FORK REPORT"
+In the end
+    "Inner of fork" "general-purpose" Done 1 "LEAF REPORT"
+    - "CHILD:leaf go"
+    - "Say leaf"
+    - "LEAF REPORT"
+
+# skill_in_subagent_typed
+  "/forky" "general-purpose" Running 0 ""
+  "/forky" "general-purpose" Done 0 ""
+  "/forky" "general-purpose" Done 1 "Say forked"
+  "/forky" "general-purpose" Done 2 "Agent: Inner of fork"
+    "Inner of fork" "general-purpose" Running 0 ""
+    "Inner of fork" "general-purpose" Running 1 "Say leaf"
+    "Inner of fork" "general-purpose" Running 1 "LEAF REPORT"
+    "Inner of fork" "general-purpose" Done 1 "LEAF REPORT"
+  "/forky" "general-purpose" Done 2 "FORK REPORT"
+In the end
+  "/forky" "general-purpose" Done 2 "FORK REPORT"
+    - "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+    - "Say forked"
+    - "Agent: Inner of fork"
+    - "FORK REPORT"
+In the end
+    "Inner of fork" "general-purpose" Done 1 "LEAF REPORT"
+    - "CHILD:leaf go"
+    - "Say leaf"
+    - "LEAF REPORT"
+
 # subagent
   "Agent" "" Running 0 ""
   "Count bytes in notes.txt" "general-purpose" Running 0 ""
@@ -82,6 +126,22 @@ In the end
     - "and now the rest"
     - "SECOND REPORT"
 
+# subagent_continued_failed
+  "Agent" "" Running 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Running 1 "Print one"
+  "Look around" "general-purpose" Running 1 "FIRST REPORT"
+  "Look around" "general-purpose" Done 1 "FIRST REPORT"
+  "Look around" "general-purpose" Running 1 "FIRST REPORT"
+  "Look around" "general-purpose" Failed 1 "FIRST REPORT"
+In the end
+  "Look around" "general-purpose" Failed 1 "FIRST REPORT"
+    - "CHILD:thenfails go"
+    - "Print one"
+    - "FIRST REPORT"
+    - "and now fail"
+    Agent { message: "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-haiku-5-5)" }
+
 # subagent_continued_later
   "Look around" "general-purpose" Running 0 ""
   "Look around" "general-purpose" Running 0 ""
@@ -103,6 +163,20 @@ In the end
 In the end
   "A" "general-purpose" Failed 0 ""
     - "SUBAGENT-PROMPT x"
+    Agent { message: "Agent terminated early due to an API error: API Error: 400 sub bad (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)" }
+
+# subagent_failed_twice
+  "Agent" "" Running 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Failed 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Failed 0 ""
+In the end
+  "Look around" "general-purpose" Failed 0 ""
+    - "CHILD look"
+    - "try again"
+    Agent { message: "Agent terminated early due to an API error: API Error: 400 second reason (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)" }
 
 # subagent_interrupted
   "Agent" "" Running 0 ""
@@ -182,6 +256,7 @@ In the end
 In the end
     "Inner look" "general-purpose" Failed 0 ""
     - "go GRANDCHILD"
+    Agent { message: "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)" }
 
 # subagent_nested_interrupted
   "Agent" "" Running 0 ""
@@ -259,6 +334,24 @@ In the end
     - "and look there"
     - "Print two"
     - "REPORT"
+
+# subagent_told_late
+  "Agent" "" Running 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Running 0 "FIRST REPORT"
+  "Look around" "general-purpose" Done 0 "FIRST REPORT"
+  "Look around" "general-purpose" Running 0 "FIRST REPORT"
+  "Look around" "general-purpose" Running 1 "Do one more thing"
+  "Look around" "general-purpose" Running 1 "SECOND REPORT"
+  "Look around" "general-purpose" Done 1 "SECOND REPORT"
+In the end
+  "Look around" "general-purpose" Done 1 "SECOND REPORT"
+    - "CHILD:slowlong go"
+    - "one more thing"
+    - "FIRST REPORT"
+    - "Do one more thing"
+    - "SECOND REPORT"
 
 # subagents_parallel
   "Agent" "" Running 0 ""
@@ -381,6 +474,7 @@ In the end
 In the end
     "bad" "" Failed 0 ""
     - "WF bad one"
+    Agent { message: "API Error: 400 agent bad" }
 In the end
     "good" "" Done 0 "fine"
     - "WF good one"
@@ -403,6 +497,7 @@ In the end
   "job" "workflow" Failed 1 "Agent: WF only one"
     - "export const meta = { name: 'job', description: 'Does the job', phases: [] }\nawait agent('WF only one')\nthrow new Error('the script broke')"
     - "Agent: WF only one"
+    Agent { message: "Dynamic workflow \"Does the job\" failed: Error: the script broke\n    at <anonymous> (workflow.js:3:7)\n    at <anonymous> (evalmachine.<anonymous>:1:42)" }
 In the end
     "WF only one" "" Done 0 "fine"
     - "WF only one"

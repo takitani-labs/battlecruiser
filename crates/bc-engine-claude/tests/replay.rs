@@ -18,7 +18,7 @@ fn fixtures() -> Vec<String> {
         .map(|p| p.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 86);
+    assert!(files.len() >= 92);
     files
 }
 

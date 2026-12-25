@@ -54,21 +54,11 @@ impl Calls {
         cx: &mut Cx,
     ) {
         let input = &block["input"];
-        let tool = tools::row(string(block, "name"), input, paths);
-        let parts = tools::input_parts(&tool, input);
-        let call = Call {
-            tool,
-            parts,
-            parent,
-            task: None,
-            phase: Phase::Foreground,
-            message: match string(block, "name") {
-                "SendMessage" => string(input, "message").into(),
-                _ => String::new(),
-            },
-            made: 0,
-            workflow: Workflow::default(),
-        };
+        let mut call = Call::new(parent, tools::row(string(block, "name"), input, paths));
+        call.parts = tools::input_parts(&call.tool, input);
+        if call.tool.name == "SendMessage" {
+            call.message = string(input, "message").into();
+        }
         call.show(key, Status::Running, Some(call.parts.clone()), cx);
         self.ids.insert(id, key);
         self.calls.insert(key, call);
@@ -116,7 +106,7 @@ impl Calls {
             } else {
                 call.workflow.end(key, cx);
                 call.made = data["totalToolUseCount"].as_u64().unwrap_or_default();
-                let parts = std::mem::take(&mut call.parts);
+                let parts = call.take_parts(input, status);
                 call.show(key, status, Some(parts), cx);
                 self.rest(key);
                 self.stop_children(HashSet::from([key]), cx);
@@ -157,13 +147,12 @@ impl Calls {
         }
     }
 
-    /// It is over. What it was asked and what it said are with the daemon.
+    /// It is over.
     fn rest(&mut self, key: Key) {
         if let Some(mut call) = self.calls.remove(&key)
             && call.tool.kind == ToolKind::Agent
             && let Some(task) = call.task.clone()
         {
-            call.parts = vec![];
             call.phase = Phase::Foreground;
             call.workflow = Workflow::default();
             self.resting.insert(task, (key, call));
@@ -224,47 +213,10 @@ impl Calls {
         let Some(task) = nonempty(&frame["task_id"]) else {
             return;
         };
-        let Some(key) = self
-            .key(&frame["tool_use_id"])
-            .or_else(|| self.of_task(task))
-        else {
-            return;
-        };
         match string(frame, "subtype") {
-            "task_started" => {
-                let known = self.agent(task).is_some();
-                let Some(call) = self.calls.get_mut(&key) else {
-                    return;
-                };
-                call.task = Some(task.into());
-                if call.tool.kind != ToolKind::Agent {
-                    if known || call.message.is_empty() {
-                        self.wake(task, cx);
-                    } else {
-                        // An earlier process started it, so the message stands for it.
-                        call.tool.kind = ToolKind::Agent;
-                        call.tool.label = rows::agent_label(string(frame, "description"));
-                        call.tool.detail = rows::line(string(frame, "subagent_type"));
-                        call.parts = vec![];
-                        let message = std::mem::take(&mut call.message);
-                        rows::add(&mut call.parts, Format::Markdown, message);
-                        call.show(key, Status::Running, Some(call.parts.clone()), cx);
-                    }
-                    return;
-                }
-                let old = call.tool.clone();
-                if let Some(name) = nonempty(&frame["workflow_name"]) {
-                    call.tool.label = rows::agent_label(name);
-                }
-                if call.tool.detail.is_empty() {
-                    call.tool.detail = rows::line(string(frame, "subagent_type"));
-                }
-                if call.tool != old {
-                    call.show(key, Status::Running, None, cx);
-                }
-            }
+            "task_started" => self.started(task, frame, next, cx),
             "task_progress" => {
-                if let Some(call) = self.calls.get_mut(&key)
+                if let Some((key, call)) = self.of_task(task, frame)
                     && call.phase != Phase::Missing
                 {
                     call.workflow.progress(key, frame, || allocate(next), cx);
@@ -277,10 +229,14 @@ impl Calls {
                     Some("failed") => Status::Failed,
                     Some(_) => Status::Stopped,
                 };
+                // The end of a call in the foreground comes with its result.
+                let result = !frame["tool_use_id"].is_null();
                 // The subagent, and the message that woke it.
                 let mut ended = HashSet::new();
                 for (&key, call) in &mut self.calls {
-                    if call.phase != Phase::Foreground && call.task.as_deref() == Some(task) {
+                    if call.task.as_deref() == Some(task)
+                        && !(result && call.phase == Phase::Foreground)
+                    {
                         call.notify(key, status, frame, cx);
                         ended.insert(key);
                     }
@@ -294,12 +250,59 @@ impl Calls {
         }
     }
 
-    fn of_task(&self, task: &str) -> Option<Key> {
-        let calls = self.calls.iter();
-        calls
-            .rev()
-            .find(|(_, call)| call.task.as_deref() == Some(task))
-            .map(|(key, _)| *key)
+    fn started(&mut self, task: &str, frame: &Value, next: &mut u64, cx: &mut Cx) {
+        let new = frame["task_type"] == "local_agent" && self.agent(task).is_none();
+        if new && frame["tool_use_id"].is_null() {
+            // A skill that the person typed has no call.
+            let tool = Tool {
+                name: "Skill".into(),
+                kind: ToolKind::Agent,
+                label: String::new(),
+                detail: String::new(),
+                note: String::new(),
+                changed: None,
+            };
+            let (key, mut call) = (allocate(next), Call::new(None, tool));
+            call.become_agent(key, task, frame, cx);
+            self.calls.insert(key, call);
+            return;
+        }
+        let Some((key, call)) = self.of_task(task, frame) else {
+            // It had come back, and goes on with a message that was waiting for it.
+            self.wake(task, cx);
+            return;
+        };
+        if call.tool.kind != ToolKind::Agent {
+            if new {
+                // The call is a skill, or a message to a subagent that an earlier process started.
+                call.become_agent(key, task, frame, cx);
+            } else {
+                call.task = Some(task.into());
+                self.wake(task, cx);
+            }
+            return;
+        }
+        call.task = Some(task.into());
+        let old = call.tool.clone();
+        if let Some(name) = nonempty(&frame["workflow_name"]) {
+            call.tool.label = rows::agent_label(name);
+        }
+        if call.tool.detail.is_empty() {
+            call.tool.detail = rows::line(string(frame, "subagent_type"));
+        }
+        if call.tool != old {
+            call.show(key, Status::Running, None, cx);
+        }
+    }
+
+    /// The call that a frame about this task means.
+    fn of_task(&mut self, task: &str, frame: &Value) -> Option<(Key, &mut Call)> {
+        let key = self.key(&frame["tool_use_id"]).or_else(|| {
+            let mut calls = self.calls.iter().rev();
+            let found = calls.find(|(_, call)| call.task.as_deref() == Some(task));
+            found.map(|(key, _)| *key)
+        })?;
+        Some((key, self.calls.get_mut(&key)?))
     }
 
     fn stop_children(&mut self, mut ended: HashSet<Key>, cx: &mut Cx) {
@@ -330,6 +333,31 @@ impl Calls {
 }
 
 impl Call {
+    fn new(parent: Option<Key>, tool: Tool) -> Self {
+        Self {
+            parent,
+            tool,
+            parts: vec![],
+            task: None,
+            phase: Phase::Foreground,
+            message: String::new(),
+            made: 0,
+            workflow: Workflow::default(),
+        }
+    }
+
+    fn become_agent(&mut self, key: Key, task: &str, frame: &Value, cx: &mut Cx) {
+        self.task = Some(task.into());
+        self.tool.kind = ToolKind::Agent;
+        self.tool.label = rows::agent_label(string(frame, "description"));
+        self.tool.detail = rows::line(string(frame, "subagent_type"));
+        self.message.clear();
+        self.parts.clear();
+        let prompt = string(frame, "prompt").into();
+        rows::add(&mut self.parts, Format::Markdown, prompt);
+        self.show(key, Status::Running, Some(self.parts.clone()), cx);
+    }
+
     fn is_agent(&self, task: &str) -> bool {
         self.tool.kind == ToolKind::Agent && self.task.as_deref() == Some(task)
     }
@@ -342,6 +370,16 @@ impl Call {
             content: Content::Tool(self.tool.clone()),
             parts,
         });
+    }
+
+    /// All of them, for the daemon to keep. A subagent that failed can fail again, and what it was asked goes with each
+    /// reason.
+    fn take_parts(&mut self, asked: usize, status: Status) -> Vec<NewPart> {
+        let parts = std::mem::take(&mut self.parts);
+        if status == Status::Failed {
+            self.parts = parts.iter().take(asked).cloned().collect();
+        }
+        parts
     }
 
     fn stop(&mut self, key: Key, cx: &mut Cx) {
@@ -373,9 +411,13 @@ impl Call {
             self.made = self.made.saturating_add(n);
             self.tool.note = rows::call_count(self.made);
         }
-        // A subagent that was woken keeps what its call has. The answer is with the message.
         let mut parts = None;
-        if !self.parts.is_empty() && (agent || self.tool.name == "SendMessage") {
+        if agent && self.parts.is_empty() {
+            // It was woken, and keeps the report that its call has. The answer is with the message.
+            if status == Status::Failed {
+                self.tool.note = rows::line(summary);
+            }
+        } else if agent || self.tool.name == "SendMessage" {
             let count = self.parts.len();
             if frame["summary_is_report"] == true {
                 rows::add(&mut self.parts, Format::Markdown, summary.into());
@@ -383,7 +425,7 @@ impl Call {
                 rows::add(&mut self.parts, Format::Plain, summary.into());
             }
             if self.parts.len() > count {
-                parts = Some(std::mem::take(&mut self.parts));
+                parts = Some(self.take_parts(count, status));
             }
         }
         self.show(key, status, parts, cx);

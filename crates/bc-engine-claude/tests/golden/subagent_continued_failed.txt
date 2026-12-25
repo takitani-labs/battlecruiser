@@ -1,0 +1,31 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+> {"type":"user","uuid":"eb491631-30ab-43a4-8482-107375b4ca5d","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"MAIN:contfail please"}]}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+TurnStarted { by_agent: false }
+Read(eb491631-30ab-43a4-8482-107375b4ca5d)
+Session("00000000-0000-4000-8000-000000000020")
+#1 Running Agent Agent "Agent" "" ""
+#1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:thenfails go"
+#2 in #1 Running Bash Command "Print one" "echo one" "" | Command "echo one"
+#2 in #1 Done Bash Command "Print one" "echo one" "" | Command "echo one" Output "one"
+#3 in #1 Done Text("FIRST REPORT")
+#1 Done Agent Agent "Agent: Look around" "general-purpose" "1 call" | Markdown "CHILD:thenfails go" Markdown "FIRST REPORT"
+#4 Running ToolSearch Other "Load tools" "" ""
+#4 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
+#4 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
+#5 Running SendMessage Other "Message" "" ""
+#5 Running SendMessage Other "Message" "more" "" | Plain "{\n  \"to\": \"a04a86ae5e3c09003\",\n  \"summary\": \"more\",\n  \"message\": \"and now fail\",\n  \"type\": \"message\",\n  \"recipient\": \"a04a86ae5e3c09003\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now fail\"\n}"
+Background(["Look around"])
+#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#5 Running SendMessage Other "Message" "more" "background" | Plain "{\n  \"to\": \"a04a86ae5e3c09003\",\n  \"summary\": \"more\",\n  \"message\": \"and now fail\",\n  \"type\": \"message\",\n  \"recipient\": \"a04a86ae5e3c09003\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now fail\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent a04a86a\",\"resumedAgentId\":\"a04a86ae5e3c09003\",\"pin\":{\"id\":\"a04a86ae5e3c09003\",\"name\":\"a04a86ae5e3c09003\",\"ref\":\"197c65\"}}"
+#6 in #1 Done User(Prompt { text: "and now fail", pictures: [] })
+#7 Running Text("main waits")
+#7 Done Text("main waits")
+TurnEnded(Completed)
+#1 Failed Agent Agent "Agent: Look around" "general-purpose" "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-haiku-5-5)"
+#5 Failed SendMessage Other "Message" "more" "failed" | Plain "{\n  \"to\": \"a04a86ae5e3c09003\",\n  \"summary\": \"more\",\n  \"message\": \"and now fail\",\n  \"type\": \"message\",\n  \"recipient\": \"a04a86ae5e3c09003\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now fail\"\n}" Plain "{\"success\":true,\"message\":\"Resuming agent a04a86a\",\"resumedAgentId\":\"a04a86ae5e3c09003\",\"pin\":{\"id\":\"a04a86ae5e3c09003\",\"name\":\"a04a86ae5e3c09003\",\"ref\":\"197c65\"}}" Plain "Agent terminated early due to an API error: API Error: 400 agent bad (error type unknown, HTTP 400, model sent to the API: claude-haiku-5-5)"
+Background([])
+TurnStarted { by_agent: true }
+#8 Running Text("main over")
+#8 Done Text("main over")
+TurnEnded(Completed)

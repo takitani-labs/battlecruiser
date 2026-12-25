@@ -80,9 +80,18 @@ fn listing(recording: &str) -> String {
     }
     assert_eq!(t, c.current());
     for one in &t.subagents {
+        assert!((one.parent).is_none_or(|id| t.subagents.iter().any(|s| s.id == id)));
         writeln!(out, "In the end\n{}", entry(&t.subagents, one)).unwrap();
-        for text in words(&c.transcript(one.thread()).unwrap().unwrap()) {
+        let inside = c.transcript(one.thread()).unwrap().unwrap();
+        for text in words(&inside) {
             writeln!(out, "    - {text:?}").unwrap();
+        }
+        if let Some(End {
+            outcome: Outcome::Failed(why),
+            ..
+        }) = &inside.page.turns[0].end
+        {
+            writeln!(out, "    {why:?}").unwrap();
         }
     }
     out

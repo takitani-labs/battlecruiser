@@ -154,6 +154,9 @@ fn structured(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option
             }
         }
         "Workflow" if data["status"] == "async_launched" => {}
+        "Skill" if tool.kind == ToolKind::Agent => {
+            add(parts, Format::Markdown, data["result"].as_str()?.into());
+        }
         "AskUserQuestion" => {
             data["questions"].as_array()?;
             data["answers"].as_object()?;

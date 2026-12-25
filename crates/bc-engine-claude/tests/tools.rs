@@ -372,6 +372,29 @@ fn a_message_wakes_a_subagent_that_had_come_back() {
 }
 
 #[test]
+fn a_task_that_disappeared_makes_no_progress() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    feed(w, call("Workflow", "t", json!({"script":"go()"})));
+    let tasks = json!({"tasks":[{"task_id":"job","description":"work"}]});
+    feed(w, system("background_tasks_changed", tasks));
+    feed(
+        w,
+        system("task_started", json!({"task_id":"job","tool_use_id":"t"})),
+    );
+    feed(w, done("t", json!({"status":"async_launched"})));
+    let progress = |state: &str| {
+        let agents = json!([{"type":"workflow_agent","index":1,"label":"one","state":state}]);
+        let frame = json!({"task_id":"job","tool_use_id":"t","workflow_progress":agents});
+        system("task_progress", frame)
+    };
+    assert_eq!(feed(w, progress("start")).len(), 2);
+    let gone = feed(w, system("background_tasks_changed", json!({"tasks":[]})));
+    assert_eq!(row(&gone[0]).1, Status::Stopped);
+    assert_eq!(feed(w, progress("progress")), []);
+}
+
+#[test]
 fn a_message_that_reaches_no_subagent_is_only_a_call() {
     for data in [
         json!({"success":false,"pin":{"id":"job"}}),
