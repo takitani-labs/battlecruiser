@@ -208,10 +208,15 @@ impl PhoneView {
                             .child(div().medium().child(url.clone()))
                             .child(
                                 div()
+                                    .flex()
                                     .mono()
                                     .heading()
                                     .font_weight(FontWeight::BOLD)
-                                    .child(code.code.clone()),
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "code".into())
+                                            .child(code.code.clone()),
+                                    ),
                             )
                             .child(div().figures().text_color(p.text_2).child(format!("Good for {left}"))),
                     )
@@ -400,6 +405,12 @@ impl Render for PhoneView {
             .gap(px(12.))
             .child(title)
             .child(body)
-            .children(error.map(|error| div().t14().text_color(fault).child(error.clone())))
+            .children(error.map(|error| {
+                div()
+                    .debug_selector(|| "error".into())
+                    .t14()
+                    .text_color(fault)
+                    .child(error.clone())
+            }))
     }
 }

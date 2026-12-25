@@ -6,14 +6,14 @@ use qrcodegen::{QrCode, QrCodeEcc};
 const MARGIN: i32 = 4;
 
 /// The dark squares of a QR code, those that touch each other in a row as one.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Qr {
     /// With the light around it, in squares.
     pub side: i32,
     pub dark: Vec<Run>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Run {
     pub x: i32,
     pub y: i32,

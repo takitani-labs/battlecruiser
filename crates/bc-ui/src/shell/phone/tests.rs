@@ -4,6 +4,7 @@ use crate::link::{Down, Event};
 use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
 use bc_proto::{CallError, Phone};
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, size};
+use std::{cell::Cell, rc::Rc};
 
 const URL: &str = "http://100.101.102.103:7447";
 
@@ -164,6 +165,10 @@ fn enter_goes_from_off_to_a_paired_phone(cx: &mut TestAppContext) {
     assert!(ui.shows("qr") && ui.shows("firewall") && ui.ready());
     let wide = ui.cx.debug_bounds("qr").unwrap().size.width;
     assert!(wide >= px(250.), "{wide:?}");
+    let shown = Qr::new(&format!("{URL}/#7KQ2-MX4P"));
+    assert!(ui.state(|v| v.pairing.as_ref().unwrap().qr == shown));
+    let letters = ui.cx.debug_bounds("code").unwrap().size.width;
+    assert!(letters > px(50.), "{letters:?}");
     let mut state = phones(on(), []);
     state.code = Some(until);
     state.reached = true;
@@ -302,11 +307,52 @@ fn thousands_of_phones_are_reached_and_forgotten_by_key(cx: &mut TestAppContext)
     ui.fail(ErrorCode::Stopping);
     let error = ui.state(|v| v.error.clone());
     assert_eq!(error.as_deref(), Some("Try later."));
+    assert!(ui.shows("error"));
     ui.click("forget 3");
     ui.done(forget(3));
-    assert_eq!(ui.state(|v| v.error.clone()), None);
+    assert!(ui.state(|v| v.error.is_none()) && !ui.shows("error"));
     ui.say(&phones(on(), []));
     assert!(ui.ready(), "the list had the focus and is gone");
+}
+
+#[gpui::test]
+fn the_newest_phone_is_in_sight_and_new_only_once(cx: &mut TestAppContext) {
+    let mut ui = Ui::with(cx, phones(on(), 1..=100));
+    assert!(ui.shows("forget 1") && !ui.shows("forget 100"));
+    ui.pair(now() + 300_000);
+    ui.say(&phones(on(), 1..=101));
+    assert!(ui.shows("arrived") && ui.shows("forget 101"));
+    ui.pair(now() + 300_000);
+    ui.click("back");
+    assert_eq!(ui.stage(), Stage::On);
+    assert!(!ui.shows("arrived"));
+}
+
+#[gpui::test]
+fn one_call_goes_out_at_a_time(cx: &mut TestAppContext) {
+    let mut ui = Ui::with(cx, phones(on(), [1]));
+    key(ui.cx, "enter");
+    let (id, call) = ui.asked();
+    assert_eq!(call, PhoneCall::Pair);
+    key(ui.cx, "enter");
+    ui.click("forget 1");
+    assert!(ui.app.sent.is_empty());
+    let answer = Reply::PairingCode(code(now() + 300_000));
+    ui.app.reply(id, answer, ui.cx);
+    ui.click("back");
+    ui.click("forget 1");
+    ui.done(PhoneCall::Forget { phone: PhoneId(1) });
+}
+
+#[gpui::test]
+fn the_list_is_one_stop_for_tab(cx: &mut TestAppContext) {
+    let ui = Ui::with(cx, phones(on(), 1..=3));
+    key(ui.cx, "tab tab");
+    focused(ui.cx, context::PHONES);
+    key(ui.cx, "tab enter");
+    assert!(ui.app.sent.is_empty());
+    let closed = ui.app.shell.read_with(ui.cx, |s, _| s.layer.is_none());
+    assert!(closed, "the next stop is the button that closes it");
 }
 
 #[gpui::test]
@@ -386,6 +432,22 @@ fn it_wakes_only_for_text_about_time(cx: &mut TestAppContext) {
     assert_eq!(ticks(phones(on(), [1]), Stage::Expired), None);
     let second = Some(Duration::from_secs(1));
     assert_eq!(ticks(phones(on(), [1]), Stage::Pairing), second);
+}
+
+#[gpui::test]
+fn the_time_of_a_code_counts_down(cx: &mut TestAppContext) {
+    let mut ui = Ui::with(cx, phones(on(), []));
+    ui.pair(now() + 300_000);
+    let drawn = Rc::new(Cell::new(0));
+    let (count, view) = (drawn.clone(), ui.view.clone());
+    let _watch = ui
+        .cx
+        .update(|_, cx| cx.observe(&view, move |_, _| count.set(count.get() + 1)));
+    for second in 1..=3 {
+        ui.cx.executor().advance_clock(Duration::from_secs(1));
+        ui.cx.run_until_parked();
+        assert_eq!(drawn.get(), second);
+    }
 }
 
 #[test]
