@@ -488,7 +488,7 @@ fn a_program_gets_its_answers_and_nothing_else() {
     assert_eq!(answer("\x1b[6n"), "\x1b[1;1R");
     assert_eq!(answer("\x1b[c"), "\x1b[?6c");
     assert_eq!(answer("\x1b[18t"), "\x1b[8;24;80t");
-    // The clipboard, the title, a colour, the keyboard protocol of kitty.
+    // A colour that no window has told, the clipboard, the title, the keyboard protocol of kitty.
     for asked in [
         "\x1b]11;?\x07",
         "\x1b]52;c;?\x07",
@@ -497,6 +497,40 @@ fn a_program_gets_its_answers_and_nothing_else() {
         "\x1b[>1u\x1b[?u",
     ] {
         assert_eq!(answer(asked), "", "{asked:?}");
+    }
+}
+
+#[test]
+fn a_program_can_ask_for_the_colours_of_text_and_ground() {
+    let mut emulator = emulator(80, 24);
+    emulator.colors(Colors {
+        text: [0x10, 0x20, 0x30],
+        ground: [0xf0, 0xe0, 0xd0],
+    });
+    let text = "\x1b]10;rgb:1010/2020/3030";
+    let ground = "\x1b]11;rgb:f0f0/e0e0/d0d0";
+    for (asked, answer) in [
+        ("\x1b]10;?\x07", format!("{text}\x07")),
+        ("\x1b]11;?\x1b\\", format!("{ground}\x1b\\")),
+        // The answer to a question that every terminal knows comes after it.
+        ("\x1b]11;?\x07\x1b[c", format!("{ground}\x07\x1b[?6c")),
+        // It gets the colours, but cannot change them.
+        ("\x1b]11;#ffffff\x07\x1b]11;?\x07", format!("{ground}\x07")),
+        (
+            "\x1b]11;?\x18\x1b]12;?\x07\x1b]11;?;?\x07\x1b]4;1;?\x07",
+            "".into(),
+        ),
+        ("\x1b]2;10;?\x07\x1b]\x07\x1b]110;?\x07", "".into()),
+    ] {
+        for cut in 0..=asked.len() {
+            let (one, two) = asked.as_bytes().split_at(cut);
+            let answers = [emulator.feed(one), emulator.feed(two)].concat();
+            assert_eq!(
+                String::from_utf8(answers).unwrap(),
+                answer,
+                "{asked:?}, {cut}"
+            );
+        }
     }
 }
 

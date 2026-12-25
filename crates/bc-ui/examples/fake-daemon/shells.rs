@@ -410,6 +410,7 @@ pub fn call(
             shell.size = size;
             Ok(Reply::Done)
         }
+        Call::Colors(_) => Ok(Reply::Done),
         Call::Close => {
             shell.next = None;
             Ok(Reply::Done)

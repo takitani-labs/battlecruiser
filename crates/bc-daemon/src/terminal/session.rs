@@ -269,6 +269,10 @@ impl Session {
                 self.resize(size);
                 Reply::Done
             }
+            Call::Colors(colors) => {
+                self.emulator.colors(colors);
+                Reply::Done
+            }
             Call::Close => {
                 self.close(client);
                 Reply::Done

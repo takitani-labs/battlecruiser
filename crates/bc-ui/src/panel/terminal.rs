@@ -16,7 +16,7 @@ use crate::store::{Link, StoreEvent};
 use crate::theme::{GUTTER, LOW, Themed as _};
 use crate::widgets::{Look, Type as _, action, icon, keycap, keycap_on_primary};
 use bc_proto::ThreadId;
-use bc_proto::terminal::{Call, Cursor, Input, Row, Screen};
+use bc_proto::terminal::{Call, Colors, Cursor, Input, Row, Screen};
 use gpui::{
     AnyElement, InteractiveElement as _, IntoElement, KeyContext, MouseButton, ParentElement as _,
     Point, StatefulInteractiveElement as _, Task, div, prelude::FluentBuilder as _, px,
@@ -65,6 +65,8 @@ pub struct Terminal {
     past: Past,
     place: Shared,
     cells: Option<Cells>,
+    /// As the daemon knows them.
+    colors: Option<Colors>,
     selection: Option<Selection>,
     /// What the input method has not finished.
     marked: String,
@@ -106,6 +108,7 @@ impl View for Terminal {
             past: Past::default(),
             place: Shared::default(),
             cells: None,
+            colors: None,
             selection: None,
             marked: String::new(),
             notice: None,
@@ -188,6 +191,7 @@ impl Terminal {
     }
 
     fn measured(&mut self, cells: Cells, cx: &mut Context<Self>) {
+        self.tell_colors(cx);
         let before = self.cells.replace(cells).map(|cells| cells.size);
         if before == Some(cells.size) {
             return;

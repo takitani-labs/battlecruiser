@@ -6,7 +6,8 @@ use crate::panel::Tab;
 use crate::panel::terminal::{LAID, Terminal};
 use crate::theme::LINE;
 use bc_proto::terminal::{
-    self as proto, Cursor, Frame, Input, Key, Lines, MAX_LINES, Mods, Row, Run, Screen, Shape, Size,
+    self as proto, Colors, Cursor, Frame, Input, Key, Lines, MAX_LINES, Mods, Row, Run, Screen,
+    Shape, Size,
 };
 use bc_proto::{CallError, ClientMsg, ErrorCode, encode};
 use gpui::{
@@ -34,6 +35,8 @@ struct Host {
     next: Option<u64>,
     /// Why nothing starts.
     broken: Option<&'static str>,
+    /// Those of the window, each time it told them.
+    colors: Vec<Colors>,
 }
 
 fn row(text: &str, continues: bool) -> Row {
@@ -88,7 +91,7 @@ impl Host {
         Screen { frame, rows: shown }
     }
 
-    /// Answers what the window asks, until it asks for nothing more. Returns that, without `Next`.
+    /// Answers what the window asks, until it asks for nothing more. Returns that, without `Next` and the colours.
     fn serve(&mut self, app: &Fixture, cx: &mut VisualTestContext) -> Vec<proto::Call> {
         let mut asked = vec![];
         cx.run_until_parked();
@@ -124,6 +127,11 @@ impl Host {
                     proto::Call::Resize(size) => {
                         self.size = *size;
                         Ok(Reply::Done)
+                    }
+                    proto::Call::Colors(colors) => {
+                        self.colors.push(*colors);
+                        app.push(done(id, Ok(Reply::Done)), cx);
+                        continue;
                     }
                     _ => Ok(Reply::Done),
                 };
@@ -311,6 +319,27 @@ fn composed_letters_arrive_whole(cx: &mut TestAppContext) {
         view.bounds_for_range(0..0, Default::default(), window, cx)
     });
     assert!(at.unwrap().contains(&cell(&app, cx, 6., 2.)));
+}
+
+#[gpui::test]
+fn the_daemon_knows_the_colours_of_the_window(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 3);
+    let mut told = |cx: &mut VisualTestContext| {
+        host.serve(&app, cx);
+        std::mem::take(&mut host.colors)
+    };
+    let dark = told(cx);
+    assert!(matches!(dark[..], [Colors { ground, .. }] if ground[0] < 60));
+    cx.update(|window, cx| {
+        crate::theme::apply(ThemeMode::Light, cx);
+        window.refresh();
+    });
+    cx.run_until_parked();
+    let light = told(cx);
+    assert!(matches!(light[..], [Colors { ground, .. }] if ground[0] > 200));
+    // Another shell has to hear it too.
+    key(cx, &format!("{OPEN} {OPEN}"));
+    assert_eq!(told(cx), light);
 }
 
 #[gpui::test]

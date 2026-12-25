@@ -1,9 +1,11 @@
 //! What is asked of the daemon, and what becomes of its answers.
 
+use super::inks;
 use super::select::{Spot, text};
 use super::{State, Terminal};
 use crate::store::{Answered, CallFailed};
-use bc_proto::terminal::{Call, Input, Lines, Row, Screen, Update};
+use crate::theme::Themed as _;
+use bc_proto::terminal::{Call, Colors, Input, Lines, Row, Screen, Update};
 use bc_proto::{Call as Any, ErrorCode, Reply};
 use gpui::{ClipboardItem, Context};
 use smol::channel::{Receiver, bounded};
@@ -65,6 +67,8 @@ impl Terminal {
                 first = false;
             }
         }));
+        self.colors = None;
+        self.tell_colors(cx);
     }
 
     fn until_painted(&mut self) -> Receiver<()> {
@@ -201,6 +205,19 @@ impl Terminal {
                 }
             });
         }));
+    }
+
+    /// After a shell was opened, and with another theme.
+    pub(super) fn tell_colors(&mut self, cx: &mut Context<Self>) {
+        let p = cx.palette();
+        let colors = Colors {
+            text: inks::bytes(p.text),
+            ground: inks::bytes(p.display),
+        };
+        if self.listening.is_some() && self.colors != Some(colors) {
+            self.colors = Some(colors);
+            drop(self.call(Call::Colors(colors), cx));
+        }
     }
 
     pub(super) fn tell(&mut self, input: Input, cx: &mut Context<Self>) {

@@ -3,9 +3,9 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Line;
 use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::{Config, Term, TermMode};
-use alacritty_terminal::vte::ansi::{self, CursorShape, Processor};
+use alacritty_terminal::vte::ansi::{self, CursorShape, NamedColor, Processor, Rgb};
 use bc_proto::terminal::*;
-use std::cell::RefCell;
+use std::cell::{Cell as Shared, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -17,6 +17,8 @@ const CHUNK: usize = 900;
 const MAX_SIDE: u16 = 1_000;
 /// More marks on one character than any language has.
 const MAX_MARKS: usize = 16;
+/// The asides that get an answer: which colours text and ground have.
+const QUESTIONS: [&[u8]; 2] = [b"10;?", b"11;?"];
 const BELL: u8 = 0x07;
 const CANCEL: u8 = 0x18;
 const SUBSTITUTE: u8 = 0x1a;
@@ -28,6 +30,8 @@ pub struct Emulator {
     parser: Processor,
     answers: Answers,
     reading: Reading,
+    /// The beginning of one, enough to know a question.
+    aside: Vec<u8>,
     /// What is not parsed yet: the beginning of a character. The parser loses others when it gets one in two pieces.
     unread: Vec<u8>,
     /// The number of the first row of the screen.
@@ -55,13 +59,24 @@ struct Mark {
 
 /// What the emulator itself says to the program, for example where the cursor is.
 #[derive(Clone, Default)]
-struct Answers(Rc<RefCell<Vec<u8>>>);
+struct Answers {
+    text: Rc<RefCell<Vec<u8>>>,
+    /// `None` until a window says it. Nobody answers then.
+    colors: Rc<Shared<Option<Colors>>>,
+}
 
 impl EventListener for Answers {
     fn send_event(&self, event: Event) {
-        if let Event::PtyWrite(text) = event {
-            self.0.borrow_mut().extend(text.into_bytes());
-        }
+        const TEXT: usize = NamedColor::Foreground as usize;
+        const GROUND: usize = NamedColor::Background as usize;
+        let rgb = |[r, g, b]: [u8; 3]| Rgb { r, g, b };
+        let text = match (event, self.colors.get()) {
+            (Event::PtyWrite(text), _) => text,
+            (Event::ColorRequest(TEXT, answer), Some(colors)) => answer(rgb(colors.text)),
+            (Event::ColorRequest(GROUND, answer), Some(colors)) => answer(rgb(colors.ground)),
+            _ => return,
+        };
+        self.text.borrow_mut().extend(text.into_bytes());
     }
 }
 
@@ -100,6 +115,7 @@ impl Emulator {
             parser: Processor::new(),
             answers,
             reading: Reading::Text,
+            aside: vec![],
             unread: vec![],
             top: 0,
             mark: Some(Mark {
@@ -120,7 +136,7 @@ impl Emulator {
             rest = after;
         }
         self.unread = rest.to_vec();
-        self.answers.0.take()
+        self.answers.text.take()
     }
 
     /// Asides do not reach the parser. It would keep all of one, however long, and the terminal copies of it.
@@ -136,6 +152,9 @@ impl Emulator {
                 return;
             };
             bytes = after;
+            if self.reading == Reading::Aside {
+                self.aside(byte);
+            }
             let (reading, kept) = match (self.reading, byte) {
                 (_, ESCAPE) => (Reading::Escape, Some(ESCAPE)),
                 (_, CANCEL | SUBSTITUTE) => (Reading::Text, Some(byte)),
@@ -152,6 +171,28 @@ impl Emulator {
         }
     }
 
+    /// `next` is of the aside that we are in, or ends it.
+    fn aside(&mut self, next: u8) {
+        let asks = QUESTIONS.contains(&&self.aside[..]);
+        match next {
+            BELL | ESCAPE => {
+                if asks {
+                    self.unread.extend(b"\x1b]");
+                    self.unread.extend(&self.aside);
+                    self.unread.extend((next == BELL).then_some(BELL));
+                }
+                self.aside.clear();
+            }
+            CANCEL | SUBSTITUTE => self.aside.clear(),
+            _ if self.aside.len() <= QUESTIONS[0].len() => self.aside.push(next),
+            _ => {}
+        }
+    }
+
+    pub fn colors(&self, colors: Colors) {
+        self.answers.colors.set(Some(colors));
+    }
+
     /// A program can ask for its output to be shown all at once. This is when it has had its time.
     pub fn held_until(&self) -> Option<Instant> {
         self.parser.sync_timeout().sync_timeout()
@@ -161,7 +202,7 @@ impl Emulator {
     pub fn release(&mut self) -> Vec<u8> {
         self.parser.stop_sync(&mut self.term);
         self.settle();
-        self.answers.0.take()
+        self.answers.text.take()
     }
 
     pub fn resize(&mut self, size: Size) {

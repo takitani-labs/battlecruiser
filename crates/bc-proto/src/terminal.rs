@@ -27,6 +27,8 @@ pub enum Call {
     Input(Input),
     /// `Done`. For all clients.
     Resize(Size),
+    /// `Done`. For programs that ask, as some choose their own by them. The last client that says it counts.
+    Colors(Colors),
     /// `Done`. The shell stays.
     Close,
     /// `Done`. Ends the shell and what it runs, as closing the window of a terminal does.
@@ -37,6 +39,13 @@ pub enum Call {
 pub struct Size {
     pub columns: u16,
     pub rows: u16,
+}
+
+/// Red, green and blue of what a program gives no colour.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    pub text: [u8; 3],
+    pub ground: [u8; 3],
 }
 
 /// What the person did. The daemon turns it into what the program expects.
