@@ -2,6 +2,7 @@
 < {"message":"f4dddafc-698a-4c5c-97d1-d14893985fa6","text":"SCENE RUN again","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"session_83a73131-24ba-415a-9407-ab35fbd3b028","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_83a73131-24ba-415a-9407-ab35fbd3b028"}}
+Model scripted "scripted-1" [off on]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_83a73131-24ba-415a-9407-ab35fbd3b028","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
 Session("session_83a73131-24ba-415a-9407-ab35fbd3b028")
 TurnStarted { by_agent: false }

@@ -240,5 +240,6 @@ fn model(value: &Value) -> Option<Model> {
         id: id.into(),
         name: name.into(),
         efforts,
+        efforts_later: false,
     })
 }

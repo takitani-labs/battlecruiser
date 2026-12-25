@@ -2,7 +2,7 @@
 < {"message":"f7d83177-2632-4cf5-bac8-e2c8bc4ede60","text":"SCENE BACKLATE please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4"}}
-Models scripted "scripted-1" [off on] other "scripted-2" []
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","prompt":[{"type":"text","text":"SCENE BACKLATE please"}]}}
 Session("session_cb15d5ed-197b-485d-b9b0-d2959615f5d4")
 TurnStarted { by_agent: false }
@@ -26,6 +26,7 @@ Background([])
 < {"message":"d186dca5-120d-4439-bf6a-1a0685b0780a","text":"SCENE HELLO third","pictures":[]}
 > {"jsonrpc":"2.0","id":7,"method":"session/resume","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":8,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4"}}
+Model scripted "scripted-1" [off on]
 > {"jsonrpc":"2.0","id":9,"method":"session/prompt","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","prompt":[{"type":"text","text":"SCENE HELLO third"}]}}
 TurnStarted { by_agent: false }
 Read(d186dca5-120d-4439-bf6a-1a0685b0780a)

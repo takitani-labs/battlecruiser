@@ -1,4 +1,4 @@
-use crate::{diff, list, nonempty, string};
+use crate::{agents::Agent, diff, list, nonempty, string};
 use bc_engine::{NewPart, plain_output, rows::*};
 use bc_proto::{Ask, Changed, Format, Status, Tool, ToolKind};
 use serde_json::Value;
@@ -236,7 +236,12 @@ pub(crate) fn input_parts(tool: &Tool, call: &Value) -> Vec<NewPart> {
 }
 
 /// What came of a call: its note, and its input with the result. One that did not end is one that failed.
-pub(crate) fn end(call: &Value, tool: &mut Tool, paths: &Paths) -> (Status, Vec<NewPart>) {
+pub(crate) fn end(
+    call: &Value,
+    tool: &mut Tool,
+    agent: &Agent,
+    paths: &Paths,
+) -> (Status, Vec<NewPart>) {
     let mut parts = input_parts(tool, call);
     let failed = call["status"] != "completed";
     let known = match tool.kind {
@@ -259,7 +264,7 @@ pub(crate) fn end(call: &Value, tool: &mut Tool, paths: &Paths) -> (Status, Vec<
             return (Status::Failed, parts);
         }
     } else if tool.kind == ToolKind::Edit && !failed {
-        edited(call, tool, paths, &mut parts);
+        edited(call, tool, agent, paths, &mut parts);
     } else {
         let format = match tool.kind {
             ToolKind::Agent | ToolKind::Fetch if !failed => Format::Markdown,
@@ -274,7 +279,7 @@ pub(crate) fn end(call: &Value, tool: &mut Tool, paths: &Paths) -> (Status, Vec<
     (Status::Done, parts)
 }
 
-fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>) {
+fn edited(call: &Value, tool: &mut Tool, agent: &Agent, paths: &Paths, parts: &mut Vec<NewPart>) {
     let changes = changes(call);
     let source = match &changes[..] {
         [] => field(call, &["content"]),
@@ -300,7 +305,7 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
         let mut text = String::new();
         for diff in diffs {
             let (old, new) = (string(diff, "oldText"), string(diff, "newText"));
-            let (lines, hunks) = diff::unified(old, new, skipped(diff));
+            let (lines, hunks) = diff::unified(old, new, skipped(diff, agent));
             changed.added += lines.added;
             changed.removed += lines.removed;
             text.push_str(&hunks);
@@ -318,11 +323,10 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
 }
 
 /// The protocol has no place for the line where a part of a file begins. Grok adds it.
-fn skipped(diff: &Value) -> usize {
+fn skipped(diff: &Value, agent: &Agent) -> Option<usize> {
     let line = diff["_meta"]["details"][0]["old_line"].as_u64();
-    line.map_or(0, |line| {
-        line.saturating_sub(1).min(u32::MAX.into()) as usize
-    })
+    line.map(|line| line.saturating_sub(1).min(u32::MAX.into()) as usize)
+        .or((!agent.excerpts).then_some(0))
 }
 
 /// The text of a call, without the blocks that only say again what is `known`.

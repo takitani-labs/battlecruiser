@@ -76,6 +76,7 @@ fn a_start_says_the_first_model_of_the_account() {
         id: id.into(),
         name: id.into(),
         efforts: vec![],
+        efforts_later: false,
     };
     let mut c = done();
     c.exit();
@@ -85,6 +86,46 @@ fn a_start_says_the_first_model_of_the_account() {
     c.exit();
     let out = c.call_as(1, send(3, A));
     assert_eq!(launches(&out)[0].first_model.as_deref(), Some("m"));
+}
+
+#[test]
+fn the_efforts_of_a_model_are_kept_once_they_are_known() {
+    let model = |id: &str, efforts: Option<&[&str]>| Model {
+        id: id.into(),
+        name: id.into(),
+        efforts: (efforts.unwrap_or_default().iter())
+            .map(|e| (*e).into())
+            .collect(),
+        efforts_later: efforts.is_none(),
+    };
+    let mut c = started();
+    c.ok(Call::Watch);
+    let list = |b| vec![model("a", Some(&["low"])), model("b", b), model("c", None)];
+    c.ev(Event::Models(list(None)));
+    let out = c.ev(Event::Model(model("b", Some(&["high"]))));
+    assert_eq!(
+        db::accounts(&c.db).unwrap()[0].models,
+        list(Some(&["high"]))
+    );
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Out::Send(_, m) if matches!(**m, ServerMsg::Account(_))))
+    );
+    // Another new conversation knows as little as the first one.
+    for nothing_new in [
+        Event::Models(list(None)),
+        Event::Model(model("b", Some(&["high"]))),
+        Event::Model(model("gone", Some(&["high"]))),
+    ] {
+        assert!(c.ev(nothing_new).is_empty());
+        assert_eq!(
+            db::accounts(&c.db).unwrap()[0].models,
+            list(Some(&["high"]))
+        );
+    }
+    c.ev(Event::Model(model("b", Some(&[]))));
+    c.ev(Event::Models(list(None)));
+    assert_eq!(db::accounts(&c.db).unwrap()[0].models, list(Some(&[])));
 }
 
 #[test]
@@ -111,6 +152,7 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
         id: "m".into(),
         name: "model".into(),
         efforts: vec![],
+        efforts_later: false,
     }];
     c.ev(Event::Models(models.clone()));
     assert!(db::accounts(&c.db).unwrap()[0].models.is_empty());

@@ -25,6 +25,7 @@ TurnEnded(Stopped)
 < {"message":"e143c62a-4e70-4ce5-80be-316bf68e69ed","text":"SCENE HELLO second","pictures":[]}
 > {"jsonrpc":"2.0","id":5,"method":"session/resume","params":{"sessionId":"01a2ac13-0b78-7d12-8ad6-4b6ce8813369","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"01a2ac13-0b78-7d12-8ad6-4b6ce8813369","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+Model scripted "Scripted" []
 TurnStarted { by_agent: false }
 Read(e143c62a-4e70-4ce5-80be-316bf68e69ed)
 #4 Running Text("Hello ")

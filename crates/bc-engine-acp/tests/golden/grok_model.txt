@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_config_option","params":{"configId":"model","value":"other","sessionId":"01a2aa57-d066-7b61-aed1-e8cfbb278a0b"}}
 Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa57-d066-7b61-aed1-e8cfbb278a0b","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
+Model other "Other" []
 Session("01a2aa57-d066-7b61-aed1-e8cfbb278a0b")
 TurnStarted { by_agent: false }
 Read(dba870cf-2a89-41f7-9bfe-01039f0a031c)

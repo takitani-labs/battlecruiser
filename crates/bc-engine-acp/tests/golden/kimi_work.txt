@@ -2,7 +2,7 @@
 < {"message":"72636903-3911-46cf-b38d-cc0ac8d183e7","text":"SCENE RUN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_83a73131-24ba-415a-9407-ab35fbd3b028"}}
-Models scripted "scripted-1" [off on] other "scripted-2" []
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_83a73131-24ba-415a-9407-ab35fbd3b028","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
 Session("session_83a73131-24ba-415a-9407-ab35fbd3b028")
 TurnStarted { by_agent: false }
@@ -29,7 +29,7 @@ Read(d153261c-8db6-4419-a277-9c2ca508ff26)
 #5 Done Read Read "Read notes.txt" "" "" | Plain "1\talpha\n2\tbeta\n3\tgamma"
 #6 Running Edit Edit "Edit" "" ""
 #6 Running Edit Edit "Edit notes.txt" "" ""
-#6 Done Edit Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,1 +1,1 @@\n-beta\n+BETA\n"
+#6 Done Edit Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@\n-beta\n+BETA\n"
 #7 Running Text("I ")
 +7 "changed `beta` to `BETA`."
 #7 Done Text("I changed `beta` to `BETA`.")

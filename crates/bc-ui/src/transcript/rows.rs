@@ -66,6 +66,7 @@ pub enum Kind {
         first: bool,
         last: bool,
         columns: usize,
+        numbers: bool,
     },
     More(usize),
     Hint(SharedString),
@@ -381,6 +382,7 @@ impl Model {
                                 first: i == 0,
                                 last: i + 1 == lines.len(),
                                 columns: body.columns,
+                                numbers: body.numbers,
                             },
                         });
                     }

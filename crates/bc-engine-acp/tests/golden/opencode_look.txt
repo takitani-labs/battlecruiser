@@ -2,7 +2,7 @@
 < {"message":"a5a154ae-9888-4125-bf75-bd25a0f618b5","text":"SCENE SEARCH please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a70d3afferv5y2M2S5WyZmd","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
-Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [] opencode/big-pickle "OpenCode / Big Pickle" [] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" []
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [later] opencode/big-pickle "OpenCode / Big Pickle" [later] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [later] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [later] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [later]
 Session("ses_d55a70d3afferv5y2M2S5WyZmd")
 TurnStarted { by_agent: false }
 Read(a5a154ae-9888-4125-bf75-bd25a0f618b5)

@@ -84,12 +84,15 @@ fn a_conversation_that_did_not_open_says_why_to_every_message() {
 
 #[test]
 fn models_and_efforts_come_from_what_the_session_offers() {
-    let model = |id: &str, name: &str, efforts: &[&str]| Model {
+    let model = |id: &str, name: &str, efforts: Option<&[&str]>| Model {
         id: id.into(),
         name: name.into(),
-        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts: (efforts.unwrap_or_default().iter())
+            .map(|e| (*e).into())
+            .collect(),
+        efforts_later: efforts.is_none(),
     };
-    let mut talk = Talk::new(json!({"agent":"gemini","model":"c","effort":"high"}));
+    let mut talk = Talk::new(json!({"agent":"opencode","model":"c","effort":"high"}));
     talk.hello(json!({}));
     let models = |now: &str| {
         json!({"id":"m","category":"model","currentValue":now,"options":[
@@ -108,9 +111,9 @@ fn models_and_efforts_come_from_what_the_session_offers() {
     assert_eq!(
         events,
         [Event::Models(vec![
-            model("b", "b", &["low"]),
-            model("a", "A", &[]),
-            model("c", "C", &[]),
+            model("b", "b", Some(&["low"])),
+            model("a", "A", None),
+            model("c", "C", None),
         ])]
     );
     let set = |line: &Value| (line["method"].clone(), line["params"].clone());
@@ -123,7 +126,10 @@ fn models_and_efforts_come_from_what_the_session_offers() {
         )
     );
     // The other model has the effort.
-    talk.answer(json!({"configOptions":[models("c"),efforts(&["low","high"])]}));
+    assert_eq!(
+        talk.answer(json!({"configOptions":[models("c"),efforts(&["low","high"])]})),
+        [Event::Model(model("c", "C", Some(&["low", "high"])))]
+    );
     assert_eq!(
         set(talk.lines.last().unwrap()),
         (
@@ -134,9 +140,38 @@ fn models_and_efforts_come_from_what_the_session_offers() {
     let refused = talk.refuse(json!({"code":-32603,"message":"not today"}));
     assert_eq!(
         refused,
-        [said(1, true, "Gemini did not take \"high\": not today")]
+        [said(1, true, "OpenCode did not take \"high\": not today")]
     );
     assert_eq!(talk.message(1), read(1));
+
+    // One that never has any does not promise them.
+    let mut talk = Talk::new(json!({"agent":"gemini"}));
+    talk.hello(json!({}));
+    let events = talk.answer(json!({"sessionId":"s","configOptions":[models("a")]}));
+    let none: &[&str] = &[];
+    let all = [("a", "A"), ("b", "b"), ("c", "C")].map(|(id, name)| model(id, name, Some(none)));
+    assert_eq!(events, [Event::Models(all.into())]);
+}
+
+#[test]
+fn an_old_conversation_tells_only_about_the_model_that_it_runs_on() {
+    let mut talk = Talk::new(json!({"agent":"kimi","resume":"s"}));
+    talk.hello(json!({"sessionCapabilities":{"resume":{}}}));
+    let options = json!([
+        {"id":"m","category":"model","currentValue":"b","options":[{"value":"a"},{"value":"b"}]},
+        {"id":"e","category":"thought_level","currentValue":"on","options":[{"value":"off"},{"value":"on"}]}
+    ]);
+    assert_eq!(
+        talk.answer(json!({"configOptions":options})),
+        [Event::Model(Model {
+            id: "b".into(),
+            name: "b".into(),
+            efforts: vec!["off".into(), "on".into()],
+            efforts_later: false,
+        })]
+    );
+    // This answer says nothing new.
+    assert_eq!(talk.answer(json!({})), []);
 }
 
 #[test]
@@ -224,7 +259,7 @@ fn set_back(mut open: Value, efforts: &[&str]) -> Vec<Value> {
     talk.written();
     let mut set = Vec::new();
     let mut events = talk.answer(json!({"sessionId":"s","configOptions":options}));
-    events.retain(|event| !matches!(event, Event::Models(_)));
+    events.retain(|event| !matches!(event, Event::Models(_) | Event::Model(_)));
     while let Some(line) = talk.written().pop() {
         assert_eq!(line["method"], "session/set_config_option");
         set.push(line["params"]["value"].clone());

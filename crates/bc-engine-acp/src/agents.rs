@@ -22,6 +22,10 @@ pub(crate) struct Agent {
     pub login: &'static str,
     /// The mode of a session that asks for nothing, where no argument says so.
     pub mode: Option<&'static str>,
+    /// A session offers the efforts of the model that it runs on.
+    pub efforts: bool,
+    /// The changes that it shows are only the parts of a file, and do not say where they are.
+    pub excerpts: bool,
     /// It begins a call with the name of the tool as its title, and says what the call does after that.
     pub names_first: bool,
     /// What an error says about a usage limit, in lower case. The other words here are as well.
@@ -78,6 +82,8 @@ pub(crate) static ALL: [Agent; 6] = [
         login: "kimi login",
         // Its "yolo" still asks about what it finds dangerous.
         mode: Some("auto"),
+        efforts: true,
+        excerpts: true,
         names_first: true,
         limit: &["usage limit", "rate_limit"],
         signed_out: &[],
@@ -107,6 +113,8 @@ pub(crate) static ALL: [Agent; 6] = [
         signed_in: &["auth.json"],
         login: "grok login",
         mode: None,
+        efforts: false,
+        excerpts: true,
         names_first: true,
         limit: &["usage limit", "rate_limit", "status 429"],
         signed_out: &["unauthorized (401)"],
@@ -156,6 +164,8 @@ pub(crate) static ALL: [Agent; 6] = [
         ],
         login: "agy login",
         mode: None,
+        efforts: true,
+        excerpts: false,
         names_first: false,
         limit: &["resource_exhausted", "error 429"],
         signed_out: &["unauthenticated"],
@@ -193,6 +203,8 @@ pub(crate) static ALL: [Agent; 6] = [
         signed_in: &["oauth_creds.json"],
         login: "gemini",
         mode: None,
+        efforts: false,
+        excerpts: false,
         names_first: false,
         limit: &["\"code\":429"],
         signed_out: &[
@@ -261,6 +273,8 @@ pub(crate) static ALL: [Agent; 6] = [
         signed_in: &["auth.json"],
         login: "opencode auth login",
         mode: None,
+        efforts: true,
+        excerpts: false,
         names_first: false,
         limit: &["provider.quota", "usage limit"],
         signed_out: &[],
@@ -291,6 +305,8 @@ pub(crate) static ALL: [Agent; 6] = [
         signed_in: &["auth.json"],
         login: "muse login",
         mode: Some("allowAll"),
+        efforts: false,
+        excerpts: false,
         names_first: false,
         limit: &["usage limit", "[rate_limited]"],
         signed_out: &["log in to muse", "authrequired"],

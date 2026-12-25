@@ -2,7 +2,7 @@
 < {"message":"9650e02e-7ca0-4108-b87d-2a6235141b49","text":"SCENE PLAN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_e83a8c21-631a-4a0a-bc22-c7c9a932c628"}}
-Models scripted "scripted-1" [off on] other "scripted-2" []
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_e83a8c21-631a-4a0a-bc22-c7c9a932c628","prompt":[{"type":"text","text":"SCENE PLAN please"}]}}
 Session("session_e83a8c21-631a-4a0a-bc22-c7c9a932c628")
 TurnStarted { by_agent: false }

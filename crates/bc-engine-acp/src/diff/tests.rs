@@ -4,7 +4,7 @@ use super::*;
 fn hunks_have_three_lines_around_a_change() {
     let old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n";
     let new = "1\n2\n3\n4\nfive\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n17b\n18\n";
-    let (changed, text) = unified(old, new, 0);
+    let (changed, text) = unified(old, new, Some(0));
     assert_eq!((changed.added, changed.removed), (2, 1));
     assert_eq!(
         text,
@@ -14,10 +14,19 @@ fn hunks_have_three_lines_around_a_change() {
 
 #[test]
 fn an_empty_side_names_the_line_before_it() {
-    assert_eq!(unified("", "a\nb", 0).1, "@@ -0,0 +1,2 @@\n+a\n+b\n");
-    assert_eq!(unified("a", "", 0).1, "@@ -1,1 +0,0 @@\n-a\n");
-    assert_eq!(unified("a\r\nb\n", "a\nb", 0).1, "");
-    assert_eq!(unified("", "", 0).1, "");
+    assert_eq!(unified("", "a\nb", Some(0)).1, "@@ -0,0 +1,2 @@\n+a\n+b\n");
+    assert_eq!(unified("a", "", Some(0)).1, "@@ -1,1 +0,0 @@\n-a\n");
+    assert_eq!(unified("a\r\nb\n", "a\nb", Some(0)).1, "");
+    assert_eq!(unified("", "", Some(0)).1, "");
+}
+
+#[test]
+fn a_hunk_without_a_known_place_has_no_numbers() {
+    let lines = |a: &str, b: &str| format!("{a}\n1\n2\n3\n4\n5\n6\n7\n{b}");
+    assert_eq!(
+        unified(&lines("a", "b"), &lines("A", "B"), None).1,
+        "@@\n-a\n+A\n 1\n 2\n 3\n@@\n 5\n 6\n 7\n-b\n+B\n"
+    );
 }
 
 /// Follows the hunks from the old text to the new one.
@@ -65,10 +74,10 @@ fn two_changes_share_a_hunk_when_the_lines_around_them_meet() {
             (lines("a", "b"), lines("A\nA", "b\nb")),
             (lines("a", "b\nb"), lines("a\na", "B")),
         ] {
-            let (_, hunks) = unified(&old, &new, 7);
+            let (_, hunks) = unified(&old, &new, Some(7));
             assert_eq!(follow(&old, &hunks, 7), new, "{hunks}");
         }
-        let (_, hunks) = unified(&lines("a", "b"), &lines("A", "B"), 0);
+        let (_, hunks) = unified(&lines("a", "b"), &lines("A", "B"), Some(0));
         let expected = if between <= 6 { 1 } else { 2 };
         assert_eq!(hunks.matches("@@ -").count(), expected, "{hunks}");
     }
@@ -124,7 +133,7 @@ fn common(old: &[&str], new: &[&str]) -> usize {
 fn texts_that_have_nothing_in_common_are_one_change() {
     let old: String = (0..50_000).map(|i| format!("old {i}\n")).collect();
     let new: String = (0..50_000).map(|i| format!("new {i}\n")).collect();
-    let (changed, text) = unified(&old, &new, 0);
+    let (changed, text) = unified(&old, &new, Some(0));
     assert_eq!((changed.added, changed.removed), (50_000, 50_000));
     assert_eq!(text.matches("@@ -").count(), 1);
 }

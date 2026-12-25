@@ -2,7 +2,7 @@
 < {"message":"bd22b7c9-c201-41b1-9547-ad48687191b1","text":"SCENE SLOW please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_64062d2d-1d7c-48ad-a02d-3de3554f749d"}}
-Models scripted "scripted-1" [off on] other "scripted-2" []
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_64062d2d-1d7c-48ad-a02d-3de3554f749d","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
 Session("session_64062d2d-1d7c-48ad-a02d-3de3554f749d")
 TurnStarted { by_agent: false }

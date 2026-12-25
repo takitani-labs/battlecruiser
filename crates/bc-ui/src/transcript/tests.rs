@@ -469,6 +469,25 @@ fn show_all_keeps_output_text_at_the_same_pixel(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_change_without_a_place_has_no_room_for_numbers(cx: &mut TestAppContext) {
+    let mut left = |hunk: &str| {
+        let diff = format!("{hunk}\n-one\n+two");
+        let mut t = data("");
+        t.page.items[0] = Item {
+            parts: vec![part(Format::Diff, &diff)],
+            ..call()
+        };
+        let (f, cx) = setup(cx, t);
+        cx.simulate_keystrokes("home enter");
+        f.body(0, &diff, cx);
+        let first = Key::Body((ITEM, 0), 0);
+        f.view.read_with(cx, |v, _| v.frame.position(first, 0).x)
+    };
+    // Two columns of 36.
+    assert_eq!(left("@@ -7 +7 @@") - left("@@"), px(72.));
+}
+
+#[gpui::test]
 fn show_40_preserves_a_visible_tail_line(cx: &mut TestAppContext) {
     let mut t = data("");
     let output = (1..=41).map(|n| format!("line {n}\n")).collect::<String>();

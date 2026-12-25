@@ -2,7 +2,7 @@
 < {"message":"9edce656-dc9d-4cba-aa23-6e2623aceaed","text":"SCENE HELLO x","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_738d89aa-a504-4bcc-b2fb-be8a9af75f87"}}
-Models scripted "scripted-1" [off on] other "scripted-2" []
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_738d89aa-a504-4bcc-b2fb-be8a9af75f87","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
 #1 Done Notice(Said { warning: true, text: "Kimi has no model \"nonesuch\" here, so it runs on its own." })
 #2 Done Notice(Said { warning: true, text: "Kimi has no effort \"nonesuch\" for this model, so it runs on its own." })

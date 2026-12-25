@@ -2,6 +2,7 @@
 < {"message":"fe0d6928-e1a3-4bc1-802e-2a27ebc3cc18","text":"SCENE RUN again","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"db6f1b75-fd21-46d6-b259-45ce0034a61e","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"db6f1b75-fd21-46d6-b259-45ce0034a61e","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
+Model gemini-4-neon "Gemini 4 Neon" [low medium high xhigh]
 Session("db6f1b75-fd21-46d6-b259-45ce0034a61e")
 TurnStarted { by_agent: false }
 Read(fe0d6928-e1a3-4bc1-802e-2a27ebc3cc18)

@@ -131,7 +131,7 @@ impl Calls {
 
     fn ended(&mut self, call: Call, stopped: bool, paths: &Paths, last: &mut u64, cx: &mut Cx) {
         self.told |= call.background.is_some();
-        call.end(stopped, paths, last, cx);
+        call.end(stopped, self.agent, paths, last, cx);
         self.tell(cx);
     }
 
@@ -179,7 +179,7 @@ impl Calls {
 
     pub fn end_turn(&mut self, paths: &Paths, last: &mut u64, cx: &mut Cx) {
         for call in self.take(|call| call.background.is_none()) {
-            call.end(true, paths, last, cx);
+            call.end(true, self.agent, paths, last, cx);
         }
     }
 
@@ -243,12 +243,12 @@ impl Call {
     }
 
     /// `stopped` when the person stopped the turn, or when the turn ended without it.
-    fn end(mut self, stopped: bool, paths: &Paths, last: &mut u64, cx: &mut Cx) {
+    fn end(mut self, stopped: bool, agent: &Agent, paths: &Paths, last: &mut u64, cx: &mut Cx) {
         if self.denied {
             self.state["status"] = "failed".into();
         }
         let mut tool = tools::row(&self.state, paths);
-        let (mut status, parts) = tools::end(&self.state, &mut tool, paths);
+        let (mut status, parts) = tools::end(&self.state, &mut tool, agent, paths);
         if self.denied {
             tool.note = "denied".into();
         } else if stopped && (status == Status::Failed || tool.kind == ToolKind::Command) {

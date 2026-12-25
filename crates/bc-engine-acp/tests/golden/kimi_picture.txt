@@ -2,7 +2,7 @@
 < {"message":"1083b057-9877-4389-99b2-27b2424c99a0","text":"SCENE PICTURE what is it","pictures":[{"mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YWREEmIY1TCqYfhqAAAUBCwQ4b89uwAAAABJRU5ErkJggg=="}]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_4e078e21-4b6f-4e6b-acda-2cad09f87078"}}
-Models scripted "scripted-1" [off on] other "scripted-2" []
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_4e078e21-4b6f-4e6b-acda-2cad09f87078","prompt":[{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YWREEmIY1TCqYfhqAAAUBCwQ4b89uwAAAABJRU5ErkJggg=="},{"type":"text","text":"SCENE PICTURE what is it"}]}}
 Session("session_4e078e21-4b6f-4e6b-acda-2cad09f87078")
 TurnStarted { by_agent: false }

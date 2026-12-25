@@ -351,11 +351,27 @@ impl Run {
             self.activity(Activity::Working);
         }
         match event {
-            Event::Models(models) => {
+            Event::Models(mut models) => {
+                if let Some(mut account) = db::account(&c.db, self.row.config.account)? {
+                    for known in account.models.iter().filter(|m| !m.efforts_later) {
+                        let mut later = models.iter_mut().filter(|m| m.efforts_later);
+                        if let Some(model) = later.find(|m| m.id == known.id) {
+                            model.efforts.clone_from(&known.efforts);
+                            model.efforts_later = false;
+                        }
+                    }
+                    if account.models != models {
+                        account.models = models;
+                        c.update(account)?;
+                    }
+                }
+            }
+            Event::Model(model) => {
                 if let Some(mut account) = db::account(&c.db, self.row.config.account)?
-                    && account.models != models
+                    && let Some(known) = account.models.iter_mut().find(|m| m.id == model.id)
+                    && *known != model
                 {
-                    account.models = models;
+                    *known = model;
                     c.update(account)?;
                 }
             }

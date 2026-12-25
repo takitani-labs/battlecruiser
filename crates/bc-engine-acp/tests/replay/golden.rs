@@ -1,6 +1,6 @@
 use super::{Step, fixtures, replay};
 use bc_engine::{Event, Key};
-use bc_proto::Content;
+use bc_proto::{Content, Model};
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
@@ -62,6 +62,14 @@ pub fn garbage(session: &str, id: u64) -> Vec<Vec<u8>> {
     lines
 }
 
+fn model(out: &mut String, m: &Model) {
+    let efforts = match m.efforts_later {
+        true => "later".into(),
+        false => m.efforts.join(" "),
+    };
+    write!(out, " {} {:?} [{efforts}]", m.id, m.name).unwrap();
+}
+
 fn listing(steps: Vec<Step>) -> String {
     let mut out = String::new();
     let mut append: Option<(Key, String)> = None;
@@ -95,9 +103,11 @@ fn listing(steps: Vec<Step>) -> String {
             match event {
                 Event::Models(models) => {
                     out.push_str("Models");
-                    for m in models {
-                        write!(out, " {} {:?} [{}]", m.id, m.name, m.efforts.join(" ")).unwrap();
-                    }
+                    models.iter().for_each(|m| model(&mut out, m));
+                }
+                Event::Model(m) => {
+                    out.push_str("Model");
+                    model(&mut out, &m);
                 }
                 Event::Item {
                     key,

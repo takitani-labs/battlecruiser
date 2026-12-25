@@ -2,6 +2,7 @@
 < {"message":"c6e4f3f5-1ec2-45f8-839e-47c9a83404f1","text":"SCENE RUN again","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"ses_d55ac6efcffeew0JQ4352U4oLj","cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55ac6efcffeew0JQ4352U4oLj","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
+Model me/scripted-1 "Me / Scripted-1" [low medium high]
 Session("ses_d55ac6efcffeew0JQ4352U4oLj")
 TurnStarted { by_agent: false }
 Read(c6e4f3f5-1ec2-45f8-839e-47c9a83404f1)

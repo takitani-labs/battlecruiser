@@ -305,6 +305,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
         id: id.into(),
         name: name.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        efforts_later: false,
     };
     let efforts = ["low", "medium", "high", "xhigh", "max"];
     let others = if agents { &OTHERS[..] } else { &[] };

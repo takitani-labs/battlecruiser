@@ -163,7 +163,10 @@ impl Wire {
             }
             (Step::Setting(setting), answer) => {
                 match answer {
-                    Ok(answer) => self.offer.answered(answer),
+                    Ok(answer) => {
+                        let model = self.offer.answered(answer);
+                        cx.events.extend(model.map(Event::Model));
+                    }
                     Err(error) => {
                         let title = self.agent.title;
                         let why = failure::message(error);
@@ -224,11 +227,12 @@ impl Wire {
 
     fn opened(&mut self, answer: &Value, cx: &mut Cx) {
         self.offer = Offer::read(answer);
-        // An old conversation runs on what it was set to, which says nothing about the account.
         let models = if self.session.is_none() {
-            self.offer.models()
+            let models = self.offer.models(self.agent.efforts);
+            (!models.is_empty()).then_some(Event::Models(models))
         } else {
-            Vec::new()
+            // It runs on what it was set to, so nothing says which model comes first.
+            self.offer.model().map(Event::Model)
         };
         if let Some(id) = nonempty(&answer["sessionId"]) {
             self.session = Some(id.into());
@@ -237,9 +241,7 @@ impl Wire {
             let message = format!("{} did not open a conversation.", self.agent.title);
             return self.give_up(Failure::Agent { message }, cx);
         }
-        if !models.is_empty() {
-            cx.events.push(Event::Models(models));
-        }
+        cx.events.extend(models);
         self.unset = self.settings.iter().cloned().collect();
         self.settle(cx);
     }

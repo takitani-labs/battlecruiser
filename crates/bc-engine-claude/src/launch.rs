@@ -139,6 +139,7 @@ fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {
             efforts: ["low", "medium", "high", "xhigh", "max"]
                 .map(String::from)
                 .into(),
+            efforts_later: false,
         })
         .collect();
     Some((

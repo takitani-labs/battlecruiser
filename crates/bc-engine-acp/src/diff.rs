@@ -13,7 +13,8 @@ enum Side {
 }
 
 /// The hunks of a unified diff. The texts begin after `skipped` lines of the file.
-pub(crate) fn unified(old: &str, new: &str, skipped: usize) -> (Changed, String) {
+/// When that is not known, the hunks have no numbers.
+pub(crate) fn unified(old: &str, new: &str, skipped: Option<usize>) -> (Changed, String) {
     let old: Vec<_> = old.lines().collect();
     let new: Vec<_> = new.lines().collect();
     let sides = compare(&old, &new);
@@ -41,14 +42,16 @@ pub(crate) fn unified(old: &str, new: &str, skipped: usize) -> (Changed, String)
         let (added, removed, same) = (count(Side::New), count(Side::Old), count(Side::Both));
         changed.added += added as u32;
         changed.removed += removed as u32;
-        // An empty range names the line before it.
-        let place = |at: usize, n: usize| format!("{},{n}", skipped + at + usize::from(n > 0));
-        let _ = writeln!(
-            text,
-            "@@ -{} +{} @@",
-            place(from, removed + same),
-            place(to, added + same)
-        );
+        let _ = match skipped {
+            Some(skipped) => {
+                // An empty range names the line before it.
+                let place =
+                    |at: usize, n: usize| format!("{},{n}", skipped + at + usize::from(n > 0));
+                let (old, new) = (place(from, removed + same), place(to, added + same));
+                writeln!(text, "@@ -{old} +{new} @@")
+            }
+            None => writeln!(text, "@@"),
+        };
         for side in hunk {
             let (sign, line) = match side {
                 Side::Both => (' ', old[from]),

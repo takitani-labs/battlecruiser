@@ -2,7 +2,7 @@
 < {"message":"8c5303f7-dbd8-4b48-94f3-c156a14b23b6","text":"SCENE SUB please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"f5cc1982-bd11-4dcd-a92e-c5b0e2e2e94a","prompt":[{"type":"text","text":"SCENE SUB please"}]}}
-Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [] gemini-4-hydrogen "Gemini 4 Hydrogen" [] gemini-4-argon "Gemini 4 Argon" [] gemini-3.8-flash "Gemini 3.8 Flash" [] gemini-3.7-flash "Gemini 3.7 Flash" []
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [later] gemini-4-hydrogen "Gemini 4 Hydrogen" [later] gemini-4-argon "Gemini 4 Argon" [later] gemini-3.8-flash "Gemini 3.8 Flash" [later] gemini-3.7-flash "Gemini 3.7 Flash" [later]
 Session("f5cc1982-bd11-4dcd-a92e-c5b0e2e2e94a")
 TurnStarted { by_agent: false }
 Read(8c5303f7-dbd8-4b48-94f3-c156a14b23b6)

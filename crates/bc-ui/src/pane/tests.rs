@@ -65,11 +65,13 @@ pub(super) fn shell() -> Shell {
                 id: "opus".into(),
                 name: "Opus 5.6".into(),
                 efforts: vec!["low".into(), "high".into()],
+                efforts_later: false,
             },
             Model {
                 id: "haiku".into(),
                 name: "Haiku".into(),
                 efforts: vec![],
+                efforts_later: false,
             },
         ],
         model: Some("opus".into()),

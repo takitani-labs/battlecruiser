@@ -88,23 +88,31 @@ impl Offer {
         }
     }
 
-    /// The one it runs on comes first.
-    pub fn models(&self) -> Vec<Model> {
-        let model = |(id, name): &(String, String)| Model {
+    /// The one it runs on.
+    pub fn model(&self) -> Option<Model> {
+        let mut models = self.models.values.iter();
+        let (id, name) = models.find(|(id, _)| *id == self.models.current)?;
+        let efforts = self.efforts.values.iter().map(|(id, _)| id.clone());
+        Some(Model {
+            id: id.clone(),
+            name: name.clone(),
+            // No choice says the same.
+            efforts: efforts.filter(|id| id != DEFAULT).collect(),
+            efforts_later: false,
+        })
+    }
+
+    /// The one it runs on comes first. The agent can have `efforts` for the others.
+    pub fn models(&self, efforts: bool) -> Vec<Model> {
+        let others = self.models.values.iter();
+        let others = others.filter(|(id, _)| *id != self.models.current);
+        let others = others.map(|(id, name)| Model {
             id: id.clone(),
             name: name.clone(),
             efforts: Vec::new(),
-        };
-        let (mut models, others): (Vec<_>, Vec<_>) = (self.models.values.iter().map(model))
-            .partition(|model| model.id == self.models.current);
-        // Those of the others are not known here.
-        for model in &mut models {
-            let efforts = self.efforts.values.iter().map(|(id, _)| id.clone());
-            // No choice says the same.
-            model.efforts = efforts.filter(|id| id != DEFAULT).collect();
-        }
-        models.extend(others);
-        models
+            efforts_later: efforts,
+        });
+        self.model().into_iter().chain(others).collect()
     }
 
     /// The request for it, or none when it is so already. An error says what is not offered.
@@ -120,10 +128,12 @@ impl Offer {
         }
     }
 
-    /// The agent answered a request. What it offers can depend on the model.
-    pub fn answered(&mut self, answer: &Value) {
-        if answer["configOptions"].is_array() {
-            *self = Self::read(answer);
+    /// The agent answered a request. What it offers can depend on the model, and is said anew then.
+    pub fn answered(&mut self, answer: &Value) -> Option<Model> {
+        if !answer["configOptions"].is_array() {
+            return None;
         }
+        *self = Self::read(answer);
+        self.model()
     }
 }

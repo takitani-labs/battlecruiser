@@ -45,6 +45,9 @@ pub struct Model {
     pub id: String,
     pub name: String,
     pub efforts: Vec<String>,
+    /// The agent says them only once it runs on this model.
+    #[serde(default)]
+    pub efforts_later: bool,
 }
 
 /// What the next message of a thread runs with. `None` leaves the choice to the account.

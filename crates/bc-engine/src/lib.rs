@@ -115,6 +115,8 @@ pub struct Key(pub u64);
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Models(Vec<Model>),
+    /// What it knows now about one of them.
+    Model(Model),
     /// The agent's own id for the conversation, for `Spec::resume`. It can change at any turn.
     Session(String),
 
