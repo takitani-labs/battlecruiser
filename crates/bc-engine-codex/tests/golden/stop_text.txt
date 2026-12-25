@@ -3,26 +3,26 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4","input":[{"type":"text","text":"Talk"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2aa9a-7bf0-7f11-9333-37ac32f9f149")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-7bf0-7f11-9333-37ac32f9f149","input":[{"type":"text","text":"Talk"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("Long text th")
-> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4","turnId":"01a2aa4b-7e24-7091-9443-697cdf4dcabb"}}
+> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2aa9a-7bf0-7f11-9333-37ac32f9f149","turnId":"01a2aa9a-7c79-7842-9a13-d1eb77b47d3a"}}
 #1 Stopped Text("Long text th")
 TurnEnded(Stopped)
-> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4","input":[{"type":"text","text":"Are you there?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-7bf0-7f11-9333-37ac32f9f149","input":[{"type":"text","text":"Are you there?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #2 Running Text("Here I am.")
 #2 Done Text("Here I am.")
 TurnEnded(Completed)
-> {"id":7,"method":"turn/start","params":{"threadId":"01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4","input":[{"type":"text","text":"Talk more"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+> {"id":7,"method":"turn/start","params":{"threadId":"01a2aa9a-7bf0-7f11-9333-37ac32f9f149","input":[{"type":"text","text":"Talk more"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000003)
 #3 Running Text("More text to")
-> {"id":8,"method":"turn/start","params":{"threadId":"01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4","input":[{"type":"text","text":"Never mind"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
-> {"id":9,"method":"turn/interrupt","params":{"threadId":"01a2aa4b-7e05-7d02-8ab8-5de508a3e6f4","turnId":""}}
+> {"id":8,"method":"turn/start","params":{"threadId":"01a2aa9a-7bf0-7f11-9333-37ac32f9f149","input":[{"type":"text","text":"Never mind"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
+> {"id":9,"method":"turn/interrupt","params":{"threadId":"01a2aa9a-7bf0-7f11-9333-37ac32f9f149","turnId":""}}
 #3 Stopped Text("More text to")
 Unread(00000000-0000-4000-8000-000000000004)
 TurnEnded(Stopped)

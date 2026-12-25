@@ -27,6 +27,8 @@ pub(crate) struct Start {
     /// Of the conversation, when it is not in the home that Codex runs with.
     pub path: Option<String>,
     pub model: Option<String>,
+    /// Of the account.
+    pub provider: String,
     pub config: Value,
 }
 
@@ -42,8 +44,6 @@ pub(crate) struct Wire {
     /// Written before there was a conversation to put them in.
     waiting: Vec<(RequestId, Value)>,
     turn: Option<String>,
-    /// Whether this process has had a turn.
-    begun: bool,
     stopping: bool,
     paused: bool,
     said: HashSet<String>,
@@ -66,7 +66,6 @@ impl Wire {
             messages: Messages::default(),
             waiting: vec![],
             turn: None,
-            begun: false,
             stopping: false,
             paused: false,
             said: HashSet::new(),
@@ -92,6 +91,8 @@ impl Wire {
         let method = if let Some(id) = &self.start.resume {
             params["threadId"] = id.as_str().into();
             params["excludeTurns"] = true.into();
+            // Told nothing about the model, Codex takes the one that the conversation had and not the account's.
+            params["modelProvider"] = self.start.provider.as_str().into();
             if let Some(path) = &self.start.path {
                 params["path"] = path.as_str().into();
             }
@@ -144,7 +145,7 @@ impl Wire {
             Sent::Message => {
                 let turn = nonempty(&result["turn"]["id"]);
                 // Before the message goes back, or nothing would say why.
-                if turn.is_none() && self.turn.is_none() {
+                if turn.is_none() && self.turn.is_none() && self.messages.only(id) {
                     self.give_up(error, cx);
                 }
                 self.messages.accepted(id, turn, cx);
@@ -154,9 +155,14 @@ impl Wire {
     }
 
     fn give_up(&mut self, error: &Value, cx: &mut Cx) {
-        self.waiting.clear();
         let failure = failure::not_opened(error);
         cx.events.push(Event::TurnEnded(Outcome::Failed(failure)));
+        self.give_back(cx);
+    }
+
+    fn give_back(&mut self, cx: &mut Cx) {
+        let waiting = self.waiting.drain(..);
+        cx.events.extend(waiting.map(|(id, _)| Event::Unread(id)));
     }
 
     fn list_models(&mut self, result: &Value, cx: &mut Cx) {
@@ -207,9 +213,10 @@ impl Wire {
                 if self.turn.is_none() {
                     let by_agent = !self.messages.any();
                     cx.events.push(Event::TurnStarted { by_agent });
+                    self.items.turn = self.items.turn.saturating_add(1);
                 }
                 self.turn = Some(id.into());
-                (self.begun, self.items.open) = (true, true);
+                self.items.open = true;
             }
             "turn/started" if nonempty(&params["turn"]["id"]).is_some() => {
                 self.items.agent_turn(thread, cx);
@@ -251,7 +258,13 @@ impl Wire {
             }
             "warning" | "guardianWarning" => self.say(string(params, "message"), "", cx),
             "configWarning" | "deprecationNotice" => {
-                self.say(string(params, "summary"), string(params, "details"), cx);
+                // What is wrong inside a file is told with what stands there, and that can be a token.
+                let start = &params["range"]["start"];
+                let details = match (start["line"].as_u64(), nonempty(&params["path"])) {
+                    (Some(line), Some(path)) => format!("{path}, line {line}"),
+                    _ => string(params, "details").into(),
+                };
+                self.say(string(params, "summary"), &details, cx);
             }
             "model/rerouted" => {
                 let (from, to) = (string(params, "fromModel"), string(params, "toModel"));
@@ -264,8 +277,8 @@ impl Wire {
     }
 
     fn say(&mut self, text: &str, details: &str, cx: &mut Cx) {
-        // What comes before a turn is about the settings, and comes again with every process.
-        let old = self.start.resume.is_some() && !self.begun;
+        // What comes before the conversation is about the settings, and comes again with every process.
+        let old = self.start.resume.is_some() && self.items.main.is_empty();
         let mut text = text.trim().to_owned();
         if !details.trim().is_empty() {
             text.push('\n');
@@ -304,10 +317,13 @@ impl Wire {
             }
             kind => {
                 self.items.item(thread, item, done, cx);
-                if main && kind == "userMessage" {
+                if !main || done {
+                    return;
+                }
+                if kind == "userMessage" {
                     self.messages.read(&item["clientId"], cx);
                 }
-                if main && !done && !kind.is_empty() {
+                if !kind.is_empty() {
                     self.working(cx);
                 }
             }
@@ -369,8 +385,7 @@ impl Protocol for Wire {
                 }
             }
             Command::Interrupt => {
-                let waiting = self.waiting.drain(..);
-                cx.events.extend(waiting.map(|(id, _)| Event::Unread(id)));
+                self.give_back(cx);
                 if self.turn.is_none() && !self.messages.any() {
                     return;
                 }

@@ -154,8 +154,9 @@ fn a_new_and_a_resumed_conversation_with_a_clean_environment() {
     ] {
         spec.env.push((key.into(), "remove".into()));
     }
+    let args = ["app-server", "-c", "analytics.enabled=false"].map(OsString::from);
     let (launch, method, sent) = opened(common::copy(&spec));
-    assert_eq!(launch.args, [OsString::from("app-server")]);
+    assert_eq!(launch.args, args);
     assert_eq!(launch.cwd, Path::new("/home/me/demo"));
     assert_eq!(launch.env, expected);
     assert_eq!(method, "thread/start");
@@ -173,12 +174,17 @@ fn a_new_and_a_resumed_conversation_with_a_clean_environment() {
     assert_eq!(sent, expected);
 
     spec.resume = Some("abc".into());
-    let (launch, method, sent) = opened(spec);
-    assert_eq!(launch.args, [OsString::from("app-server")]);
+    let (launch, method, sent) = opened(common::copy(&spec));
+    assert_eq!(launch.args, args);
     assert_eq!(method, "thread/resume");
     expected["threadId"] = "abc".into();
     expected["excludeTurns"] = true.into();
+    expected["modelProvider"] = "openai".into();
     assert_eq!(sent, expected);
+
+    let config = "model_provider = \"own\"";
+    fs::write(spec.home.join("config.toml"), config).unwrap();
+    assert_eq!(opened(spec).2["modelProvider"], "own");
 }
 
 #[test]

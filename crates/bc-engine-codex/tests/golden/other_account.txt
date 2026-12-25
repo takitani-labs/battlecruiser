@@ -1,10 +1,10 @@
 > {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
 > {"method":"initialized"}
 > {"id":2,"method":"model/list","params":{}}
-> {"id":3,"method":"thread/resume","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"threadId":"01a2aa4c-342c-7f80-bb39-8bba360bf9ab","excludeTurns":true,"path":"/home/me/.codex-profiles/personal/sessions/2026/12/24/rollout-2026-12-24T20-04-10-01a2aa4c-342c-7f80-bb39-8bba360bf9ab.jsonl"}}
+> {"id":3,"method":"thread/resume","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"threadId":"01a2aa9a-9ec6-71e0-8382-8ab9899a3941","excludeTurns":true,"modelProvider":"openai","path":"/home/me/.codex-profiles/personal/sessions/2026/12/24/rollout-2026-12-24T21-29-49-01a2aa9a-9ec6-71e0-8382-8ab9899a3941.jsonl"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa4c-342c-7f80-bb39-8bba360bf9ab")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4c-342c-7f80-bb39-8bba360bf9ab","input":[{"type":"text","text":"Third"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2aa9a-9ec6-71e0-8382-8ab9899a3941")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-9ec6-71e0-8382-8ab9899a3941","input":[{"type":"text","text":"Third"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("Here too.")

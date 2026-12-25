@@ -36,6 +36,10 @@ impl Messages {
         !self.all.is_empty()
     }
 
+    pub fn only(&self, call: u64) -> bool {
+        matches!(self.all.as_slice(), [one] if one.call == call)
+    }
+
     /// Whether there is one of which it is not known which turn has it.
     pub fn unplaced(&self) -> bool {
         self.all.iter().any(|m| m.turn.is_none())

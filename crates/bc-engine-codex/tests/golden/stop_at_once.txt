@@ -3,13 +3,13 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa50-fa6f-7c61-ab1d-60df2d6bde28")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa50-fa6f-7c61-ab1d-60df2d6bde28","input":[{"type":"text","text":"One"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
-> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2aa50-fa6f-7c61-ab1d-60df2d6bde28","turnId":""}}
+Session("01a2aa9a-8670-7f80-bb5a-722a4891c8a8")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-8670-7f80-bb5a-722a4891c8a8","input":[{"type":"text","text":"One"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+> {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2aa9a-8670-7f80-bb5a-722a4891c8a8","turnId":""}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 TurnEnded(Stopped)
-> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa50-fa6f-7c61-ab1d-60df2d6bde28","input":[{"type":"text","text":"Two"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-8670-7f80-bb5a-722a4891c8a8","input":[{"type":"text","text":"Two"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #1 Running Text("One.")

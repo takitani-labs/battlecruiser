@@ -15,8 +15,9 @@ use std::fmt::Write;
 pub(crate) struct Items {
     paths: Paths,
     pub main: String,
-    /// Whether it has a turn.
+    /// Whether it has a turn, and how many it had.
     pub open: bool,
+    pub turn: u64,
     next: u64,
     texts: Vec<Text>,
     pub(crate) rows: BTreeMap<Key, Row>,
@@ -63,6 +64,7 @@ impl Items {
             paths,
             main: String::new(),
             open: false,
+            turn: 0,
             next: 0,
             texts: vec![],
             rows: BTreeMap::new(),
@@ -244,6 +246,7 @@ impl Items {
                 parent,
                 tool,
                 phase: self.phase(thread),
+                turn: self.origin(thread),
             };
             self.rows.insert(key, row);
             self.tell_background(cx);

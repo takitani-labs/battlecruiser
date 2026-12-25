@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa6b-78b3-7c33-b391-002aef1c0316")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa6b-78b3-7c33-b391-002aef1c0316","input":[{"type":"text","text":"Delegate"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2aa9a-b4fa-71d0-bbed-fea381df23a8")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-b4fa-71d0-bbed-fea381df23a8","input":[{"type":"text","text":"Delegate"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running spawn_agent Agent ("Agent: outer", "", "") |
@@ -20,4 +20,31 @@ Read(00000000-0000-4000-8000-000000000001)
 #1 Done spawn_agent Agent ("Agent: outer", "", "1 call") | Markdown "Inner says 3."
 #6 Running Text("Good.")
 #6 Done Text("Good.")
+TurnEnded(Completed)
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-b4fa-71d0-bbed-fea381df23a8","input":[{"type":"text","text":"Again"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000002)
+#7 Done send_message Other ("Message", "outer", "") |
+#8 Running spawn_agent Agent ("Agent: outer", "", "") |
+#9 in #8 Done send_message Other ("Message", "inner", "") |
+#10 in #8 Running spawn_agent Agent ("Agent: inner", "", "") |
+#11 in #10 Running Text("3 again")
+#11 in #10 Done Text("3 again")
+#10 in #8 Done spawn_agent Agent ("Agent: inner", "", "0 calls") | Markdown "3 again"
+#12 in #8 Running Text("Still 3.")
+#12 in #8 Done Text("Still 3.")
+#8 Done spawn_agent Agent ("Agent: outer", "", "1 call") | Markdown "Still 3."
+#13 Running Text("Good again.")
+#13 Done Text("Good again.")
+TurnEnded(Completed)
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-b4fa-71d0-bbed-fea381df23a8","input":[{"type":"text","text":"Ask the inner one"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000003)
+#14 Done send_message Other ("Message", "inner", "") |
+#15 Running spawn_agent Agent ("Agent: inner", "", "") |
+#16 in #15 Running Text("Me alone: 3")
+#16 in #15 Done Text("Me alone: 3")
+#15 Done spawn_agent Agent ("Agent: inner", "", "0 calls") | Markdown "Me alone: 3"
+#17 Running Text("All good.")
+#17 Done Text("All good.")
 TurnEnded(Completed)

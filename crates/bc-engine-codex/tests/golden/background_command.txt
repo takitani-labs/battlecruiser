@@ -3,38 +3,38 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa4b-9e74-71e0-9779-a8d4faa62cc4")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4","input":[{"type":"text","text":"Serve"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2aa9a-8644-73a2-8170-7649b66544c2")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2","input":[{"type":"text","text":"Serve"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running commandExecution Command ("Run", "echo up; sleep 3; echo down", "") | Command "echo up; sleep 3; echo down"
 #2 Running Text("It runs on.")
 #2 Done Text("It runs on.")
-> {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4"}}
+> {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2"}}
 Background(["echo up; sleep 3; echo down"])
 TurnEnded(Completed)
 #1 Done commandExecution Command ("Run", "echo up; sleep 3; echo down", "") | Command "echo up; sleep 3; echo down" Output "up\ndown\n"
 Background([])
-> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4","input":[{"type":"text","text":"Another"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2","input":[{"type":"text","text":"Another"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #3 Running commandExecution Command ("Run", "echo mine; sleep 30", "") | Command "echo mine; sleep 30"
 #4 Running Text("Another one.")
 #4 Done Text("Another one.")
-> {"id":7,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4"}}
+> {"id":7,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2"}}
 Background(["echo mine; sleep 30"])
 TurnEnded(Completed)
-> {"id":8,"method":"turn/start","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4","input":[{"type":"text","text":"A third"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+> {"id":8,"method":"turn/start","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2","input":[{"type":"text","text":"A third"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000003)
 #5 Running commandExecution Command ("Run", "echo third; sleep 30", "") | Command "echo third; sleep 30"
-> {"id":9,"method":"turn/interrupt","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4","turnId":"01a2aa4b-c088-7ca1-b846-88d8ac6563df"}}
-> {"id":10,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4"}}
+> {"id":9,"method":"turn/interrupt","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2","turnId":"01a2aa9a-960e-7351-aeed-1742838f33ad"}}
+> {"id":10,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2"}}
 #5 Stopped commandExecution Command ("Run", "echo third; sleep 30", "")
 TurnEnded(Stopped)
-> {"id":11,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4","processId":"70654"}}
+> {"id":11,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2","processId":"70735"}}
 #5 Stopped commandExecution Command ("Run", "echo third; sleep 30", "") | Command "echo third; sleep 30" Output "third\n"
-> {"id":12,"method":"turn/start","params":{"threadId":"01a2aa4b-9e74-71e0-9779-a8d4faa62cc4","input":[{"type":"text","text":"Still there?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
+> {"id":12,"method":"turn/start","params":{"threadId":"01a2aa9a-8644-73a2-8170-7649b66544c2","input":[{"type":"text","text":"Still there?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000004"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000004)
 #6 Running Text("Fine.")

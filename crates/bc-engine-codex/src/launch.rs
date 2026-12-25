@@ -46,11 +46,12 @@ impl Engine for Codex {
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
         let person = var(&spec.env, "HOME").map(Path::new);
         let program = find_program("codex", "BATTLECRUISER_CODEX", &[], &spec.env)?;
+        let settings = settings(&spec.home);
         let mut config = Map::new();
         if let Some(effort) = spec.effort {
             config.insert("model_reasoning_effort".into(), effort.into());
         }
-        if settings(&spec.home).model_reasoning_summary.is_none() {
+        if settings.model_reasoning_summary.is_none() {
             config.insert("model_reasoning_summary".into(), "auto".into());
         }
         let elsewhere = spec
@@ -67,6 +68,7 @@ impl Engine for Codex {
                 resume: spec.resume,
                 path: elsewhere.map(|path| path.to_string_lossy().into_owned()),
                 model: spec.model,
+                provider: text(settings.model_provider).unwrap_or("openai".into()),
                 config: Value::Object(config),
             },
         );
@@ -76,7 +78,9 @@ impl Engine for Codex {
         Ok(Session {
             launch: Launch {
                 program,
-                args: vec!["app-server".into()],
+                args: ["app-server", "-c", "analytics.enabled=false"]
+                    .map(Into::into)
+                    .into(),
                 cwd: spec.cwd,
                 env,
             },
@@ -102,6 +106,7 @@ fn homes(person: &Path) -> Vec<(String, PathBuf)> {
 #[serde(default)]
 struct Settings {
     model: Option<toml::Value>,
+    model_provider: Option<toml::Value>,
     model_reasoning_effort: Option<toml::Value>,
     model_reasoning_summary: Option<toml::Value>,
 }

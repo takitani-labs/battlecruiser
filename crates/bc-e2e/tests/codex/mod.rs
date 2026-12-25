@@ -7,7 +7,7 @@ const CODEX: &str = env!("CARGO_BIN_EXE_fake-codex");
 const PERSONAL: &str = ".codex-profiles/a-personal";
 const CLIENT: &str = ".codex-profiles/client";
 /// The conversation that the recordings of "resume" go on with.
-const SESSION: &str = "01a2aa4c-342c-7f80-bb39-8bba360bf9ab";
+const SESSION: &str = "01a2aa9a-9ec6-71e0-8382-8ab9899a3941";
 
 fn start(fixture: &str) -> (Home, Window) {
     let mut home = Home::new("");
@@ -64,7 +64,8 @@ fn a_conversation_goes_on_in_a_new_process_and_with_another_account() {
     let launch: Value =
         serde_json::from_str(&home.read(&format!("{PERSONAL}/launch.json"))).unwrap();
     let project = home.path("project");
-    assert_eq!(launch, json!({"cwd":project,"args":["app-server"]}));
+    let args = ["app-server", "-c", "analytics.enabled=false"];
+    assert_eq!(launch, json!({"cwd":project,"args":args}));
     process_ended(&home, 1);
 
     home.write(&format!("{PERSONAL}/fixture"), "resume");

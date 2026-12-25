@@ -3,8 +3,8 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa4e-4a38-7b20-8280-968508f99271")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4e-4a38-7b20-8280-968508f99271","input":[{"type":"text","text":"Set it up"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2aa9a-87c2-7d41-8a5b-cd92db7bcb21")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-87c2-7d41-8a5b-cd92db7bcb21","input":[{"type":"text","text":"Set it up"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Done request_user_input Question ("2 questions", "", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs\n- [ ] Spaces\n\nWhat name?\n\n"
@@ -13,13 +13,13 @@ Asked { ask: "call_0001", what: Questions([Question { header: "", text: "Tabs or
 +2 " tabs."
 #2 Done Text("I go on with tabs.")
 TurnEnded(Completed)
-> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa4e-4a38-7b20-8280-968508f99271","input":[{"type":"text","text":"Tabs or spaces?\nSpaces\n\nWhat name?\ndemo"}]}}
+> {"id":5,"method":"turn/start","params":{"threadId":"01a2aa9a-87c2-7d41-8a5b-cd92db7bcb21","input":[{"type":"text","text":"Tabs or spaces?\nSpaces\n\nWhat name?\ndemo"}]}}
 #1 Done request_user_input Question ("2 questions", "Spaces; demo", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs\n- [x] Spaces\n\nWhat name?\n\n\ndemo\n"
 TurnStarted { by_agent: false }
 #3 Running Text("Spaces then.")
 #3 Done Text("Spaces then.")
 TurnEnded(Completed)
-> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa4e-4a38-7b20-8280-968508f99271","input":[{"type":"text","text":"And the colour?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
+> {"id":6,"method":"turn/start","params":{"threadId":"01a2aa9a-87c2-7d41-8a5b-cd92db7bcb21","input":[{"type":"text","text":"And the colour?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #4 Done request_user_input Question ("Question", "", "") | Markdown "Which colour?\n\n- [ ] Red\n- [ ] Blue\n"
@@ -27,7 +27,7 @@ Asked { ask: "call_0008", what: Questions([Question { header: "", text: "Which c
 #5 Running Text("I wait.")
 #5 Done Text("I wait.")
 TurnEnded(Completed)
-> {"id":7,"method":"turn/start","params":{"threadId":"01a2aa4e-4a38-7b20-8280-968508f99271","input":[{"type":"text","text":"Go on"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
+> {"id":7,"method":"turn/start","params":{"threadId":"01a2aa9a-87c2-7d41-8a5b-cd92db7bcb21","input":[{"type":"text","text":"Go on"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000003)
 #6 Done Text("**Half** of it is done.")

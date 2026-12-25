@@ -3,16 +3,16 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
-Session("01a2aa4b-fbea-7e23-9461-70e6a351f218")
-> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa4b-fbea-7e23-9461-70e6a351f218","input":[{"type":"text","text":"Clean up"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+Session("01a2aa9a-8e66-7141-b2aa-08a1f2da483b")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-8e66-7141-b2aa-08a1f2da483b","input":[{"type":"text","text":"Clean up"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running commandExecution Command ("Run", "rm -rf /home/me/demo/gone; echo removed", "") | Command "rm -rf /home/me/demo/gone; echo removed"
-Asked { ask: "0 01a2aa4b-fc01-76b0-8aa1-1749a4ed4d76", what: Approval { title: "Run a command", subject: "rm -rf /home/me/demo/gone; echo removed", reason: "" } }
+Asked { ask: "0 01a2aa9a-8e79-7e20-a58a-c0cde376c41f", what: Approval { title: "Run a command", subject: "rm -rf /home/me/demo/gone; echo removed", reason: "" } }
 > {"id":0,"result":{"decision":"accept"}}
 #1 Done commandExecution Command ("Run", "rm -rf /home/me/demo/gone; echo removed", "") | Command "rm -rf /home/me/demo/gone; echo removed" Output "removed\n"
 #2 Running commandExecution Command ("Run", "rm -rf /home/me/demo/gone", "") | Command "rm -rf /home/me/demo/gone"
-Asked { ask: "1 01a2aa4b-fc01-76b0-8aa1-1749a4ed4d76", what: Approval { title: "Run a command", subject: "rm -rf /home/me/demo/gone", reason: "" } }
+Asked { ask: "1 01a2aa9a-8e79-7e20-a58a-c0cde376c41f", what: Approval { title: "Run a command", subject: "rm -rf /home/me/demo/gone", reason: "" } }
 > {"id":1,"result":{"decision":"decline"}}
 #2 Failed commandExecution Command ("Run", "rm -rf /home/me/demo/gone", "denied") | Command "rm -rf /home/me/demo/gone"
 #3 Running Text("Done.")

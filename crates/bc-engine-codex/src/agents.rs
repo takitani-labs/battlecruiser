@@ -2,7 +2,7 @@ use crate::{
     items::Items,
     list, nonempty,
     rpc::Rpc,
-    running::Row,
+    running::{Phase, Row},
     string,
     tools::{self, Shown},
 };
@@ -14,9 +14,10 @@ use serde_json::Value;
 pub(crate) struct Agent {
     name: String,
     task: String,
-    /// The thread of whoever began it, and the row that its own rows go under.
+    /// The thread of whoever told it something last, and the row that its next one goes under.
     of: String,
     parent: Option<Key>,
+    pub turn: u64,
     /// The last one.
     pub row: Key,
     pub runs: bool,
@@ -32,6 +33,7 @@ impl Agent {
             task: task.into(),
             of: of.into(),
             parent,
+            turn: 0,
             row: Key(0),
             runs: false,
             calls: 0,
@@ -69,7 +71,7 @@ impl Items {
         let name = path.rsplit('/').next().unwrap_or(path);
         match string(item, "kind") {
             "started" => self.agent(thread, child, name, "", cx),
-            "interacted" => self.message(thread, name, "", cx),
+            "interacted" => self.message(thread, child, name, "", cx),
             _ => {}
         }
     }
@@ -93,7 +95,7 @@ impl Items {
             ("sendInput" | "sendMessage" | "followupTask", Some(child)) => {
                 let agent = self.agents.get(child);
                 let name = agent.map(|a| a.name.clone()).unwrap_or_default();
-                self.message(thread, &name, words, cx);
+                self.message(thread, child, &name, words, cx);
             }
             _ => {}
         }
@@ -106,9 +108,14 @@ impl Items {
         }
     }
 
-    fn message(&mut self, thread: &str, to: &str, words: &str, cx: &mut Cx) {
-        let tool = tools::tool("send_message", ToolKind::Other, "Message", to);
+    fn message(&mut self, thread: &str, child: &str, name: &str, words: &str, cx: &mut Cx) {
+        let tool = tools::tool("send_message", ToolKind::Other, "Message", name);
         self.row(thread, tool, Status::Done, words, cx);
+        if let Some(parent) = self.place(thread)
+            && let Some(agent) = self.agents.get_mut(child)
+        {
+            (agent.of, agent.parent) = (thread.into(), parent);
+        }
     }
 
     fn row(&mut self, thread: &str, tool: Tool, status: Status, words: &str, cx: &mut Cx) {
@@ -160,12 +167,14 @@ impl Items {
     fn begin(&mut self, child: &str, mut agent: Agent, cx: &mut Cx) {
         let key = self.key();
         (agent.row, agent.runs) = (key, true);
+        agent.turn = self.origin(&agent.of);
         let row = Row {
             thread: agent.of.clone(),
             id: child.into(),
             parent: agent.parent,
             tool: agent.tool(),
             phase: self.phase(&agent.of),
+            turn: agent.turn,
         };
         cx.events.push(Event::Item {
             key,
@@ -191,7 +200,10 @@ impl Items {
 
     pub fn agent_ended(&mut self, child: &str, turn: &Value, rpc: &mut Rpc, cx: &mut Cx) {
         let state = string(turn, "status");
-        self.end(child, state == "interrupted", false, rpc, cx);
+        // What it began after the stop is stopped with it.
+        let row = self.agents.get(child).and_then(|a| self.rows.get(&a.row));
+        let killed = row.is_some_and(|row| row.phase == Phase::Killed);
+        self.end(child, state == "interrupted", killed, rpc, cx);
         let Some(agent) = self.agents.get_mut(child) else {
             return;
         };

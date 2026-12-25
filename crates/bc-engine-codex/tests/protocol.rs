@@ -222,24 +222,30 @@ fn a_stop_before_the_turn_has_an_id() {
 
 #[test]
 fn a_session_that_does_not_open_says_why() {
-    let agent = |message: &str| Failure::Agent {
-        message: message.into(),
+    let agent = |text: &str| Failure::Agent {
+        message: text.into(),
     };
-    for (at, message, failure) in [
+    for (at, text, failure) in [
         (1, "Not initialized", agent("Not initialized")),
         (3, "no rollout found for thread id x", Failure::NoSession),
         (3, "invalid session id: x", Failure::NoSession),
-        (3, "config is broken", agent("config is broken")),
+        (3, "Not now", agent("Not now")),
+        (
+            3,
+            "failed to load configuration: /home/me/c.toml:1:7: invalid type: string \"TOKEN=x\", expected a map",
+            agent("Codex cannot read the settings of this account."),
+        ),
     ] {
         let mut wire = common::wire(resumed());
         let w = wire.as_mut();
         w.open(&mut Cx::default());
-        tell(w, message_waiting());
+        tell(w, message(1));
         if at == 3 {
             line(w, json!({"id":1,"result":{}}));
         }
-        let error = json!({"id":at,"error":{"code":-32600,"message":message}});
-        assert_eq!(hear(w, error), [Event::TurnEnded(Outcome::Failed(failure))]);
+        let error = json!({"id":at,"error":{"code":-32600,"message":text}});
+        let failed = Event::TurnEnded(Outcome::Failed(failure));
+        assert_eq!(hear(w, error), [failed, unread(1)]);
     }
     let mut wire = common::opened(spec());
     let w = wire.as_mut();
@@ -253,8 +259,23 @@ fn a_session_that_does_not_open_says_why() {
     );
 }
 
-fn message_waiting() -> Command {
-    message(1)
+#[test]
+fn a_message_refused_before_the_turn_of_another_leaves_that_one_alone() {
+    let refused = |call| json!({"id":call,"error":{"message":"No"}});
+    let mut wire = common::opened(spec());
+    let w = wire.as_mut();
+    let (first, second) = (send(w, 1), send(w, 2));
+    assert_eq!(hear(w, accepted(&first, "one")), []);
+    assert_eq!(hear(w, refused(second)), [unread(2)]);
+    assert_eq!(hear(w, started("one")), [BEGUN]);
+
+    let mut wire = common::opened(spec());
+    let w = wire.as_mut();
+    let (first, second) = (send(w, 1), send(w, 2));
+    assert_eq!(hear(w, refused(first)), [unread(1)]);
+    let message = "No".into();
+    let failed = Event::TurnEnded(Outcome::Failed(Failure::Agent { message }));
+    assert_eq!(hear(w, refused(second)), [failed, unread(2)]);
 }
 
 #[test]
@@ -417,7 +438,7 @@ fn questions_that_the_agent_does_not_wait_for_outlive_the_turn() {
             json!({"type":"agentMessage","id":id,"text":"","delivery":"async","questions":questions}),
         )
     };
-    for id in ["q1", "q2"] {
+    for id in ["q1", "q2", "q3"] {
         assert!(matches!(
             hear(w, asked(id)).as_slice(),
             [
@@ -442,26 +463,31 @@ fn questions_that_the_agent_does_not_wait_for_outlive_the_turn() {
     assert!(lines.is_empty());
     assert_eq!(row(events.pop()).2, "declined");
 
-    let reply = Command::Answer {
-        ask: "q2".into(),
-        answer: choices(&[&["B"], &[]]),
-    };
-    let (_, lines) = tell(w, reply);
-    assert_eq!(
-        lines[0]["params"],
-        json!({"threadId":"main","input":[{"type":"text","text":"Which?\nB"}]})
-    );
-    hear(w, accepted(&lines[0]["id"], "two"));
-    assert_eq!(hear(w, started("two")), [BEGUN]);
-    let own = item(
-        false,
-        json!({"type":"userMessage","id":"m","clientId":null}),
-    );
-    assert_eq!(hear(w, own), []);
-    assert_eq!(
-        hear(w, ended("two", "completed")),
-        [Event::TurnEnded(Outcome::Completed)]
-    );
+    let mut calls = vec![];
+    for ask in ["q2", "q3"] {
+        let reply = Command::Answer {
+            ask: ask.into(),
+            answer: choices(&[&["B"], &[]]),
+        };
+        let (_, lines) = tell(w, reply);
+        assert_eq!(
+            lines[0]["params"],
+            json!({"threadId":"main","input":[{"type":"text","text":"Which?\nB"}]})
+        );
+        calls.push(lines[0]["id"].clone());
+    }
+    for (call, turn) in calls.iter().zip(["two", "three"]) {
+        hear(w, accepted(call, turn));
+        assert_eq!(hear(w, started(turn)), [BEGUN]);
+        for done in [false, true] {
+            let own = json!({"type":"userMessage","id":"m","clientId":null});
+            assert_eq!(hear(w, item(done, own)), []);
+        }
+        assert_eq!(
+            hear(w, ended(turn, "completed")),
+            [Event::TurnEnded(Outcome::Completed)]
+        );
+    }
 }
 
 #[test]
@@ -683,17 +709,40 @@ fn notices_are_told_once_and_not_again_by_the_next_process() {
     assert_eq!(hear(w, warning("Careful")), [said(2, "Careful")]);
     assert_eq!(hear(w, warning("Careful")), []);
 
-    let mut wire = common::opened(resumed());
+    let mut wire = common::wire(resumed());
     let w = wire.as_mut();
+    w.open(&mut Cx::default());
+    line(w, json!({"id":1,"result":{}}));
     assert_eq!(hear(w, old.clone()), []);
-    send(w, 1);
-    hear(w, started("one"));
+    hear(w, json!({"id":3,"result":{"thread":{"id":"main"}}}));
     assert_eq!(hear(w, old), []);
     let rerouted = json!({"fromModel":"a","toModel":"b","reason":"highRiskCyberActivity"});
     assert_eq!(
         hear(w, note("model/rerouted", rerouted)),
         [said(1, "b answers instead of a.")]
     );
+}
+
+#[test]
+fn a_mistake_in_the_settings_is_told_by_its_place_and_not_quoted() {
+    let mut wire = common::opened(spec());
+    let told = |range: Value| {
+        json!({"method":"configWarning","params":{
+            "summary":"Invalid configuration","details":"/home/me/c.toml:3:7: string \"TOKEN=x\"",
+            "path":"/home/me/c.toml","range":range
+        }})
+    };
+    let events = hear(wire.as_mut(), told(json!({"start":{"line":3,"column":7}})));
+    let [
+        Event::Item {
+            content: Content::Notice(Notice::Said { text, .. }),
+            ..
+        },
+    ] = events.as_slice()
+    else {
+        panic!("{events:?}")
+    };
+    assert_eq!(text, "Invalid configuration\n/home/me/c.toml, line 3");
 }
 
 #[test]
@@ -744,6 +793,34 @@ fn unrecorded_a_command_that_codex_lost_does_not_stay_in_the_background() {
         hear(w, command("b", true)).as_slice(),
         [Event::Item { status: Status::Done, .. }, Event::Background(none)] if none.is_empty()
     ));
+}
+
+#[test]
+fn unrecorded_what_an_agent_begins_after_the_stop_is_stopped_too() {
+    let of_child = |mut frame: Value| {
+        frame["params"]["threadId"] = "child".into();
+        frame
+    };
+    let spawned = json!({
+        "type":"subAgentActivity","id":"s","kind":"started","agentThreadId":"child","agentPath":"/root/look"
+    });
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, item(true, spawned));
+    tell(w, Command::Interrupt);
+    let (_, lines) = line(w, ended("one", "interrupted"));
+    assert_eq!(lines[0]["method"], "turn/interrupt");
+    assert_eq!(lines[0]["params"]["threadId"], "child");
+    hear(w, of_child(command("late", false)));
+    let (events, lines) = line(w, of_child(ended("two", "interrupted")));
+    assert!(!events.iter().any(|e| matches!(e, Event::Background(_))));
+    let running = json!({"data":[{"itemId":"late","processId":"7"}],"nextCursor":null});
+    let (_, lines) = line(w, json!({"id":lines[0]["id"],"result":running}));
+    assert_eq!(lines[0]["method"], "thread/backgroundTerminals/terminate");
+    assert_eq!(
+        lines[0]["params"],
+        json!({"threadId":"child","processId":"7"})
+    );
 }
 
 #[test]

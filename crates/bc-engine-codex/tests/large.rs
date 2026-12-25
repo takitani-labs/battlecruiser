@@ -35,7 +35,11 @@ fn an_output_that_codex_cut_is_no_file_with_line_numbers() {
     let end = "a line\n".repeat((1 << 19) / 7);
     let cut = format!("{end}\n... 1640319 bytes omitted ...\n{end}a line\na line\n");
     assert!(cut.len() > 1 << 20);
-    for (output, format) in [(&cut, Format::Output), (&end, Format::Source { from: 1 })] {
+    let total = Some(cut.len() as u64 + 1_640_319);
+    for (output, format, total) in [
+        (&cut, Format::Output, total),
+        (&end, Format::Source { from: 1 }, None),
+    ] {
         let mut wire = opened();
         let item = json!({
             "type":"commandExecution","id":"x","command":"bash -lc 'cat big.txt'","status":"completed",
@@ -45,6 +49,7 @@ fn an_output_that_codex_cut_is_no_file_with_line_numbers() {
         let parts = parts(feed(wire.as_mut(), "item/completed", json!({"item":item})));
         let part = parts.last().unwrap();
         assert_eq!((part.format, &part.text), (format, output));
+        assert_eq!(part.total, total);
     }
 }
 

@@ -8,6 +8,7 @@ use crate::{
 use bc_engine::{Cx, Event, Key};
 use bc_proto::{Content, Status, Tool, ToolKind};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// A row whose call has not ended.
 pub(crate) struct Row {
@@ -16,6 +17,8 @@ pub(crate) struct Row {
     pub parent: Option<Key>,
     pub tool: Tool,
     pub phase: Phase,
+    /// Its origin: the turn in the person's thread that led to it, also through agents.
+    pub turn: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -66,6 +69,11 @@ impl Items {
         if open { Phase::Turn } else { Phase::After }
     }
 
+    /// Of what begins in this thread.
+    pub fn origin(&self, thread: &str) -> u64 {
+        self.agents.get(thread).map_or(self.turn, |a| a.turn)
+    }
+
     pub fn finish(&mut self, key: Key, shown: Shown, cx: &mut Cx) {
         let Some(row) = self.rows.remove(&key) else {
             return;
@@ -99,45 +107,44 @@ impl Items {
     }
 
     /// The turn of `thread` is over. Codex leaves its commands and its agents running, also after a stop. `kill` ends
-    /// those that this turn began, because a stop is meant for them too.
+    /// everything with the same origin, because a stop is meant for all of it.
     pub fn end(&mut self, thread: &str, stopped: bool, kill: bool, rpc: &mut Rpc, cx: &mut Cx) {
-        let mut threads = vec![thread.to_owned()];
-        let mut agents = false;
-        while let Some(thread) = threads.pop() {
-            if stopped {
-                self.stop_texts(&thread, cx);
+        if stopped {
+            self.stop_texts(thread, cx);
+        } else {
+            self.forget_texts(thread, cx);
+        }
+        self.end_plan(thread);
+        let turn = self.origin(thread);
+        let (mut commands, mut agents) = (BTreeSet::new(), vec![]);
+        for (key, row) in &mut self.rows {
+            let agent = row.tool.kind == ToolKind::Agent;
+            if kill && row.turn == turn && matches!(row.phase, Phase::Turn | Phase::After) {
+                row.phase = Phase::Killed;
+                row.stop(*key, cx);
+                if agent {
+                    rpc.call("turn/interrupt", json!({"threadId":row.id,"turnId":""}), cx);
+                    agents.push(row.id.clone());
+                }
+            } else if row.thread != thread || row.phase != Phase::Turn {
+                continue;
+            } else if agent || row.is_command() {
+                row.phase = Phase::After;
             } else {
-                self.forget_texts(&thread, cx);
+                row.phase = Phase::Missing;
+                row.stop(*key, cx);
             }
-            self.end_plan(&thread);
-            let mut commands = false;
-            for (key, row) in &mut self.rows {
-                let ends = row.phase == Phase::Turn || (agents && row.phase == Phase::After);
-                if row.thread != thread || !ends {
-                    continue;
-                }
-                let agent = row.tool.kind == ToolKind::Agent;
-                if kill {
-                    row.phase = Phase::Killed;
-                    row.stop(*key, cx);
-                    if agent {
-                        rpc.call("turn/interrupt", json!({"threadId":row.id,"turnId":""}), cx);
-                        threads.push(row.id.clone());
-                    }
-                } else if agent || row.is_command() {
-                    row.phase = Phase::After;
-                } else {
-                    row.phase = Phase::Missing;
-                    row.stop(*key, cx);
-                }
-                commands |= row.is_command();
+            if row.is_command() {
+                commands.insert(row.thread.clone());
             }
-            agents = kill;
-            if commands {
-                let params = json!({"threadId":thread});
-                let method = "thread/backgroundTerminals/list";
-                rpc.ask(Sent::Commands(thread), method, params, cx);
-            }
+        }
+        for agent in agents {
+            self.stop_texts(&agent, cx);
+        }
+        for thread in commands {
+            let params = json!({"threadId":thread});
+            let method = "thread/backgroundTerminals/list";
+            rpc.ask(Sent::Commands(thread), method, params, cx);
         }
         self.tell_background(cx);
     }

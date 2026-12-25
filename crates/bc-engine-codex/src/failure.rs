@@ -73,6 +73,12 @@ pub(crate) fn not_opened(error: &Value) -> Failure {
     if message.starts_with("no rollout found") || message.starts_with("invalid session id") {
         return Failure::NoSession;
     }
+    // The rest quotes the settings.
+    if message.starts_with("failed to load configuration") {
+        return Failure::Agent {
+            message: "Codex cannot read the settings of this account.".into(),
+        };
+    }
     Failure::Agent {
         message: message.into(),
     }

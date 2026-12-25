@@ -1,0 +1,23 @@
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0"},"capabilities":{"experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":["item/commandExecution/outputDelta","item/fileChange/patchUpdated","item/reasoning/textDelta","turn/diff/updated"]}}}
+> {"method":"initialized"}
+> {"id":2,"method":"model/list","params":{}}
+> {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
+Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Session("01a2aa9a-b8b6-78d3-b377-814789610838")
+> {"id":4,"method":"turn/start","params":{"threadId":"01a2aa9a-b8b6-78d3-b377-814789610838","input":[{"type":"text","text":"Use a helper"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
+#1 Done Notice(Said { warning: true, text: "Model metadata for `gpt-5.4` not found. Defaulting to fallback metadata; this can degrade performance and cause issues." })
+TurnStarted { by_agent: false }
+Read(00000000-0000-4000-8000-000000000001)
+#2 Running spawn_agent Agent ("Agent: Take long", "", "") | Markdown "Take long"
+#3 in #2 Running commandExecution Command ("Run", "echo sub; sleep 40", "") | Command "echo sub; sleep 40"
+#4 in #2 Running commandExecution Command ("Run", "echo waits; sleep 41", "") | Command "echo waits; sleep 41"
+> {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2aa9a-b9d5-7372-872a-9d465f6d2b4e"}}
+Background(["echo sub; sleep 40", "echo waits; sleep 41"])
+#2 Stopped spawn_agent Agent ("Agent: Take long", "", "2 calls") | Markdown "Take long"
+#3 in #2 Stopped commandExecution Command ("Run", "echo sub; sleep 40", "")
+#4 in #2 Stopped commandExecution Command ("Run", "echo waits; sleep 41", "")
+Background([])
+#4 in #2 Failed commandExecution Command ("Run", "echo waits; sleep 41", "failed") | Command "echo waits; sleep 41" Output "waits\n"
+#5 Running Text("Closed.")
+#5 Done Text("Closed.")
+TurnEnded(Completed)

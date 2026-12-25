@@ -27,8 +27,13 @@ fn first_line(script: &str) -> Option<u32> {
     }
 }
 
-/// Of more, Codex takes out the middle and says so in its place.
+/// Of more, Codex takes out the middle and says how much in its place.
 const WHOLE: usize = 1 << 20;
+
+fn taken_out(output: &str) -> Option<u64> {
+    let (before, _) = output.split_once(" bytes omitted ...")?;
+    before.rsplit_once(' ')?.1.parse().ok()
+}
 
 pub(crate) fn show(item: &Value, done: bool, paths: &Paths, shown: &mut Shown) {
     let Shown {
@@ -61,7 +66,8 @@ pub(crate) fn show(item: &Value, done: bool, paths: &Paths, shown: &mut Shown) {
         }
     }
     let output = string(item, "aggregatedOutput");
-    let from = first_line(&script).filter(|_| tool.kind == ToolKind::Read && output.len() <= WHOLE);
+    let cut = output.len() > WHOLE;
+    let from = first_line(&script).filter(|_| tool.kind == ToolKind::Read && !cut);
     let whole = script.starts_with("cat ");
     if from.is_none() || *status == Status::Failed {
         add(parts, Format::Command, script);
@@ -92,5 +98,10 @@ pub(crate) fn show(item: &Value, done: bool, paths: &Paths, shown: &mut Shown) {
         }
         None => Format::Output,
     };
+    let out = taken_out(&output).filter(|_| cut);
+    let total = out.map(|out| out.saturating_add(output.len() as u64));
     add(parts, format, output);
+    if let Some(part) = parts.last_mut() {
+        part.total = total;
+    }
 }
