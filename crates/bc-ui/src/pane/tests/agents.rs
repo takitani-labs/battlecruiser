@@ -404,13 +404,15 @@ fn the_thumb_of_a_long_approval_is_where_the_reader_is_or_not_there(cx: &mut Tes
     for (files, thumb) in [(400, true), (1000, true), (1001, false), (5000, false)] {
         let mut ui = open(cx, account("Kimi", vec![]), running(edits(files, "Why.")));
         small(&mut ui);
+        ui.keys("ctrl-j pagedown pagedown");
+        let mut top = || ui.update(|p, _, _| p.long().unwrap().logical_scroll_top().item_ix);
+        let expected = if thumb { files / 2 } else { top() };
         let words = ui.cx.debug_bounds("words").unwrap();
         // A press on the track goes to that part of all lines.
         let track = gpui::point(words.right() - px(6.), words.center().y);
         ui.cx.simulate_click(track, Modifiers::default());
         ui.cx.run_until_parked();
         let top = ui.update(|p, _, _| p.long().unwrap().logical_scroll_top().item_ix);
-        let expected = if thumb { files / 2 } else { 0 };
         assert!(top.abs_diff(expected) < 20, "{files}: {top}");
     }
 }

@@ -214,6 +214,12 @@ fn a_thread_that_comes_back_to_an_agent_goes_on_where_that_was() {
         let at = args.iter().position(|arg| arg == "--resume");
         at.map(|at| args[at + 1].clone())
     };
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    // The accounts of Claude alone share what they know.
+    let shares: Vec<_> = shell.accounts.iter().map(|a| a.shares).collect();
+    assert_eq!(shares, [true, false, false, false, false, false, false]);
     w.start(&home);
     let t = ended(&mut w, T, 1);
     assert_eq!(super::text(&t), "pong");

@@ -18,18 +18,13 @@ const MEASURED: usize = 1000;
 pub(super) struct Long {
     text: SharedString,
     lines: Vec<Range<usize>>,
-    /// The rows of the list before them.
-    before: usize,
     pub list: ListState,
     pub thumb: bool,
 }
 
 impl Long {
     pub fn new(ask: &Ask) -> Option<Self> {
-        let Ask::Approval {
-            subject, reason, ..
-        } = ask
-        else {
+        let Ask::Approval { subject, .. } = ask else {
             return None;
         };
         let lines: Vec<_> = chunks(subject, 1).map(|(line, _)| line).collect();
@@ -38,12 +33,10 @@ impl Long {
             return None;
         }
         let thumb = !more_than(MEASURED);
-        let before = usize::from(!reason.is_empty());
-        let list = ListState::new(before + lines.len(), ListAlignment::Top, px(200.));
+        let list = ListState::new(1 + lines.len(), ListAlignment::Top, px(200.));
         Some(Self {
             text: subject.clone().into(),
             lines,
-            before,
             list: if thumb { list.measure_all() } else { list },
             thumb,
         })
@@ -65,7 +58,7 @@ impl Long {
 impl Card {
     fn row(&self, row: usize, cx: &Context<Pane>) -> Option<Div> {
         let long = self.long.as_ref()?;
-        let Some(row) = row.checked_sub(long.before) else {
+        let Some(row) = row.checked_sub(1) else {
             return Some(self.reason(cx)?.pr(px(GUTTER)));
         };
         let line = long.lines.get(row)?;

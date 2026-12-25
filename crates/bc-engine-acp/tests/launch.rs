@@ -3,7 +3,8 @@
 use bc_engine::{Cx, Engine, Event, Spec};
 use bc_proto::{Failure, Outcome};
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
@@ -291,36 +292,44 @@ fn any_file_can_have_the_name_of_the_settings_of_opencode() {
     let temp = tempfile::tempdir().unwrap();
     let person = temp.path().join("me");
     write(person.join("bin/opencode"));
-    let settings = temp.path().join("opencode.json");
-    let kept = || {
+    let settings = |project: &str| {
+        let folder = temp.path().join(project);
+        fs::create_dir(&folder).unwrap();
+        folder.join("opencode.json")
+    };
+    let kept = |project: &str| {
         let mut spec = spec(&person, ".local/share/opencode");
-        spec.cwd = temp.path().into();
+        spec.cwd = temp.path().join(project);
         spec.env.push(("HF_TOKEN".into(), "x".into()));
         let env = engine("opencode").session(spec).unwrap().launch.env;
         env.iter().any(|(name, _)| name == "HF_TOKEN")
     };
-    assert!(!kept());
+    let file = settings("file");
+    assert!(!kept("file"));
     let long = |spaces| [" ".repeat(spaces).as_bytes(), key.as_bytes()].concat();
     for (text, reads) in [
-        (key.into(), true),
+        (long(1024 * 1024), false),
+        (long(1000 * 1000), true),
         // It was not saved as UTF-8.
         ([b"{\"name\":\"Jos\xe9\"}", key.as_bytes()].concat(), true),
-        (long(1000 * 1000), true),
-        (long(1024 * 1024), false),
+        (key.into(), true),
     ] {
-        fs::write(&settings, &text).unwrap();
-        assert_eq!(kept(), reads, "{}", text.len());
+        fs::write(&file, &text).unwrap();
+        assert_eq!(kept("file"), reads, "{}", text.len());
     }
-    fs::remove_file(&settings).unwrap();
+    symlink(file, settings("link")).unwrap();
+    assert!(kept("link"));
+    symlink("/dev/zero", settings("endless")).unwrap();
+    assert!(!kept("endless"));
+    let pipe = settings("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
     // A reader and a writer of a pipe wait for each other, so this one waits until the tests are over.
-    let pipe = Command::new("mkfifo").arg(&settings).status().unwrap();
-    assert!(pipe.success());
-    let writer = settings.clone();
-    std::thread::spawn(move || fs::write(writer, key));
-    assert!(!kept());
-    fs::remove_file(&settings).unwrap();
-    symlink("/dev/zero", &settings).unwrap();
-    assert!(!kept());
+    std::thread::spawn(move || {
+        let mut pipe = OpenOptions::new().write(true).open(pipe)?;
+        pipe.write_all(key.as_bytes())
+    });
+    assert!(!kept("pipe"));
 }
 
 #[test]
