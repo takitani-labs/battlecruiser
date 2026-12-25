@@ -163,3 +163,12 @@ fn restart_is_only_offered_for_an_older_daemon(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[test]
+fn the_question_says_what_happens() {
+    let ask = |running| crate::shell::dialog::version(Some(running)).1;
+    for (running, threads) in [(1, "1 thread"), (2, "2 threads")] {
+        let stops = format!("Something runs in {threads}. Restarting the daemon stops it.");
+        assert_eq!(ask(running), format!("{stops} Conversations are kept."));
+    }
+}

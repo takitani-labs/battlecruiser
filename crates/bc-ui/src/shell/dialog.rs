@@ -523,20 +523,19 @@ impl Shell {
     }
 }
 
-fn version(running: Option<u32>) -> (&'static str, String) {
+pub(super) fn version(running: Option<u32>) -> (&'static str, String) {
     match running {
         None => (
             "This window is older than the daemon",
             "Quit and open it again. What is running keeps running.".into(),
         ),
         Some(n) => {
-            let stops = if n == 0 {
-                "Nothing is running.".into()
-            } else {
-                format!(
-                    "Restarting it stops {}.",
-                    counted(n.into(), "running thread")
-                )
+            let stops = match n {
+                0 => "Nothing is running.".into(),
+                _ => format!(
+                    "Something runs in {}. Restarting the daemon stops it.",
+                    counted(n.into(), "thread")
+                ),
             };
             (
                 "The daemon is a different version",

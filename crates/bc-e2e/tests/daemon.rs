@@ -423,15 +423,16 @@ fn single_instance_permissions_greeting_and_idle_stop() {
         ServerMsg::Refused { running: 1, .. }
     ));
     stop.eof();
+    let said = |home: &Home| {
+        let mut stop = home.command();
+        stop.args(["stop", "--if-idle"]);
+        let stop = stop.stderr(std::process::Stdio::piped()).output().unwrap();
+        String::from_utf8(stop.stderr).unwrap()
+    };
+    assert_eq!(said(&home), "Error: Something runs in 1 thread\n");
     home.gate("end");
     w.ended();
-    assert!(
-        home.command()
-            .args(["stop", "--if-idle"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    assert_eq!(said(&home), "");
     home.wait();
 }
 

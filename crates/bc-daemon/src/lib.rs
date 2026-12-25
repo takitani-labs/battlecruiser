@@ -166,7 +166,8 @@ fn stop(path: &Path, if_idle: bool) -> Result<()> {
             Ok(())
         }
         Some(Answer::Refused { running }) => {
-            bail!("The daemon has {running} running threads")
+            let threads = if running == 1 { "thread" } else { "threads" };
+            bail!("Something runs in {running} {threads}")
         }
         _ => bail!("The daemon did not answer the stop request"),
     }
