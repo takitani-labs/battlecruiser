@@ -10,8 +10,8 @@ use bc_proto::terminal::{
 };
 use bc_proto::{CallError, ClientMsg, ErrorCode, encode};
 use gpui::{
-    Bounds, ClipboardItem, EntityInputHandler as _, MouseButton, Pixels, Point, ScrollDelta,
-    ScrollWheelEvent,
+    Bounds, ClipboardItem, EntityInputHandler as _, KeyDownEvent, MouseButton, Pixels, Point,
+    ScrollDelta, ScrollWheelEvent,
 };
 use std::time::Duration;
 
@@ -250,7 +250,7 @@ fn its_key_starts_a_shell_and_everything_typed_arrives_in_order(cx: &mut TestApp
         );
         key(
             cx,
-            "a escape ctrl-c tab shift-tab ctrl-j f6 ctrl-tab ctrl-b shift-up",
+            "a escape ctrl-c tab shift-tab ctrl-j f6 ctrl-/ ctrl-b shift-up",
         );
         assert_eq!(
             host.serve(&app, cx),
@@ -262,7 +262,7 @@ fn its_key_starts_a_shell_and_everything_typed_arrives_in_order(cx: &mut TestApp
                 pressed(Key::Tab, true, false),
                 pressed(Key::Char('j'), false, true),
                 pressed(Key::F(6), false, false),
-                pressed(Key::Tab, false, true),
+                pressed(Key::Char('/'), false, true),
                 pressed(Key::Char('b'), false, true),
                 pressed(Key::Up, true, false),
             ]
@@ -310,6 +310,35 @@ fn composed_letters_arrive_whole(cx: &mut TestAppContext) {
         view.bounds_for_range(0..0, Default::default(), window, cx)
     });
     assert!(at.unwrap().contains(&cell(&app, cx, 6., 2.)));
+}
+
+#[gpui::test]
+fn a_dead_key_alone_sends_nothing(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 3);
+    // As it comes from the desktop. A simulated key would have a character.
+    for dead in ["dead_tilde", "shift-dead_diaeresis", "alt-dead_acute"] {
+        cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(dead).unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+    }
+    assert_eq!(host.serve(&app, cx), []);
+}
+
+#[gpui::test]
+fn the_keys_for_the_next_thread_lead_out_of_a_shell(cx: &mut TestAppContext) {
+    for size in [WIDE, TILED] {
+        for next in ["ctrl-tab", "ctrl-shift-tab"] {
+            let (app, mut host, cx) = running(cx, 3);
+            resize(cx, size);
+            host.serve(&app, cx);
+            focused(cx, TERMINAL);
+            key(cx, next);
+            assert_ne!(app.showing(cx), Some(Showing::Thread(ONE)));
+            assert_eq!(host.serve(&app, cx), [proto::Call::Close], "{next}");
+        }
+    }
 }
 
 #[gpui::test]
