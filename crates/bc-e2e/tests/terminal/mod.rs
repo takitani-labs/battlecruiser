@@ -45,6 +45,14 @@ fn kilobytes(home: &Home) -> u64 {
     number.unwrap().parse().unwrap()
 }
 
+fn refused(home: &Home, message: ClientMsg) {
+    let answer = home.greet(message).message();
+    assert!(
+        matches!(answer, ServerMsg::Refused { running: 1, .. }),
+        "{answer:?}"
+    );
+}
+
 impl Terminal {
     fn open(home: &Home) -> Self {
         let mut terminal = Self {
@@ -120,20 +128,7 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
     // It holds up a stop only while it runs something.
     let line = "sh -c 'trap \"\" HUP; echo front=$$; while :; do sleep 1000; done'";
     let front = b.number("front", line);
-    let mut stop = home.greet(ClientMsg::Stop { if_idle: true });
-    assert!(matches!(
-        stop.message(),
-        ServerMsg::Refused { running: 1, .. }
-    ));
-    // A window of another version does not take the daemon down either.
-    let mut other = home.greet(ClientMsg::Hello {
-        proto: PROTO + 1,
-        build: "other".into(),
-    });
-    assert!(matches!(
-        other.message(),
-        ServerMsg::Refused { running: 1, .. }
-    ));
+    refused(&home, ClientMsg::Stop { if_idle: true });
     home.stop(false);
     // It got a signal that nothing survives.
     until(WAIT, || (gone(shell) && gone(front)).then_some(()));
@@ -160,6 +155,12 @@ fn a_shell_at_its_prompt_ends_with_an_idle_daemon() {
     let mut home = started();
     let mut w = Terminal::open(&home);
     let shell = w.number("shell", "echo shell=$$");
+    w.number("front", "sh -c 'echo front=1; read line'");
+    // This is what a window of another version hears.
+    let (proto, build) = (PROTO + 1, "other".into());
+    refused(&home, ClientMsg::Hello { proto, build });
+    w.run("");
+    w.number("back", "echo back=1");
     home.stop(true);
     assert!(gone(shell));
 }
@@ -186,7 +187,7 @@ fn what_is_over_takes_no_memory() {
     let title = "\x1b]0;".to_owned() + &"a title ".repeat(4_000_000);
     home.write("project/title", &title);
     home.write("project/marks", &"\u{301}".repeat(8_000_000));
-    home.write("project/questions", &"\x1b[6n".repeat(4_000_000));
+    home.write("project/questions", &"\x1b[6n".repeat(8_000_000));
     w.number("ready", "stty -echo; echo ready=1");
     let before = kilobytes(&home);
     let check = |w: &mut Terminal, what: &str| {
@@ -195,7 +196,7 @@ fn what_is_over_takes_no_memory() {
             &format!("cat {what}; printf '\\007\\n'; echo {what}=1"),
         );
         let more = kilobytes(&home).saturating_sub(before);
-        assert!(more < 12_000, "{more} KB for {what}");
+        assert!(more < 8_000, "{more} KB for {what}");
     };
     check(&mut w, "title");
     check(&mut w, "marks");

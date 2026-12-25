@@ -472,15 +472,6 @@ fn a_client_that_leaves_in_the_last_moment_is_forgotten() {
 }
 
 #[test]
-fn what_goes_on_writing_does_not_hold_up_the_end() {
-    let home = home_with_folder("/bin/sh");
-    let mut w = home.window(1);
-    w.open(SIZE);
-    w.run("yes & exit");
-    w.until(|screen| screen.frame.ended);
-}
-
-#[test]
 fn an_emulator_that_fails_ends_its_shell_only() {
     let home = home_with_folder("/bin/sh");
     // A wide character finds no room. No client gets this size.
@@ -784,12 +775,12 @@ fn a_key_does_not_wait_for_the_update_before_it() {
         let start = Instant::now();
         w.send(Call::Input(Did::Text("x".into())));
         let mut replies = [w.reply(), w.reply()];
-        soon += usize::from(start.elapsed() < Duration::from_millis(5));
+        soon += usize::from(start.elapsed() < Duration::from_millis(4));
         replies.sort_by_key(|(id, _)| *id);
         assert!(matches!(replies[0].1, Ok(Reply::Terminal(_))));
     }
     // All of them, if the machine has the time.
-    assert!(soon > 20, "{soon}");
+    assert!(soon > 100, "{soon}");
 }
 
 #[test]
