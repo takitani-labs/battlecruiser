@@ -114,7 +114,7 @@ fn asked(key: &str) -> Event {
 
 fn empty() -> Core {
     let mut db = Connection::open_in_memory().unwrap();
-    db::migrate(&mut db, 0).unwrap();
+    db::migrate(&mut db, 0, db::VERSION).unwrap();
     let mut c = Core::new(db, "test".into(), 1).unwrap();
     c.batch(
         1,

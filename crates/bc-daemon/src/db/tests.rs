@@ -1,0 +1,160 @@
+use super::*;
+use std::collections::BTreeMap;
+
+/// What a daemon of version two wrote that ran four recorded sessions. The names in it are made up.
+const WRITTEN: &str = include_str!("tests/version_two.sql");
+
+struct Folder {
+    dir: tempfile::TempDir,
+}
+
+impl Folder {
+    /// A database as a daemon that knew so many migrations leaves it, with `sql` run in it.
+    fn of(version: usize, sql: &str) -> Self {
+        let folder = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        let mut db = Connection::open(folder.path()).unwrap();
+        db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+            .unwrap();
+        migrate(&mut db, 0, version).unwrap();
+        db.execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM ids")
+            .unwrap();
+        db.execute_batch(if sql.is_empty() { WRITTEN } else { sql })
+            .unwrap();
+        folder
+    }
+
+    fn path(&self) -> std::path::PathBuf {
+        self.dir.path().join("state.db")
+    }
+
+    fn files(&self) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let all = std::fs::read_dir(self.dir.path()).unwrap();
+        let all = all.map(|file| file.unwrap().path());
+        all.map(|path| (path.clone(), std::fs::read(path).unwrap()))
+            .collect()
+    }
+}
+
+/// These columns of every row, as text.
+fn rows(db: &Connection, table: &str, columns: &str) -> Vec<String> {
+    let columns = columns.replace(',', ")||'|'||quote(");
+    let sql = format!("SELECT quote({columns}) FROM {table} ORDER BY 1");
+    let mut all = db.prepare(&sql).unwrap();
+    let all = all.query_map([], |r| r.get(0)).unwrap();
+    all.map(Result::unwrap).collect()
+}
+
+const COLUMNS: &str = "SELECT t.name||'|'||c.cid||'|'||c.name||'|'||c.type||'|'||c.\"notnull\"||'|'
+    ||coalesce(c.dflt_value,'')||'|'||c.pk FROM pragma_table_list t, pragma_table_info(t.name) c
+    WHERE t.schema='main' ORDER BY 1";
+const REST: &str =
+    "SELECT type||'|'||name||'|'||tbl_name||'|'||coalesce(sql,'') FROM sqlite_schema ORDER BY 1";
+
+fn shape(db: &Connection) -> Vec<String> {
+    [COLUMNS, REST]
+        .into_iter()
+        .flat_map(|sql| {
+            let mut all = db.prepare(sql).unwrap();
+            let all = all.query_map([], |r| r.get(0)).unwrap();
+            all.map(Result::unwrap).collect::<Vec<String>>()
+        })
+        .collect()
+}
+
+#[test]
+fn an_upgraded_database_is_like_a_new_one() {
+    let new = tempfile::tempdir().unwrap();
+    let new = shape(&open(&new.path().join("state.db")).unwrap());
+    assert!(new.len() > 50, "{new:#?}");
+    let old = Folder::of(2, "");
+    assert_eq!(shape(&open(&old.path()).unwrap()), new);
+}
+
+#[test]
+fn an_upgrade_changes_nothing_that_was_there() {
+    let old = Folder::of(2, "");
+    let before = Connection::open(old.path()).unwrap();
+    let tables: Vec<(String, String)> = before
+        .prepare(
+            "SELECT t.name,group_concat(c.name) FROM pragma_table_list t, pragma_table_info(t.name) c
+             WHERE t.schema='main' AND t.name NOT LIKE 'sqlite_%' GROUP BY 1",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let all: Vec<_> = tables
+        .iter()
+        .map(|(table, columns)| rows(&before, table, columns))
+        .collect();
+    drop(before);
+    let db = open(&old.path()).unwrap();
+    for ((table, columns), was) in tables.iter().zip(all) {
+        let is = rows(&db, table, columns);
+        // The reports of its subagents become items, with the next ids.
+        if !matches!(&**table, "items" | "ids") {
+            assert_eq!(is, was, "{table}");
+        }
+        assert!(table == "ids" || was.iter().all(|row| is.contains(row)));
+    }
+
+    let config = |id| thread(&db, ThreadId(id)).unwrap().unwrap().config;
+    let chosen = |model: Option<&str>, effort: Option<&str>, account| Config {
+        account: AccountId(account),
+        model: model.map(str::to_owned),
+        effort: effort.map(str::to_owned),
+    };
+    assert_eq!(config(1), chosen(Some("opus"), Some("high"), 2));
+    assert_eq!(config(12), chosen(Some("sonnet"), Some("low"), 1));
+    let titles: Vec<_> = threads(&db).unwrap().into_iter().map(|t| t.title).collect();
+    let said = "Read \"it\" \\ and say é 🍪";
+    assert_eq!(
+        titles,
+        ["Links of the new pages", said, "And this", "Try this"]
+    );
+    let kept = draft(&db, Place::Thread(ThreadId(8))).unwrap();
+    assert_eq!(kept.text, "not sent yet\nsecond \"line\"");
+    assert_eq!(kept.pictures.len(), 1);
+    assert_eq!(accounts(&db).unwrap().len(), 2);
+    assert_eq!(projects(&db, None).unwrap().len(), 2);
+    let agents = |id| subagents(&db, ThreadId(id)).unwrap().len();
+    assert_eq!([1, 8, 12, 15].map(agents), [3, 0, 0, 1]);
+}
+
+#[test]
+fn what_another_build_wrote_is_refused_and_stays_as_it_was() {
+    // These are what builds made that have one part of this one and not the others.
+    let another = "ALTER TABLE threads ADD COLUMN other TEXT";
+    let missing = "DROP INDEX items_subagents; ALTER TABLE items DROP COLUMN line";
+    let newer = format!("PRAGMA user_version={}", VERSION + 1);
+    for (version, sql, why) in [
+        (2, another, "another build"),
+        (VERSION, another, "another build"),
+        (VERSION, missing, "another build"),
+        (VERSION, &newer, "a newer battlecruiserd"),
+    ] {
+        let folder = Folder::of(version, sql);
+        // One whose daemon was killed has a part of it beside the file.
+        for killed in [false, true] {
+            let db = Connection::open(folder.path()).unwrap();
+            db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, killed)
+                .unwrap();
+            db.execute_batch("INSERT INTO ids VALUES(7)").unwrap();
+            drop(db);
+            let mut before = folder.files();
+            assert_eq!(before.len(), if killed { 3 } else { 1 });
+            let error = open(&folder.path()).unwrap_err().to_string();
+            assert!(error.starts_with(why), "{error}");
+            let mut after = folder.files();
+            // Whoever reads it makes the index anew, and leaves an empty log.
+            let index = folder.path().with_extension("db-shm");
+            for files in [&mut before, &mut after] {
+                files.retain(|path, bytes| *path != index && !bytes.is_empty());
+            }
+            assert!(before == after, "{sql}: it changed something");
+        }
+    }
+}

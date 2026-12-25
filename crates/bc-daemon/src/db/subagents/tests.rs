@@ -157,7 +157,7 @@ fn version_two_gets_the_list_of_its_subagents() {
             .unwrap();
         }
     }
-    migrate(&mut db, 2).unwrap();
+    migrate(&mut db, 2, VERSION).unwrap();
 
     let all = subagents(&db, ThreadId(1)).unwrap();
     let list: Vec<_> = (all.iter())

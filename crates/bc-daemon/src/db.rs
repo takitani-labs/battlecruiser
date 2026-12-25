@@ -3,7 +3,7 @@ mod subagents;
 
 use bc_proto::*;
 pub(crate) use page::{body, item, page, save_item};
-use rusqlite::{Connection, OptionalExtension, Result, Row, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
 use std::time::Duration;
@@ -16,6 +16,9 @@ const MIGRATIONS: &[&str] = &[
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
+#[cfg(test)]
+mod tests;
+
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let file = std::fs::File::options()
@@ -27,11 +30,22 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     drop(file);
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
+    // A database that is refused stays as it is, with what a killed daemon left beside it.
+    db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     let version = db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize;
     anyhow::ensure!(
         version <= VERSION,
         "a newer battlecruiserd wrote it (version {version}, this one knows {VERSION})"
     );
+    let mut own = Connection::open_in_memory()?;
+    migrate(&mut own, 0, version)?;
+    let (known, mut here) = (columns(&own)?, columns(&db)?);
+    here.retain(|(table, _)| known.iter().any(|(own, _)| own == table));
+    anyhow::ensure!(
+        here == known,
+        "another build of battlecruiserd wrote it, and this one does not know its tables"
+    );
+    db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
     if version == 0 {
         db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
     }
@@ -51,13 +65,21 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
             .open(&backup)?;
         db.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
     }
-    migrate(&mut db, version)?;
+    migrate(&mut db, version, VERSION)?;
     Ok(db)
 }
 
-pub fn migrate(db: &mut Connection, version: usize) -> Result<()> {
+fn columns(db: &Connection) -> Result<Vec<(String, String)>> {
+    let all = "SELECT t.name,c.name FROM pragma_table_list t, pragma_table_info(t.name) c
+        WHERE t.schema='main' AND t.name NOT LIKE 'sqlite_%' ORDER BY 1,2";
+    let mut all = db.prepare(all)?;
+    let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    all.collect()
+}
+
+pub fn migrate(db: &mut Connection, from: usize, to: usize) -> Result<()> {
     db.pragma_update(None, "foreign_keys", "OFF")?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+    for (i, sql) in MIGRATIONS.iter().enumerate().take(to).skip(from) {
         let tx = db.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", i as u32 + 1)?;
