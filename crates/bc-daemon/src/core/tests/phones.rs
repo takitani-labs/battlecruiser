@@ -458,6 +458,29 @@ fn a_phone_is_not_told_the_models() {
     assert_eq!(models(&mut c, 1), 1);
 }
 
+#[test]
+fn a_phone_is_not_told_what_runs_in_a_shell() {
+    const PHONE: Client = 50;
+    let mut c = on();
+    let [token, _] = c.paired();
+    let phone = c.who(&token).unwrap().phone.0;
+    assert!(c.hello(PHONE, phone));
+    let told = |out: Vec<Out>| -> Vec<Client> {
+        let programs = out.into_iter().filter_map(|out| match out {
+            Out::Send(to, message) if matches!(*message, ServerMsg::Program { .. }) => Some(to),
+            _ => None,
+        });
+        programs.flatten().collect()
+    };
+    let watch = |client| Input::Call(Token(client, 7), Call::Watch);
+    c.apply(Input::Program(T, true));
+    assert!(told(c.apply(watch(PHONE))).is_empty());
+    assert_eq!(told(c.apply(watch(1))), [1]);
+    for runs in [false, true] {
+        assert_eq!(told(c.apply(Input::Program(T, runs))), [1]);
+    }
+}
+
 /// Every row of every table there was.
 fn rows(db: &Connection) -> Vec<String> {
     let mut all = vec![];

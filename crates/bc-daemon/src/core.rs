@@ -304,7 +304,7 @@ impl Core {
                 } else {
                     self.programs.remove(&thread);
                 }
-                self.push(None, ServerMsg::Program { thread, runs });
+                self.send(self.windows(), ServerMsg::Program { thread, runs });
             }
             Input::Tick => {
                 let idle = self
@@ -356,6 +356,14 @@ impl Core {
 
     fn is_phone(&self, id: Client) -> bool {
         self.clients.get(&id).is_some_and(|c| c.phone.is_some())
+    }
+
+    /// Those that show the threads and are no phones.
+    fn windows(&self) -> Vec<Client> {
+        let all = self.clients.iter();
+        all.filter(|(_, c)| c.watching && c.phone.is_none())
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     fn refuse(&mut self, id: Client) {
