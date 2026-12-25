@@ -526,7 +526,8 @@ impl Render for Shell {
                     .min_h_0()
                     .flex()
                     .when(!covered, |d| {
-                        d.child(div().flex_1().min_w_0().h_full().map(|d| {
+                        // As a block it gives a pane with a long approval the width of its content.
+                        d.child(div().flex_1().min_w_0().h_full().flex().map(|d| {
                             if self.pane.read(cx).showing().is_some() {
                                 d.child(self.pane.clone())
                             } else {

@@ -231,3 +231,27 @@ fn the_key_that_leads_out_is_always_in_sight(cx: &mut TestAppContext) {
         assert!(close.right() < panel.right());
     }
 }
+
+#[gpui::test]
+fn the_composer_is_as_wide_as_the_card_of_a_long_command(cx: &mut TestAppContext) {
+    let mut world = snapshot(5);
+    world.accounts[0].models = vec![Model {
+        id: "plain".into(),
+        name: "Plain".into(),
+        efforts: vec![],
+        efforts_later: false,
+    }];
+    let (app, cx) = setup(cx, world);
+    let mut t = asking(ONE);
+    let Ask::Approval { subject, .. } = &mut t.live.asks[0].ask else {
+        panic!()
+    };
+    *subject = "rm --recursive --one-file-system /srv/releases/1 /srv/releases/2\n".repeat(60);
+    resize(cx, TILED);
+    app.opened(ONE, t, cx);
+    for wide in (560..1100).step_by(20) {
+        resize(cx, wide as f32);
+        let [send, card] = ["send", "card"].map(|name| cx.debug_bounds(name).unwrap().right());
+        assert_eq!(card - send, px(13.), "{wide}");
+    }
+}

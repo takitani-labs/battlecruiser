@@ -3,7 +3,7 @@ use super::*;
 use crate::panel::tests::{Filtered, Log, Sample};
 use crate::panel::{TABS, Tab, View};
 use bc_proto::{
-    Activity, Append, Ask, AskId, Change, Content, Item, ItemId, Live, OpenAsk, Pending,
+    Activity, Append, Ask, AskId, Change, Content, Item, ItemId, Live, Model, OpenAsk, Pending,
     PendingState, RequestId, Status, Transcript, Turn, TurnId,
 };
 use gpui::{MouseButton, Pixels};
