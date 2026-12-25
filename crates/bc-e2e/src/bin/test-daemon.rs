@@ -134,7 +134,9 @@ impl Protocol for Script {
 
 fn main() -> anyhow::Result<()> {
     if std::env::var_os("BATTLECRUISER_CLAUDE").is_some() {
-        return bc_daemon::main(vec![Box::new(bc_engine_claude::Claude)]);
+        let mut engines: Vec<Box<dyn Engine>> = vec![Box::new(bc_engine_claude::Claude)];
+        engines.extend(bc_engine_acp::engines());
+        return bc_daemon::main(engines);
     }
     bc_daemon::main(vec![Box::new(Test)])
 }

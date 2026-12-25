@@ -6,6 +6,7 @@ mod calls;
 mod diff;
 mod failure;
 mod launch;
+mod line;
 mod options;
 mod protocol;
 mod tools;
