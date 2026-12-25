@@ -19,6 +19,7 @@ pub fn explain(
     elapsed: Millis,
     now: Millis,
     last: bool,
+    told: bool,
 ) -> Explanation {
     let mut detail = String::new();
     let mut copy = None;
@@ -41,9 +42,14 @@ pub fn explain(
             }
             (
                 format!("{name} is not signed in"),
-                format!(
-                    "Run this in a terminal, then send Continue. {agent} has your message already."
-                ),
+                if told {
+                    format!(
+                        "Run this in a terminal, then send Continue. {agent} has your message already."
+                    )
+                } else {
+                    "If you are online, run this in a terminal, then send your message again."
+                        .into()
+                },
             )
         }
         Failure::Limit { name: limit, until } => (

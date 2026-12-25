@@ -1,0 +1,10 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"5cc04515-6e04-4a06-830f-3a1495308f7f","text":"SCENE LIMIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2abb6-cce1-7682-a88e-ed8130c3b97c"}}
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2abb6-cce1-7682-a88e-ed8130c3b97c","prompt":[{"type":"text","text":"SCENE LIMIT please"}]}}
+Session("01a2abb6-cce1-7682-a88e-ed8130c3b97c")
+TurnStarted { by_agent: false }
+Read(5cc04515-6e04-4a06-830f-3a1495308f7f)
+TurnEnded(Failed(Limit { name: "usage limit", until: None }))

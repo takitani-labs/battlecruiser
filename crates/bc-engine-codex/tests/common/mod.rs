@@ -9,6 +9,7 @@ pub fn spec(person: &Path) -> Spec {
         resume: None,
         model: None,
         effort: None,
+        first_model: None,
         env: vec![
             ("HOME".into(), person.into()),
             (
@@ -43,6 +44,7 @@ pub fn copy(spec: &Spec) -> Spec {
         resume: spec.resume.clone(),
         model: spec.model.clone(),
         effort: spec.effort.clone(),
+        first_model: spec.first_model.clone(),
         env: spec.env.clone(),
     }
 }

@@ -1,0 +1,19 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"46cd95f3-40fa-4bdd-bbf5-cb45673ccefc","text":"SCENE SLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55ac26a5ffe7i4KkBfaa37yD2","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [later] opencode/big-pickle "OpenCode / Big Pickle" [later] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [later] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [later] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [later]
+Session("ses_d55ac26a5ffe7i4KkBfaa37yD2")
+TurnStarted { by_agent: false }
+Read(46cd95f3-40fa-4bdd-bbf5-cb45673ccefc)
+#1 Running Text("This ")
++1 "takes a while."
+#1 Done Text("This takes a while.")
+#2 Running shell Command "Run" "" ""
+#2 Running shell Command "Run" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+< {"message":"0c422785-cabe-4c92-b978-9b35c0981185","text":"SCENE HELLO second","pictures":[]}
+< "interrupt"
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"ses_d55ac26a5ffe7i4KkBfaa37yD2"}}
+Unread(0c422785-cabe-4c92-b978-9b35c0981185)
+#2 Stopped shell Command "Run" "sleep 20; echo slept" "" | Command "sleep 20; echo slept" | Output "[no output; output file: /home/me/.local/share/opencode/shell/5878887f337ed831c4e7c7a783e1f9c349e3f205/sh_2aa53dac3001xUA740XIT07aqk.out]\n\nCommand interrupted by the user (shell ID: sh_2aa53dac3001xUA740XIT07aqk)."
+TurnEnded(Stopped)

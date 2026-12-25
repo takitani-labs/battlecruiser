@@ -1,0 +1,9 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"f7416cac-1495-412e-a7c8-d4f53938e6b0","text":"SCENE LIMIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa63-5c55-7041-a8dd-49519f7c7548","prompt":[{"type":"text","text":"SCENE LIMIT please"}]}}
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa63-5c55-7041-a8dd-49519f7c7548")
+TurnStarted { by_agent: false }
+Read(f7416cac-1495-412e-a7c8-d4f53938e6b0)
+TurnEnded(Failed(Limit { name: "usage limit", until: None }))

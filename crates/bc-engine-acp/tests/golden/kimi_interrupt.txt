@@ -1,0 +1,26 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"b92f5890-2732-4c29-9259-2ef4bb2d78ad","text":"SCENE SLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_651601bf-b94d-4142-98d6-becd5fda2878"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_651601bf-b94d-4142-98d6-becd5fda2878","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Session("session_651601bf-b94d-4142-98d6-becd5fda2878")
+TurnStarted { by_agent: false }
+Read(b92f5890-2732-4c29-9259-2ef4bb2d78ad)
+#1 Running Text("This ")
++1 "takes a while."
+#1 Done Text("This takes a while.")
+#2 Running Bash Command "Run" "" ""
+< "interrupt"
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"session_651601bf-b94d-4142-98d6-becd5fda2878"}}
+#2 Running Bash Command "Run" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+#2 Stopped Bash Command "Run" "sleep 20; echo slept" "" | Command "sleep 20; echo slept" | Output "Interrupted by user"
+TurnEnded(Stopped)
+< {"message":"11b0a76c-70f5-4087-ae0f-5330b5c21cdc","text":"SCENE HELLO again","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"session_651601bf-b94d-4142-98d6-becd5fda2878","prompt":[{"type":"text","text":"SCENE HELLO again"}]}}
+TurnStarted { by_agent: false }
+Read(11b0a76c-70f5-4087-ae0f-5330b5c21cdc)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

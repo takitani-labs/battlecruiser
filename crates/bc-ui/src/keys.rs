@@ -239,6 +239,10 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", Up, Some(&card)),
         KeyBinding::new("down", Down, Some(&card)),
+        KeyBinding::new("pageup", PageUp, Some(&card)),
+        KeyBinding::new("pagedown", PageDown, Some(&card)),
+        KeyBinding::new("home", First, Some(&card)),
+        KeyBinding::new("end", Last, Some(&card)),
         KeyBinding::new("y", Allow, Some(&card)),
         KeyBinding::new("n", Deny, Some(&card)),
         KeyBinding::new("enter", Pick, Some(&row)),
@@ -424,6 +428,9 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Space", "Toggle a choice"),
             ("Enter", "Answer"),
             ("Y, N", "Allow or deny"),
+            ("Up, Down", "Move by choice, or scroll what is asked"),
+            ("PageUp, PageDown", "Scroll by page"),
+            ("Home, End", "Scroll to the start or end"),
         ],
     ),
 ];

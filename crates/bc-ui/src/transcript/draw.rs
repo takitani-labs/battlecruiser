@@ -98,9 +98,10 @@ impl Draw<'_, '_> {
                 first,
                 last,
                 columns,
+                numbers,
             } => match content.as_ref() {
                 Content::Markdown(segment) => self.markdown(segment, false, *last),
-                Content::Text(line) => self.part(line, *first, *last, *columns),
+                Content::Text(line) => self.part(line, *first, *last, *columns, *numbers),
             },
             Kind::More(lines) => {
                 let Key::More(id, _) = key else { return div() };

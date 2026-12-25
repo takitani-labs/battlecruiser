@@ -15,7 +15,11 @@ fn switches_wait_for_exit_and_only_session_events_change_ownership() {
         commands(&c.call_as(2, configure(B))),
         [&Control::Retire { interrupt: false }]
     );
-    assert_eq!(c.current().live, Live::default());
+    let live = Live {
+        sessions: vec![A],
+        ..Live::default()
+    };
+    assert_eq!(c.current().live, live);
     assert_eq!(
         db::projects(&c.db, None).unwrap()[0].config,
         Some(config(B))
@@ -71,6 +75,64 @@ fn switches_wait_for_exit_and_only_session_events_change_ownership() {
 }
 
 #[test]
+fn a_start_says_the_first_model_of_the_account() {
+    let model = |id: &str| Model {
+        id: id.into(),
+        name: id.into(),
+        efforts: vec![],
+        efforts_later: false,
+    };
+    let mut c = done();
+    c.exit();
+    let out = c.call_as(1, send(2, A));
+    assert_eq!(launches(&out)[0].first_model, None);
+    c.ev(Event::Models(vec![model("m"), model("a")]));
+    c.exit();
+    let out = c.call_as(1, send(3, A));
+    assert_eq!(launches(&out)[0].first_model.as_deref(), Some("m"));
+}
+
+#[test]
+fn the_efforts_of_a_model_are_kept_once_they_are_known() {
+    let model = |id: &str, efforts: Option<&[&str]>| Model {
+        id: id.into(),
+        name: id.into(),
+        efforts: (efforts.unwrap_or_default().iter())
+            .map(|e| (*e).into())
+            .collect(),
+        efforts_later: efforts.is_none(),
+    };
+    let mut c = started();
+    c.ok(Call::Watch);
+    let list = |b| vec![model("a", Some(&["low"])), model("b", b), model("c", None)];
+    c.ev(Event::Models(list(None)));
+    let out = c.ev(Event::Model(model("b", Some(&["high"]))));
+    assert_eq!(
+        db::accounts(&c.db).unwrap()[0].models,
+        list(Some(&["high"]))
+    );
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Out::Send(_, m) if matches!(**m, ServerMsg::Account(_))))
+    );
+    // Another new conversation knows as little as the first one.
+    for nothing_new in [
+        Event::Models(list(None)),
+        Event::Model(model("b", Some(&["high"]))),
+        Event::Model(model("gone", Some(&["high"]))),
+    ] {
+        assert!(c.ev(nothing_new).is_empty());
+        assert_eq!(
+            db::accounts(&c.db).unwrap()[0].models,
+            list(Some(&["high"]))
+        );
+    }
+    c.ev(Event::Model(model("b", Some(&[]))));
+    c.ev(Event::Models(list(None)));
+    assert_eq!(db::accounts(&c.db).unwrap()[0].models, list(Some(&[])));
+}
+
+#[test]
 fn newest_thread_sets_project_config_and_models_survive_scan() {
     let mut c = done();
     c.ok(Call::Start {
@@ -94,6 +156,7 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
         id: "m".into(),
         name: "model".into(),
         efforts: vec![],
+        efforts_later: false,
     }];
     c.ev(Event::Models(models.clone()));
     assert!(db::accounts(&c.db).unwrap()[0].models.is_empty());
@@ -468,4 +531,79 @@ fn after_a_lost_conversation_the_next_message_starts_a_new_one() {
     c.exit();
     let out = c.call_as(1, send(2, A));
     assert_eq!(launches(&out)[0].resume, None);
+}
+
+#[test]
+fn a_thread_keeps_the_conversation_of_each_agent() {
+    let mut c = started();
+    let other =
+        "UPDATE accounts SET engine='other',data=json_set(data,'$.engine','other') WHERE id=2";
+    c.db.execute(other, []).unwrap();
+    let answer = |c: &mut Core, n, session: &str| {
+        let out = c.ev(Event::Session(session.into()));
+        // The window says what the next agent knows.
+        let live = change(&out).live.clone().unwrap();
+        c.ev(begin());
+        c.ev(Event::Read(req(n)));
+        c.ev(end());
+        live.sessions
+    };
+    assert_eq!(answer(&mut c, 1, "of A"), [A]);
+    for (n, account, resume, session) in [
+        (2, B, None, "of B"),
+        (3, A, Some("of A"), "of A"),
+        (4, B, Some("of B"), "of B"),
+    ] {
+        c.ok(configure(account));
+        c.exit();
+        let out = c.call_as(1, send(n, account));
+        assert_eq!(launches(&out)[0].resume.as_deref(), resume);
+        assert_eq!(answer(&mut c, n, session), [B, A]);
+    }
+    // One of them forgets it, and also the thread that is read again says so.
+    c.exit();
+    c.call_as(1, send(5, B));
+    let out = c.ev(Event::TurnEnded(Outcome::Failed(Failure::NoSession)));
+    assert_eq!(change(&out).live.as_ref().unwrap().sessions, [A]);
+    assert_eq!(c.outcome(), Outcome::Failed(Failure::SessionLost));
+    c.exit();
+    c.active.clear();
+    assert_eq!(c.current().live.sessions, [A]);
+}
+
+#[test]
+fn a_thread_of_version_two_goes_on() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../../db/schema.sql"))
+        .unwrap();
+    db.execute_batch(include_str!("../../db/pictures.sql"))
+        .unwrap();
+    db.execute_batch(
+        r#"
+        INSERT INTO accounts VALUES(1,'claude','/a','{"id":1,"engine":"claude","agent":"Claude","name":"a",
+            "home":"/a","present":true,"models":[],"model":null,"effort":null,"limited_until":null}');
+        INSERT INTO accounts VALUES(2,'claude','/b','{}');
+        INSERT INTO projects VALUES(1,'/p','p');
+        INSERT INTO threads VALUES(1,1,'/p','one',1,NULL,NULL,'claude','of B',2,'"idle"',0,0,0);
+        INSERT INTO threads VALUES(2,1,'/p','two',1,NULL,NULL,NULL,NULL,NULL,'"idle"',0,0,0);
+        INSERT INTO threads VALUES(3,1,'/p','three',1,NULL,NULL,'claude',NULL,NULL,'"idle"',0,0,0);
+    "#,
+    )
+    .unwrap();
+    db::migrate(&mut db, 2, db::VERSION).unwrap();
+    let mut c = Core::new(db, "test".into(), 1).unwrap();
+    c.apply(Input::Hello(1, PROTO));
+    for (id, resume, sessions) in [(1, Some("of B"), &[B][..]), (2, None, &[]), (3, None, &[])] {
+        let thread = ThreadId(id);
+        assert_eq!(c.snapshot(thread).unwrap().live.sessions, sessions);
+        let send = Call::Send {
+            thread,
+            account: A,
+            request: req(id as u128),
+            was: Prompt::default(),
+            prompt: "m".into(),
+        };
+        let out = c.call_as(1, send);
+        assert_eq!(launches(&out)[0].resume.as_deref(), resume);
+    }
 }

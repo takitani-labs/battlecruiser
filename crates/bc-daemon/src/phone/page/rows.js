@@ -25,9 +25,14 @@ export function rows({ page, live }, view) {
 		const at = items.findIndex(ends);
 		return items.splice(0, at < 0 ? items.length : at);
 	};
+	let last, own;
 	for (const turn of page.turns) {
-		for (const item of until(({ id }) => id >= turn.id)) single(item, view, add);
-		whole(turn, until((item) => item.turn !== turn.id), view, add);
+		const between = until(({ id }) => id >= turn.id);
+		for (const item of between) single(item, view, add);
+		// Some agents do one piece of work by themselves in several turns, and the first names them.
+		const goesOn = last?.by_agent && last.end?.outcome === "completed" && turn.at - last.end.at < 60000 && ![...own, ...between].some(({ content }) => content.user);
+		own = until((item) => item.turn !== turn.id);
+		whole((last = turn), goesOn, own, view, add);
 	}
 	for (const item of items) single(item, view, add);
 	for (const { request, prompt, state } of live.pending) add(`p${request}`, "message", { prompt, pending: state, request });
@@ -59,12 +64,12 @@ function told(notice, view) {
 
 const ENDED = { completed: "Worked for", stopped: "Stopped after", failed: "Failed after" };
 
-function whole({ id, account, at, end, by_agent }, all, view, add) {
+function whole({ id, account, at, end, by_agent }, goesOn, all, view, add) {
 	const outcome = end && kind(end.outcome);
 	const { name, agent } = view.account(account);
 	const items = all.filter((item) => !isEmpty(item));
 	if (outcome === "stopped" && !items.length) return;
-	if (by_agent) add(`b${id}`, "divider", { text: `${agent} went on by itself` });
+	if (by_agent) goesOn || add(`b${id}`, "divider", { text: `${agent} went on by itself` });
 	else if (items[0]?.content.user) single(items.shift(), view, add);
 
 	const answers = items.filter(({ content }) => content.text);

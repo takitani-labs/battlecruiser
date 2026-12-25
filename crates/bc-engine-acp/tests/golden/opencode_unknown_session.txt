@@ -1,0 +1,6 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"c0c9b7bd-6af1-4277-8d51-5cac527b7ef2","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"00000000-0000-4000-8000-000000000000","cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/load","params":{"sessionId":"00000000-0000-4000-8000-000000000000","cwd":"/home/me/project","mcpServers":[]}}
+TurnEnded(Failed(NoSession))
+Unread(c0c9b7bd-6af1-4277-8d51-5cac527b7ef2)

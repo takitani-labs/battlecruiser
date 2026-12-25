@@ -1,0 +1,34 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"7040828b-47e3-4c76-a8bf-0be2e8b3873c","text":"SCENE BACKTWO please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d53e858b0ffeJfXm37tRatf7B3","prompt":[{"type":"text","text":"SCENE BACKTWO please"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [later] opencode/big-pickle "OpenCode / Big Pickle" [later] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [later] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [later] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [later]
+Session("ses_d53e858b0ffeJfXm37tRatf7B3")
+TurnStarted { by_agent: false }
+Read(7040828b-47e3-4c76-a8bf-0be2e8b3873c)
+#1 Running shell Command "Run" "" ""
+#2 Running shell Command "Run" "" ""
+#1 Running shell Command "Run" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished"
+#2 Running shell Command "Run" "sleep 7; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 7; echo finished > /home/me/project/late.txt; echo finished"
+#1 Running shell Command "Run" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished"
+Background(["sleep 2; echo finished > /home/me/project/late.txt; echo finished"])
+#2 Running shell Command "Run" "sleep 7; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 7; echo finished > /home/me/project/late.txt; echo finished"
+Background(["sleep 2; echo finished > /home/me/project/late.txt; echo finished", "sleep 7; echo finished > /home/me/project/late.txt; echo finished"])
+#3 Running Text("Both ")
++3 "run in the background."
+#3 Done Text("Both run in the background.")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#4 Running Text("One ")
+#2 Done shell Command "Run" "sleep 7; echo finished > /home/me/project/late.txt; echo finished" ""
+Background(["sleep 2; echo finished > /home/me/project/late.txt; echo finished"])
+#4 Done Text("One ")
+TurnEnded(Completed)
+#4 Done Text("One more is done.")
+TurnStarted { by_agent: true }
+#5 Running Text("One ")
+#1 Done shell Command "Run" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" ""
+Background([])
+#5 Done Text("One ")
+TurnEnded(Completed)
+#5 Done Text("One more is done.")

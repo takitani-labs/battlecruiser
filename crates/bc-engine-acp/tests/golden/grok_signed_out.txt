@@ -1,0 +1,9 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"8051c6ae-51c7-4c4b-b5d6-f6264ce3ae18","text":"SCENE AUTH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa59-92e0-7f10-93e9-3ac862e02e87","prompt":[{"type":"text","text":"SCENE AUTH please"}]}}
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa59-92e0-7f10-93e9-3ac862e02e87")
+TurnStarted { by_agent: false }
+Read(8051c6ae-51c7-4c4b-b5d6-f6264ce3ae18)
+TurnEnded(Failed(SignedOut { command: "grok login" }))

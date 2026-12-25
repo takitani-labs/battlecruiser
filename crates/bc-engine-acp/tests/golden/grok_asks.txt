@@ -1,0 +1,32 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"15e5db0c-52e5-4277-b65c-3aece05b5848","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa63-3138-7890-bb9d-63d5935bcd91","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa63-3138-7890-bb9d-63d5935bcd91")
+TurnStarted { by_agent: false }
+Read(15e5db0c-52e5-4277-b65c-3aece05b5848)
+#1 Running read_file Other "read_file" "" "" | Plain "{\n  \"target_file\": \"/home/me/project/notes.txt\"\n}"
+#1 Running read_file Read "Read notes.txt" "" ""
+#1 Done read_file Read "Read notes.txt" "" "" | Plain "1→alpha\nbeta\ngamma\n"
+#2 Running search_replace Other "search_replace" "" "" | Plain "{\n  \"file_path\": \"/home/me/project/notes.txt\",\n  \"old_string\": \"beta\",\n  \"new_string\": \"BETA\"\n}"
+#2 Running search_replace Edit "Edit notes.txt" "" ""
+Asked { ask: "0", what: Approval { title: "Edit notes.txt", subject: "/home/me/project/notes.txt", reason: "" } }
+< {"answer":"0","allow":true}
+> {"jsonrpc":"2.0","id":0,"result":{"outcome":{"outcome":"selected","optionId":"allow-once"}}}
+#2 Done search_replace Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -2,1 +2,1 @@\n-beta\n+BETA\n"
+#3 Running Text("I ")
++3 "changed `beta` to `BETA`."
+#3 Done Text("I changed `beta` to `BETA`.")
+TurnEnded(Completed)
+< {"message":"f519bf33-7dea-4ad3-88a0-5f54d5c52401","text":"SCENE WRITE please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa63-3138-7890-bb9d-63d5935bcd91","prompt":[{"type":"text","text":"SCENE WRITE please"}]}}
+TurnStarted { by_agent: false }
+Read(f519bf33-7dea-4ad3-88a0-5f54d5c52401)
+#4 Running write Other "write" "" "" | Plain "{\n  \"file_path\": \"/home/me/project/new.txt\",\n  \"content\": \"one\\ntwo\\n\"\n}"
+#4 Running write Edit "Write new.txt" "" ""
+Asked { ask: "1", what: Approval { title: "Write new.txt", subject: "/home/me/project/new.txt", reason: "" } }
+< {"answer":"1","allow":false}
+> {"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"reject-once"}}}
+#4 Failed write Edit "Write new.txt" "" "denied" | Plain "User rejected the execution for tool `write`"
+TurnEnded(Stopped)

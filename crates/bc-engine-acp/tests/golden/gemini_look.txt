@@ -1,0 +1,35 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"6fd3b2bd-1783-473b-a0c7-412d0480f864","text":"SCENE SEARCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ce647aeb-3e5f-4f85-bf2b-f5ec365387cc","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
+TurnStarted { by_agent: false }
+Read(6fd3b2bd-1783-473b-a0c7-412d0480f864)
+Session("ce647aeb-3e5f-4f85-bf2b-f5ec365387cc")
+#1 Running search Search "Search" "'alpha' within ./" ""
+#1 Done search Search "Search" "'alpha' within ./" ""
+#2 Running Text("Found ")
++2 "it."
+#2 Done Text("Found it.")
+TurnEnded(Completed)
+< {"message":"bfc63f43-4410-421d-8767-f9da4ec38133","text":"SCENE FETCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ce647aeb-3e5f-4f85-bf2b-f5ec365387cc","prompt":[{"type":"text","text":"SCENE FETCH please"}]}}
+TurnStarted { by_agent: false }
+Read(bfc63f43-4410-421d-8767-f9da4ec38133)
+#3 Running fetch Fetch "Processing URLs and instructions from prompt: \"Read http://127.0.0.1:8123/page\"" "" ""
+#3 Failed fetch Fetch "Processing URLs and instructions from prompt: \"Read http://127.0.0.1:8123/page\"" "" "failed" | Plain "All requested URLs were skipped: [Blocked Host] http://127.0.0.1:8123/page"
+#4 Running Text("Fetched.")
+#4 Done Text("Fetched.")
+TurnEnded(Completed)
+< {"message":"9250190f-1f1a-4fce-b7de-493bfdfa8314","text":"SCENE TWO please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"ce647aeb-3e5f-4f85-bf2b-f5ec365387cc","prompt":[{"type":"text","text":"SCENE TWO please"}]}}
+TurnStarted { by_agent: false }
+Read(9250190f-1f1a-4fce-b7de-493bfdfa8314)
+#5 Running execute Command "Run" "echo one" "" | Command "echo one"
+#5 Done execute Command "Run" "echo one" "" | Command "echo one" | Output "one"
+#6 Running read Read "Read notes.txt" "" ""
+#6 Done read Read "Read notes.txt" "" ""
+#7 Running Text("Two ")
++7 "at once."
+#7 Done Text("Two at once.")
+TurnEnded(Completed)

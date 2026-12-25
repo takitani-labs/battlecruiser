@@ -1,0 +1,24 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"c753f107-e01c-4777-8327-7a3706bf65a7","text":"SCENE SLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ac955206-3664-477c-a40e-74dc8d57196e","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [later] gemini-4-hydrogen "Gemini 4 Hydrogen" [later] gemini-4-argon "Gemini 4 Argon" [later] gemini-3.8-flash "Gemini 3.8 Flash" [later] gemini-3.7-flash "Gemini 3.7 Flash" [later]
+Session("ac955206-3664-477c-a40e-74dc8d57196e")
+TurnStarted { by_agent: false }
+Read(c753f107-e01c-4777-8327-7a3706bf65a7)
+#1 Running Text("This ")
++1 "takes a while."
+#1 Done Text("This takes a while.")
+#2 Running run_command Command "Sleep" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+< "interrupt"
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"ac955206-3664-477c-a40e-74dc8d57196e"}}
+#2 Stopped run_command Command "Sleep" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+TurnEnded(Stopped)
+< {"message":"fb5a2026-691b-4a46-ba14-1704a9f9bd38","text":"SCENE HELLO again","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ac955206-3664-477c-a40e-74dc8d57196e","prompt":[{"type":"text","text":"SCENE HELLO again"}]}}
+TurnStarted { by_agent: false }
+Read(fb5a2026-691b-4a46-ba14-1704a9f9bd38)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

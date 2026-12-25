@@ -313,7 +313,7 @@ pub fn notice(mark: Mark, body: impl IntoElement, cx: &App) -> Div {
         .py(px(12.))
         .t14()
         .child(icon(path, 20., mark.color(cx.palette())))
-        .child(div().flex_1().min_w_0().child(body))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(body))
 }
 
 /// A field for text. `Input` itself brings no frame.

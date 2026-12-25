@@ -21,6 +21,9 @@ pub trait Engine: Send + Sync {
     /// What people call the agent, as in "Message Claude".
     fn title(&self) -> &'static str;
 
+    /// Whether an account can go on with a conversation that another account of this agent had.
+    fn shares(&self) -> bool;
+
     /// The accounts under this person's home directory, in the order to show them. Only reads.
     fn accounts(&self, person: &Path) -> Vec<Found>;
 
@@ -47,6 +50,8 @@ pub struct Spec {
     pub resume: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The first of the account's models, for an agent that has no other way back to its default.
+    pub first_model: Option<String>,
     /// The daemon's own environment, to build the agent's from.
     pub env: Vec<(OsString, OsString)>,
 }
@@ -115,6 +120,8 @@ pub struct Key(pub u64);
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Models(Vec<Model>),
+    /// What it knows now about one of them.
+    Model(Model),
     /// The agent's own id for the conversation, for `Spec::resume`. It can change at any turn.
     Session(String),
 

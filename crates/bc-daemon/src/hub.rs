@@ -61,6 +61,7 @@ fn accounts(engines: &Engines) -> Vec<Account> {
                 id: AccountId(0),
                 engine: engine.name().into(),
                 agent: engine.title().into(),
+                shares: engine.shares(),
                 name: found.name,
                 home,
                 present: true,

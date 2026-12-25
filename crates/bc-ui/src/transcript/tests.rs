@@ -504,6 +504,25 @@ fn show_all_keeps_output_text_at_the_same_pixel(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_change_without_a_place_has_no_room_for_numbers(cx: &mut TestAppContext) {
+    let mut left = |hunk: &str| {
+        let diff = format!("{hunk}\n-one\n+two");
+        let mut t = data("");
+        t.page.items[0] = Item {
+            parts: vec![part(Format::Diff, &diff)],
+            ..call()
+        };
+        let (f, cx) = setup(cx, t);
+        cx.simulate_keystrokes("home enter");
+        f.body(0, &diff, cx);
+        let first = Key::Body((ITEM, 0), 0);
+        f.view.read_with(cx, |v, _| v.frame.position(first, 0).x)
+    };
+    // Two columns of 36.
+    assert_eq!(left("@@ -7 +7 @@") - left("@@"), px(72.));
+}
+
+#[gpui::test]
 fn show_40_preserves_a_visible_tail_line(cx: &mut TestAppContext) {
     let mut t = data("");
     let output = (1..=41).map(|n| format!("line {n}\n")).collect::<String>();
@@ -777,5 +796,52 @@ fn older_turns_of_another_account_move_nothing_in_sight(cx: &mut TestAppContext)
     let older = Reply::Older(short_turns(1, 2));
     f.store.update(cx, |s, cx| s.reply(id, Ok(older), cx));
     cx.run_until_parked();
+    assert_eq!(f.places(cx), before);
+}
+
+#[gpui::test]
+fn older_turns_can_begin_what_the_agent_does_by_itself(cx: &mut TestAppContext) {
+    let own = |first| {
+        let mut page = short_turns(first, 1);
+        page.turns.iter_mut().for_each(|turn| turn.by_agent = true);
+        page.items
+            .retain(|item| matches!(item.content, Content::Text(_)));
+        page
+    };
+    let named = |f: &Fixture, cx: &VisualTestContext| -> Vec<_> {
+        let rows = |v: &Transcript, _: &_| v.rows.iter().map(|row| row.key).collect::<Vec<_>>();
+        let mut keys = f.view.read_with(cx, rows);
+        keys.retain(|key| matches!(key, Key::Agent(_)));
+        keys
+    };
+    let mut page = own(31);
+    page.more = Some(310);
+    let transcript = proto::Transcript {
+        page,
+        ..Default::default()
+    };
+    let (f, cx) = setup(cx, transcript);
+    assert_eq!(named(&f, cx), [Key::Agent(TurnId(310))]);
+    let mut next = own(61);
+    f.push(
+        ServerMsg::Change(Change {
+            thread: THREAD,
+            turns: vec![next.turns.remove(0)],
+            items: vec![next.items.remove(0)],
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    assert_eq!(named(&f, cx), [Key::Agent(TurnId(310))]);
+    cx.simulate_keystrokes("home");
+    f.wheel(-46., cx);
+    cx.run_until_parked();
+    let before = f.places(cx);
+    let (id, _) = next_call(&f.sent);
+    f.store
+        .update(cx, |s, cx| s.reply(id, Ok(Reply::Older(own(1))), cx));
+    cx.run_until_parked();
+    assert_eq!(named(&f, cx), [Key::Agent(TurnId(10))]);
     assert_eq!(f.places(cx), before);
 }

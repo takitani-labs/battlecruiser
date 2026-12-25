@@ -61,13 +61,15 @@ impl Transcript {
                     self.parse(item, false, cx);
                 }
                 self.model.accounts(page);
-                let turns = &page.turns[..(*turns).min(page.turns.len())];
-                let rows = self
-                    .model
-                    .page(turns, older, page.turns.last().map(|t| t.id), now());
+                let turns = (*turns).min(page.turns.len());
+                let rows = self.model.page(page, 0..turns, 0..older.len(), now());
                 let rows = self.with_subagents(rows, cx);
                 let end = self.rows.partition_point(|row| row.before(first));
                 self.replace(0..end, rows);
+                // It may go on with what the agent did by itself in the one before.
+                if let Some(turn) = page.turns.get(turns).filter(|turn| turn.by_agent) {
+                    self.build(Some(turn.id), cx);
+                }
                 cx.notify();
                 return;
             }
@@ -296,12 +298,9 @@ impl Transcript {
                 page.items.partition_point(|i| i.id.0 < id.0),
             )
         });
-        let rows = self.model.page(
-            &page.turns[turn..],
-            &page.items[first..],
-            page.turns.last().map(|t| t.id),
-            now(),
-        );
+        let turns = turn..page.turns.len();
+        let items = first..page.items.len();
+        let rows = self.model.page(page, turns, items, now());
         let mut rows = self.with_subagents(rows, cx);
         self.model.pending(data, &mut rows);
         if start == 0

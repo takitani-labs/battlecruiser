@@ -1,0 +1,15 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"34c4d760-4197-46ac-86bc-73bf3638ea6d","text":"SCENE PLAN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa57-c68a-7942-ba1e-ae4d3c7a3edf","prompt":[{"type":"text","text":"SCENE PLAN please"}]}}
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa57-c68a-7942-ba1e-ae4d3c7a3edf")
+TurnStarted { by_agent: false }
+Read(34c4d760-4197-46ac-86bc-73bf3638ea6d)
+#1 Done plan Other "Plan" "" "0 of 3" | Markdown "- [ ] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+#1 Done plan Other "Plan" "" "1 of 3" | Markdown "- [x] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+#1 Done plan Other "Plan" "" "3 of 3" | Markdown "- [x] Read the notes\n- [x] Change them\n- [x] Check the result"
+#2 Running Text("All ")
++2 "done."
+#2 Done Text("All done.")
+TurnEnded(Completed)

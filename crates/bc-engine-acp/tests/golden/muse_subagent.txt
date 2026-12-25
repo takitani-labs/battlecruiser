@@ -1,0 +1,15 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"1e2418b6-1373-4019-b08e-51c29afbbfda","text":"SCENE SUB please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa58-f49f-74c2-8cb4-61259abbcd27"}}
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa58-f49f-74c2-8cb4-61259abbcd27","prompt":[{"type":"text","text":"SCENE SUB please"}]}}
+Session("01a2aa58-f49f-74c2-8cb4-61259abbcd27")
+TurnStarted { by_agent: false }
+Read(1e2418b6-1373-4019-b08e-51c29afbbfda)
+#1 Running bash Command "Count the lines" "true" "" | Command "true"
+#1 Done bash Command "Count the lines" "true" "" | Command "true"
+#2 Running Text("The ")
++2 "helper is done."
+#2 Done Text("The helper is done.")
+TurnEnded(Completed)

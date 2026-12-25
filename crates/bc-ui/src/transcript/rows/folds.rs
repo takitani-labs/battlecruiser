@@ -3,12 +3,13 @@ use super::*;
 impl Model {
     pub(super) fn turn(
         &self,
-        turn: &Turn,
+        page: &Page,
+        n: usize,
         items: &[Item],
-        last: bool,
         now: Millis,
         rows: &mut Vec<Row>,
     ) {
+        let turn = &page.turns[n];
         let id = turn.id;
         let stopped = matches!(
             turn.end.as_ref().map(|e| &e.outcome),
@@ -17,7 +18,7 @@ impl Model {
         if stopped && items.iter().all(empty) {
             return;
         }
-        if turn.by_agent {
+        if turn.by_agent && !goes_on(page, n) {
             rows.push(Row {
                 key: Key::Agent(id),
                 kind: Kind::Divider {
@@ -27,6 +28,7 @@ impl Model {
                 },
             });
         }
+        let told = !items.is_empty();
         let mut visible = items.iter().filter(|i| !empty(i)).peekable();
         if !turn.by_agent
             && visible
@@ -149,7 +151,8 @@ impl Model {
                     self.name(turn.account),
                     end.at.saturating_sub(turn.at),
                     now,
-                    last,
+                    n + 1 == page.turns.len(),
+                    told,
                 );
                 let refresh = match failure {
                     Failure::Limit {
@@ -192,6 +195,20 @@ impl Model {
             }
         }
     }
+}
+
+/// Some agents do one piece of work by themselves in several turns, and the first names them.
+fn goes_on(page: &Page, n: usize) -> bool {
+    let Some(before) = n.checked_sub(1).map(|n| &page.turns[n]) else {
+        return false;
+    };
+    let turn = &page.turns[n];
+    let between = page.items.partition_point(|i| i.id.0 < before.id.0)
+        ..page.items.partition_point(|i| i.id.0 < turn.id.0);
+    before.by_agent
+        && matches!(&before.end, Some(End { at, outcome: Outcome::Completed })
+            if turn.at.saturating_sub(*at) < 60_000)
+        && !(page.items[between].iter()).any(|i| matches!(i.content, Content::User(_)))
 }
 
 fn empty(item: &Item) -> bool {

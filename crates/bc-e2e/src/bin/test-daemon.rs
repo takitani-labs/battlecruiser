@@ -13,6 +13,9 @@ impl Engine for Test {
     fn title(&self) -> &'static str {
         "Test"
     }
+    fn shares(&self) -> bool {
+        true
+    }
     fn accounts(&self, person: &Path) -> Vec<Found> {
         ["a", "b"]
             .into_iter()
@@ -152,10 +155,12 @@ impl Protocol for Script {
 fn main() -> anyhow::Result<()> {
     let vendors = ["BATTLECRUISER_CLAUDE", "BATTLECRUISER_CODEX"];
     let engines: Vec<Box<dyn Engine>> = if vendors.iter().any(|v| std::env::var_os(v).is_some()) {
-        vec![
+        let mut engines: Vec<Box<dyn Engine>> = vec![
             Box::new(bc_engine_claude::Claude),
             Box::new(bc_engine_codex::Codex),
-        ]
+        ];
+        engines.extend(bc_engine_acp::engines());
+        engines
     } else {
         vec![Box::new(Test)]
     };

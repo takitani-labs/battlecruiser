@@ -12,6 +12,7 @@ fn wire() -> Box<dyn Protocol> {
         resume: None,
         model: None,
         effort: None,
+        first_model: None,
         env: vec![
             ("HOME".into(), "/home/dev".into()),
             (

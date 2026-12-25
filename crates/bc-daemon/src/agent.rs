@@ -37,6 +37,7 @@ fn session(engines: Engines, start: Start) -> Result<Session, Failure> {
         resume: start.resume,
         model: start.config.model,
         effort: start.config.effort,
+        first_model: start.first_model,
         env: std::env::vars_os().collect(),
     })
 }

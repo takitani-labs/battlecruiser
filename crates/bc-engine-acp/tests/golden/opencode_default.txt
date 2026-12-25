@@ -1,0 +1,14 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"d68240f0-294a-4d79-816b-eb80488a4f31","text":"SCENE HELLO again","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"ses_d53eced7cffe5KUvBZS6i5vL65","cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_config_option","params":{"configId":"model","value":"me/scripted-1","sessionId":"ses_d53eced7cffe5KUvBZS6i5vL65"}}
+Model me/scripted-2 "Me / Scripted-2" [low medium high]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d53eced7cffe5KUvBZS6i5vL65","prompt":[{"type":"text","text":"SCENE HELLO again"}]}}
+Model me/scripted-1 "Me / Scripted-1" [low medium high]
+Session("ses_d53eced7cffe5KUvBZS6i5vL65")
+TurnStarted { by_agent: false }
+Read(d68240f0-294a-4d79-816b-eb80488a4f31)
+#1 Running Text("Hello ")
++1 "there."
+#1 Done Text("Hello there.")
+TurnEnded(Completed)

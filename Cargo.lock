@@ -642,6 +642,7 @@ dependencies = [
  "anyhow",
  "base64",
  "bc-engine",
+ "bc-engine-acp",
  "bc-engine-claude",
  "bc-engine-codex",
  "bc-proto",
@@ -668,6 +669,7 @@ dependencies = [
  "base64",
  "bc-daemon",
  "bc-engine",
+ "bc-engine-acp",
  "bc-engine-claude",
  "bc-engine-codex",
  "bc-proto",
@@ -685,6 +687,17 @@ name = "bc-engine"
 version = "0.1.0"
 dependencies = [
  "bc-proto",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "bc-engine-acp"
+version = "0.1.0"
+dependencies = [
+ "bc-engine",
+ "bc-proto",
+ "chrono",
  "serde_json",
  "tempfile",
 ]

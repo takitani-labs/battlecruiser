@@ -1,0 +1,12 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"6919ab40-5368-4eda-b1af-bc3489350797","text":"SCENE LENGTH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa59-95ec-7631-870f-ef32c7ef2930","prompt":[{"type":"text","text":"SCENE LENGTH please"}]}}
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Session("01a2aa59-95ec-7631-870f-ef32c7ef2930")
+TurnStarted { by_agent: false }
+Read(6919ab40-5368-4eda-b1af-bc3489350797)
+#1 Running Text("This ")
++1 "is cut"
+#1 Done Text("This is cut")
+TurnEnded(Failed(Agent { message: "response truncated by max_tokens" }))

@@ -90,6 +90,7 @@ fn spec(person: &Path) -> Spec {
         resume: None,
         model: None,
         effort: None,
+        first_model: None,
     }
 }
 

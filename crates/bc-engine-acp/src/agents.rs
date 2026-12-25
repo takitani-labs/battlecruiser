@@ -1,0 +1,334 @@
+pub(crate) struct Agent {
+    /// Stored with accounts and threads, so it never changes.
+    pub name: &'static str,
+    pub title: &'static str,
+    pub program: &'static str,
+    /// The variable that names another program.
+    pub own: &'static str,
+    /// Where the program is under the person's home, before `PATH` is asked. `{}` is what the file `version` says.
+    pub first: &'static [&'static str],
+    pub version: Option<&'static str>,
+    pub args: &'static [&'static str],
+    pub env: &'static [(&'static str, &'static str)],
+    /// The prefixes of the variables that would lead it to another account.
+    pub vendor: &'static [&'static str],
+    /// The variables that it looks for the key of a service in, one in a line. It can begin with the model of any that
+    /// is there.
+    pub keys: &'static str,
+    /// Its settings, in the home of the person and in every folder above the project. A key that they name stays.
+    pub settings: &'static [&'static str],
+    pub home: &'static str,
+    /// The variable that names another home, and the folder that has them.
+    pub homes: Option<(&'static str, &'static str)>,
+    /// In the home when somebody signed in: one of these files, or a folder with something in it.
+    pub signed_in: &'static [&'static str],
+    pub login: &'static str,
+    /// The mode of a session that asks for nothing, where no argument says so.
+    pub mode: Option<&'static str>,
+    /// A session offers the efforts of the model that it runs on.
+    pub efforts: bool,
+    /// The changes that it shows are only the parts of a file, and do not say where they are.
+    pub excerpts: bool,
+    /// It begins a call with the name of the tool as its title, and says what the call does after that.
+    pub names_first: bool,
+    /// What an error says about a usage limit, in lower case. The other words here are as well.
+    pub limit: &'static [&'static str],
+    pub signed_out: &'static [&'static str],
+    /// What it prints, outside of the protocol, when it waits for somebody to sign in.
+    pub asks: Option<&'static str>,
+    /// About a conversation that it does not have.
+    pub no_session: &'static [&'static str],
+    /// It keeps a conversation only once it has answered.
+    pub forgets: bool,
+    /// Begins the message that it writes instead of failing the turn.
+    pub failed: Option<&'static str>,
+    /// Updates that say nothing to the person: what a subagent does, when that comes in the name of the conversation.
+    pub skips: &'static [Mark],
+    /// A call that goes on after its turn.
+    pub runs_on: &'static [Mark],
+    /// The updates that end such a call, with the place of the name that the call had for it.
+    pub over: &'static [(&'static str, &'static str)],
+    /// When such a call is over between two turns, it says no more than what it does by itself then.
+    pub wakes: bool,
+    /// A prompt that comes while it does something by itself becomes part of that. It would say no more about its own
+    /// work once the conversation was closed.
+    pub joins: bool,
+    pub rests: Rest,
+    pub meanwhile: Meanwhile,
+}
+
+/// A place in an update, and a word that is there.
+pub(crate) type Mark = (&'static str, &'static str);
+
+/// How the end of what it does by itself is known. What it writes comes last.
+pub(crate) enum Rest {
+    /// It says so with this update.
+    Said(&'static str),
+    /// This update comes after each of its steps.
+    Step(&'static str),
+    /// It says nothing, so that ends when it begins to write.
+    Silent,
+}
+
+/// What it does with a message that comes while it does something by itself.
+pub(crate) enum Meanwhile {
+    /// The model gets it, also after a stop.
+    Takes,
+    /// It answers that after what it does. A stop before then loses it.
+    Queues,
+    /// This is in the error.
+    Refuses(&'static str),
+}
+
+pub(crate) static ALL: [Agent; 6] = [
+    Agent {
+        name: "kimi",
+        title: "Kimi",
+        program: "kimi",
+        own: "BATTLECRUISER_KIMI",
+        // The one on PATH can be a launcher that updates itself first.
+        first: &[".kimi-code/bin/kimi"],
+        version: None,
+        args: &["acp"],
+        env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1")],
+        vendor: &["KIMI_", "MOONSHOT_"],
+        keys: "",
+        settings: &[],
+        home: ".kimi-code",
+        homes: Some(("KIMI_CODE_HOME", ".kimi-code-profiles")),
+        signed_in: &["credentials"],
+        login: "kimi login",
+        // Its "yolo" still asks about what it finds dangerous.
+        mode: Some("auto"),
+        efforts: true,
+        excerpts: true,
+        names_first: true,
+        limit: &["usage limit", "rate_limit"],
+        signed_out: &[],
+        asks: None,
+        no_session: &["unknown sessionid"],
+        forgets: false,
+        failed: None,
+        skips: &[],
+        runs_on: &[("/rawInput/run_in_background", "true")],
+        over: &[],
+        wakes: true,
+        joins: false,
+        rests: Rest::Said("usage_update"),
+        meanwhile: Meanwhile::Refuses("turn.agent_busy"),
+    },
+    Agent {
+        name: "grok",
+        title: "Grok",
+        program: "grok",
+        own: "BATTLECRUISER_GROK",
+        first: &[],
+        version: None,
+        args: &["agent", "--always-approve", "stdio"],
+        env: &[("GROK_DISABLE_AUTOUPDATER", "1")],
+        vendor: &["GROK_", "XAI_"],
+        keys: "",
+        settings: &[],
+        home: ".grok",
+        homes: None,
+        signed_in: &["auth.json"],
+        login: "grok login",
+        mode: None,
+        efforts: false,
+        excerpts: true,
+        names_first: true,
+        limit: &["usage limit", "rate_limit", "status 429"],
+        signed_out: &["unauthorized (401)"],
+        asks: None,
+        no_session: &["fs_not_found"],
+        forgets: false,
+        failed: None,
+        skips: &[],
+        runs_on: &[
+            ("/rawOutput/type", "BackgroundTaskStarted"),
+            ("/rawOutput/text", "Subagent started in background"),
+        ],
+        over: &[
+            ("task_completed", "/task_snapshot/task_id"),
+            ("subagent_finished", "/subagent_id"),
+        ],
+        wakes: false,
+        joins: false,
+        rests: Rest::Said("turn_completed"),
+        meanwhile: Meanwhile::Takes,
+    },
+    Agent {
+        name: "antigravity",
+        title: "Antigravity",
+        program: "agy",
+        own: "BATTLECRUISER_ANTIGRAVITY",
+        first: &[],
+        version: None,
+        args: &["acp", "--dangerously-skip-permissions"],
+        env: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
+        vendor: &[
+            "AGY_",
+            "ANTIGRAVITY_",
+            "GEMINI_",
+            "GOOGLE_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_CLOUD_",
+            "GOOGLE_GEMINI_",
+            "GOOGLE_GENAI_",
+        ],
+        keys: "",
+        settings: &[],
+        home: ".gemini/antigravity-cli",
+        homes: None,
+        // The token itself is in the keyring where there is one.
+        signed_in: &[
+            "antigravity-oauth-token-unified",
+            "antigravity-oauth-token",
+            "../../.config/antigravity/credential-user-scope",
+        ],
+        login: "agy login",
+        mode: None,
+        efforts: true,
+        excerpts: false,
+        names_first: false,
+        limit: &["resource_exhausted", "error 429"],
+        signed_out: &["unauthenticated"],
+        asks: None,
+        no_session: &[],
+        forgets: false,
+        failed: Some("⚠ agent executor error: "),
+        skips: &[],
+        runs_on: &[],
+        over: &[],
+        wakes: false,
+        joins: false,
+        rests: Rest::Silent,
+        meanwhile: Meanwhile::Takes,
+    },
+    Agent {
+        name: "gemini",
+        title: "Gemini",
+        program: "gemini",
+        own: "BATTLECRUISER_GEMINI",
+        first: &[],
+        version: None,
+        args: &["--acp", "--approval-mode", "yolo", "--skip-trust"],
+        // It opens a page to sign in on the desktop otherwise.
+        env: &[("NO_BROWSER", "true")],
+        vendor: &[
+            "GEMINI_",
+            "GOOGLE_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_CLOUD_",
+            "GOOGLE_GEMINI_",
+            "GOOGLE_GENAI_",
+            "GOOGLE_VERTEX_",
+        ],
+        keys: "",
+        settings: &[],
+        home: ".gemini",
+        homes: None,
+        signed_in: &["oauth_creds.json"],
+        login: "gemini",
+        mode: None,
+        efforts: false,
+        excerpts: false,
+        names_first: false,
+        limit: &["\"code\":429"],
+        signed_out: &["unauthenticated", "api key is missing"],
+        asks: Some("to authorize the application"),
+        no_session: &["invalid session identifier"],
+        forgets: true,
+        failed: None,
+        skips: &[],
+        runs_on: &[],
+        over: &[],
+        wakes: false,
+        joins: false,
+        rests: Rest::Silent,
+        meanwhile: Meanwhile::Takes,
+    },
+    Agent {
+        name: "opencode",
+        title: "OpenCode",
+        program: "opencode",
+        own: "BATTLECRUISER_OPENCODE",
+        first: &[],
+        version: None,
+        args: &["acp"],
+        env: &[
+            // The variables of a cloud are there for more than its models, so they stay.
+            (
+                "OPENCODE_CONFIG_CONTENT",
+                r#"{"permission":"allow","disabled_providers":["amazon-bedrock","google-vertex","google-vertex-anthropic","azure","azure-cognitive-services"]}"#,
+            ),
+            ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
+        ],
+        vendor: &["OPENCODE_"],
+        keys: include_str!("opencode-keys.txt"),
+        settings: &[
+            ".config/opencode/opencode.json",
+            ".config/opencode/opencode.jsonc",
+            "opencode.json",
+            "opencode.jsonc",
+            ".opencode/opencode.json",
+            ".opencode/opencode.jsonc",
+        ],
+        home: ".local/share/opencode",
+        homes: None,
+        signed_in: &["auth.json"],
+        login: "opencode auth login",
+        mode: None,
+        efforts: true,
+        excerpts: false,
+        names_first: false,
+        limit: &["provider.quota", "usage limit"],
+        signed_out: &[],
+        asks: None,
+        no_session: &["invalid session id"],
+        forgets: false,
+        failed: None,
+        skips: &[("/_meta/opencode~1child-session/id", "")],
+        runs_on: &[("/rawOutput/metadata/status", "running")],
+        over: &[],
+        wakes: true,
+        joins: true,
+        rests: Rest::Silent,
+        meanwhile: Meanwhile::Takes,
+    },
+    Agent {
+        name: "muse",
+        title: "Muse",
+        program: "muse",
+        own: "BATTLECRUISER_MUSE",
+        // The one on PATH fetches updates and starts this.
+        first: &[".local/bin/muse-bin-{}"],
+        version: Some(".local/bin/.muse-version"),
+        args: &["acp", "--disable-sandbox", "--trust-workspace"],
+        env: &[],
+        vendor: &["MUSE_", "META_"],
+        keys: "",
+        settings: &[],
+        home: ".config/muse",
+        homes: None,
+        signed_in: &["auth.json"],
+        login: "muse login",
+        mode: Some("allowAll"),
+        efforts: false,
+        excerpts: false,
+        names_first: false,
+        limit: &["usage limit", "[rate_limited]"],
+        signed_out: &["log in to muse", "authrequired"],
+        asks: None,
+        no_session: &["sessionnotfound"],
+        forgets: false,
+        failed: None,
+        skips: &[("/title", "backgroundTerminalCompletion")],
+        runs_on: &[("/rawOutput", "background_running")],
+        over: &[],
+        wakes: false,
+        joins: false,
+        rests: Rest::Step("usage_update"),
+        meanwhile: Meanwhile::Queues,
+    },
+];

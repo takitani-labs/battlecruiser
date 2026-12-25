@@ -1,0 +1,32 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"b8ee997a-cc05-4599-86ab-0e2bd09d5ef9","text":"SCENE BACKLATE please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_8665f139-0928-474d-a2b3-f08aadc95ac6"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_8665f139-0928-474d-a2b3-f08aadc95ac6","prompt":[{"type":"text","text":"SCENE BACKLATE please"}]}}
+Session("session_8665f139-0928-474d-a2b3-f08aadc95ac6")
+TurnStarted { by_agent: false }
+Read(b8ee997a-cc05-4599-86ab-0e2bd09d5ef9)
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 3; echo finished > /home/me/project/late.txt; echo finished"
+Background(["Wait a bit"])
+#2 Running Text("It ")
++2 "runs in the background."
+#2 Done Text("It runs in the background.")
+TurnEnded(Completed)
+< {"message":"1b169328-0e54-4adc-a88a-0b82264bb8ca","text":"SCENE HELLO second","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"session_8665f139-0928-474d-a2b3-f08aadc95ac6","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+TurnStarted { by_agent: true }
+#3 Running Text("It ")
++3 "is over now."
+> {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"session_8665f139-0928-474d-a2b3-f08aadc95ac6","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+#1 Done Bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" ""
+Background([])
+#3 Done Text("It is over now.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(1b169328-0e54-4adc-a88a-0b82264bb8ca)
+#4 Running Text("Hello ")
++4 "there."
+#4 Done Text("Hello there.")
+TurnEnded(Completed)

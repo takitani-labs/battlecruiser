@@ -1,7 +1,7 @@
 use super::{Answer, Ask, Card, Pane, Question};
 use crate::keys::{self, context};
 use crate::marks::Mark;
-use crate::theme::{CARD, COLUMN, CONTROL, SMALL, Themed as _};
+use crate::theme::{CARD, COLUMN, CONTROL, GUTTER, SMALL, Themed as _};
 use crate::widgets::{
     Look, Type as _, button, field, input, keycap, keycap_on_primary, notice, ring,
 };
@@ -10,10 +10,14 @@ use gpui::{
     IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledText, Window, div, prelude::FluentBuilder as _, px, relative,
 };
-use gpui_component::input::{Escape, Paste};
+use gpui_component::{
+    input::{Escape, Paste},
+    scroll::ScrollableElement as _,
+};
+use std::ops::Range;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Block {
+pub(super) enum Block {
     Title,
     Body,
     Reason,
@@ -30,30 +34,44 @@ pub(super) struct Selection {
 }
 
 impl Selection {
-    fn range(&self) -> std::ops::Range<usize> {
+    fn range(&self) -> Range<usize> {
         self.start.min(self.end)..self.start.max(self.end)
     }
 }
 
 impl Card {
     fn text(&self, block: Block, text: &str, cx: &Context<Pane>) -> Div {
+        self.piece(block, &text.to_owned().into(), 0..text.len(), cx)
+    }
+
+    /// The part `at` of a text. Somebody can select across the parts.
+    pub(super) fn piece(
+        &self,
+        block: Block,
+        text: &SharedString,
+        at: Range<usize>,
+        cx: &Context<Pane>,
+    ) -> Div {
+        let within = |offset: usize| offset.clamp(at.start, at.end) - at.start;
         let highlight = self
             .selection
             .as_ref()
             .filter(|s| s.block == block)
             .map(|s| {
                 (
-                    s.range(),
+                    within(s.range().start)..within(s.range().end),
                     HighlightStyle {
                         background_color: Some(cx.palette().selection),
                         ..Default::default()
                     },
                 )
             });
-        let value: SharedString = text.to_owned().into();
-        let element = StyledText::new(value.clone()).with_highlights(highlight);
+        let value = text.clone();
+        let piece = text.get(at.clone()).unwrap_or_default().to_owned();
+        let element = StyledText::new(piece).with_highlights(highlight);
         let start = element.layout().clone();
         let end = start.clone();
+        let from = at.start;
         div()
             .min_w_0()
             .cursor_text()
@@ -65,7 +83,7 @@ impl Card {
                     let offset = start
                         .index_for_position(event.position)
                         .unwrap_or_else(|i| i);
-                    let offset = value.floor_char_boundary(offset.min(value.len()));
+                    let offset = value.floor_char_boundary((from + offset).min(value.len()));
                     card.selection = Some(Selection {
                         block,
                         text: value.clone(),
@@ -81,7 +99,9 @@ impl Card {
                         && s.block == block
                     {
                         let offset = end.index_for_position(event.position).unwrap_or_else(|i| i);
-                        s.end = s.text.floor_char_boundary(offset.min(s.text.len()));
+                        s.end = s
+                            .text
+                            .floor_char_boundary((from + offset).min(s.text.len()));
                         cx.notify();
                     }
                 }),
@@ -96,6 +116,19 @@ impl Card {
             .px(px(12.))
             .py(px(4.))
             .mt(px(4.))
+    }
+
+    pub(super) fn reason(&self, cx: &Context<Pane>) -> Option<Div> {
+        let Ask::Approval { reason, .. } = &self.ask else {
+            return None;
+        };
+        let text = self
+            .text(Block::Reason, reason, cx)
+            .text_color(cx.palette().text_2);
+        (!reason.is_empty()).then(|| {
+            let reason = div().debug_selector(|| "reason".into());
+            reason.pb(px(8.)).child(text)
+        })
     }
 
     fn title(&self, title: &str, cx: &Context<Pane>) -> Div {
@@ -349,8 +382,6 @@ impl Pane {
             .bg(p.panel)
             .rounded(px(CARD))
             .t14()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 if let Some(card) = this.card_mut()
                     && card.selection.take().is_some()
@@ -387,6 +418,10 @@ impl Pane {
             .on_action(
                 cx.listener(|pane, _: &keys::Down, window, cx| pane.move_cursor(1, window, cx)),
             )
+            .on_action(cx.listener(|pane, _: &keys::PageUp, _, cx| pane.scroll_page(-1., cx)))
+            .on_action(cx.listener(|pane, _: &keys::PageDown, _, cx| pane.scroll_page(1., cx)))
+            .on_action(cx.listener(|pane, _: &keys::First, _, cx| pane.scroll_by(px(f32::MIN), cx)))
+            .on_action(cx.listener(|pane, _: &keys::Last, _, cx| pane.scroll_to_end(cx)))
             .on_action(cx.listener(|pane, action: &keys::Choose, window, cx| {
                 if !keys::held(cx) {
                     pane.choose(action.0, true, window, cx)
@@ -409,11 +444,7 @@ impl Pane {
                 pane.approval(Answer::Deny, window, cx)
             }));
         let body = match &card.ask {
-            Ask::Approval {
-                title,
-                subject,
-                reason,
-            } => {
+            Ask::Approval { title, subject, .. } => {
                 let works = self.card_focus.contains_focused(window, cx);
                 let key = |key: &'static str| {
                     keycap(key, cx).text_color(if works { p.text } else { p.text_3 })
@@ -441,25 +472,49 @@ impl Pane {
                                 pane.approval(Answer::Deny, window, cx)
                             })),
                     );
+                // The scrollbar has its place at the edge of the card.
+                let words = div()
+                    .debug_selector(|| "words".into())
+                    .relative()
+                    .mt(px(4.))
+                    .mr(px(-GUTTER))
+                    .min_h_0()
+                    .flex()
+                    .flex_col();
+                let words = if let Some(long) = &card.long {
+                    words
+                        .child(long.draw(cx).min_h_0())
+                        .when(long.thumb, |d| d.vertical_scrollbar(&long.list))
+                } else {
+                    let all = div()
+                        .id("words")
+                        .pr(px(GUTTER))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .children(card.reason(cx))
+                        .child(card.mono(Block::Body, subject, cx).mt_0());
+                    words.child(all).vertical_scrollbar(&self.scroll)
+                };
                 let content = div()
-                    .child(card.title(title, cx))
-                    .child(card.mono(Block::Body, subject, cx))
-                    .when(!reason.is_empty(), |d| {
-                        d.child(
-                            card.text(Block::Reason, reason, cx)
-                                .mt(px(8.))
-                                .text_color(p.text_2),
-                        )
-                    })
-                    .child(buttons);
-                body.child(notice(Mark::Approval, content, cx).flex_none())
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(card.title(title, cx).flex_none())
+                    .child(words)
+                    .child(buttons.flex_none());
+                body.child(notice(Mark::Approval, content, cx).min_h_0())
             }
-            Ask::Questions(q) => match q.get(card.page) {
-                Some(q) => body.children(card.question_rows(q, self, window, cx)),
-                None => body.child(button("decline", "Don't answer", Look::Ghost, cx).on_click(
-                    cx.listener(|pane, _, window, cx| pane.respond(Answer::Deny, window, cx)),
-                )),
-            },
+            Ask::Questions(q) => {
+                let body = body.overflow_y_scroll().track_scroll(&self.scroll);
+                match q.get(card.page) {
+                    Some(q) => body.children(card.question_rows(q, self, window, cx)),
+                    None => body.child(
+                        button("decline", "Don't answer", Look::Ghost, cx).on_click(cx.listener(
+                            |pane, _, window, cx| pane.respond(Answer::Deny, window, cx),
+                        )),
+                    ),
+                }
+            }
         };
         div()
             .w_full()

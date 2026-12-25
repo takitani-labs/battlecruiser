@@ -1,0 +1,17 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"8c5303f7-dbd8-4b48-94f3-c156a14b23b6","text":"SCENE SUB please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"f5cc1982-bd11-4dcd-a92e-c5b0e2e2e94a","prompt":[{"type":"text","text":"SCENE SUB please"}]}}
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [later] gemini-4-hydrogen "Gemini 4 Hydrogen" [later] gemini-4-argon "Gemini 4 Argon" [later] gemini-3.8-flash "Gemini 3.8 Flash" [later] gemini-3.7-flash "Gemini 3.7 Flash" [later]
+Session("f5cc1982-bd11-4dcd-a92e-c5b0e2e2e94a")
+TurnStarted { by_agent: false }
+Read(8c5303f7-dbd8-4b48-94f3-c156a14b23b6)
+#1 Running invoke_subagent Agent "Agent: Count the lines" "self" "" | Markdown "SCENE RUN please"
+#1 Done invoke_subagent Agent "Agent: Count the lines" "self" "" | Markdown "SCENE RUN please"
+#2 Running Text("The ")
++2 "helper is done."
+#2 Done Text("The helper is done.")
+#3 Running Text("The ")
++3 "helper is done."
+#3 Done Text("The helper is done.")
+TurnEnded(Completed)

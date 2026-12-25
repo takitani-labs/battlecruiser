@@ -18,6 +18,10 @@ impl Engine for Claude {
         "Claude"
     }
 
+    fn shares(&self) -> bool {
+        true
+    }
+
     fn accounts(&self, person: &Path) -> Vec<Found> {
         let mut profiles: Vec<_> = fs::read_dir(person.join(".claude-profiles"))
             .into_iter()
@@ -141,6 +145,7 @@ fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {
             efforts: ["low", "medium", "high", "xhigh", "max"]
                 .map(String::from)
                 .into(),
+            efforts_later: false,
         })
         .collect();
     Some((

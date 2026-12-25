@@ -1,0 +1,10 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"20f79e29-3926-464b-9f92-26e1b3150330","text":"SCENE BROKEN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2abb6-cd1a-7980-affd-53fded4f1b5b"}}
+Models scripted-1 "scripted-1" []
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2abb6-cd1a-7980-affd-53fded4f1b5b","prompt":[{"type":"text","text":"SCENE BROKEN please"}]}}
+Session("01a2abb6-cd1a-7980-affd-53fded4f1b5b")
+TurnStarted { by_agent: false }
+Read(20f79e29-3926-464b-9f92-26e1b3150330)
+TurnEnded(Failed(Agent { message: "API error 400: {\"error\": {\"message\": \"The request is not valid.\", \"type\": \"invalid_request_error\", \"code\": 400, \"status\": \"INVALID_ARGUMENT\"}} (after 10 provider attempts)" }))

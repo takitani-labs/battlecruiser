@@ -156,6 +156,7 @@ fn settings() -> Snapshot {
         id: "opus".into(),
         name: "Opus".into(),
         efforts: vec!["high".into()],
+        efforts_later: false,
     });
     s.accounts.push(Account {
         id: AccountId(2),

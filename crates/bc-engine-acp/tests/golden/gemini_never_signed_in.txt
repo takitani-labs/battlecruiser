@@ -1,0 +1,5 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"b3ac7a89-15a3-42a7-abc1-d31193f415d4","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+TurnEnded(Failed(SignedOut { command: "gemini" }))
+Unread(b3ac7a89-15a3-42a7-abc1-d31193f415d4)

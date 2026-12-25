@@ -1,0 +1,7 @@
+{"open":{"agent":"muse","resume":null,"model":null,"effort":null}}
+{"in":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}}
+{"do":{"message":"b8a86e08-f44f-407e-aca5-3a8ca297f125","text":"SCENE HELLO x","pictures":[]}}
+{"out":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":false},"sessionCapabilities":{"list":{},"resume":{},"additionalDirectories":{}}},"authMethods":[{"id":"muse-login","name":"Log in to Muse","description":"Sign in with a device code shown in your browser."}],"agentInfo":{"name":"muse","version":"1.5.5"}}}}
+{"in":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"log in to Muse before opening a session"}}}
+{"exit":0}

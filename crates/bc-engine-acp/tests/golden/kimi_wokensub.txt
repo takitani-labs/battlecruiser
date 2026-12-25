@@ -1,0 +1,32 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"c12be5a8-527c-4b13-99f8-4ebc86577019","text":"SCENE BACKSUB please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_fe949d41-60f7-4733-ba2f-bed0f14f26dc"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_fe949d41-60f7-4733-ba2f-bed0f14f26dc","prompt":[{"type":"text","text":"SCENE BACKSUB please"}]}}
+Session("session_fe949d41-60f7-4733-ba2f-bed0f14f26dc")
+TurnStarted { by_agent: false }
+Read(c12be5a8-527c-4b13-99f8-4ebc86577019)
+#1 Running Agent Other "Agent" "" ""
+#1 Running Agent Agent "Agent: Nap" "" "background" | Markdown "SCENE NAP please"
+Background(["Agent: Nap"])
+#2 Running Text("The ")
++2 "helper works."
+#2 Done Text("The helper works.")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Thinking("It ")
++3 "is done now."
+#3 Done Thinking("It is done now.")
+#4 Running Bash Command "Run" "" ""
+#4 Running Bash Command "Run" "echo woken > woken.txt" "" | Command "echo woken > woken.txt"
+#4 Done Bash Command "Run" "echo woken > woken.txt" "" | Command "echo woken > woken.txt" | Output "Command executed successfully."
+#5 Running Write Edit "Edit" "" ""
+#5 Running Write Edit "Write woken2.txt" "" ""
+#5 Done Write Edit "Write woken2.txt" "" "2 lines" | Source { from: 1 } "one\ntwo\n"
+#6 Running Text("The ")
++6 "background work is done, and I wrote two files."
+#1 Done Agent Agent "Agent: Nap" "" ""
+Background([])
+#6 Done Text("The background work is done, and I wrote two files.")
+TurnEnded(Completed)

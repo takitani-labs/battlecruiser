@@ -36,10 +36,6 @@ impl Run {
                 })
             })
             .optional()?;
-        let live = Live {
-            pending: db::pending(db, id)?,
-            ..Live::default()
-        };
         Ok(Some(Self {
             rest: row.state,
             touched: 0,
@@ -48,7 +44,7 @@ impl Run {
             turn,
             begun: false,
             process: Process::None,
-            live,
+            live: db::live(db, id)?,
             asks: HashMap::new(),
             back: HashMap::new(),
             resolved: vec![],
@@ -183,12 +179,10 @@ impl Run {
         };
         if outcome == Outcome::Failed(Failure::NoSession) {
             let forgotten =
-                c.db.prepare_cached(
-                    "UPDATE threads SET session=NULL,session_account=NULL
-                 WHERE id=? AND session_account=?",
-                )?
-                .execute(params![self.row.id.0, turn.account.0])?;
+                c.db.prepare_cached("DELETE FROM sessions WHERE thread=? AND account=?")?
+                    .execute(params![self.row.id.0, turn.account.0])?;
             if forgotten > 0 {
+                self.live.sessions = db::sessions(&c.db, self.row.id)?;
                 outcome = Outcome::Failed(Failure::SessionLost);
             }
         }
@@ -355,20 +349,39 @@ impl Run {
             self.activity(Activity::Working);
         }
         match event {
-            Event::Models(models) => {
+            Event::Models(mut models) => {
+                if let Some(mut account) = db::account(&c.db, self.row.config.account)? {
+                    for known in account.models.iter().filter(|m| !m.efforts_later) {
+                        let mut later = models.iter_mut().filter(|m| m.efforts_later);
+                        if let Some(model) = later.find(|m| m.id == known.id) {
+                            model.efforts.clone_from(&known.efforts);
+                            model.efforts_later = false;
+                        }
+                    }
+                    if account.models != models {
+                        account.models = models;
+                        c.update(account)?;
+                    }
+                }
+            }
+            Event::Model(model) => {
                 if let Some(mut account) = db::account(&c.db, self.row.config.account)?
-                    && account.models != models
+                    && let Some(known) = account.models.iter_mut().find(|m| m.id == model.id)
+                    && *known != model
                 {
-                    account.models = models;
+                    *known = model;
                     c.update(account)?;
                 }
             }
             Event::Session(session) => {
                 c.db.prepare_cached(
-                    "UPDATE threads SET session=?1,session_account=account,
-                  engine=(SELECT engine FROM accounts WHERE id=threads.account) WHERE id=?2",
+                    "INSERT INTO sessions SELECT t.id,a.engine,?1,a.id
+                  FROM threads t JOIN accounts a ON a.id=t.account WHERE t.id=?2
+                  ON CONFLICT(thread,engine) DO UPDATE SET session=excluded.session,account=excluded.account",
                 )?
                 .execute(params![session, self.row.id.0])?;
+                self.live.sessions = db::sessions(&c.db, self.row.id)?;
+                self.changed();
             }
             Event::TurnStarted { by_agent } => {
                 self.open(c, by_agent)?;

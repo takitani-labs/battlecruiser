@@ -1,0 +1,36 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"f7d83177-2632-4cf5-bac8-e2c8bc4ede60","text":"SCENE BACKLATE please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","prompt":[{"type":"text","text":"SCENE BACKLATE please"}]}}
+Session("session_cb15d5ed-197b-485d-b9b0-d2959615f5d4")
+TurnStarted { by_agent: false }
+Read(f7d83177-2632-4cf5-bac8-e2c8bc4ede60)
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 3; echo finished > /home/me/project/late.txt; echo finished"
+Background(["Wait a bit"])
+#2 Running Text("It ")
++2 "runs in the background."
+#2 Done Text("It runs in the background.")
+TurnEnded(Completed)
+< {"message":"4f1a65e8-2df7-4367-989e-10a4d2b85b07","text":"SCENE HELLO second","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+TurnStarted { by_agent: true }
+< "interrupt"
+> {"jsonrpc":"2.0","id":6,"method":"session/close","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4"}}
+Unread(4f1a65e8-2df7-4367-989e-10a4d2b85b07)
+TurnEnded(Stopped)
+#1 Stopped Bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" ""
+Background([])
+< {"message":"d186dca5-120d-4439-bf6a-1a0685b0780a","text":"SCENE HELLO third","pictures":[]}
+> {"jsonrpc":"2.0","id":7,"method":"session/resume","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":8,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4"}}
+Model scripted "scripted-1" [off on]
+> {"jsonrpc":"2.0","id":9,"method":"session/prompt","params":{"sessionId":"session_cb15d5ed-197b-485d-b9b0-d2959615f5d4","prompt":[{"type":"text","text":"SCENE HELLO third"}]}}
+TurnStarted { by_agent: false }
+Read(d186dca5-120d-4439-bf6a-1a0685b0780a)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

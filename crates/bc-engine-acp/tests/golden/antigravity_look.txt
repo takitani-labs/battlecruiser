@@ -1,0 +1,35 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"c4a83667-aee4-4741-9749-d3f5a0654654","text":"SCENE SEARCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"0d66c3e2-f58a-425f-acca-565899f75616","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [later] gemini-4-hydrogen "Gemini 4 Hydrogen" [later] gemini-4-argon "Gemini 4 Argon" [later] gemini-3.8-flash "Gemini 3.8 Flash" [later] gemini-3.7-flash "Gemini 3.7 Flash" [later]
+Session("0d66c3e2-f58a-425f-acca-565899f75616")
+TurnStarted { by_agent: false }
+Read(c4a83667-aee4-4741-9749-d3f5a0654654)
+#1 Running run_command Command "Search" "grep -n alpha *" "" | Command "grep -n alpha *"
+#1 Done run_command Command "Search" "grep -n alpha *" "" | Command "grep -n alpha *" | Output "Command exited with code 0.\n\nCommand output:\n1:alpha\n"
+#2 Running Text("Found ")
++2 "it."
+#2 Done Text("Found it.")
+TurnEnded(Completed)
+< {"message":"59cc3601-8b01-4e81-bba9-d49f998fffa1","text":"SCENE FETCH please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"0d66c3e2-f58a-425f-acca-565899f75616","prompt":[{"type":"text","text":"SCENE FETCH please"}]}}
+TurnStarted { by_agent: false }
+Read(59cc3601-8b01-4e81-bba9-d49f998fffa1)
+#3 Running search_web Search "Search" "http://127.0.0.1:8123/page" ""
+#3 Done search_web Search "Search" "http://127.0.0.1:8123/page" ""
+#4 Running Text("Fetched.")
+#4 Done Text("Fetched.")
+TurnEnded(Completed)
+< {"message":"dfaaa5cd-3e50-4192-bdaf-c9b7c67cfc23","text":"SCENE TWO please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"0d66c3e2-f58a-425f-acca-565899f75616","prompt":[{"type":"text","text":"SCENE TWO please"}]}}
+TurnStarted { by_agent: false }
+Read(dfaaa5cd-3e50-4192-bdaf-c9b7c67cfc23)
+#5 Running run_command Command "Look at the notes" "echo one" "" | Command "echo one"
+#6 Running read_file Read "Read notes.txt" "" ""
+#6 Done read_file Read "Read notes.txt" "" "" | Plain "Showing lines 1-3 of 3\nalpha\nbeta\ngamma"
+#5 Done run_command Command "Look at the notes" "echo one" "" | Command "echo one" | Output "Command exited with code 0.\n\nCommand output:\none\n"
+#7 Running Text("Two ")
++7 "at once."
+#7 Done Text("Two at once.")
+TurnEnded(Completed)

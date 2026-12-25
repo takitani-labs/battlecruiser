@@ -20,6 +20,11 @@ impl Engine for Codex {
         "Codex"
     }
 
+    /// Another account can be refused the reasoning, which is encrypted.
+    fn shares(&self) -> bool {
+        false
+    }
+
     fn accounts(&self, person: &Path) -> Vec<Found> {
         let mut homes = homes(person);
         homes.retain(|(_, home)| home.join("auth.json").is_file());

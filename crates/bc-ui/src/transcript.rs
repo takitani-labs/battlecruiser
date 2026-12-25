@@ -11,6 +11,8 @@ mod selection;
 mod subagents;
 mod update;
 
+pub(crate) use document::chunks;
+
 use crate::format::now;
 use crate::keys::{self, context};
 use crate::previews::{Previews, View};

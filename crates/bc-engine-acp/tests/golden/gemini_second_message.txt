@@ -1,0 +1,20 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"a8355227-5b71-4549-a6e0-2f7b770fe556","text":"SCENE TALK please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"09b4e8e1-13d9-4cf3-972e-773474dbf775","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
+Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
+TurnStarted { by_agent: false }
+Read(a8355227-5b71-4549-a6e0-2f7b770fe556)
+Session("09b4e8e1-13d9-4cf3-972e-773474dbf775")
+#1 Running Text("One ")
+< {"message":"6c979107-6877-4411-bb5a-ab6b11cb8751","text":"SCENE HELLO second","pictures":[]}
++1 "two three four."
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"09b4e8e1-13d9-4cf3-972e-773474dbf775","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+#1 Done Text("One two three four.")
+TurnEnded(Completed)
+TurnStarted { by_agent: false }
+Read(6c979107-6877-4411-bb5a-ab6b11cb8751)
+#2 Running Text("Hello ")
++2 "there."
+#2 Done Text("Hello there.")
+TurnEnded(Completed)

@@ -1,0 +1,13 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"dcf0f41c-ec24-4640-a56d-0f8291f6681f","text":"SCENE LENGTH please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_cecc42f1-a207-40a7-884f-fd0e1cc56e77"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_cecc42f1-a207-40a7-884f-fd0e1cc56e77","prompt":[{"type":"text","text":"SCENE LENGTH please"}]}}
+Session("session_cecc42f1-a207-40a7-884f-fd0e1cc56e77")
+TurnStarted { by_agent: false }
+Read(dcf0f41c-ec24-4640-a56d-0f8291f6681f)
+#1 Running Text("This ")
++1 "is cut"
+#1 Done Text("This is cut")
+TurnEnded(Completed)

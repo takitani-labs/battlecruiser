@@ -1,0 +1,22 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"9650e02e-7ca0-4108-b87d-2a6235141b49","text":"SCENE PLAN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_e83a8c21-631a-4a0a-bc22-c7c9a932c628"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_e83a8c21-631a-4a0a-bc22-c7c9a932c628","prompt":[{"type":"text","text":"SCENE PLAN please"}]}}
+Session("session_e83a8c21-631a-4a0a-bc22-c7c9a932c628")
+TurnStarted { by_agent: false }
+Read(9650e02e-7ca0-4108-b87d-2a6235141b49)
+#1 Running TodoList Other "TodoList" "" ""
+Removed(Key(1))
+#2 Done plan Other "Plan" "" "0 of 3" | Markdown "- [ ] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+#3 Running TodoList Other "TodoList" "" ""
+Removed(Key(3))
+#2 Done plan Other "Plan" "" "1 of 3" | Markdown "- [x] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+#4 Running TodoList Other "TodoList" "" ""
+Removed(Key(4))
+#2 Done plan Other "Plan" "" "3 of 3" | Markdown "- [x] Read the notes\n- [x] Change them\n- [x] Check the result"
+#5 Running Text("All ")
++5 "done."
+#5 Done Text("All done.")
+TurnEnded(Completed)

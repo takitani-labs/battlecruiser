@@ -1,0 +1,52 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"29e6aa54-4a46-4e88-8b42-d573add3fbba","text":"SCENE RUN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
+Models auto "Auto" [] gemini-3.1-pro-preview-customtools "gemini-3.1-pro-preview" [] gemini-3-flash-preview "gemini-3-flash-preview" [] gemini-2.5-pro "gemini-2.5-pro" [] gemini-3.8-flash "gemini-3.8-flash" [] gemini-3.5-flash-lite "gemini-3.5-flash-lite" []
+TurnStarted { by_agent: false }
+Read(29e6aa54-4a46-4e88-8b42-d573add3fbba)
+Session("d83f9359-a6b4-412c-8d67-afc1e070ee5d")
+#1 Running Thinking("****\nI")
++1 "****\nshould count the lines."
+#1 Done Thinking("****\nI****\nshould count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running execute Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#3 Done execute Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)
+< {"message":"3b6da3d4-1fbc-4cee-b4be-5026c661ae6b","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+TurnStarted { by_agent: false }
+Read(3b6da3d4-1fbc-4cee-b4be-5026c661ae6b)
+#5 Running read Read "Read notes.txt" "" ""
+#5 Done read Read "Read notes.txt" "" ""
+#6 Running edit Edit "Edit notes.txt" "" ""
+#6 Done edit Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+#7 Running Text("I ")
++7 "changed `beta` to `BETA`."
+#7 Done Text("I changed `beta` to `BETA`.")
+TurnEnded(Completed)
+< {"message":"61c3c1ee-b16f-4245-8646-a6765d2dbb75","text":"SCENE WRITE please","pictures":[]}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","prompt":[{"type":"text","text":"SCENE WRITE please"}]}}
+TurnStarted { by_agent: false }
+Read(61c3c1ee-b16f-4245-8646-a6765d2dbb75)
+#8 Running edit Edit "Edit new.txt" "" ""
+#8 Done edit Edit "Create new.txt" "" "2 lines" | Source { from: 1 } "one\ntwo\n"
+#9 Running Text("I ")
++9 "wrote two lines."
+#9 Done Text("I wrote two lines.")
+TurnEnded(Completed)
+< {"message":"fa21c8b1-1800-4f1c-9ae1-cd28fe8de373","text":"SCENE FAIL please","pictures":[]}
+> {"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"d83f9359-a6b4-412c-8d67-afc1e070ee5d","prompt":[{"type":"text","text":"SCENE FAIL please"}]}}
+TurnStarted { by_agent: false }
+Read(fa21c8b1-1800-4f1c-9ae1-cd28fe8de373)
+#10 Running execute Command "Run" "echo no such thing >&2; exit 3" "" | Command "echo no such thing >&2; exit 3"
+#10 Done execute Command "Run" "echo no such thing >&2; exit 3" "" | Command "echo no such thing >&2; exit 3" | Output "no such thing"
+#11 Running Text("That ")
++11 "failed."
+#11 Done Text("That failed.")
+TurnEnded(Completed)

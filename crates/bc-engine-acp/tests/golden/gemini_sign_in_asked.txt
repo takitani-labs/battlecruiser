@@ -1,0 +1,4 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"46c84ee1-d23d-4e21-8551-93217bdf7153","text":"SCENE HELLO x","pictures":[]}
+TurnEnded(Failed(SignedOut { command: "gemini" }))
+Unread(46c84ee1-d23d-4e21-8551-93217bdf7153)

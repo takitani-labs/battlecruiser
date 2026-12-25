@@ -216,6 +216,7 @@ pub fn accounts() -> Value {
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
         present: true,
+        shares: false,
         models: vec![],
         model: None,
         effort: None,
@@ -453,9 +454,9 @@ pub fn rows() -> Value {
                     .insert(item.id, Document::parse(text, Checkpoint::default()));
             }
         }
-        let last = held.page.turns.last().map(|turn| turn.id);
+        let (turns, items) = (held.page.turns.len(), held.page.items.len());
         for _ in 0..3 {
-            let mut rows = model.page(&held.page.turns, &held.page.items, last, NOW);
+            let mut rows = model.page(&held.page, 0..turns, 0..items, NOW);
             model.pending(&held, &mut rows);
             let open: HashSet<_> = model
                 .open

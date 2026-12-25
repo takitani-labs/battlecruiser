@@ -1,0 +1,14 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"4abda4df-21e6-44db-9fc9-dd84464cc441","text":"SCENE HELLO x","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"4a7ebaf7-39ed-4cb1-92fc-49c0dd9c9ebb","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
+Models gemini-4-neon "Gemini 4 Neon" [low medium high xhigh] gemini-4-carbon "Gemini 4 Carbon" [later] gemini-4-hydrogen "Gemini 4 Hydrogen" [later] gemini-4-argon "Gemini 4 Argon" [later] gemini-3.8-flash "Gemini 3.8 Flash" [later] gemini-3.7-flash "Gemini 3.7 Flash" [later]
+#1 Done Notice(Said { warning: true, text: "Antigravity has no model \"nonesuch\" here, so it runs on its own." })
+#2 Done Notice(Said { warning: true, text: "Antigravity has no effort \"nonesuch\" for this model, so it runs on its own." })
+Session("4a7ebaf7-39ed-4cb1-92fc-49c0dd9c9ebb")
+TurnStarted { by_agent: false }
+Read(4abda4df-21e6-44db-9fc9-dd84464cc441)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

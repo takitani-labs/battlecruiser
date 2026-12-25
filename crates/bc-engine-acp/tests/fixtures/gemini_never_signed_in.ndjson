@@ -1,0 +1,10 @@
+{"open":{"agent":"gemini","resume":null,"model":null,"effort":null}}
+{"in":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}}
+{"do":{"message":"b3ac7a89-15a3-42a7-abc1-d31193f415d4","text":"SCENE HELLO x","pictures":[]}}
+{"out":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Log in with Google","description":"Log in with your Google account"},{"id":"gemini-api-key","name":"Gemini API key","description":"Use an API key with Gemini Developer API"},{"id":"vertex-ai","name":"Vertex AI","description":"Use an API key with Vertex AI GenAI API"},{"id":"gateway","name":"AI API Gateway","description":"Use a custom AI API Gateway"}],"agentInfo":{"name":"gemini-cli","title":"Gemini CLI","version":"0.74.1"},"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"close":{}},"promptCapabilities":{"image":true,"audio":true,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":true}}}}}
+{"in":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Gemini API key is missing or not configured."}}}
+{"err":"YOLO mode is enabled. All tool calls will be automatically approved."}
+{"err":"YOLO mode is enabled. All tool calls will be automatically approved."}
+{"err":"YOLO mode is enabled. All tool calls will be automatically approved."}
+{"exit":0}

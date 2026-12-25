@@ -1,0 +1,16 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"9a5daffc-4b6f-4218-92df-74d23ebd5100","text":"SCENE SUB please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_4d4230ae-09d5-4eae-b10b-a25211eada13"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_4d4230ae-09d5-4eae-b10b-a25211eada13","prompt":[{"type":"text","text":"SCENE SUB please"}]}}
+Session("session_4d4230ae-09d5-4eae-b10b-a25211eada13")
+TurnStarted { by_agent: false }
+Read(9a5daffc-4b6f-4218-92df-74d23ebd5100)
+#1 Running Agent Other "Agent" "" ""
+#1 Running Agent Agent "Agent: Count the lines" "" "" | Markdown "SCENE RUN please"
+#1 Done Agent Agent "Agent: Count the lines" "" "" | Markdown "SCENE RUN please" | Markdown "agent_id: agent-0\nactual_subagent_type: coder\nstatus: completed\nstop_reason: completed\n\n[summary]\nIt has 3 lines.\n\nresume_hint: Continue with Agent(resume=\"agent-0\", prompt=\"...\"). Use agent_id only; do not set subagent_type. The subagent retains its prior context; redo any unfinished tool call if its result was lost."
+#2 Running Text("The ")
++2 "helper is done."
+#2 Done Text("The helper is done.")
+TurnEnded(Completed)

@@ -4,6 +4,8 @@ use crate::{World, now, phones::Door, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
 
+pub mod acp;
+
 const SECOND: Millis = 1000;
 const MINUTE: Millis = 60 * SECOND;
 const HOUR: Millis = 60 * MINUTE;
@@ -151,6 +153,13 @@ pub fn parts(all: &[(Format, String)]) -> Vec<Part> {
         }
     };
     all.iter().map(part).collect()
+}
+
+/// Each agent has one conversation in a thread, whichever of its accounts has it.
+pub fn talks(sessions: &mut Vec<AccountId>, account: AccountId, all: &[Account]) {
+    let engine = |id| all.iter().find(|a| a.id == id).map(|a| &a.engine);
+    sessions.retain(|id| engine(*id) != engine(account));
+    sessions.push(account);
 }
 
 /// Writes one thread, with ids that only grow.
@@ -365,9 +374,13 @@ impl Pen<'_> {
     }
 
     fn done(self, thread: ThreadId) {
+        let mut live = self.live;
+        for turn in &self.page.turns {
+            talks(&mut live.sessions, turn.account, &self.world.accounts);
+        }
         let transcript = Transcript {
             page: self.page,
-            live: self.live,
+            live,
             subagents: self.subagents,
         };
         self.world.transcripts.insert(thread, transcript);
@@ -394,6 +407,7 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
         id: id.into(),
         name: name.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        efforts_later: false,
     }
 }
 
@@ -431,6 +445,7 @@ pub fn world(
         id: AccountId(i as i64 + 1),
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
+        shares: *agent == "Claude",
         name: name.to_string(),
         home: format!("/home/me/.{}-profiles/{name}", agent.to_lowercase()),
         present: *name != "team-max",

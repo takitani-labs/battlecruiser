@@ -1,0 +1,16 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"3d10603d-d5bd-4c76-af81-9d12fc67f4ff","text":"SCENE JSONOUT please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_eb7cbcf4-7a1b-41d5-b58a-f3defb4014e1"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_eb7cbcf4-7a1b-41d5-b58a-f3defb4014e1","prompt":[{"type":"text","text":"SCENE JSONOUT please"}]}}
+Session("session_eb7cbcf4-7a1b-41d5-b58a-f3defb4014e1")
+TurnStarted { by_agent: false }
+Read(3d10603d-d5bd-4c76-af81-9d12fc67f4ff)
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Run" "cat last-run.json" "" | Command "cat last-run.json"
+#1 Done Bash Command "Run" "cat last-run.json" "" | Command "cat last-run.json" | Output "{\"suite\":\"nightly\",\"exit_code\":1}\n"
+#2 Running Text("The ")
++2 "last run failed."
+#2 Done Text("The last run failed.")
+TurnEnded(Completed)

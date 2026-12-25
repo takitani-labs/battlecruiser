@@ -48,7 +48,10 @@ fn busy_pickers_cannot_change_the_config(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn switching_after_a_limit_offers_continue_and_reports_fallback(cx: &mut TestAppContext) {
-    let mut t = running(Default::default());
+    let mut t = running(Live {
+        sessions: vec![AccountId(1)],
+        ..Default::default()
+    });
     t.page.turns[0].end = Some(End {
         at: now(),
         outcome: Outcome::Failed(Failure::Limit {

@@ -199,6 +199,7 @@ impl Wire {
                     .filter_map(|e| nonempty(&e["reasoningEffort"]))
                     .map(str::to_owned)
                     .collect(),
+                efforts_later: false,
             };
             let at = if model["isDefault"] == true {
                 0

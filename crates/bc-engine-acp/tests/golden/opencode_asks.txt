@@ -1,0 +1,35 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"9eb3fa57-32c0-46c7-a5ac-7bbd1795c303","text":"SCENE RUN please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55a4340affeb4i46THhjRMNZ9","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [later] opencode/big-pickle "OpenCode / Big Pickle" [later] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [later] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [later] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [later]
+Session("ses_d55a4340affeb4i46THhjRMNZ9")
+TurnStarted { by_agent: false }
+Read(9eb3fa57-32c0-46c7-a5ac-7bbd1795c303)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running shell Command "Run" "" ""
+#3 Running shell Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+Asked { ask: "0", what: Approval { title: "Run a command", subject: "wc -l notes.txt", reason: "" } }
+< {"answer":"0","allow":true}
+> {"jsonrpc":"2.0","id":0,"result":{"outcome":{"outcome":"selected","optionId":"once"}}}
+#3 Done shell Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)
+< {"message":"727bfd77-2187-4f91-9510-ae084fc32a95","text":"SCENE EDIT please","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d55a4340affeb4i46THhjRMNZ9","prompt":[{"type":"text","text":"SCENE EDIT please"}]}}
+TurnStarted { by_agent: false }
+Read(727bfd77-2187-4f91-9510-ae084fc32a95)
+#5 Running read Read "Read" "" ""
+#5 Running read Read "Read notes.txt" "" ""
+Asked { ask: "1", what: Approval { title: "Read notes.txt", subject: "/home/me/project/notes.txt", reason: "" } }
+< {"answer":"1","allow":false}
+> {"jsonrpc":"2.0","id":1,"result":{"outcome":{"outcome":"selected","optionId":"reject"}}}
+#5 Failed read Read "Read notes.txt" "" "denied" | Plain "The user declined this tool call"
+TurnEnded(Stopped)

@@ -16,6 +16,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod accounts;
+mod agents;
 mod cards;
 mod drafts;
 mod pictures;
@@ -59,17 +61,20 @@ pub(super) fn shell() -> Shell {
         home: String::new(),
         engine: "claude".into(),
         agent: "Claude".into(),
+        shares: true,
         present: id != 3,
         models: vec![
             Model {
                 id: "opus".into(),
                 name: "Opus 5.6".into(),
                 efforts: vec!["low".into(), "high".into()],
+                efforts_later: false,
             },
             Model {
                 id: "haiku".into(),
                 name: "Haiku".into(),
                 efforts: vec![],
+                efforts_later: false,
             },
         ],
         model: Some("opus".into()),

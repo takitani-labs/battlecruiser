@@ -1,0 +1,9 @@
+{"open":{"agent":"opencode","resume":"00000000-0000-4000-8000-000000000000","model":null,"effort":null}}
+{"in":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}}
+{"do":{"message":"c0c9b7bd-6af1-4277-8d51-5cac527b7ef2","text":"SCENE HELLO x","pictures":[]}}
+{"out":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":false},"promptCapabilities":{"embeddedContext":true,"image":true},"sessionCapabilities":{"additionalDirectories":{},"close":{},"delete":{},"fork":{},"list":{},"resume":{}},"_meta":{"opencode/child-session-updates":true}},"authMethods":[{"description":"Run `opencode auth login` in the terminal","name":"Login with opencode","id":"opencode-login"}],"_meta":{"steering":{"supported":true}},"agentInfo":{"name":"OpenCode","version":"2.6.7"}}}}
+{"in":{"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"00000000-0000-4000-8000-000000000000","cwd":"/home/me/project","mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"Invalid params: Invalid session ID","data":{"field":"sessionID"}}}}
+{"in":{"jsonrpc":"2.0","id":3,"method":"session/load","params":{"sessionId":"00000000-0000-4000-8000-000000000000","cwd":"/home/me/project","mcpServers":[]}}}
+{"out":{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"Invalid params: Invalid session ID","data":{"field":"sessionID"}}}}
+{"exit":0}

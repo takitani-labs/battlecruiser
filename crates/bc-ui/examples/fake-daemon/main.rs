@@ -88,6 +88,9 @@ fn main() -> std::io::Result<()> {
     if has("--no-accounts") {
         world.accounts.clear();
     }
+    if has("--agents") && !world.threads.is_empty() {
+        data::acp::add(&mut world, number("--rows").unwrap_or(400));
+    }
     world.hurry = has("--hurry");
     let access = args.iter().skip_while(|a| *a != "--phone").nth(1);
     world.door = phones::Door::new(
@@ -100,6 +103,10 @@ fn main() -> std::io::Result<()> {
         let world = world.clone();
         thread::spawn(move || busy::go_on(&world));
     }
+    thread::spawn({
+        let world = world.clone();
+        move || data::acp::last_words(&world)
+    });
     let socket = home::socket(&home);
     std::fs::create_dir_all(&home)?;
     let _ = std::fs::remove_file(&socket);
@@ -501,8 +508,10 @@ impl World {
             end: None,
         };
         if idle {
+            let accounts = self.accounts.clone();
             self.change(thread, |t| {
                 t.page.turns.push(turn);
+                data::talks(&mut t.live.sessions, account, &accounts);
                 t.live.activity = Activity::Starting;
             });
         }
@@ -643,6 +652,7 @@ fn answer(world: &Arc<Mutex<World>>, thread: ThreadId, prompt: &Prompt) {
         }
         world.change(thread, |t| t.live.activity = Activity::Working);
         world.read(thread);
+        data::acp::runs(&mut world, thread);
     }
     if !words(
         world,

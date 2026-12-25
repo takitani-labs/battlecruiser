@@ -1,0 +1,23 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"e5f342c9-cf6b-4246-975f-b08179eba058","text":"SCENE BACKREAD please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_c085fb29-963a-4a57-a200-a642ea7b727d"}}
+Models scripted "scripted-1" [off on] other "scripted-2" [later]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_c085fb29-963a-4a57-a200-a642ea7b727d","prompt":[{"type":"text","text":"SCENE BACKREAD please"}]}}
+Session("session_c085fb29-963a-4a57-a200-a642ea7b727d")
+TurnStarted { by_agent: false }
+Read(e5f342c9-cf6b-4246-975f-b08179eba058)
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Wait a bit" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished"
+Background(["Wait a bit"])
+#2 Running Bash Command "Run" "" ""
+#2 Running Bash Command "Run" "sleep 4" "" | Command "sleep 4"
+#1 Done Bash Command "Wait a bit" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished" | Output "finished\n"
+Background([])
+#2 Done Bash Command "Run" "sleep 4" "" | Command "sleep 4" | Output "Command executed successfully."
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Text("Yes, ")
++3 "it ended."
+#3 Done Text("Yes, it ended.")
+TurnEnded(Completed)

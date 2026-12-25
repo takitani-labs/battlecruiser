@@ -29,12 +29,15 @@ pub struct Body {
     pub rows: Vec<Arc<Content>>,
     pub preview: Option<Vec<Arc<Content>>>,
     pub columns: usize,
+    /// Some line has one. An agent can show a change without saying where it is.
+    pub numbers: bool,
 }
 
 impl Body {
     pub fn new(kind: Format, source: String) -> Self {
         let lines = source.lines().count();
         let mut width = 0;
+        let mut numbers = false;
         let mut preview = None;
         let rows = if kind == Format::Markdown {
             let markdown = |s: &str| {
@@ -60,6 +63,7 @@ impl Body {
                     if let Some((_, cols)) = columns(text).last() {
                         width = width.max(cols);
                     }
+                    numbers |= line.old.is_some() || line.new.is_some();
                     Arc::new(Content::Text(line))
                 })
                 .collect()
@@ -70,6 +74,7 @@ impl Body {
             rows,
             preview,
             columns: width,
+            numbers,
         }
     }
 
@@ -117,6 +122,7 @@ pub fn hint(part: &Part) -> Option<String> {
 
 fn text_rows(kind: Format, source: &str) -> Vec<Line> {
     let mut rows = Vec::new();
+    let mut hunk = false;
     let mut old = None;
     let mut new = match kind {
         Format::Source { from } => Some(u64::from(from)),
@@ -126,12 +132,15 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
         let mut sign = None;
         let mut kind = kind;
         if kind == Format::Diff {
-            if let Some(rest) = line.strip_prefix("@@ ") {
+            if let Some(rest) =
+                (line.strip_prefix("@@")).filter(|rest| rest.is_empty() || rest.starts_with(' '))
+            {
+                hunk = true;
                 let mut words = rest.split_whitespace();
                 let number = |s: &str| s.split(',').next()?.parse::<u64>().ok();
                 old = words.next().and_then(|s| number(s.strip_prefix('-')?));
                 new = words.next().and_then(|s| number(s.strip_prefix('+')?));
-            } else if old.is_some() || new.is_some() {
+            } else if hunk {
                 sign = line.chars().next().filter(|c| matches!(c, '+' | '-' | ' '));
             } else {
                 // What stands before the first hunk is about the file and not in it.

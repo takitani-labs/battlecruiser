@@ -1,3 +1,4 @@
+mod long;
 mod view;
 
 use super::{
@@ -6,7 +7,7 @@ use super::{
 };
 use crate::store::CallFailed;
 use bc_proto::{Answer, Ask, AskId, Call, ErrorCode, OpenAsk, Place, Question, Reply};
-use gpui::{Context, Focusable as _, SharedString, Window};
+use gpui::{Context, Focusable as _, ListState, Pixels, SharedString, Window, point, px};
 use gpui_component::input::Rope;
 use std::collections::BTreeSet;
 
@@ -52,6 +53,7 @@ pub(super) struct Card {
     page: usize,
     responses: Vec<Response>,
     selection: Option<view::Selection>,
+    long: Option<long::Long>,
 }
 
 impl Card {
@@ -72,6 +74,7 @@ impl Card {
         };
         Self {
             id: open.id,
+            long: long::Long::new(&ask),
             ask,
             count,
             page: 0,
@@ -329,13 +332,46 @@ impl Pane {
         cx.notify();
     }
 
+    /// An approval has no choices to move between. There it scrolls what is asked.
     fn move_cursor(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(card) = self.card_mut()
-            && let Some(r) = card.responses.get(card.page)
-        {
+        let Some(card) = self.card_mut() else { return };
+        if let Some(r) = card.responses.get(card.page) {
             let row = r.cursor.saturating_add_signed(delta);
             self.choose(row, delta == 0, window, cx);
+        } else {
+            self.scroll_by(px(20. * delta as f32), cx);
         }
+    }
+
+    pub(super) fn long(&self) -> Option<&ListState> {
+        let long = self.current()?.card.as_ref()?.long.as_ref()?;
+        Some(&long.list)
+    }
+
+    fn scroll_by(&self, down: Pixels, cx: &mut Context<Self>) {
+        if let Some(list) = self.long() {
+            list.scroll_by(down);
+        } else {
+            let at = self.scroll.offset();
+            self.scroll.set_offset(at - point(px(0.), down));
+        }
+        cx.notify();
+    }
+
+    fn scroll_page(&self, pages: f32, cx: &mut Context<Self>) {
+        let seen = match self.long() {
+            Some(list) => list.viewport_bounds(),
+            None => self.scroll.bounds(),
+        };
+        self.scroll_by(seen.size.height * pages, cx);
+    }
+
+    fn scroll_to_end(&self, cx: &mut Context<Self>) {
+        match self.long() {
+            Some(list) => list.scroll_to_end(),
+            None => self.scroll.scroll_to_bottom(),
+        }
+        cx.notify();
     }
 
     fn advance(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {

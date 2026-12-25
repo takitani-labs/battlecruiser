@@ -1,0 +1,25 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"1f24d8d8-a7c7-42cb-9a18-906043bb6c26","text":"SCENE SLOW please","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"ses_d55ac4f71ffeIAwlBwfAyh3ySi","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Models me/scripted-1 "Me / Scripted-1" [low medium high] me/scripted-2 "Me / Scripted-2" [later] opencode/big-pickle "OpenCode / Big Pickle" [later] opencode/deepseek-v4.1-flash-free "OpenCode / DeepSeek V4.1 Flash 1214 Free" [later] opencode/flint-v1.1-free "OpenCode / Flint 1.1 Free" [later] opencode/hy4-flash-free "OpenCode / Hy4 flash Free" [later]
+Session("ses_d55ac4f71ffeIAwlBwfAyh3ySi")
+TurnStarted { by_agent: false }
+Read(1f24d8d8-a7c7-42cb-9a18-906043bb6c26)
+#1 Running Text("This ")
++1 "takes a while."
+#1 Done Text("This takes a while.")
+#2 Running shell Command "Run" "" ""
+#2 Running shell Command "Run" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+< "interrupt"
+> {"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"ses_d55ac4f71ffeIAwlBwfAyh3ySi"}}
+#2 Stopped shell Command "Run" "sleep 20; echo slept" "" | Command "sleep 20; echo slept" | Output "[no output; output file: /home/me/.local/share/opencode/shell/5878887f337ed831c4e7c7a783e1f9c349e3f205/sh_2aa53b1ff001al59jxvPO1ykql.out]\n\nCommand interrupted by the user (shell ID: sh_2aa53b1ff001al59jxvPO1ykql)."
+TurnEnded(Stopped)
+< {"message":"fbd42b4c-8154-498e-a5d6-1a2566cb137a","text":"SCENE HELLO again","pictures":[]}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"ses_d55ac4f71ffeIAwlBwfAyh3ySi","prompt":[{"type":"text","text":"SCENE HELLO again"}]}}
+TurnStarted { by_agent: false }
+Read(fbd42b4c-8154-498e-a5d6-1a2566cb137a)
+#3 Running Text("Hello ")
++3 "there."
+#3 Done Text("Hello there.")
+TurnEnded(Completed)

@@ -66,6 +66,23 @@ fn diff_hunks_numbers_and_utf8_changes() {
 }
 
 #[test]
+fn a_change_without_a_place_has_signs_and_no_numbers() {
+    let source = "@@\n-one\n+two\n@@\n same\n+three";
+    let rows = text_rows(Format::Diff, source);
+    let signs: Vec<_> = rows.iter().map(|line| line.sign).collect();
+    let (old, new, same) = (Some('-'), Some('+'), Some(' '));
+    assert_eq!(signs, [None, old, new, None, same, new]);
+    assert!(rows.iter().all(|line| line.kind == Format::Diff));
+    assert!(rows.iter().all(|line| (line.old, line.new) == (None, None)));
+    assert_eq!(rows[1].change, Some(1..4));
+
+    let numbers = |kind, source: &str| Body::new(kind, source.into()).numbers;
+    assert!(!numbers(Format::Diff, source));
+    assert!(numbers(Format::Diff, "@@ -1 +1 @@\n-one\n+two"));
+    assert!(numbers(Format::Source { from: 1 }, "one"));
+}
+
+#[test]
 fn names_the_file_and_how_much_was_cut() {
     let mut part = Part {
         format: Format::Output,

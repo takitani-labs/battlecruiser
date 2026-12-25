@@ -9,6 +9,7 @@ publish = false
 anyhow.workspace = true
 bc-daemon = { path = "../bc-daemon" }
 bc-engine.workspace = true
+bc-engine-acp.workspace = true
 bc-engine-claude.workspace = true
 bc-engine-codex.workspace = true
 bc-proto.workspace = true

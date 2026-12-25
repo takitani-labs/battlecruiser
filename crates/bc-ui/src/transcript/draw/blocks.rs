@@ -166,7 +166,14 @@ impl Draw<'_, '_> {
         div().pl(px(24.)).when(last, |d| d.pb(px(12.))).child(text)
     }
 
-    pub(super) fn part(&self, line: &Line, first: bool, last: bool, columns: usize) -> Div {
+    pub(super) fn part(
+        &self,
+        line: &Line,
+        first: bool,
+        last: bool,
+        columns: usize,
+        numbers: bool,
+    ) -> Div {
         let p = self.p;
         let Key::Body(id, _) = self.row.key else {
             return div();
@@ -210,8 +217,8 @@ impl Draw<'_, '_> {
                     .h(px(LINE))
                     .bg(bg)
                     .whitespace_nowrap()
-                    .when(diff, |d| d.child(number(line.old)))
-                    .child(number(line.new))
+                    .when(diff && numbers, |d| d.child(number(line.old)))
+                    .when(numbers, |d| d.child(number(line.new)))
                     .child(
                         div()
                             .w(px(if diff { 26. } else { 12. }))
