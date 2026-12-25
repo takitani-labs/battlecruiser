@@ -10,6 +10,8 @@ struct Walk {
     items: BTreeMap<u64, Kind>,
     key: u64,
     up: bool,
+    /// Subagents that wrote a text when their daemon was killed. Only its first words are left, in the entry.
+    cut: HashSet<ItemId>,
     random: u64,
 }
 
@@ -102,7 +104,8 @@ impl Walk {
 
     fn event(&mut self) -> Event {
         use Kind::*;
-        let words = format!("  \nwords {}\nmore", self.random(1000));
+        // Few of them: an entry can become a different one with the same words.
+        let words = format!("  \nwords {}\nmore", self.random(2));
         let part = |text: &str| NewPart {
             format: Format::Markdown,
             text: text.into(),
@@ -246,6 +249,21 @@ impl Walk {
                     .all(|i| i.turn == Some(t.page.turns[0].id))
             );
             assert!(t.subagents.is_empty());
+            // Of the others the agent only says how far they are.
+            if entry.sort != "counted" {
+                let calls = |i: &&Item| matches!(i.content, Content::Tool(_));
+                assert_eq!(
+                    entry.calls as usize,
+                    t.page.items.iter().filter(calls).count()
+                );
+                let line = t.page.items.iter().rev().find_map(|i| match &i.content {
+                    Content::Tool(tool) => Some(tool.label.as_str()),
+                    Content::Text(text) => text.trim().lines().next(),
+                    _ => None,
+                });
+                let line = line.unwrap_or_default();
+                assert!(entry.line == line || self.cut.contains(&entry.id));
+            }
         }
     }
 }
@@ -258,7 +276,7 @@ fn item(
     words: &str,
     parts: Option<Vec<NewPart>>,
 ) -> Event {
-    let (status, content) = match kind {
+    let (status, mut content) = match kind {
         Kind::Writing => (Status::Running, Content::Text(words.into())),
         Kind::Written => (Status::Done, Content::Text(words.into())),
         _ => {
@@ -272,6 +290,11 @@ fn item(
             (status, call(kind, label))
         }
     };
+    if kind == Kind::Counted
+        && let Content::Tool(tool) = &mut content
+    {
+        tool.detail = "counted".into();
+    }
     Event::Item {
         key: Key(key),
         parent: parent.map(Key),
@@ -298,6 +321,11 @@ fn simulate(seed: u64) {
     w.receive(c.apply(open));
     for _ in 0..300 {
         if w.random(100) == 0 {
+            let writing = c
+                .active
+                .values()
+                .flat_map(|r| r.streaming.keys().filter_map(|i| r.hidden.get(i)));
+            w.cut.extend(writing);
             // Another daemon goes on with what this one stored.
             let db = std::mem::replace(&mut c.db, Connection::open_in_memory().unwrap());
             c = Core::new(db, "restart".into(), c.now).unwrap();
@@ -305,6 +333,7 @@ fn simulate(seed: u64) {
             w = Walk {
                 random: w.random,
                 number: w.number,
+                cut: w.cut,
                 ..Walk::default()
             };
         }

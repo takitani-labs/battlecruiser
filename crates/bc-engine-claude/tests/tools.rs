@@ -461,6 +461,23 @@ fn a_workflow_sends_only_the_agents_that_changed() {
 }
 
 #[test]
+fn no_agent_of_a_workflow_outlives_a_failed_call() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    feed(w, call("Workflow", "t", json!({"script":"go()"})));
+    let start = json!({"task_id":"job","tool_use_id":"t"});
+    feed(w, system("task_started", start));
+    let agent =
+        json!({"type":"workflow_agent","index":1,"label":"one","agentId":"id","state":"progress"});
+    let frame = json!({"task_id":"job","tool_use_id":"t","workflow_progress":[agent]});
+    feed(w, system("task_progress", frame));
+    let result = json!({"type":"tool_result","tool_use_id":"t","is_error":true,"content":"no"});
+    let events = feed(w, json!({"type":"user","message":{"content":[result]}}));
+    assert_eq!(row(&events[0]).1, Status::Stopped);
+    assert_eq!(row(&events[1]).1, Status::Failed);
+}
+
+#[test]
 fn multiple_choices_use_the_longest_complete_label() {
     let input = json!({"questions":[{"question":"Colors?","multiSelect":true,"options":[
         {"label":"Red"},{"label":"Red, blue"},{"label":"blue"},{"label":"Green"}

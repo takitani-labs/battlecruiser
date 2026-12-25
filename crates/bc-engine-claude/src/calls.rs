@@ -114,6 +114,7 @@ impl Calls {
                 };
                 call.show(key, Status::Running, parts, cx);
             } else {
+                call.workflow.end(key, cx);
                 call.made = data["totalToolUseCount"].as_u64().unwrap_or_default();
                 let parts = std::mem::take(&mut call.parts);
                 call.show(key, status, Some(parts), cx);
@@ -135,8 +136,8 @@ impl Calls {
         }
     }
 
-    /// The call that started the subagent with this task.
-    fn agent(&self, task: &str) -> Option<Key> {
+    /// The call that stands for the subagent with this task.
+    pub fn agent(&self, task: &str) -> Option<Key> {
         let working = self.calls.iter().find(|(_, call)| call.is_agent(task));
         working
             .map(|(key, _)| *key)
@@ -231,12 +232,24 @@ impl Calls {
         };
         match string(frame, "subtype") {
             "task_started" => {
+                let known = self.agent(task).is_some();
                 let Some(call) = self.calls.get_mut(&key) else {
                     return;
                 };
                 call.task = Some(task.into());
                 if call.tool.kind != ToolKind::Agent {
-                    self.wake(task, cx);
+                    if known || call.message.is_empty() {
+                        self.wake(task, cx);
+                    } else {
+                        // An earlier process started it, so the message stands for it.
+                        call.tool.kind = ToolKind::Agent;
+                        call.tool.label = rows::agent_label(string(frame, "description"));
+                        call.tool.detail = rows::line(string(frame, "subagent_type"));
+                        call.parts = vec![];
+                        let message = std::mem::take(&mut call.message);
+                        rows::add(&mut call.parts, Format::Markdown, message);
+                        call.show(key, Status::Running, Some(call.parts.clone()), cx);
+                    }
                     return;
                 }
                 let old = call.tool.clone();

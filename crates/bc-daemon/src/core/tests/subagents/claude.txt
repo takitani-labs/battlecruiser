@@ -82,6 +82,20 @@ In the end
     - "and now the rest"
     - "SECOND REPORT"
 
+# subagent_continued_later
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Running 0 ""
+  "Look around" "general-purpose" Running 0 "On it."
+  "Look around" "general-purpose" Running 1 "Print the rest"
+  "Look around" "general-purpose" Running 1 "SECOND REPORT"
+  "Look around" "general-purpose" Done 1 "SECOND REPORT"
+In the end
+  "Look around" "general-purpose" Done 1 "SECOND REPORT"
+    - "and now the rest"
+    - "On it."
+    - "Print the rest"
+    - "SECOND REPORT"
+
 # subagent_failed
   "Agent" "" Running 0 ""
   "A" "general-purpose" Running 0 ""

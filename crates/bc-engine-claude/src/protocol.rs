@@ -126,7 +126,8 @@ impl Wire {
         let parent = match frame.get("parent_tool_use_id") {
             None | Some(Value::Null) => None,
             Some(id) => {
-                let Some(key) = self.calls.key(id) else {
+                let agent = || self.calls.agent(string(frame, "agent_id"));
+                let Some(key) = self.calls.key(id).or_else(agent) else {
                     return;
                 };
                 Some(key)

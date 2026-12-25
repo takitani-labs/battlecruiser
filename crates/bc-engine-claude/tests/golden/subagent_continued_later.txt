@@ -1,0 +1,29 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"c28c49b7-23f5-4493-98fc-0b51a018dcfd","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go on with it"}]}}
+TurnStarted { by_agent: false }
+Read(c28c49b7-23f5-4493-98fc-0b51a018dcfd)
+Session("00000000-0000-4000-8000-000000000016")
+#1 Running ToolSearch Other "Load tools" "" ""
+#1 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
+#1 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
+#2 Running SendMessage Other "Message" "" ""
+#2 Running SendMessage Other "Message" "Do the rest" "" | Plain "{\n  \"to\": \"ae64ddbc4bade0867\",\n  \"summary\": \"Do the rest\",\n  \"message\": \"and now the rest\",\n  \"type\": \"message\",\n  \"recipient\": \"ae64ddbc4bade0867\",\n  \"recipient_kind\": \"agent\",\n  \"content\": \"and now the rest\"\n}"
+Background(["Look around"])
+#2 Running SendMessage Agent "Agent: Look around" "general-purpose" "" | Markdown "and now the rest"
+#2 Running SendMessage Agent "Agent: Look around" "general-purpose" ""
+#3 Running Text("main ")
++3 "reply"
+#4 in #2 Done Text("On it.")
+#3 Done Text("main reply")
+#5 in #2 Running Bash Command "Print the rest" "echo rest" "" | Command "echo rest"
+#5 in #2 Done Bash Command "Print the rest" "echo rest" "" | Command "echo rest" Output "rest"
+#6 in #2 Done Text("SECOND REPORT")
+#2 Done SendMessage Agent "Agent: Look around" "general-purpose" "1 call" | Markdown "and now the rest" Markdown "SECOND REPORT"
+Background([])
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#7 Running Text("main ")
++7 "reply"
+#7 Done Text("main reply")
+TurnEnded(Completed)

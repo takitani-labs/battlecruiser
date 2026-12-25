@@ -105,8 +105,8 @@ fn every_recording_of_claude_has_the_right_subagents() {
             .any(|name| recording.contains(&format!("\"name\":\"{name}\",\"input\"")));
         let list = listing(&recording);
         let name = file.file_stem().unwrap().to_str().unwrap();
-        assert_eq!(starts_one, !list.is_empty(), "{name}");
-        if starts_one {
+        assert!(!starts_one || !list.is_empty(), "{name}");
+        if !list.is_empty() {
             write!(all, "# {name}\n{list}\n").unwrap();
         }
     }
