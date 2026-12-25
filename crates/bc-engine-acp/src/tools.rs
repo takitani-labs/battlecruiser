@@ -319,10 +319,7 @@ fn edited(call: &Value, tool: &mut Tool, paths: &Paths, parts: &mut Vec<NewPart>
 
 /// The protocol has no place for the line where a part of a file begins. Grok adds it.
 fn skipped(diff: &Value) -> usize {
-    let own = &diff["_meta"];
-    let line = [&own["details"][0]["old_line"], &own["old_line"]]
-        .into_iter()
-        .find_map(Value::as_u64);
+    let line = diff["_meta"]["details"][0]["old_line"].as_u64();
     line.map_or(0, |line| {
         line.saturating_sub(1).min(u32::MAX.into()) as usize
     })

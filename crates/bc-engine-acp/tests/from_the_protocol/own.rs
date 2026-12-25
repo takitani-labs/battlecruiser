@@ -1,3 +1,4 @@
+use super::asks::permission;
 use crate::*;
 
 const EVERY: [&str; 4] = ["kimi", "grok", "opencode", "muse"];
@@ -158,12 +159,54 @@ fn a_step_is_not_the_end_of_what_the_agent_does() {
     talk.update(chunk("m", "I look."));
     talk.update(call("c"));
     assert_eq!(talk.rests("muse"), []);
+    talk.update(chunk("o", "It still runs."));
+    assert_eq!(talk.rests("muse"), []);
     talk.update(done("c"));
+    talk.update(call("d"));
+    talk.update(done("d"));
     assert_eq!(talk.rests("muse"), []);
     for text in ["It ", "is ", "fine."] {
         assert_eq!(turns(talk.update(chunk("n", text))), []);
     }
     assert_eq!(turns(talk.rests("muse")), [over(Outcome::Completed)]);
+
+    // An empty line is not what it writes last.
+    let mut talk = Talk::rested("opencode");
+    talk.update(call("c"));
+    talk.update(done("c"));
+    assert_eq!(talk.update(chunk("m", "\n")), []);
+    let events = turns(talk.update(chunk("m", "Fine.")));
+    assert_eq!(events, [over(Outcome::Completed)]);
+}
+
+#[test]
+fn what_another_conversation_does_ends_nothing() {
+    for (agent, update) in [("kimi", "usage_update"), ("grok", "turn_completed")] {
+        let mut talk = Talk::rested(agent);
+        talk.update(chunk("m", "On it."));
+        let params = json!({"sessionId":"helper","update":{"sessionUpdate":update}});
+        assert_eq!(
+            talk.says(json!({"method":"session/update","params":params})),
+            []
+        );
+        assert_eq!(turns(talk.rests(agent)), [over(Outcome::Completed)]);
+    }
+}
+
+#[test]
+fn a_question_or_a_failure_can_begin_what_the_agent_does_by_itself() {
+    let mut talk = Talk::rested("grok");
+    let events = talk.says(permission(json!(1), &[("allow_once", "a".into())]));
+    assert_eq!(events[0], started(true));
+    assert!(matches!(events.last(), Some(Event::Asked { .. })));
+
+    let mut talk = Talk::rested("antigravity");
+    let events = talk.update(chunk("m", "⚠ agent executor error: disk full"));
+    assert_eq!(events[0], started(true));
+    assert!(matches!(
+        &events[1],
+        Event::Item { content: Content::Text(text), .. } if text.ends_with("disk full")
+    ));
 }
 
 #[test]
@@ -215,6 +258,13 @@ fn the_rest_of_a_message_stays_with_it() {
         assert_eq!(shown(talk.update(say("m", "More"))), (2, "More".into()));
         assert_eq!(talk.update(say("n", "New"))[0], started(true));
     }
+    // Antigravity thinks and writes under one id.
+    let mut talk = Talk::first("antigravity");
+    talk.update(chunk("m", "One"));
+    talk.completed();
+    let mut thought = chunk("m", "Two");
+    thought["sessionUpdate"] = "agent_thought_chunk".into();
+    assert_eq!(talk.update(thought)[0], started(true));
     // Without an id nothing says that it is the same one.
     let mut talk = Talk::first("kimi");
     talk.update(chunk("", "One"));
@@ -274,6 +324,18 @@ fn a_stop_ends_what_the_agent_does_by_itself() {
                     row(1, Status::Stopped, "Run | make a")
                 ]
             );
+            // What the command was stays to be read.
+            let kept = |event: &Event| {
+                matches!(
+                    event,
+                    Event::Item {
+                        key: Key(1),
+                        parts: None,
+                        ..
+                    }
+                )
+            };
+            assert!(events.iter().any(kept));
             let mut expected: Vec<_> = (2..2000).map(unread).collect();
             expected.extend([over(Outcome::Stopped), background(&[])]);
             assert_eq!(turns(events), expected);
@@ -440,8 +502,11 @@ fn a_command_that_runs_on_keeps_its_row() {
         let events = turns(events);
         assert!(events.contains(&background(&["make a"])), "{agent}");
         // And a turn of its own says nothing about the others.
-        let mut events = talk.update(chunk("n", "Well."));
-        events.extend(talk.rests(agent));
+        let mut events = Vec::new();
+        for n in ["n", "o"] {
+            events.extend(talk.update(chunk(n, "Well.")));
+            events.extend(talk.rests(agent));
+        }
         let left = !matches!(agent, "kimi" | "opencode");
         assert_eq!(rows(&events).is_empty(), left, "{agent}");
     }
