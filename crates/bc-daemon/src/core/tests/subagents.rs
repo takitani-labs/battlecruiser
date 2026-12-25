@@ -610,3 +610,28 @@ fn an_agent_that_only_counts_can_say_how_far_it_is() {
     c.ev(run(3, 1, "One more"));
     assert_eq!(c.current().subagents[0].calls, u32::MAX);
 }
+
+#[test]
+fn a_lost_conversation_keeps_its_subagents_and_the_next_one_adds_to_them() {
+    let mut c = nested();
+    c.ev(Event::Session("session".into()));
+    c.ev(Event::TurnEnded(Outcome::Failed(Failure::NoSession)));
+    assert_eq!(c.outcome(), Outcome::Failed(Failure::SessionLost));
+    let left = c.current().subagents;
+    let titles = |all: &[Subagent]| all.iter().map(|s| s.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&left), ["outer", "inner"]);
+    assert!(left.iter().all(|s| s.status == Status::Stopped));
+    c.exit();
+    let db = std::mem::replace(&mut c.db, Connection::open_in_memory().unwrap());
+    let mut c = Core::new(db, "restart".into(), c.now).unwrap();
+    assert_eq!(c.current().subagents, left);
+    c.apply(Input::Hello(1, PROTO));
+    c.apply(Input::Accounts(vec![account("one"), account("two")]));
+    // The next process numbers its items from the start again.
+    c.ok(send(2, A));
+    c.ev(begin());
+    c.ev(agent(1, None, "later"));
+    let all = c.current().subagents;
+    assert_eq!(all[..2], left);
+    assert_eq!(titles(&all), ["outer", "inner", "later"]);
+}

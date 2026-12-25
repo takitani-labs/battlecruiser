@@ -767,6 +767,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_threads_of_every_agent_keep_their_numbers() {
+        for agents in [false, true] {
+            let world = data::world(40, 400, 0, 3000, false, agents);
+            let subagents = |id| world.transcripts[&ThreadId(id)].subagents.len();
+            assert_eq!((subagents(12), subagents(13)), (9, 3000));
+            let of = |id| {
+                let account = world.threads[&ThreadId(id)].config.account;
+                let account = world.accounts.iter().find(|a| a.id == account);
+                account.unwrap().agent.as_str()
+            };
+            assert!((1..14).all(|id| of(id) == "Claude"));
+            assert!((14..=20).all(|id| (of(id) == "Codex") == agents));
+        }
+    }
+
+    #[test]
     fn a_departing_client_closes_its_writer() {
         let world = Arc::new(Mutex::new(data::world(0, 0, 0, 0, true, false)));
         let (socket, mut peer) = UnixStream::pair().unwrap();
