@@ -310,6 +310,28 @@ fn thousands_of_phones_are_reached_and_forgotten_by_key(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_double_click_forgets_one_phone(cx: &mut TestAppContext) {
+    let mut ui = Ui::with(cx, phones(on(), 1..=3));
+    let position = ui.cx.debug_bounds("forget 1").unwrap().center();
+    ui.click("forget 1");
+    ui.done(PhoneCall::Forget { phone: PhoneId(1) });
+    ui.say(&phones(on(), 2..=3));
+    let below = ui.cx.debug_bounds("forget 2").unwrap();
+    assert!(below.contains(&position), "it moved up");
+    ui.cx.simulate_event(gpui::MouseDownEvent {
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+    ui.cx.simulate_event(gpui::MouseUpEvent {
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+    assert!(ui.app.sent.is_empty());
+}
+
+#[gpui::test]
 fn everything_fits_in_the_smallest_window(cx: &mut TestAppContext) {
     let mut ui = Ui::with(cx, phones(on(), 1..=100));
     for (wide, high) in [(640., 400.), (929., 713.), (1600., 1000.)] {

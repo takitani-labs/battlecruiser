@@ -4,7 +4,7 @@ use crate::marks::{Mark, mark};
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT};
 use crate::widgets::{Look, ROW, button, icon, keycap, notice, ring};
 use bc_proto::Phone;
-use gpui::{AnyElement, FontWeight, SharedString, Stateful, uniform_list};
+use gpui::{AnyElement, ClickEvent, FontWeight, SharedString, Stateful, uniform_list};
 use gpui_component::scroll::Scrollbar;
 
 /// The width of a square of the QR code.
@@ -205,7 +205,7 @@ impl PhoneView {
                     )
                     .child(
                         div()
-                            .child(div().cut().medium().child(url.clone()))
+                            .child(div().medium().child(url.clone()))
                             .child(
                                 div()
                                     .mono()
@@ -323,7 +323,12 @@ impl PhoneView {
             .h(px(24.))
             .px(px(8.))
             .when(chosen, |d| d.child(keycap("Delete", cx)))
-            .on_click(cx.listener(move |s, _, w, cx| s.forget(id, w, cx)));
+            .on_click(cx.listener(move |s, click: &ClickEvent, w, cx| {
+                // The next phone is there when the second click of two comes.
+                if click.click_count() < 2 {
+                    s.forget(id, w, cx);
+                }
+            }));
         Some(
             div()
                 .h(px(ROW))
