@@ -1,9 +1,11 @@
 //! What the daemon knows about a vendor. Nothing here names one, and nothing here runs one: an engine says how to
 //! start a session and translates its lines, and the daemon owns the process.
 
+mod json;
 mod launch;
 mod output;
 pub mod rows;
+pub use json::*;
 pub use launch::*;
 pub use output::plain_output;
 
