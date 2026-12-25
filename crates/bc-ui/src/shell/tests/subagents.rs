@@ -322,6 +322,31 @@ fn a_row_says_what_it_does(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_row_without_words_below_its_title_has_no_line_for_them(cx: &mut TestAppContext) {
+    // One of Codex has no sort, and at first nothing that it did.
+    let bare = Subagent {
+        sort: String::new(),
+        line: String::new(),
+        calls: 0,
+        ..agent(2001, 0, RUNS)
+    };
+    let (app, cx) = open(cx, TILED, std::slice::from_ref(&bare));
+    for (list, row) in [(false, "call 2001"), (true, "subagent 2001")] {
+        if list {
+            key(cx, KEY);
+        }
+        app.news(vec![bare.clone()], vec![], cx);
+        let middle = |cx: &mut VisualTestContext, name| place(cx, name).unwrap().center().y;
+        assert_eq!(place(cx, "2001 says "), None, "{row}");
+        assert_eq!(middle(cx, "2001 says Working"), middle(cx, row));
+        let height = place(cx, row).unwrap().size.height;
+        app.news(vec![agent(2001, 0, RUNS)], vec![], cx);
+        assert!(place(cx, "2001 says Read main.rs").is_some(), "{row}");
+        assert_eq!(place(cx, row).unwrap().size.height, height);
+    }
+}
+
+#[gpui::test]
 fn the_row_that_enter_opens_is_marked_from_the_first_frame(cx: &mut TestAppContext) {
     let (app, cx) = open(cx, WIDE, &[agent(2000, 0, DONE), agent(2001, 0, RUNS)]);
     let ringed = |cx: &VisualTestContext| app.agents(cx).read_with(cx, |v, cx| v.ringed(cx));

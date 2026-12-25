@@ -25,6 +25,11 @@ fn text(s: &Subagent, words: impl Into<SharedString>) -> Div {
         .child(words)
 }
 
+/// Whether there is nothing to say about it below its title. No row has a line without words.
+pub fn is_bare(s: &Subagent) -> bool {
+    s.sort.is_empty() && s.line.is_empty()
+}
+
 /// What sort it is, and what it does now or did last. For a line of 12 px.
 ///
 /// The parts stand side by side in the row itself. A box around them would have their text measured once more.

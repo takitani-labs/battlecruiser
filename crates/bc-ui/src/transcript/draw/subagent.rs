@@ -1,11 +1,11 @@
 use super::{Draw, now};
-use crate::subagent::{calls, doing, state};
+use crate::subagent::{calls, doing, is_bare, state};
 use crate::theme::CONTROL;
 use crate::widgets::{Type as _, icon};
 use bc_proto::Subagent;
 use gpui::{
     Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    div, px,
+    div, prelude::FluentBuilder as _, px,
 };
 
 impl Draw<'_, '_> {
@@ -19,7 +19,9 @@ impl Draw<'_, '_> {
             .flex_1()
             .min_w_0()
             .child(title.child(s.title.clone()))
-            .child(div().h(px(16.)).flex().t12().children(doing(s, self.cx)));
+            .when(!is_bare(s), |d| {
+                d.child(div().h(px(16.)).flex().t12().children(doing(s, self.cx)))
+            });
         let row = div()
             .id("subagent")
             .debug_selector(|| format!("call {}", s.id.0))

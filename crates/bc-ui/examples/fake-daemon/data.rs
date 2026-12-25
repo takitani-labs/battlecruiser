@@ -1006,6 +1006,8 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
             }
         },
     );
+    // Codex names no sort, and before its first call there is nothing else to say about it.
+    pen.agent("count_words", "", Status::Running, |_| {});
     pen.agent(
         "Check the links of the guides",
         "general-purpose",

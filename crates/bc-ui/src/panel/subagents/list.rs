@@ -2,7 +2,7 @@ use super::tree::{Line, lines};
 use crate::format::now;
 use crate::rank;
 use crate::store::{Conversation, ConversationEvent};
-use crate::subagent::{calls, doing, state};
+use crate::subagent::{calls, doing, is_bare, state};
 use crate::theme::{CONTROL, GUTTER, Themed as _};
 use crate::widgets::{Clock, Move, Type as _, ring};
 use bc_proto::{ItemId, Millis, Status, Subagent, Subagents};
@@ -238,14 +238,10 @@ impl List {
                     .child(div().flex_1().cut().t13().medium().child(s.title.clone()))
                     .children(state(s, now, cx)),
             )
-            .child(
-                div()
-                    .h(px(16.))
-                    .flex()
-                    .t12()
-                    .children(doing(s, cx))
-                    .children(calls(s, cx)),
-            )
+            .when(!is_bare(s) || s.calls > 0, |d| {
+                let below = div().h(px(16.)).flex().t12();
+                d.child(below.children(doing(s, cx)).children(calls(s, cx)))
+            })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         // A line for each one around it, down to its last row.
         let around = (0..depth).map(|_| {
