@@ -3,7 +3,7 @@
 use super::*;
 use bc_proto::{Content, End, Failure, Item, ItemId, Outcome, Status};
 
-/// Two of Claude, two of Kimi and one of Grok. Only those of Claude share what they know.
+/// Two of Claude, two of Kimi, one of Grok and two of Codex. Only those of Claude share what they know.
 fn world() -> Shell {
     let mut shell = shell();
     let accounts = [
@@ -12,6 +12,8 @@ fn world() -> Shell {
         ("Kimi", "personal"),
         ("Kimi", "client"),
         ("Grok", "default"),
+        ("Codex", "personal"),
+        ("Codex", "client"),
     ];
     let any = shell.accounts.remove(0);
     shell.accounts = (1..)
@@ -94,6 +96,8 @@ fn a_change_of_account_says_what_the_next_agent_knows(cx: &mut TestAppContext) {
     let kimi = "Kimi knows only its own part of this thread. The next message runs on Kimi client.";
     let claude =
         "Claude knows only its own part of this thread. The next message runs on Claude personal.";
+    let codex =
+        "Codex knows only its own part of this thread. The next message runs on Codex personal.";
     let only = "Kimi personal had this conversation last. Choose that one to go on, or start a new thread.";
     for (turns, sessions, to, text) in [
         (&[1][..], &[1][..], 2, goes),
@@ -106,6 +110,11 @@ fn a_change_of_account_says_what_the_next_agent_knows(cx: &mut TestAppContext) {
         (&[3], &[3], 4, only),
         // It has been long since.
         (&[3, 1], &[1, 3], 4, only),
+        // Codex between two others, and back.
+        (&[1, 3], &[1, 3], 6, codex),
+        (&[1, 3, 6], &[3, 1, 6], 1, claude),
+        (&[6, 1], &[1, 6], 6, codex),
+        (&[6], &[6], 7, &only.replace("Kimi", "Codex")),
         // The account that has it is chosen again after another tried.
         (
             &[3, 4],

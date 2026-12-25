@@ -3,6 +3,7 @@ mod acp;
 mod budgets;
 mod claude;
 mod codex;
+mod moves;
 mod phone;
 mod pictures;
 mod support;

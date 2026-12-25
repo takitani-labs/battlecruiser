@@ -1,0 +1,144 @@
+//! One thread that moves between the agents of several vendors, each as it was recorded.
+
+use super::support::*;
+use bc_proto::*;
+use serde_json::Value;
+use std::{fs, os::unix::fs::symlink};
+
+const CLAUDE: i64 = 1;
+const CODEX: i64 = 2;
+const KIMI: i64 = 3;
+
+const CLAUDE_HOME: &str = ".claude-profiles/work";
+const CODEX_HOME: &str = ".codex-profiles/work";
+/// Of the recordings that each of them begins with.
+const CLAUDE_SESSION: &str = "12a530d5-0056-4587-adad-c716ae14d3e9";
+const CODEX_SESSION: &str = "01a2ab2f-25a0-7c23-b49f-b708325ccf82";
+
+fn start() -> (Home, Window) {
+    let mut home = Home::new("");
+    for account in [CLAUDE_HOME, CODEX_HOME, ".kimi-code/credentials", "bin"] {
+        fs::create_dir_all(home.path(account)).unwrap();
+    }
+    home.write(&format!("{CLAUDE_HOME}/settings.json"), "{}");
+    home.write(&format!("{CODEX_HOME}/auth.json"), "{}");
+    home.write(".kimi-code/credentials/me.json", "{}");
+    let kimi = home.path("bin/kimi");
+    symlink(env!("CARGO_BIN_EXE_fake-acp"), kimi).unwrap();
+    let mut cmd = home.command();
+    cmd.env("BATTLECRUISER_CLAUDE", env!("CARGO_BIN_EXE_fake-claude"));
+    cmd.env("BATTLECRUISER_CODEX", env!("CARGO_BIN_EXE_fake-codex"));
+    cmd.env("PATH", home.path("bin"));
+    let w = home.spawn(cmd);
+    (home, w)
+}
+
+/// What the agent plays next: its first conversation here, or how it goes on with that.
+fn play(home: &Home, account: i64, again: bool) {
+    let (file, first, more) = match account {
+        CLAUDE => (
+            format!("{CLAUDE_HOME}/fixture"),
+            "tools",
+            "resume_other_account",
+        ),
+        CODEX => (format!("{CODEX_HOME}/fixture"), "resume_before", "resume"),
+        _ => ("bin/kimi.fixture".into(), "kimi_work", "kimi_resume"),
+    };
+    home.write(&file, if again { more } else { first });
+}
+
+/// The conversations that it was asked to go on with. `None` is a new one.
+fn opened(home: &Home, account: i64) -> Vec<Option<String>> {
+    let lines = |file: &str| -> Vec<Value> {
+        let all = home.read(file);
+        all.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    let (told, new, more, id) = match account {
+        CLAUDE => {
+            let launch = lines(&format!("{CLAUDE_HOME}/launch.json")).remove(0);
+            let args = launch["args"].as_array().unwrap();
+            let at = args.iter().position(|arg| arg == "--resume");
+            return vec![at.map(|at| args[at + 1].as_str().unwrap().into())];
+        }
+        CODEX => (
+            lines(&format!("{CODEX_HOME}/told.ndjson")),
+            "thread/start",
+            "thread/resume",
+            "threadId",
+        ),
+        _ => (
+            lines("bin/kimi.told"),
+            "session/new",
+            "session/resume",
+            "sessionId",
+        ),
+    };
+    told.iter()
+        .filter(|line| line["method"] == new || line["method"] == more)
+        .map(|line| line["params"][id].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn moves(accounts: &[i64]) -> Home {
+    let (mut home, mut w) = start();
+    let mut known: Vec<i64> = vec![];
+    for (turn, account) in (1..).zip(accounts) {
+        let again = known.contains(account);
+        play(&home, *account, again);
+        if turn == 1 {
+            let begin = Call::Start {
+                request: RequestId::from_u128(1),
+                project: w.project(&home),
+                config: config(*account),
+                was: Prompt::default(),
+                prompt: "m1".into(),
+            };
+            assert_eq!(w.call(begin), Reply::Thread(T));
+        } else {
+            let config = config(*account);
+            assert_eq!(w.call(Call::Configure { thread: T, config }), Reply::Done);
+            assert_eq!(w.call(send(turn as u128, *account)), Reply::Done);
+        }
+        let t = w.ended();
+        assert_eq!(t.page.turns.len(), turn);
+        let end = t.page.turns.last().unwrap().end.as_ref().unwrap();
+        assert_eq!(end.outcome, Outcome::Completed, "{accounts:?} {turn}");
+        if !again {
+            known.push(*account);
+        }
+        // The window says from these what the next one knows.
+        let mut sessions = t.live.sessions.clone();
+        sessions.sort_by_key(|id| id.0);
+        let mut all: Vec<_> = known.iter().map(|id| AccountId(*id)).collect();
+        all.sort_by_key(|id| id.0);
+        assert_eq!(sessions, all, "{accounts:?} {turn}");
+    }
+    home.stop(true);
+    home
+}
+
+#[test]
+fn claude_goes_on_after_codex() {
+    let home = moves(&[CLAUDE, CODEX, CLAUDE]);
+    assert_eq!(opened(&home, CLAUDE), [Some(CLAUDE_SESSION.into())]);
+    assert_eq!(opened(&home, CODEX), [None]);
+}
+
+#[test]
+fn codex_goes_on_after_claude() {
+    let home = moves(&[CODEX, CLAUDE, CODEX]);
+    assert_eq!(opened(&home, CODEX), [None, Some(CODEX_SESSION.into())]);
+    assert_eq!(opened(&home, CLAUDE), [None]);
+}
+
+#[test]
+fn every_agent_goes_on_with_its_own_part_after_two_others() {
+    let home = moves(&[CLAUDE, KIMI, CODEX, CLAUDE, KIMI, CODEX]);
+    assert_eq!(opened(&home, CLAUDE), [Some(CLAUDE_SESSION.into())]);
+    assert_eq!(opened(&home, CODEX), [None, Some(CODEX_SESSION.into())]);
+    let kimi = opened(&home, KIMI);
+    assert_eq!(kimi.len(), 2);
+    assert!(kimi[0].is_none() && kimi[1].is_some(), "{kimi:?}");
+}
