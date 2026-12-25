@@ -14,7 +14,7 @@ use gpui::{
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
 use gpui_component::native_menu::NativeMenu;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What a frame of our own surrounds. The menu that an `Input` brings along reads the whole clipboard to see whether there
 /// is anything to paste, and waits for the program that holds it.
@@ -362,6 +362,10 @@ pub fn dialog(
     deferred(scrim).with_priority(2)
 }
 
+/// When the first clock began. Those that count whole seconds tick together from then on, and share a frame.
+struct Start(Instant);
+impl Global for Start {}
+
 /// Repaints its view at a fixed interval, for text that counts time. Off unless something counts.
 #[derive(Default)]
 pub struct Clock(Option<(Duration, Task<()>)>);
@@ -377,9 +381,20 @@ impl Clock {
             return;
         }
         self.0 = every.map(|every| {
+            let now = cx.background_executor().now();
+            if !cx.has_global::<Start>() {
+                cx.set_global(Start(now));
+            }
+            let start = cx.global::<Start>().0;
             let ticks = cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(every).await;
+                    let past = cx.background_executor().now().duration_since(start);
+                    let early = match every.subsec_nanos() {
+                        0 => past.subsec_nanos(),
+                        _ => 0,
+                    };
+                    let wait = every.saturating_sub(Duration::from_nanos(early.into()));
+                    cx.background_executor().timer(wait).await;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
                         break;
                     }
