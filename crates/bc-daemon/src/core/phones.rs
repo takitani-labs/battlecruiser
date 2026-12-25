@@ -166,7 +166,6 @@ impl Core {
             }),
             PhoneCall::Forget { phone } => {
                 self.close_phones(Some(phone));
-                self.door.seen.remove(&phone);
                 match self
                     .db
                     .execute("DELETE FROM phones WHERE id=?", [phone.0])?

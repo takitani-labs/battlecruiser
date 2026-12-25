@@ -8,18 +8,26 @@ impl Run {
             .filter(|p| p.state == PendingState::Waiting)
     }
 
-    pub(super) fn send(&mut self, c: &mut Core, request: RequestId, prompt: Prompt) -> Sql<()> {
+    pub(super) fn send(
+        &mut self,
+        c: &mut Core,
+        by: Client,
+        request: RequestId,
+        prompt: Prompt,
+    ) -> Sql<()> {
         let id = self.row.id;
+        let phone = c.clients.get(&by).and_then(|c| c.phone);
         let state = PendingState::Waiting;
         c.db.prepare_cached(
-            "INSERT INTO pending(thread,request,text,pictures,state) VALUES(?,?,?,?,?)",
+            "INSERT INTO pending(thread,request,text,pictures,state,phone) VALUES(?,?,?,?,?,?)",
         )?
         .execute(params![
             id.0,
             request.as_bytes(),
             prompt.text,
             db::json(&prompt.pictures)?,
-            db::json(&state)?
+            db::json(&state)?,
+            phone.map(|phone| phone.0)
         ])?;
         self.row.returned = c.now;
         self.live.pending.push(Pending {
@@ -95,8 +103,11 @@ impl Run {
     }
 
     fn give_back(&mut self, c: &Core, request: RequestId) -> Sql<()> {
-        c.db.prepare_cached("INSERT OR IGNORE INTO taken_back VALUES(?)")?
-            .execute([request.as_bytes()])?;
+        c.db.prepare_cached(
+            "INSERT OR IGNORE INTO taken_back SELECT request,phone FROM pending
+             WHERE request=? AND (phone IS NULL OR phone IN (SELECT id FROM phones))",
+        )?
+        .execute([request.as_bytes()])?;
         self.remove(c, request)
     }
 

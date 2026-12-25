@@ -97,7 +97,7 @@ impl Core {
                             result = Some(Err(error(ErrorCode::OtherAccount)));
                         } else {
                             c.draft(token.0, Place::Thread(id), &was, Prompt::default())?;
-                            r.send(c, request, prompt)?;
+                            r.send(c, token.0, request, prompt)?;
                         }
                     }
                     Call::Stop { force, .. } => r.stop(c, force)?,
@@ -197,7 +197,7 @@ impl Core {
                         ])?;
                     self.draft(token.0, Place::NewIn(project), &was, Prompt::default())?;
                     self.push_project(project)?;
-                    self.edit(id, |r, c| r.send(c, request, prompt))?;
+                    self.edit(id, |r, c| r.send(c, token.0, request, prompt))?;
                     Ok(Reply::Thread(id))
                 } else {
                     Err(error(ErrorCode::NotFound))

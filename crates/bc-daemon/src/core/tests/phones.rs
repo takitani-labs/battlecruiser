@@ -332,6 +332,37 @@ fn a_phone_that_comes_and_goes_writes_nothing() {
     assert_eq!(c.state().paired.len(), 0);
 }
 
+#[test]
+fn what_a_phone_took_back_goes_with_the_phone() {
+    let mut c = on();
+    c.paired();
+    c.paired();
+    assert!(c.hello(100, 1) && c.hello(101, 2));
+    for (client, n) in [(100, 2), (101, 3), (1, 4), (100, 5)] {
+        let out = c.apply(Input::Call(Token(client, 1), send(n, A)));
+        assert!(reply(out, 1).is_ok());
+    }
+    let back = |c: &mut Core, n| {
+        c.ev(Event::Unread(req(n)));
+        c.ok(take(n));
+    };
+    let kept = |c: &Core| -> i64 {
+        let count = "SELECT count(*) FROM taken_back";
+        c.db.query_row(count, [], |r| r.get(0)).unwrap()
+    };
+    for n in [2, 3, 4] {
+        back(&mut c, n);
+    }
+    assert_eq!(kept(&c), 3);
+    c.ask(PhoneCall::Forget { phone: PhoneId(1) });
+    assert_eq!(kept(&c), 2);
+    back(&mut c, 5);
+    assert_eq!(kept(&c), 2, "nor is one kept that it sent before");
+    for n in [3, 4] {
+        assert_eq!(c.err(send(n, A)), ErrorCode::Gone);
+    }
+}
+
 /// Every row of every table there was.
 fn rows(db: &Connection) -> Vec<String> {
     let mut all = vec![];
@@ -341,10 +372,12 @@ fn rows(db: &Connection) -> Vec<String> {
     let tables = tables.query_map([], |r| r.get::<_, String>(0)).unwrap();
     for table in tables.map(Result::unwrap) {
         let mut read = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
-        let width = read.column_count();
+        let names = read.column_names().into_iter().enumerate();
+        let old: Vec<_> = names.filter(|(_, name)| *name != "phone").collect();
+        let old: Vec<_> = old.into_iter().map(|(i, _)| i).collect();
         let read = read.query_map([], |r| {
-            (0..width)
-                .map(|i| r.get::<_, rusqlite::types::Value>(i))
+            old.iter()
+                .map(|i| r.get::<_, rusqlite::types::Value>(*i))
                 .collect::<Sql<Vec<_>>>()
         });
         all.extend(
@@ -373,8 +406,11 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
         },
     });
     let Core { mut db, now, .. } = c;
-    db.execute_batch("DROP TABLE phones; DROP TABLE phone_access; DROP TABLE taken_back;")
-        .unwrap();
+    db.execute_batch(
+        "DROP TABLE taken_back; DROP TABLE phones; DROP TABLE phone_access;
+         ALTER TABLE pending DROP COLUMN phone;",
+    )
+    .unwrap();
     db.pragma_update(None, "user_version", 2).unwrap();
     let before = rows(&db);
     assert!(before.len() > 8, "{before:?}");

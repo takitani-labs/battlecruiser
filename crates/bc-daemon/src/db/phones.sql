@@ -4,4 +4,8 @@ CREATE TABLE phones (
 ) STRICT;
 CREATE TABLE phone_access (allowed INTEGER NOT NULL) STRICT;
 INSERT INTO phone_access VALUES(0);
-CREATE TABLE taken_back (request BLOB PRIMARY KEY) STRICT, WITHOUT ROWID;
+-- The phone that sent it, or NULL for a window.
+ALTER TABLE pending ADD COLUMN phone INTEGER;
+CREATE TABLE taken_back (
+    request BLOB PRIMARY KEY, phone INTEGER REFERENCES phones ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
