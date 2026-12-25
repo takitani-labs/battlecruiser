@@ -58,7 +58,9 @@ class Socket {
     if (hello) return this.hear({ welcome: { proto: hello.proto, build: hello.build } });
     const [what, value] = typeof call.call === "string" ? [call.call] : Object.entries(call.call)[0];
     calls.push([what, value]);
-    if (!mute) this.hear({ reply: { id: call.id, result: { Ok: ANSWERS[what]?.(value) ?? "done" } } });
+    // The name of a call: only the next one of these stays without an answer.
+    if (mute === what) mute = false;
+    else if (!mute) this.hear({ reply: { id: call.id, result: { Ok: ANSWERS[what]?.(value) ?? "done" } } });
   }
   close() {
     this.readyState = 3;
@@ -256,6 +258,20 @@ test("what came before loads also when all of it fits on the screen", async () =
   $("back").click();
   $("threads").children[0].click();
   await until(() => $("rows").find("div.message", "Message 2190"));
+});
+
+test("a thread that is opened again while older turns are on their way still loads them", async () => {
+  mute = "older";
+  const [before, opened] = [asked("older").length, asked("open").length];
+  $("talk").scrollTop = 0;
+  $("talk").onscroll();
+  await until(() => asked("older").length > before);
+  const rows = $("rows").children.length;
+  push({ append: { thread: 7, item: 2193, at: 1, text: "x" } });
+  await until(() => $("rows").children.length > rows);
+  assert.equal(asked("open").length, opened + 1);
+  $("end").click();
+  $("talk").onscroll();
 });
 
 test("the end of a turn is seen by who has it in front of them", async () => {

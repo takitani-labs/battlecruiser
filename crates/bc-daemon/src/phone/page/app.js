@@ -23,7 +23,8 @@ const open = new Set();
 let connected = false;
 let here = 0;
 let opening = false;
-let loading = false;
+// The transcript that older turns are asked for.
+let loading = null;
 let following = true;
 let shown = 60;
 let trouble = "";
@@ -103,7 +104,7 @@ function route() {
 	if (here) link.call({ close: { thread: here } });
 	here = thread;
 	[$.list.hidden, $.thread.hidden] = [here, !here];
-	[following, loading, trouble] = [true, false, ""];
+	[following, trouble] = [true, ""];
 	fill($.rows, []);
 	if (here) follow(here);
 	draw();
@@ -271,12 +272,11 @@ sizes.observe($.rows);
 
 async function earlier() {
 	const all = held.get(here);
-	if (loading || opening || !all?.page.more || talk.scrollTop > 2 * talk.clientHeight) return;
-	loading = true;
+	if (loading === all || opening || !all?.page.more || talk.scrollTop > 2 * talk.clientHeight) return;
+	loading = all;
 	const answer = await link.call({ older: { thread: here, before: oldest(all.page) } });
-	if (held.get(here) !== all) return;
-	loading = false;
-	if (!answer?.Ok) return;
+	if (loading === all) loading = null;
+	if (held.get(here) !== all || !answer?.Ok) return;
 	prepend(all, answer.Ok.older);
 	draw();
 }
