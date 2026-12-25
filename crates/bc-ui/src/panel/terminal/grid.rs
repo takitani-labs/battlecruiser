@@ -4,7 +4,7 @@
 use super::Terminal;
 use super::boxes;
 use super::inks::readable;
-use super::lay::{Ground, Laid, Mark, Rows, What, areas, mono, shape};
+use super::lay::{Glyph, Ground, Laid, Mark, Rows, What, mono, shape};
 use super::select::{cells, columns};
 use crate::theme::{LINE, MONO, Palette, Themed as _};
 use bc_proto::terminal::{Cursor, Row, Shape, Size};
@@ -132,7 +132,7 @@ struct Painter<'a> {
 impl Painter<'_> {
     fn all(&self, view: &Terminal, rows: &[Rc<Laid>], window: &mut Window) {
         let placed = || (0..).zip(rows);
-        self.areas(placed().map(|(_, row)| &row.grounds[..]), window);
+        self.grounds(placed().map(|(_, row)| &row.grounds[..]), window);
         let lines = view.place.get().lines();
         let range = view.selection.as_ref().map(|selection| &selection.range);
         let selected = |line| columns(range?, line);
@@ -142,7 +142,7 @@ impl Painter<'_> {
             .take(rows.len())
             .map(|line| Some((selected(line)?, ground)))
             .collect();
-        self.areas(grounds.iter().map(Option::as_slice), window);
+        self.grounds(grounds.iter().map(Option::as_slice), window);
 
         let (cursor, active) = (view.cursor(), view.is_active(window));
         for ((place, row), line) in placed().zip(lines) {
@@ -158,11 +158,11 @@ impl Painter<'_> {
         }
     }
 
-    fn areas<'b>(&self, rows: impl Iterator<Item = &'b [Ground]>, window: &mut Window) {
-        for area in areas(rows) {
-            let mut bounds = self.at.place(area.columns, area.rows.start);
-            bounds.size.height = px(LINE) * area.rows.len() as f32;
-            window.paint_quad(fill(bounds, area.color));
+    fn grounds<'b>(&self, rows: impl Iterator<Item = &'b [Ground]>, window: &mut Window) {
+        for (row, grounds) in (0..).zip(rows) {
+            for (columns, color) in grounds {
+                window.paint_quad(fill(self.at.place(columns.clone(), row), *color));
+            }
         }
     }
 
@@ -207,12 +207,12 @@ impl Painter<'_> {
     }
 
     fn glyph(&self, mark: &Mark, place: u16, ink: Hsla, window: &mut Window) {
-        let What::Glyph {
+        let What::Glyph(Glyph {
             font,
             id,
             at,
             is_emoji,
-        } = mark.what
+        }) = mark.what
         else {
             return;
         };

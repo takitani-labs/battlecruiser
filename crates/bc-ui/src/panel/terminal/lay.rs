@@ -39,13 +39,7 @@ pub struct Mark {
 }
 
 pub enum What {
-    /// `at` is from the left of the row.
-    Glyph {
-        font: FontId,
-        id: GlyphId,
-        at: Pixels,
-        is_emoji: bool,
-    },
+    Glyph(Glyph),
     /// One, or as many as there is width for.
     Drawn(char),
 }
@@ -70,9 +64,11 @@ impl Mark {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Glyph {
     pub font: FontId,
     pub id: GlyphId,
+    /// From the left of the text, or of the row.
     pub at: Pixels,
     pub is_emoji: bool,
 }
@@ -201,13 +197,8 @@ fn lay(
             let left = width * f32::from(cell.column)
                 + (width * f32::from(cell.width) - shaped.width) / 2.;
             laid.marks.extend(shaped.glyphs.iter().map(|glyph| {
-                let what = What::Glyph {
-                    font: glyph.font,
-                    id: glyph.id,
-                    at: left + glyph.at,
-                    is_emoji: glyph.is_emoji,
-                };
-                mark(ink, what)
+                let at = left + glyph.at;
+                mark(ink, What::Glyph(Glyph { at, ..*glyph }))
             }));
         }
         let stroke = |ink, wavy, through| Stroke {
@@ -274,39 +265,6 @@ pub fn shape(text: &str, bold: bool, italic: bool, window: &Window) -> Shaped {
     }
 }
 
-/// Columns and rows of one colour.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Area {
-    pub columns: Range<u16>,
-    pub rows: Range<u16>,
-    pub color: Rgba,
-}
-
-/// The grounds of all rows, each as high as it goes.
-pub fn areas<'a>(rows: impl Iterator<Item = &'a [Ground]>) -> Vec<Area> {
-    let mut all = vec![];
-    let mut open: Vec<Area> = vec![];
-    for (row, grounds) in (0u16..).zip(rows) {
-        let mut above = std::mem::take(&mut open).into_iter().peekable();
-        for (columns, color) in grounds {
-            while let Some(ends) = above.next_if(|area| area.columns.start < columns.start) {
-                all.push(ends);
-            }
-            let same = above.next_if(|area| area.columns == *columns && area.color == *color);
-            let mut area = same.unwrap_or_else(|| Area {
-                columns: columns.clone(),
-                rows: row..row,
-                color: *color,
-            });
-            area.rows.end = row + 1;
-            open.push(area);
-        }
-        all.extend(above);
-    }
-    all.extend(open);
-    all
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,73 +303,5 @@ mod tests {
             lay(&row, px(8.), 9, &p, &mut Chars::default(), window)
         });
         assert_eq!(laid.grounds, [(2..7, rgb(0xc80000)), (8..9, rgb(0xc80000))]);
-    }
-
-    #[test]
-    fn a_ground_goes_on_through_the_rows() {
-        let (red, blue) = (rgb(0xc80000), rgb(0x0000c8));
-        let area = |columns, rows, color| Area {
-            columns,
-            rows,
-            color,
-        };
-        let rows = [
-            vec![(0..9, red)],
-            vec![(0..2, red), (2..9, blue)],
-            vec![(0..2, red), (2..9, blue)],
-            vec![],
-            vec![(2..9, blue)],
-        ];
-        let mut joined = areas(rows.iter().map(Vec::as_slice));
-        joined.sort_by_key(|area| (area.rows.start, area.columns.start));
-        let expected = [
-            area(0..9, 0..1, red),
-            area(0..2, 1..3, red),
-            area(2..9, 1..3, blue),
-            area(2..9, 4..5, blue),
-        ];
-        assert_eq!(joined, expected);
-    }
-
-    #[test]
-    fn every_cell_has_its_ground_once() {
-        const WIDE: u16 = 12;
-        let colors = [None, Some(rgb(0xc80000)), Some(rgb(0x0000c8))];
-        let mut seed = 1u32;
-        let mut any = |most: u32| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (seed >> 16) % most
-        };
-        for _ in 0..500 {
-            let mut rows: Vec<Vec<Ground>> = vec![];
-            for _ in 0..8 {
-                if let Some(last) = rows.last().filter(|_| any(2) == 0) {
-                    rows.push(last.clone());
-                    continue;
-                }
-                let (mut row, mut from) = (vec![], 0);
-                while from < WIDE {
-                    let to = (from + 1 + any(5) as u16).min(WIDE);
-                    row.extend(colors[any(3) as usize].map(|color| (from..to, color)));
-                    from = to;
-                }
-                rows.push(row);
-            }
-            let mut cells = [[None; WIDE as usize]; 8];
-            for area in areas(rows.iter().map(Vec::as_slice)) {
-                for row in area.rows {
-                    for column in area.columns.clone() {
-                        let cell = &mut cells[usize::from(row)][usize::from(column)];
-                        assert!(cell.replace(area.color).is_none(), "{rows:?}");
-                    }
-                }
-            }
-            for (row, cells) in rows.iter().zip(cells) {
-                for (column, cell) in (0u16..).zip(cells) {
-                    let own = row.iter().find(|(columns, _)| columns.contains(&column));
-                    assert_eq!(cell, own.map(|(_, color)| *color), "{rows:?}");
-                }
-            }
-        }
     }
 }
