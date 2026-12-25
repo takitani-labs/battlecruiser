@@ -18,7 +18,7 @@ use crate::panel::Panel;
 use crate::store::Store;
 use crate::theme::{NARROW, Themed as _};
 use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
-use bc_proto::{ProjectId, ThreadId};
+use bc_proto::{AskId, ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -58,6 +58,9 @@ enum Part {
     Composer,
     Panel,
 }
+
+/// What has the focus, with the question if it is the card of one.
+pub type Keyboard = (FocusHandle, Option<AskId>);
 
 fn narrow(window: &Window) -> bool {
     window.viewport_size().width < px(NARROW)
@@ -161,10 +164,6 @@ impl Shell {
                 Some(Showing::Thread(id)) => store.thread(id).is_none(),
             };
             if missing {
-                // Somebody may write to a new one whose project is gone. The rest is not for a tab.
-                if let Some(Showing::New(_)) = self.pane.read(cx).showing() {
-                    self.uncover(window, cx);
-                }
                 let first = self.threads.read(cx).order.first().copied();
                 self.show(first.map(Showing::Thread), false, window, cx);
             }
@@ -190,6 +189,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.pane.read(cx).showing() != what {
+            self.uncover(window, cx);
+        }
         self.pane.update(cx, |pane, cx| pane.show(what, window, cx));
         self.panel.from = None;
         self.show_tab(self.panel.tab(), window, cx);
@@ -204,6 +206,21 @@ impl Shell {
             self.focus_main(window, cx);
         }
         cx.notify();
+    }
+
+    fn keyboard(&self, window: &Window, cx: &App) -> Option<Keyboard> {
+        let ask = self.pane.read(cx).ask();
+        let ask = ask.filter(|_| in_part(window, context::CARD));
+        Some((window.focused(cx)?, ask))
+    }
+
+    fn go_back(&mut self, (to, ask): Keyboard, window: &mut Window, cx: &mut Context<Self>) {
+        // Nobody has read another question yet, and it takes a single key as its answer.
+        if ask.is_some() && ask != self.pane.read(cx).ask() {
+            self.focus_main(window, cx);
+        } else {
+            to.focus(window, cx);
+        }
     }
 
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -301,7 +318,6 @@ impl Shell {
             .or_else(|| others.find(|t| t.unseen))
             .map(|t| (t.id, t.needs_you()));
         if let Some((id, asks)) = next {
-            self.uncover(window, cx);
             self.open_row(Some(id), window, cx);
             if asks {
                 self.pane.update(cx, |pane, cx| pane.await_ask(window, cx));
@@ -518,6 +534,7 @@ impl Render for Shell {
             .key_context(context::SHELL)
             .track_focus(&self.focus)
             .capture_key_up(|_, _, cx| keys::released(cx))
+            .capture_any_mouse_down(|_, _, cx| keys::stay(cx))
             .capture_action(cx.listener(|s, _: &Paste, window, cx| {
                 if in_part(window, context::COMPOSER) || in_part(window, context::CARD) {
                     return;

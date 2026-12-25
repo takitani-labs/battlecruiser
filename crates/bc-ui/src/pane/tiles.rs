@@ -285,8 +285,14 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.close, Close::Waiting { .. } | Close::Refused) {
-            self.refuse(Close::PictureFailed(why.clone()), cx);
+        match self.close {
+            Close::Waiting { .. } => self.refuse(Close::PictureFailed(why.clone()), cx),
+            // Who has read the first reason may work elsewhere by now.
+            Close::Refused => {
+                self.close = Close::PictureFailed(why.clone());
+                cx.notify();
+            }
+            _ => {}
         }
         let draft = &mut self.local.entry(place).or_default().draft;
         draft.tiles.retain(|t| t.key != key);

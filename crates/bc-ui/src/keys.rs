@@ -109,6 +109,28 @@ struct Held {
 }
 impl Global for Held {}
 
+/// A run of Escapes that went through the panel. Whoever goes back step by step often presses it once more than there are
+/// steps, and that must not stop the agent. Any other key or a click ends the run.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Leaving {
+    /// The last one was for the panel.
+    Panel,
+    /// The last one came after it, and stopped nothing.
+    Nothing,
+}
+impl Global for Leaving {}
+
+pub(crate) fn leaving(cx: &App) -> Option<Leaving> {
+    cx.try_global().copied()
+}
+
+/// Another key, or a click.
+pub(crate) fn stay(cx: &mut App) {
+    if cx.has_global::<Leaving>() {
+        cx.remove_global::<Leaving>();
+    }
+}
+
 /// Lets it act only where it was pressed. When a release got lost, a second without a press ends it too.
 fn watch(cx: &mut App) {
     let watch = cx.intercept_keystrokes(|event, window, cx| {
@@ -124,6 +146,14 @@ fn watch(cx: &mut App) {
         // Tab is there to move the focus.
         if focus != here && key != "tab" {
             cx.stop_propagation();
+        }
+        if key != "escape" {
+            stay(cx);
+        } else if in_part(window, context::PANEL) {
+            cx.set_global(Leaving::Panel);
+        } else if !again && leaving(cx).is_some() {
+            cx.set_global(Leaving::Nothing);
+            window.refresh();
         }
         cx.set_global(Held {
             key,

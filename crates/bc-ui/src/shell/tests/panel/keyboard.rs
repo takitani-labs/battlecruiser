@@ -105,6 +105,22 @@ fn a_tab_comes_back_with_the_room_unless_somebody_closed_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_tab_that_made_way_for_the_conversation_comes_back_with_the_room(cx: &mut TestAppContext) {
+    for (way, part) in [("ctrl-j", context::CARD), ("ctrl-shift-a", context::PICKER)] {
+        let (app, _, cx) = open(cx, WIDE);
+        key(cx, SAMPLE);
+        resize(cx, TILED);
+        app.live(asks(&[7]), cx);
+        key(cx, way);
+        assert_eq!(app.tab(cx), None);
+        focused(cx, part);
+        resize(cx, WIDE);
+        assert_eq!(app.tab(cx), Some(Tab::Sample), "after {way}");
+        focused(cx, part);
+    }
+}
+
+#[gpui::test]
 fn a_tab_goes_and_comes_with_the_room_under_a_dialog_too(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, WIDE);
     key(cx, &format!("{SAMPLE} escape ctrl-shift-n"));
@@ -117,6 +133,18 @@ fn a_tab_goes_and_comes_with_the_room_under_a_dialog_too(cx: &mut TestAppContext
     key(cx, "ctrl-/");
     resize(cx, WIDE);
     key(cx, "escape");
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::COMPOSER);
+    // Also when another thread opens under the dialog.
+    key(cx, "ctrl-n ctrl-/");
+    resize(cx, TILED);
+    let Some(Showing::New(project)) = app.showing(cx) else {
+        panic!("it shows {:?}", app.showing(cx))
+    };
+    app.push(ServerMsg::ProjectGone(project), cx);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), None);
+    resize(cx, WIDE);
     assert_eq!(app.tab(cx), Some(Tab::Sample));
     focused(cx, context::COMPOSER);
 }
@@ -151,6 +179,61 @@ fn escape_does_not_lead_to_a_question_that_nobody_saw(cx: &mut TestAppContext) {
         focused(cx, part);
         app.live(asks(&[]), cx);
     }
+}
+
+const WHY: &str = "Esc led out of the tab. Ctrl+. stops.";
+
+#[gpui::test]
+fn escapes_out_of_a_tab_stop_no_turn(cx: &mut TestAppContext) {
+    let button = |cx: &mut VisualTestContext| width(cx, "stop").unwrap();
+    for (size, way) in [
+        (WIDE, "escape"),
+        (TILED, "escape"),
+        // From the sidebar into the tab, and out of it.
+        (TILED, "f6 escape escape"),
+    ] {
+        for end in ["left", "click", "ctrl-."] {
+            let (app, _, cx) = open(cx, size);
+            let esc = button(cx);
+            key(cx, &format!("{SAMPLE} {way}"));
+            focused(cx, context::COMPOSER);
+            // It names the key that works, and why the other one did not.
+            assert!(button(cx) > esc);
+            assert!(cx.debug_bounds(WHY).is_none());
+            cx.executor().advance_clock(Duration::from_secs(60));
+            key(cx, "escape escape escape");
+            assert!(app.sent.is_empty());
+            assert!(cx.debug_bounds(WHY).is_some());
+            if end == "click" {
+                press(cx, "field");
+            } else {
+                key(cx, end);
+            }
+            if end != "ctrl-." {
+                assert!(app.sent.is_empty());
+                assert!(cx.debug_bounds(WHY).is_none());
+                assert_eq!(button(cx), esc);
+                key(cx, "escape");
+            }
+            let stop = Call::Stop {
+                thread: ONE,
+                force: false,
+            };
+            assert_eq!(app.call().1, stop);
+        }
+    }
+}
+
+#[gpui::test]
+fn an_escape_that_stays_down_leaves_the_tab_without_a_word(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    key(cx, SAMPLE);
+    for _ in 0..5 {
+        hold(cx, Keystroke::parse("escape").unwrap());
+    }
+    focused(cx, context::COMPOSER);
+    assert!(app.sent.is_empty());
+    assert!(cx.debug_bounds(WHY).is_none());
 }
 
 #[gpui::test]

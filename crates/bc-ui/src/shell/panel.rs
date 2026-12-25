@@ -9,9 +9,8 @@ const ROOM: f32 = 960.;
 /// What the conversation keeps, and the least and the first width of the panel.
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
-pub(super) const FIRST: f32 = 480.;
-/// In a narrower panel only the tab in sight has its name.
-const NAMES: f32 = 460.;
+/// In a narrower one only the tab in sight has its name.
+pub(super) const FIRST: f32 = 540.;
 
 /// The border between the two, while it is dragged.
 struct Edge;
@@ -97,10 +96,13 @@ impl Shell {
         }
     }
 
-    /// For what shows in the conversation, or in that of the thread that opens next.
+    /// For what shows in the conversation, and for another thread: whoever chooses one wants to see it.
     pub(super) fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.beside(window).is_none() {
+        if self.beside(window).is_none()
+            && let Some(tab) = self.panel.tab()
+        {
             self.close_panel(window, cx);
+            self.panel.back = Some(tab);
         }
     }
 
@@ -108,12 +110,8 @@ impl Shell {
     fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !in_part(window, context::PANEL) {
             // The composer has more to do than to take the focus.
-            let from = window
-                .focused(cx)
-                .filter(|_| !in_part(window, context::COMPOSER));
-            let ask = self.pane.read(cx).ask();
-            let ask = ask.filter(|_| in_part(window, context::CARD));
-            self.panel.from = from.map(|from| (from, ask));
+            let from = self.keyboard(window, cx);
+            self.panel.from = from.filter(|_| !in_part(window, context::COMPOSER));
         }
         self.focus_panel(window, cx);
     }
@@ -126,11 +124,7 @@ impl Shell {
 
     fn leave_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.panel.from.take() {
-            // Nobody has read another question yet, and it takes a single key as its answer.
-            Some((_, Some(ask))) if self.pane.read(cx).ask() != Some(ask) => {
-                self.focus_main(window, cx)
-            }
-            Some((from, _)) => from.focus(window, cx),
+            Some(from) => self.go_back(from, window, cx),
             None => self.focus_main(window, cx),
         }
     }
@@ -143,7 +137,7 @@ impl Shell {
             if room && let Some(tab) = self.panel.back.take() {
                 self.show_tab(Some(tab), window, cx);
             } else if !room && !in_part(window, context::PANEL) {
-                self.panel.back = self.panel.tab();
+                self.panel.back = self.panel.tab().or(self.panel.back);
                 self.show_tab(None, window, cx);
             }
         }
@@ -258,7 +252,7 @@ impl Shell {
             // The question names a key, unless the tab takes it.
             cx.defer_in(window, |_, _, cx| cx.notify());
         }
-        let names = beside.unwrap_or(window.viewport_size().width) >= px(NAMES);
+        let names = beside.unwrap_or(window.viewport_size().width) >= px(FIRST);
         let p = cx.palette();
         let panel = div()
             .debug_selector(|| "panel".into())
