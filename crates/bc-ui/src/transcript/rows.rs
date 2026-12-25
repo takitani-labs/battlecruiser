@@ -425,6 +425,7 @@ pub fn thinking_detail(text: &str) -> SharedString {
         .lines()
         .next()
         .unwrap_or_default()
+        .trim_matches('*')
         .into()
 }
 

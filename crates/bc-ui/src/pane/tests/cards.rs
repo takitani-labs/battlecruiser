@@ -754,7 +754,9 @@ fn a_question_stays_open_when_the_thread_rests(cx: &mut TestAppContext) {
     ui.keys("ctrl-.");
     assert!(ui.calls.is_empty());
     // The settings can be changed, and the list says what becomes of the question.
-    ui.keys("ctrl-shift-a down enter");
+    ui.keys("ctrl-shift-a");
+    assert!(ui.cx.debug_bounds("note").is_some());
+    ui.keys("down enter");
     let (id, call) = ui.next();
     assert!(matches!(call, Call::Configure { .. }));
     ui.reply(id, Ok(Reply::Done));
