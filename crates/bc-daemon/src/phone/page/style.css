@@ -109,7 +109,7 @@ em.fault, .call em { font-style: normal; }
 .add { background: var(--add-ground); color: var(--done); }
 .del { background: var(--del-ground); color: var(--fault); }
 .warning { color: var(--text); }
-.warning::before { content: "\26a0\fe0e "; }
+.warning::before { content: "\26a0\fe0e  "; }
 #offline { padding: 8px 12px; background: var(--fault-ground); }
 .picture img { display: block; width: auto; height: 160px; border-radius: 8px; object-fit: scale-down; }
 
