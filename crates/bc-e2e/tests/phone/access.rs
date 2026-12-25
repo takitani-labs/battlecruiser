@@ -134,6 +134,38 @@ fn a_code_lets_one_phone_in() {
     home.stop(true);
 }
 
+/// The whole way, as the window asks for it.
+#[test]
+fn from_off_to_a_phone_that_is_paired_and_forgotten() {
+    let mut home = Home::new(DONE);
+    let mut window = home.start();
+    assert_eq!(phones(&mut window, |_| true).access, Access::Off);
+    let site = Site::open(&mut window);
+    assert_eq!(site.get("/", "").status, 401);
+    let mut now = phones(&mut window, |_| true);
+    assert!(!now.reached, "this was the computer itself");
+    let Reply::PairingCode(code) = window.call(ask(PhoneCall::Pair)) else {
+        panic!()
+    };
+    // As a camera opens it: the browser keeps the code to itself, and the page sends it.
+    let page = site.try_code_over(from_elsewhere(site.address), &code.code);
+    now = phones(&mut window, |now| !now.paired.is_empty());
+    assert!(now.reached && now.code.is_none());
+    let phone = &now.paired[0];
+    assert!(phone.seen == phone.paired && !phone.here);
+
+    let mut talk = site.talk(&page.pass());
+    now = phones(&mut window, |now| now.paired[0].here);
+    let forget = ask(PhoneCall::Forget {
+        phone: now.paired[0].id,
+    });
+    assert_eq!(window.call(forget), Reply::Done);
+    talk.is_closed();
+    assert!(paired(&mut window).is_empty());
+    assert_eq!(site.get("/", &page.pass().cookie).status, 401);
+    home.stop(true);
+}
+
 #[test]
 fn only_its_own_address_and_its_own_page_count() {
     let (mut home, mut window, site) = open(DONE);

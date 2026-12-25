@@ -115,6 +115,7 @@ impl Door {
     }
 
     pub async fn open(self, listener: &TcpListener, guests: &mut JoinSet<()>) {
+        let mut reached = false;
         loop {
             let (stream, from) = match listener.accept().await {
                 Ok(accepted) => accepted,
@@ -125,9 +126,14 @@ impl Door {
                 }
             };
             while guests.try_join_next().is_some() {}
-            if may_come(self.place, from.ip())
-                && let Some(stranger) = Stranger::new(from.ip(), &self.strangers)
-            {
+            if !may_come(self.place, from.ip()) {
+                continue;
+            }
+            if !reached && from.ip() != self.address.ip() {
+                reached = true;
+                let _ = self.hub.send(Input::Phone(AtDoor::Reached).into()).await;
+            }
+            if let Some(stranger) = Stranger::new(from.ip(), &self.strangers) {
                 guests.spawn(self.clone().serve(stream, stranger));
             }
         }

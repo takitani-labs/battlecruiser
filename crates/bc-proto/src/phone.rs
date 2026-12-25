@@ -30,6 +30,8 @@ pub struct Phones {
     pub code: Option<Millis>,
     /// In the order in which they were paired.
     pub paired: Vec<Phone>,
+    /// Another device got through to the address. Until then a firewall on this computer may keep every phone out.
+    pub reached: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

@@ -274,6 +274,20 @@ fn a_phone_is_here_until_it_is_forgotten_or_the_door_closes() {
 }
 
 #[test]
+fn it_is_known_whether_anybody_got_through_to_the_door() {
+    let mut c = on();
+    c.paired();
+    assert!(!c.state().reached);
+    c.apply(Input::Phone(AtDoor::Reached));
+    assert!(c.state().reached);
+    c.apply(Input::Phone(AtDoor::Access(url())));
+    assert!(!c.state().reached, "this may be another address");
+    assert!(c.hello(100, 1));
+    c.apply(Input::Phone(AtDoor::Access(url())));
+    assert!(c.state().reached, "a phone was here before");
+}
+
+#[test]
 fn a_phone_that_comes_and_goes_writes_nothing() {
     let mut c = on();
     c.paired();

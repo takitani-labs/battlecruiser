@@ -46,7 +46,9 @@ pub async fn run(place: Place, hub: Sender, build: String) {
         let (listener, access) = match address {
             None => (
                 None,
-                blocked("Tailscale is not connected on this computer."),
+                blocked(
+                    "Tailscale is not connected on this computer. Connect it, and this goes on by itself.",
+                ),
             ),
             Some((address, interface)) => match listen(address, interface) {
                 Ok((listener, address)) => {
@@ -108,7 +110,7 @@ fn listen(address: SocketAddr, interface: u32) -> Result<(TcpListener, SocketAdd
     open().map_err(|error: io::Error| {
         let port = address.port();
         if error.kind() == io::ErrorKind::AddrInUse {
-            return format!("Another program uses port {port}. Close it and switch this on again.");
+            return format!("Another program uses port {port}. Close it, then try again.");
         }
         format!("Port {port} can't be opened: {error}")
     })

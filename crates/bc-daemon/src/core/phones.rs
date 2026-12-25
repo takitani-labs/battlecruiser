@@ -20,6 +20,8 @@ const LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 pub enum AtDoor {
     /// Whether it is open now. Every connection from before is gone.
     Access(Access),
+    /// Another device came as far as the door, for the first time since it opened.
+    Reached,
     Who(Hash, oneshot::Sender<Option<Known>>),
     Pair {
         code: Hash,
@@ -56,6 +58,7 @@ struct Code {
 
 pub(super) struct Door {
     access: Access,
+    reached: bool,
     code: Option<Code>,
     /// Windows that want to hear of the next change.
     waiting: HashMap<Client, (Token, Phones)>,
@@ -98,6 +101,7 @@ impl Door {
             } else {
                 Access::Off
             },
+            reached: false,
             code: None,
             waiting: HashMap::new(),
             seen: HashMap::new(),
@@ -186,8 +190,10 @@ impl Core {
                         self.door.code = None;
                     }
                     self.door.access = access;
+                    self.door.reached = false;
                 }
             }
+            AtDoor::Reached => self.door.reached = true,
             AtDoor::Who(token, answer) => {
                 let known = self
                     .db
@@ -330,11 +336,12 @@ impl Core {
                     here: here.contains(&id),
                 })
             })?
-            .collect::<Sql<_>>()?;
+            .collect::<Sql<Vec<_>>>()?;
         let code = self.door.code.as_ref().map(|c| c.until);
         Ok(Phones {
             access: self.door.access.clone(),
             code: code.filter(|until| *until > self.now),
+            reached: self.door.reached || paired.iter().any(|p| p.seen > p.paired),
             paired,
         })
     }
