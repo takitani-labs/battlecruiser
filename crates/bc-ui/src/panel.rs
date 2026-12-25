@@ -121,7 +121,7 @@ pub struct Panel {
     pub from: Option<Keyboard>,
     /// Whether it had room beside the conversation when that was last looked at.
     pub room: bool,
-    /// It went with the room, because somebody used the conversation, and comes back with it.
+    /// It made way for somebody who uses the conversation, and comes back with the room beside it.
     pub back: Option<Tab>,
 }
 

@@ -98,8 +98,11 @@ impl Shell {
 
     /// For what shows in the conversation, or in that of the thread that opens next.
     pub(super) fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.beside(window).is_none() {
+        if self.beside(window).is_none()
+            && let Some(tab) = self.panel.tab()
+        {
             self.close_panel(window, cx);
+            self.panel.back = Some(tab);
         }
     }
 

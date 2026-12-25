@@ -105,6 +105,22 @@ fn a_tab_comes_back_with_the_room_unless_somebody_closed_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_tab_that_made_way_for_the_conversation_comes_back_with_the_room(cx: &mut TestAppContext) {
+    for (way, part) in [("ctrl-j", context::CARD), ("ctrl-shift-a", context::PICKER)] {
+        let (app, _, cx) = open(cx, WIDE);
+        key(cx, SAMPLE);
+        resize(cx, TILED);
+        app.live(asks(&[7]), cx);
+        key(cx, way);
+        assert_eq!(app.tab(cx), None);
+        focused(cx, part);
+        resize(cx, WIDE);
+        assert_eq!(app.tab(cx), Some(Tab::Sample), "after {way}");
+        focused(cx, part);
+    }
+}
+
+#[gpui::test]
 fn a_tab_goes_and_comes_with_the_room_under_a_dialog_too(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, WIDE);
     key(cx, &format!("{SAMPLE} escape ctrl-shift-n"));
