@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod agents;
 mod cards;
 mod drafts;
 mod pictures;

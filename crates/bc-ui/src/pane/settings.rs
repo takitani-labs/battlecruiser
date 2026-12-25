@@ -11,7 +11,7 @@ pub(super) struct Menu {
     pub picker: Entity<Picker<Config>>,
     config: Option<Config>,
     pub disabled: bool,
-    note: String,
+    pub note: String,
     _events: Subscription,
 }
 
@@ -32,9 +32,23 @@ pub(super) fn model<'a>(account: &'a Account, config: &Config) -> Option<&'a Mod
     }
 }
 
-/// Some models have none to choose. One that was chosen earlier stays in sight.
-pub(super) fn has_effort(account: &Account, config: &Config) -> bool {
-    config.effort.is_some() || model(account, config).is_none_or(|m| !m.efforts.is_empty())
+#[derive(PartialEq, Debug)]
+pub(super) enum Efforts {
+    /// One that was chosen earlier stays in sight when the model has none.
+    Offered,
+    /// Which ones there are is not known yet.
+    Later,
+    None,
+}
+
+pub(super) fn efforts(account: &Account, config: &Config) -> Efforts {
+    match model(account, config) {
+        _ if config.effort.is_some() => Efforts::Offered,
+        Some(model) if model.efforts_later => Efforts::Later,
+        Some(model) if model.efforts.is_empty() => Efforts::None,
+        None if account.models.is_empty() => Efforts::Later,
+        _ => Efforts::Offered,
+    }
 }
 
 pub(super) fn limit(account: &Account, now: i64) -> Option<String> {
@@ -55,22 +69,27 @@ fn normalize(
         let name = previous
             .and_then(|a| model(a, config))
             .map_or(id, |m| &m.name);
-        fallback = Some(format!(
-            "{label} has no {name}. The next message runs on its default model."
-        ));
+        let why = if account.models.is_empty() {
+            format!("The models of {label} are not known yet.")
+        } else {
+            format!("{label} has no {name}.")
+        };
+        fallback = Some(format!("{why} The next message runs on its default model."));
         config.model = None;
     }
-    if let Some(effort) = &config.effort {
-        let model = model(account, config);
-        if !model.is_some_and(|m| m.efforts.contains(effort)) {
-            let name = model.map_or(label, |m| &m.name);
-            fallback.get_or_insert_with(|| {
-                format!(
-                    "{name} has no {effort} effort. The next message runs on its default effort."
-                )
-            });
-            config.effort = None;
-        }
+    let model = model(account, config);
+    if let Some(effort) = config
+        .effort
+        .take_if(|effort| !model.is_some_and(|m| m.efforts.contains(effort)))
+    {
+        let name = model.map_or(label, |m| &m.name);
+        let why = if efforts(account, config) == Efforts::Later {
+            format!("The efforts of {name} are not known yet.")
+        } else {
+            format!("{name} has no {effort} effort.")
+        };
+        fallback
+            .get_or_insert_with(|| format!("{why} The next message runs on its default effort."));
     }
     fallback
 }
@@ -165,6 +184,31 @@ fn note(agent: &str, busy: bool, asks: bool, background: usize) -> String {
     }
 }
 
+/// Why the list is shorter than it will be. Some agents say what there is only once they run.
+fn missing(store: &Store, what: Setting, config: &Config) -> Option<String> {
+    let account = store.account(config.account)?;
+    if what == Setting::Account {
+        return None;
+    }
+    if account.models.is_empty() {
+        // Some agents have models and no efforts.
+        let efforts = match what {
+            Setting::Effort => "The efforts depend on the model. ",
+            _ => "",
+        };
+        let label = store.label(account);
+        return Some(format!(
+            "{efforts}The models appear with the first new thread of {label}."
+        ));
+    }
+    let later = what == Setting::Effort && efforts(account, config) == Efforts::Later;
+    let model = model(account, config).filter(|_| later)?;
+    Some(format!(
+        "The efforts of {} appear with its first message.",
+        model.name
+    ))
+}
+
 impl Pane {
     pub(super) fn config(&self, cx: &App) -> Option<Config> {
         let store = self.store.read(cx);
@@ -224,12 +268,20 @@ impl Pane {
         account.map_or("The agent".into(), |a| a.agent.clone())
     }
 
-    /// What a change of the settings costs, or why there can be none.
-    fn note(&self, cx: &App) -> String {
+    /// What a change of the settings costs, or why there can be none, and what is still to come.
+    fn note(&self, what: Setting, cx: &App) -> String {
         let live = self.conversation(cx).map(|t| &t.live);
         let asks = live.is_some_and(|live| !live.asks.is_empty());
         let background = live.map_or(0, |live| live.background.len());
-        note(&self.agent(cx), self.running(cx), asks, background)
+        let mut note = note(&self.agent(cx), self.running(cx), asks, background);
+        let config = self.config(cx);
+        if let Some(missing) = config.and_then(|c| missing(self.store.read(cx), what, &c)) {
+            if !note.is_empty() {
+                note.push(' ');
+            }
+            note.push_str(&missing);
+        }
+        note
     }
 
     pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -281,7 +333,7 @@ impl Pane {
                         || self
                             .current()
                             .is_some_and(|s| s.configuring || s.draft.locked()))
-                || menu.note != self.note(cx))
+                || menu.note != self.note(menu.what, cx))
         {
             self.refresh_picker(window, cx);
         }
@@ -302,12 +354,12 @@ impl Pane {
             what
         };
         let disabled = self.running(cx) || local.configuring || local.draft.locked();
-        let note = self.note(cx);
+        let note = self.note(what, cx);
         let store = self.store.read(cx);
         if what == Setting::Effort
             && let Some(config) = &config
             && let Some(account) = store.account(config.account)
-            && !has_effort(account, config)
+            && efforts(account, config) == Efforts::None
         {
             if self.menu.is_some() {
                 self.focus_composer(window, cx);

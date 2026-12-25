@@ -2,7 +2,7 @@ use super::{
     Local, Pane, Setting, Showing,
     message::composing,
     now,
-    settings::{has_effort, limit, model},
+    settings::{Efforts, efforts, limit, model},
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
@@ -152,7 +152,7 @@ impl Pane {
         .detach();
     }
 
-    fn setting(&self, what: Setting, label: String, cx: &Context<Self>) -> Div {
+    fn setting(&self, what: Setting, label: String, quiet: bool, cx: &Context<Self>) -> Div {
         let id = match what {
             Setting::Account => "account",
             Setting::Model => "model",
@@ -166,6 +166,7 @@ impl Pane {
             .max_w_full()
             .overflow_hidden()
             .whitespace_nowrap()
+            .when(quiet, |d| d.text_color(cx.palette().text_3))
             .when(open, |d| d.bg(cx.palette().selected))
             .on_mouse_down(
                 MouseButton::Left,
@@ -225,13 +226,19 @@ impl Pane {
                 })
             })
             .unwrap_or_else(|| "Default model".into());
-        let has_effort = match (account, &config) {
-            (Some(account), Some(config)) => has_effort(account, config),
-            _ => true,
+        let efforts = match (account, &config) {
+            (Some(account), Some(config)) => efforts(account, config),
+            _ => Efforts::Offered,
         };
-        let effort = config
-            .and_then(|c| c.effort)
-            .unwrap_or_else(|| "Default effort".into());
+        let later = efforts == Efforts::Later;
+        let effort = config.and_then(|c| c.effort).unwrap_or_else(|| {
+            let default = if later {
+                "Default effort for now"
+            } else {
+                "Default effort"
+            };
+            default.into()
+        });
         let look = self.send_look();
         let ink = if look == Look::Primary {
             p.on_primary
@@ -243,10 +250,10 @@ impl Pane {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(self.setting(Setting::Account, name, cx))
-            .child(self.setting(Setting::Model, model, cx))
-            .when(has_effort, |d| {
-                d.child(self.setting(Setting::Effort, effort, cx))
+            .child(self.setting(Setting::Account, name, false, cx))
+            .child(self.setting(Setting::Model, model, false, cx))
+            .when(efforts != Efforts::None, |d| {
+                d.child(self.setting(Setting::Effort, effort, later, cx))
             })
             .child(
                 button("send", "Send", look, cx)

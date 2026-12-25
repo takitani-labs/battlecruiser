@@ -155,10 +155,7 @@ fn the_last_running_call_yields_to_an_unread_message() {
         });
     }
     for (state, expected) in [
-        (
-            PendingState::Waiting,
-            "Claude reads your message at its next step",
-        ),
+        (PendingState::Waiting, "Claude reads your message next"),
         (PendingState::NotSent, "Edit"),
         (PendingState::Unsure, "Edit"),
     ] {

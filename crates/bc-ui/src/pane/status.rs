@@ -68,7 +68,7 @@ fn describe(t: &Transcript, agent: &str, ask: Option<Mark>, next: Option<String>
                 .iter()
                 .any(|m| m.state == PendingState::Waiting)
             {
-                format!("{agent} reads your message at its next step")
+                format!("{agent} reads your message next")
             } else {
                 t.page
                     .items
