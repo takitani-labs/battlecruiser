@@ -186,14 +186,9 @@ impl Threads {
     }
 
     pub fn move_cursor(&mut self, direction: Move, cx: &mut Context<Self>) {
-        let last = self.shown.len().saturating_sub(1);
         let at = self.position(self.cursor).unwrap_or(0);
-        let height = self.scroll.0.borrow().base_handle.bounds().size.height;
-        let next = direction.from(at, last, (height / px(ROW)) as usize);
+        let next = direction.go(at, self.shown.len(), ROW, &self.scroll);
         self.cursor = self.shown.get(next).copied();
-        if self.cursor.is_some() {
-            self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
-        }
         cx.notify();
     }
 

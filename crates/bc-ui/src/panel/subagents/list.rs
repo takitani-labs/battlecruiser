@@ -35,6 +35,7 @@ pub struct List {
     names: HashMap<ItemId, String>,
     query: String,
     lines: Vec<Line>,
+    /// Where somebody moved the mark to. Before that it is on the first row, whichever that is.
     cursor: Option<ItemId>,
     scroll: UniformListScrollHandle,
     drawn: Range<usize>,
@@ -88,9 +89,21 @@ impl List {
 
     fn read(&mut self, cx: &mut Context<Self>) {
         let t = self.thread.read(cx).transcript();
-        self.all = t.map(|t| t.subagents.clone()).unwrap_or_default();
-        self.names.clear();
+        let all = t.map(|t| t.subagents.clone()).unwrap_or_default();
+        self.change(cx, |this| {
+            this.all = all;
+            this.names.clear();
+        });
+    }
+
+    /// The mark stays in sight when its row moves.
+    fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self)) {
+        let seen = self.drawn.contains(&self.at());
+        change(self);
         self.arrange(cx);
+        if seen {
+            self.reveal();
+        }
     }
 
     fn changed(&mut self, news: &Subagents, cx: &mut Context<Self>) {
@@ -112,11 +125,12 @@ impl List {
             }
             return;
         }
-        for new in &news.changed {
-            self.names.remove(&new.id);
-        }
-        news.clone().apply(&mut self.all);
-        self.arrange(cx);
+        self.change(cx, |this| {
+            for new in &news.changed {
+                this.names.remove(&new.id);
+            }
+            news.clone().apply(&mut this.all);
+        });
     }
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
@@ -136,9 +150,6 @@ impl List {
                     .is_some_and(|name| rank::has_words(&words, name))
             });
         }
-        if self.position().is_none() {
-            self.cursor = self.id(0);
-        }
         if self.lines.is_empty() {
             // Then it is not drawn.
             self.clock.set(None, cx);
@@ -148,8 +159,9 @@ impl List {
 
     pub fn filter(&mut self, query: &str, cx: &mut Context<Self>) {
         query.clone_into(&mut self.query);
+        self.cursor = None;
         self.arrange(cx);
-        self.go(Move::First, cx);
+        self.reveal();
     }
 
     /// How many lines there are of how many.
@@ -158,19 +170,19 @@ impl List {
     }
 
     pub fn cursor(&self) -> Option<ItemId> {
-        self.cursor
+        self.id(self.at())
     }
 
     fn id(&self, row: usize) -> Option<ItemId> {
         Some(self.all.get(self.lines.get(row)?.at)?.id)
     }
 
-    fn position(&self) -> Option<usize> {
-        let at = self
-            .all
-            .binary_search_by_key(&self.cursor?, |s| s.id)
-            .ok()?;
-        self.lines.iter().position(|line| line.at == at)
+    /// The row of the mark.
+    fn at(&self) -> usize {
+        let find = |id| self.all.binary_search_by_key(&id, |s| s.id).ok();
+        let at = self.cursor.and_then(find);
+        at.and_then(|at| self.lines.iter().position(|line| line.at == at))
+            .unwrap_or(0)
     }
 
     pub fn select(&mut self, id: ItemId, cx: &mut Context<Self>) {
@@ -180,28 +192,20 @@ impl List {
     }
 
     fn reveal(&self) {
-        if let Some(row) = self.position() {
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        }
+        let row = self.at();
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
     }
 
     pub fn go(&mut self, to: Move, cx: &mut Context<Self>) {
-        let last = self.lines.len().saturating_sub(1);
-        let height = self.scroll.0.borrow().base_handle.bounds().size.height;
-        let row = to.from(
-            self.position().unwrap_or(0),
-            last,
-            (height / px(ROW)) as usize,
-        );
+        let row = to.go(self.at(), self.lines.len(), ROW, &self.scroll);
         self.cursor = self.id(row);
-        self.reveal();
         cx.notify();
     }
 
     fn row(
         &self,
         row: usize,
-        focused: bool,
+        mark: Option<ItemId>,
         now: Millis,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
@@ -223,7 +227,7 @@ impl List {
             .gap(px(2.))
             .rounded(px(CONTROL))
             .hover(|s| s.bg(p.panel))
-            .when(focused && self.cursor == Some(id), |d| {
+            .when(mark == Some(id), |d| {
                 d.shadow(vec![ring(p.focus, 2., true)])
             })
             .child(
@@ -270,10 +274,11 @@ impl Render for List {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // What contains the focus is known from the frame before, which may not have had the field.
         let focused = self.field.is_focused(window) || self.focus.contains_focused(window, cx);
+        let mark = self.cursor().filter(|_| focused);
         #[cfg(test)]
         {
             self.drawings += 1;
-            self.ringed = self.cursor.filter(|_| focused);
+            self.ringed = mark;
         }
         let now = now();
         let rows = uniform_list(
@@ -288,7 +293,7 @@ impl Render for List {
                     this.clock.set(runs.then_some(Duration::from_secs(1)), cx);
                 }
                 range
-                    .filter_map(|row| this.row(row, focused, now, cx))
+                    .filter_map(|row| this.row(row, mark, now, cx))
                     .collect()
             }),
         )

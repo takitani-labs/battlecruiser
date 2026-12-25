@@ -239,8 +239,11 @@ impl Subagents {
         }
     }
 
-    /// After a step.
+    /// After a step. Out of sight it waits for `shown`.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.listening.is_none() {
+            return;
+        }
         self.clock.set(None, cx);
         self.top(true, cx);
         self.focus_handle(cx).focus(window, cx);
@@ -284,7 +287,7 @@ impl Subagents {
                     d.child(icon("icons/arrow-left.svg", 16., p.text_2))
                 })
                 // The title of the open one keeps its room for longer.
-                .when(steps > 0, |d| d.flex_shrink(50.).min_w_0())
+                .when(steps > 0, |d| d.flex_shrink(50.).min_w(px(40.)))
                 .child(div().cut().child(name))
         };
         let into = || icon("icons/chevron-right.svg", 14., p.text_3).mx(px(4.));
@@ -296,15 +299,14 @@ impl Subagents {
                 back(i + 1, name).into_any_element(),
             ]
         });
-        div()
+        // A letter of each step and a word of the last one. Without room for that beside it, the state goes below.
+        let least = px(96. + 62. * self.steps.len() as f32);
+        let path = div()
             .h(px(HEIGHT + 8.))
-            .flex_none()
+            .flex_1()
+            .min_w(least)
             .flex()
             .items_center()
-            .pl(px(8.))
-            .pr(px(16.))
-            .border_b_1()
-            .border_color(p.line)
             .child(back(0, "All".into()))
             .children(before)
             .child(into())
@@ -317,8 +319,21 @@ impl Subagents {
                     .t13()
                     .bold()
                     .child(step.entry.title.clone()),
-            )
-            .when(!step.gone, |d| d.children(state(&step.entry, now(), cx)))
+            );
+        let state = (!step.gone).then(|| state(&step.entry, now(), cx));
+        div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .pl(px(8.))
+            .pr(px(16.))
+            .border_b_1()
+            .border_color(p.line)
+            .child(path)
+            .children(state.map(|state| {
+                let line = div().h(px(24.)).my(px(8.)).ml_auto();
+                line.flex().items_center().children(state)
+            }))
     }
 
     /// The list with its field, or why there is none.

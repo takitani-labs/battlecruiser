@@ -157,7 +157,11 @@ impl Panel {
 
     /// What is in sight.
     pub fn made(&self) -> Option<&dyn Made> {
-        let tab = self.tab?;
+        self.made_for(self.tab?)
+    }
+
+    /// Also out of sight.
+    pub fn made_for(&self, tab: Tab) -> Option<&dyn Made> {
         let (_, made) = self.views.iter().find(|(of, _)| *of == tab)?;
         Some(&**made)
     }

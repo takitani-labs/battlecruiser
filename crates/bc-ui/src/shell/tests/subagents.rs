@@ -3,11 +3,13 @@ use super::shortcuts::{ONE, TWO};
 use super::*;
 use crate::panel::subagents::Subagents;
 use crate::panel::{Tab, subagents};
+use crate::transcript::TranscriptEvent;
 use bc_proto::{
     Activity, Append, CallError, Change, Content, End, ErrorCode, Item, ItemId, Outcome, Page,
     Status, Subagent, Subagents as News, Tool, ToolKind, Transcript, Turn, TurnId,
 };
-use gpui::{Bounds, Pixels};
+use gpui::{Bounds, Pixels, ScrollDelta, ScrollWheelEvent};
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -220,6 +222,103 @@ fn the_list_has_every_one_and_follows_them(cx: &mut TestAppContext) {
     assert_eq!(cursor(cx), Some(ItemId(2004)));
     key(cx, "end");
     assert_eq!(cursor(cx), Some(ItemId(2000)));
+    // The daemon was away meanwhile, and has others now.
+    app.push(append(9), cx);
+    let now = having(&[agent(2000, 0, DONE), agent(2009, 0, RUNS)]);
+    app.answer(Call::Open { thread: ONE }, Reply::Opened(now), cx);
+    assert_eq!(app.rows(cx), [(2009, 0), (2000, 0)]);
+    assert_eq!(cursor(cx), Some(ItemId(2000)));
+}
+
+#[gpui::test]
+fn the_mark_stays_in_sight(cx: &mut TestAppContext) {
+    let all: Vec<_> = (2000..2050).map(|id| agent(id, 0, RUNS)).collect();
+    let (app, cx) = open(cx, TILED, &all);
+    let mark = |cx: &mut VisualTestContext| {
+        let id = app.agents(cx).read_with(cx, |v, cx| v.cursor(cx)).unwrap();
+        let row = app.rows(cx).iter().position(|row| row.0 == id.0);
+        let name = Box::leak(format!("subagent {}", id.0).into_boxed_str());
+        (id.0, row.unwrap(), place(cx, name).is_some())
+    };
+    key(cx, KEY);
+    assert_eq!(mark(cx), (2000, 0, true));
+    // Nobody has moved it, so it does not go down with the one that ends.
+    app.news(vec![agent(2000, 0, DONE)], vec![], cx);
+    assert_eq!(mark(cx), (2001, 0, true));
+    // The one that somebody went to keeps it, and the list goes there.
+    key(cx, "down down");
+    app.news(vec![agent(2003, 0, DONE)], vec![], cx);
+    assert_eq!(mark(cx), (2003, 48, true));
+    // Also when it ends out of sight.
+    key(cx, &format!("home down {KEY}"));
+    app.news(vec![agent(2002, 0, DONE)], vec![], cx);
+    key(cx, KEY);
+    assert_eq!(mark(cx), (2002, 48, true));
+    key(cx, "x backspace");
+    assert_eq!(mark(cx), (2001, 0, true));
+    // Who scrolls away from it is left there until the tab comes back.
+    let position = place(cx, "subagent 2005").unwrap().center();
+    cx.simulate_event(ScrollWheelEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-1000.))),
+        ..Default::default()
+    });
+    app.news(vec![agent(2004, 0, DONE)], vec![], cx);
+    assert_eq!(mark(cx), (2001, 0, false));
+    key(cx, &format!("{KEY} {KEY}"));
+    assert_eq!(mark(cx), (2001, 0, true));
+}
+
+#[gpui::test]
+fn the_mark_is_on_the_one_that_was_open(cx: &mut TestAppContext) {
+    let all: Vec<_> = (2000..2050).map(|id| agent(id, 0, RUNS)).collect();
+    let (app, cx) = open(cx, TILED, &all);
+    let cursor = |cx: &VisualTestContext| app.agents(cx).read_with(cx, |v, cx| v.cursor(cx));
+    // The list has not been in sight yet.
+    press(cx, "call 2049");
+    app.give(2049, inside(2049, None), cx);
+    key(cx, "escape");
+    assert_eq!(cursor(cx), Some(ItemId(2049)));
+    assert!(place(cx, "subagent 2049").is_some());
+    press(cx, "subagent 2045");
+    app.give(2045, inside(2045, None), cx);
+    key(cx, "escape");
+    assert_eq!(cursor(cx), Some(ItemId(2045)));
+}
+
+#[gpui::test]
+fn a_row_says_what_it_does(cx: &mut TestAppContext) {
+    let bare = Subagent {
+        sort: String::new(),
+        calls: 0,
+        ..agent(2001, 0, DONE)
+    };
+    let all = [
+        agent(2000, 0, RUNS),
+        bare,
+        agent(2002, 0, Status::Failed),
+        agent(2003, 0, Status::Stopped),
+    ];
+    let (_app, cx) = open(cx, TILED, &all);
+    key(cx, KEY);
+    for says in [
+        "2000 says Explore",
+        "2000 says Working",
+        "2000 says 3 calls",
+        "2001 says Done",
+        "2002 says Failed",
+        "2003 says Stopped",
+    ] {
+        assert!(place(cx, says).is_some(), "{says}");
+    }
+    assert!(place(cx, "2001 says 0 calls").is_none());
+    let line = |cx: &mut VisualTestContext, row, says| {
+        place(cx, says).unwrap().left() - place(cx, row).unwrap().left()
+    };
+    assert!(line(cx, "subagent 2000", "2000 says Read main.rs") > px(12.));
+    // Without a sort it begins where the title does.
+    let bare = line(cx, "subagent 2001", "2001 says Read main.rs");
+    assert_eq!(bare, px(12.));
 }
 
 #[gpui::test]
@@ -292,6 +391,7 @@ fn three_deep_and_back_to_the_same_place(cx: &mut TestAppContext) {
             key(cx, "escape");
             let at = places.pop();
             assert_eq!(Some(app.place(cx)), at, "before it is here again");
+            assert!(place(cx, "label").is_none(), "its rows are here");
             app.give(id, inside(id, Some(nested)), cx);
             assert_eq!(Some(app.place(cx)), at);
             focused(cx, context::TRANSCRIPT);
@@ -308,6 +408,45 @@ fn three_deep_and_back_to_the_same_place(cx: &mut TestAppContext) {
         key(cx, "escape");
         focused(cx, context::COMPOSER);
         assert_eq!(app.tab(cx).is_none(), width == TILED);
+    }
+}
+
+#[gpui::test]
+fn the_path_keeps_something_of_every_step(cx: &mut TestAppContext) {
+    let all: [_; 4] = std::array::from_fn(|i| {
+        let id = 2000 + 1000 * i as i64;
+        let parent = if i == 0 { 0 } else { id - 1000 };
+        let one = agent(id, parent, RUNS);
+        let title = one.title.repeat(8);
+        Subagent { title, ..one }
+    });
+    let (app, cx) = open(cx, WIDE, &all);
+    key(cx, KEY);
+    // As it opens, and as narrow as it gets.
+    for width in [480., 360.] {
+        app.shell.update(cx, |s, cx| {
+            s.panel.width = px(width);
+            cx.notify();
+        });
+        key(cx, "home enter");
+        for (i, before) in ["back 1", "back 2", "back 3"].into_iter().enumerate() {
+            let nested = TranscriptEvent::Subagent(all[i + 1].id);
+            let inside = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
+            inside.update(cx, |_, cx| cx.emit(nested));
+            cx.run_until_parked();
+            let wide = |cx: &mut VisualTestContext, name| place(cx, name).unwrap().size.width;
+            assert!(wide(cx, before) >= px(40.));
+            assert!(wide(cx, "here") >= px(56.), "{width}, {before}");
+            let state = [
+                "3000 says Working",
+                "4000 says Working",
+                "5000 says Working",
+            ][i];
+            let edge = place(cx, "panel").unwrap().right();
+            assert!(place(cx, state).unwrap().right() < edge);
+        }
+        key(cx, "escape escape escape escape");
+        focused(cx, "Input");
     }
 }
 
@@ -415,6 +554,9 @@ fn a_refused_one_says_why(cx: &mut TestAppContext) {
         code: ErrorCode::NotFound,
         message: "There is no such thread.".into(),
     };
+    assert!(place(cx, "label").is_none());
+    cx.executor().advance_clock(Duration::from_millis(150));
+    assert!(place(cx, "label").is_some(), "it says that it loads");
     app.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
     cx.run_until_parked();
     focused(cx, context::TRANSCRIPT);
@@ -593,6 +735,11 @@ fn a_hidden_tab_lets_go_of_everything(cx: &mut TestAppContext) {
         thread: ThreadId(2000),
     };
     assert!(app.asked().contains(&close));
+    let told = Rc::new(Cell::new(false));
+    let tell = told.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&view, move |_, _| tell.set(true)));
+    app.news(vec![agent(2000, 0, DONE)], vec![], cx);
+    assert!(!told.get(), "it hears nothing");
     // It is open again where it was.
     key(cx, KEY);
     app.give(2000, inside(2000, None), cx);
@@ -672,4 +819,49 @@ fn the_conversation_says_what_it_does_and_opens_it_in_the_panel(cx: &mut TestApp
         press(cx, "back 0");
         focused(cx, "Input");
     }
+}
+
+#[gpui::test]
+fn one_opened_from_the_conversation_is_all_that_is_asked_for(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS), agent(2001, 0, RUNS)]);
+    key(cx, &format!("{KEY} enter"));
+    app.give(2000, inside(2000, None), cx);
+    key(cx, &format!("{KEY} shift-f6 up up"));
+    let at = app.at(cx);
+    app.asked();
+    press(cx, "call 2001");
+    let asked = Call::Open {
+        thread: ThreadId(2001),
+    };
+    assert_eq!(app.asked(), [asked]);
+    focused(cx, context::PANEL);
+    focused(cx, context::TRANSCRIPT);
+    // It leads back to where one was.
+    key(cx, KEY);
+    focused(cx, context::TRANSCRIPT);
+    assert_eq!(app.tab(cx), None);
+    assert_eq!(app.at(cx), at);
+}
+
+#[gpui::test]
+fn those_that_count_share_a_frame(cx: &mut TestAppContext) {
+    let (_app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS)]);
+    let frames = |cx: &mut VisualTestContext| {
+        let tenths = (0..10).filter(|_| {
+            let before = FRAMES.get();
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+            FRAMES.get() > before
+        });
+        tenths.count()
+    };
+    // A caret would blink.
+    key(cx, "shift-f6");
+    frames(cx);
+    assert_eq!(frames(cx), 1, "the conversation alone");
+    cx.executor().advance_clock(Duration::from_millis(300));
+    key(cx, &format!("{KEY} shift-f6 shift-f6"));
+    focused(cx, context::TRANSCRIPT);
+    frames(cx);
+    assert_eq!(frames(cx), 1, "with the list beside it");
 }

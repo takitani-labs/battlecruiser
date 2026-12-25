@@ -70,6 +70,19 @@ fn a_call_with_something_in_it_opens_elsewhere(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_call_that_was_open_can_be_one_when_the_daemon_is_back(cx: &mut TestAppContext) {
+    let mut t = data("");
+    t.page.items[0] = call();
+    let (f, cx) = setup(cx, t.clone());
+    cx.simulate_keystrokes("home enter");
+    f.body(0, "ls", cx);
+    assert!(f.kinds(cx).len() > 1);
+    t.subagents = vec![entry("Read a form")];
+    f.reset(t, cx);
+    assert_eq!(f.kinds(cx), [Key::Call(ITEM)]);
+}
+
+#[gpui::test]
 fn those_that_run_stay_in_sight_while_the_agent_goes_on(cx: &mut TestAppContext) {
     let mut t = data("");
     let one = |id: i64, status| {
@@ -138,4 +151,36 @@ fn older_pages_of_a_subagent_belong_to_its_one_turn(cx: &mut TestAppContext) {
         f.view
             .update_in(cx, |v, window, cx| v.assert_like_new(&when, window, cx));
     }
+}
+
+#[gpui::test]
+fn older_calls_do_not_hide_the_one_that_somebody_reads(cx: &mut TestAppContext) {
+    let step = |id| Item {
+        id: ItemId(id),
+        status: Status::Done,
+        ended: Some(2),
+        ..item(call().content)
+    };
+    let mut t = data("");
+    let text = Item {
+        id: ItemId(302),
+        ..item(Content::Text("All is well.".into()))
+    };
+    t.page.items = vec![step(300), step(301), text];
+    t.page.more = Some(300);
+    let (f, cx) = setup(cx, t);
+    cx.simulate_keystrokes("home enter");
+    let read = [300, 301].map(|id| Key::Call(ItemId(id)));
+    let (id, _) = next_call(&f.sent);
+    let page = Page {
+        items: vec![step(298), step(299)],
+        ..Page::default()
+    };
+    f.store
+        .update(cx, |s, cx| s.reply(id, Ok(Reply::Older(page)), cx));
+    cx.run_until_parked();
+    // Four in a row make one line, which stays unfolded.
+    let kinds = f.kinds(cx);
+    assert_eq!(kinds[0], Key::Group(ItemId(298)));
+    assert!(read.iter().all(|key| kinds.contains(key)), "{kinds:?}");
 }

@@ -88,11 +88,18 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_tab(Tab::Subagents, window, cx);
-        let view = self.panel.made().map(|made| made.view().downcast());
-        if let Some(Ok(view)) = view {
-            view.update(cx, |view: &mut Subagents, cx| view.open(id, window, cx));
+        let open = |s: &Self, window: &mut Window, cx: &mut Context<Self>| {
+            let made = s.panel.made_for(Tab::Subagents);
+            if let Some(Ok(view)) = made.map(|made| made.view().downcast()) {
+                view.update(cx, |view: &mut Subagents, cx| view.open(id, window, cx));
+            }
+        };
+        // In sight again, the tab would ask for the one that was open.
+        if self.panel.tab() != Some(Tab::Subagents) {
+            open(self, window, cx);
         }
+        self.open_tab(Tab::Subagents, window, cx);
+        open(self, window, cx);
     }
 
     /// Opens the tab, goes to it, or closes it from inside.

@@ -5,7 +5,9 @@ use crate::marks::{Mark, mark};
 use crate::theme::{AGE, Themed as _};
 use crate::widgets::Type as _;
 use bc_proto::{Millis, Status, Subagent};
-use gpui::{App, Div, ParentElement as _, Styled as _, div, px};
+use gpui::{
+    App, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+};
 
 /// How long it took, or takes so far.
 pub fn time(s: &Subagent, now: Millis) -> Option<String> {
@@ -15,17 +17,25 @@ pub fn time(s: &Subagent, now: Millis) -> Option<String> {
     }
 }
 
+/// Tests find it by its words.
+fn text(s: &Subagent, words: impl Into<SharedString>) -> Div {
+    let words = words.into();
+    div()
+        .debug_selector(|| format!("{} says {words}", s.id.0))
+        .child(words)
+}
+
 /// What sort it is, and what it does now or did last. For a line of 12 px.
 ///
 /// The parts stand side by side in the row itself. A box around them would have their text measured once more.
-pub fn doing(s: &Subagent, cx: &App) -> [Div; 2] {
+pub fn doing(s: &Subagent, cx: &App) -> impl Iterator<Item = Div> + use<> {
     let p = cx.palette();
-    let sort = div().cut().flex_none().max_w(px(160.)).mr(px(8.));
-    let line = div().cut().flex_1().text_color(p.text_3);
-    [
-        sort.text_color(p.text_2).child(s.sort.clone()),
-        line.child(s.line.clone()),
-    ]
+    let sort = (!s.sort.is_empty()).then(|| {
+        let sort = text(s, &s.sort).cut().flex_none().max_w(px(160.));
+        sort.mr(px(8.)).text_color(p.text_2)
+    });
+    let line = text(s, &s.line).cut().flex_1().text_color(p.text_3);
+    sort.into_iter().chain([line])
 }
 
 /// Its state in a word, and its time.
@@ -38,13 +48,12 @@ pub fn state(s: &Subagent, now: Millis, cx: &App) -> impl Iterator<Item = Div> +
         Status::Failed => "Failed",
         Status::Stopped => "Stopped",
     };
-    let word = div()
+    let word = text(s, word)
         .flex_none()
         .ml(px(if sign.is_some() { 4. } else { 12. }))
         .t12()
         .medium()
-        .text_color(sign.map_or(p.text_3, |sign| sign.color(p)))
-        .child(word);
+        .text_color(sign.map_or(p.text_3, |sign| sign.color(p)));
     let sign = sign.map(|sign| div().flex_none().ml(px(12.)).child(mark(sign, cx)));
     let time = time(s, now).map(|time| {
         div()
@@ -66,12 +75,11 @@ pub fn calls(s: &Subagent, cx: &App) -> Option<Div> {
     let calls = (s.calls > 0).then(|| counted(s.calls.into(), "call"))?;
     let color = cx.palette().text_3;
     Some(
-        div()
+        text(s, calls)
             .flex_none()
             .ml(px(12.))
             .t12()
             .figures()
-            .text_color(color)
-            .child(calls),
+            .text_color(color),
     )
 }

@@ -409,7 +409,9 @@ impl Render for Transcript {
         let label = self
             .conversation()
             .and_then(|open| match open.read(cx).loaded() {
-                Loaded::Not if self.loading.is_none() => Some("Loading conversation".to_string()),
+                Loaded::Not if self.loading.is_none() && self.rows.is_empty() => {
+                    Some("Loading conversation".to_string())
+                }
                 Loaded::Failed(e) => Some(e.message.clone()),
                 _ => None,
             });
@@ -447,7 +449,8 @@ impl Render for Transcript {
             .child(self.drag_listener(cx))
             .vertical_scrollbar(&self.list)
             .when_some(label, |d, text| {
-                d.child(div().absolute().top(px(16.)).left(px(16.)).child(text))
+                let label = div().debug_selector(|| "label".into());
+                d.child(label.absolute().top(px(16.)).left(px(16.)).child(text))
             })
             .when(!self.following, |d| d.child(self.jump(cx)))
     }
