@@ -147,18 +147,17 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, off: bool, cx: &App) -
 /// Makes a control reachable by Tab, with a ring that shows for keyboard users only and moves nothing.
 pub trait Focusable: InteractiveElement + StatefulInteractiveElement + Sized {
     fn focus_stop(self, cx: &App) -> Self {
-        self.focus_frame(cx.palette().focus)
+        self.focus_frame(vec![ring(cx.palette().focus, 2., true)])
     }
 
     /// The frame lies inside the control. A shadow around it would also fill a control that has no ground.
-    fn focus_frame(self, color: Hsla) -> Self {
-        let frame = ring(color, 2., true);
+    fn focus_frame(self, frame: Vec<BoxShadow>) -> Self {
         self.key_context(context::BUTTON)
             .focusable()
             .tab_stop(true)
             // A click leaves the focus where it was.
             .on_any_mouse_down(|_, window, _| window.prevent_default())
-            .focus_visible(|style| style.shadow(vec![frame]))
+            .focus_visible(|style| style.shadow(frame))
     }
 }
 
@@ -218,7 +217,11 @@ pub fn action(id: impl Into<ElementId>, look: Look, cx: &App) -> Stateful<Div> {
                 .text_color(p.on_primary)
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(press))
-                .focus_frame(p.on_primary)
+                // White alone is not seen on a white ground.
+                .focus_frame(vec![
+                    ring(p.on_primary, 3., true),
+                    ring(p.primary, 1., true),
+                ])
         }
         Look::Secondary => control
             .border_1()
