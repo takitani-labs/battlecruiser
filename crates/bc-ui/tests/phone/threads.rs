@@ -179,7 +179,7 @@ pub fn transcripts() -> Value {
                     json!({ "append": { "thread": 1, "item": target.id, "at": at, "text": text } })
                 }
                 _ => {
-                    let first = held.page.oldest().map_or(100, |id| id as i64);
+                    let first = held.page.oldest().unwrap_or(100);
                     let mut older = transcript_of(&mut dice, first - 40, 1).page;
                     older.items.retain(|item| item.id.0 < first);
                     json!({ "older": older })

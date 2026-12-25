@@ -1,5 +1,7 @@
 //! The page for a phone computes the same as the window. Its tests run here, on what the window's own code says.
 
+#![cfg(test)]
+
 use bc_proto::*;
 use serde_json::{Value, from_value, json, to_value};
 use std::path::Path;
