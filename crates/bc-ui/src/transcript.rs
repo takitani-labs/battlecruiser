@@ -1,6 +1,6 @@
 //! What was said and done in the open thread.
 
-mod body;
+pub(crate) mod body;
 mod document;
 mod draw;
 mod failure;
@@ -12,7 +12,9 @@ mod subagents;
 mod update;
 
 pub(crate) use document::chunks;
+pub(crate) use draw::{NUMBER, SIGN, colours, visible_line};
 pub(crate) use failure::elsewhere;
+pub(crate) use selection::word;
 
 use crate::format::now;
 use crate::keys::{self, context};

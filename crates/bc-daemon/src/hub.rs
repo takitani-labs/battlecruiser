@@ -1,3 +1,4 @@
+use crate::SCRATCH;
 use crate::core::{Client, Control, Core, Input, Out, Token};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
@@ -95,6 +96,7 @@ pub async fn serve(
         rt: Handle::current(),
         engines,
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
+        scratch: dir.join(SCRATCH),
         exe,
         build,
         peers: HashMap::new(),
@@ -148,6 +150,7 @@ struct Hub {
     rt: Handle,
     engines: Engines,
     pictures: Arc<Pictures>,
+    scratch: PathBuf,
     exe: PathBuf,
     build: String,
     peers: HashMap<Client, Peer>,
@@ -327,6 +330,10 @@ impl Hub {
             Out::Fetch(token, id, small) => {
                 let pictures = self.pictures.clone();
                 self.answer(token, move || pictures.data(id, small).map(Reply::Data))
+            }
+            Out::Git(job) => {
+                let scratch = self.scratch.clone();
+                self.blocking(move || job.run(scratch))
             }
             Out::Phones(on) => {
                 let before = self.phones.take();

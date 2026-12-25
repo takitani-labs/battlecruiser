@@ -5,6 +5,10 @@ impl StatusLine {
     pub(crate) fn counts(&self) -> bool {
         self.clock.runs()
     }
+
+    pub(crate) fn says(&self) -> String {
+        self.line.text(0)
+    }
 }
 
 #[test]

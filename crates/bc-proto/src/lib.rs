@@ -10,6 +10,7 @@ mod prompt;
 mod subagent;
 pub mod terminal;
 mod transcript;
+mod worktree;
 
 pub use call::*;
 pub use model::*;
@@ -17,6 +18,7 @@ pub use phone::*;
 pub use prompt::*;
 pub use subagent::*;
 pub use transcript::*;
+pub use worktree::*;
 
 use serde::{Deserialize, Serialize};
 

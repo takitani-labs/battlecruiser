@@ -28,6 +28,8 @@ pub enum Call {
         config: Config,
         was: Prompt,
         prompt: Prompt,
+        /// In a new git worktree. Without one there is no thread, and the draft stays.
+        worktree: bool,
     },
     /// `Done` once the message is on disk. A thread that works takes it into the running turn.
     /// `account` is the one the person saw while writing: the daemon refuses any other.
@@ -60,6 +62,22 @@ pub enum Call {
     Rename { thread: ThreadId, title: String },
     /// `Done`. The person saw the end of this turn in a focused window.
     Seen { thread: ThreadId, turn: TurnId },
+
+    /// `Done`: the folder of its worktree is gone and the branch is still there. `Busy` while the thread works, and when
+    /// something would be lost: the message says what. If some of it can't be deleted, the message says where that is
+    /// left, and the worktree is removed all the same.
+    RemoveWorktree { thread: ThreadId },
+    /// `InRepository`: whether a thread of this project can start in a worktree.
+    InRepository { project: ProjectId },
+    /// `Changes` in the repository around the folder of the thread: since its worktree left its base, or for any other
+    /// thread what is not committed. `None` without a repository. It can take seconds.
+    Changes { thread: ThreadId },
+    /// `Diff` of one file, with the `path` and the `from` that `Changes` has for it.
+    Diff {
+        thread: ThreadId,
+        path: FilePath,
+        from: Option<FilePath>,
+    },
 
     /// `Draft`: what was not sent yet, one for all clients.
     Draft { place: Place },
@@ -116,6 +134,13 @@ pub enum Reply {
     Older(Page),
     Body(String),
     Thread(ThreadId),
+    InRepository(bool),
+    Changes(Option<Changes>),
+    /// `part` says how much of it is in `text`.
+    Diff {
+        part: Part,
+        text: String,
+    },
     Draft(Prompt),
     Picture(Picture),
     Data(String),

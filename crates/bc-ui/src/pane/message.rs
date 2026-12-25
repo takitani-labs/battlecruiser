@@ -38,6 +38,8 @@ pub(super) struct Draft {
     /// Why what was pasted is not there. Whoever goes on typing meanwhile must see it too, so only the next paste and the
     /// message that goes out take it away.
     pub missing: Option<String>,
+    /// What went wrong elsewhere in the thread while nobody looked. It stays as long.
+    pub note: Option<String>,
     delivery: Delivery,
     /// Some of it is only here, as far as this window knows.
     pub dirty: bool,
@@ -115,10 +117,11 @@ impl Draft {
 
     /// What the person sees above it.
     pub fn fault(&self) -> Option<String> {
-        (self.error.as_ref())
+        let own = (self.error.as_ref())
             .or(self.missing.as_ref())
-            .or(self.unsaved())
-            .cloned()
+            .or(self.unsaved());
+        let all: Vec<_> = self.note.iter().chain(own).map(String::as_str).collect();
+        (!all.is_empty()).then(|| all.join("\n"))
     }
 
     /// Nobody knows whether the daemon has this message. It is better to see it twice than to lose it.
@@ -155,6 +158,7 @@ impl Draft {
             && self.hold.is_none()
             && self.error.is_none()
             && self.missing.is_none()
+            && self.note.is_none()
             && matches!(self.delivery, Delivery::Editing)
         {
             *self = Self::default();
@@ -240,7 +244,7 @@ impl Draft {
             && matches!(self.delivery, Delivery::Editing | Delivery::Refused(_))
     }
 
-    fn begin(&mut self, place: Place, config: Config) -> Option<Call> {
+    fn begin(&mut self, place: Place, config: Config, worktree: bool) -> Option<Call> {
         if self.text.len() > MAX_TEXT {
             return None;
         }
@@ -270,6 +274,7 @@ impl Draft {
                 config,
                 was,
                 prompt,
+                worktree,
             },
         })
     }
@@ -581,9 +586,11 @@ impl Pane {
     }
 
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
-        let draft = &mut self.local.entry(place).or_default().draft;
+        let local = self.local.entry(place).or_default();
+        let worktree = local.start.in_worktree() == Some(true);
+        let draft = &mut local.draft;
         let previous = draft.delivery;
-        let Some(call) = draft.begin(place, config) else {
+        let Some(call) = draft.begin(place, config, worktree) else {
             return;
         };
         if !self
@@ -595,6 +602,7 @@ impl Pane {
         }
         if self.place() == Some(place) {
             self.debounce = None;
+            self.sync_status(cx);
         }
     }
 

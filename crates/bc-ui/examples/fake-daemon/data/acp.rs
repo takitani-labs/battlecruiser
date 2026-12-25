@@ -187,6 +187,7 @@ pub fn add(world: &mut World, rows: usize) {
             since,
             returned: since,
             unseen: false,
+            worktree: None,
         };
         world.threads.insert(id, thread);
         let (page, live) = (Page::default(), Live::default());

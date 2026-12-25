@@ -54,6 +54,7 @@ fn pictures_survive_restart_and_a_missing_file_returns_the_whole_message() {
             config: config(1),
             was: Prompt::default(),
             prompt: first.clone(),
+            worktree: false,
         }),
         Reply::Thread(T)
     );
@@ -249,6 +250,7 @@ fn picture_reads_hold_the_agents_place_in_line_without_holding_other_threads() {
         config: config(2),
         was: Prompt::default(),
         prompt: "other".into(),
+        worktree: false,
     }) else {
         panic!()
     };

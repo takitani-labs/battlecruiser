@@ -178,6 +178,7 @@ impl Pane {
             .when(efforts != Efforts::None, |d| {
                 d.child(self.setting(Setting::Effort, effort, later, cx))
             })
+            .children(self.start(cx))
             .child(
                 button("send", "Send", look, cx)
                     .child(icon("icons/arrow-up.svg", 16., ink))

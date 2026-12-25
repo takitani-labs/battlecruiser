@@ -37,6 +37,11 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Choose an account", &PickAccount);
     check("Choose a model", &PickModel);
     check("Choose effort", &PickEffort);
+    check("Project folder or new worktree", &ToggleWorktree);
+    check("Show the diff of a file", &Pick);
+    check("Return to the files", &Back);
+    check("Read the changes again", &ReadAgain);
+    check("Copy the path, the diff or what is selected", &CopyRow);
     check("Stop the turn", &StopTurn);
     check("Close or go back", &Back);
     check("Focus the next part, but not from a shell", &NextPart);
@@ -82,6 +87,16 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
             [First.boxed_clone(), Last.boxed_clone()],
         ),
         (
+            "Previous or next file",
+            "Left, Right",
+            [Left.boxed_clone(), Right.boxed_clone()],
+        ),
+        (
+            "Move along long lines",
+            "Shift+Left, Shift+Right",
+            [Aside(false).boxed_clone(), Aside(true).boxed_clone()],
+        ),
+        (
             "Allow or deny",
             "Y, N",
             [Allow.boxed_clone(), Deny.boxed_clone()],
@@ -89,7 +104,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     ] {
         assert!(labels.contains(&(key, label)));
         for (name, expected) in key.split(", ").zip(action) {
-            let key = Keystroke::parse(&name.to_ascii_lowercase()).unwrap();
+            let key = Keystroke::parse(&name.to_ascii_lowercase().replace('+', "-")).unwrap();
             assert!(cx.read(|cx| {
                 cx.all_bindings_for_input(&[key])
                     .iter()

@@ -3,7 +3,7 @@ use crate::marks::{Mark, mark};
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, avatar, ring};
+use crate::widgets::{Clock, Move, Type as _, avatar, icon, ring};
 use bc_proto::{Millis, State, Thread, ThreadId};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
@@ -267,10 +267,17 @@ impl Threads {
             )
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
                     .t12()
-                    .cut()
                     .text_color(p.text_3)
-                    .child(names.account.clone()),
+                    .children(thread.worktree.as_ref().filter(|w| !w.removed).map(|_| {
+                        div()
+                            .debug_selector(move || format!("worktree of {}", id.0))
+                            .child(icon("bc/worktree.svg", 12., p.text_3))
+                    }))
+                    .child(div().cut().child(names.account.clone())),
             )
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(

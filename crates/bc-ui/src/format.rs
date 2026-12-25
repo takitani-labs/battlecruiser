@@ -1,6 +1,6 @@
 //! Numbers, times and paths as the window writes them.
 
-use bc_proto::Millis;
+use bc_proto::{Millis, Worktree};
 use chrono::{DateTime, Local, Offset as _, TimeZone, Utc};
 
 pub fn now() -> Millis {
@@ -96,6 +96,11 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
+/// What a worktree has checked out, for the person.
+pub fn branch(worktree: &Worktree) -> &str {
+    worktree.branch.as_deref().unwrap_or("No branch")
+}
+
 /// The path with `~` for the person's home directory.
 pub fn short_path(path: &str) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
@@ -160,6 +165,19 @@ mod tests {
             }
             assert_eq!(clock_in(&zone, 8_210_266_876_799_999, 0), last);
         }
+    }
+
+    #[test]
+    fn a_commit_without_a_branch_has_a_name_too() {
+        let mut worktree = Worktree {
+            branch: Some("fix-it".into()),
+            base: None,
+            folder: String::new(),
+            removed: false,
+        };
+        assert_eq!(branch(&worktree), "fix-it");
+        worktree.branch = None;
+        assert_eq!(branch(&worktree), "No branch");
     }
 
     #[test]

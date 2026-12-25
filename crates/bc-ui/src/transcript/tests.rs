@@ -140,6 +140,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
             model: None,
             effort: None,
         },
+        worktree: None,
     };
     let mut sent = None;
     let store = cx.new(|cx| {

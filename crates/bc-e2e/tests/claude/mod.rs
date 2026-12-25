@@ -418,6 +418,7 @@ fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {
             config: config(1),
             was: Prompt::default(),
             prompt: prompt.clone(),
+            worktree: false,
         }),
         Reply::Thread(T)
     );

@@ -18,13 +18,13 @@ fn draft_and_delivery_transitions() {
         for text in ["", " ", "\n", "\t"] {
             d.edit(Rope::from(text));
             assert!(d.can_save());
-            assert!(d.begin(place, config.clone()).is_none());
+            assert!(d.begin(place, config.clone(), false).is_none());
         }
         let mut previous = None;
         for text in ["Hello", " Olá\n", "Hello"] {
             d.edit(Rope::from(text));
             assert!(d.can_save());
-            let call = d.begin(place, config.clone()).unwrap();
+            let call = d.begin(place, config.clone(), false).unwrap();
             let request = d.sending().unwrap();
             assert_ne!(previous, Some(request));
             previous = Some(request);
@@ -44,17 +44,18 @@ fn draft_and_delivery_transitions() {
                         request,
                         config: config.clone(),
                         was: Prompt::default(),
-                        prompt: text.into()
+                        prompt: text.into(),
+                        worktree: false,
                     },
                 }
             );
-            assert!(d.begin(place, config.clone()).is_none());
+            assert!(d.begin(place, config.clone(), false).is_none());
             d.delivery = Delivery::Refused(request);
             assert!(d.can_save());
             d.delivery = Delivery::Unanswered(request);
             d.edit(Rope::from(text));
             assert!(!d.can_save());
-            assert_eq!(d.begin(place, config.clone()).unwrap(), call);
+            assert_eq!(d.begin(place, config.clone(), false).unwrap(), call);
             d.delivery = Delivery::Refused(request);
         }
     }
@@ -71,7 +72,7 @@ fn text_bound_is_in_bytes() {
             effort: None,
         };
         assert_eq!(
-            d.begin(Place::Thread(ThreadId(1)), config).is_some(),
+            d.begin(Place::Thread(ThreadId(1)), config, false).is_some(),
             allowed
         );
     }

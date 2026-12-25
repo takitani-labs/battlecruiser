@@ -24,6 +24,7 @@ fn seen(scene: &str, turns: usize, accounts: &[i64]) -> Vec<Seen> {
             config: config(*account),
             was: Prompt::default(),
             prompt: "m1".into(),
+            worktree: false,
         };
         let Reply::Thread(thread) = w.call(start) else {
             panic!()

@@ -27,6 +27,8 @@ pub(crate) const AROUND: f32 = 180.;
 /// The size of code, and the height of a line of it.
 pub(crate) const MONO: f32 = 12.;
 pub(crate) const LINE: f32 = 18.;
+/// How wide each letter of code is.
+pub(crate) const ADVANCE: f32 = 7.2;
 /// The least width of an age at the end of a row, so that they stand in a column.
 pub(crate) const AGE: f32 = 30.;
 

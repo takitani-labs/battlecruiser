@@ -94,6 +94,7 @@ fn moves(accounts: &[i64]) -> Home {
                 config: config(*account),
                 was: Prompt::default(),
                 prompt: "m1".into(),
+                worktree: false,
             };
             assert_eq!(w.call(begin), Reply::Thread(T));
         } else {

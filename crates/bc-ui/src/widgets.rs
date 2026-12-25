@@ -6,10 +6,11 @@ use crate::names::initials;
 pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
-    Anchor, App, BoxShadow, Context, Div, ElementId, Entity, Focusable as _, Global, Hsla,
-    InteractiveElement, IntoElement, ParentElement as _, Pixels, ScrollStrategy, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle, WeakEntity,
-    Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px, svg,
+    Anchor, AnyElement, App, AvailableSpace, Bounds, BoxShadow, Context, Div, ElementId, Entity,
+    Focusable as _, Global, Hsla, InteractiveElement, IntoElement, ParentElement as _, Pixels,
+    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task,
+    UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, point,
+    prelude::FluentBuilder as _, px, size, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
@@ -276,6 +277,13 @@ pub fn chip(
     strong: bool,
     cx: &App,
 ) -> Stateful<Div> {
+    pill(id, strong, cx)
+        .child(div().cut().child(label.into()))
+        .child(icon("icons/chevron-down.svg", 14., cx.palette().text_2))
+}
+
+/// The ground of a choice, for one that has no list.
+pub fn pill(id: impl Into<ElementId>, strong: bool, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
     let hover = p.fill_hover;
     div()
@@ -293,8 +301,29 @@ pub fn chip(
         .when(strong, Type::medium)
         .hover(move |s| s.bg(hover))
         .focus_stop(cx)
-        .child(div().cut().child(label.into()))
-        .child(icon("icons/chevron-down.svg", 14., p.text_2))
+}
+
+/// Takes what the others in its row leave. `make` draws a control that is `LOW`: whole, or its icon alone where that has
+/// no room.
+pub fn fitted(make: impl Fn(bool, &mut App) -> Stateful<Div> + 'static) -> Div {
+    let place = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        let mut control = make(true, cx).into_any_element();
+        let room = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+        if control.layout_as_root(room, window, cx).width > bounds.size.width {
+            control = make(false, cx).into_any_element();
+            control.layout_as_root(room, window, cx);
+        }
+        control.prepaint_at(bounds.origin, window, cx);
+        control
+    };
+    let paint =
+        |_, mut control: AnyElement, window: &mut Window, cx: &mut App| control.paint(window, cx);
+    div()
+        .flex_grow_1()
+        .flex_basis(px(0.))
+        .min_w(px(LOW))
+        .h(px(LOW))
+        .child(canvas(place, paint).size_full())
 }
 
 /// What needs the person or went wrong: its sign, and beside it all there is to say.

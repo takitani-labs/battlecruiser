@@ -28,6 +28,7 @@ fn start(engine: &str, fixtures: [&str; 2]) -> (Home, Window, Site, ThreadId) {
             config: config(n as i64),
             was: Prompt::default(),
             prompt: "m1".into(),
+            worktree: false,
         };
         let Reply::Thread(thread) = window.call(begin) else {
             panic!()

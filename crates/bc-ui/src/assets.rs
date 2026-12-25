@@ -18,6 +18,9 @@ impl AssetSource for Assets {
             "bc/stop.svg" => include_bytes!("../assets/icons/stop.svg"),
             "bc/branches.svg" => include_bytes!("../assets/icons/branches.svg"),
             "bc/workspace.svg" => include_bytes!("../assets/icons/workspace.svg"),
+            "bc/changes.svg" => include_bytes!("../assets/icons/changes.svg"),
+            "bc/reload.svg" => include_bytes!("../assets/icons/reload.svg"),
+            "bc/worktree.svg" => include_bytes!("../assets/icons/worktree.svg"),
             _ => return gpui_component_assets::Assets.load(path),
         };
         Ok(Some(Cow::Borrowed(icon)))

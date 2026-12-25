@@ -7,6 +7,7 @@ mod settings;
 mod status;
 mod tiles;
 mod view;
+mod worktree;
 
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,7 @@ struct Local {
     kept: Option<Config>,
     configuring: bool,
     fallback: Option<(Config, Option<TurnId>, String)>,
+    start: worktree::Start,
     removal_error: Option<String>,
 }
 
@@ -371,6 +373,9 @@ impl Pane {
             if let Some(stop) = &mut local.stopping {
                 stop.watch = self.open.take();
             }
+            if local.draft.loaded && local.draft.is_blank() {
+                local.start.forget();
+            }
             if local.draft.dirty {
                 self.sync_draft(place, cx);
             } else {
@@ -398,6 +403,7 @@ impl Pane {
         });
         if let Some(place) = self.place() {
             self.local.entry(place).or_default();
+            self.look_for_repository(cx);
             self.forget_text(self.field.clone(), window, cx);
             self.restore_field(window, cx);
             self.restore_answer(window, cx);
@@ -449,11 +455,18 @@ impl Pane {
         if let StoreEvent::Draft(place, news) = event {
             return self.draft_news(*place, news, window, cx);
         }
+        if let StoreEvent::Removal(thread, why) = event {
+            let local = self.local.entry(Place::Thread(*thread)).or_default();
+            local.draft.note.clone_from(why);
+        }
         if *event == StoreEvent::Link && self.store.read(cx).link() == &Link::Online {
             self.forget_refusal();
             for local in self.local.values_mut() {
                 // Another window may have changed it while this one was cut off.
                 local.draft.loaded = false;
+            }
+            if (self.current()).is_some_and(|local| !local.start.is_known()) {
+                self.look_for_repository(cx);
             }
             self.sync_drafts(cx);
             self.keep_tiles(window, cx);

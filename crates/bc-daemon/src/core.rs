@@ -6,8 +6,10 @@ mod run;
 mod subagents;
 #[cfg(test)]
 mod tests;
+mod worktree;
 
 use crate::db;
+use crate::worktree::{Head, Job, Worktree};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
@@ -26,6 +28,12 @@ pub enum Input {
     /// The answer to a call that needed more than the database.
     Answer(Token, Result<Reply, CallError>),
     Project(Token, Result<(String, String), CallError>),
+    /// The folder for the thread of this request, and the worktree around it.
+    Made(RequestId, Result<(String, Worktree), CallError>),
+    /// What is checked out in the worktree of a thread, or comes back with it, and whether its folder is there.
+    Head(ThreadId, Head, bool),
+    /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
+    Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
     /// Asks where the thread works.
@@ -45,6 +53,7 @@ pub struct Start {
     pub resume: Option<String>,
     pub config: Config,
     pub first_model: Option<String>,
+    pub worktree: Option<Worktree>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -77,6 +86,7 @@ pub enum Out {
         height: u32,
     },
     Fetch(Token, PictureId, bool),
+    Git(Job),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
     Known(
@@ -101,6 +111,7 @@ pub struct Core {
     build: String,
     clients: HashMap<Client, ClientState>,
     active: HashMap<ThreadId, Run>,
+    starting: HashMap<RequestId, worktree::Starting>,
     next: i64,
     reserved: i64,
     now: Millis,
@@ -141,6 +152,8 @@ struct Run {
     asks: HashMap<String, AskId>,
     back: HashMap<RequestId, Vec<Token>>,
     resolved: Vec<(Token, Result<Reply, CallError>)>,
+    /// Who waits for its worktree to be removed: first the agent leaves, then git does it.
+    removing: Option<Token>,
     keys: HashMap<Key, ItemId>,
     streaming: BTreeMap<ItemId, Item>,
     hidden: HashMap<ItemId, ItemId>,
@@ -159,6 +172,7 @@ impl Core {
             build,
             clients: HashMap::new(),
             active: HashMap::new(),
+            starting: HashMap::new(),
             next: reserved,
             reserved,
             now,
@@ -202,8 +216,12 @@ impl Core {
 
     fn guarded(&mut self, input: Input) -> Sql<()> {
         let target = match &input {
-            Input::Agent(t, _) | Input::Exit(t, _) => Some(*t),
-            Input::Call(_, Call::Start { .. }) => self.next.checked_add(1).map(ThreadId),
+            Input::Agent(t, _) | Input::Exit(t, _) | Input::Head(t, ..) | Input::Removed(t, ..) => {
+                Some(*t)
+            }
+            Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
+                self.next.checked_add(1).map(ThreadId)
+            }
             Input::Call(_, call) => calls::thread(call),
             _ => None,
         };
@@ -215,7 +233,7 @@ impl Core {
         let before = target
             .and_then(|id| self.active.get(&id))
             .map(|r| r.process);
-        let exiting = matches!(input, Input::Exit(..));
+        let exiting = matches!(input, Input::Exit(..) | Input::Removed(..));
         let running = self.running();
         let out = self.out.len();
         let reserved = self.reserved;
@@ -306,6 +324,11 @@ impl Core {
                 }
                 self.send(self.windows(), ServerMsg::Program { thread, runs });
             }
+            Input::Made(request, made) => self.made(request, made)?,
+            Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
+            Input::Removed(id, head, result) => {
+                self.edit(id, |r, c| r.worktree_removed(c, head, result))?
+            }
             Input::Tick => {
                 let idle = self
                     .active
@@ -384,13 +407,15 @@ impl Core {
     }
 
     fn running(&self) -> u32 {
-        self.active.values().filter(|r| r.busy()).count() as u32
+        let busy = self.active.values().filter(|r| r.busy()).count();
+        (busy + self.starting.len()) as u32
     }
     pub fn ticking(&self) -> bool {
         !self.stopping && self.active.values().any(|r| r.process == Process::Up)
     }
     pub fn finished(&self) -> bool {
-        self.stopping && (self.active.is_empty() || self.deadline)
+        let ended = self.active.is_empty() && self.starting.is_empty();
+        self.stopping && (ended || self.deadline)
     }
 
     fn edit(

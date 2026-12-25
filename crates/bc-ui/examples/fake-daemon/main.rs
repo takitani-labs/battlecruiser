@@ -6,16 +6,18 @@
 //!     [--phone on|blocked] [--phones N] [--code-lasts SECONDS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
-//! agents, and threads of Codex in every state. Thread 11 stops only by force. With `--hurry` the agent answers in a
-//! second. Thread 12 has a subagent in each state. Thread 13 has a hundred, or as many as `--subagents` says, of which
-//! 50 run. With `--busy` those that run go on: one of thread 12 is taken back after 10 seconds, and one ends after 20.
-//! `--picture` only writes a screenshot to paste. The message "refuse" is refused. `--phones` are paired, and 12 seconds
-//! after a pairing code was asked for one more is, unless the code lasts less.
+//! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
+//! in a worktree. With `--hurry` the agent answers in a second. Thread 12 has a subagent in each state. Thread 13 has a
+//! hundred, or as many as `--subagents` says, of which 50 run. With `--busy` those that run go on: one of thread 12 is
+//! taken back after 10 seconds, and one ends after 20. `--picture` only writes a screenshot to paste. The message
+//! "refuse" is refused. `--phones` are paired, and 12 seconds after a pairing code was asked for one more is, unless the
+//! code lasts less.
 //!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
 
 mod busy;
+mod changes;
 mod data;
 mod phones;
 mod pictures;
@@ -175,13 +177,21 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 call: Call::Phone { call },
             } => phones::call(world, id, call),
             ClientMsg::Call { id, call } => {
-                let mut state = lock(world);
-                let (result, then) = state.call(client, call);
-                let _ = send.send(encode(&ServerMsg::Reply { id, result }));
-                drop(state);
-                if let Some((thread, prompt)) = then {
-                    let world = world.clone();
-                    thread::spawn(move || answer(&world, thread, &prompt));
+                let (world, send) = (world.clone(), send.clone());
+                let pause = changes::pause(&call);
+                let work = move || {
+                    sleep(pause);
+                    let mut state = lock(&world);
+                    let (result, then) = state.call(client, call);
+                    let _ = send.send(encode(&ServerMsg::Reply { id, result }));
+                    drop(state);
+                    if let Some((thread, prompt)) = then {
+                        thread::spawn(move || answer(&world, thread, &prompt));
+                    }
+                };
+                match pause.is_zero() {
+                    true => work(),
+                    false => drop(thread::spawn(work)),
                 }
             }
         }
@@ -267,7 +277,11 @@ impl World {
                 config,
                 prompt,
                 was,
+                worktree,
             } => {
+                if worktree && let Err(error) = changes::cannot_start(&prompt) {
+                    return (Err(error), None);
+                }
                 let Some(known) = self.projects.iter_mut().find(|p| p.id == project) else {
                     return (Err(not_found("project")), None);
                 };
@@ -275,21 +289,17 @@ impl World {
                 let known = known.clone();
                 self.save(Place::NewIn(project), was, Prompt::default());
                 let id = ThreadId(self.next_id());
+                let title = prompt.text.trim().lines().next().unwrap_or("Picture");
                 let thread = Thread {
                     id,
                     project,
-                    title: prompt
-                        .text
-                        .trim()
-                        .lines()
-                        .next()
-                        .unwrap_or("Picture")
-                        .into(),
+                    title: title.into(),
                     config,
                     state: State::Idle,
                     since: now(),
                     returned: now(),
                     unseen: false,
+                    worktree: worktree.then(|| changes::new(title, &known.path)),
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
@@ -415,6 +425,20 @@ impl World {
                     .ok_or_else(|| not_found("picture")),
             },
             Call::ListFolder { path } => list(&path, self.folders),
+            Call::InRepository { project } => Ok(changes::in_repository(project)),
+            Call::RemoveWorktree { thread } => match self.threads.get(&thread) {
+                None => Err(not_found("thread")),
+                Some(known) => changes::keeps(known).map_or(Ok(Reply::Done), Err),
+            }
+            .inspect(|_| self.set_removed(thread, true)),
+            Call::Changes { thread } => match self.threads.get(&thread) {
+                None => Err(not_found("thread")),
+                Some(known) => changes::list(known, self.turns(thread)).map(Reply::Changes),
+            },
+            Call::Diff { thread, path, .. } => match self.threads.get(&thread) {
+                None => Err(not_found("thread")),
+                Some(known) => changes::diff(known, self.turns(thread), &path),
+            },
             Call::Recent => Ok(Reply::Recent(data::recent())),
             Call::AddProject { path } => {
                 let known = self.projects.iter().find(|p| p.path == path).map(|p| p.id);
@@ -510,6 +534,21 @@ impl World {
         self.tell(ServerMsg::Thread(thread), None);
     }
 
+    fn turns(&self, thread: ThreadId) -> usize {
+        let transcript = self.transcripts.get(&thread);
+        transcript.map_or(0, |t| t.page.turns.len())
+    }
+
+    fn set_removed(&mut self, thread: ThreadId, removed: bool) {
+        if let Some(thread) = self.threads.get_mut(&thread)
+            && let Some(worktree) = &mut thread.worktree
+        {
+            worktree.removed = removed;
+            let thread = thread.clone();
+            self.tell(ServerMsg::Thread(thread), None);
+        }
+    }
+
     /// Whether the agent has to be woken up for it.
     fn begin(&mut self, thread: ThreadId) -> bool {
         let idle = self.transcripts[&thread].live.activity == Activity::Resting;
@@ -547,6 +586,7 @@ impl World {
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
         }
+        self.set_removed(thread, false);
         self.set_state(thread, State::Working);
         idle
     }

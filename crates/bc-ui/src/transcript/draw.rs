@@ -3,6 +3,8 @@ mod call;
 mod subagent;
 mod text;
 
+pub(crate) use blocks::{NUMBER, SIGN, colours, visible_line};
+
 use super::body::Content;
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};

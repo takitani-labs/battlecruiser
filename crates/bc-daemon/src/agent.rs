@@ -3,6 +3,7 @@ mod lines;
 use crate::core::{Control, Input, Start};
 use crate::hub::{Engines, Sender};
 use crate::pictures::Pictures;
+use crate::worktree;
 use bc_engine::{Command, Cx, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
@@ -19,7 +20,17 @@ use tokio::process::{Child, Command as Program};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
-fn session(engines: Engines, start: Start) -> Result<Session, Failure> {
+fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result<Session, Failure> {
+    if let Some(worktree) = &start.worktree {
+        let back = worktree::bring_back(worktree).map_err(|error| Failure::Exited {
+            code: None,
+            signal: None,
+            error,
+        })?;
+        if let Some(head) = back {
+            let _ = hub.blocking_send(Input::Head(id, head, true).into());
+        }
+    }
     let cwd = PathBuf::from(&start.cwd);
     // The dot asks for the right to enter it too.
     if let Err(error) = cwd.join(".").metadata() {
@@ -145,7 +156,8 @@ pub async fn run(
         append: None,
         due: Instant::now(),
     };
-    let prepared = tokio::task::spawn_blocking(move || session(engines, start)).await;
+    let hub = events.hub.clone();
+    let prepared = tokio::task::spawn_blocking(move || session(engines, id, start, &hub)).await;
     let mut pending = Vec::new();
     loop {
         match commands.try_recv() {

@@ -20,6 +20,7 @@ actions!(
         PickAccount,
         PickModel,
         PickEffort,
+        ToggleWorktree,
         StopTurn,
         /// Closes the top layer, else stops the turn when the composer is empty.
         Back,
@@ -51,6 +52,8 @@ actions!(
         CopyText,
         PasteText,
         EndShell,
+        /// In the changes of a thread.
+        ReadAgain,
     ]
 );
 
@@ -69,6 +72,11 @@ pub struct Choose(pub usize);
 #[action(namespace = bc, no_json)]
 pub struct OpenTab(pub Tab);
 
+/// To the right, or to the left, in lines that are longer than there is room.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct Aside(pub bool);
+
 /// Key contexts. A view that handles a key sets its own with `key_context`.
 pub(crate) mod context {
     pub const SHELL: &str = "Shell";
@@ -83,6 +91,7 @@ pub(crate) mod context {
     pub const TERMINAL: &str = "Terminal";
     /// A terminal too, but also when no shell runs in it.
     pub const SCREEN: &str = "Screen";
+    pub const CHANGES: &str = "Changes";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -198,6 +207,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-a", PickAccount, always),
         KeyBinding::new("ctrl-shift-m", PickModel, always),
         KeyBinding::new("ctrl-shift-e", PickEffort, always),
+        KeyBinding::new("ctrl-shift-w", ToggleWorktree, global),
         KeyBinding::new("ctrl-.", StopTurn, Some("!Terminal")),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
@@ -249,6 +259,16 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-l", PreviousPart, screen),
         KeyBinding::new("shift-pageup", PageUp, screen),
         KeyBinding::new("shift-pagedown", PageDown, screen),
+    ]);
+
+    let changes = Some(context::CHANGES);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-r", ReadAgain, changes),
+        KeyBinding::new("ctrl-c", CopyRow, changes),
+        KeyBinding::new("left", Left, changes),
+        KeyBinding::new("right", Right, changes),
+        KeyBinding::new("shift-left", Aside(false), changes),
+        KeyBinding::new("shift-right", Aside(true), changes),
     ]);
 
     // The card has a text field too, where these are letters.
@@ -385,6 +405,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+Shift+A", "Choose an account"),
             ("Ctrl+Shift+M", "Choose a model"),
             ("Ctrl+Shift+E", "Choose effort"),
+            ("Ctrl+Shift+W", "Project folder or new worktree"),
             ("Enter", "Send"),
             ("Shift+Enter", "New line"),
             ("Esc", "Stop when empty"),
@@ -439,6 +460,17 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Shift+PageUp", "Scroll up a page"),
             ("Shift+PageDown", "Scroll down a page"),
             ("Ctrl+Shift+Q", "End the shell"),
+        ],
+    ),
+    (
+        "Changes",
+        &[
+            ("Enter", "Show the diff of a file"),
+            ("Left, Right", "Previous or next file"),
+            ("Shift+Left, Shift+Right", "Move along long lines"),
+            ("Esc", "Return to the files"),
+            ("Ctrl+R", "Read the changes again"),
+            ("Ctrl+C", "Copy the path, the diff or what is selected"),
         ],
     ),
     (

@@ -176,7 +176,11 @@ fn extent(row: &Row, offset: usize, line: bool) -> Range<usize> {
     {
         return range.clone();
     }
-    let text = row.text();
+    word(row.text(), offset, line)
+}
+
+/// The word at this place, or the line.
+pub(crate) fn word(text: &str, offset: usize, line: bool) -> Range<usize> {
     let offset = text.floor_char_boundary(offset);
     let separator = |c: char| {
         if line {

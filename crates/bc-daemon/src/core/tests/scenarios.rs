@@ -64,6 +64,7 @@ fn title_cuts_at_words_and_at_unicode_boundaries() {
             config: config(A),
             was: Prompt::default(),
             prompt: text.into(),
+            worktree: false,
         });
         assert_eq!(c.row().title, title);
     }
@@ -614,6 +615,7 @@ fn a_draft_is_replaced_only_by_a_window_that_knew_it() {
                     config: config(A),
                     was,
                     prompt,
+                    worktree: false,
                 },
             }
         };
@@ -691,6 +693,7 @@ fn a_limit_shows_until_a_later_turn_or_another_account() {
         config: config(A),
         was: Prompt::default(),
         prompt: "other".into(),
+        worktree: false,
     };
     let limit = |until| {
         let name = "limit".into();
@@ -738,6 +741,7 @@ fn pictures_supply_a_title_only_when_text_does_not() {
             config: config(A),
             was: Prompt::default(),
             prompt: prompt.clone(),
+            worktree: false,
         });
         assert_eq!(c.row().title, title);
         assert_eq!(c.current().live.pending[0].prompt, prompt);
@@ -763,6 +767,7 @@ fn invalid_messages_do_not_start_a_turn_or_clear_the_draft() {
         request: req(1),
         was: draft.clone(),
         prompt,
+        worktree: false,
     };
     assert_eq!(c.err(start(" \n".into())), ErrorCode::Internal);
     let mut limit = (0..MAX_PICTURES)

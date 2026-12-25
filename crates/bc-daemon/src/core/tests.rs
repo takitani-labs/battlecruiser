@@ -7,6 +7,7 @@ mod scenarios;
 mod shells;
 mod simulation;
 mod subagents;
+mod worktree;
 
 const T: ThreadId = ThreadId(1);
 const A: AccountId = AccountId(1);
@@ -52,6 +53,7 @@ fn start() -> Call {
         config: config(A),
         was: Prompt::default(),
         prompt: "  \n  /test is a command\nmore".into(),
+        worktree: false,
     }
 }
 fn send(n: u128, account: AccountId) -> Call {

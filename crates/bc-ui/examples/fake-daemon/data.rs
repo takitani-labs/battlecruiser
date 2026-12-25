@@ -1,6 +1,6 @@
 mod codex;
 
-use crate::{World, now, phones::Door, pictures::sample};
+use crate::{World, changes, now, phones::Door, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
 
@@ -111,7 +111,7 @@ E       assert 1 == 5
 E        +  where 1 = <FakeServer 127.0.0.1:41873>.hits
 FAILED tests/test_retry.py::test_retry_gives_up - assert 1 == 5";
 
-const DIFF: &str = "\
+pub const DIFF: &str = "\
 @@ -13,6 +13,9 @@ from importer.retry import RetryPolicy
  def test_retry_gives_up(server):
 -    server.reply(status=429)
@@ -612,6 +612,8 @@ pub fn world(
             }
         };
         let since = now() - ago;
+        let path = &world.projects[project].path;
+        let worktree = changes::worktree(id, &title, path);
         let (project, config) = (
             ProjectId(project as i64 + 1),
             config(&world.accounts, account),
@@ -625,6 +627,7 @@ pub fn world(
             since,
             returned: since,
             unseen,
+            worktree,
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows, agents);

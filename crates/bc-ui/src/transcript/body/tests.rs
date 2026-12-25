@@ -99,3 +99,29 @@ fn names_the_file_and_how_much_was_cut() {
     part.format = Format::Diff;
     assert!(hint(&part).is_none());
 }
+
+#[test]
+fn a_carriage_return_is_told_only_of_lines_that_were_added_or_removed() {
+    let source = "@@ -1,3 +1,4 @@\r\n same\r\n-one\r\n+one\n+two\r\n+\r\n+cut\r";
+    let plain = source.replace("\r\n", "\n");
+    for kind in [
+        Format::Diff,
+        Format::Output,
+        Format::Plain,
+        Format::Command,
+        Format::Source { from: 7 },
+    ] {
+        let mut rows = text_rows(kind, source);
+        let returns: Vec<_> = rows.iter().map(|line| line.returns).collect();
+        let diff = kind == Format::Diff;
+        let expected = [false, false, diff, false, diff, diff, false];
+        assert_eq!(returns, expected, "{kind:?}");
+        // Without that they are the lines that they are without any.
+        rows.iter_mut().for_each(|line| line.returns = false);
+        assert_eq!(rows, text_rows(kind, &plain), "{kind:?}");
+        assert_eq!(rows[6].text, "+cut\r");
+    }
+    let columns = |source: &str| Body::new(Format::Diff, source.into()).columns;
+    assert_eq!(columns("@@ -1 +1 @@\n+one two three\n"), 13);
+    assert_eq!(columns("@@ -1 +1 @@\n+one two three\r\n"), 14);
+}

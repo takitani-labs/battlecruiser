@@ -48,6 +48,7 @@ impl Run {
             asks: HashMap::new(),
             back: HashMap::new(),
             resolved: vec![],
+            removing: None,
             keys: HashMap::new(),
             streaming: BTreeMap::new(),
             hidden: HashMap::new(),
@@ -223,7 +224,7 @@ impl Run {
         self.begun = false;
         self.live.activity = Activity::Resting;
         self.changed();
-        Ok(())
+        self.look_at_head(c)
     }
 
     pub(super) fn end_unbegun(&mut self, c: &mut Core) -> Sql<()> {
@@ -278,13 +279,10 @@ impl Run {
     }
 
     pub(super) fn exit(&mut self, c: &mut Core, why: Failure) -> Sql<()> {
-        let leaving = self.process == Process::Leaving;
-        self.process = Process::None;
-        if leaving {
-            if self.waiting().next().is_some() {
-                self.start(c)?;
-            }
+        if self.process == Process::Leaving {
+            self.left(c)?;
         } else {
+            self.process = Process::None;
             let stopped = matches!(self.live.activity, Activity::Stopping { .. });
             self.release(
                 c,

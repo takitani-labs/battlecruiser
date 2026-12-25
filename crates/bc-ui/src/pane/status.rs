@@ -42,6 +42,8 @@ enum Line {
     Working(i64, String),
     Background(String),
     Starting(String),
+    /// Git writes the files of a new worktree. In a large repository that takes a while.
+    Worktree,
     Next(String),
 }
 
@@ -135,6 +137,7 @@ impl Line {
             Self::Working(at, _) => format!("Working for {}", running(now.saturating_sub(*at))),
             Self::Background(names) | Self::Next(names) => names.clone(),
             Self::Starting(agent) => format!("{agent} is starting"),
+            Self::Worktree => "Creating the worktree".into(),
         }
     }
 
@@ -144,7 +147,9 @@ impl Line {
             Self::Stopping(since) if now.saturating_sub(*since) >= 10_000 => {
                 Some(("Force stop", None, true))
             }
-            Self::Idle | Self::Stopping(_) | Self::Waiting(..) | Self::Next(_) => None,
+            Self::Idle | Self::Stopping(_) | Self::Waiting(..) | Self::Worktree | Self::Next(_) => {
+                None
+            }
             Self::Background(_) => Some(("Stop", None, true)),
             _ => Some(("Stop", Some(if escape { "Esc" } else { "Ctrl+." }), false)),
         }
@@ -307,6 +312,7 @@ impl Pane {
         });
         let line = match t {
             Some(t) => describe(t, &self.agent(cx), ask, next),
+            None if self.makes_worktree() => Line::Worktree,
             None => next.map_or(Line::Idle, Line::Next),
         };
         self.status.update(cx, |status, cx| {

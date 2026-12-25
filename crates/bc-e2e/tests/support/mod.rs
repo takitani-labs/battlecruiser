@@ -285,7 +285,8 @@ impl Window {
                 project,
                 config: config(1),
                 was: Prompt::default(),
-                prompt: "m1".into()
+                prompt: "m1".into(),
+                worktree: false,
             }),
             Reply::Thread(T)
         );

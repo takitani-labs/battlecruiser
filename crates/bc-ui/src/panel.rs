@@ -8,6 +8,7 @@ use gpui::{
     SharedString, StyleRefinement, Styled as _, Subscription, Window,
 };
 
+pub mod changes;
 pub mod subagents;
 pub mod terminal;
 #[cfg(test)]
@@ -17,6 +18,7 @@ pub(crate) mod tests;
 pub enum Tab {
     Subagents,
     Terminal,
+    Changes,
     #[cfg(test)]
     Sample,
     #[cfg(test)]
@@ -41,6 +43,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 pub const TABS: &[About] = &[
     subagents::ABOUT,
     terminal::ABOUT,
+    changes::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]

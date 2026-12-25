@@ -115,6 +115,10 @@ impl Fixture {
         self.shell.read_with(cx, |s, cx| s.pane.read(cx).text(cx))
     }
 
+    pub fn fault(&self, cx: &VisualTestContext) -> Option<String> {
+        self.shell.read_with(cx, |s, cx| s.pane.read(cx).fault())
+    }
+
     /// The row at the top, and how much of it is above.
     pub fn at(&self, cx: &VisualTestContext) -> (usize, Pixels) {
         self.shell.read_with(cx, |s, cx| s.pane.read(cx).at(cx))
