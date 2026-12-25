@@ -5,11 +5,13 @@ use std::ffi::{CStr, CString};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::unix::AsyncFd;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
+use tokio::time::timeout;
 
 const NAME_LASTS: Duration = Duration::from_secs(10);
 
@@ -119,20 +121,27 @@ impl News {
 }
 
 /// The last answer of `name`. It can be another one at any time, and anybody in the tailnet can make the daemon ask.
-#[derive(Default)]
-pub struct Name(Mutex<Option<(Instant, Option<String>)>>);
+#[derive(Clone, Default)]
+pub struct Name(Arc<Mutex<Option<(Instant, Option<String>)>>>);
 
 impl Name {
-    pub async fn get(&self, ask: impl AsyncFnOnce() -> Option<String>) -> Option<String> {
-        let mut known = self.0.lock().await;
+    pub async fn get(
+        &self,
+        ask: impl Future<Output = Option<String>> + Send + 'static,
+    ) -> Option<String> {
+        let mut known = self.0.clone().lock_owned().await;
         if let Some((asked, name)) = &*known
             && asked.elapsed() < NAME_LASTS
         {
             return name.clone();
         }
-        let name = ask().await;
-        *known = Some((Instant::now(), name.clone()));
-        name
+        // Whoever wants to know may hang up. The answer is for the next one too.
+        let asking = tokio::spawn(async move {
+            let name = timeout(NAME_LASTS, ask).await.ok().flatten();
+            *known = Some((Instant::now(), name.clone()));
+            name
+        });
+        asking.await.ok()?
     }
 }
 
@@ -174,6 +183,8 @@ pub async fn name() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use tokio::sync::watch;
 
     #[test]
     fn only_the_interface_of_tailscale_counts() {
@@ -211,19 +222,29 @@ mod tests {
     #[tokio::test]
     async fn the_name_is_asked_for_once_in_a_while() {
         let name = Name::default();
-        let mut asked = 0;
-        for _ in 0..1000 {
-            let found = name.get(async || {
-                asked += 1;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (answers, waits) = watch::channel(false);
+        let get = || {
+            let (asked, mut waits) = (asked.clone(), waits.clone());
+            name.get(async move {
+                asked.fetch_add(1, Relaxed);
+                waits.wait_for(|answers| *answers).await.ok()?;
                 Some("desk.tail1234.ts.net".into())
-            });
-            assert_eq!(found.await.as_deref(), Some("desk.tail1234.ts.net"));
+            })
+        };
+        for _ in 0..100 {
+            let hangs_up = timeout(Duration::from_millis(1), get());
+            assert!(hangs_up.await.is_err());
         }
-        assert_eq!(asked, 1);
+        answers.send(true).unwrap();
+        for _ in 0..1000 {
+            assert_eq!(get().await.as_deref(), Some("desk.tail1234.ts.net"));
+        }
+        assert_eq!(asked.load(Relaxed), 1);
         if let Some((at, _)) = &mut *name.0.lock().await {
             *at = at.checked_sub(NAME_LASTS).unwrap();
         }
-        let other = name.get(async || Some("other.tail1234.ts.net".into()));
+        let other = name.get(async { Some("other.tail1234.ts.net".into()) });
         assert_eq!(other.await.as_deref(), Some("other.tail1234.ts.net"));
     }
 

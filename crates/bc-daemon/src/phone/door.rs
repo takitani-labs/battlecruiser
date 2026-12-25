@@ -57,7 +57,7 @@ pub struct Door {
     address: SocketAddr,
     place: Place,
     strangers: Strangers,
-    name: Arc<tailnet::Name>,
+    name: tailnet::Name,
 }
 
 type Strangers = Arc<Mutex<HashMap<IpAddr, usize>>>;
@@ -113,7 +113,7 @@ impl Door {
             address,
             place,
             strangers: Strangers::default(),
-            name: Arc::default(),
+            name: tailnet::Name::default(),
         }
     }
 
@@ -270,7 +270,7 @@ impl Door {
         if port != self.address.port().to_string() || asked.parse::<IpAddr>().is_ok() {
             return None;
         }
-        let name = self.name.get(tailnet::name).await?;
+        let name = self.name.get(tailnet::name()).await?;
         is(asked, &name).then(|| host.into())
     }
 
