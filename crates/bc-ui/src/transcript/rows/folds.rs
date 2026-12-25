@@ -29,16 +29,18 @@ impl Model {
             });
         }
         let told = !items.is_empty();
-        let mut visible = items.iter().filter(|i| !empty(i)).peekable();
+        let mut items: Vec<_> = items.iter().filter(|i| !empty(i)).collect();
+        // An agent can say something before it has read the message.
+        let before = items.iter().take_while(|i| notice(i)).count();
         if !turn.by_agent
-            && visible
-                .peek()
+            && items
+                .get(before)
                 .is_some_and(|i| matches!(i.content, Content::User(_)))
-            && let Some(first) = visible.next()
         {
-            self.item(first, rows);
+            for item in items.drain(..=before) {
+                self.item(item, rows);
+            }
         }
-        let items: Vec<_> = visible.collect();
         let answers: Vec<_> = items
             .iter()
             .filter(|i| matches!(i.content, Content::Text(_)))
@@ -213,6 +215,10 @@ fn goes_on(page: &Page, n: usize) -> bool {
 
 fn empty(item: &Item) -> bool {
     matches!(&item.content,Content::Thinking(text)|Content::Text(text) if text.trim().is_empty())
+}
+
+fn notice(item: &Item) -> bool {
+    matches!(item.content, Content::Notice(_))
 }
 
 fn regular_call(item: &Item) -> bool {

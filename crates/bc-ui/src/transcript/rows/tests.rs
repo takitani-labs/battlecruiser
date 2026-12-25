@@ -110,6 +110,9 @@ fn folds_and_exceptions_in_reading_order() {
         ("ucccbt", "ugt", "uwctz", "uwgctz"),
         ("uhccxct", "uhgct", "uwtz", "uwhgctz"),
         ("utt", "utt", "uwtz", "uwttz"),
+        // What the agent said before it read the message.
+        ("nnuct", "nnuct", "nnuwtz", "nnuwctz"),
+        ("nct", "nct", "wntz", "wnctz"),
     ] {
         let mut t = transcript(input);
         let mut m = Model::default();

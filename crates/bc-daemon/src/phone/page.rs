@@ -41,7 +41,7 @@ impl File {
             for sign in ["=>", "===", "!==", "&&", "||", "??"] {
                 out = out.replace(&format!(" {sign} "), sign);
             }
-            out = out.replace(") {", "){");
+            out = out.replace(") {", "){").replace("if (", "if(");
         }
         out.replace("{build}", build)
             .replace("{proto}", &bc_proto::PROTO.to_string())

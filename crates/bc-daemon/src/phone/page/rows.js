@@ -70,7 +70,11 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add) {
 	const items = all.filter((item) => !isEmpty(item));
 	if (outcome === "stopped" && !items.length) return;
 	if (by_agent) goesOn || add(`b${id}`, "divider", { text: `${agent} went on by itself` });
-	else if (items[0]?.content.user) single(items.shift(), view, add);
+	else {
+		// An agent can say something before it has read the message.
+		const at = items.findIndex(({ content }) => !content.notice);
+		for (const item of items.splice(0, items[at]?.content.user ? at + 1 : 0)) single(item, view, add);
+	}
 
 	const answers = items.filter(({ content }) => content.text);
 	const answer = answers.at(-1);
