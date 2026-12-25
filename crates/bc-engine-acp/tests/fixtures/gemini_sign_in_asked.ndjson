@@ -1,0 +1,8 @@
+{"open":{"agent":"gemini","resume":null,"model":null,"effort":null}}
+{"in":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}}
+{"do":{"message":"46c84ee1-d23d-4e21-8551-93217bdf7153","text":"SCENE HELLO x","pictures":[]}}
+{"raw":"\u001b[?1049h\u001b[2J\u001b[H\u001b[?1006l\u001b[?1002l\u001b[<u\u001b[?7hPlease visit the following URL to authorize the application:"}
+{"err":"Failed to authenticate with authorization code:request to https://oauth2.googleapis.com/token failed, reason: getaddrinfo EAI_AGAIN oauth2.googleapis.com"}
+{"err":""}
+{"err":"Failed to authenticate with user code. Retrying..."}
+{"exit":null}

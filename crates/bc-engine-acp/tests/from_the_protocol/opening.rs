@@ -309,3 +309,39 @@ fn a_default_that_the_agent_does_not_take_is_said() {
     let effort = "Grok did not go back to its default effort: not today";
     assert_eq!(refused(), [said(2, true, effort)]);
 }
+
+#[test]
+fn an_agent_that_waits_for_a_sign_in_is_given_up() {
+    let asks = b"\x1b[2JPlease visit the following URL to authorize the application:\n";
+    let signed_out = || {
+        ended(Failure::SignedOut {
+            command: "gemini".into(),
+        })
+    };
+    let begin = |agent: &str| {
+        let mut talk = Talk::new(json!({"agent":agent}));
+        talk.message(1);
+        talk
+    };
+    let mut talk = begin("gemini");
+    assert_eq!(talk.raw(asks), [signed_out(), unread(1)]);
+    assert_eq!(talk.raw(asks), []);
+    // It takes what we write for the code that it waits for.
+    talk.written();
+    assert_eq!(talk.message(2), [signed_out(), unread(2)]);
+    assert_eq!(talk.written(), [Value::Null; 0]);
+
+    let mut talk = begin("gemini");
+    talk.hello(json!({}));
+    assert_eq!(talk.raw(asks), [signed_out(), unread(1)]);
+
+    // Where it is not about the sign-in, or where the agent does not say it that way.
+    let mut talk = begin("gemini");
+    assert_eq!(talk.raw(b"Ignore file not found\n"), []);
+    talk.hello(json!({}));
+    assert_eq!(talk.answer(json!({"sessionId":"s"})), read(1));
+    assert_eq!(talk.raw(asks), []);
+    for agent in ["kimi", "grok", "antigravity", "opencode", "muse"] {
+        assert_eq!(begin(agent).raw(asks), [], "{agent}");
+    }
+}

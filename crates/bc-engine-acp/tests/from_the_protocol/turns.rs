@@ -110,17 +110,6 @@ fn errors_say_whom_they_are_about() {
             agent("407 Proxy Authentication Required"),
         ),
         (
-            // What its program says when nobody signed in at the page that it opened.
-            "gemini",
-            json!({"code":-32000,"message":"Authentication timed out after 5 minutes."}),
-            signed_out("gemini"),
-        ),
-        (
-            "gemini",
-            json!({"code":-32000,"message":"Failed to open browser: spawn xdg-open ENOENT"}),
-            signed_out("gemini"),
-        ),
-        (
             "gemini",
             json!({"code":500,"message":"disk quota exceeded"}),
             agent("disk quota exceeded"),

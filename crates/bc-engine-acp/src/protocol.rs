@@ -376,6 +376,11 @@ impl Protocol for Wire {
 
     fn line(&mut self, line: &[u8], cx: &mut Cx) {
         let Some(frame) = frame(line) else {
+            let asks = |words| String::from_utf8_lossy(line).contains(words);
+            if matches!(self.step, Step::Hello | Step::Open) && self.agent.asks.is_some_and(asks) {
+                let command = self.login.clone();
+                self.give_up(Failure::SignedOut { command }, cx);
+            }
             return;
         };
         let id = &frame["id"];

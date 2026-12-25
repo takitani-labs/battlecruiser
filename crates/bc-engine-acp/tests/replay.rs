@@ -95,6 +95,8 @@ fn replay(name: &str, garbage: bool) -> Vec<Step> {
         } else if !record["out"].is_null() {
             step.frame = record["out"].take();
             wire.line(step.frame.to_string().as_bytes(), &mut cx);
+        } else if let Some(line) = record["raw"].as_str() {
+            wire.line(line.as_bytes(), &mut cx);
         }
     }
     assert!(written.is_empty(), "{name}: {written:?}");

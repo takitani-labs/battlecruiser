@@ -161,7 +161,8 @@ fn arguments_and_environment_of_every_agent() {
                 "GOOGLE_GENAI_USE_VERTEXAI",
                 "GOOGLE_VERTEX_BASE_URL",
             ],
-            vec![],
+            // Without this it opens a page in the browser when nobody is signed in.
+            vec![("NO_BROWSER", "true")],
         ),
         (
             "opencode",
@@ -172,22 +173,24 @@ fn arguments_and_environment_of_every_agent() {
                 "OPENCODE_CONFIG",
                 "OPENCODE_API_KEY",
                 "ANTHROPIC_API_KEY",
-                "ANTHROPIC_BASE_URL",
                 "OPENAI_API_KEY",
-                "OPENAI_BASE_URL",
                 "OPENROUTER_API_KEY",
-                "A_NEW_SERVICE_API_KEY",
-                "AWS_ACCESS_KEY_ID",
-                "AWS_PROFILE",
-                "AZURE_RESOURCE_NAME",
+                "ZHIPU_API_KEY",
+                "ABLIT_KEY",
                 "CLOUDFLARE_API_TOKEN",
                 "COPILOT_GITHUB_TOKEN",
                 "GITLAB_TOKEN",
-                "GOOGLE_CLOUD_PROJECT",
+                "GOOGLE_API_KEY",
                 "HF_TOKEN",
             ],
             vec![
-                ("OPENCODE_CONFIG_CONTENT", r#"{"permission":"allow"}"#),
+                (
+                    "OPENCODE_CONFIG_CONTENT",
+                    concat!(
+                        r#"{"permission":"allow","disabled_providers":["amazon-bedrock","google-vertex","#,
+                        r#""google-vertex-anthropic","azure","azure-cognitive-services"]}"#
+                    ),
+                ),
                 ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
             ],
         ),
@@ -219,6 +222,66 @@ fn arguments_and_environment_of_every_agent() {
             assert_eq!(launch.env, expected, "{agent}");
         }
     }
+}
+
+/// Which of these variables OpenCode gets, with this in the file.
+fn kept(names: &[&str], file: &str, settings: &str) -> Vec<String> {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    write(person.join("bin/opencode"));
+    write(person.join(file));
+    fs::write(person.join(file), settings).unwrap();
+    let mut spec = spec(person, ".local/share/opencode");
+    spec.env = spec.env.into_iter().take(2).collect();
+    spec.env
+        .extend(names.iter().map(|name| (name.into(), "x".into())));
+    let env = engine("opencode").session(spec).unwrap().launch.env;
+    let name = |(name, _): (OsString, _)| name.into_string().unwrap();
+    let env = env.into_iter().map(name);
+    env.filter(|name| names.contains(&name.as_str())).collect()
+}
+
+#[test]
+fn what_a_command_of_opencode_needs_stays() {
+    let own = [
+        "STRIPE_API_KEY",
+        "MINE_API_KEY",
+        "OPENAI_API_KEY_OF_A_CLIENT",
+        "MY_HF_TOKEN",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "AZURE_RESOURCE_NAME",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "GOOGLE_CLOUD_PROJECT",
+        "GOOGLE_VERTEX_PROJECT",
+    ];
+    assert_eq!(kept(&own, "x", ""), own);
+}
+
+#[test]
+fn a_service_in_the_settings_of_opencode_gets_its_key() {
+    let settings = r#"{"provider":{
+        "own":{"options":{"apiKey":"{env:OPENROUTER_API_KEY}"}},
+        "other":{"options":{"apiKey":"{env:HF_TOKEN}"}}
+    }}"#;
+    let names = ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "HF_TOKEN"];
+    for file in [
+        ".config/opencode/opencode.json",
+        ".config/opencode/opencode.jsonc",
+        "opencode.json",
+        "project/opencode.json",
+        "project/opencode.jsonc",
+        "project/.opencode/opencode.json",
+        "project/.opencode/opencode.jsonc",
+    ] {
+        let left = kept(&names, file, settings);
+        assert_eq!(left, ["OPENROUTER_API_KEY", "HF_TOKEN"], "{file}");
+    }
+    assert_eq!(kept(&names, "project/notes.txt", settings), [""; 0]);
+    // Only where it is the whole name.
+    let longer = r#"{"apiKey":"{env:MY_HF_TOKEN}{env:HF_TOKEN_OF_MINE}"}"#;
+    assert_eq!(kept(&names, "opencode.json", longer), [""; 0]);
 }
 
 #[test]

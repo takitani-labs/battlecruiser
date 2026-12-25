@@ -3,7 +3,6 @@ use bc_engine::{
     Engine, Found, Launch, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::Failure;
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -86,11 +85,16 @@ impl Engine for Acp {
         let settings = mode.into_iter().chain(model).chain(effort).collect();
         let protocol = Wire::new(agent, paths, login, spec.resume, settings);
 
+        let folders = person.into_iter().chain(spec.cwd.ancestors());
+        let settings = folders.flat_map(|folder| agent.settings.iter().map(|at| folder.join(at)));
+        let settings: String = settings
+            .filter_map(|file| fs::read_to_string(file).ok())
+            .collect();
         let mut env = clean(spec.env, agent.vendor);
-        let key = |name: &OsStr| {
-            (agent.keys).is_some_and(|end| name.as_encoded_bytes().ends_with(end.as_bytes()))
-        };
-        env.retain(|(name, _)| !key(name));
+        env.retain(|(name, _)| {
+            let key = agent.keys.lines().find(|key| name == key);
+            key.is_none_or(|key| settings.contains(&format!("{{env:{key}}}")))
+        });
         if let Some((name, _)) = agent.homes.filter(|_| !default) {
             env.push((name.into(), spec.home.into_os_string()));
         }
