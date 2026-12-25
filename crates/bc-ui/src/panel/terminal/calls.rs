@@ -93,7 +93,10 @@ impl Terminal {
                 return false;
             }
             Err(error) => {
-                self.state = State::Failed(error.to_string());
+                self.state = match self.is_removed(cx) {
+                    true => State::None,
+                    false => State::Failed(error.to_string()),
+                };
                 self.clear();
                 return false;
             }

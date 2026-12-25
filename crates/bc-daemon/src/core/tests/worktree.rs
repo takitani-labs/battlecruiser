@@ -416,7 +416,7 @@ fn no_shell_starts_in_a_worktree_that_goes_or_is_gone() {
     c.exit();
     assert_eq!(said(&mut c), Err(goes.into()));
     c.apply(removed("fix-it"));
-    let gone = "Its worktree is removed. The next message brings it back.";
+    let gone = "The worktree is removed. The next message brings it back.";
     assert_eq!(said(&mut c), Err(gone.into()));
     c.call_as(1, send(2, A));
     c.apply(branch("fix-it"));

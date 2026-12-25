@@ -204,7 +204,7 @@ fn a_shell_in_a_worktree_keeps_it_while_it_runs_something_and_ends_with_it_other
         call: Do::Open(crate::terminal::SIZE),
     };
     let error = w.result(open).unwrap_err();
-    let why = "Its worktree is removed. The next message brings it back.";
+    let why = "The worktree is removed. The next message brings it back.";
     assert_eq!((error.code, &*error.message), (ErrorCode::Busy, why));
     home.write("a/script", "in m2\nout begin\nout read\nout done\neof");
     w.call(send(2, 1));

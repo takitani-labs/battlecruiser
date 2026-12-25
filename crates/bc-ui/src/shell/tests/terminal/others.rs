@@ -1,6 +1,6 @@
 //! A terminal beside the other tabs of the panel.
 
-use super::super::changes::{all, changed, diff};
+use super::super::changes::{all, changed, diff, worktree};
 use super::super::subagents::{agent, inside};
 use super::*;
 use crate::panel::{changes::Changes, subagents::Subagents};
@@ -21,6 +21,41 @@ impl Fixture {
             }
         }
     }
+}
+
+#[gpui::test]
+fn the_shell_of_a_removed_worktree_says_what_brings_it_back(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = window(cx, TILED);
+    let removed = Some((
+        "The worktree is removed".to_owned(),
+        "The next message brings it back.".to_owned(),
+        None,
+    ));
+    let offers = |cx: &mut VisualTestContext| {
+        let view = app.terminal(cx);
+        view.read_with(cx, |view, cx| {
+            let (title, body, label) = view.offers(cx)?;
+            Some((title.to_owned(), body.to_owned(), label))
+        })
+    };
+    app.has(worktree("x", true), cx);
+    host.broken = Some("removed");
+    key(cx, OPEN);
+    host.serve(&app, cx);
+    assert_eq!(offers(cx), removed);
+    assert!(cx.debug_bounds("start shell").is_none());
+    // Whoever tries all the same gets the same answer.
+    key(cx, "enter");
+    host.serve(&app, cx);
+    assert_eq!(offers(cx), removed);
+    // It is back, and nobody has to find that out by trying.
+    host.broken = None;
+    app.has(worktree("x", false), cx);
+    assert_eq!(offers(cx).unwrap().2, Some("Start a shell"));
+    assert!(cx.debug_bounds("start shell").is_some());
+    key(cx, "enter");
+    host.serve(&app, cx);
+    assert_eq!(offers(cx), None);
 }
 
 #[gpui::test]

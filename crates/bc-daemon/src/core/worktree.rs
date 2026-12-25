@@ -2,7 +2,7 @@ use super::*;
 
 const WORKS: &str = "An agent still works in this worktree.";
 const GOES: &str = "This worktree is already being removed.";
-const GONE: &str = "Its worktree is removed. The next message brings it back.";
+const GONE: &str = "The worktree is removed. The next message brings it back.";
 
 /// A thread that waits for its worktree. The database has nothing of it yet.
 pub(super) struct Starting {

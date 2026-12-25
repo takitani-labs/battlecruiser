@@ -139,10 +139,13 @@ impl View for Terminal {
         }
         let focus = &self.focus;
         self.watching = vec![
-            cx.subscribe(&self.store, |this, store, event, cx| {
-                if *event == StoreEvent::Link && *store.read(cx).link() == Link::Online {
+            cx.subscribe(&self.store, |this, store, event, cx| match event {
+                StoreEvent::Link if *store.read(cx).link() == Link::Online => {
                     this.attach(false, cx);
                 }
+                // Its worktree can have come back.
+                StoreEvent::Threads if this.state == State::None => cx.notify(),
+                _ => {}
             }),
             cx.on_focus(focus, window, Self::refocus),
             cx.on_blur(focus, window, Self::refocus),
@@ -229,6 +232,13 @@ impl Terminal {
         }
     }
 
+    /// The daemon starts nothing in it until a message has brought it back.
+    fn is_removed(&self, cx: &App) -> bool {
+        let thread = self.store.read(cx).thread(self.id);
+        let worktree = thread.and_then(|t| t.worktree.as_ref());
+        worktree.is_some_and(|w| w.removed)
+    }
+
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_live() {
             self.attach(true, cx);
@@ -236,18 +246,30 @@ impl Terminal {
         self.focus.focus(window, cx);
     }
 
-    /// In the place of the screen.
-    fn offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = cx.palette();
-        let (title, body, label, color) = match &self.state {
+    /// What stands in the place of the screen, and what the button there says.
+    pub fn offers(&self, cx: &App) -> Option<(&str, &str, Option<&'static str>)> {
+        Some(match &self.state {
+            State::None if self.is_removed(cx) => (
+                "The worktree is removed",
+                "The next message brings it back.",
+                None,
+            ),
             State::None => (
                 "No shell runs here",
                 "It starts in the folder of the thread, and stays until you end it.",
-                "Start a shell",
-                p.text_2,
+                Some("Start a shell"),
             ),
-            State::Failed(why) => ("The shell did not start", &**why, "Try again", p.fault),
+            State::Failed(why) => ("The shell did not start", why, Some("Try again")),
             _ => return None,
+        })
+    }
+
+    fn offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = cx.palette();
+        let (title, body, label) = self.offers(cx)?;
+        let color = match self.state {
+            State::Failed(_) => p.fault,
+            _ => p.text_2,
         };
         let info = div()
             .w(px(420.))
@@ -257,7 +279,7 @@ impl Terminal {
             .items_center()
             .text_center()
             .child(icon(ABOUT.icon, 48., color))
-            .child(div().mt(px(16.)).heading().child(title))
+            .child(div().mt(px(16.)).heading().child(title.to_owned()))
             .child(
                 div()
                     .mt(px(8.))
@@ -265,7 +287,7 @@ impl Terminal {
                     .text_color(p.text_2)
                     .child(body.to_owned()),
             )
-            .child(
+            .children(label.map(|label| {
                 action("start shell", Look::Primary, cx)
                     .debug_selector(|| "start shell".into())
                     .mt(px(24.))
@@ -273,8 +295,8 @@ impl Terminal {
                     .px(px(16.))
                     .child(label)
                     .child(keycap_on_primary("Enter", true, cx))
-                    .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
-            );
+                    .on_click(cx.listener(|this, _, window, cx| this.start(window, cx)))
+            }));
         let offer = div()
             .absolute()
             .inset_0()

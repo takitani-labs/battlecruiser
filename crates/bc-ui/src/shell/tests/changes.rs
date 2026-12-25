@@ -53,7 +53,7 @@ pub fn diff(text: &str) -> Reply {
     Reply::Diff { part, text }
 }
 
-fn worktree(branch: &str, removed: bool) -> Option<Worktree> {
+pub fn worktree(branch: &str, removed: bool) -> Option<Worktree> {
     Some(Worktree {
         branch: Some(branch.into()),
         base: Some("master".into()),
@@ -141,7 +141,7 @@ impl Fixture {
         self.push(ServerMsg::Change(change), cx);
     }
 
-    fn has(&self, worktree: Option<Worktree>, cx: &mut VisualTestContext) {
+    pub fn has(&self, worktree: Option<Worktree>, cx: &mut VisualTestContext) {
         let thread = Thread {
             worktree,
             ..thread(1)
