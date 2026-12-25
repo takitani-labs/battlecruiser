@@ -720,8 +720,13 @@ fn why_a_worktree_stayed_reaches_who_has_gone_on(cx: &mut TestAppContext) {
         app.opened(TWO, long(TWO), cx);
         app.fails(id, WHY, cx);
         assert_eq!(app.fault(cx), None);
+        // It stays for the next time, with a draft or without.
+        for _ in 0..2 {
+            key(cx, "ctrl-1");
+            assert_eq!(app.fault(cx), note);
+            key(cx, "ctrl-2");
+        }
         key(cx, "ctrl-1");
-        assert_eq!(app.fault(cx), note);
         // The daemon has a draft for this thread.
         let draft = ServerMsg::Draft {
             place: Place::Thread(ONE),
