@@ -440,7 +440,22 @@ fn five_thousand_items_come_by_the_page_and_in_one_turn(cx: &mut TestAppContext)
     key(cx, &format!("{KEY} enter"));
     let turn = TurnId(2000);
     let mut all = inside(2000, None).page.items[..1].to_vec();
-    all.extend((3000..7999).map(|id| text(turn, id)));
+    // Nine calls, which make one row, and a text.
+    let step = |id: i64| {
+        let mut item = text(turn, id);
+        if id % 10 != 8 {
+            item.content = Content::Tool(Tool {
+                name: "Bash".into(),
+                kind: ToolKind::Command,
+                label: "Read a page".into(),
+                detail: String::new(),
+                note: String::new(),
+                changed: None,
+            });
+        }
+        item
+    };
+    all.extend((3000..7999).map(step));
     let newest = |cx: &mut VisualTestContext| {
         let mut t = inside(2000, None);
         t.page.items = vec![];
@@ -455,7 +470,7 @@ fn five_thousand_items_come_by_the_page_and_in_one_turn(cx: &mut TestAppContext)
         let open = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
         open.read_with(cx, |t, _| t.len())
     };
-    assert_eq!(rows(cx), 200);
+    assert_eq!(rows(cx), 40);
     let older = |cx: &mut VisualTestContext, before: i64| {
         let thread = ThreadId(2000);
         let reply = Reply::Older(page(&all, before));
@@ -464,8 +479,8 @@ fn five_thousand_items_come_by_the_page_and_in_one_turn(cx: &mut TestAppContext)
     // Home goes to the first of what is here, and the one before it comes in above.
     key(cx, "home");
     older(cx, 7799);
-    assert_eq!(rows(cx), 400);
-    assert_eq!(app.place(cx).0, 200);
+    assert_eq!(rows(cx), 80);
+    assert_eq!(app.place(cx).0, 40);
     key(cx, "up up up");
     let at = app.place(cx);
     // Out of sight it lets go of both pages, and it comes back to the same line.
@@ -476,14 +491,14 @@ fn five_thousand_items_come_by_the_page_and_in_one_turn(cx: &mut TestAppContext)
     key(cx, KEY);
     assert_eq!(app.place(cx), at);
     newest(cx);
-    assert_eq!((app.place(cx), rows(cx)), (at, 400));
+    assert_eq!((app.place(cx), rows(cx)), (at, 80));
     older(cx, 7799);
-    assert_eq!((app.place(cx), rows(cx)), (at, 400));
+    assert_eq!((app.place(cx), rows(cx)), (at, 80));
     for before in (3199..7600).rev().step_by(200) {
         key(cx, "home");
         older(cx, before);
     }
-    assert_eq!(rows(cx), 5000);
+    assert_eq!(rows(cx), 1001);
     key(cx, "home");
     assert_eq!(app.place(cx).0, 0);
     assert!(app.asked().is_empty());
