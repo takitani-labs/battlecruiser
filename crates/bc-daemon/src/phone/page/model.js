@@ -98,6 +98,6 @@ export function label({ state, unseen, since, returned }, now) {
 		if (until === null) return say("Limit", "");
 		return until > now ? say(`Limit ${clock(until, now)}`, "") : say("Limit over", "idle");
 	}
-	const ink = { approval: "ask", question: "ask", failed: "fault", background: unseen ? "" : "muted" }[what] ?? "muted";
+	const ink = { approval: "ask", question: "ask", failed: "fault" }[what] ?? (bold ? "" : "muted");
 	return say(`${what[0].toUpperCase()}${what.slice(1)} ${time}`, ink);
 }

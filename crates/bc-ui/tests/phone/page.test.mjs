@@ -164,6 +164,34 @@ test("a thread follows its end, stays put when scrolled up, and loads what came 
   assert.deepEqual(asked("older")[0], { thread: 7, before: 2000 });
   $("end").click();
   assert.equal(talk.scrollTop, talk.scrollHeight - 500);
+  talk.onscroll();
+
+  // A slow finger moves a little at a time, while the agent writes.
+  for (let i = 1; i <= 3; i++) {
+    talk.scrollTop -= 15;
+    talk.onscroll();
+    push({ append: { thread: 7, item: 3002, at: 12 + i, text: "." } });
+    await until(() => rows.find("div.answer", `you${".".repeat(i)}`));
+    assert.equal(talk.scrollTop, talk.scrollHeight - 500 - 15 * i);
+  }
+  talk.scrollTop += 10;
+  talk.onscroll();
+  await until(() => talk.scrollTop === talk.scrollHeight - 500);
+  assert.equal($("end").hidden, true);
+});
+
+test("what counts goes on without taking anything away", async () => {
+  const stop = $("status").find("button", "Stop");
+  change({ items: [item(3003, 3000, tool("Build it"), { status: "running", at: Date.now(), parts: [{ format: "output", bytes: 1, total: 1, file: null }] })] });
+  (await until(() => $("rows").find("button.call", "Build it"))).click();
+  (await until(() => $("rows").find("button.more", "Show 460 lines"))).click();
+  const before = $("status").textContent;
+  await until(() => $("status").textContent !== before);
+  assert.equal($("status").find("button", "Stop"), stop);
+  assert($("rows").find("div.body", "line 200\n"));
+  $("rows").find("button.open").click();
+  stop.click();
+  assert.deepEqual(asked("stop"), [{ thread: 7, force: false }]);
 });
 
 test("a call opens into its body, with the end of what a program printed", async () => {
@@ -212,8 +240,22 @@ test("hostile text stays text", async () => {
   const names = [...answer.all()].map((el) => el.name);
   assert(!names.includes("img") && !names.includes("script"));
   const links = [...$("rows").all()].filter((el) => el.name === "a");
-  assert(links.length > 0 && links.every((a) => a.href.startsWith("https://evil.example/") && a.rel === "noreferrer noopener" && a.target === "_blank"));
+  assert(links.length > 0 && links.every((a) => a.href.startsWith("https://evil.example/") && a.rel === "noreferrer" && a.target === "_blank"));
   assert.match(answer.textContent, /bank\.example evil\.example/);
+});
+
+test("what came before loads also when all of it fits on the screen", async () => {
+  const [before, was] = [asked("older").length, transcript];
+  transcript = { page: { turns: [], items: [item(2999, null, { text: "Alone" })], more: true }, live };
+  $("back").click();
+  $("threads").children.at(-1).click();
+  await until(() => $("rows").children.length > 40 && $("rows").find("div.answer", "Alone"));
+  assert(asked("older").length > before);
+  assert.equal($("talk").scrollTop, $("talk").scrollHeight - 500);
+  transcript = was;
+  $("back").click();
+  $("threads").children[0].click();
+  await until(() => $("rows").find("div.message", "Message 2190"));
 });
 
 test("the end of a turn is seen by who has it in front of them", async () => {

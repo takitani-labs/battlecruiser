@@ -220,8 +220,12 @@ test("a connection that died while the phone slept is found out", async () => {
   await settle();
   assert.equal(it.timers.size, 0);
   it.pass(60_000);
-  it.check(30_000);
-  it.pass(3000);
+  // The page asks again and again while an agent works.
+  for (let i = 0; i < 3; i++) {
+    it.check(30_000);
+    assert.equal(it.heard.at(-1), "push");
+    it.pass(1000);
+  }
   assert.equal(it.heard.at(-1), "lost");
   it.pass(500);
   assert.equal(it.sockets.length, 2);

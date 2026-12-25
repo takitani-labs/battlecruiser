@@ -224,7 +224,7 @@ function entity(all, decimal, hex, name) {
 }
 const ESCAPES = new RegExp(`${ESCAPE}|${ENTITY}`, "gi");
 const plain = (text) => text.replace(ESCAPES, (all, escaped, ...rest) => escaped ?? entity(all, ...rest));
-const address = (text) => (/^(?:https?|mailto):./i.test(text) && !/[\0-\x1f\x7f-\x9f]/.test(text) ? text : null);
+const address = (text) => (/^(?:https?|mailto):./i.test(text) ? text : null);
 const name = (label) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 const match = (pattern, text, at) => {
@@ -427,7 +427,7 @@ function addresses(runs, out) {
 /** Reads a text that grew. `keep` of the blocks that were `shown` stay, and the `fresh` ones follow. */
 export function grow({ source = "", blocks = [] }, text) {
 	// Only the last two can change, unless a definition far below turns earlier text into a link.
-	const keep = text.startsWith(source) && !text.includes("]:") ? Math.max(0, blocks.length - 2) : 0;
+	const keep = text.startsWith(source) && !/^[\s>*+\d.)-]*\[[^\]\n]*\]:/m.test(text) ? Math.max(0, blocks.length - 2) : 0;
 	const from = keep && blocks[keep].at;
 	const fresh = parse(text.slice(from)).map((block) => ({ ...block, at: block.at + from }));
 	return { source: text, keep, fresh, blocks: [...blocks.slice(0, keep), ...fresh] };

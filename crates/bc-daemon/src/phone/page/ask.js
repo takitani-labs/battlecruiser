@@ -6,12 +6,14 @@ import { visible } from "./rows.js";
 const picked = ({ multi }, { picks, own }) => (own.trim() ? [...(multi ? picks : []), own] : picks);
 
 /** What the person did on the card of `ask` so far. */
-export const begin = ({ ask }) => ({ at: 0, parts: ask.questions?.map(() => ({ picks: [], own: "" })), since: performance.now(), turn: 0 });
+export const begin = ({ id, ask }) => ({ at: 0, parts: ask.questions?.map((_, i) => ({ picks: [], own: sessionStorage[`${id}.${i}`] ?? "" })), since: performance.now(), turn: 0 });
 
 /** `answer(what)` sends it, and `later()` draws the card again. */
-export function card({ ask: { approval, questions } }, state, others, answer, later) {
+export function card({ id, ask: { approval, questions } }, state, others, answer, later) {
 	const button = (name, text, onclick, disabled = state.busy) =>
 		h(name, { disabled }, text, {
+			// The keyboard stays, so that nothing moves away from under the finger.
+			onmousedown: (event) => event.preventDefault(),
 			onclick() {
 				// What appears under a finger was not chosen by it.
 				if (performance.now() - state.since < 400) return;
@@ -46,7 +48,7 @@ export function card({ ask: { approval, questions } }, state, others, answer, la
 	const next = button("button", last ? "Answer" : "Next", () => go(1), none());
 	const own = h("textarea", { rows: 1, placeholder: "Something else", value: part.own });
 	own.oninput = () => {
-		part.own = own.value;
+		sessionStorage[`${id}.${state.at}`] = part.own = own.value;
 		next.disabled = none();
 	};
 	return h("div", questions.length > 1 && h("small", `Question ${state.at + 1} of ${questions.length}`), h("strong", question.header), h("p", question.text),

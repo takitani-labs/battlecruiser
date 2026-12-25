@@ -4,7 +4,8 @@
 const NOTHING = { text: "", pictures: [] };
 const LONGEST = 1024 * 1024;
 
-const same = (a, b) => JSON.stringify([a.text, a.pictures.map(({ id }) => id)]) === JSON.stringify([b.text, b.pictures.map(({ id }) => id)]);
+const essence = ({ text, pictures }) => JSON.stringify([text, pictures.map(({ id }) => id)]);
+const same = (a, b) => essence(a) === essence(b);
 const without = (list, others) => list.filter(({ id }) => !others.some((other) => other.id === id));
 
 /** One prompt after the other. */

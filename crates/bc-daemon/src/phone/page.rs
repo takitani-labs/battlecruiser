@@ -23,15 +23,18 @@ impl File {
         let mut out = String::with_capacity(self.text.len());
         for line in lines.filter(|line| !line.starts_with("//") && !line.starts_with("/**")) {
             out.push_str(line);
-            if !line.ends_with(['{', '(', '[', ',', ';']) {
+            if !line.is_empty() && !line.ends_with(['{', '(', '[', ',', ';']) {
                 out.push('\n');
             }
         }
         if self.kind == CSS {
+            for sign in [":", ";", ","] {
+                out = out.replace(&format!("{sign} "), sign);
+            }
             out = out
-                .replace(": ", ":")
-                .replace("; ", ";")
-                .replace(" { ", "{");
+                .replace(" { ", "{")
+                .replace(" > ", ">")
+                .replace('\n', "");
         }
         out.replace("{build}", build)
             .replace("{proto}", &bc_proto::PROTO.to_string())
@@ -109,7 +112,7 @@ mod tests {
 
     #[test]
     fn the_page_is_small() {
-        let size = |file: &File| file.text("0123456789abcdef").len();
+        let size = |file: &File| file.text("18f457550885dec9-47f6188").len();
         let all = FILES.iter().map(size).sum::<usize>() + size(&APP) + size(&PAIR);
         assert!(all < 60_000, "{all}");
     }

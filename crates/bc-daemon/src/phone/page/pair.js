@@ -2,17 +2,12 @@
 
 const [form, field, why] = ["pair", "code", "why"].map((id) => document.getElementById(id));
 
-const WRONG = {
-	403: "This code is wrong. Type it again.",
-	410: "This code no longer works. Ask for a new one in the window.",
-};
-
 async function pair() {
 	why.textContent = "";
 	try {
-		const { ok, status } = await fetch("/pair", { method: "POST", body: field.value });
-		if (ok) location.replace("/");
-		else why.textContent = WRONG[status] ?? "That did not work. Try again.";
+		const answer = await fetch("/pair", { method: "POST", body: field.value });
+		if (answer.ok) location.replace("/");
+		else why.textContent = await answer.text();
 	} catch {
 		why.textContent = "There is no connection to the computer. Is Tailscale on?";
 	}

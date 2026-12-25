@@ -53,7 +53,7 @@ class Line extends WebSocket {
   }
 }
 
-const location = { host, hash: `#${code}`, went: [], reload: () => location.went.push("again"), replace: (to) => location.went.push(to) };
+const location = { host, hash: `#${code}`, went: [], replace: (to) => location.went.push(to) };
 const strange = await get("/");
 assert.equal(strange.status, 401);
 const pairing = await strange.text();
@@ -95,5 +95,5 @@ await until(() => !$("status").children.length);
 console.log("sent");
 
 await until(() => location.went.length === 2);
-assert.deepEqual(location.went, ["/", "again"]);
+assert.deepEqual(location.went, ["/", "/"]);
 process.exit();

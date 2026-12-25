@@ -197,7 +197,7 @@ export const visible = (text) => text.replace(HIDDEN, (c) => `\\u{${c.codePointA
 /** Opens what would fold under the eyes of somebody who reads it. `before` has the keys that were on the screen. */
 export function protect(before, rows, open, following) {
 	if (!before.size || (following && ![...before].some((key) => key[0] === "c" && open.has(key)))) return false;
-	const first = [...before].reduce((least, key) => (key[0] === "p" ? least : Math.min(least, key.slice(1))), Infinity);
+	const first = Math.min(...[...before].filter((key) => key[0] !== "p").map((key) => key.slice(1)));
 	const fresh = rows.filter(({ key }) => /^[gw]/.test(key) && !before.has(key) && key.slice(1) >= first);
 	for (const { key } of fresh) open.add(key);
 	return fresh.length > 0;

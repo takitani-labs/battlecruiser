@@ -29,7 +29,6 @@ export function age(ms) {
 /** "14:32" today, "Mon 14:32" up to six days away, "24 Dec 14:32" beyond. */
 export function clock(at, now) {
 	const [a, b] = [new Date(at), new Date(now)];
-	if (isNaN(a) || isNaN(b)) return "";
 	const midnight = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 	const days = Math.abs(midnight(a) - midnight(b)) / DAY;
 	const time = a.toTimeString().slice(0, 5);

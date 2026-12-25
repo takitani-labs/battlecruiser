@@ -2,7 +2,7 @@
 // the person writes.
 
 import { begin, card } from "./ask.js";
-import { diff, fill, h, markdown, picture } from "./dom.js";
+import { diff, fill, h, markdown } from "./dom.js";
 import { bytes, clock, count, running, took } from "./format.js";
 import { connect } from "./link.js";
 import { append, apply, fold, label, matches, oldest, order, prepend, reopen } from "./model.js";
@@ -50,7 +50,7 @@ const link = connect(() => new WebSocket(`ws://${location.host}/talk`), { proto:
 	async failed() {
 		this.lost();
 		const page = await fetch("/").catch(() => null);
-		if (page?.status === 401) location.reload();
+		if (page?.status === 401) location.replace("/");
 	},
 	push(what, value) {
 		PUSH[what]?.(value);
@@ -90,9 +90,8 @@ async function follow(thread) {
 	if (answer?.Ok) {
 		opening = false;
 		const all = reopen(held.get(thread), answer.Ok.opened);
-		held.delete(thread);
+		if (held.size > 8) held.clear();
 		held.set(thread, all);
-		if (held.size > 8) held.delete(held.keys().next().value);
 		write.load(thread);
 	}
 	later();
@@ -129,9 +128,10 @@ function draw() {
 	frame = 0;
 	$.offline.hidden = connected;
 	const now = Date.now();
-	const goes = here ? drawThread(now) : drawList(now);
-	if (goes) link.check(30_000);
-	tick = setTimeout(later, goes ? 1000 : 60_000);
+	const says = here ? drawThread(now) : drawList(now);
+	const counts = /\ds\b/.test(says);
+	if (counts) link.check(30_000);
+	tick = setTimeout(later, counts ? 1000 : 60_000);
 }
 
 const name = (map, id) => shell[map].get(id)?.name ?? "";
@@ -171,14 +171,17 @@ function drawThread(now) {
 	const goes = all && status(all, agent(account), now);
 	$.title.textContent = thread?.title;
 	$.about.textContent = [name("projects", thread?.project), name("accounts", account)].filter(Boolean).join(", ");
-	$.older.textContent = trouble || (all && !all.page.more ? "" : "Loading");
-	if (all) steady(() => drawRows(all, now));
-	fill($.status, goes ? [{ key: 0, ...goes }] : [], ({ text, detail, stop }) =>
-		h("div", h("span", text), h("small", detail), stop && h("button", "Stop", { onclick: () => link.call({ stop: { thread: here, force: false } }) })));
+	steady(() => {
+		$.older.textContent = trouble || (all && !all.page.more ? "" : "Loading");
+		if (all) drawRows(all, now);
+	});
+	const { text, detail, stop } = goes ?? {};
+	fill($.status, [{ key: 0, text, detail }, { key: 1, stop }].slice(0, goes ? 1 + stop : 0), ({ stop, text, detail }) =>
+		stop ? h("button", "Stop", { onclick: () => link.call({ stop: { thread: here, force: false } }) }) : h("div", h("span", text), h("small", detail)));
 	drawAsk(all?.live.asks ?? []);
 	drawDraft(agent(account));
 	see(thread, all?.page.turns.at(-1));
-	return goes;
+	return text;
 }
 
 const more = (left, onclick) => left && h("button.more", { onclick }, `Show ${left} more`);
@@ -226,7 +229,7 @@ function drawRows(all, now) {
 	if (protect(new Set($.rows.held?.keys()), next, open, following)) next = rows(all, view);
 	for (const row of next) {
 		const { status, at, ended } = row.item ?? {};
-		if (row.kind === "call") row.time = status === "running" ? running(now - at) : ended - at >= 1000 ? took(ended - at) : "";
+		if (row.kind === "call") row.time = status === "running" ? !row.open && running(now - at) : ended - at >= 1000 ? took(ended - at) : "";
 	}
 	for (const { request, prompt } of write.waiting(here))
 		if (!all.live.pending.some((one) => one.request === request)) next.push({ key: `p${request}`, kind: "message", prompt, pending: "here" });
@@ -246,12 +249,17 @@ function steady(change) {
 	if (now) talk.scrollTop += top(now.el) - before;
 	end();
 	$.end.hidden = following;
+	earlier();
 }
+let last = 0;
 talk.onscroll = () => {
-	following = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
+	// Whoever pulls away from the end is let go at once.
+	const [was, near] = [following, talk.scrollTop < last ? 2 : 40];
+	last = talk.scrollTop;
+	following = talk.scrollHeight - last - talk.clientHeight < near;
 	$.end.hidden = following;
 	earlier();
-	if (following) later();
+	if (following && !was) later();
 };
 $.end.onclick = () => {
 	following = true;
@@ -271,7 +279,6 @@ async function earlier() {
 	if (!answer?.Ok) return;
 	prepend(all, answer.Ok.older);
 	draw();
-	earlier();
 }
 
 // A part of a call is asked for when somebody opens it.
@@ -304,7 +311,8 @@ function image(id, small) {
 	const key = id + small;
 	const get = async () => {
 		const answer = await link.call({ picture: { id, small } });
-		if (answer?.Ok) return picture(answer.Ok.data);
+		// A browser looks at the bytes to learn which kind of picture it is.
+		if (answer?.Ok) return `data:image/png;base64,${answer.Ok.data}`;
 		pictures.delete(key);
 	};
 	if (!pictures.has(key)) pictures.set(key, get());
@@ -335,12 +343,15 @@ function drawAsk([ask, ...others]) {
 		else if (said.Err && said.Err.code !== "gone") state.why = said.Err.message;
 		later();
 	};
+	const at = ask && `${ask.id}.${state.at}`;
+	if ($.ask.at !== at) [$.ask.at, $.ask.scrollTop] = [at, 0];
 	fill($.ask, ask ? [{ key: ask.id, others: others.length, ...state }] : [], () => card(ask, state, others.length, answer, later));
 }
 
 const grow = () => {
 	$.text.style.height = "auto";
 	$.text.style.height = `${$.text.scrollHeight + 2}px`;
+	end();
 };
 let saving = 0;
 function drawDraft(agent) {

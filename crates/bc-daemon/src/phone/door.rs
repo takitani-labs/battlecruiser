@@ -282,10 +282,13 @@ impl Door {
         let token = match paired.await {
             Ok(Paired::Token(token)) => token,
             Ok(Paired::Wrong) => {
-                return say(StatusCode::FORBIDDEN, "This is not the code. Look again.");
+                return say(
+                    StatusCode::FORBIDDEN,
+                    "This is not the code. Type it again.",
+                );
             }
             Ok(Paired::NoCode) => {
-                let why = "This code does not work any more. Ask for a new one on your computer.";
+                let why = "This code no longer works. Ask for a new one in the window.";
                 return say(StatusCode::GONE, why);
             }
             Err(_) => return say(StatusCode::SERVICE_UNAVAILABLE, "Try again in a moment."),

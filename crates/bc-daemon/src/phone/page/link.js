@@ -60,6 +60,7 @@ export function connect(open, hello, on) {
 		if (!socket) return begin();
 		if (!heard || Date.now() - heard < after) return;
 		const asked = socket;
+		heard = Date.now();
 		wait(3000, () => asked === socket && lose());
 		if (await call({ close: { thread: 0 } })) clearTimeout(timer);
 	};

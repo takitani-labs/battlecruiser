@@ -41,7 +41,7 @@ const inline = (runs) =>
 		const to = run.link && lead(run.text, run.link);
 		if (!to) return el;
 		const host = runs[i + 1]?.link !== run.link && to.host;
-		return [h("a", { href: to.href, target: "_blank", rel: "noreferrer noopener" }, el), host && h("small", ` ${host}`)];
+		return [h("a", { href: to.href, target: "_blank", rel: "noreferrer" }, el), host && h("small", ` ${host}`)];
 	});
 
 const DRAW = {
@@ -65,15 +65,5 @@ export function markdown(el, text) {
 }
 
 /** A diff with a colour for what came and what went. */
-export function diff(text) {
-	const parts = [];
-	for (const line of text.split("\n")) {
-		const name = { "+": ".add", "-": ".del", "@": ".hunk" }[line[0]] ?? "";
-		if (parts.at(-1)?.name === name) parts.at(-1).lines.push(line);
-		else parts.push({ name, lines: [line] });
-	}
-	return parts.map(({ name, lines }) => h(`div${name}`, lines.join("\n")));
-}
-
-/** The address of a picture that came in base64. A browser looks at the bytes to learn which kind of picture it is. */
-export const picture = (data) => `data:image/png;base64,${data}`;
+export const diff = (text) =>
+	text.split("\n").map((line) => h(`div${{ "+": ".add", "-": ".del", "@": ".hunk" }[line[0]] ?? ""}`, line || "\n"));
