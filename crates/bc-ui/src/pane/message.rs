@@ -404,6 +404,7 @@ impl Pane {
 
     pub(super) fn edit(&mut self, place: Place, text: Rope, cx: &mut Context<Self>) {
         self.local.entry(place).or_default().draft.edit(text);
+        self.keep_config(cx);
         self.forget_refusal();
         cx.notify();
         if matches!(self.close, Close::Waiting { .. }) {
@@ -643,7 +644,7 @@ impl Pane {
                     {
                         format!(
                             "This thread now runs on {}. Send again to use it.",
-                            account.name
+                            store.label(account)
                         )
                     }
                     // With what comes back it is another message.

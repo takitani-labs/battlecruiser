@@ -34,7 +34,7 @@ impl Model {
                 .is_some_and(|i| matches!(i.content, Content::User(_)))
             && let Some(first) = visible.next()
         {
-            self.item(first, turn.account, rows);
+            self.item(first, rows);
         }
         let items: Vec<_> = visible.collect();
         let answers: Vec<_> = items
@@ -113,7 +113,7 @@ impl Model {
                     if (!folded && (!closed || call.status == Status::Failed))
                         || (call.status == Status::Running && (turn.end.is_some() || agent(call)))
                     {
-                        self.item(call, turn.account, rows);
+                        self.item(call, rows);
                     }
                 }
                 rest = next;
@@ -125,7 +125,7 @@ impl Model {
                         Content::User(_) | Content::Notice(_) | Content::Tool(_)
                     )
                 {
-                    self.item(item, turn.account, rows);
+                    self.item(item, rows);
                 }
                 rest = tail;
             }

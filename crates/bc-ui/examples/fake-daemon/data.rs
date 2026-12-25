@@ -650,6 +650,14 @@ fn write(world: &mut World, id: ThreadId, account: usize, since: Millis, rows: u
         }
         2 => {
             pen.turn("Rotate the staging password.");
+            pen.agent(
+                "Find where the password is used",
+                "Explore",
+                Status::Running,
+                |pen| {
+                    pen.read("deploy/staging.env", 12);
+                },
+            );
             let command = "psql \"$STAGING_URL\" -c \"alter role app with password :new\"";
             let call = tool(
                 "Bash",

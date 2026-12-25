@@ -24,8 +24,8 @@ fn the_defaults_are_those_of_the_budgets() {
     let script = options.script();
     for step in [
         "idle:10000",
-        "scroll:120:300:200:-240",
-        "scroll:120:300:200:240",
+        "scroll:120:300:300:-240",
+        "scroll:120:300:300:240",
         "scroll:600:300:300:160",
     ] {
         assert!(

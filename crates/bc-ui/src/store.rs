@@ -23,7 +23,6 @@ pub struct Store {
     accounts: BTreeMap<AccountId, Account>,
     projects: BTreeMap<ProjectId, Project>,
     tints: HashMap<ProjectId, usize>,
-    /// The accounts belong to more than one agent.
     several: bool,
     threads: HashMap<ThreadId, Thread>,
     /// Until the daemon has looked, nothing.

@@ -338,6 +338,59 @@ fn a_project_without_threads_starts_like_the_last_thread_of_any(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn what_somebody_writes_in_a_project_stays_on_its_account(cx: &mut TestAppContext) {
+    for begun in ["typed", "pasted", "stored"] {
+        let mut shell = shell();
+        shell.threads.truncate(1);
+        shell.threads[0].project = ProjectId(9);
+        shell.threads[0].returned = 7;
+        shell.threads[0].config = config(2);
+        let mut project = shell.projects[0].clone();
+        let mut ui = Ui::new(cx, shell);
+        ui.show(NEW);
+        ui.draft(if begun == "stored" { "hi" } else { "" });
+        match begun {
+            "typed" => ui.keys("h i"),
+            "pasted" => ui.paste_picture(1, "ctrl-v"),
+            _ => {}
+        }
+        // An agent elsewhere finishes, and its answer is read.
+        ui.push(ServerMsg::Thread(Thread {
+            project: ProjectId(9),
+            returned: 8,
+            ..thread(TWO)
+        }));
+        ui.show(Showing::Thread(TWO));
+        ui.show(NEW);
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+        // Another window starts a thread here.
+        project.config = Some(config(1));
+        ui.push(ServerMsg::Project(project));
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+        assert_eq!(
+            ui.update(|p, _, _| p.placeholder.clone()),
+            "Start a thread in importer as team-max"
+        );
+    }
+}
+
+#[gpui::test]
+fn an_empty_draft_does_not_hold_on_to_an_account(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    shell.projects[0].config = Some(config(2));
+    let mut project = shell.projects[0].clone();
+    let mut ui = Ui::new(cx, shell);
+    ui.show(NEW);
+    ui.draft("");
+    ui.keys("a");
+    project.config = Some(config(1));
+    ui.push(ServerMsg::Project(project));
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(2)));
+    ui.keys("backspace");
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(1)));
+}
+
+#[gpui::test]
 fn a_project_without_threads_does_not_start_on_an_account_that_is_gone(cx: &mut TestAppContext) {
     let mut several = shell();
     several.threads[1].returned = 7;

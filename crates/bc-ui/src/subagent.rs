@@ -2,7 +2,7 @@
 
 use crate::format::{running, took};
 use crate::marks::{Mark, mark};
-use crate::theme::Themed as _;
+use crate::theme::{AGE, Themed as _};
 use crate::widgets::Type as _;
 use bc_proto::{Millis, Status, Subagent};
 use gpui::{App, Div, ParentElement as _, Styled as _, div, px};
@@ -63,7 +63,7 @@ pub fn state(s: &Subagent, now: Millis, cx: &App) -> Div {
         .children(time(s, now).map(|time| {
             div()
                 .ml(px(4.))
-                .min_w(px(36.))
+                .min_w(px(AGE))
                 .text_right()
                 .figures()
                 .text_color(p.text_3)

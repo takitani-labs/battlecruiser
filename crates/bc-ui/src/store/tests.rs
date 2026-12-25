@@ -202,3 +202,29 @@ fn a_refusal_reaches_the_caller(cx: &mut TestAppContext) {
     store.update(cx, |store, cx| store.reply(id, Err(error.clone()), cx));
     assert_eq!(smol::block_on(answer), Err(CallFailed::Refused(error)));
 }
+
+#[gpui::test]
+fn labels_name_the_agent_once_there_is_another(cx: &mut TestAppContext) {
+    let (store, _sent) = setup(cx);
+    let account = |id, agent: &str| Account {
+        id: AccountId(id),
+        name: "personal".into(),
+        home: String::new(),
+        engine: agent.to_lowercase(),
+        agent: agent.into(),
+        present: true,
+        models: vec![],
+        model: None,
+        effort: None,
+        limited_until: None,
+    };
+    let claude = account(1, "Claude");
+    for (new, label) in [
+        (claude.clone(), "personal"),
+        (account(2, "Claude"), "personal"),
+        (account(3, "Codex"), "Claude personal"),
+    ] {
+        store.update(cx, |store, cx| store.push(ServerMsg::Account(new), cx));
+        assert_eq!(store.read_with(cx, |s, _| s.label(&claude)), label);
+    }
+}

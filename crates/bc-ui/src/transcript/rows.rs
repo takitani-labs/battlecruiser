@@ -40,7 +40,6 @@ pub enum Kind {
     Message {
         pictures: Box<[Picture]>,
         text: SharedString,
-        account: AccountId,
         pending: Option<PendingState>,
         last: bool,
         lines: usize,
@@ -173,7 +172,6 @@ pub struct Model {
     pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
     /// What each account is called, and its agent.
     pub names: HashMap<AccountId, (String, String)>,
-    pub account: Option<AccountId>,
     pub multiple: bool,
 }
 
@@ -211,7 +209,7 @@ impl Model {
         for turn in turns {
             let before = items.partition_point(|i| i.id.0 < turn.id.0);
             for item in &items[..before] {
-                self.item(item, self.account.unwrap_or(turn.account), &mut rows);
+                self.item(item, &mut rows);
             }
             items = &items[before..];
             let n = items.iter().take_while(|i| i.turn == Some(turn.id)).count();
@@ -219,33 +217,26 @@ impl Model {
             items = &items[n..];
         }
         for item in items {
-            self.item(item, self.account.unwrap_or(AccountId(1)), &mut rows);
+            self.item(item, &mut rows);
         }
         rows
     }
 
     pub fn pending(&self, transcript: &Transcript, rows: &mut Vec<Row>) {
-        let account = self
-            .account
-            .or_else(|| transcript.page.turns.last().map(|t| t.account))
-            .unwrap_or(AccountId(1));
         for p in &transcript.live.pending {
             self.message(
                 |i| Key::Pending(p.request, i),
                 &p.prompt,
-                account,
                 Some(p.state),
                 rows,
             );
         }
     }
 
-    fn item(&self, item: &Item, account: AccountId, rows: &mut Vec<Row>) {
+    fn item(&self, item: &Item, rows: &mut Vec<Row>) {
         let id = item.id;
         match &item.content {
-            Content::User(prompt) => {
-                self.message(|i| Key::Message(id, i), prompt, account, None, rows)
-            }
+            Content::User(prompt) => self.message(|i| Key::Message(id, i), prompt, None, rows),
             Content::Text(_) | Content::Thinking(_) => {
                 let thinking = matches!(item.content, Content::Thinking(_));
                 if let Content::Thinking(text) = &item.content {
@@ -339,7 +330,6 @@ impl Model {
         &self,
         key: impl Fn(usize) -> Key,
         prompt: &Prompt,
-        account: AccountId,
         pending: Option<PendingState>,
         rows: &mut Vec<Row>,
     ) {
@@ -360,7 +350,6 @@ impl Model {
                 kind: Kind::Message {
                     pictures: std::mem::take(&mut pictures),
                     text: visible[r].into(),
-                    account,
                     pending,
                     last,
                     lines,

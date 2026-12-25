@@ -74,7 +74,9 @@ impl Draw<'_, '_> {
                     Status::Running => Some(Mark::Working),
                     _ => None,
                 };
-                right = right.children(sign.map(|sign| mark(sign, self.cx)));
+                right = right
+                    .debug_selector(move || format!("sign {sign:?}"))
+                    .children(sign.map(|sign| mark(sign, self.cx)));
                 if !tool.note.is_empty() {
                     right = right.child(
                         div()
@@ -161,7 +163,6 @@ impl Draw<'_, '_> {
                         .when(agent, |d| d.t14().bold().text_color(p.text))
                         .child(label),
                 )
-                // Right behind how many calls there were.
                 .when(group, |d| d.children(failures()))
                 .child(
                     div()

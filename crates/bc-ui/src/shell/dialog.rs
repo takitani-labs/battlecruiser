@@ -7,7 +7,7 @@ use crate::panel::TABS;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::rank;
 use crate::store::{CallFailed, Link};
-use crate::theme::GUTTER;
+use crate::theme::{AROUND, GUTTER};
 use crate::widgets::{Look, button, dialog, field, icon, input, keycap};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
@@ -343,7 +343,7 @@ impl Shell {
                     .on_action(cx.listener(|s, _: &keys::Pick, w, cx| s.save(w, cx)))
                     .child(div().t16().child("Rename thread"))
                     .child(
-                        field(true, cx)
+                        field(title.focus_handle(cx).is_focused(window), cx)
                             .bg(p.display)
                             .px(px(8.))
                             .py(px(6.))
@@ -436,8 +436,8 @@ impl Shell {
 
     fn key_sheet(&self, scroll: &ScrollHandle, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
-        let height = (window.viewport_size().height - px(180.)).max(px(96.));
-        let wide = window.viewport_size().width >= px(860.);
+        let height = (window.viewport_size().height - px(AROUND)).max(px(96.));
+        let wide = !narrow(window);
         let group = |(title, bindings): &(&'static str, &[(&'static str, &'static str)])| {
             div()
                 .flex_none()

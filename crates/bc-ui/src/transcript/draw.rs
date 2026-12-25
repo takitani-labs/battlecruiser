@@ -11,7 +11,7 @@ use crate::marks::Mark;
 use crate::previews::View;
 use crate::theme::{CARD, COLUMN, CONTROL, Palette, Themed as _};
 use crate::widgets::{self, Type as _, icon};
-use bc_proto::{AccountId, PendingState};
+use bc_proto::PendingState;
 use gpui::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -78,12 +78,11 @@ impl Draw<'_, '_> {
         match &self.row.kind {
             Kind::Message {
                 pictures,
-                account,
                 pending,
                 last,
                 lines,
                 ..
-            } => self.message(pictures, *account, *pending, *last, *lines),
+            } => self.message(pictures, *pending, *last, *lines),
             Kind::Markdown {
                 segment,
                 thinking,
@@ -201,13 +200,27 @@ impl Draw<'_, '_> {
                         ),
                 )
             }
-            Kind::Said { warning, .. } => div()
-                .pl(px(8.))
-                .pr(px(12.))
-                .py(px(3.))
-                .t12()
-                .text_color(if *warning { p.text } else { p.text_2 })
-                .child(self.plain()),
+            Kind::Said { warning, .. } => {
+                let sign = matches!(key, Key::Notice(_, 0)).then(|| {
+                    div().debug_selector(|| "warning".into()).child(icon(
+                        "icons/triangle-alert.svg",
+                        16.,
+                        p.text,
+                    ))
+                });
+                div()
+                    .pl(px(8.))
+                    .pr(px(12.))
+                    .py(px(3.))
+                    .flex()
+                    .gap(px(8.))
+                    .t12()
+                    .text_color(if *warning { p.text } else { p.text_2 })
+                    .when(*warning, |d| {
+                        d.child(div().w(px(16.)).flex_none().children(sign))
+                    })
+                    .child(self.plain().flex_1().min_w_0())
+            }
             Kind::Failure {
                 title,
                 mono,
@@ -297,7 +310,6 @@ impl Draw<'_, '_> {
     fn message(
         &self,
         pictures: &[bc_proto::Picture],
-        account: AccountId,
         pending: Option<PendingState>,
         last: bool,
         lines: usize,
@@ -318,15 +330,6 @@ impl Draw<'_, '_> {
             .when(first, |d| d.pt(px(12.)))
             .when(last, |d| d.pb(px(12.)))
             .prose()
-            .when(first && self.view.model.multiple, |d| {
-                d.child(
-                    div()
-                        .t12()
-                        .pb(px(4.))
-                        .text_color(p.text_2)
-                        .child(self.view.model.name(account).to_owned()),
-                )
-            })
             .when(!pictures.is_empty(), |d| {
                 let photos = pictures.iter().enumerate().map(|(index, picture)| {
                     let (width, height) = crate::picture::small_size(picture.width, picture.height);

@@ -629,3 +629,141 @@ fn what_failed_stands_right_behind_the_calls(cx: &mut TestAppContext) {
     let failed = cx.debug_bounds("failed").unwrap();
     assert_eq!(calls.right() + px(8.), failed.left());
 }
+
+#[gpui::test]
+fn a_warning_has_a_sign_beside_its_first_line(cx: &mut TestAppContext) {
+    let mut t = data("");
+    t.page.items[0].content = Content::Notice(Notice::Said {
+        warning: false,
+        text: "Read the rules".into(),
+    });
+    let (f, cx) = setup(cx, t.clone());
+    assert!(cx.debug_bounds("warning").is_none());
+    t.page.items[0].content = Content::Notice(Notice::Said {
+        warning: true,
+        text: "Another model answers\n".repeat(20),
+    });
+    f.reset(t, cx);
+    let sign = cx.debug_bounds("warning").unwrap();
+    let places = f.places(cx);
+    let [first, second] = [0, 1].map(|n| places[&Key::Notice(ITEM, n)]);
+    assert!(first <= sign.top() && sign.bottom() < second);
+}
+
+#[gpui::test]
+fn a_call_works_only_as_long_as_its_turn(cx: &mut TestAppContext) {
+    let mut t = data("");
+    t.page.items[0] = call();
+    let (f, cx) = setup(cx, t.clone());
+    assert!(cx.debug_bounds("sign Some(Working)").is_some());
+    t.page.turns[0].end = Some(End {
+        at: 12,
+        outcome: Outcome::Completed,
+    });
+    f.reset(t, cx);
+    assert!(cx.debug_bounds("sign Some(Background)").is_some());
+}
+
+/// A question and an answer each, from this turn on.
+fn short_turns(first: i64, account: i64) -> Page {
+    let mut page = Page::default();
+    for n in first..first + 30 {
+        let turn = TurnId(n * 10);
+        page.turns.push(Turn {
+            id: turn,
+            account: AccountId(account),
+            ..ended("").page.turns.remove(0)
+        });
+        for (id, content) in [
+            (1, Content::User("What now?".into())),
+            (2, Content::Text("That.".into())),
+        ] {
+            page.items.push(Item {
+                id: ItemId(turn.0 + id),
+                turn: Some(turn),
+                status: Status::Done,
+                ..item(content)
+            });
+        }
+    }
+    page
+}
+
+impl Fixture {
+    /// Where each row in sight begins.
+    fn places(&self, cx: &VisualTestContext) -> HashMap<Key, Pixels> {
+        self.view.read_with(cx, |v, _| {
+            let rows = v.visible();
+            rows.map(|(row, bounds)| (row.key, bounds.top())).collect()
+        })
+    }
+}
+
+#[gpui::test]
+fn a_second_account_does_not_make_the_way_up_jump(cx: &mut TestAppContext) {
+    let page = short_turns(1, 1);
+    let live = Live::default();
+    let (f, cx) = setup(
+        cx,
+        proto::Transcript {
+            page,
+            live,
+            ..Default::default()
+        },
+    );
+    let mut other = short_turns(31, 2);
+    f.push(
+        ServerMsg::Change(Change {
+            thread: THREAD,
+            turns: vec![other.turns.remove(0)],
+            items: other.items.drain(..2).collect(),
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    let mut steps = 0;
+    loop {
+        let before = f.places(cx);
+        f.wheel(40., cx);
+        cx.run_until_parked();
+        if f.top(cx) == (Key::Message(ItemId(11), 0), px(0.)) {
+            break;
+        }
+        let after = f.places(cx);
+        let both = before
+            .iter()
+            .filter_map(|(k, y)| Some((k, *after.get(k)? - *y)));
+        let moved: Vec<_> = both.collect();
+        assert!(!moved.is_empty());
+        assert!(moved.iter().all(|(_, by)| *by == px(40.)), "{moved:?}");
+        steps += 1;
+    }
+    assert!(steps > 30);
+}
+
+#[gpui::test]
+fn older_turns_of_another_account_move_nothing_in_sight(cx: &mut TestAppContext) {
+    let mut page = short_turns(31, 1);
+    page.more = Some(310);
+    let live = Live::default();
+    let (f, cx) = setup(
+        cx,
+        proto::Transcript {
+            page,
+            live,
+            ..Default::default()
+        },
+    );
+    cx.simulate_keystrokes("home");
+    f.wheel(-46., cx);
+    cx.run_until_parked();
+    let before = f.places(cx);
+    assert!(before.len() > 5);
+    let (id, older) = next_call(&f.sent);
+    assert!(matches!(older, Call::Older { before: 310, .. }));
+    let older = Reply::Older(short_turns(1, 2));
+    f.store.update(cx, |s, cx| s.reply(id, Ok(older), cx));
+    cx.run_until_parked();
+    assert_eq!(f.places(cx), before);
+}

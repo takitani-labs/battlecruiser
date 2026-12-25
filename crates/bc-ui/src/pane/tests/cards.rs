@@ -435,7 +435,7 @@ fn a_returned_answer_follows_the_stored_draft(cx: &mut TestAppContext) {
     ui.saves(Place::Thread(ONE), "old\n\nx");
 }
 
-/// In a pane narrower than the column of 860 and in two wider ones. All of it fits into 55 percent of the height.
+/// In a pane narrower than the column of 760 and in two wider ones. All of it fits into 55 percent of the height.
 fn shows_whole(ui: &mut Ui<'_>, buttons: &[&'static str]) {
     for width in [727., 900., 1327.] {
         ui.cx.simulate_resize(size(px(width), px(1000.)));
@@ -666,4 +666,13 @@ fn a_long_press_answers_one_question(cx: &mut TestAppContext) {
     answered(&ui, 2, Answer::Allow);
     assert!(ui.calls.is_empty() && ui.focused());
     assert_eq!(ui.text(), "");
+}
+
+#[gpui::test]
+fn the_status_line_has_the_sign_of_the_card(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.live(asks(vec![approval(7)]));
+    assert!(ui.cx.debug_bounds("status Some(Approval)").is_some());
+    ui.live(asks(vec![questions(1)]));
+    assert!(ui.cx.debug_bounds("status Some(Question)").is_some());
 }
