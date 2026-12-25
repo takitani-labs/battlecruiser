@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-const PACE: Duration = Duration::from_millis(8);
+pub const PACE: Duration = Duration::from_millis(8);
 /// Whoever starts a program or ends it causes output or input at that moment. A program that ends sooner than this is
 /// not worth a word.
 const LOOK: Duration = Duration::from_millis(300);
@@ -62,7 +62,8 @@ pub fn run(
         .enable_all()
         .build();
     let started = runtime.map_err(failed).and_then(|runtime| {
-        let shell = runtime.block_on(Shell::start(&terminals.env, cwd, inside))?;
+        let shell =
+            runtime.block_on(Shell::start(&terminals.env, cwd, inside, &terminals.silent))?;
         Ok((runtime, shell))
     });
     let (runtime, mut shell) = match started {

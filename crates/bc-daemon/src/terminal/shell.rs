@@ -16,10 +16,11 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
+use tokio::time::error::Elapsed;
 use tokio::time::{Instant, sleep, timeout};
 
 /// What a program gets to do its part.
@@ -27,7 +28,17 @@ pub const GRACE: Duration = Duration::from_secs(2);
 
 /// Systemd ends all that is in the unit of the daemon together with it, also what closing a terminal leaves alone, like
 /// `tmux`. So a shell gets a unit of its own.
-const SCOPE: [&str; 5] = ["--user", "--scope", "--quiet", "--collect", "--"];
+const SCOPE: [&str; 6] = [
+    "--user",
+    "--scope",
+    "--quiet",
+    "--collect",
+    // A program that runs out of memory would take all the others in there with it.
+    "--property=OOMPolicy=continue",
+    "--",
+];
+/// How long systemd is not asked again when it did not answer. Each time costs `GRACE`.
+pub const SILENCE: Duration = Duration::from_secs(3600);
 /// The empty line tells us that it is in there. Before that, errors do not go to the terminal.
 const INSIDE: [&str; 3] = ["/bin/sh", "-c", r#"echo >&2; exec "$0" 2>&1"#];
 
@@ -73,11 +84,17 @@ fn place(file: impl AsRef<Path>) -> Option<Place> {
     Some((file.dev(), file.ino()))
 }
 
+#[cfg(test)]
+thread_local!(pub static PASSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+
 /// The processes that read from a terminal or write to it. For all shells together, because it looks at each process.
+/// One that only its errors can reach the terminal, such as `wl-copy`, stays for as long as it likes and is not meant.
 pub fn connected() -> Vec<(Pid, Place)> {
+    #[cfg(test)]
+    PASSES.set(PASSES.get() + 1);
     let all = fs::read_dir("/proc").into_iter().flatten().flatten();
     let all = all.filter_map(|process| process.file_name().to_str()?.parse().ok());
-    let files = all.flat_map(|pid| (0..3).map(move |fd| (pid, format!("/proc/{pid}/fd/{fd}"))));
+    let files = all.flat_map(|pid| (0..2).map(move |fd| (pid, format!("/proc/{pid}/fd/{fd}"))));
     let connected = files.filter_map(|(pid, file)| {
         // To ask any other file for its place can take forever, for example over a network.
         let is_terminal = fs::read_link(&file).is_ok_and(|to| to.starts_with("/dev/pts"));
@@ -109,7 +126,13 @@ fn is_unit(env: &Env) -> bool {
 }
 
 impl Shell {
-    pub async fn start(env: &Env, cwd: &Path, inside: OwnedFd) -> Result<Self, CallError> {
+    /// `silent` is since when systemd does not answer.
+    pub async fn start(
+        env: &Env,
+        cwd: &Path,
+        inside: OwnedFd,
+        silent: &Mutex<Option<Instant>>,
+    ) -> Result<Self, CallError> {
         // The dot asks for the right to enter it too.
         if let Err(error) = cwd.join(".").metadata() {
             let (code, why) = match error.kind() {
@@ -146,11 +169,17 @@ impl Shell {
             Ok(command)
         };
         let program = bc_engine::var(env, "SHELL").unwrap_or(OsStr::new("/bin/sh"));
+        let silent = || silent.lock().unwrap_or_else(PoisonError::into_inner);
+        let answers = silent().is_none_or(|since| since.elapsed() > SILENCE);
         if is_unit(env)
+            && answers
             && let Ok(mut scope) = command(OsStr::new("systemd-run"))
-            && let Some(child) = in_scope(scope.args(SCOPE).args(INSIDE).arg(program)).await
         {
-            return Ok(Self { child, inside });
+            match in_scope(scope.args(SCOPE).args(INSIDE).arg(program)).await {
+                Ok(Some(child)) => return Ok(Self { child, inside }),
+                Ok(None) => {}
+                Err(_) => *silent() = Some(Instant::now()),
+            }
         }
         match command(program).and_then(|mut command| command.spawn()) {
             Ok(child) => Ok(Self { child, inside }),
@@ -188,13 +217,18 @@ impl Shell {
     }
 }
 
-/// `None` when systemd does not answer, or not in time.
-async fn in_scope(command: &mut Command) -> Option<Child> {
-    let mut child = command.stderr(Stdio::piped()).spawn().ok()?;
-    let mut said = child.stderr.take()?;
-    if let Ok(Ok(b'\n')) = timeout(GRACE, said.read_u8()).await {
-        return Some(child);
+/// `None` when there is no systemd or it refuses. It is an error when it does not answer in time.
+async fn in_scope(command: &mut Command) -> Result<Option<Child>, Elapsed> {
+    let Ok(mut child) = command.stderr(Stdio::piped()).spawn() else {
+        return Ok(None);
+    };
+    let Some(mut said) = child.stderr.take() else {
+        return Ok(None);
+    };
+    let answer = timeout(GRACE, said.read_u8()).await;
+    if let Ok(Ok(b'\n')) = answer {
+        return Ok(Some(child));
     }
     let _ = child.kill().await;
-    None
+    answer.map(|_| None)
 }

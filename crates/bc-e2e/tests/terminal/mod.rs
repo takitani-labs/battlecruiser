@@ -38,6 +38,12 @@ fn started_with(agent: &str) -> (Home, Window) {
     (home, w)
 }
 
+/// A program that ignores the hangup. When a test fails or is killed, nobody is left to end it but itself.
+fn stubborn() -> String {
+    let test = std::process::id();
+    format!("sh -c 'trap \"\" HUP; echo front=$$; while kill -0 {test}; do sleep 1; done'")
+}
+
 fn kilobytes(home: &Home) -> u64 {
     let status = fs::read_to_string(format!("/proc/{}/status", home.pid())).unwrap();
     let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
@@ -130,10 +136,9 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
     assert_eq!(b.number("again", "echo again=$$"), shell);
 
     // It holds up a stop only while it runs something.
-    let line = "sh -c 'trap \"\" HUP; echo front=$$; while :; do sleep 1000; done'";
     let mut c = home.window();
     c.call(Call::Watch);
-    let front = b.number("front", line);
+    let front = b.number("front", &stubborn());
     let runs = ServerMsg::Program {
         thread: T,
         runs: true,
@@ -240,8 +245,7 @@ fn a_shell_ends_when_the_daemon_is_killed() {
 fn a_shell_ends_with_a_daemon_that_fails() {
     let mut home = started();
     let mut w = Terminal::open(&home);
-    let line = "sh -c 'trap \"\" HUP; echo front=$$; while :; do sleep 1000; done'";
-    let front = w.number("front", line);
+    let front = w.number("front", &stubborn());
     let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
     db.execute_batch("ALTER TABLE threads RENAME TO lost")
         .unwrap();

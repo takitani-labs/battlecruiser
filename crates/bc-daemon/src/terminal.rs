@@ -106,6 +106,8 @@ pub struct Terminals {
     /// Of every shell.
     env: Env,
     hub: Sender,
+    /// Since when systemd does not answer.
+    silent: Mutex<Option<tokio::time::Instant>>,
     inner: Mutex<Inner>,
 }
 
@@ -164,6 +166,7 @@ impl Terminals {
         Self {
             env: bc_engine::clean(env, &OTHERS),
             hub,
+            silent: Mutex::default(),
             inner: Mutex::default(),
         }
     }
@@ -261,6 +264,10 @@ impl Terminals {
 
     /// The threads whose shell runs something.
     pub fn busy(&self) -> HashSet<ThreadId> {
+        let is_up = |terminal: &Terminal| matches!(terminal, Terminal::Up { .. });
+        if !self.lock().all.values().any(is_up) {
+            return HashSet::new();
+        }
         let connected = shell::connected();
         let inner = self.lock();
         let busy = inner.all.iter().filter(|(_, terminal)| match terminal {

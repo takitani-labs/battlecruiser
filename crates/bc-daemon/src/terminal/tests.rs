@@ -5,7 +5,7 @@ use rustix::process::{Pid, test_kill_process};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::time::timeout;
@@ -90,6 +90,17 @@ impl Home {
             rx,
             screen: Screen::default(),
         }
+    }
+
+    /// What runs in the place of systemd.
+    fn systemd_run(&self, script: &str) {
+        let bin = self.folder.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        // Another program writes it, or a shell that starts meanwhile could still have it open.
+        let write = r#"printf '#!/bin/sh\n%s' "$1" >"$0"; chmod +x "$0""#;
+        let mut writer = std::process::Command::new("/bin/sh");
+        writer.args(["-c", write]).arg(bin.join("systemd-run"));
+        assert!(writer.arg(script).status().unwrap().success());
     }
 
     fn busy(&self) -> Vec<ThreadId> {
@@ -555,13 +566,15 @@ fn what_does_not_hang_up_is_killed_after_a_moment() {
     let mut w = home.window(1);
     w.open(SIZE);
     let shell = w.number("trap '' HUP TERM; echo =$$");
-    let front = w.number("sh -c 'echo =$$; while :; do sleep 1000; done'");
+    // Should this test be killed, they end too.
+    let on = format!("while kill -0 {}; do sleep 1; done", std::process::id());
+    let front = w.number(&format!("sh -c 'echo =$$; {on}'"));
     // Here what is in front ends, but not the shell.
     let mut other = home.window(2);
     other.thread = ThreadId(2);
     other.open(SIZE);
     let stays = other.number("trap '' HUP TERM; echo =$$");
-    other.number("sh -c 'echo =1; exec cat'; while :; do sleep 1; done");
+    other.number(&format!("sh -c 'echo =1; exec cat'; {on}"));
     assert_eq!(other.call(Call::End), Ok(Reply::Done));
     assert_eq!(w.call(Call::End), Ok(Reply::Done));
     // A new one does not wait for that.
@@ -605,10 +618,29 @@ fn a_shell_at_its_prompt_is_not_busy() {
         w.run(&format!("kill -9 {left}"));
         wait_for(|| home.busy().is_empty());
     }
-    // What the shell keeps running for itself has nothing to do with the terminal.
-    let helper = w.number("sleep 1000 </dev/null >/dev/null 2>&1 & echo =$!");
-    wait_for(|| home.busy().is_empty());
-    w.number(&format!("kill -9 {helper}; echo =1"));
+    // What the shell keeps running for itself has nothing to do with the terminal. The other one is as `wl-copy`.
+    for errors in ["2>&1", ""] {
+        let line = format!("sleep 1000 </dev/null >/dev/null {errors} & echo =$!");
+        let helper = w.number(&line);
+        wait_for(|| home.busy().is_empty());
+        w.number(&format!("kill -9 {helper}; echo =1"));
+    }
+}
+
+#[test]
+fn without_a_shell_nobody_looks_at_the_processes() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    let passes = || shell::PASSES.get();
+    assert_eq!((home.busy(), passes()), (vec![], 0));
+    w.open(SIZE);
+    assert_eq!((home.busy(), passes()), (vec![], 1));
+    // Another window has yet to hear that it ended.
+    home.window(2).open(SIZE);
+    assert_eq!(w.call(Call::End), Ok(Reply::Done));
+    w.until(|screen| screen.frame.ended);
+    assert!(!home.terminals.lock().all.is_empty());
+    assert_eq!((home.busy(), passes()), (vec![], 1));
 }
 
 #[test]
@@ -716,14 +748,6 @@ fn under_systemd_a_shell_gets_a_unit_of_its_own_if_it_can() {
     let path = |name| home.folder.path().join(name);
     std::fs::write(path("prompt"), "PS1='>\n'").unwrap();
     std::fs::create_dir(path("here")).unwrap();
-    std::fs::create_dir(path("bin")).unwrap();
-    // Another program writes it, or a shell that starts meanwhile could still have it open.
-    let systemd_run = |text: &str| {
-        let write = r#"printf %s "$1" >"$0"; chmod +x "$0""#;
-        let mut writer = std::process::Command::new("/bin/sh");
-        writer.args(["-c", write]).arg(path("bin/systemd-run"));
-        assert!(writer.arg(text).status().unwrap().success());
-    };
     let shell = |id| {
         let mut w = home.window(1);
         w.thread = ThreadId(id);
@@ -735,16 +759,35 @@ fn under_systemd_a_shell_gets_a_unit_of_its_own_if_it_can() {
     };
     // Nobody answers there, if it is there at all.
     shell(1);
-    systemd_run("#!/bin/sh\necho 'Failed to connect to the bus' >&2\nexit 1\n");
+    home.systemd_run("echo 'Failed to connect to the bus' >&2\nexit 1\n");
     shell(2);
-    let runs =
-        "#!/bin/sh\necho \"$@\" >asked\nwhile [ $1 != -- ]; do shift; done\nshift\nexec \"$@\"\n";
-    systemd_run(runs);
+    home.systemd_run(
+        "echo \"$@\" >asked\nwhile [ $1 != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+    );
     shell(3);
     assert_eq!(
         std::fs::read_to_string(path("here/asked")).unwrap(),
-        "--user --scope --quiet --collect -- /bin/sh -c echo >&2; exec \"$0\" 2>&1 /bin/sh\n"
+        "--user --scope --quiet --collect --property=OOMPolicy=continue -- /bin/sh -c echo >&2; exec \"$0\" 2>&1 /bin/sh\n"
     );
+}
+
+#[test]
+fn a_systemd_that_does_not_answer_is_left_alone_for_long() {
+    let daemon = std::process::id().to_string();
+    let home = home_with("/bin/sh", &[("SYSTEMD_EXEC_PID", &daemon)]);
+    std::fs::create_dir(home.folder.path().join("here")).unwrap();
+    home.systemd_run("echo asked >>asked\nexec sleep 1000\n");
+    let asked = |id| {
+        let mut w = home.window(1);
+        w.thread = ThreadId(id);
+        w.open(SIZE);
+        let asked = std::fs::read_to_string(home.folder.path().join("here/asked"));
+        asked.unwrap().lines().count()
+    };
+    assert_eq!([asked(1), asked(2), asked(3)], [1; 3]);
+    let long_ago = tokio::time::Instant::now() - shell::SILENCE;
+    *home.terminals.silent.lock().unwrap() = Some(long_ago);
+    assert_eq!([asked(4), asked(5)], [2; 2]);
 }
 
 #[test]
@@ -831,6 +874,33 @@ fn a_key_does_not_wait_for_the_update_before_it() {
     }
     // All of them, if the machine has the time.
     assert!(soon > 100, "{soon}");
+}
+
+#[test]
+fn an_update_follows_a_single_one_at_once() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.until_prompt();
+    let name = match &home.terminals.lock().all[&T] {
+        Terminal::Up { pty, .. } => rustix::pty::ptsname(pty, vec![]).unwrap(),
+        Terminal::Ended(_) => panic!(),
+    };
+    // A program that prints, without a key before it.
+    let mut program = File::options();
+    let program = program.write(true).custom_flags(libc::O_NOCTTY);
+    let mut program = program.open(name.to_str().unwrap()).unwrap();
+    let mut soon = 0;
+    for _ in 0..50 {
+        std::thread::sleep(2 * session::PACE);
+        program.write_all(b"a").unwrap();
+        w.next();
+        let start = Instant::now();
+        program.write_all(b"b").unwrap();
+        w.next();
+        soon += usize::from(start.elapsed() < session::PACE / 2);
+    }
+    assert!(soon > 25, "{soon}");
 }
 
 #[test]
