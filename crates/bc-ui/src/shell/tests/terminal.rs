@@ -21,6 +21,7 @@ use std::time::Duration;
 mod kept;
 mod keyboard;
 mod mouse;
+mod others;
 
 const OPEN: &str = "ctrl-shift-t";
 

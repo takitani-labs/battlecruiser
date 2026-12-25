@@ -30,18 +30,18 @@ fn file(kind: ChangeKind, path: &str) -> ChangedFile {
     }
 }
 
-fn changed(path: &str) -> ChangedFile {
+pub fn changed(path: &str) -> ChangedFile {
     file(ChangeKind::Changed, path)
 }
 
-fn all(files: Vec<ChangedFile>) -> Reply {
+pub fn all(files: Vec<ChangedFile>) -> Reply {
     Reply::Changes(Some(All {
         files,
         ..All::default()
     }))
 }
 
-fn diff(text: &str) -> Reply {
+pub fn diff(text: &str) -> Reply {
     let bytes = text.len() as u64;
     let part = Part {
         format: Format::Diff,

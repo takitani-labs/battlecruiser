@@ -15,7 +15,7 @@ use std::time::Duration;
 
 const KEY: &str = "ctrl-shift-s";
 
-fn agent(id: i64, parent: i64, status: Status) -> Subagent {
+pub fn agent(id: i64, parent: i64, status: Status) -> Subagent {
     Subagent {
         id: ItemId(id),
         parent: (parent > 0).then_some(ItemId(parent)),
@@ -59,7 +59,7 @@ fn having(all: &[Subagent]) -> Transcript {
 }
 
 /// What one did: it was asked, wrote thirty texts, started `nested`, and wrote thirty more.
-fn inside(id: i64, nested: Option<&Subagent>) -> Transcript {
+pub fn inside(id: i64, nested: Option<&Subagent>) -> Transcript {
     let turn = TurnId(id);
     let mut t = Transcript::default();
     t.page.turns.push(Turn {
@@ -117,7 +117,7 @@ impl Fixture {
         open.read_with(cx, |t, _| t.at())
     }
 
-    fn news(&self, changed: Vec<Subagent>, removed: Vec<ItemId>, cx: &mut VisualTestContext) {
+    pub fn news(&self, changed: Vec<Subagent>, removed: Vec<ItemId>, cx: &mut VisualTestContext) {
         let news = News {
             thread: ONE,
             changed,
@@ -127,7 +127,7 @@ impl Fixture {
     }
 
     /// Answers when the window opens this one. What else it asked for is not looked at.
-    fn give(&self, id: i64, t: Transcript, cx: &mut VisualTestContext) {
+    pub fn give(&self, id: i64, t: Transcript, cx: &mut VisualTestContext) {
         self.answer(
             Call::Open {
                 thread: ThreadId(id),

@@ -100,7 +100,7 @@ impl Terminal {
             Ok(_) => return false,
         };
         if first {
-            self.clear();
+            self.forget();
         }
         self.state = State::Up;
         self.apply(update);
@@ -110,10 +110,15 @@ impl Terminal {
         self.state == State::Up
     }
 
-    fn clear(&mut self) {
+    /// All that the daemon says again. Its lines keep their numbers, so somebody who read them is still there.
+    fn forget(&mut self) {
         self.screen = Screen::default();
         self.past.clear();
         self.selection = None;
+    }
+
+    fn clear(&mut self) {
+        self.forget();
         self.place.change(|place| {
             place.go_to_end();
             place.follow(&self.screen);
