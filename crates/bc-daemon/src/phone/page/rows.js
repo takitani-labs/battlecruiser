@@ -105,11 +105,9 @@ function whole({ id, account, at, end, by_agent }, all, view, add) {
 	if (answer || outcome !== "failed") add(`e${id}`, "footer", { at: end.at, account: name });
 	if (outcome !== "failed") return;
 	const { failed } = end.outcome;
-	// What people install is called differently than who they talk to.
-	const program = agent === "Claude" ? "Claude Code" : agent;
 	const say = FAILURES[kind(failed)] ?? (() => ["The turn failed", ""]);
-	const [title, text, detail] = say(failed[kind(failed)], { name, agent, program, elapsed, now: view.now });
-	add(`f${id}`, "failure", { title, text, detail });
+	const [title, text, detail] = say(failed[kind(failed)], { name, agent, elapsed, now: view.now });
+	add(`f${id}`, "failure", { title, text, detail, mark: failed.limit ? "limit" : "failed" });
 }
 
 const WORDS = { command: "command", read: "file", edit: "edit", search: "search", fetch: "page", agent: "agent", other: "other call" };
@@ -123,9 +121,9 @@ function summary(group) {
 
 // Why a turn failed: a title, what to do, and what a program said. `it` has who, when and for how long.
 const FAILURES = {
-	no_program: ({ path }, { program }) => [
-		`${program} was not found`,
-		`There is nothing to run at ${path}. Install ${program}, then send your message again.`,
+	no_program: ({ path }, { agent }) => [
+		`${agent} was not found`,
+		`There is nothing to run at ${path}. Install ${agent}, then send your message again.`,
 	],
 	no_folder: ({ path }) => [`The folder ${path} is gone`, "You can read this thread. Put the folder back to go on."],
 	signed_out: ({ command }, { name, agent }) => [
@@ -162,10 +160,10 @@ const FAILURES = {
 /** What goes on right now, and whether it can be stopped. `null` when nothing does. */
 export function status({ page, live }, agent, now) {
 	const { activity, asks, pending, background } = live;
-	const say = (text, detail = "", stop = true) => ({ text, detail, stop });
+	const say = (text, detail = "", stop = true, mark = "working") => ({ text, detail, stop, mark });
 	const what = kind(activity);
 	if (what === "stopping") return say("Stopping", "", false);
-	if (asks.length) return say(`${agent} is waiting for your answer`);
+	if (asks.length) return say(`${agent} is waiting for your answer`, "", true, asks[0].ask.approval ? "approval" : "question");
 	if (what === "retrying") {
 		const { attempt, of, at, why } = activity.retrying;
 		const again = `try ${attempt} of ${of}.`;
@@ -182,7 +180,7 @@ export function status({ page, live }, agent, now) {
 		return say(`Working for ${running(now - turn.at)}`, waits || call?.content.tool.label);
 	}
 	if (!background.length) return null;
-	return say(`${count(background.length)} running in the background: ${background.join(", ")}`, "", false);
+	return say(`${count(background.length)} running in the background: ${background.join(", ")}`, "", false, "background");
 }
 
 /** What to say below a part of a call: that it was cut, or where all of it is. */

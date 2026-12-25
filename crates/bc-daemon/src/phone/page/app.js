@@ -5,7 +5,7 @@ import { begin, card } from "./ask.js";
 import { diff, fill, h, markdown } from "./dom.js";
 import { bytes, clock, count, running, took } from "./format.js";
 import { connect } from "./link.js";
-import { append, apply, fold, label, matches, oldest, order, prepend, reopen } from "./model.js";
+import { append, apply, fold, label, matches, names, oldest, order, prepend, reopen } from "./model.js";
 import { hint, piece, protect, rows, status } from "./rows.js";
 import { writing } from "./writing.js";
 
@@ -140,22 +140,23 @@ function draw() {
 	tick = setTimeout(later, counts ? 1000 : 60_000);
 }
 
-const name = (map, id) => shell[map].get(id)?.name ?? "";
+const project = (id) => shell.projects.get(id)?.name ?? "";
 const agent = (id) => shell.accounts.get(id)?.agent || "The agent";
 
 function drawList(now) {
 	const query = fold($.filter.value.trim());
+	const account = names(shell.accounts);
 	const all = order(shell.threads.values())
-		.map((thread) => ({ thread, title: thread.title, project: name("projects", thread.project), account: name("accounts", thread.config.account) }))
+		.map((thread) => ({ thread, title: thread.title, project: project(thread.project), account: account(thread.config.account) }))
 		.filter(({ title, project, account }) => !query || matches(query, fold(`${title} ${project} ${account}`)));
 	const some = all.slice(0, shown).map(({ thread, ...row }) => ({ key: thread.id, ...row, ...label(thread, now) }));
-	fill($.threads, some, ({ key, title, project, account, text, ink, bold }) => {
+	fill($.threads, some, ({ key, title, project, account, word, mark, time, bold }) => {
 		const onclick = () => {
 			came = true;
 			history.pushState(null, "", `#${key}`);
 			route();
 		};
-		return h(bold ? "button.thread.bold" : "button.thread", { onclick }, h("span.title", title), h(`span.state.${ink}`, text), h("small", project), h("small", account));
+		return h(`button.thread${bold ? ".bold" : word ? "" : ".quiet"}`, { onclick }, h("small.project", project), h("small", word && h(`span.mark.${mark}`, word), time), h("span.title", title), h("small", account));
 	});
 	const left = all.length - some.length;
 	$.rest.textContent = left ? `${count(left)} more` : all.length || !connected ? "" : query ? "No thread matches." : "There is no thread yet.";
@@ -176,14 +177,14 @@ function drawThread(now) {
 	const account = thread?.config.account;
 	const goes = all && status(all, agent(account), now);
 	$.title.textContent = thread?.title;
-	$.about.textContent = [name("projects", thread?.project), name("accounts", account)].filter(Boolean).join(", ");
+	$.about.textContent = [project(thread?.project), names(shell.accounts)(account)].filter(Boolean).join(", ");
 	steady(() => {
 		$.older.textContent = trouble || (all && !all.page.more ? "" : "Loading");
 		if (all) drawRows(all, now);
 	});
-	const { text, detail, stop } = goes ?? {};
-	fill($.status, [{ key: 0, text, detail }, { key: 1, stop }].slice(0, goes ? 1 + stop : 0), ({ stop, text, detail }) =>
-		stop ? h("button", "Stop", { onclick: () => link.call({ stop: { thread: here, force: false } }) }) : h("div", h("span", text), h("small", detail)));
+	const { text, detail, stop, mark } = goes ?? {};
+	fill($.status, [{ key: 0, text, detail, mark }, { key: 1, stop }].slice(0, goes ? 1 + stop : 0), ({ stop, text, detail, mark }) =>
+		stop ? h("button", "Stop", { onclick: () => link.call({ stop: { thread: here, force: false } }) }) : h("div", h(`span.mark.${mark}`, text), h("small", detail)));
 	drawAsk(all?.live.asks ?? []);
 	drawDraft(agent(account));
 	see(thread, all?.page.turns.at(-1));
@@ -208,7 +209,7 @@ const ROWS = {
 	message({ key, prompt, pending, request }) {
 		const [part, left] = piece(prompt.text.trimEnd(), open.has(key) || pending ? Infinity : 8);
 		const back = () => write.takeBack(here, { request, prompt });
-		return h("div.message", images(prompt.pictures), h("p", part), more(left, folds(key)),
+		return h(pending ? "div.message.pending" : "div.message", images(prompt.pictures), h("p", part), more(left, folds(key)),
 			pending && h("small", WAITS[pending], pending !== "here" && h("button", "Take back", { onclick: back })));
 	},
 	answer({ key, item: { content } }, old = h("div.answer", h("div"), h("div"))) {
@@ -228,11 +229,12 @@ const ROWS = {
 	footer: ({ at, account }) => h("small", clock(at, Date.now()), shell.accounts.size > 1 && `, ${account}`),
 	divider: ({ text }) => h("small.divider", text),
 	said: ({ text, warning }) => h(warning ? "p.said.warning" : "p.said", text),
-	failure: ({ title, text, detail }) => h("div.failure", h("strong", title), h("p", text), detail && h("pre", detail)),
+	failure: ({ title, text, detail, mark }) => h("div.failure", h(`strong.mark.${mark}`, title), h("p", text), detail && h("pre", detail)),
 };
 
 function drawRows(all, now) {
-	const view = { open, now, account: (id) => ({ name: name("accounts", id) || "Unknown account", agent: agent(id) }) };
+	const name = names(shell.accounts);
+	const view = { open, now, account: (id) => ({ name: name(id) || "Unknown account", agent: agent(id) }) };
 	let next = rows(all, view);
 	if (protect(new Set($.rows.held?.keys()), next, open, following)) next = rows(all, view);
 	for (const row of next) {
@@ -388,6 +390,7 @@ function drawDraft(agent) {
 	}
 	$.text.placeholder = `Message ${agent}`;
 	$.why.textContent = why;
+	$.send.disabled = !mine.text.trim() && !mine.pictures.length;
 	fill($.kept, mine.pictures.map((one) => ({ key: one.id, ...one })), (one) => h("span", images([one])));
 }
 $.text.oninput = () => {

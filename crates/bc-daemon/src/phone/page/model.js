@@ -86,18 +86,23 @@ export const fold = (text) =>
 /** Whether every word of `query` is somewhere in `text`. Both come from `fold`. */
 export const matches = (query, text) => query.split(/\s+/).every((word) => text.includes(word));
 
-/** The state of a thread in the list. `ink` is how loud it is. */
+/** What stands at the end of a thread in the list. `mark` is the sign and the colour of `word`. */
 export function label({ state, unseen, since, returned }, now) {
 	const what = kind(state);
-	const time = age(now - (what === "idle" ? returned : since));
 	const bold = unseen && ["failed", "background", "idle"].includes(what);
-	const say = (text, ink) => ({ text, ink, bold });
-	if (what === "idle") return unseen ? say(`Done ${time}`, "") : say(time, "idle");
-	if (what === "limited") {
-		const { until } = state.limited;
-		if (until === null) return say("Limit", "");
-		return until > now ? say(`Limit ${clock(until, now)}`, "") : say("Limit over", "idle");
-	}
-	const ink = { approval: "ask", question: "ask", failed: "fault" }[what] ?? (bold ? "" : "muted");
-	return say(`${what[0].toUpperCase()}${what.slice(1)} ${time}`, ink);
+	const say = (word, mark, time = age(now - (what === "idle" ? returned : since))) => ({ word, mark, time, bold });
+	if (what === "idle") return unseen ? say("Done", "done") : say("");
+	if (what !== "limited") return say(what[0].toUpperCase() + what.slice(1), what);
+	const { until } = state.limited;
+	if (until !== null && until <= now) return say("", "", "Limit over");
+	return say("Limit", "limit", until === null ? "" : clock(until, now));
+}
+
+/** What people read where an account is named: its agent too when there is more than one, and never "default". */
+export function names(accounts) {
+	const several = new Set([...accounts.values()].map(({ agent }) => agent)).size > 1;
+	return (id) => {
+		const { name = "", agent } = accounts.get(id) ?? {};
+		return name === "default" && agent ? agent : several && name ? `${agent} ${name}` : name;
+	};
 }

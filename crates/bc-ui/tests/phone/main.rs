@@ -11,6 +11,7 @@ use std::process::Command;
 #[path = "../../src"]
 mod window {
     pub mod format;
+    pub mod names;
     pub mod rank;
     #[path = "transcript"]
     pub mod transcript {
@@ -21,7 +22,13 @@ mod window {
         pub mod rows;
     }
 }
-use window::{format, rank, transcript};
+use window::{format, names, rank, transcript};
+
+/// What `names` needs besides.
+#[allow(dead_code)]
+mod theme {
+    pub const TINTS: usize = 8;
+}
 
 mod prose;
 mod threads;
@@ -90,6 +97,7 @@ fn the_page_says_what_the_window_says() {
     let vectors = json!({
         "numbers": numbers(),
         "threads": threads::orders(),
+        "accounts": threads::accounts(),
         "transcripts": threads::transcripts(),
         "rows": threads::rows(),
         "hints": threads::hints(),

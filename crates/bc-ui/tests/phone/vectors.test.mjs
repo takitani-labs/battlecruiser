@@ -30,6 +30,14 @@ test("the order of the threads", () => {
   for (const { threads, ids } of vectors.threads) assert.deepEqual(model.order(threads).map(({ id }) => id), ids);
 });
 
+test("the names of the accounts", () => {
+  for (const { accounts, labels } of vectors.accounts) {
+    const name = model.names(new Map(accounts.map((one) => [one.id, one])));
+    assert.deepEqual(accounts.map(({ id }) => name(id)), labels);
+    assert.equal(name(99), "");
+  }
+});
+
 test("what pushes make of a transcript", () => {
   let [appended, refused] = [0, 0];
   for (const { start, steps } of vectors.transcripts) {
@@ -49,7 +57,7 @@ test("what pushes make of a transcript", () => {
 test("the rows of a transcript", () => {
   const seen = new Set();
   for (const { transcript, now, open, rows: said } of vectors.rows) {
-    const account = (id) => ({ name: ["personal", "client"][id - 1], agent: "Claude" });
+    const account = (id) => [{ name: "personal", agent: "Claude" }, { name: "Codex client", agent: "Codex" }][id - 1];
     const page = rows(transcript, { now, open: new Set(open), account }).map((row) => {
       const { key, kind } = row;
       seen.add(kind);

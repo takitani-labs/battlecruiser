@@ -207,6 +207,41 @@ pub fn orders() -> Value {
     (0..30).map(|_| list(&mut dice)).collect()
 }
 
+/// What people read where an account is named.
+pub fn accounts() -> Value {
+    let account = |(id, (agent, name)): (i64, &(&str, &str))| Account {
+        id: AccountId(id),
+        name: name.to_string(),
+        home: String::new(),
+        engine: agent.to_lowercase(),
+        agent: agent.to_string(),
+        present: true,
+        models: vec![],
+        model: None,
+        effort: None,
+        limited_until: None,
+    };
+    let all: [&[(&str, &str)]; 5] = [
+        &[],
+        &[("Claude", "personal"), ("Claude", "client")],
+        &[("Claude", "default"), ("Claude", "client")],
+        &[
+            ("Claude", "personal"),
+            ("Codex", "client"),
+            ("Kimi", "default"),
+        ],
+        &[("", "default"), ("Codex", "client")],
+    ];
+    let said = all.map(|all| {
+        let accounts: Vec<_> = (1..).zip(all).map(account).collect();
+        let several = names::several(accounts.iter());
+        let labels = accounts.iter().map(|a| names::label(a, several));
+        let labels: Vec<_> = labels.collect();
+        json!({ "accounts": accounts, "labels": labels })
+    });
+    said.to_vec().into()
+}
+
 fn config() -> Config {
     Config {
         account: AccountId(1),
@@ -403,8 +438,10 @@ pub fn rows() -> Value {
             held.live.pending = waits().into_iter().enumerate().map(pending).collect();
         }
         let mut model = Model::default();
-        model.names.insert(AccountId(1), "personal".into());
-        model.names.insert(AccountId(2), "client".into());
+        for (id, name, agent) in [(1, "personal", "Claude"), (2, "Codex client", "Codex")] {
+            let both = (name.into(), agent.into());
+            model.names.insert(AccountId(id), both);
+        }
         for item in &held.page.items {
             if let Content::Text(text) | Content::Thinking(text) = &item.content {
                 model

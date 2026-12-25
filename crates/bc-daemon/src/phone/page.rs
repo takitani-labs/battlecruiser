@@ -17,7 +17,7 @@ pub struct File {
 
 impl File {
     /// As a phone gets it: with the build and the protocol filled in, and without what only helps who reads the source.
-    /// No text in these files may go over the end of a line.
+    /// No text in these files may go over the end of a line, or hold what is made shorter here.
     pub fn text(&self, build: &str) -> String {
         let lines = self.text.lines().map(str::trim_start);
         let mut out = String::with_capacity(self.text.len());
@@ -34,7 +34,14 @@ impl File {
             out = out
                 .replace(" { ", "{")
                 .replace(" > ", ">")
-                .replace('\n', "");
+                .replace('\n', "")
+                .replace(";}", "}");
+        }
+        if self.kind == JS {
+            for sign in ["=>", "===", "!==", "&&", "||"] {
+                out = out.replace(&format!(" {sign} "), sign);
+            }
+            out = out.replace(") {", "){");
         }
         out.replace("{build}", build)
             .replace("{proto}", &bc_proto::PROTO.to_string())

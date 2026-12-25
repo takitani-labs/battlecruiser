@@ -25,8 +25,8 @@ export function card({ id, ask }, state, answer, later) {
 		});
 	const below = state.why && h("p.fault", state.why);
 	if (approval)
-		return h("div", h("strong", visible(approval.title)), approval.reason && h("p", visible(approval.reason)), h("pre", visible(approval.subject)),
-			h("div.buttons", button("button", "Deny", () => answer("deny")), button("button", "Allow", () => answer("allow"))), below);
+		return h("div", h("strong.mark.approval", visible(approval.title)), approval.reason && h("p", visible(approval.reason)), h("pre", visible(approval.subject)),
+			h("div.buttons", button("button", "Deny", () => answer("deny")), button("button.primary", "Allow", () => answer("allow"))), below);
 
 	if (!questions) return h("div", h("p", unknown(ask)), h("p", "Answer it on the computer."));
 	const [question, part] = [questions[state.at], state.parts[state.at]];
@@ -47,13 +47,13 @@ export function card({ id, ask }, state, answer, later) {
 		}
 	};
 	const none = () => state.busy || !picked(question, part).length;
-	const next = button("button", last ? "Answer" : "Next", () => go(1), none());
+	const next = button("button.primary", last ? "Answer" : "Next", () => go(1), none());
 	const own = h("textarea", { rows: 1, placeholder: "Something else", value: part.own });
 	own.oninput = () => {
 		sessionStorage[`${id}.${state.at}`] = part.own = own.value;
 		next.disabled = none();
 	};
-	return h("div", questions.length > 1 && h("small", `Question ${state.at + 1} of ${questions.length}`), h("strong", question.header), h("p", question.text),
+	return h("div", questions.length > 1 && h("small", `Question ${state.at + 1} of ${questions.length}`), h("strong.mark.question", question.header), h("p", question.text),
 		question.choices.map(({ label, text, preview }) => [
 			button(part.picks.includes(label) ? "button.choice.picked" : "button.choice", [h("span", label), h("small", text)], () => choose(label)),
 			preview && h("details", h("summary", "Preview"), h("pre", preview)),

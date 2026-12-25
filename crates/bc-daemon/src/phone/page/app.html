@@ -12,7 +12,7 @@
 <link rel="modulepreload" href="/{build}/writing.js">
 <script type="module" src="/{build}/app.js"></script>
 <body data-build="{build}" data-proto="{proto}">
-<p id="offline" role="status">Not connected. Trying again.</p>
+<p id="offline" class="mark failed" role="status">Not connected. Trying again.</p>
 <section id="list">
 	<header><input id="filter" type="search" placeholder="Filter threads" autocomplete="off"></header>
 	<main><div id="threads"></div><p id="rest"></p></main>
@@ -27,7 +27,7 @@
 		<form id="write">
 			<p id="why" role="alert"></p>
 			<div id="kept"></div>
-			<textarea id="text" rows="1"></textarea><button>Send</button>
+			<textarea id="text" rows="1"></textarea><button id="send" class="primary">Send</button>
 		</form>
 	</footer>
 </section>

@@ -95,8 +95,10 @@ test("the list has what needs the person first, and says how much more there is"
   await until(() => $("threads").children.length);
   assert.equal($("offline").hidden, true);
   const [first, second] = $("threads").children;
-  assert.match(first.textContent, /Fix the importer.*Question.*importerpersonal/);
+  assert.match(first.textContent, /^importerQuestion.*Fix the importerpersonal$/);
+  assert(first.find("span.question", "Question"));
   assert.match(second.textContent, /Thread 5000/);
+  assert.match(second.className, /quiet/);
   assert.equal($("rest").textContent, "4,940 more");
   $("filter").enter("Thread 49");
   const some = threads.filter(({ title }) => title.includes("49")).length;
@@ -191,6 +193,7 @@ test("a thread follows its end, stays put when scrolled up, and loads what came 
   await until(() => rows.children.length === 82);
   assert.equal(talk.scrollTop, 82 * 50 - 500);
   assert.match($("status").textContent, /Working for 0s.*Stop/);
+  assert($("status").find("span.working"));
   push({ append: { thread: 7, item: 3002, at: 3, text: "lo **you**" } });
   const last = await until(() => rows.find("strong", "you"));
   assert.equal(last.textContent, "you");
@@ -363,7 +366,9 @@ test("a kind that the page does not know is a quiet line, and all around it stay
 });
 
 test("a message goes out once, and is here until then", async () => {
+  assert($("send").disabled, "there is nothing to send");
   $("text").enter("Hello\nyou");
+  await until(() => !$("send").disabled);
   mute = true;
   $("write").onsubmit({ preventDefault() {} });
   assert.equal($("text").value, "Hello\nyou");

@@ -323,6 +323,53 @@ mod tests {
         }
     }
 
+    /// The page for a phone can't take them from here.
+    #[test]
+    fn a_phone_shows_the_same_colours() {
+        let page = include_str!("../../bc-daemon/src/phone/page/style.css");
+        let [day, night] = [ThemeMode::Light, ThemeMode::Dark].map(Palette::new);
+        let colour = |of: fn(&Palette) -> Hsla| {
+            [&day, &night].map(|p| {
+                let c = gpui::Rgba::from(of(p));
+                let [r, g, b] = [c.r, c.g, c.b].map(|part| (part * 255.).round() as u8);
+                format!("#{r:02x}{g:02x}{b:02x}")
+            })
+        };
+        let all: [(&str, fn(&Palette) -> Hsla); 25] = [
+            ("sidebar", |p| p.sidebar),
+            ("display", |p| p.display),
+            ("well", |p| p.well),
+            ("code", |p| p.code),
+            ("panel", |p| p.panel),
+            ("raised", |p| p.raised),
+            ("fill", |p| p.fill),
+            ("selected", |p| p.selected),
+            ("line", |p| p.line),
+            ("edge", |p| p.edge),
+            ("text", |p| p.text),
+            ("text-2", |p| p.text_2),
+            ("text-3", |p| p.text_3),
+            ("focus", |p| p.focus),
+            ("primary", |p| p.primary),
+            ("press", |p| p.primary_press),
+            ("ask", |p| p.ask),
+            ("working", |p| p.working),
+            ("done", |p| p.done),
+            ("limit", |p| p.limit),
+            ("fault", |p| p.fault),
+            ("fault-ground", |p| p.fault_ground),
+            ("add-ground", |p| p.add_ground),
+            ("del-ground", |p| p.del_ground),
+            ("text-3", |p| p.background),
+        ];
+        for (name, of) in all {
+            let [day, night] = colour(of);
+            let line = format!("--{name}: light-dark({day}, {night});");
+            assert!(page.contains(&line), "{line}");
+        }
+        assert_eq!(page.matches("light-dark(").count(), all.len() - 1);
+    }
+
     #[test]
     fn no_two_states_look_the_same() {
         let grey = |c: Hsla| c.s < 0.2;
