@@ -255,6 +255,10 @@ fn three_deep_and_back_to_the_same_place(cx: &mut TestAppContext) {
         agent(3000, 2000, RUNS),
         agent(4000, 3000, RUNS),
     ];
+    let all = all.map(|s| Subagent {
+        title: s.title.repeat(8),
+        ..s
+    });
     for width in [WIDE, TILED] {
         let (app, cx) = open(cx, width, &all);
         key(cx, &format!("{KEY} enter"));
@@ -269,7 +273,9 @@ fn three_deep_and_back_to_the_same_place(cx: &mut TestAppContext) {
             key(cx, "enter");
         }
         app.give(4000, inside(4000, None), cx);
-        assert!(place(cx, "back 2").is_some());
+        // Where one is has more room than the way there.
+        let widths = ["back 1", "back 2", "here"].map(|name| place(cx, name).unwrap().size.width);
+        assert!(widths[2] > widths[0] + widths[1], "{widths:?}");
         for (id, nested) in [(3000, &all[3]), (2000, &all[2])] {
             key(cx, "escape");
             let at = places.pop();
@@ -514,6 +520,23 @@ fn three_thousand_draw_only_what_is_in_sight(cx: &mut TestAppContext) {
     second(cx);
     assert!(FRAMES.get() > before);
     assert!(Rc::ptr_eq(&last, &conversation(cx)));
+}
+
+#[gpui::test]
+fn a_frame_for_something_else_leaves_the_list_as_it_is(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, DONE)]);
+    key(cx, KEY);
+    let drawings = |app: &Fixture, cx: &VisualTestContext| {
+        app.agents(cx).read_with(cx, |v, cx| v.drawings(cx))
+    };
+    let before = (FRAMES.get(), drawings(&app, cx));
+    // The field above the list marks itself as changed whenever it is drawn.
+    for _ in 0..3 {
+        app.shell.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+    assert!(FRAMES.get() >= before.0 + 3);
+    assert_eq!(drawings(&app, cx), before.1);
 }
 
 #[gpui::test]

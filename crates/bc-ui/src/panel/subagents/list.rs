@@ -1,8 +1,8 @@
 use super::tree::{Line, lines};
-use crate::format::{counted, now};
+use crate::format::now;
 use crate::rank;
 use crate::store::{Conversation, ConversationEvent};
-use crate::subagent::{doing, state};
+use crate::subagent::{calls, doing, state};
 use crate::theme::{CONTROL, GUTTER, Themed as _};
 use crate::widgets::{Clock, Move, Type as _, ring};
 use bc_proto::{ItemId, Millis, Status, Subagent, Subagents};
@@ -37,6 +37,8 @@ pub struct List {
     scroll: UniformListScrollHandle,
     drawn: Range<usize>,
     clock: Clock,
+    #[cfg(test)]
+    pub drawings: usize,
 }
 
 /// Open this one.
@@ -56,6 +58,8 @@ impl List {
             scroll: UniformListScrollHandle::new(),
             drawn: 0..0,
             clock: Clock::default(),
+            #[cfg(test)]
+            drawings: 0,
         }
     }
 
@@ -199,7 +203,6 @@ impl List {
         let s = self.all.get(line.at)?;
         let id = s.id;
         let depth = line.depth.min(DEEPEST);
-        let calls = (s.calls > 0).then(|| counted(s.calls.into(), "call"));
         let card = div()
             .id(("subagent", id.0 as u64))
             .debug_selector(|| format!("subagent {}", id.0))
@@ -218,25 +221,19 @@ impl List {
             })
             .child(
                 div()
+                    .h(px(20.))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
                     .child(div().flex_1().cut().t13().medium().child(s.title.clone()))
-                    .child(state(s, now, cx)),
+                    .children(state(s, now, cx)),
             )
             .child(
                 div()
+                    .h(px(16.))
                     .flex()
-                    .gap(px(12.))
-                    .child(doing(s, cx).flex_1())
-                    .children(calls.map(|calls| {
-                        div()
-                            .flex_none()
-                            .t12()
-                            .figures()
-                            .text_color(p.text_3)
-                            .child(calls)
-                    })),
+                    .t12()
+                    .children(doing(s, cx))
+                    .children(calls(s, cx)),
             )
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         // A line for each one around it, down to its last row.
@@ -264,6 +261,10 @@ impl List {
 
 impl Render for List {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.drawings += 1;
+        }
         let focused = self.focus.contains_focused(window, cx);
         let now = now();
         let rows = uniform_list(

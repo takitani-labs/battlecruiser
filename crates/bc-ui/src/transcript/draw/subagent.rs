@@ -1,6 +1,5 @@
 use super::{Draw, now};
-use crate::format::counted;
-use crate::subagent::{doing, state};
+use crate::subagent::{calls, doing, state};
 use crate::theme::CONTROL;
 use crate::widgets::{Type as _, icon};
 use bc_proto::Subagent;
@@ -15,22 +14,12 @@ impl Draw<'_, '_> {
         let p = self.p;
         let key = self.row.key;
         let hover = p.fill;
-        let calls = (s.calls > 0).then(|| {
-            let calls = counted(s.calls.into(), "call");
-            div().t12().figures().text_color(p.text_3).child(calls)
-        });
+        let title = div().h(px(20.)).cut().t14().medium().text_color(p.text);
         let words = div()
             .flex_1()
             .min_w_0()
-            .child(
-                div()
-                    .cut()
-                    .t14()
-                    .medium()
-                    .text_color(p.text)
-                    .child(s.title.clone()),
-            )
-            .child(doing(s, self.cx));
+            .child(title.child(s.title.clone()))
+            .child(div().h(px(16.)).flex().t12().children(doing(s, self.cx)));
         let row = div()
             .id("subagent")
             .debug_selector(|| format!("call {}", s.id.0))
@@ -38,7 +27,6 @@ impl Draw<'_, '_> {
             .px(px(8.))
             .flex()
             .items_center()
-            .gap(px(8.))
             .rounded(px(CONTROL))
             .bg(p.panel)
             .hover(move |s| s.bg(hover))
@@ -49,6 +37,7 @@ impl Draw<'_, '_> {
             .child(
                 div()
                     .size(px(32.))
+                    .mr(px(8.))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -58,16 +47,9 @@ impl Draw<'_, '_> {
                     .child(icon("bc/branches.svg", 18., p.text_2)),
             )
             .child(words)
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .children(calls)
-                    .child(state(s, now(), self.cx)),
-            )
-            .child(icon("icons/chevron-right.svg", 16., p.text_3));
+            .children(calls(s, self.cx))
+            .children(state(s, now(), self.cx))
+            .child(icon("icons/chevron-right.svg", 16., p.text_3).ml(px(8.)));
         div().py(px(4.)).child(row)
     }
 }

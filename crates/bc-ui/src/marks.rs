@@ -1,5 +1,5 @@
 use crate::theme::{Palette, Themed as _};
-use bc_proto::Status;
+use bc_proto::{Ask, Status};
 use gpui::{
     AnyElement, App, BorderStyle, Bounds, Hsla, IntoElement as _, Styled as _, canvas, fill, point,
     px, quad, size, svg, transparent_black,
@@ -27,6 +27,13 @@ impl Mark {
             Status::Running => Some(Self::Working),
             Status::Failed => Some(Self::Failed),
             Status::Done | Status::Stopped => None,
+        }
+    }
+
+    pub fn asks(ask: &Ask) -> Self {
+        match ask {
+            Ask::Approval { .. } => Self::Approval,
+            Ask::Questions(_) => Self::Question,
         }
     }
 

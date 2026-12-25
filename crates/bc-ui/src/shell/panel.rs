@@ -3,7 +3,7 @@ use crate::panel::subagents::Subagents;
 use crate::panel::{About, Tab};
 use crate::theme::{HEIGHT, SIDEBAR};
 use bc_proto::ItemId;
-use gpui::{AnyView, DragMoveEvent, EmptyView, Pixels, SharedString, Stateful, StyleRefinement};
+use gpui::{DragMoveEvent, EmptyView, Pixels, SharedString, Stateful};
 use gpui_component::tooltip::Tooltip;
 
 /// With less room than this the panel takes the place of the conversation.
@@ -236,10 +236,7 @@ impl Shell {
             // Whoever uses it keeps the focus in it.
             .capture_any_mouse_down(cx.listener(|s, _, _, _| s.panel.pushed = false))
             .child(row)
-            .child(div().flex_1().min_h_0().child(AnyView::cached(
-                view,
-                StyleRefinement::default().size_full(),
-            )));
+            .child(div().flex_1().min_h_0().child(view));
         let Some(width) = self.beside(window) else {
             return Some(panel.flex_1().min_w_0());
         };

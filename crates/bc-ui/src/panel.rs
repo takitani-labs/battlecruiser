@@ -4,7 +4,7 @@
 use crate::store::{Conversation, Store};
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Pixels, Render,
-    SharedString, Subscription, Window,
+    SharedString, StyleRefinement, Styled as _, Subscription, Window,
 };
 
 pub mod subagents;
@@ -57,6 +57,10 @@ pub const TABS: &[About] = &[
 /// `focus_handle` is where the keyboard goes when the panel gets it. The view handles `keys::Back` while it has a step to
 /// go back, and lets it propagate otherwise.
 pub trait View: Render + Focusable {
+    /// A text field notifies whenever it is drawn, and a cached view that is drawn draws all that is in it, cached or
+    /// not. So a view with a field is not cached itself, but caches its parts.
+    const CACHED: bool = true;
+
     /// Nothing is asked or listened to before `shown`.
     fn new(
         thread: Entity<Conversation>,
@@ -88,7 +92,11 @@ pub trait Made {
 
 impl<V: View> Made for Entity<V> {
     fn view(&self) -> AnyView {
-        self.clone().into()
+        let view = AnyView::from(self.clone());
+        match V::CACHED {
+            true => view.cached(StyleRefinement::default().size_full()),
+            false => view,
+        }
     }
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.read(cx).focus_handle(cx)

@@ -33,7 +33,7 @@ pub struct Subagents {
     /// Until loading takes long enough for a word.
     wait: Option<Task<()>>,
     /// The agent, while somebody has to answer it. The panel can lie over the question.
-    asks: Option<String>,
+    asks: Option<(Mark, String)>,
     list: Entity<List>,
     filter: Entity<InputState>,
     /// From one to what it started. The last one shows, or the list when there is none.
@@ -70,6 +70,8 @@ pub fn says(thread: &Conversation, _: &Store) -> Option<SharedString> {
 }
 
 impl View for Subagents {
+    const CACHED: bool = false;
+
     fn new(
         thread: Entity<Conversation>,
         store: Entity<Store>,
@@ -146,11 +148,13 @@ impl Subagents {
             Loaded::Ready(t) if t.subagents.is_empty() => There::Nothing,
             Loaded::Ready(_) => There::Some,
         };
-        let asks = t.filter(|t| !t.live.asks.is_empty()).map(|_| {
+        let oldest = t.and_then(|t| t.live.asks.iter().min_by_key(|ask| ask.id));
+        let asks = oldest.map(|open| {
             let store = self.store.read(cx);
             let config = store.thread(thread.thread()).map(|t| &t.config);
             let account = config.and_then(|config| store.account(config.account));
-            account.map_or("The agent", |a| &a.agent).to_owned()
+            let agent = account.map_or("The agent", |a| &a.agent);
+            (Mark::asks(&open.ask), agent.to_owned())
         });
         let mut other = self.there != there;
         let mut changed = other || self.asks != asks;
@@ -214,7 +218,7 @@ impl Subagents {
         });
         let events = cx.subscribe_in(&inside, window, |this, _, event, window, cx| match event {
             TranscriptEvent::Subagent(id) => this.step_into(*id, window, cx),
-            TranscriptEvent::Leave => this.back_to(this.steps.len() - 1, window, cx),
+            TranscriptEvent::Leave => this.back_to(this.steps.len().saturating_sub(1), window, cx),
             // Nobody writes to a subagent, and it runs on the account of its thread.
             TranscriptEvent::PickAccount
             | TranscriptEvent::TakeBack(_)
@@ -282,10 +286,11 @@ impl Subagents {
                 .when(steps == 0, |d| {
                     d.child(icon("icons/arrow-left.svg", 16., p.text_2))
                 })
-                .when(steps > 0, |d| d.flex_shrink_1().min_w_0())
+                // The title of the open one keeps its room for longer.
+                .when(steps > 0, |d| d.flex_shrink(50.).min_w_0())
                 .child(div().cut().child(name))
         };
-        let into = || icon("icons/chevron-right.svg", 14., p.text_3);
+        let into = || icon("icons/chevron-right.svg", 14., p.text_3).mx(px(4.));
         let before = self.steps.iter().rev().skip(1).rev().enumerate();
         let before = before.flat_map(|(i, step)| {
             let name = step.entry.title.clone().into();
@@ -299,7 +304,6 @@ impl Subagents {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(4.))
             .pl(px(8.))
             .pr(px(16.))
             .border_b_1()
@@ -310,14 +314,14 @@ impl Subagents {
             .child(
                 div()
                     .debug_selector(|| "here".into())
-                    .flex_1()
+                    .flex_auto()
                     .cut()
                     .px(px(8.))
                     .t13()
                     .bold()
                     .child(step.entry.title.clone()),
             )
-            .when(!step.gone, |d| d.child(state(&step.entry, now(), cx)))
+            .when(!step.gone, |d| d.children(state(&step.entry, now(), cx)))
     }
 
     /// The list with its field, or why there is none.
@@ -400,7 +404,7 @@ impl Subagents {
         ))
     }
 
-    fn question(&self, agent: &str, cx: &Context<Self>) -> Div {
+    fn question(&self, sign: Mark, agent: &str, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         div()
             .h(px(HEIGHT + 8.))
@@ -414,7 +418,7 @@ impl Subagents {
             .border_color(p.line)
             .t13()
             .text_color(p.text_2)
-            .child(mark(Mark::Question, cx))
+            .child(mark(sign, cx))
             .child(
                 div()
                     .flex_1()
@@ -463,7 +467,7 @@ impl Render for Subagents {
                     }))
             })
             .child(page)
-            .children(self.asks.as_ref().map(|agent| self.question(agent, cx)))
+            .children((self.asks.as_ref()).map(|(sign, agent)| self.question(*sign, agent, cx)))
     }
 }
 
@@ -485,5 +489,10 @@ impl Subagents {
 
     pub fn counts(&self, cx: &App) -> (bool, bool) {
         (self.clock.runs(), self.list.read(cx).counts())
+    }
+
+    /// How often the list was drawn.
+    pub fn drawings(&self, cx: &App) -> usize {
+        self.list.read(cx).drawings
     }
 }

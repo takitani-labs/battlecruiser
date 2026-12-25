@@ -5,7 +5,7 @@ use crate::store::{CallFailed, Conversation};
 use crate::theme::{COLUMN, Themed as _};
 use crate::widgets::{Clock, Look, Type as _, action, button, icon, keycap};
 use bc_proto::{
-    Activity, Ask, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
+    Activity, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
     Transcript,
 };
 use gpui::{
@@ -278,10 +278,7 @@ impl Pane {
             })
         });
         let card = self.current().and_then(|s| s.card.as_ref());
-        let ask = card.map(|card| match card.ask {
-            Ask::Approval { .. } => Mark::Approval,
-            Ask::Questions(_) => Mark::Question,
-        });
+        let ask = card.map(|card| Mark::asks(&card.ask));
         let line = match t {
             Some(t) => describe(t, &self.agent(cx), ask, next),
             None => next.map_or(Line::Idle, Line::Next),
