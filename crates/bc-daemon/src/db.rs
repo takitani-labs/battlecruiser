@@ -50,7 +50,21 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
         db.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
     }
     migrate(&mut db, version)?;
+    let mut own = Connection::open_in_memory()?;
+    migrate(&mut own, 0)?;
+    anyhow::ensure!(
+        columns(&db)? == columns(&own)?,
+        "another build of battlecruiserd wrote it, and this one does not know its tables"
+    );
     Ok(db)
+}
+
+fn columns(db: &Connection) -> Result<Vec<(String, String)>> {
+    let all = "SELECT t.name,c.name FROM pragma_table_list t, pragma_table_info(t.name) c
+        WHERE t.schema='main' AND t.name NOT LIKE 'sqlite_%' ORDER BY 1,2";
+    let mut all = db.prepare(all)?;
+    let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    all.collect()
 }
 
 pub fn migrate(db: &mut Connection, version: usize) -> Result<()> {
@@ -270,6 +284,24 @@ fn pragmas_and_version_guard() {
     db.pragma_update(None, "user_version", 999).unwrap();
     drop(db);
     assert!(open(&path).is_err());
+}
+
+#[test]
+fn tables_that_it_does_not_know_are_refused() {
+    for other in [
+        "ALTER TABLE phones DROP COLUMN secret",
+        "DROP TABLE taken_back",
+        "ALTER TABLE threads ADD COLUMN other TEXT",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        open(&path).unwrap();
+        let db = open(&path).unwrap();
+        db.execute_batch(other).unwrap();
+        drop(db);
+        let why = open(&path).unwrap_err().to_string();
+        assert!(why.starts_with("another build of battlecruiserd"), "{why}");
+    }
 }
 
 #[test]
