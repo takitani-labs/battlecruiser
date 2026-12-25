@@ -332,7 +332,9 @@ impl Core {
         }
         if now != prompt {
             db::save_draft(&self.db, place, &prompt)?;
-            let others = (self.clients.iter()).filter(|(id, s)| **id != by && s.watching);
+            let all = matches!(place, Place::Thread(_));
+            let others = (self.clients.iter())
+                .filter(|(id, s)| **id != by && s.watching && (all || s.phone.is_none()));
             let others = others.map(|(id, _)| *id).collect();
             self.send(others, ServerMsg::Draft { place, prompt });
         }

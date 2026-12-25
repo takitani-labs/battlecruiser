@@ -224,6 +224,17 @@ fn a_phone_is_here_until_it_is_forgotten_or_the_door_closes() {
     assert_eq!(state.paired[1].seen, before + 1);
     assert!(!state.paired[1].here);
 
+    c.apply(Input::Call(Token(101, 1), Call::Watch));
+    for (place, heard) in [(Place::Thread(T), true), (Place::NewIn(P), false)] {
+        let (was, prompt) = (Prompt::default(), "later".into());
+        let out = c.call_as(1, Call::SaveDraft { place, was, prompt });
+        let hears = out.iter().any(|o| match o {
+            Out::Send(to, m) => to.contains(&101) && matches!(**m, ServerMsg::Draft { .. }),
+            _ => false,
+        });
+        assert_eq!(hears, heard, "a phone starts no threads");
+    }
+
     let forget = |id| PhoneCall::Forget { phone: PhoneId(id) };
     assert_eq!(dropped(&c.ask(forget(a))), [101]);
     assert_eq!(c.who(&first), None);

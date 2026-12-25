@@ -10,7 +10,7 @@ use bc_daemon::phone::page::{APP, Answer, PAIR, file, guard};
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::Incoming;
-use hyper::header::{CONTENT_TYPE, HOST};
+use hyper::header::{CONTENT_TYPE, HOST, HeaderValue, ORIGIN};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -48,9 +48,23 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn answer(mut request: Request<Incoming>, socket: PathBuf) -> Result<Answer, Infallible> {
-    let host = request.headers().get(HOST).and_then(|h| h.to_str().ok());
-    let host = host.unwrap_or_default().to_owned();
+    let head = |name| {
+        let value = request.headers().get(name);
+        value
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (host, origin) = (head(HOST), head(ORIGIN));
     let path = request.uri().path().to_owned();
+    // No other page in the browser of whoever works on it may speak through it.
+    let own =
+        host.starts_with("127.0.0.1:") && (origin.is_empty() || origin == format!("http://{host}"));
+    if !own {
+        let mut answer = Response::new(Full::default());
+        *answer.status_mut() = StatusCode::FORBIDDEN;
+        return Ok(guard(answer, ""));
+    }
     if path == "/talk"
         && let Ok(answer) = create_response_with_body(&request, Full::default)
     {
@@ -83,7 +97,7 @@ async fn answer(mut request: Request<Incoming>, socket: PathBuf) -> Result<Answe
             None => *answer.status_mut() = StatusCode::NOT_FOUND,
             Some(file) => {
                 *answer.body_mut() = file.text(BUILD).into();
-                let kind = hyper::header::HeaderValue::from_static(file.kind);
+                let kind = HeaderValue::from_static(file.kind);
                 answer.headers_mut().insert(CONTENT_TYPE, kind);
             }
         }

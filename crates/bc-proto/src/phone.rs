@@ -43,7 +43,8 @@ pub enum Access {
     On {
         url: String,
     },
-    /// Switched on, but no phone can reach it. It works by itself as soon as the reason is gone.
+    /// Switched on, but no phone can reach it. When Tailscale was the reason, it works by itself as soon as that is
+    /// connected. After any other one, `Allow` tries again.
     Blocked {
         why: String,
     },

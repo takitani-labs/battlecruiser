@@ -7,7 +7,7 @@ use hyper::header::HOST;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use serde::Deserialize;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
@@ -22,19 +22,23 @@ pub fn contains(ip: IpAddr) -> bool {
     }
 }
 
-/// `None` while Tailscale is not connected.
-pub fn address() -> Option<IpAddr> {
-    pick(&addresses().unwrap_or_default())
+/// With the number of its interface. `None` while Tailscale is not connected.
+pub fn address() -> Option<(IpAddr, u32)> {
+    let all = addresses().unwrap_or_default();
+    let (name, ip) = pick(&all)?;
+    let name = CString::new(name.as_str()).ok()?;
+    let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
+    (index > 0).then_some((*ip, index))
 }
 
 /// Providers give customers addresses from the IPv4 range too, so that alone does not make an interface Tailscale's.
-fn pick(all: &[(String, IpAddr)]) -> Option<IpAddr> {
+fn pick(all: &[(String, IpAddr)]) -> Option<&(String, IpAddr)> {
     let mut own = all.iter().filter(|(name, ip)| {
         let v6 = |(other, ip): &(String, IpAddr)| other == name && ip.is_ipv6() && contains(*ip);
         contains(*ip) && (name.starts_with("tailscale") || all.iter().any(v6))
     });
     let v4 = own.clone().find(|(_, ip)| ip.is_ipv4());
-    v4.or_else(|| own.next()).map(|(_, ip)| *ip)
+    v4.or_else(|| own.next())
 }
 
 /// Of every interface, with its name.
@@ -159,7 +163,7 @@ mod tests {
                 .iter()
                 .map(|(name, ip)| (name.to_string(), ip.parse().unwrap()))
                 .collect();
-            pick(&all).map(|ip| ip.to_string())
+            pick(&all).map(|(_, ip)| ip.to_string())
         };
         let local = [
             ("lo", "127.0.0.1"),

@@ -2,7 +2,7 @@
 //! known to be right.
 
 use super::page::{self, Answer, guard};
-use super::{Place, call, tailnet};
+use super::{Place, call, set, tailnet};
 use crate::core::phones::{AtDoor, Paired, hash, hash_code};
 use crate::core::{Client, Input, Token, error};
 use crate::hub::{Incoming, Sender};
@@ -21,7 +21,6 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::os::fd::AsRawFd as _;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -121,7 +120,7 @@ impl Door {
                 }
             };
             while guests.try_join_next().is_some() {}
-            // Linux takes what comes from any network for any address it has.
+            // Tailscale can also pass on what comes from other networks.
             if matches!(self.place, Place::Tailnet) && !tailnet::contains(from.ip()) {
                 continue;
             }
@@ -174,7 +173,13 @@ impl Door {
             let why = "This is not the address of this computer in your tailnet.";
             return guard(say(StatusCode::MISDIRECTED_REQUEST, why), "");
         };
-        guard(self.route(guest, &host, request).await, &host)
+        let mut answer = guard(self.route(guest, &host, request).await, &host);
+        if answer.status() == StatusCode::UNAUTHORIZED && lock(&guest.stranger).is_none() {
+            // It was forgotten, and nothing else counts this connection any more.
+            let close = HeaderValue::from_static("close");
+            answer.headers_mut().insert(header::CONNECTION, close);
+        }
+        answer
     }
 
     async fn route(&self, guest: &Guest, host: &str, mut request: Request<Body>) -> Answer {
@@ -240,10 +245,7 @@ impl Door {
         if port != self.address.port().to_string() || asked.parse::<IpAddr>().is_ok() {
             return None;
         }
-        let asked = asked.trim_end_matches('.').to_ascii_lowercase();
-        let name = tailnet::name().await?;
-        let short = name.split('.').next();
-        (asked == name || Some(asked.as_str()) == short).then(|| host.into())
+        is(asked, &tailnet::name().await?).then(|| host.into())
     }
 
     /// Whose token the request shows.
@@ -380,6 +382,13 @@ impl Door {
     }
 }
 
+/// Whether somebody asked for this machine by its name in the tailnet, or by the first part of it.
+fn is(asked: &str, name: &str) -> bool {
+    let asked = asked.trim_end_matches('.');
+    let short = name.split('.').next().unwrap_or(name);
+    asked.eq_ignore_ascii_case(name) || asked.eq_ignore_ascii_case(short)
+}
+
 fn text(line: &[u8]) -> Message {
     Message::text(String::from_utf8_lossy(line).into_owned())
 }
@@ -448,25 +457,10 @@ fn called(agent: &str) -> String {
 /// of an hour whether one that nobody uses is still there.
 fn set_up(stream: &TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
-    for (level, name, value) in [
-        (
-            libc::IPPROTO_TCP,
-            libc::TCP_USER_TIMEOUT,
-            SILENCE.as_millis() as i32,
-        ),
-        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
-        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 900),
-    ] {
-        let size = size_of::<i32>() as libc::socklen_t;
-        let set = unsafe {
-            let value = (&raw const value).cast();
-            libc::setsockopt(stream.as_raw_fd(), level, name, value, size)
-        };
-        if set != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
+    let silence = SILENCE.as_millis() as i32;
+    set(stream, libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, silence)?;
+    set(stream, libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1)?;
+    set(stream, libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 900)
 }
 
 #[cfg(test)]
@@ -494,6 +488,29 @@ mod tests {
             ("<script>iPad</script>", "iPad"),
         ] {
             assert_eq!(called(agent), name);
+        }
+    }
+
+    #[test]
+    fn only_the_name_in_the_tailnet_is_this_machine() {
+        let name = "desk.tail1234.ts.net";
+        for asked in [
+            "desk",
+            "Desk",
+            "desk.tail1234.ts.net",
+            "DESK.tail1234.TS.net.",
+        ] {
+            assert!(is(asked, name), "{asked}");
+        }
+        for asked in [
+            "",
+            "des",
+            "desk.example.org",
+            "tail1234.ts.net",
+            "desk.tail1234.ts.net.example.org",
+            "a.desk",
+        ] {
+            assert!(!is(asked, name), "{asked}");
         }
     }
 

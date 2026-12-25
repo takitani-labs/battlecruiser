@@ -323,6 +323,19 @@ fn a_forgotten_phone_is_out_at_once() {
     let (one, two) = (site.pair(&mut window), site.pair(&mut window));
     let mut first = site.talk(&one);
     let mut second = site.talk(&two);
+    let mut kept = site.stream();
+    let get = format!(
+        "GET / HTTP/1.1\r\nHost: {}\r\nCookie: {one}\r\n\r\n",
+        site.address
+    );
+    kept.write_all(get.as_bytes()).unwrap();
+    let mut page = String::new();
+    while !page.contains("</dialog>") {
+        let mut part = [0; 4096];
+        let n = kept.read(&mut part).unwrap();
+        assert!(n > 0, "{page}");
+        page.push_str(std::str::from_utf8(&part[..n]).unwrap());
+    }
     let known = paired(&mut window);
     assert!(
         known
@@ -332,6 +345,10 @@ fn a_forgotten_phone_is_out_at_once() {
     let forget = ask(PhoneCall::Forget { phone: known[0].id });
     assert_eq!(window.call(forget.clone()), Reply::Done);
     first.is_closed();
+    kept.write_all(get.as_bytes()).unwrap();
+    let mut last = String::new();
+    kept.read_to_string(&mut last).unwrap();
+    assert!(last.starts_with("HTTP/1.1 401 ") && last.contains("\r\nconnection: close\r\n"));
     let origin = site.origin();
     let again = site.try_talk(&[("Origin", &origin), ("Cookie", &one)]);
     assert_eq!(again.err(), Some(Some(401)));
@@ -453,6 +470,12 @@ fn neither_the_code_nor_the_token_is_kept() {
         phone.result(Call::Recent).unwrap_err().code,
         ErrorCode::Denied
     );
+    let draft = Call::SaveDraft {
+        place: Place::Thread(T),
+        was: Prompt::default(),
+        prompt: "a quiet word".into(),
+    };
+    assert_eq!(phone.call(draft), Reply::Done);
     phone.socket.send(Message::text("not json")).unwrap();
     phone.is_closed();
     let unused = code(&mut window);
@@ -475,7 +498,8 @@ fn neither_the_code_nor_the_token_is_kept() {
     {
         assert!(!has(secret));
     }
-    assert!(!home.read("log").contains(&site.address.to_string()));
+    let log = home.read("log");
+    assert!(!log.contains(&site.address.to_string()) && !log.contains("quiet"));
 
     let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
     let kept: Vec<u8> = db
