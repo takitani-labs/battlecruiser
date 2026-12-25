@@ -1,8 +1,6 @@
 use super::*;
 
-#[test]
-fn version_two_gets_the_list_of_its_subagents() {
-    let mut db = Connection::open_in_memory().unwrap();
+fn version_two(db: &Connection) {
     for sql in &MIGRATIONS[..2] {
         db.execute_batch(sql).unwrap();
     }
@@ -17,6 +15,16 @@ fn version_two_gets_the_list_of_its_subagents() {
     "#,
     )
     .unwrap();
+}
+
+fn number(db: &Connection, sql: &str) -> i64 {
+    db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn version_two_gets_the_list_of_its_subagents() {
+    let mut db = Connection::open_in_memory().unwrap();
+    version_two(&db);
     let call = |kind, label: &str, note: &str| {
         json(&Content::Tool(Tool {
             name: "x".into(),
@@ -98,6 +106,22 @@ fn version_two_gets_the_list_of_its_subagents() {
         ),
         (14, Some(12), "done", "{\"tool\":half".into(), vec![]),
         (15, None, "done", text("not a call"), vec![]),
+        // Version two did not know that these are subagents. What they came back with is a notice of the agent.
+        (
+            16,
+            None,
+            "done",
+            call(ToolKind::Other, "Workflow", "").replace("\"x\"", "\"Workflow\""),
+            vec!["{}", "Launched"],
+        ),
+        (
+            17,
+            None,
+            "done",
+            call(ToolKind::Other, "Skill", ""),
+            vec!["{}", "Completed"],
+        ),
+        (18, Some(17), "done", agent("of a skill", ""), vec![]),
     ];
     for (id, parent, status, content, bodies) in &items {
         let part = |format| Part {
@@ -106,7 +130,12 @@ fn version_two_gets_the_list_of_its_subagents() {
             total: 1,
             file: None,
         };
-        let parts: Vec<_> = (0..bodies.len()).map(|_| part(Format::Markdown)).collect();
+        let format = if content.contains("\"kind\":\"other\"") {
+            Format::Plain
+        } else {
+            Format::Markdown
+        };
+        let parts: Vec<_> = (0..bodies.len()).map(|_| part(format)).collect();
         let ended = (*status != "running").then_some(id * 10);
         db.execute(
             "INSERT INTO items VALUES(?1,1,2,?2,NULL,?1,?3,?4,?5,?6)",
@@ -156,12 +185,14 @@ fn version_two_gets_the_list_of_its_subagents() {
             (8, None, "bad", Status::Failed, 0, &cut),
             (10, None, "late", Status::Running, 1, "Wait"),
             (12, None, "many", Status::Done, u32::MAX, ""),
+            (16, None, "Workflow", Status::Done, 0, ""),
+            (17, None, "Skill", Status::Done, 1, "Agent: of a skill"),
+            (18, Some(17), "of a skill", Status::Done, 0, ""),
         ]
     );
     let words = |id: i64| {
         let call = item(&db, ItemId(id)).unwrap().unwrap();
         let page = page_inside(&db, ThreadId(1), &call, i64::MAX, 200, &BTreeMap::new()).unwrap();
-        assert_eq!(page.turns[0].id, TurnId(id));
         assert!(page.items.iter().all(|i| i.turn == Some(TurnId(id))));
         (page.items.into_iter())
             .map(|i| match i.content {
@@ -176,11 +207,48 @@ fn version_two_gets_the_list_of_its_subagents() {
     assert_eq!(words(5), ["go", "found"]);
     assert_eq!(words(6), ["look", &long]);
     assert_eq!(words(8).len(), 2);
-    let reserved: i64 = db
-        .query_row("SELECT reserved FROM ids", [], |r| r.get(0))
-        .unwrap();
-    let newest: i64 = db
-        .query_row("SELECT max(id) FROM items", [], |r| r.get(0))
-        .unwrap();
+    assert!(words(16).is_empty());
+    let reserved = number(&db, "SELECT reserved FROM ids");
+    let newest = number(&db, "SELECT max(id) FROM items");
     assert_eq!((reserved, newest), (52, 52));
+}
+
+#[test]
+fn an_upgrade_that_was_cut_short_starts_from_the_beginning() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let db = Connection::open(&path).unwrap();
+    version_two(&db);
+    let part = r#"{"format":"markdown","bytes":1,"total":1,"file":null}"#;
+    db.execute_batch(&format!(
+        r#"
+        WITH new(id) AS (VALUES(3),(4),(5)) INSERT INTO items SELECT id,1,2,NULL,NULL,1,2,'"done"',
+            '{{"tool":{{"name":"Agent","kind":"agent","label":"","detail":"","note":""}}}}','[{part},{part}]' FROM new;
+        INSERT INTO bodies SELECT id,0,'look' FROM items;
+        INSERT INTO bodies SELECT id,1,'report' FROM items;
+    "#
+    ))
+    .unwrap();
+    // The reports are there by now, and the new ids are taken.
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE UPDATE ON items WHEN OLD.id=5 BEGIN SELECT RAISE(FAIL,'full'); END;
+         PRAGMA user_version=2;",
+    )
+    .unwrap();
+    let all = "SELECT count(*) FROM items";
+    let reserved = "SELECT reserved FROM ids";
+    for _ in 0..2 {
+        assert!(open(&path).is_err());
+        assert_eq!(number(&db, "PRAGMA user_version"), 2);
+        assert_eq!((number(&db, all), number(&db, reserved)), (3, 50));
+        assert!(db.prepare("SELECT calls FROM items").is_err());
+    }
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    drop(db);
+    for _ in 0..2 {
+        let db = open(&path).unwrap();
+        assert_eq!(number(&db, "PRAGMA user_version"), VERSION as i64);
+        assert_eq!((number(&db, all), number(&db, reserved)), (6, 53));
+        assert_eq!(subagents(&db, ThreadId(1)).unwrap().len(), 3);
+    }
 }

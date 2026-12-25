@@ -1,16 +1,18 @@
--- A subagent is the call that started it. Only such an item has these two: how many calls it made, and what it does.
+-- A subagent is the call that started it: every call that has something in it. Only such an item has these two: how many
+-- calls it made, and what it does.
 ALTER TABLE items ADD COLUMN calls INTEGER;
 ALTER TABLE items ADD COLUMN line TEXT;
 
 -- A row that cannot be read fails alone, when somebody opens its thread, and not here.
 CREATE TEMP TABLE agents AS SELECT id FROM items WHERE content LIKE '{"tool":%'
-    AND CASE WHEN json_valid(content) AND json_valid(parts) THEN content->>'$.tool.kind'='agent' END;
+    AND CASE WHEN json_valid(content) AND json_valid(parts) THEN content->>'$.tool.kind'='agent'
+        OR content->>'$.tool.name'='Workflow' OR id IN (SELECT parent FROM items WHERE parent IS NOT NULL) END;
 
 -- Its report was only a part of the call, and is the end of its transcript.
 CREATE TEMP TABLE reports AS
 SELECT row_number() OVER (ORDER BY i.id) AS n, i.id AS call, i.thread, i.ended, b.text
 FROM agents JOIN items i USING(id) JOIN bodies b ON b.item=i.id AND b.part=json_array_length(i.parts)-1
-WHERE i.status='"done"' AND b.part>0
+WHERE i.status='"done"' AND b.part>0 AND i.parts->>'$[#-1].format'='markdown'
     AND NOT coalesce((SELECT content LIKE '{"text":%' FROM items
         WHERE thread=i.thread AND parent=i.id ORDER BY id DESC LIMIT 1), 0);
 INSERT INTO items(id,thread,turn,parent,at,ended,status,content,parts)
