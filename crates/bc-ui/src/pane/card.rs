@@ -270,7 +270,7 @@ impl Pane {
                 card.type_answer(combined.clone().into());
             }
             self.set_text(self.answer.clone(), &combined, window, cx);
-            self.edit(place, Rope::default(), cx);
+            self.edit(place, Rope::default(), window, cx);
             self.restore_field(window, cx);
         }
         let draft = &mut self.local.entry(place).or_default().draft;

@@ -402,9 +402,15 @@ impl Pane {
         self.close_if_saved(window, cx);
     }
 
-    pub(super) fn edit(&mut self, place: Place, text: Rope, cx: &mut Context<Self>) {
+    pub(super) fn edit(
+        &mut self,
+        place: Place,
+        text: Rope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.local.entry(place).or_default().draft.edit(text);
-        self.keep_config(cx);
+        self.sync_settings(window, cx);
         self.forget_refusal();
         cx.notify();
         if matches!(self.close, Close::Waiting { .. }) {
