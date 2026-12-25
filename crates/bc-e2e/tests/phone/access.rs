@@ -167,6 +167,21 @@ fn from_off_to_a_phone_that_is_paired_and_forgotten() {
 }
 
 #[test]
+fn a_phone_that_was_here_is_known_after_a_crash() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let seen = |window: &mut Window| paired(window).pop().is_some_and(|p| p.seen > p.paired);
+    assert!(!seen(&mut window));
+    let mut phone = site.talk(&pass);
+    phone.call(Call::Watch);
+    assert!(seen(&mut window));
+    home.kill();
+    let mut window = home.start();
+    assert!(seen(&mut window));
+    home.stop(true);
+}
+
+#[test]
 fn only_its_own_address_and_its_own_page_count() {
     let (mut home, mut window, site) = open(DONE);
     let pass = site.pair(&mut window);

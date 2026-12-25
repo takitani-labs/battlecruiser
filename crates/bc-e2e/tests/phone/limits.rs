@@ -198,18 +198,21 @@ fn a_stranger_asks_once_per_connection() {
         let _ = stream.read_to_end(&mut said);
         String::from_utf8_lossy(&said).matches("HTTP/1.1 ").count()
     };
-    code(&mut window);
+    let right = code(&mut window);
     let origin = format!("Origin: {}\r\nContent-Length: 9\r\n", site.origin());
-    let guess = get("/pair", &origin).replace("GET", "POST") + "2222-2222";
+    let pair = get("/pair", &origin).replace("GET", "POST");
+    let (guess, right) = (format!("{pair}2222-2222"), pair + &right);
     for first in [
         &get("/", ""),
         &get(&site.file("pair.js"), ""),
         &get("/none", ""),
         &get("/", "").replace(&address.to_string(), "example.org"),
         &guess,
+        &right,
     ] {
         assert_eq!(answers([first, &get("/", "")]), 1, "{first}");
     }
+    assert_eq!(phones(&mut window, |_| true).paired.len(), 2);
     let own = format!("Cookie: {}\r\n", pass.cookie);
     let last = get("/", &format!("{own}Connection: close\r\n"));
     assert_eq!(answers([&get("/", &own), &last]), 2, "a phone goes on");

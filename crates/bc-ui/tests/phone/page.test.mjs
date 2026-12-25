@@ -37,7 +37,7 @@ const sockets = [];
 let drafts = { text: "", pictures: [] };
 let transcript = { page: turns(2000, 20), live };
 let mute = false;
-// Answers about bodies that wait, while there is such a list.
+// Answers about bodies and pictures that wait, while there is such a list. They say what was there when it was asked.
 let held = null;
 let hello = null;
 const ANSWERS = {
@@ -69,8 +69,9 @@ class Socket {
     // The name of a call: only the next one of these stays without an answer.
     if (mute === what) mute = false;
     else if (!mute) {
-      const answer = () => this.hear({ reply: { id: call.id, result: { Ok: ANSWERS[what]?.(value) ?? "done" } } });
-      if (what === "body" && held) held.push(answer);
+      const said = ANSWERS[what]?.(value) ?? "done";
+      const answer = () => this.hear({ reply: { id: call.id, result: said.Err ? said : { Ok: said } } });
+      if (held && ["body", "picture"].includes(what)) held.push(answer);
       else answer();
     }
   }
@@ -319,6 +320,30 @@ test("pictures come from the daemon", async () => {
   await until(() => $("large").find("img"));
   assert.equal(asked("picture").length, 3);
   $("large").click();
+  // Somebody closes it before the picture is there.
+  held = [];
+  $("rows").find("button.picture").click();
+  await until(() => held.length);
+  $("large").click();
+  held[0]();
+  held = null;
+  await pause();
+  assert.equal($("large").childNodes.length, 0);
+});
+
+test("a preview that did not arrive is asked for again", async () => {
+  const was = ANSWERS.picture;
+  const see = (text) => change({ items: [item(3008, null, { user: { text, pictures: [{ id: "cd", width: 100, height: 50, bytes: 2000 }] } })] });
+  const img = (text) => until(() => $("rows").children.find((row) => row.textContent.includes(text))?.find("img"));
+  ANSWERS.picture = () => ({ Err: { code: "internal", message: "The disk did not answer." } });
+  see("Not yet");
+  await img("Not yet");
+  await pause();
+  ANSWERS.picture = was;
+  see("Now it does");
+  const second = await img("Now it does");
+  await until(() => second.src?.startsWith("data:image/png;base64,"));
+  assert.equal(asked("picture").filter(({ id }) => id === "cd").length, 2);
 });
 
 test("a draft with the line ends of Windows is written into the field once", async () => {
