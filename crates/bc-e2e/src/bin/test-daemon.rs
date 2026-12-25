@@ -1,5 +1,6 @@
+use bc_daemon::phone::Place;
 use bc_engine::*;
-use bc_proto::{Ask, Content, Failure, Outcome, RequestId, Status};
+use bc_proto::{Ask, Choice, Content, Failure, Outcome, Question, RequestId, Status};
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -99,6 +100,22 @@ impl Protocol for Script {
                 ask: "question".into(),
                 what: Ask::Questions(vec![]),
             },
+            "choose" => Event::Asked {
+                ask: "choice".into(),
+                what: Ask::Questions(vec![Question {
+                    header: "Database".into(),
+                    text: "Which one?".into(),
+                    multi: false,
+                    choices_only: false,
+                    choices: ["SQLite", "Postgres"]
+                        .map(|label| Choice {
+                            label: label.into(),
+                            text: String::new(),
+                            preview: None,
+                        })
+                        .into(),
+                }]),
+            },
             "read" => match self.waiting.pop_front() {
                 Some(id) => Event::Read(id),
                 None => return,
@@ -134,11 +151,14 @@ impl Protocol for Script {
 
 fn main() -> anyhow::Result<()> {
     let vendors = ["BATTLECRUISER_CLAUDE", "BATTLECRUISER_CODEX"];
-    if vendors.iter().any(|v| std::env::var_os(v).is_some()) {
-        return bc_daemon::main(vec![
+    let engines: Vec<Box<dyn Engine>> = if vendors.iter().any(|v| std::env::var_os(v).is_some()) {
+        vec![
             Box::new(bc_engine_claude::Claude),
             Box::new(bc_engine_codex::Codex),
-        ]);
-    }
-    bc_daemon::main(vec![Box::new(Test)])
+        ]
+    } else {
+        vec![Box::new(Test)]
+    };
+    let phones = Place::At(([127, 0, 0, 1], 0).into());
+    bc_daemon::main_with(engines, phones)
 }

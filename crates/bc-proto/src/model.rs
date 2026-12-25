@@ -12,7 +12,8 @@ macro_rules! ids {
 // Threads, turns, items and asks share one counter in the daemon, so of any two the larger id is the newer.
 ids!(AccountId ProjectId ThreadId TurnId ItemId AskId);
 
-/// Made by the client, once per message. The daemon takes the same one twice as one message, unless that was taken back.
+/// Made by the client, once per message. The daemon takes the same one twice as one message, also after a restart. One
+/// that was taken back does not go out any more: whoever sends it again hears `Gone`.
 pub type RequestId = uuid::Uuid;
 
 /// Milliseconds since the Unix epoch.

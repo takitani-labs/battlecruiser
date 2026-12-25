@@ -3,6 +3,7 @@ use crate::format::count;
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
 use crate::widgets::{Look, Move, action, button, field, icon, input, keycap};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
+use gpui_component::tooltip::Tooltip;
 
 impl Shell {
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
@@ -88,9 +89,16 @@ impl Shell {
             .px(px(8.))
             .child(icon("bc/keyboard.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
-            .child("Keys")
+            .tooltip(|window, cx| Tooltip::new("Keys").build(window, cx))
             .child(keycap("Ctrl+/", cx))
             .on_click(cx.listener(|s, _, w, cx| s.keys(w, cx)));
+        let phone = action("phone", Look::Ghost, cx)
+            .debug_selector(|| "phone".into())
+            .px(px(8.))
+            .child(icon("bc/phone.svg", 16., p.text_2))
+            .when(centered, |d| d.tab_index(1))
+            .tooltip(|window, cx| Tooltip::new("Phone, Ctrl+Shift+P").build(window, cx))
+            .on_click(cx.listener(|s, _, w, cx| s.phone(w, cx)));
         let footer = div()
             .h(px(BAR))
             .flex_none()
@@ -102,7 +110,7 @@ impl Shell {
             .border_t_1()
             .border_color(p.line)
             .child(add)
-            .child(help);
+            .child(div().flex().child(phone).child(help));
         let body = div().flex_1().min_h_0().map(|d| {
             let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
             if !store.is_known() {

@@ -1,0 +1,440 @@
+// The page: a list of threads, and one thread. It keeps nothing that the daemon could not give it again, but for what
+// the person writes and what it shows to be let in.
+
+import { begin, card } from "./ask.js";
+import { diff, fill, h, markdown } from "./dom.js";
+import { bytes, clock, count, running, took } from "./format.js";
+import { connect } from "./link.js";
+import { append, apply, fold, label, matches, names, order, prepend, reopen } from "./model.js";
+import { hint, piece, protect, rows, status } from "./rows.js";
+import { writing } from "./writing.js";
+
+const $ = Object.fromEntries([...document.querySelectorAll("[id]")].map((el) => [el.id, el]));
+const { build, proto } = document.body.dataset;
+
+const shell = { accounts: new Map(), projects: new Map(), threads: new Map() };
+// The threads that were open lately, and what was asked for in them.
+const held = new Map();
+const bodies = new Map();
+const pictures = new Map();
+const asks = new Map();
+const open = new Set();
+
+let connected = false;
+let here = 0;
+let opening = false;
+// The transcript that older turns are asked for.
+let loading = null;
+let following = true;
+let shown = 60;
+let trouble = "";
+
+const link = connect(() => new WebSocket(`ws://${location.host}/talk`), () => ({ proto: +proto, build, secret: localStorage.getItem("secret") }), {
+	async open() {
+		const answer = link.call("watch");
+		let lost;
+		write.resume(() => lost);
+		lost = here && follow(here);
+		const all = (await answer)?.Ok?.shell;
+		if (!all) return;
+		connected = true;
+		for (const [name, map] of Object.entries(shell)) {
+			map.clear();
+			for (const one of all[name]) map.set(one.id, one);
+		}
+		later();
+	},
+	lost() {
+		connected = false;
+		later();
+	},
+	// 4001 is said to who does not show the right secret. Nobody can see why a WebSocket did not open at all, but the
+	// page is not there either for who is not known any more.
+	async failed(code) {
+		this.lost();
+		if (code === 4001) localStorage.removeItem("secret");
+		else if ((await fetch("/").catch(() => null))?.status !== 401) return;
+		location.replace(`/pair${location.hash}`);
+	},
+	push(what, value) {
+		PUSH[what]?.(value);
+		later();
+	},
+});
+
+// `crypto.randomUUID` is only there on pages that came over HTTPS, but the address of a blob ends in one everywhere.
+const id = () => URL.createObjectURL(new Blob()).slice(-36);
+const write = writing(localStorage, link.call, id, () => later());
+
+// The files of the page belong to one version of the daemon.
+const reload = ({ build: now }) => {
+	if (now === build || sessionStorage.build === now) return;
+	sessionStorage.build = now;
+	location.reload();
+};
+const put = (map) => (it) => shell[map].set(it.id, it);
+const PUSH = {
+	welcome: reload,
+	refused: reload,
+	account: put("accounts"),
+	project: put("projects"),
+	project_gone: (it) => shell.projects.delete(it),
+	thread: put("threads"),
+	draft: write.news,
+	// While a thread is opened, its answer already has what comes before it.
+	change: (it) => !opening && it.thread === here && apply(held.get(here), it),
+	append: (it) => !opening && it.thread === here && (append(held.get(here), it) || follow(here)),
+};
+
+// Returns whether there was no answer.
+async function follow(thread) {
+	opening = true;
+	const answer = await link.call({ open: { thread } });
+	if (here !== thread) return;
+	trouble = answer?.Err?.message;
+	if (answer?.Ok) {
+		opening = false;
+		const all = reopen(held.get(thread), answer.Ok.opened);
+		if (held.size > 8) held.clear();
+		held.set(thread, all);
+		write.load(thread);
+	}
+	later();
+	return !answer;
+}
+
+function route() {
+	const thread = +location.hash.slice(1) || 0;
+	if (thread === here) return;
+	if (here) link.call({ close: { thread: here } });
+	here = thread;
+	[$.list.hidden, $.thread.hidden] = [here, !here];
+	[following, trouble] = [true, ""];
+	fill($.rows, []);
+	if (here) follow(here);
+	draw();
+}
+let came = false;
+$.back.onclick = () => {
+	if (came) return history.back();
+	history.replaceState(null, "", "/");
+	route();
+};
+window.onpopstate = route;
+
+// Drawing, at most once per frame and never while nobody looks.
+
+let [frame, tick] = [0, 0];
+function later() {
+	if (!document.hidden) frame ||= requestAnimationFrame(draw);
+}
+function draw() {
+	cancelAnimationFrame(frame);
+	clearTimeout(tick);
+	frame = 0;
+	$.offline.hidden = connected;
+	const now = Date.now();
+	const says = here ? drawThread(now) : drawList(now);
+	const counts = /\ds\b/.test(says);
+	if (counts) link.check(30_000);
+	tick = setTimeout(later, counts ? 1000 : 60_000);
+}
+
+const project = (id) => shell.projects.get(id)?.name ?? "";
+const agent = (id) => shell.accounts.get(id)?.agent || "The agent";
+
+function drawList(now) {
+	const query = fold($.filter.value.trim());
+	const account = names(shell.accounts);
+	const all = order(shell.threads.values())
+		.map((thread) => ({ thread, title: thread.title, project: project(thread.project), account: account(thread.config.account) }))
+		.filter(({ title, project, account }) => !query || matches(query, fold(`${title} ${project} ${account}`)));
+	const some = all.slice(0, shown).map(({ thread, ...row }) => ({ key: thread.id, ...row, ...label(thread, now) }));
+	fill($.threads, some, ({ key, title, project, account, word, mark, time, bold }) => {
+		const onclick = () => {
+			came = true;
+			history.pushState(null, "", `#${key}`);
+			route();
+		};
+		return h(`button.thread${bold ? ".bold" : word ? "" : ".quiet"}`, { onclick }, h("small.project", project), h("small", word && h(`span.mark.${mark}`, word), time), h("span.title", title), h("small", account));
+	});
+	const left = all.length - some.length;
+	$.rest.textContent = left ? `${count(left)} more` : all.length || !connected ? "" : query ? "No thread matches." : "There is no thread yet.";
+}
+$.threads.parentNode.onscroll = ({ target }) => {
+	if (shown >= shell.threads.size || target.scrollHeight - target.scrollTop > 3 * target.clientHeight) return;
+	shown += 60;
+	draw();
+};
+$.filter.oninput = () => {
+	shown = 60;
+	draw();
+};
+
+function drawThread(now) {
+	const thread = shell.threads.get(here);
+	const all = held.get(here);
+	const account = thread?.config.account;
+	const goes = all && status(all, agent(account), now);
+	$.title.textContent = thread?.title;
+	$.about.textContent = [project(thread?.project), names(shell.accounts)(account)].filter(Boolean).join(", ");
+	steady(() => {
+		$.older.textContent = trouble || (all && !all.page.more ? "" : "Loading");
+		if (all) drawRows(all, now);
+	});
+	const { text, detail, stop, mark } = goes ?? {};
+	fill($.status, [{ key: 0, text, detail, mark }, { key: 1, stop }].slice(0, goes ? 1 + stop : 0), ({ stop, text, detail, mark }) =>
+		stop ? h("button", "Stop", { onclick: () => link.call({ stop: { thread: here, force: false } }) }) : h("div", h(`span.mark.${mark}`, text), h("small", detail)));
+	drawAsk(all?.live.asks ?? []);
+	drawDraft(agent(account));
+	see(thread, all?.page.turns.at(-1));
+	return text;
+}
+
+const more = (left, onclick) => left && h("button.more", { onclick }, `Show ${left} more`);
+const folds = (key) => () => {
+	const opens = !open.delete(key);
+	if (opens) open.add(key);
+	following = false;
+	draw();
+	// What opened is still on its way, and whoever opened it reads it from its start.
+	if (!opens) talk.onscroll();
+};
+
+const line = ({ key, open }, { label, detail }, last) =>
+	h(open ? "button.call.open" : "button.call", { onclick: folds(key) }, h("span", label), h("small", detail), last);
+
+const WAITS = { waiting: "Waiting to be read", not_sent: "Not sent", unsure: "May not have been sent", here: "On its way" };
+const ROWS = {
+	message({ key, prompt, pending, request }) {
+		const [part, left] = piece(prompt.text.trimEnd(), open.has(key) || pending ? Infinity : 8);
+		const back = () => write.takeBack(here, { request, prompt });
+		return h(pending ? "div.message.pending" : "div.message", images(prompt.pictures), h("p", part), more(left, folds(key)),
+			pending && h("small", WAITS[pending], pending !== "here" && h("button", "Take back", { onclick: back })));
+	},
+	answer({ key, item: { content } }, old = h("div.answer", h("div"), h("div"))) {
+		const [part, left] = piece(content.text ?? content.thinking, open.has(key) ? Infinity : 1000);
+		if (!content.text) old.className = "answer thinking";
+		markdown(old.firstChild, part);
+		old.lastChild.replaceChildren(more(left, folds(key)));
+		return old;
+	},
+	fold: (row) => line(row, row, row.failed && h("em.fault", `${row.failed} failed`)),
+	call(row) {
+		const { id, content, status, parts } = row.item;
+		const { note, changed } = content.tool;
+		const last = [h(status === "failed" ? "em.fault" : "em", note), changed && h("small", `+${changed.added} -${changed.removed}`), h("small", row.time)];
+		return h("div", line(row, content.tool, last), row.open && parts.map((part, i) => body(id, part, i)));
+	},
+	footer: ({ at, account }) => h("small", clock(at, Date.now()), shell.accounts.size > 1 && `, ${account}`),
+	divider: ({ text }) => h("small.divider", text),
+	said: ({ text, warning }) => h(warning ? "p.said.warning" : "p.said", text),
+	failure: ({ title, text, detail, mark }) => h("div.failure", h(`strong.mark.${mark}`, title), h("p", text), detail && h("pre", detail)),
+};
+
+function drawRows(all, now) {
+	const name = names(shell.accounts);
+	const view = { open, now, account: (id) => ({ name: name(id) || "Unknown account", agent: agent(id) }) };
+	let next = rows(all, view);
+	if (protect(new Set($.rows.held?.keys()), next, open, following)) next = rows(all, view);
+	for (const row of next) {
+		const { status, at, ended } = row.item ?? {};
+		if (row.kind === "call") row.time = status === "running" ? !row.open && running(now - at) : ended - at >= 1000 ? took(ended - at) : "";
+	}
+	for (const { request, prompt } of write.waiting(here))
+		if (!all.live.pending.some((one) => one.request === request)) next.push({ key: `p${request}`, kind: "message", prompt, pending: "here" });
+	fill($.rows, next, (row, old) => ROWS[row.kind](row, old));
+}
+
+const { talk } = $;
+const end = () => following && (talk.scrollTop = talk.scrollHeight);
+
+// Follows the end, or else keeps what is read where it is. Not every browser does that by itself.
+function steady(change) {
+	const top = (el) => el?.getBoundingClientRect().top ?? 0;
+	const mark = [...$.rows.children].find((el) => el.getBoundingClientRect().bottom > top(talk));
+	const before = top(mark);
+	change();
+	const now = $.rows.held?.get(mark?.key);
+	if (now) talk.scrollTop += top(now.el) - before;
+	end();
+	$.end.hidden = following;
+	earlier();
+}
+let last = 0;
+talk.onscroll = () => {
+	// Whoever pulls away from the end is let go at once.
+	const [was, near] = [following, talk.scrollTop < last ? 2 : 40];
+	last = talk.scrollTop;
+	following = talk.scrollHeight - last - talk.clientHeight < near;
+	$.end.hidden = following;
+	earlier();
+	if (following && !was) later();
+};
+$.end.onclick = () => {
+	following = true;
+	draw();
+};
+const sizes = new ResizeObserver(end);
+sizes.observe(talk);
+sizes.observe($.rows);
+
+async function earlier() {
+	const all = held.get(here);
+	if (loading === all || opening || !all?.page.more || talk.scrollTop > 2 * talk.clientHeight) return;
+	loading = all;
+	const answer = await link.call({ older: { thread: here, before: all.page.more } });
+	if (loading === all) loading = null;
+	if (held.get(here) !== all || !answer?.Ok) return;
+	prepend(all, answer.Ok.older);
+	draw();
+}
+
+// A part of a call is asked for when somebody opens it, and again when it grew. What is here stays until more has come.
+function body(item, part, i) {
+	const key = `${item}.${i}`;
+	const one = bodies.get(key) ?? { el: h("div.body"), lines: 40, bytes: -1 };
+	if (bodies.size > 50) bodies.clear();
+	bodies.set(key, one);
+	one.part = part;
+	const show = () => {
+		const { el, text, part } = one;
+		const { format } = part;
+		const tail = format === "output";
+		const [some, left] = piece(text, one.lines, tail);
+		const button = more(left, () => {
+			one.lines *= 10;
+			steady(show);
+		});
+		const prose = format === "markdown";
+		const pre = prose ? h("div.answer") : h("pre", format === "diff" ? diff(some) : some);
+		if (prose) markdown(pre, some);
+		const below = hint(part);
+		el.replaceChildren(...[tail && button, pre, !tail && button, below && h("small", below)].filter(Boolean));
+	};
+	const ask = async () => {
+		const { bytes } = one.part;
+		if (one.asks || one.bytes === bytes) return;
+		one.asks = true;
+		const answer = await link.call({ body: { item, part: i } });
+		one.asks = false;
+		if (answer?.Ok) {
+			Object.assign(one, { bytes, text: answer.Ok.body });
+			steady(show);
+			ask();
+		} else if (one.bytes < 0) one.el.replaceChildren(h("small", answer?.Err.message ?? "There was no answer. Open it again."));
+	};
+	if (one.bytes >= 0) show();
+	ask();
+	return one.el;
+}
+
+async function picture(id, small) {
+	const answer = await link.call({ picture: { id, small } });
+	// A browser looks at the bytes to learn which kind of picture it is.
+	return answer?.Ok && `data:image/png;base64,${answer.Ok.data}`;
+}
+// Only the small ones are kept.
+function preview(id) {
+	if (!pictures.has(id)) {
+		pictures.set(id, picture(id, true));
+		pictures.get(id).then((url) => url || pictures.delete(id));
+	}
+	return pictures.get(id);
+}
+const images = (all) =>
+	all.map(({ id, width, height, bytes: size }) => {
+		const img = h("img", { alt: "Picture", width, height });
+		preview(id).then((url) => url && (img.src = url));
+		const onclick = async () => {
+			$.large.replaceChildren(`Loading ${bytes(size)}`);
+			$.large.showModal();
+			const src = await picture(id, false);
+			if ($.large.open) $.large.replaceChildren(src ? h("img", { src, alt: "Picture" }) : "The picture did not arrive. Try again.");
+		};
+		return h("button.picture", { onclick }, img);
+	});
+$.large.onclick = () => $.large.close();
+$.large.onclose = () => $.large.replaceChildren();
+
+function drawAsk([ask, ...others]) {
+	if (ask && !asks.has(ask.id)) asks.set(ask.id, begin(ask));
+	const state = asks.get(ask?.id);
+	const answer = async (what) => {
+		Object.assign(state, { busy: true, why: "" });
+		const said = await link.call({ answer: { thread: here, ask: ask.id, answer: what } });
+		state.busy = false;
+		if (!said) state.why = "The answer may not have arrived. Try again.";
+		else if (said.Err && said.Err.code !== "gone") state.why = said.Err.message;
+		later();
+	};
+	const at = ask && `${ask.id}.${state.at}`;
+	if ($.ask.at !== at) [$.ask.at, $.ask.scrollTop] = [at, 0];
+	// Two rows, because what is typed into a card would lose the keyboard when another one takes its place.
+	fill($.ask, [ask && { key: ask.id, ...state }, others.length && { key: 0, others: others.length }].filter(Boolean), ({ others }) =>
+		others ? h("small", `${others} more after this`) : card(ask, state, answer, later));
+}
+
+const grow = () => {
+	$.text.style.height = "auto";
+	$.text.style.height = `${$.text.scrollHeight + 2}px`;
+	end();
+};
+let saving = 0;
+function drawDraft(agent) {
+	const { mine, why } = write.draft(here);
+	// A field has only one kind of line end.
+	if ($.text.value !== mine.text.replace(/\r\n?/g, "\n")) {
+		$.text.value = mine.text;
+		grow();
+	}
+	$.text.placeholder = `Message ${agent}`;
+	$.why.textContent = why;
+	$.send.disabled = !mine.text.trim() && !mine.pictures.length;
+	fill($.kept, mine.pictures.map((one) => ({ key: one.id, ...one })), (one) => h("span", images([one])));
+}
+$.text.oninput = () => {
+	const thread = here;
+	write.type(thread, { ...write.draft(thread).mine, text: $.text.value });
+	grow();
+	clearTimeout(saving);
+	saving = setTimeout(() => write.save(thread), 500);
+};
+$.write.onsubmit = (event) => {
+	event.preventDefault();
+	const thread = shell.threads.get(here);
+	if (!thread) return;
+	following = true;
+	write.send(here, thread.config.account);
+};
+
+// Who has the end of a turn in front of them for a second has seen it.
+let seeing = 0;
+function see(thread, turn) {
+	if (!thread?.unseen || !turn?.end || !following || seeing === turn.id) return;
+	seeing = turn.id;
+	setTimeout(async () => {
+		if (here === thread.id && following && !document.hidden) await link.call({ seen: { thread: here, turn: turn.id } });
+		seeing = 0;
+	}, 1000);
+}
+
+// A phone that slept, changed its network or shows its keyboard.
+document.onvisibilitychange = () => {
+	clearTimeout(tick);
+	if (document.hidden) return;
+	link.check();
+	draw();
+};
+window.ononline = () => link.check();
+document.onpointerdown = () => link.check(30_000);
+const fit = () => {
+	const { height, offsetTop, scale } = visualViewport;
+	// Two fingers make the text larger and leave the page as it is.
+	if (scale > 1.01) return;
+	Object.assign(document.body.style, { height: `${height}px`, top: `${offsetTop}px` });
+};
+visualViewport.onresize = visualViewport.onscroll = fit;
+fit();
+route();
+draw();

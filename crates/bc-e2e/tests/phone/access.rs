@@ -1,0 +1,511 @@
+use super::limits::from_elsewhere;
+use super::*;
+use std::collections::BTreeSet;
+
+pub const DONE: &str = "in m1\nout begin\nout read\nout done\neof";
+
+/// A daemon with one finished thread, switched on.
+pub fn open(script: &str) -> (Home, Window, Site) {
+    let mut home = Home::new(script);
+    let mut window = home.start();
+    window.start(&home);
+    window.ended();
+    let site = Site::open(&mut window);
+    (home, window, site)
+}
+
+fn paired(window: &mut Window) -> Vec<bc_proto::Phone> {
+    phones(window, |_| true).paired
+}
+
+#[test]
+fn a_stranger_gets_the_pairing_page_and_nothing_else() {
+    let (mut home, mut window, site) = open(DONE);
+    let paths = |cookie: &str| {
+        let own = site.file("app.js");
+        let paths = [
+            "/",
+            "/?x=1",
+            "/talk",
+            "/app.html",
+            own.as_str(),
+            "/state.db",
+            "/../state/state.db",
+            "/%2e%2e/state.db",
+            "//",
+            "/none",
+        ];
+        paths.map(|path| site.get(path, cookie))
+    };
+    let token = |token: &str| format!("battlecruiser-{}={token}", site.address.port());
+    for cookie in ["", &token(""), &token(&"0".repeat(64)), "battlecruiser=x"] {
+        for (i, page) in paths(cookie).iter().enumerate() {
+            assert_eq!((i, page.status), (i, if i == 2 { 403 } else { 401 }));
+            assert_eq!(page.body.contains("<form"), i < 2);
+            assert!(page.header("set-cookie").is_none());
+            assert_eq!(page.header("cache-control"), Some("no-store"));
+        }
+    }
+    let known = format!("Origin: {}\r\n", site.origin());
+    assert_eq!(site.ask("GET /talk", &known, "").status, 401);
+    for (name, status) in [("style.css", 200), ("pair.js", 200), ("../app.js", 401)] {
+        assert_eq!(site.get(&site.file(name), "").status, status, "{name}");
+    }
+    assert_eq!(site.get("/0-0/pair.js", "").status, 401);
+    for method in [
+        "POST", "PUT", "DELETE", "OPTIONS", "CONNECT", "PATCH", "HEAD",
+    ] {
+        let page = site.ask(&format!("{method} /"), &known, "");
+        assert_eq!(page.status, 405, "{method}");
+    }
+    let page = site.get("/pair", "");
+    assert!(page.status == 401 && page.body.contains("<form"));
+
+    let Pass { cookie, .. } = site.pair(&mut window);
+    let inside = paths(&cookie).map(|page| page.status);
+    assert_eq!(inside, [200, 200, 403, 404, 200, 404, 404, 404, 404, 404]);
+    for page in [
+        site.get("/", &cookie),
+        site.get("/", ""),
+        site.get("/none", ""),
+    ] {
+        for (name, value) in [
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+            ("cross-origin-resource-policy", "same-origin"),
+            ("cache-control", "no-store"),
+        ] {
+            assert_eq!(page.header(name), Some(value));
+        }
+        let policy = page.header("content-security-policy").unwrap();
+        for part in [
+            "default-src 'none'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "img-src data:",
+            &format!("connect-src 'self' ws://{}", site.address),
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+            "require-trusted-types-for 'script'",
+            "trusted-types 'none'",
+        ] {
+            assert!(policy.split("; ").any(|p| p == part), "{part}");
+        }
+        let rest = policy.replace("img-src data:;", "");
+        assert!(!policy.contains("unsafe") && !rest.contains("data:"));
+    }
+    home.stop(true);
+}
+
+#[test]
+fn a_code_lets_one_phone_in() {
+    let (mut home, mut window, site) = open(DONE);
+    assert_eq!(site.try_code("2222-2222").status, 410);
+    let first = code(&mut window);
+    let second = code(&mut window);
+    assert_eq!(site.try_code(&first).status, 403, "only the newest works");
+    let typed = format!(" {} \n", second.to_lowercase().replace('-', " "));
+    let page = site.try_code(&typed);
+    assert_eq!(page.status, 200);
+    let cookie = page.header("set-cookie").unwrap();
+    for part in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=34560000"] {
+        assert!(cookie.split("; ").any(|p| p == part), "{part}");
+    }
+    let pass = page.pass();
+    let token = pass.cookie.split_once('=').unwrap().1;
+    assert_eq!((token.len(), pass.secret.len()), (64, 64));
+    assert_ne!(token, pass.secret);
+    assert_eq!(page.header("cache-control"), Some("no-store"));
+    assert_eq!(site.try_code(&second).status, 410, "a code works once");
+    assert_eq!(paired(&mut window).len(), 1);
+    assert_eq!(phones(&mut window, |_| true).code, None);
+
+    let right = code(&mut window);
+    for wrong in ["", "2222-2222", "ü", "' OR 1=1", &right[..8]] {
+        assert_eq!(site.try_code(wrong).status, 403, "{wrong}");
+    }
+    assert_eq!(site.try_code(&right).status, 410, "guessed too often");
+    assert_eq!(site.try_code(&"2".repeat(65)).status, 413);
+    assert_eq!(paired(&mut window).len(), 1);
+    // Another device did not guess.
+    let page = site.try_code_over(from_elsewhere(site.address), &right);
+    assert_eq!(page.status, 200);
+    home.stop(true);
+}
+
+/// The whole way, as the window asks for it.
+#[test]
+fn from_off_to_a_phone_that_is_paired_and_forgotten() {
+    let mut home = Home::new(DONE);
+    let mut window = home.start();
+    assert_eq!(phones(&mut window, |_| true).access, Access::Off);
+    let site = Site::open(&mut window);
+    assert_eq!(site.get("/", "").status, 401);
+    let mut now = phones(&mut window, |_| true);
+    assert!(!now.reached, "this was the computer itself");
+    let Reply::PairingCode(code) = window.call(ask(PhoneCall::Pair)) else {
+        panic!()
+    };
+    // As a camera opens it: the browser keeps the code to itself, and the page sends it.
+    let page = site.try_code_over(from_elsewhere(site.address), &code.code);
+    now = phones(&mut window, |now| !now.paired.is_empty());
+    assert!(now.reached && now.code.is_none());
+    let phone = &now.paired[0];
+    assert!(phone.seen == phone.paired && !phone.here);
+
+    let mut talk = site.talk(&page.pass());
+    now = phones(&mut window, |now| now.paired[0].here);
+    let forget = ask(PhoneCall::Forget {
+        phone: now.paired[0].id,
+    });
+    assert_eq!(window.call(forget), Reply::Done);
+    talk.is_closed();
+    assert!(paired(&mut window).is_empty());
+    assert_eq!(site.get("/", &page.pass().cookie).status, 401);
+    home.stop(true);
+}
+
+#[test]
+fn a_phone_that_was_here_is_known_after_a_crash() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let seen = |window: &mut Window| paired(window).pop().is_some_and(|p| p.seen > p.paired);
+    assert!(!seen(&mut window));
+    // Both times are in milliseconds.
+    std::thread::sleep(Duration::from_millis(2));
+    let mut phone = site.talk(&pass);
+    phone.call(Call::Watch);
+    assert!(seen(&mut window));
+    home.kill();
+    let mut window = home.start();
+    assert!(seen(&mut window));
+    home.stop(true);
+}
+
+#[test]
+fn only_its_own_address_and_its_own_page_count() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let cookie = &pass.cookie;
+    let (own, port) = (site.origin(), site.address.port());
+    for host in [
+        "Host: example.org\r\n".into(),
+        format!("Host: example.org:{port}\r\n"),
+        format!("Host: localhost:{port}\r\n"),
+        format!("Host: 127.0.0.2:{port}\r\n"),
+        "Host: 127.0.0.1\r\n".into(),
+        format!("Host: 127.0.0.1:{port}\r\nHost: example.org\r\n"),
+        "X-Forwarded-Host:\r\nX-Host:\r\nHost:\r\n".into(),
+    ] {
+        let page = site.ask("GET /", &format!("{host}Cookie: {cookie}\r\n"), "");
+        assert_eq!(page.status, 421, "{host}");
+        assert!(!page.body.contains('<'));
+    }
+    let code = code(&mut window);
+    let sibling = format!("http://127.0.0.1:{}", port ^ 1);
+    let secure = format!("https://127.0.0.1:{port}");
+    let near = format!("{own}.example.org");
+    for origin in ["http://example.org", "null", "", &sibling, &secure, &near] {
+        let head = [("Origin", origin), ("Cookie", cookie)];
+        assert_eq!(site.try_talk(&head).err(), Some(Some(403)), "{origin}");
+        let page = site.ask("POST /pair", &format!("Origin: {origin}\r\n"), &code);
+        assert_eq!(page.status, 403, "{origin}");
+    }
+    assert_eq!(site.try_talk(&[("Cookie", cookie)]).err(), Some(Some(403)));
+    assert_eq!(site.ask("POST /pair", "", &code).status, 403);
+    assert_eq!(site.try_talk(&[("Origin", &own)]).err(), Some(Some(401)));
+    site.talk(&pass);
+    assert_eq!(
+        site.try_code(&code).status,
+        200,
+        "none of these was a guess"
+    );
+    home.stop(true);
+}
+
+/// Every call there is, and whether a phone may make it.
+fn calls() -> Vec<(Call, bool)> {
+    let thread = T;
+    let project = ProjectId(1);
+    let request = RequestId::from_u128(77);
+    let prompt = Prompt::from("hello");
+    let was = Prompt::default();
+    let account = AccountId(1);
+    let place = Place::Thread(thread);
+    let new = Place::NewIn(project);
+    let id = PictureId([7; 32]);
+    let known = None;
+    let path = String::from("/");
+    let save = |place| Call::SaveDraft {
+        place,
+        was: Prompt::default(),
+        prompt: Prompt::default(),
+    };
+    vec![
+        (Call::Watch, true),
+        (Call::Open { thread }, true),
+        (Call::Close { thread }, true),
+        (Call::Older { thread, before: 1 }, true),
+        (
+            Call::Body {
+                item: ItemId(1),
+                part: 0,
+            },
+            true,
+        ),
+        (Call::Picture { id, small: true }, true),
+        (Call::Picture { id, small: false }, true),
+        (
+            Call::Seen {
+                thread,
+                turn: TurnId(1),
+            },
+            true,
+        ),
+        (Call::Draft { place }, true),
+        (Call::Draft { place: new }, false),
+        (save(place), true),
+        (save(new), false),
+        (Call::TakeBack { thread, request }, true),
+        (
+            Call::Answer {
+                thread,
+                ask: AskId(1),
+                answer: Answer::Allow,
+            },
+            true,
+        ),
+        (
+            Call::Stop {
+                thread,
+                force: false,
+            },
+            true,
+        ),
+        (
+            Call::Stop {
+                thread,
+                force: true,
+            },
+            false,
+        ),
+        (
+            Call::Send {
+                request,
+                thread,
+                account: AccountId(9),
+                was: was.clone(),
+                prompt: prompt.clone(),
+            },
+            true,
+        ),
+        (
+            Call::Start {
+                request,
+                project,
+                config: config(account.0),
+                was,
+                prompt,
+            },
+            false,
+        ),
+        (
+            Call::Configure {
+                thread,
+                config: config(1),
+            },
+            false,
+        ),
+        (
+            Call::Rename {
+                thread,
+                title: "x".into(),
+            },
+            false,
+        ),
+        (
+            Call::KeepPicture {
+                data: String::new(),
+                small: None,
+                width: 1,
+                height: 1,
+            },
+            false,
+        ),
+        (Call::ListFolder { path: path.clone() }, false),
+        (Call::Recent, false),
+        (Call::AddProject { path }, false),
+        (Call::RemoveProject { project }, false),
+        (ask(PhoneCall::Watch { known }), false),
+        (ask(PhoneCall::Allow { on: false }), false),
+        (ask(PhoneCall::Pair), false),
+        (ask(PhoneCall::Forget { phone: PhoneId(1) }), false),
+    ]
+}
+
+#[test]
+fn every_call_is_decided_for_a_phone() {
+    let name = |call: &Call| match serde_json::to_value(call).unwrap() {
+        serde_json::Value::String(name) => name,
+        other => other.as_object().unwrap().keys().next().unwrap().clone(),
+    };
+    let decided: BTreeSet<_> = calls().iter().map(|(call, _)| name(call)).collect();
+    // Serde lists every variant when it meets one that it does not know.
+    let error = serde_json::from_str::<Call>("\"no such call\"")
+        .unwrap_err()
+        .to_string();
+    let (_, all) = error.split_once("expected one of").unwrap();
+    let all: BTreeSet<_> = all
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    let undecided: Vec<_> = all.difference(&decided).collect();
+    assert!(
+        undecided.is_empty(),
+        "May a phone do {undecided:?}? Say so in this test, and if it may, in bc-daemon/src/phone/call.rs"
+    );
+
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
+    for (call, may) in calls() {
+        let what = format!("{call:?}");
+        let denied = matches!(phone.result(call), Err(error) if error.code == ErrorCode::Denied);
+        assert_eq!(denied, !may, "{what}");
+    }
+    assert_eq!(window.open(T).page.turns.len(), 1);
+    home.stop(true);
+}
+
+#[test]
+fn a_forgotten_phone_is_out_at_once() {
+    let (mut home, mut window, site) = open(DONE);
+    let (one, two) = (site.pair(&mut window), site.pair(&mut window));
+    let mut first = site.talk(&one);
+    let mut second = site.talk(&two);
+    let mut kept = site.stream();
+    let get = format!(
+        "GET / HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\n\r\n",
+        site.address, one.cookie
+    );
+    kept.write_all(get.as_bytes()).unwrap();
+    let mut page = String::new();
+    while !page.contains("</dialog>") {
+        let mut part = [0; 4096];
+        let n = kept.read(&mut part).unwrap();
+        assert!(n > 0, "{page}");
+        page.push_str(std::str::from_utf8(&part[..n]).unwrap());
+    }
+    let known = paired(&mut window);
+    assert!(
+        known
+            .iter()
+            .all(|phone| phone.here && phone.seen >= phone.paired)
+    );
+    let forget = ask(PhoneCall::Forget { phone: known[0].id });
+    assert_eq!(window.call(forget.clone()), Reply::Done);
+    first.is_closed();
+    kept.write_all(get.as_bytes()).unwrap();
+    let mut last = String::new();
+    kept.read_to_string(&mut last).unwrap();
+    assert!(last.starts_with("HTTP/1.1 401 ") && last.contains("\r\nconnection: close\r\n"));
+    let origin = site.origin();
+    let again = site.try_talk(&[("Origin", &origin), ("Cookie", &one.cookie)]);
+    assert_eq!(again.err(), Some(Some(401)));
+    assert_eq!(site.get("/", &one.cookie).status, 401);
+    assert_eq!(window.result(forget).unwrap_err().code, ErrorCode::NotFound);
+    assert!(matches!(second.call(Call::Watch), Reply::Shell(_)));
+    drop(second);
+    let left = phones(&mut window, |phones| !phones.paired[0].here);
+    assert_eq!(left.paired.len(), 1);
+    assert_eq!(left.paired[0].id, known[1].id);
+    home.stop(true);
+}
+
+/// The ports that this process listens on, and how many threads it has.
+fn ports_and_threads(pid: u32) -> (Vec<String>, usize) {
+    let tables = ["tcp", "tcp6", "udp", "udp6"]
+        .map(|table| fs::read_to_string(format!("/proc/{pid}/net/{table}")).unwrap_or_default());
+    let mut found = vec![];
+    for fd in fs::read_dir(format!("/proc/{pid}/fd")).unwrap().flatten() {
+        let Ok(to) = fs::read_link(fd.path()) else {
+            continue;
+        };
+        let to = to.to_string_lossy();
+        if let Some(inode) = to
+            .strip_prefix("socket:[")
+            .and_then(|to| to.strip_suffix(']'))
+        {
+            let mut lines = tables.iter().flat_map(|table| table.lines());
+            found.extend(
+                lines
+                    .find(|line| line.split_whitespace().nth(9) == Some(inode))
+                    .map(str::to_owned),
+            );
+        }
+    }
+    let threads = fs::read_dir(format!("/proc/{pid}/task")).unwrap().count();
+    (found, threads)
+}
+
+#[test]
+fn off_is_off_and_on_stays_on() {
+    let mut home = Home::new(DONE);
+    let mut window = home.start();
+    window.start(&home);
+    window.ended();
+    assert_eq!(phones(&mut window, |_| true).access, Access::Off);
+    let asked = window.result(ask(PhoneCall::Pair));
+    assert_eq!(asked.unwrap_err().code, ErrorCode::Gone);
+    let (ports, threads) = ports_and_threads(home.pid());
+    assert_eq!(ports, [] as [&str; 0]);
+
+    let site = Site::open(&mut window);
+    let (ports, with) = ports_and_threads(home.pid());
+    assert_eq!(ports.len(), 1);
+    // Only the pool for blocking work comes and goes.
+    assert!(with <= threads, "{threads} threads became {with}");
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
+    let mut waiting = site.stream();
+    let unused = code(&mut window);
+    assert_eq!(
+        window.call(ask(PhoneCall::Allow { on: false })),
+        Reply::Done
+    );
+    phone.is_closed();
+    let _ = waiting.read_to_end(&mut vec![]);
+    until(WAIT, || {
+        TcpStream::connect(site.address).is_err().then_some(())
+    });
+    let off = phones(&mut window, |_| true);
+    assert_eq!(
+        (off.access, off.code, off.paired.len()),
+        (Access::Off, None, 1)
+    );
+    assert_eq!(ports_and_threads(home.pid()).0, [] as [&str; 0]);
+    home.stop(true);
+
+    let mut window = home.start();
+    assert_eq!(phones(&mut window, |_| true).access, Access::Off);
+    let site = Site::open(&mut window);
+    assert_eq!(site.try_code(&unused).status, 410);
+    home.stop(true);
+
+    let mut window = home.start();
+    let site = Site::find(&mut window);
+    // The port is another one in this test, so the name of the cookie is too.
+    let token = pass.cookie.split_once('=').unwrap().1;
+    let pass = Pass {
+        cookie: format!("battlecruiser-{}={token}", site.address.port()),
+        ..pass
+    };
+    assert!(matches!(
+        site.talk(&pass).call(Call::Watch),
+        Reply::Shell(_)
+    ));
+    home.stop(true);
+}

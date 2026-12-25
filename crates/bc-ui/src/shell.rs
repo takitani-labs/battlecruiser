@@ -5,6 +5,7 @@ mod dialog;
 mod folders;
 mod header;
 mod panel;
+mod phone;
 mod pictures;
 mod sidebar;
 mod start;
@@ -458,6 +459,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
         .on_action(cx.listener(|s, tab: &keys::OpenTab, w, cx| s.tab_key(tab.0, w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {

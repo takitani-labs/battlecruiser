@@ -89,6 +89,9 @@ pub enum Call {
     AddProject { path: String },
     /// `Done`. `Busy` while the project has threads.
     RemoveProject { project: ProjectId },
+
+    /// What `PhoneCall` says.
+    Phone { call: PhoneCall },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -114,6 +117,8 @@ pub enum Reply {
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
+    Phones(Phones),
+    PairingCode(PairingCode),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

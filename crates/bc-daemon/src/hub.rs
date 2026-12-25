@@ -1,7 +1,7 @@
 use crate::core::{Client, Control, Core, Input, Out, Token};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
-use crate::{agent, db, folders, recent, socket};
+use crate::{agent, db, folders, phone, recent, socket};
 use anyhow::{Result, anyhow};
 use bc_engine::Engine;
 use bc_proto::{
@@ -18,6 +18,7 @@ use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 /// A window that does not read this much stands still. One picture must not fill it: the next message would end the
 /// connection.
@@ -79,6 +80,7 @@ pub async fn serve(
     engines: Engines,
     exe: PathBuf,
     build: String,
+    phones_at: phone::Place,
 ) -> Result<()> {
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
@@ -96,6 +98,8 @@ pub async fn serve(
         agents: HashMap::new(),
         scanning: Arc::default(),
         tick: false,
+        phones_at,
+        phones: None,
     };
     let (ready, init) = oneshot::channel();
     let (done, finished) = oneshot::channel();
@@ -146,6 +150,8 @@ struct Hub {
     agents: HashMap<ThreadId, mpsc::UnboundedSender<Control>>,
     scanning: Arc<Mutex<()>>,
     tick: bool,
+    phones_at: phone::Place,
+    phones: Option<JoinHandle<()>>,
 }
 
 impl Hub {
@@ -159,7 +165,9 @@ impl Hub {
         let db =
             db::open(&path).map_err(|error| anyhow!("Can't open {}: {error}", path.display()))?;
         let mut core = Core::new(db, self.build.clone(), now())?;
-        core.batch(now(), vec![Input::Accounts(found)])?;
+        for action in core.batch(now(), vec![Input::Accounts(found)])? {
+            self.perform(action);
+        }
         let _ = ready.send(());
         while let Some(first) = rx.blocking_recv() {
             let start = Instant::now();
@@ -186,6 +194,9 @@ impl Hub {
                 self.peers.remove(&id);
             }
             self.agents.retain(|_, tx| !tx.is_closed());
+            if core.phones_due() {
+                core.note_phones();
+            }
             if core.finished() {
                 break;
             }
@@ -197,6 +208,7 @@ impl Hub {
                 log!("Slow batch took {:?}", start.elapsed());
             }
         }
+        core.note_phones();
         core.db
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
@@ -300,6 +312,28 @@ impl Hub {
             Out::Fetch(token, id, small) => {
                 let pictures = self.pictures.clone();
                 self.answer(token, move || pictures.data(id, small).map(Reply::Data))
+            }
+            Out::Phones(on) => {
+                let before = self.phones.take();
+                if let Some(before) = &before {
+                    before.abort();
+                }
+                let door = phone::run(self.phones_at, self.tx.clone(), self.build.clone());
+                self.phones = on.then(|| {
+                    self.rt.spawn(async move {
+                        // The port is free only when the last one is gone.
+                        if let Some(before) = before {
+                            let _ = before.await;
+                        }
+                        door.await;
+                    })
+                });
+            }
+            Out::Known(answer, phone) => {
+                let _ = answer.send(phone);
+            }
+            Out::Paired(answer, paired) => {
+                let _ = answer.send(paired);
             }
             Out::Scan => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());

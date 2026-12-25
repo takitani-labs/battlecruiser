@@ -18,10 +18,17 @@ anyhow = "1"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+http-body-util = "0.1"
+httparse = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 # No format of its own beyond these: GPUI turns all of them on for the whole graph.
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 libc = "0.2"
 pulldown-cmark = { version = "0.13", default-features = false }
+qrcodegen = "1.8"
+rqrr = { version = "0.11", default-features = false }
 rustix = { version = "1", features = ["event"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -32,7 +39,9 @@ shlex = "1"
 smol = "2"
 tempfile = "3"
 tokio = { version = "1.52", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 unicode-width = "0.2"
 uuid = { version = "1", features = ["serde", "v4"] }
 wayland-client = "0.31"

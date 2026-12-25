@@ -1,5 +1,6 @@
 use super::add_project::AddProject;
 use super::folders::Finder;
+use super::phone::PhoneView;
 use super::*;
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
@@ -41,6 +42,7 @@ pub(super) enum Dialog {
         select: Option<Subscription>,
     },
     Keys(ScrollHandle),
+    Phone(Entity<PhoneView>, Subscription),
     Pictures(Box<super::pictures::Viewer>),
     Version {
         running: Option<u32>,
@@ -66,6 +68,9 @@ impl Shell {
             Dialog::Rename { field, .. } => {
                 let handle = field.focus_handle(cx);
                 window.focus(&handle, cx);
+            }
+            Dialog::Phone(view, _) => {
+                view.update(cx, |view, cx| view.focus(focus.clone(), window, cx))
             }
             Dialog::Pictures(_) | Dialog::Keys(_) | Dialog::Version { .. } => {
                 focus.focus(window, cx)
@@ -373,6 +378,7 @@ impl Shell {
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }
+            Dialog::Phone(view, _sub) => (576., div().child(view.clone())),
             Dialog::Keys(scroll) => (888., self.key_sheet(scroll, window, cx)),
             Dialog::Version {
                 running,
@@ -429,6 +435,7 @@ impl Shell {
         let top = match layer.content {
             Dialog::Projects(..) => Some(top),
             Dialog::Add(..) => Some((top - px(TITLE)).max(px(16.))),
+            Dialog::Phone(..) => Some(super::phone::top(window)),
             _ => None,
         };
         Some(dialog(width, top, trap, cx).into_any_element())

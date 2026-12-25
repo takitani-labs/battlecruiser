@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<title>Battlecruiser</title>
+<meta name="viewport" content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content">
+<link rel="stylesheet" href="/{build}/style.css">
+<link rel="modulepreload" href="/{build}/dom.js">
+<link rel="modulepreload" href="/{build}/format.js">
+<link rel="modulepreload" href="/{build}/link.js">
+<link rel="modulepreload" href="/{build}/markdown.js">
+<link rel="modulepreload" href="/{build}/model.js">
+<link rel="modulepreload" href="/{build}/rows.js">
+<link rel="modulepreload" href="/{build}/writing.js">
+<script type="module" src="/{build}/app.js"></script>
+<body data-build="{build}" data-proto="{proto}">
+<p id="offline" class="mark failed" role="status">Not connected. Trying again.</p>
+<section id="list">
+	<header><input id="filter" type="search" placeholder="Filter threads" autocomplete="off"></header>
+	<main><div id="threads"></div><p id="rest"></p></main>
+</section>
+<section id="thread" hidden>
+	<header><button id="back" aria-label="Back to the threads">&lsaquo;</button><div><h1 id="title"></h1><small id="about"></small></div></header>
+	<main id="talk"><p id="older"></p><div id="rows"></div></main>
+	<footer>
+		<button id="end" hidden>To the end</button>
+		<div id="status"></div>
+		<div id="ask"></div>
+		<form id="write">
+			<p id="why" role="alert"></p>
+			<div id="kept"></div>
+			<textarea id="text" rows="1"></textarea><button id="send" class="primary">Send</button>
+		</form>
+	</footer>
+</section>
+<dialog id="large"></dialog>

@@ -3,7 +3,7 @@ mod subagents;
 
 use bc_proto::*;
 pub(crate) use page::{body, item, page, save_item};
-use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
 use std::time::Duration;
@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
     include_str!("db/pictures.sql"),
     include_str!("db/subagents.sql"),
+    include_str!("db/phones.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -30,8 +31,6 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     drop(file);
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
-    // A database that is refused stays as it is, with what a killed daemon left beside it.
-    db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     let version = db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize;
     anyhow::ensure!(
         version <= VERSION,
@@ -45,7 +44,6 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
         here == known,
         "another build of battlecruiserd wrote it, and this one does not know its tables"
     );
-    db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
     if version == 0 {
         db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
     }
@@ -237,6 +235,11 @@ pub fn known(db: &Connection, request: RequestId) -> Result<Option<ThreadId>> {
     .optional()
 }
 
+pub fn taken_back(db: &Connection, request: RequestId) -> Result<bool> {
+    db.prepare_cached("SELECT 1 FROM taken_back WHERE request=?")?
+        .exists([request.as_bytes()])
+}
+
 /// Its text and its pictures are two columns, one after the other.
 fn prompt(r: &Row<'_>, i: usize) -> Result<Prompt> {
     Ok(Prompt {
@@ -289,6 +292,64 @@ fn pragmas_and_version_guard() {
     db.pragma_update(None, "user_version", 999).unwrap();
     drop(db);
     assert!(open(&path).is_err());
+}
+
+#[test]
+fn it_looks_before_it_writes_and_only_at_its_own_tables() {
+    let tool = "CREATE TABLE _tool (seq INTEGER); CREATE VIEW titles AS SELECT title FROM threads";
+    let part = "ALTER TABLE threads ADD COLUMN other TEXT";
+    for (other, opens) in [("", true), (tool, true), (part, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        let mut db = Connection::open(&path).unwrap();
+        db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+            .unwrap();
+        // This is what the daemon had before subagents and phones.
+        migrate(&mut db, 0, 2).unwrap();
+        db.execute_batch(other).unwrap();
+        drop(db);
+        let files = || -> std::collections::BTreeMap<_, _> {
+            let all = std::fs::read_dir(dir.path()).unwrap();
+            let all = all.map(|file| file.unwrap().path());
+            all.map(|path| (path.clone(), std::fs::read(path).unwrap()))
+                .collect()
+        };
+        let before = files();
+        assert_eq!(before.len(), 1);
+        match open(&path) {
+            Ok(db) => {
+                assert!(opens, "{other}");
+                let version = "PRAGMA user_version";
+                let version = db.query_row(version, [], |r| r.get::<_, u32>(0));
+                assert_eq!(version.unwrap() as usize, VERSION);
+                db.execute_batch("SELECT secret FROM phones; SELECT phone FROM pending")
+                    .unwrap();
+            }
+            Err(why) => {
+                assert!(!opens, "{other}: {why}");
+                assert!(why.to_string().starts_with("another build"), "{why}");
+                assert!(files() == before, "it changed something");
+            }
+        }
+    }
+}
+
+#[test]
+fn tables_that_it_does_not_know_are_refused() {
+    for other in [
+        "ALTER TABLE phones DROP COLUMN secret",
+        "DROP TABLE taken_back",
+        "ALTER TABLE threads ADD COLUMN other TEXT",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        open(&path).unwrap();
+        let db = open(&path).unwrap();
+        db.execute_batch(other).unwrap();
+        drop(db);
+        let why = open(&path).unwrap_err().to_string();
+        assert!(why.starts_with("another build of battlecruiserd"), "{why}");
+    }
 }
 
 #[test]

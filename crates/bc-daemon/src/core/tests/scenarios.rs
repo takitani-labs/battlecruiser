@@ -134,6 +134,45 @@ fn take_back_is_resolved_by_read_unread_or_exit() {
 }
 
 #[test]
+fn a_message_that_was_taken_back_does_not_go_out_again() {
+    let mut c = done();
+    c.ok(send(2, A));
+    c.ok(send(3, A));
+    c.call_as(11, take(2));
+    c.ev(Event::Unread(req(2)));
+    // This one is taken back without an agent to ask.
+    c.ev(Event::Unread(req(3)));
+    c.ok(take(3));
+    for restarted in [false, true] {
+        let (turns, items) = (c.current().page.turns, c.current().page.items);
+        for call in [send(2, A), send(3, A)] {
+            let out = c.call_as(9, call);
+            assert!(commands(&out).is_empty() && launches(&out).is_empty());
+            let gone = reply(out, 9).unwrap_err();
+            assert_eq!(gone.code, ErrorCode::Gone, "{restarted}");
+            assert_eq!(gone.message, "This message was taken back.");
+        }
+        let mut again = start();
+        if let Call::Start { request, .. } = &mut again {
+            *request = req(2);
+        }
+        assert_eq!(c.err(again), ErrorCode::Gone);
+        assert_eq!(c.ok(send(1, A)), Reply::Done, "this one was read");
+        assert!(c.current().live.pending.is_empty());
+        assert_eq!(c.current().page.turns, turns);
+        assert_eq!(c.current().page.items, items);
+        if !restarted {
+            let Core { db, now, .. } = c;
+            c = Core::new(db, "test".into(), now).unwrap();
+            let hello = vec![Input::Hello(1, PROTO)];
+            c.batch(now, hello).unwrap();
+        }
+    }
+    assert_eq!(c.ok(send(4, A)), Reply::Done);
+    assert_eq!(c.current().live.pending.len(), 1);
+}
+
+#[test]
 fn unread_ends_only_an_unbegun_turn_and_does_not_resend() {
     let mut c = started();
     c.ok(send(2, A));

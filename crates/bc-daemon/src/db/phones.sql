@@ -1,0 +1,11 @@
+CREATE TABLE phones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, token BLOB NOT NULL UNIQUE, secret BLOB NOT NULL,
+    name TEXT NOT NULL, paired INTEGER NOT NULL, seen INTEGER NOT NULL
+) STRICT;
+CREATE TABLE phone_access (allowed INTEGER NOT NULL) STRICT;
+INSERT INTO phone_access VALUES(0);
+-- The phone that sent it, or NULL for a window.
+ALTER TABLE pending ADD COLUMN phone INTEGER;
+CREATE TABLE taken_back (
+    request BLOB PRIMARY KEY, phone INTEGER REFERENCES phones ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;

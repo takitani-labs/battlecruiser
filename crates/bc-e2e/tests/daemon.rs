@@ -2,6 +2,7 @@
 mod budgets;
 mod claude;
 mod codex;
+mod phone;
 mod pictures;
 mod support;
 use bc_proto::*;

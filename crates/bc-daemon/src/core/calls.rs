@@ -61,6 +61,17 @@ impl Core {
             self.reply(token, Ok(reply));
             return Ok(());
         }
+        // A phone that slept can come with it hours later.
+        if let Call::Start { request, .. } | Call::Send { request, .. } = &call
+            && db::taken_back(&self.db, *request)?
+        {
+            let gone = CallError {
+                code: ErrorCode::Gone,
+                message: "This message was taken back.".into(),
+            };
+            self.reply(token, Err(gone));
+            return Ok(());
+        }
         if let Call::Start { prompt, .. } | Call::Send { prompt, .. } = &call
             && let Err(error) = check_message(prompt)
         {
@@ -86,7 +97,7 @@ impl Core {
                             result = Some(Err(error(ErrorCode::OtherAccount)));
                         } else {
                             c.draft(token.0, Place::Thread(id), &was, Prompt::default())?;
-                            r.send(c, request, prompt)?;
+                            r.send(c, token.0, request, prompt)?;
                         }
                     }
                     Call::Stop { force, .. } => r.stop(c, force)?,
@@ -185,7 +196,7 @@ impl Core {
                         ])?;
                     self.draft(token.0, Place::NewIn(project), &was, Prompt::default())?;
                     self.push_project(project)?;
-                    self.edit(id, |r, c| r.send(c, request, prompt))?;
+                    self.edit(id, |r, c| r.send(c, token.0, request, prompt))?;
                     Ok(Reply::Thread(id))
                 } else {
                     Err(error(ErrorCode::NotFound))
@@ -250,6 +261,7 @@ impl Core {
                     Ok(Reply::Done)
                 }
             }
+            Call::Phone { call } => return self.phone_call(token, call),
             _ => Err(error(ErrorCode::Internal)),
         };
         self.reply(token, result);
@@ -331,7 +343,9 @@ impl Core {
         }
         if now != prompt {
             db::save_draft(&self.db, place, &prompt)?;
-            let others = (self.clients.iter()).filter(|(id, s)| **id != by && s.watching);
+            let all = matches!(place, Place::Thread(_));
+            let others = (self.clients.iter())
+                .filter(|(id, s)| **id != by && s.watching && (all || s.phone.is_none()));
             let others = others.map(|(id, _)| *id).collect();
             self.send(others, ServerMsg::Draft { place, prompt });
         }

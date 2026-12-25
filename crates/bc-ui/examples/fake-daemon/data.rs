@@ -1,6 +1,6 @@
 mod codex;
 
-use crate::{World, now, pictures::sample};
+use crate::{World, now, phones::Door, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
 
@@ -451,6 +451,7 @@ pub fn world(
         folders,
         subagents,
         hurry: false,
+        door: Door::new("off", 0, 0),
         clients: HashMap::new(),
     };
     if bare {

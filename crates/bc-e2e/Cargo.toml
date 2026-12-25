@@ -21,6 +21,7 @@ bc-ui = { path = "../bc-ui" }
 gpui = { workspace = true, features = ["test-support"] }
 rusqlite.workspace = true
 tempfile.workspace = true
+tungstenite.workspace = true
 
 [lints]
 workspace = true
