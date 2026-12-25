@@ -181,6 +181,61 @@ fn escape_does_not_lead_to_a_question_that_nobody_saw(cx: &mut TestAppContext) {
     }
 }
 
+const WHY: &str = "Esc led out of the tab. Ctrl+. stops.";
+
+#[gpui::test]
+fn escapes_out_of_a_tab_stop_no_turn(cx: &mut TestAppContext) {
+    let button = |cx: &mut VisualTestContext| width(cx, "stop").unwrap();
+    for (size, way) in [
+        (WIDE, "escape"),
+        (TILED, "escape"),
+        // From the sidebar into the tab, and out of it.
+        (TILED, "f6 escape escape"),
+    ] {
+        for end in ["left", "click", "ctrl-."] {
+            let (app, _, cx) = open(cx, size);
+            let esc = button(cx);
+            key(cx, &format!("{SAMPLE} {way}"));
+            focused(cx, context::COMPOSER);
+            // It names the key that works, and why the other one did not.
+            assert!(button(cx) > esc);
+            assert!(cx.debug_bounds(WHY).is_none());
+            cx.executor().advance_clock(Duration::from_secs(60));
+            key(cx, "escape escape escape");
+            assert!(app.sent.is_empty());
+            assert!(cx.debug_bounds(WHY).is_some());
+            if end == "click" {
+                press(cx, "field");
+            } else {
+                key(cx, end);
+            }
+            if end != "ctrl-." {
+                assert!(app.sent.is_empty());
+                assert!(cx.debug_bounds(WHY).is_none());
+                assert_eq!(button(cx), esc);
+                key(cx, "escape");
+            }
+            let stop = Call::Stop {
+                thread: ONE,
+                force: false,
+            };
+            assert_eq!(app.call().1, stop);
+        }
+    }
+}
+
+#[gpui::test]
+fn an_escape_that_stays_down_leaves_the_tab_without_a_word(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, TILED);
+    key(cx, SAMPLE);
+    for _ in 0..5 {
+        hold(cx, Keystroke::parse("escape").unwrap());
+    }
+    focused(cx, context::COMPOSER);
+    assert!(app.sent.is_empty());
+    assert!(cx.debug_bounds(WHY).is_none());
+}
+
 #[gpui::test]
 fn a_terminal_leaves_the_window_its_keys_with_ctrl_and_shift(cx: &mut TestAppContext) {
     for size in [WIDE, TILED] {

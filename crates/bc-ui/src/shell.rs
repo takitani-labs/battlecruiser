@@ -534,6 +534,7 @@ impl Render for Shell {
             .key_context(context::SHELL)
             .track_focus(&self.focus)
             .capture_key_up(|_, _, cx| keys::released(cx))
+            .capture_any_mouse_down(|_, _, cx| keys::stay(cx))
             .capture_action(cx.listener(|s, _: &Paste, window, cx| {
                 if in_part(window, context::COMPOSER) || in_part(window, context::CARD) {
                     return;
