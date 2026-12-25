@@ -374,6 +374,23 @@ impl Run {
                 }
             }
             Event::Session(session) => {
+                let taken: bool =
+                    c.db.prepare_cached(
+                        "SELECT EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.engine=s.engine
+                         WHERE a.id=? AND s.session=? AND s.thread!=?)",
+                    )?
+                    .query_row(
+                        params![self.row.config.account.0, session, self.row.id.0],
+                        |r| r.get(0),
+                    )?;
+                if taken {
+                    // Each of the two threads would go on with what was said in the other.
+                    let message =
+                        "It opened the conversation of another thread. Send your message again.";
+                    let message = message.into();
+                    let why = Outcome::Failed(Failure::Agent { message });
+                    return self.release(c, why, false);
+                }
                 c.db.prepare_cached(
                     "INSERT INTO sessions SELECT t.id,a.engine,?1,a.id
                   FROM threads t JOIN accounts a ON a.id=t.account WHERE t.id=?2

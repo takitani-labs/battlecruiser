@@ -368,7 +368,10 @@ fn orderly_and_abrupt_shutdown() {
 #[test]
 fn a_constraint_only_reverts_its_own_step() {
     let mut c = started();
-    c.ev(Event::Session("duplicate".into()));
+    c.db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    )
+    .unwrap();
     let Reply::Thread(other) = c.ok(Call::Start {
         project: P,
         request: req(2),
@@ -383,7 +386,7 @@ fn a_constraint_only_reverts_its_own_step() {
             900,
             vec![
                 Input::Agent(other, text(1, "partial", Status::Running)),
-                Input::Agent(other, Event::Session("duplicate".into())),
+                Input::Agent(other, Event::Session("refused".into())),
                 Input::Agent(T, begin()),
                 Input::Agent(T, Event::Read(req(1))),
             ],
@@ -400,6 +403,56 @@ fn a_constraint_only_reverts_its_own_step() {
     );
     assert_eq!(c.current().page.items.len(), 1);
     assert_eq!(c.active[&T].process, Process::Up);
+}
+
+#[test]
+fn a_thread_does_not_go_on_in_the_conversation_of_another_one() {
+    let mut c = started();
+    c.ev(Event::Session("one".into()));
+    let start = Call::Start {
+        project: P,
+        request: req(2),
+        config: config(B),
+        was: Prompt::default(),
+        prompt: "second".into(),
+    };
+    let Reply::Thread(other) = c.ok(start) else {
+        panic!()
+    };
+    let out = c.apply(Input::Agent(other, Event::Session("one".into())));
+    assert!(!out.iter().any(|o| matches!(o, Out::Drop(_))));
+    assert_eq!(commands(&out), [&Control::Retire { interrupt: true }]);
+    let t = c.snapshot(other).unwrap();
+    let Outcome::Failed(Failure::Agent { message }) =
+        &t.page.turns[0].end.as_ref().unwrap().outcome
+    else {
+        panic!("{t:?}")
+    };
+    assert_eq!(
+        message,
+        "It opened the conversation of another thread. Send your message again."
+    );
+    assert_eq!(t.live.pending[0].state, PendingState::NotSent);
+    assert_eq!(t.live.sessions, []);
+    assert_eq!(c.current().live.sessions, [A]);
+    assert_eq!(c.active[&T].process, Process::Up);
+
+    // The next one is its own.
+    c.apply(Input::Exit(other, crashed()));
+    let again = Call::Send {
+        thread: other,
+        account: B,
+        request: req(3),
+        was: Prompt::default(),
+        prompt: "again".into(),
+    };
+    let out = c.call_as(1, again);
+    assert_eq!(launches(&out)[0].resume, None);
+    c.apply(Input::Agent(other, Event::Session("two".into())));
+    // What the thread has itself is no reason to stop.
+    c.apply(Input::Agent(other, Event::Session("two".into())));
+    assert_eq!(c.snapshot(other).unwrap().live.sessions, [B]);
+    assert_eq!(c.active[&other].process, Process::Up);
 }
 
 #[test]
