@@ -27,7 +27,6 @@ pub enum Call {
         was: Prompt,
         prompt: Prompt,
         /// In a new git worktree. Without one there is no thread, and the draft stays.
-        #[serde(default)]
         worktree: bool,
     },
     /// `Done` once the message is on disk. A thread that works takes it into the running turn.

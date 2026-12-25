@@ -84,7 +84,7 @@ fn a_folder_that_nobody_ignored_is_listed_whole() {
     // There can be more in them than anybody wants to wait for.
     let mut files = list.files;
     files.iter_mut().for_each(|file| file.lines = None);
-    changes::count_all(&repo.at(""), &mut files, 8000);
+    changes::new::count_all(&repo.at(""), &mut files, 8000);
     let counted = files.iter().filter(|file| file.lines.is_some()).count();
     assert_eq!((counted, files.len()), (1000, 5000));
 }
@@ -104,6 +104,46 @@ fn nobody_looks_into_a_very_large_file() {
         let (part, text) = look.diff(&file);
         assert_eq!((part.total, text.as_str()), (0, ""));
     }
+}
+
+/// So many or so large that git would need long for them. One that moved is then a new one.
+#[test]
+fn too_many_new_files_are_counted_without_git() {
+    let repo = Repo::new();
+    repo.run("", &["rm", "--quiet", "--cached", "file"]);
+    for n in 0..1000 {
+        repo.write(format!("new/{n:04}"), "one\ntwo\nthree\n");
+    }
+    let look = repo.look();
+    let rows = look.rows();
+    assert_eq!(rows.len(), 1001);
+    assert_eq!(rows[..2], ["file Changed +3 -3", "new/0000 Added +3 -0"]);
+    // Git takes over as soon as there are fewer.
+    fs::remove_file(repo.at("new/0000")).unwrap();
+    assert_eq!(look.list().files.len(), 999);
+    fs::rename(repo.at("file"), repo.at("new/0000")).unwrap();
+    let rows = look.rows();
+    assert_eq!(rows.len(), 1000);
+    assert_eq!(rows[0], "file -> new/0000 Moved +0 -0");
+}
+
+/// Somebody wrote it as another user, or it went away.
+#[test]
+fn a_new_file_that_nobody_may_read_does_not_hide_the_others() {
+    let repo = Repo::new();
+    repo.write("secret", "one\n");
+    repo.write("text", "one\n");
+    let mode = |mode| {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(repo.at("secret"), mode).unwrap();
+    };
+    mode(0);
+    let look = repo.look();
+    assert_eq!(look.rows(), ["secret Added", "text Added +1 -0"]);
+    let secret = &look.list().files[0].path;
+    let error = changes::diff(&repo.git, &look.folder, None, secret, None).unwrap_err();
+    assert!(error.contains("Permission denied"), "{error}");
+    mode(0o600);
 }
 
 #[test]

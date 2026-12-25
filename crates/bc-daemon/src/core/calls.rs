@@ -197,8 +197,10 @@ impl Core {
                     Err(error(ErrorCode::NotFound))
                 }
             }
-            Call::Changes { thread } => return self.changes(token, thread),
-            Call::Diff { thread, path, from } => return self.diff(token, thread, path, from),
+            Call::Changes { thread } => return self.look(token, thread, None),
+            Call::Diff { thread, path, from } => {
+                return self.look(token, thread, Some((path, from)));
+            }
             Call::SaveDraft { place, .. } | Call::Draft { place } if !self.exists(place)? => {
                 Err(error(ErrorCode::NotFound))
             }

@@ -3,13 +3,11 @@ use super::*;
 fn gone(repo: &Repo, before: &str) {
     assert_eq!(repo.branches(), before);
     assert_eq!(repo.beside(), [""; 0]);
-    assert!(
-        !repo.at(".git/worktrees").exists()
-            || fs::read_dir(repo.at(".git/worktrees"))
-                .unwrap()
-                .next()
-                .is_none()
-    );
+    // Git can leave the folder itself, or one with nothing in it.
+    let left = fs::read_dir(repo.at(".git/worktrees"));
+    for left in left.into_iter().flatten() {
+        fs::remove_dir(left.unwrap().path()).unwrap();
+    }
 }
 
 #[test]
@@ -83,6 +81,52 @@ fn a_name_that_is_taken_gets_a_number() {
     );
     let (own, master) = heads.trim().split_once('\n').unwrap();
     assert_eq!(own, master);
+}
+
+/// It could not be pushed under that name.
+#[test]
+fn a_name_that_only_the_remote_has_is_taken() {
+    let repo = Repo::new();
+    for name in ["fix-login", "fix-other/part"] {
+        let name = format!("refs/remotes/origin/{name}");
+        repo.run("", &["update-ref", &name, "HEAD"]);
+    }
+    assert_eq!(repo.made("fix login").branch, "fix-login-2");
+    assert_eq!(repo.made("fix other").branch, "fix-other-2");
+    assert_eq!(repo.made("origin").branch, "origin");
+}
+
+#[test]
+fn a_branch_that_somebody_makes_in_between_takes_its_name() {
+    let mut repo = Repo::new();
+    let between = repo.around().join("home/git");
+    let script = "case \"$*\" in *'switch '*' x') git branch x HEAD;; esac\nexec git \"$@\"";
+    program(&between, script);
+    repo.git.program = between;
+    let worktree = repo.made("x");
+    assert_eq!(worktree.branch, "x-2");
+    assert!(worktree.path.ends_with("/repo--worktrees/x-2"));
+    assert_eq!(repo.branches(), "master\nx\nx-2\n");
+    assert_eq!(repo.beside(), ["repo--worktrees"]);
+    assert!(!repo.around().join("repo--worktrees/x").exists());
+}
+
+/// It keeps all branches in one file, and each start has to lock that.
+#[test]
+fn somebody_who_holds_the_branches_for_a_moment_is_waited_for() {
+    let Some(mut repo) = with_reftable() else {
+        return;
+    };
+    let holds = repo.around().join("home/git");
+    let lock = repo.at(".git/reftable/tables.list.lock");
+    let script = format!(
+        "case \"$*\" in *'switch '*) : > '{0}'; (sleep 0.5; rm '{0}') > /dev/null 2>&1 & ;; esac\n\
+         exec git \"$@\"",
+        lock.display()
+    );
+    program(&holds, &script);
+    repo.git.program = holds;
+    assert_eq!(repo.made("x").branch, "x");
 }
 
 #[test]
@@ -217,7 +261,8 @@ fn what_fails_half_way_leaves_nothing() {
     repo.run("", &["config", "filter.broken.required", "true"]);
     repo.write(".git/info/attributes", "file filter=broken\n");
     let error = repo.make("x").unwrap_err();
-    let why = "The worktree could not be created. Git says: file: smudge filter broken failed.";
+    let why = "The worktree could not be created. Git says: external filter 'false' failed. \
+        file: smudge filter broken failed.";
     assert_eq!(error, why);
     gone(&repo, "master\n");
     // The person's own folder stays.

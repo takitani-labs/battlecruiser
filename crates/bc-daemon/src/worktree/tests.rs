@@ -133,6 +133,34 @@ fn stuck(repo: &Repo, path: &Path, args: &[&str]) {
     assert!(!out.status.success(), "{args:?}: {out:?}");
 }
 
+/// `None` when this git is too old for it.
+fn with_reftable() -> Option<Repo> {
+    let repo = Repo::empty();
+    fs::remove_dir_all(repo.at(".git")).unwrap();
+    let init: [git::Arg; 3] = [&"init", &"--quiet", &"--ref-format=reftable"];
+    repo.git.get(&repo.at(""), &init).ok()?;
+    repo.write("file", "one\ntwo\nthree\n");
+    repo.commit("first");
+    Some(repo)
+}
+
+/// A repository with a submodule `lib`, and what that was cloned from: a first commit, and a second one on top.
+fn with_library() -> (Repo, PathBuf) {
+    let repo = Repo::new();
+    let library = repo.around().join("home/library");
+    fs::create_dir(&library).unwrap();
+    said(&repo.git, &library, &["init", "--quiet"]);
+    for text in ["one\n", "two\n"] {
+        put(&library.join("lib"), text);
+        said(&repo.git, &library, &["add", "--all"]);
+        said(&repo.git, &library, &["commit", "--quiet", "-m", "library"]);
+    }
+    let url = format!("file://{}", library.display());
+    repo.run("", &["submodule", "--quiet", "add", &url, "lib"]);
+    repo.commit("library");
+    (repo, library)
+}
+
 fn program(path: &Path, script: &str) {
     put(path, format!("#!/bin/sh\n{script}\n"));
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();

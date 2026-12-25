@@ -21,7 +21,7 @@ pub fn make(
             project.display()
         ));
     };
-    let Some(base) = head(git, &root)? else {
+    let Some(base) = commit(git, &root, "HEAD")? else {
         return Err(
             "This repository has no commit yet, and a worktree has to start from one.".into(),
         );
@@ -48,7 +48,7 @@ pub fn make(
         let Some((branch, path)) = free else {
             return Err("There is no name left for the worktree.".into());
         };
-        // From here on the folder is ours alone, and after it the branch.
+        // From here on the folder is ours alone.
         if let Err(error) = claim(&path) {
             if error.kind() == ErrorKind::AlreadyExists {
                 continue;
@@ -56,51 +56,50 @@ pub fn make(
             tidy(&place);
             return Err(not_created(&path, &error));
         }
-        let new = git.get(&root, &[&"branch", &"--no-track", &branch, &base]);
-        if let Err(why) = new {
-            let _ = fs::remove_dir(&path);
-            if used(git, &root).is_ok_and(|used| used.contains(&branch)) {
-                continue;
-            }
-            tidy(&place);
-            return Err(format!("The branch {branch} could not be created. {why}"));
-        }
         // Without the slash at its end.
         let folder: PathBuf = path.join(&inside).components().collect();
-        let made = add(git, Path::new(&repository), &path, &branch).and_then(|()| {
-            if folder.is_dir() {
-                return Ok((utf8(folder)?, utf8(path.clone())?));
+        let made = add(git, Path::new(&repository), &path, &base).and_then(|()| {
+            if !folder.is_dir() {
+                return Err(format!(
+                    "The folder {} is not in the last commit, so it would not be in the worktree.",
+                    Path::new(&inside).display()
+                ));
             }
-            Err(format!(
-                "The folder {} is not in the last commit, so it would not be in the worktree.",
-                Path::new(&inside).display()
-            ))
+            let made = (utf8(folder)?, utf8(path.clone())?);
+            // Last, because git cleans up a worktree that it can't finish, but not a branch.
+            let switch: [Arg; 5] = [&"switch", &"--quiet", &"--no-track", &"-c", &branch];
+            let named = git.get(&path, &switch);
+            named.map_err(|why| format!("The branch {branch} could not be created. {why}"))?;
+            Ok(made)
         });
-        return match made {
-            Ok((folder, path)) => Ok((
-                folder,
-                Worktree {
+        match made {
+            Ok((folder, path)) => {
+                let worktree = Worktree {
                     repository,
                     path,
                     branch,
                     base,
                     base_branch,
                     removed: false,
-                },
-            )),
+                };
+                return Ok((folder, worktree));
+            }
             Err(why) => {
                 undo(git, Path::new(&repository), &path);
-                let name = format!("refs/heads/{branch}");
-                let _ = git.get(&root, &[&"update-ref", &"-d", &name, &base]);
+                // Somebody else was faster.
+                if used(git, &root).is_ok_and(|used| used.contains(&branch)) {
+                    continue;
+                }
                 tidy(&place);
-                Err(why)
+                return Err(why);
             }
-        };
+        }
     }
 }
 
-/// As it was checked out last, also when that is not its own branch any more. The error is a sentence.
-pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<(), String> {
+/// As it was checked out last, also when that is not its own branch any more, and which branch that is. The error is a
+/// sentence.
+pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<Option<String>, String> {
     let (repository, path) = (Path::new(&worktree.repository), Path::new(&worktree.path));
     let last = last(git, worktree)?;
     if worktree.is_half_made() {
@@ -110,11 +109,9 @@ pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<(), String> {
     let _ = fs::remove_dir(path);
     forget(git, repository, path)?;
     claim(path).map_err(|error| not_created(path, &error))?;
-    let made = match &last.branch {
-        Some(branch) => add(git, repository, path, branch),
-        None => add(git, repository, path, &last.commit),
-    };
-    made.inspect_err(|_| undo(git, repository, path))
+    let name = last.branch.as_ref().unwrap_or(&last.commit);
+    add(git, repository, path, name).inspect_err(|_| undo(git, repository, path))?;
+    Ok(last.branch)
 }
 
 /// What a folder that is gone had checked out.
@@ -140,14 +137,8 @@ pub fn last(git: &Git, worktree: &Worktree) -> Result<Last, String> {
         (Some(branch), _) => format!("refs/heads/{branch}"),
         (None, known) => known.unwrap_or_default().head,
     };
-    let find: [Arg; 4] = [
-        &"rev-parse",
-        &"--verify",
-        &"--quiet",
-        &format!("{name}^{{commit}}"),
-    ];
     if repository.is_dir()
-        && let Some(commit) = git.find(repository, &find)?
+        && let Some(commit) = commit(git, repository, &name)?
     {
         return Ok(Last { branch, commit });
     }
@@ -220,12 +211,10 @@ fn claim(path: &Path) -> io::Result<()> {
     }
 }
 
-fn add(git: &Git, repository: &Path, path: &Path, branch: &str) -> Result<(), String> {
-    git.work(
-        repository,
-        &[&"worktree", &"add", &"--quiet", &path, &branch],
-    )
-    .map_err(|why| format!("The worktree could not be created. {why}"))
+/// With `what` checked out: a branch, or a commit alone.
+fn add(git: &Git, repository: &Path, path: &Path, what: &str) -> Result<(), String> {
+    git.work(repository, &[&"worktree", &"add", &"--quiet", &path, &what])
+        .map_err(|why| format!("The worktree could not be created. {why}"))
 }
 
 /// Git cleans up by itself, unless it was killed.
@@ -258,23 +247,29 @@ fn place(repository: &Path) -> PathBuf {
     }
 }
 
-/// The branches there are. One with a slash takes the name before it too.
+/// The branches there are, here and on the remotes. One with a slash takes the name before it too.
 fn used(git: &Git, root: &Path) -> Result<HashSet<String>, String> {
-    let all: [Arg; 3] = [&"for-each-ref", &"--format=%(refname)", &"refs/heads/"];
+    let all: [Arg; 4] = [
+        &"for-each-ref",
+        &"--format=%(refname)",
+        &"refs/heads/",
+        &"refs/remotes/",
+    ];
     let refs = git.get(root, &all)?;
     let refs = String::from_utf8_lossy(&refs);
-    let names = refs.lines().filter_map(|r| r.strip_prefix("refs/heads/"));
+    let names = refs.lines().filter_map(|name| {
+        let own = name.strip_prefix("refs/heads/");
+        own.or_else(|| Some(name.strip_prefix("refs/remotes/")?.split_once('/')?.1))
+    });
     Ok(names
         .filter_map(|n| Some(n.split('/').next()?.into()))
         .collect())
 }
 
-/// `None` when nothing was ever committed.
-pub fn head(git: &Git, dir: &Path) -> Result<Option<String>, String> {
-    git.find(
-        dir,
-        &[&"rev-parse", &"--verify", &"--quiet", &"HEAD^{commit}"],
-    )
+/// The commit that has this name. `None` when nothing has.
+pub fn commit(git: &Git, dir: &Path, name: &str) -> Result<Option<String>, String> {
+    let name = format!("{name}^{{commit}}");
+    git.find(dir, &[&"rev-parse", &"--verify", &"--quiet", &name])
 }
 
 /// The one that is checked out. `None` when it is a commit without a branch.

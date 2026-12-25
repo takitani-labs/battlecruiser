@@ -79,30 +79,19 @@ impl Core {
         Ok(())
     }
 
-    pub(super) fn changes(&mut self, token: Token, thread: ThreadId) -> Sql<()> {
-        let (folder, worktree) = db::worktree(&self.db, thread)?;
-        self.out.push(Out::Git(Job::Changes {
-            token,
-            folder,
-            worktree,
-        }));
-        Ok(())
-    }
-
-    pub(super) fn diff(
+    /// At all that changed, or at one file, and where it was before.
+    pub(super) fn look(
         &mut self,
         token: Token,
         thread: ThreadId,
-        path: FilePath,
-        from: Option<FilePath>,
+        file: Option<(FilePath, Option<FilePath>)>,
     ) -> Sql<()> {
         let (folder, worktree) = db::worktree(&self.db, thread)?;
-        self.out.push(Out::Git(Job::Diff {
+        self.out.push(Out::Git(Job::Look {
             token,
             folder,
             worktree,
-            path,
-            from,
+            file,
         }));
         Ok(())
     }
@@ -194,17 +183,41 @@ impl Run {
         self.left(c)
     }
 
-    pub(super) fn set_worktree(&mut self, c: &Core, set: impl FnOnce(&mut Worktree)) -> Sql<()> {
+    /// The agent can have changed to another one.
+    pub(super) fn look_at_branch(&self, c: &mut Core) -> Sql<()> {
+        if self.row.worktree.is_some()
+            && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
+        {
+            c.out.push(Out::Git(Job::Branch {
+                thread: self.row.id,
+                worktree,
+            }));
+        }
+        Ok(())
+    }
+
+    pub(super) fn checked_out(&mut self, c: &mut Core, branch: String) -> Sql<()> {
+        let Some(known) = &self.row.worktree else {
+            return Ok(());
+        };
+        // Without an agent that brings it back, this is from before it was removed.
+        let late = known.removed && self.process == Process::None;
+        if late || (!known.removed && known.branch == branch) {
+            return Ok(());
+        }
+        self.set_worktree(c, |worktree| {
+            worktree.branch = branch;
+            worktree.removed = false;
+        })
+    }
+
+    fn set_worktree(&mut self, c: &Core, set: impl FnOnce(&mut Worktree)) -> Sql<()> {
         let (folder, Some(mut worktree)) = db::worktree(&c.db, self.row.id)? else {
             return Ok(());
         };
         set(&mut worktree);
         db::save_worktree(&c.db, self.row.id, &worktree)?;
-        self.row.worktree = Some(bc_proto::Worktree {
-            branch: worktree.branch,
-            folder,
-            removed: worktree.removed,
-        });
+        self.row.worktree = Some(worktree.shown(folder));
         Ok(())
     }
 }

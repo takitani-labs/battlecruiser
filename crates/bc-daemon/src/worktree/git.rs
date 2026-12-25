@@ -15,7 +15,7 @@ pub type Arg<'a> = &'a dyn AsRef<OsStr>;
 
 /// Nothing that a repository configures runs, except for its filters: without them git takes a file for changed that is
 /// not.
-const SETTINGS: [&str; 11] = [
+const SETTINGS: [&str; 13] = [
     "--no-pager",
     "-c",
     "core.fsmonitor=false",
@@ -27,6 +27,9 @@ const SETTINGS: [&str; 11] = [
     "hook.post-index-change.enabled=false",
     "-c",
     "hook.reference-transaction.enabled=false",
+    // All branches are in one file then, and the usual tenth of a second is short when many start at once.
+    "-c",
+    "reftable.lockTimeout=10000",
 ];
 
 const ENV: [(&str, &str); 6] = [
@@ -38,6 +41,13 @@ const ENV: [(&str, &str); 6] = [
     ("SSH_ASKPASS_REQUIRE", "never"),
 ];
 
+/// The end of the daemon is a signal for its child alone, and what git started would go on and write files.
+const ALL_OF_GIT: [&str; 3] = [
+    "-c",
+    "trap 'trap - TERM; kill 0' TERM; \"$@\" & wait $!",
+    "git",
+];
+
 /// Between asking it to end, so that it can clean up, and killing it.
 const GRACE: Duration = Duration::from_secs(2);
 
@@ -46,7 +56,7 @@ pub struct Git {
     pub env: Vec<(OsString, OsString)>,
     /// How long it may look for something.
     pub look: Duration,
-    /// How long it may write or delete the files of a worktree.
+    /// How long it may write the files of a worktree.
     pub work: Duration,
 }
 
@@ -68,17 +78,27 @@ impl Git {
         }
     }
 
-    /// The answer to a question that git can also say no to.
-    pub fn ask(&self, dir: &Path, args: &[Arg]) -> Result<Said, String> {
-        self.said(dir, args, self.look)
+    pub fn with(&self, name: &str, value: impl Into<OsString>) -> Self {
+        let mut env = self.env.clone();
+        env.push((name.into(), value.into()));
+        Self {
+            program: self.program.clone(),
+            env,
+            ..*self
+        }
     }
 
-    fn said(&self, dir: &Path, args: &[Arg], patience: Duration) -> Result<Said, String> {
+    /// The answer to a question that git can also say no to.
+    pub fn ask(&self, dir: &Path, args: &[Arg]) -> Result<Said, String> {
+        self.said(dir, args, false)
+    }
+
+    fn said(&self, dir: &Path, args: &[Arg], writes: bool) -> Result<Said, String> {
         let mut tries = 0;
         loop {
             let mut out = vec![];
             let mut read = |data: &[u8]| out.extend_from_slice(data);
-            let (ok, why) = self.run(dir, args, patience, &mut read)?;
+            let (ok, why) = self.run(dir, args, writes, &mut read)?;
             tries += 1;
             // Another git that adds a worktree writes this file, and is not done with it.
             if ok || tries == 100 || !why.contains("/commondir: ") {
@@ -107,7 +127,7 @@ impl Git {
     }
 
     pub fn work(&self, dir: &Path, args: &[Arg]) -> Result<(), String> {
-        let said = self.said(dir, args, self.work)?;
+        let said = self.said(dir, args, true)?;
         if said.ok { Ok(()) } else { Err(said.why) }
     }
 
@@ -131,15 +151,21 @@ impl Git {
         }
     }
 
-    /// Whether it went well, and else why not. `read` gets all that it prints.
+    /// Whether it went well, and else why not. `read` gets all that it prints. One that `writes` has more time.
     pub fn run(
         &self,
         dir: &Path,
         args: &[Arg],
-        patience: Duration,
+        writes: bool,
         read: &mut dyn FnMut(&[u8]),
     ) -> Result<(bool, String), String> {
-        let mut command = Command::new(&self.program);
+        let (mut command, patience) = if writes {
+            let mut shell = Command::new("/bin/sh");
+            shell.args(ALL_OF_GIT).arg(&self.program);
+            (shell, self.work)
+        } else {
+            (Command::new(&self.program), self.look)
+        };
         command
             .args(SETTINGS)
             .args(args)
@@ -258,14 +284,20 @@ fn follow(
     Ok((!late).then(|| (ok, why(&said))))
 }
 
-/// What git says last is why it stops. Before that it can warn about every file.
+/// What git says last is why it stops, and the last error before that is why it had to. It can also warn about every file.
 fn why(said: &[u8]) -> String {
     let said = String::from_utf8_lossy(said);
     let after = |start| said.lines().rev().find_map(|line| line.strip_prefix(start));
     let last = || said.lines().rev().find(|line| !line.trim().is_empty());
-    let reason = after("fatal: ").or_else(|| after("error: ")).or_else(last);
-    match line(reason.unwrap_or_default()).trim_end_matches(['.', ';']) {
+    let (error, fatal) = (after("error: "), after("fatal: "));
+    let none = error.is_none() && fatal.is_none();
+    let reasons = [error, fatal, none.then(last).flatten()].into_iter();
+    let reasons = reasons.flatten().map(line).filter_map(|reason| {
+        let reason = reason.trim_end_matches(['.', ';']);
+        (!reason.is_empty()).then(|| format!(" {reason}."))
+    });
+    match reasons.collect::<String>().as_str() {
         "" => "Git failed and did not say why.".into(),
-        reason => format!("Git says: {reason}."),
+        reasons => format!("Git says:{reasons}"),
     }
 }

@@ -68,6 +68,7 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
     let folder = "project--worktrees/arruma-o-login-ja";
     let mut worktree = Worktree {
         branch: "arruma-o-login-ja".into(),
+        base: Some("master".into()),
         folder: home.path(folder).display().to_string(),
         removed: false,
     };
@@ -245,4 +246,98 @@ fn nobody_waits_for_a_git_that_hangs() {
     assert!(!gone(hangs));
     home.stop(true);
     until(WAIT, || gone(hangs).then_some(()));
+}
+
+/// Until the thread says what is expected of its worktree.
+fn shows(w: &mut Window, branch: &str, removed: bool) {
+    until(WAIT, || {
+        let shown = shell(w).threads[0].worktree.clone().unwrap();
+        ((shown.branch.as_str(), shown.removed) == (branch, removed)).then_some(())
+    });
+}
+
+#[test]
+fn a_thread_is_on_the_branch_that_its_agent_chose_also_when_somebody_else_removes_the_folder() {
+    let work = "git checkout --quiet -b feat/login; echo work > work; git add work; git -c user.name=Me -c user.email=me@example.com commit --quiet -m work; touch done";
+    let script = format!("in {TITLE}\nout begin\nout read\nrun {work}\ngate done\nout done\neof");
+    let mut home = repository(&script);
+    home.write("project/.gitignore", "order\npid-*\ndone\n");
+    git(
+        &home,
+        "project",
+        &["commit", "--quiet", "--all", "-m", "ignore"],
+    );
+    let mut w = home.start();
+    let project = w.project(&home);
+    w.call(start(1, project));
+    w.ended();
+    shows(&mut w, "feat/login", false);
+
+    let folder = "project--worktrees/arruma-o-login-ja";
+    let path = home.path(folder).display().to_string();
+    let agent = home.read(&format!("{folder}/pid-a")).parse().unwrap();
+    w.call(Call::Configure {
+        thread: T,
+        config: config(2),
+    });
+    until(WAIT, || gone(agent).then_some(()));
+    git(&home, "project", &["worktree", "remove", "--force", &path]);
+    home.write("b/script", "in m2\nout begin\nout read\nout done\neof");
+    w.call(send(2, 2));
+    let t = w.ended();
+    let end = t.page.turns[1].end.as_ref().unwrap();
+    assert_eq!(end.outcome, Outcome::Completed);
+    assert_eq!(home.read(&format!("{folder}/work")), "work\n");
+    shows(&mut w, "feat/login", false);
+
+    // It comes back for an agent that ends before it says anything, too.
+    assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
+    shows(&mut w, "feat/login", true);
+    home.write("b/script", "");
+    w.call(send(3, 2));
+    w.ended();
+    assert!(home.path(folder).join("work").exists());
+    shows(&mut w, "feat/login", false);
+    home.stop(true);
+}
+
+/// Git writes the files of a large repository, and the daemon is gone meanwhile.
+#[test]
+fn a_daemon_that_dies_during_a_start_leaves_nothing() {
+    let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
+    home.write("project/.gitattributes", "big filter=slow\n");
+    home.write("project/big", "x\n");
+    git(&home, "project", &["add", "--all"]);
+    git(&home, "project", &["commit", "--quiet", "-m", "big"]);
+    let slow = format!(
+        "echo $$ > {}; exec sleep 1000",
+        home.path("writes").display()
+    );
+    git(&home, "project", &["config", "filter.slow.smudge", &slow]);
+    let mut w = home.start();
+    let project = w.project(&home);
+    w.request(start(1, project));
+    let writes: i32 = until(WAIT, || {
+        home.path("writes")
+            .exists()
+            .then(|| home.read("writes").trim().parse().ok())?
+    });
+    home.kill();
+    let place = home.path("project--worktrees");
+    until(WAIT, || {
+        (fs::read_dir(&place).unwrap().count() == 0).then_some(())
+    });
+    // Nothing goes on and writes there.
+    until(WAIT, || gone(writes).then_some(()));
+    let branches = ["branch", "--format=%(refname:short)"];
+    assert_eq!(git(&home, "project", &branches), "master\n");
+    git(&home, "project", &["config", "filter.slow.smudge", "cat"]);
+
+    // The window is back, and sends the same request.
+    let mut w = home.start();
+    assert_eq!(shell(&mut w).threads, []);
+    assert_eq!(w.call(start(1, project)), Reply::Thread(T));
+    w.ended();
+    shows(&mut w, "arruma-o-login-ja", false);
+    home.stop(true);
 }

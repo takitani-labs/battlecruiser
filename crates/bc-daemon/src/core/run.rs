@@ -226,7 +226,7 @@ impl Run {
         self.begun = false;
         self.live.activity = Activity::Resting;
         self.changed();
-        Ok(())
+        self.look_at_branch(c)
     }
 
     pub(super) fn end_unbegun(&mut self, c: &mut Core) -> Sql<()> {
@@ -345,9 +345,6 @@ impl Run {
     }
 
     pub(super) fn event(&mut self, c: &mut Core, event: Event) -> Sql<()> {
-        if self.row.worktree.as_ref().is_some_and(|w| w.removed) {
-            self.set_worktree(c, |worktree| worktree.removed = false)?;
-        }
         if self.live.activity == Activity::Starting {
             self.activity(Activity::Working);
         }

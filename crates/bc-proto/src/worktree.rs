@@ -5,7 +5,11 @@ use std::fmt;
 /// The git worktree that a thread got when it started.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Worktree {
+    /// The one that is checked out there, as of the last turn. It stays the same while none is, and it is the one that
+    /// the next message brings back.
     pub branch: String,
+    /// The branch it began at, if one was checked out then.
+    pub base: Option<String>,
     /// Where the thread works. Deeper than the worktree itself when the project is a folder inside its repository.
     pub folder: String,
     /// By `Call::RemoveWorktree`. The next message brings it back.
@@ -96,27 +100,15 @@ fn a_path_survives_the_wire_whatever_its_bytes_are() {
     assert_eq!(FilePath::from(&b"caf\xe9"[..]).to_string(), "caf\u{fffd}");
 }
 
+/// A daemon that took it for no would let the agent loose in the project itself.
 #[test]
-fn what_says_nothing_of_a_worktree_has_none() {
-    use crate::{Call, Thread};
+fn a_start_has_to_say_whether_it_wants_a_worktree() {
     let start = r#"{"start":{"request":"00000000-0000-0000-0000-000000000001","project":1,
         "config":{"account":1,"model":null,"effort":null},"was":{"text":"","pictures":[]},
         "prompt":{"text":"x","pictures":[]}}}"#;
-    let call: Call = serde_json::from_str(start).unwrap();
+    let error = serde_json::from_str::<crate::Call>(start).unwrap_err();
     assert!(
-        matches!(
-            call,
-            Call::Start {
-                worktree: false,
-                ..
-            }
-        ),
-        "{call:?}"
-    );
-    let thread = r#"{"id":1,"project":1,"title":"x","config":{"account":1,"model":null,"effort":null},
-        "state":"idle","since":0,"returned":0,"unseen":false}"#;
-    assert_eq!(
-        serde_json::from_str::<Thread>(thread).unwrap().worktree,
-        None
+        error.to_string().contains("missing field `worktree`"),
+        "{error}"
     );
 }

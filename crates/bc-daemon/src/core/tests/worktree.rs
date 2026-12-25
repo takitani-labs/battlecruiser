@@ -27,6 +27,7 @@ fn worktree() -> Worktree {
 fn shown(branch: &str, removed: bool) -> Option<bc_proto::Worktree> {
     Some(bc_proto::Worktree {
         branch: branch.into(),
+        base: Some("master".into()),
         folder: "/r--worktrees/fix-it/app".into(),
         removed,
     })
@@ -105,6 +106,10 @@ fn rested() -> Core {
 
 fn remove() -> Call {
     Call::RemoveWorktree { thread: T }
+}
+
+fn branch(name: &str) -> Input {
+    Input::Branch(T, name.into())
 }
 
 fn removed(branch: &str) -> Input {
@@ -243,10 +248,69 @@ fn a_worktree_goes_when_its_agent_has_left() {
         ..worktree()
     };
     assert_eq!(launches(&out)[0].worktree, Some(gone));
-    // It is back when an agent runs there, and not before.
+    // It is back when somebody says so, whether an agent ever runs there or not.
     assert_eq!(c.row().worktree, shown("other", true));
-    c.ev(begin());
+    c.apply(branch("other"));
     assert_eq!(c.row().worktree, shown("other", false));
+    c.exit();
+    assert_eq!(c.row().worktree, shown("other", false));
+}
+
+#[test]
+fn a_worktree_that_does_not_come_back_stays_removed() {
+    let mut c = rested();
+    c.exit();
+    c.call_as(1, remove());
+    c.apply(removed("fix-it"));
+    c.call_as(1, send(2, A));
+    c.exit();
+    assert_eq!(c.row().state, State::Failed);
+    assert_eq!(c.row().worktree, shown("fix-it", true));
+}
+
+#[test]
+fn the_branch_is_the_one_that_the_agent_left_behind() {
+    let mut c = waiting();
+    c.apply(made(1));
+    c.ev(begin());
+    let out = c.ev(end());
+    let look = Job::Branch {
+        thread: T,
+        worktree: worktree(),
+    };
+    assert_eq!(jobs(&out), [&look]);
+    c.ok(Call::Watch);
+    let out = c.apply(branch("feat/login"));
+    let told = |o: &&Out| matches!(o, Out::Send(_, m) if matches!(**m, ServerMsg::Thread(_)));
+    assert_eq!(out.iter().filter(told).count(), 1);
+    assert_eq!(c.row().worktree, shown("feat/login", false));
+    // It is the same one after the next turn, and nobody hears of it.
+    assert!(c.apply(branch("feat/login")).is_empty());
+
+    // The agent ended the turn with itself, and the thread rests in the database.
+    c.exit();
+    c.apply(branch("better"));
+    assert_eq!(db::worktree(&c.db, T).unwrap().1.unwrap().branch, "better");
+    // What somebody saw before the removal does not bring it back.
+    c.call_as(1, remove());
+    c.apply(removed("better"));
+    c.apply(branch("feat/login"));
+    assert_eq!(c.row().worktree, shown("better", true));
+
+    // Without a worktree there is nothing to look at.
+    let mut c = done();
+    c.call_as(1, send(2, A));
+    c.ev(begin());
+    assert_eq!(jobs(&c.ev(end())), [] as [&Job; 0]);
+}
+
+/// It would take a thread in a worktree for one in the project itself.
+#[test]
+fn who_knows_nothing_of_worktrees_is_refused() {
+    let mut c = empty();
+    let out = c.apply(Input::Hello(3, 4));
+    let refused = |o: &Out| matches!(o, Out::Send(to, m) if to[..] == [3] && matches!(**m, ServerMsg::Refused { .. }));
+    assert!(out.iter().any(refused));
 }
 
 #[test]
@@ -271,7 +335,7 @@ fn a_message_that_comes_while_it_goes_brings_it_back() {
         assert_eq!(commands(&out).len(), 1);
         let answer = if refused { Err(no()) } else { Ok(Reply::Done) };
         assert_eq!(answers(&out), [(1, 9, answer)]);
-        c.ev(begin());
+        c.apply(branch("fix-it"));
         assert_eq!(c.row().worktree, shown("fix-it", false));
     }
 }
@@ -355,10 +419,11 @@ fn changes_are_looked_up_where_the_thread_works() {
         (rested(), "/r--worktrees/fix-it/app", Some(worktree())),
     ] {
         let out = c.call_as(1, Call::Changes { thread: T });
-        let changes = Job::Changes {
+        let changes = Job::Look {
             token,
             folder: folder.into(),
             worktree: worktree.clone(),
+            file: None,
         };
         assert_eq!(jobs(&out), [&changes]);
         let out = c.call_as(
@@ -369,12 +434,11 @@ fn changes_are_looked_up_where_the_thread_works() {
                 from: from.clone(),
             },
         );
-        let diff = Job::Diff {
+        let diff = Job::Look {
             token,
             folder: folder.into(),
             worktree,
-            path: path.clone(),
-            from: from.clone(),
+            file: Some((path.clone(), from.clone())),
         };
         assert_eq!(jobs(&out), [&diff]);
     }

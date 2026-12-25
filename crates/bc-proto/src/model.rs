@@ -78,7 +78,6 @@ pub struct Thread {
     /// Its last turn ended by itself and nobody has seen that yet.
     pub unseen: bool,
     /// `None` when it works in the folder of its project.
-    #[serde(default)]
     pub worktree: Option<Worktree>,
 }
 

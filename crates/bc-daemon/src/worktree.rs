@@ -30,6 +30,15 @@ pub struct Worktree {
 }
 
 impl Worktree {
+    pub fn shown(self, folder: String) -> bc_proto::Worktree {
+        bc_proto::Worktree {
+            branch: self.branch,
+            base: self.base_branch,
+            folder,
+            removed: self.removed,
+        }
+    }
+
     fn is_there(&self) -> bool {
         Path::new(&self.path).join(".git").exists() && !self.is_half_made()
     }
@@ -59,24 +68,24 @@ pub enum Job {
         thread: ThreadId,
         worktree: Worktree,
     },
-    Changes {
-        token: Token,
-        folder: String,
-        worktree: Option<Worktree>,
+    Branch {
+        thread: ThreadId,
+        worktree: Worktree,
     },
-    Diff {
+    Look {
         token: Token,
         folder: String,
         worktree: Option<Worktree>,
-        path: FilePath,
-        from: Option<FilePath>,
+        /// Not at all that changed, but at this file, and where it was before.
+        file: Option<(FilePath, Option<FilePath>)>,
     },
 }
 
 impl Job {
-    pub fn run(self) -> Input {
+    /// `None` when there is nothing to tell.
+    pub fn run(self) -> Option<Input> {
         let git = Git::new();
-        match self {
+        Some(match self {
             Self::Make {
                 request,
                 project,
@@ -94,27 +103,28 @@ impl Job {
                 });
                 Input::Removed(thread, branch, result)
             }
-            Self::Changes {
-                token,
-                folder,
-                worktree,
-            } => {
-                let changes = changes::list(&git, Path::new(&folder), worktree.as_ref());
-                Input::Answer(token, changes.map(Reply::Changes).map_err(failed))
+            Self::Branch { thread, worktree } => {
+                let there = worktree.is_there();
+                let branch = there.then(|| make::branch(&git, Path::new(&worktree.path)));
+                Input::Branch(thread, branch?.ok()??)
             }
-            Self::Diff {
+            Self::Look {
                 token,
                 folder,
                 worktree,
-                path,
-                from,
+                file,
             } => {
-                let folder = Path::new(&folder);
-                let diff = changes::diff(&git, folder, worktree.as_ref(), &path, from.as_ref());
-                let reply = diff.map(|(part, text)| Reply::Diff { part, text });
+                let (folder, worktree) = (Path::new(&folder), worktree.as_ref());
+                let reply = match &file {
+                    None => changes::list(&git, folder, worktree).map(Reply::Changes),
+                    Some((path, from)) => {
+                        let diff = changes::diff(&git, folder, worktree, path, from.as_ref());
+                        diff.map(|(part, text)| Reply::Diff { part, text })
+                    }
+                };
                 Input::Answer(token, reply.map_err(failed))
             }
-        }
+        })
     }
 }
 
@@ -125,10 +135,10 @@ fn failed(message: String) -> CallError {
     }
 }
 
-/// Before an agent starts in it. The error is a sentence.
-pub fn bring_back(worktree: &Worktree) -> Result<(), String> {
+/// Before an agent starts in it: the branch that is checked out, if it had to come back. The error is a sentence.
+pub fn bring_back(worktree: &Worktree) -> Result<Option<String>, String> {
     if worktree.is_there() {
-        return Ok(());
+        return Ok(None);
     }
     make::bring_back(&Git::new(), worktree)
 }

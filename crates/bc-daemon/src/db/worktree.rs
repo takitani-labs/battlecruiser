@@ -6,11 +6,7 @@ pub fn shown(r: &Row<'_>, i: usize) -> Result<Option<bc_proto::Worktree>> {
     let Some(kept) = stored(r, i)? else {
         return Ok(None);
     };
-    Ok(Some(bc_proto::Worktree {
-        branch: kept.branch,
-        folder: r.get(i + 1)?,
-        removed: kept.removed,
-    }))
+    Ok(Some(kept.shown(r.get(i + 1)?)))
 }
 
 fn stored(r: &Row<'_>, i: usize) -> Result<Option<Worktree>> {

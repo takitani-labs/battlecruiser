@@ -179,12 +179,21 @@ fn settings_of_the_person_do_not_change_the_answer() {
         ("core.quotePath", "false"),
         ("pager.diff", "true"),
         ("status.showUntrackedFiles", "no"),
+        ("core.splitIndex", "true"),
     ] {
         repo.run("", &["config", name, value]);
     }
     repo.write(".git/info/attributes", "changed diff=broken\n");
+    let inside = || {
+        let names = fs::read_dir(repo.at(".git")).unwrap();
+        let mut names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let before = inside();
     assert_eq!(repo.look().list(), expected);
     assert_eq!(diff(&repo), diffs);
+    assert_eq!(inside(), before);
 }
 
 #[test]
@@ -484,8 +493,155 @@ fn a_file_that_git_let_go_of_and_somebody_wrote_again_has_both_sides() {
     repo.write("file", "again\n");
     assert_eq!(look.rows(), ["file Changed +1 -3"]);
     let (_, text) = look.diff(&look.list().files[0]);
-    assert_eq!(
-        text,
-        "@@ -1,3 +0,0 @@\n-one\n-two\n-three\n@@ -0,0 +1 @@\n+again\n"
+    assert_eq!(text, "@@ -1,3 +1 @@\n-one\n-two\n-three\n+again\n");
+    look.agrees_with_git("HEAD");
+}
+
+fn long() -> String {
+    (0..300).map(|n| format!("line {n}\n")).collect()
+}
+
+/// An agent moves files like any others, and does not tell git.
+#[test]
+fn a_file_that_moved_without_git_has_moved_all_the_same() {
+    let repo = Repo::new();
+    for name in ["as it was", "changed", "staged", "*[a]?\\"] {
+        repo.write(name, format!("{name}\n{}", long()));
+    }
+    std::os::unix::fs::symlink("as it was", repo.at("link")).unwrap();
+    repo.commit("long");
+    let worktree = repo.made("x");
+    let look = repo.look_into(&worktree);
+    fs::create_dir(look.folder.join("folder")).unwrap();
+    let to = |from: &str, to: &str| {
+        fs::rename(look.folder.join(from), look.folder.join(to)).unwrap();
+    };
+    to("as it was", "folder/ünï\nmoved");
+    to("changed", "folder/changed");
+    to("link", "folder/link");
+    to("*[a]?\\", "folder/*");
+    look.git(&["rm", "--quiet", "--cached", "staged"]);
+    to("staged", "folder/staged");
+    let text = format!("changed\n{}", long().replace("line 7\n", "line seven\n"));
+    put(&look.folder.join("folder/changed"), text);
+    put(&look.folder.join("really new"), "x\n");
+    fs::remove_file(look.folder.join("file")).unwrap();
+    let rows = [
+        "file Deleted +0 -3",
+        "*[a]?\\ -> folder/* Moved +0 -0",
+        "changed -> folder/changed Moved +1 -1",
+        "link -> folder/link Moved +0 -0",
+        "staged -> folder/staged Moved +0 -0",
+        "as it was -> folder/ünï\nmoved Moved +0 -0",
+        "really new Added +1 -0",
+    ];
+    assert_eq!(look.rows(), rows);
+    let list = look.list();
+    let git = fs::read(repo.at(".git/worktrees/x/index")).unwrap();
+    look.agrees_with_git(&worktree.base);
+    // And it is the same once git knows.
+    assert_ne!(fs::read(repo.at(".git/worktrees/x/index")).unwrap(), git);
+    assert_eq!(look.list(), list);
+}
+
+#[test]
+fn a_new_file_in_the_place_of_one_that_moved_has_both_sides() {
+    let repo = Repo::new();
+    repo.write("core.rs", long());
+    repo.commit("long");
+    repo.run("", &["mv", "core.rs", "lib.rs"]);
+    repo.write("core.rs", "mod lib;\n");
+    let look = repo.look();
+    let rows = ["core.rs Changed +1 -300", "core.rs -> lib.rs Moved +0 -0"];
+    assert_eq!(look.rows(), rows);
+    let diffs = look
+        .list()
+        .files
+        .iter()
+        .map(|f| look.diff(f).1)
+        .collect::<Vec<_>>();
+    assert!(
+        diffs[0].starts_with("@@ -1,300 +1 @@\n-line 0\n"),
+        "{}",
+        diffs[0]
     );
+    assert_eq!(diffs[1], "");
+}
+
+#[test]
+fn attributes_say_what_is_text_in_a_new_file_too() {
+    let repo = Repo::new();
+    repo.write(".gitattributes", "*.lock -diff\n*.odd diff\n");
+    repo.commit("attributes");
+    repo.write("yarn.lock", "a\nb\nc\n");
+    repo.write("text.odd", "a\0\nb\n");
+    let look = repo.look();
+    assert_eq!(
+        look.rows(),
+        ["text.odd Added +2 -0", "yarn.lock Added binary"]
+    );
+    look.agrees_with_git("HEAD");
+}
+
+/// The person amends the commit that the thread began at, which nobody has pushed yet.
+#[test]
+fn a_base_that_was_amended_is_not_the_work_of_the_thread() {
+    let repo = Repo::new();
+    repo.write("mine", "of the person\n");
+    repo.commit("mine");
+    let worktree = repo.made("x");
+    let look = repo.look_into(&worktree);
+    put(&look.folder.join("work"), "of the thread\n");
+    look.git(&["add", "--all"]);
+    look.git(&["commit", "--quiet", "-m", "work"]);
+    repo.run("", &["commit", "--quiet", "--amend", "-m", "better"]);
+    assert_eq!(look.rows(), ["work Added +1 -0"]);
+}
+
+/// The branch of the person is not up to date.
+#[test]
+fn a_rebase_onto_what_was_fetched_does_not_show_the_work_of_others() {
+    let repo = Repo::new();
+    repo.run("..", &["clone", "--quiet", "--bare", "repo", "hub.git"]);
+    let hub = repo.around().join("hub.git");
+    repo.run("", &["remote", "add", "origin", hub.to_str().unwrap()]);
+    repo.run("", &["fetch", "--quiet", "origin"]);
+    let follow = [
+        "branch",
+        "--quiet",
+        "--set-upstream-to=origin/master",
+        "master",
+    ];
+    repo.run("", &follow);
+    let worktree = repo.made("x");
+    let look = repo.look_into(&worktree);
+    put(&look.folder.join("work"), "of the thread\n");
+    look.git(&["add", "--all"]);
+    look.git(&["commit", "--quiet", "-m", "work"]);
+    repo.run("..", &["clone", "--quiet", "hub.git", "other"]);
+    put(&repo.around().join("other/of others"), "x\n");
+    repo.run("../other", &["add", "--all"]);
+    repo.run("../other", &["commit", "--quiet", "-m", "others"]);
+    repo.run("../other", &["push", "--quiet", "origin", "master"]);
+    look.git(&["fetch", "--quiet", "origin"]);
+    look.git(&["rebase", "--quiet", "origin/master"]);
+    assert!(look.folder.join("of others").exists());
+    assert_eq!(look.rows(), ["work Added +1 -0"]);
+    // Also when only the branch is left.
+    repo.remove(&worktree).unwrap();
+    assert_eq!(look.rows(), ["work Added +1 -0"]);
+}
+
+/// Git never looks there.
+#[test]
+fn a_file_in_a_submodule_that_nobody_fetched_is_shown() {
+    let (repo, _) = with_library();
+    let look = repo.look();
+    fs::remove_dir_all(repo.at("lib")).unwrap();
+    fs::create_dir(repo.at("lib")).unwrap();
+    assert_eq!(look.rows(), [""; 0]);
+    repo.write("lib/notes", "nowhere else\n");
+    assert_eq!(look.git(&["status", "--porcelain"]), "");
+    assert_eq!(look.rows(), ["lib Submodule"]);
+    assert_eq!(look.diff(&look.list().files[0]).1, "");
 }

@@ -19,9 +19,15 @@ fn scripted(script: &str) -> (tempfile::TempDir, Git) {
     (dir, git)
 }
 
+/// What a script wrote. The file is there before anything is in it.
+fn number(file: &Path) -> Option<i32> {
+    let text = fs::read_to_string(file).ok()?;
+    text.strip_suffix('\n')?.parse().ok()
+}
+
 /// Waits until it is dead: it lets go of its files a moment before that.
 fn dies(pid: &Path) {
-    let pid: i32 = fs::read_to_string(pid).unwrap().trim().parse().unwrap();
+    let pid = number(pid).unwrap();
     let start = Instant::now();
     loop {
         // A dead one stays in the list until its parent asks.
@@ -49,11 +55,11 @@ fn a_git_that_hangs_ends_with_its_helpers() {
         ("has closed its output", "exec >&- 2>&-; sleep 1000"),
     ] {
         let (dir, mut git) = scripted(&format!(
-            "[ $# = 11 ] && exit 0\necho $$ > pid\n(echo; while :; do sleep 1000; done) & echo $! > helper\n{script}"
+            "[ $# = 13 ] && exit 0\necho $$ > pid\n(echo; while :; do sleep 1000; done) & echo $! > helper\n{script}"
         ));
         git.look = Duration::from_millis(100);
         // On a busy machine it may take longer until it hangs.
-        while !dir.path().join("helper").exists() {
+        while number(&dir.path().join("helper")).is_none() {
             git.look *= 2;
             let error = git.get(dir.path(), &[&"status"]).unwrap_err();
             assert!(
@@ -68,7 +74,7 @@ fn a_git_that_hangs_ends_with_its_helpers() {
 
 #[test]
 fn a_helper_that_stays_behind_does_not_hold_the_answer() {
-    let (dir, git) = scripted("[ $# = 11 ] && exit 0\nsleep 1000 & echo $! > helper\necho answer");
+    let (dir, git) = scripted("[ $# = 13 ] && exit 0\nsleep 1000 & echo $! > helper\necho answer");
     assert_eq!(git.line(dir.path(), &[&"x"]).unwrap(), "answer");
     dies(&dir.path().join("helper"));
 }
@@ -76,7 +82,7 @@ fn a_helper_that_stays_behind_does_not_hold_the_answer() {
 #[test]
 fn much_output_on_both_ends_does_not_stop_it() {
     let (dir, git) = scripted(
-        "[ $# = 11 ] && exit 0\nyes 'warning: something' | head -c 3000000 >&2\n\
+        "[ $# = 13 ] && exit 0\nyes 'warning: something' | head -c 3000000 >&2\n\
          yes 1234567 | head -c 4000000\necho >&2\necho 'fatal: the end.' >&2\nexit 3",
     );
     let said = git.ask(dir.path(), &[&"x"]).unwrap();
@@ -85,9 +91,31 @@ fn much_output_on_both_ends_does_not_stop_it() {
 }
 
 #[test]
+fn why_it_failed_has_the_reason_and_not_only_what_did_not_work() {
+    for (says, why) in [
+        (
+            "error: unable to write file big\nfatal: Could not reset index file to revision 'HEAD'.",
+            "Git says: unable to write file big. Could not reset index file to revision 'HEAD'.",
+        ),
+        (
+            "warning: a\nerror: first\nerror: second;\nhint: b",
+            "Git says: second.",
+        ),
+        ("fatal: no\n\n", "Git says: no."),
+        ("something else\n", "Git says: something else."),
+        ("\n", "Git failed and did not say why."),
+    ] {
+        let (dir, git) = scripted(&format!(
+            "[ $# = 13 ] && exit 0\ncat >&2 <<'END'\n{says}\nEND\nexit 1"
+        ));
+        assert_eq!(git.ask(dir.path(), &[&"x"]).unwrap().why, why);
+    }
+}
+
+#[test]
 fn another_git_at_the_same_moment_is_waited_for() {
     let (dir, git) = scripted(
-        "[ $# = 11 ] && exit 0\necho x >> tries\n[ $(wc -l < tries) = 3 ] && echo answer && exit\n\
+        "[ $# = 13 ] && exit 0\necho x >> tries\n[ $(wc -l < tries) = 3 ] && echo answer && exit\n\
          echo half\necho 'fatal: failed to read .git/worktrees/x/commondir: Success' >&2\nexit 128",
     );
     assert_eq!(git.line(dir.path(), &[&"x"]).unwrap(), "answer");
