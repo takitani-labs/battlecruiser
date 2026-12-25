@@ -1,6 +1,6 @@
 use super::emulator::{Emulator, fit};
 use super::shell::{self, Pty, Shell};
-use super::{Caller, Command, Terminals, keys};
+use super::{Caller, Command, Commands, Terminals, keys};
 use crate::core::{Client, error};
 use bc_proto::terminal::{Call, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
@@ -9,10 +9,10 @@ use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
-use tokio::sync::mpsc::UnboundedReceiver;
 
 const PACE: Duration = Duration::from_millis(8);
 const READ: usize = 64 * 1024;
@@ -35,6 +35,7 @@ struct Session {
 struct Viewer {
     client: Client,
     sent: Screen,
+    /// Of the session, when that was sent. 0 before the first.
     version: u64,
     /// The earliest time for the next update.
     due: Instant,
@@ -44,12 +45,12 @@ struct Viewer {
 
 /// All of the life of a shell. Ends when nothing of it is left.
 pub fn run(
-    terminals: &Terminals,
+    terminals: &Arc<Terminals>,
     id: ThreadId,
     cwd: &Path,
     (pty, inside): (Pty, OwnedFd),
     size: Size,
-    mut commands: UnboundedReceiver<Command>,
+    mut commands: Commands,
 ) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -62,21 +63,12 @@ pub fn run(
     });
     let (runtime, mut shell) = match started {
         Ok(started) => started,
-        Err(error) => {
-            return terminals.part(id, || {
-                while let Ok(command) = commands.try_recv() {
-                    if let Command::Call(caller, _) = command {
-                        caller.reply(Err(error.clone()));
-                    }
-                }
-                HashMap::new()
-            });
-        }
+        Err(error) => return terminals.fail(id, commands, error),
     };
     let mut session = Session {
         pty: pty.clone(),
         emulator: Emulator::new(size),
-        version: 0,
+        version: 1,
         ended: false,
         input: VecDeque::new(),
         viewers: vec![],
@@ -86,14 +78,8 @@ pub fn run(
         log!("The terminal of thread {} failed", id.0);
         session.emulator = Emulator::new(size);
     }
-    session.ended = true;
-    terminals.part(id, || {
-        while let Ok(command) = commands.try_recv() {
-            session.obey(command);
-        }
-        session.part()
-    });
-    drop(session);
+    let left = session.end();
+    terminals.part(id, cwd, commands, left);
     runtime.block_on(shell.end(pty));
 }
 
@@ -105,14 +91,11 @@ pub fn failed(error: io::Error) -> CallError {
 }
 
 impl Session {
-    async fn serve(
-        &mut self,
-        shell: &mut Shell,
-        commands: &mut UnboundedReceiver<Command>,
-    ) -> io::Result<()> {
+    async fn serve(&mut self, shell: &mut Shell, commands: &mut Commands) -> io::Result<()> {
         let pty = AsyncFd::new(self.pty.clone())?;
         let mut buf = vec![0; READ];
         while !self.ended {
+            self.publish();
             let wake = self.wake();
             tokio::select! {
                 biased;
@@ -136,20 +119,28 @@ impl Session {
                 }
                 _ = tokio::time::sleep_until(wake.unwrap_or_else(Instant::now).into()), if wake.is_some() => {
                     if self.emulator.held_until().is_some_and(|until| until <= Instant::now()) {
-                        self.emulator.release();
-                        self.version += 1;
+                        self.release();
                     }
                 }
             }
-            self.publish();
         }
+        self.release();
         Ok(())
     }
 
     fn show(&mut self, bytes: &[u8]) {
-        self.emulator.feed(bytes);
+        let answers = self.emulator.feed(bytes);
+        self.changed(answers);
+    }
+
+    /// Shows what the program held back.
+    fn release(&mut self) {
+        let answers = self.emulator.release();
+        self.changed(answers);
+    }
+
+    fn changed(&mut self, answers: Vec<u8>) {
         self.version += 1;
-        let answers = self.emulator.answers();
         if self.input.len() < MAX_UNREAD {
             self.input.extend(answers);
         }
@@ -168,7 +159,7 @@ impl Session {
         if !self.viewers.iter().any(ready) {
             return;
         }
-        let screen = self.screen();
+        let screen = self.emulator.screen();
         for viewer in self.viewers.iter_mut().filter(|viewer| ready(viewer)) {
             viewer.version = self.version;
             if let Some(update) = screen.since(&viewer.sent)
@@ -179,12 +170,6 @@ impl Session {
                 viewer.due = now + PACE;
             }
         }
-    }
-
-    fn screen(&self) -> Screen {
-        let mut screen = self.emulator.screen();
-        screen.frame.ended = self.ended;
-        screen
     }
 
     fn resize(&mut self, size: Size) {
@@ -200,13 +185,10 @@ impl Session {
     }
 
     fn close(&mut self, client: Client) {
-        for viewer in self.viewers.extract_if(.., |v| v.client == client) {
-            if let Some(next) = viewer.next {
-                next.reply(Err(error(ErrorCode::Gone)));
-            }
-        }
+        self.viewers.retain(|viewer| viewer.client != client);
     }
 
+    /// Dropping a caller tells it that what it wants is gone.
     fn obey(&mut self, command: Command) {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
@@ -217,57 +199,55 @@ impl Session {
             }
         };
         let client = caller.client();
-        let result = match call {
+        if !matches!(call, Call::Open(_)) && self.viewer(client).is_none() {
+            return;
+        }
+        let reply = match call {
             Call::Open(size) => {
                 self.close(client);
                 self.resize(size);
-                let screen = self.screen();
-                let all = Update {
-                    frame: screen.frame,
-                    rows: vec![],
-                };
-                let all = screen.since(&Screen::default()).unwrap_or(all);
-                self.viewers.push(Viewer {
+                return self.viewers.push(Viewer {
                     client,
-                    sent: screen,
-                    version: self.version,
-                    due: Instant::now() + PACE,
-                    next: None,
+                    sent: Screen::default(),
+                    version: 0,
+                    due: Instant::now(),
+                    next: Some(caller),
                 });
-                Ok(Reply::Terminal(all))
             }
-            Call::Next => match self.viewer(client) {
-                Some(viewer) => match viewer.next.replace(caller) {
-                    Some(before) => return before.reply(Err(error(ErrorCode::Gone))),
-                    None => return,
-                },
-                None => Err(error(ErrorCode::Gone)),
-            },
-            Call::Lines { from, to } => Ok(Reply::Lines(self.emulator.lines(from, to))),
-            Call::Input(_) if self.input.len() >= MAX_UNREAD => Err(error(ErrorCode::Busy)),
+            Call::Next => {
+                if let Some(viewer) = self.viewer(client) {
+                    viewer.next = Some(caller);
+                }
+                return;
+            }
+            Call::Lines { from, to } => Reply::Lines(self.emulator.lines(from, to)),
+            Call::Input(_) if self.input.len() >= MAX_UNREAD => {
+                return caller.reply(Err(error(ErrorCode::Busy)));
+            }
             Call::Input(input) => {
                 self.input.extend(keys::bytes(input, self.emulator.mode()));
-                Ok(Reply::Done)
+                Reply::Done
             }
             Call::Resize(size) => {
                 self.resize(size);
-                Ok(Reply::Done)
+                Reply::Done
             }
             Call::Close => {
                 self.close(client);
-                Ok(Reply::Done)
+                Reply::Done
             }
             Call::End => {
                 self.ended = true;
-                Ok(Reply::Done)
+                Reply::Done
             }
         };
-        caller.reply(result);
+        caller.reply(Ok(reply));
     }
 
-    /// The last answers. What it returns is for clients that have not asked for theirs yet.
-    fn part(&mut self) -> HashMap<Client, Update> {
-        let screen = self.screen();
+    /// Tells those who wait, and returns the last update of the others.
+    fn end(mut self) -> HashMap<Client, Update> {
+        let mut screen = self.emulator.screen();
+        screen.frame.ended = true;
         let mut left = HashMap::new();
         for viewer in self.viewers.drain(..) {
             match (screen.since(&viewer.sent), viewer.next) {
@@ -275,8 +255,7 @@ impl Session {
                 (Some(update), None) => {
                     left.insert(viewer.client, update);
                 }
-                (None, Some(caller)) => caller.reply(Err(error(ErrorCode::Gone))),
-                (None, None) => {}
+                (None, _) => {}
             }
         }
         left

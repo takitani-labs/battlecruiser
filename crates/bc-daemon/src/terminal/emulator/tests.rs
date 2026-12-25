@@ -3,7 +3,7 @@ use alacritty_terminal::index::Column;
 use std::collections::HashMap;
 
 fn emulator(columns: u16, rows: u16) -> Emulator {
-    Emulator::new(Size { columns, rows })
+    Emulator::new(fit(Size { columns, rows }))
 }
 
 fn text(row: &Row) -> String {
@@ -418,13 +418,6 @@ fn styles_and_colours() {
     ] {
         assert_eq!(styled(&mut emulator, codes), style, "{codes}");
     }
-    // A program can give a colour of the palette, or the background, another look.
-    emulator.feed(b"\x1b]4;1;#102030\x07\x1b]11;#405060\x07");
-    let red = styled(&mut emulator, "31");
-    assert_eq!(red.fore, Some(Color::Rgb(16, 32, 48)));
-    assert_eq!(red.back, Some(Color::Rgb(64, 80, 96)));
-    let row = &emulator.screen().rows[1];
-    assert_eq!(row.runs[0].columns, 40);
     // A coloured blank is not nothing.
     let mut emulator = Emulator::new(emulator.size());
     emulator.feed(b"\x1b[44m \x1b[0m  \x1b[4m \x1b[0m   ");
@@ -452,15 +445,13 @@ fn the_cursor_is_where_and_what_the_program_wants() {
 #[test]
 fn a_program_gets_its_answers_and_nothing_else() {
     let emulator = &mut emulator(80, 24);
-    let mut answer = |asked: &str| {
-        emulator.feed(asked.as_bytes());
-        String::from_utf8(emulator.answers()).unwrap()
-    };
+    let mut answer = |asked: &str| String::from_utf8(emulator.feed(asked.as_bytes())).unwrap();
     assert_eq!(answer("\x1b[6n"), "\x1b[1;1R");
     assert_eq!(answer("\x1b[c"), "\x1b[?6c");
     assert_eq!(answer("\x1b[18t"), "\x1b[8;24;80t");
-    // The clipboard, the title, the keyboard protocol of kitty.
+    // The clipboard, the title, a colour, the keyboard protocol of kitty.
     for asked in [
+        "\x1b]11;?\x07",
         "\x1b]52;c;?\x07",
         "\x1b]52;c;aGk=\x07",
         "\x1b[21t",
@@ -476,7 +467,9 @@ fn output_that_is_held_shows_at_once_or_after_its_time() {
     emulator.feed(b"\x1b[?2026hone");
     assert_eq!(texts(&emulator.screen().rows), ["", ""]);
     assert!(emulator.held_until().is_some());
-    emulator.release();
+    assert_eq!(emulator.feed(b"\x1b[6n"), b"");
+    // The program waits for this one.
+    assert_eq!(emulator.release(), b"\x1b[1;4R");
     assert_eq!(texts(&emulator.screen().rows), ["one", ""]);
     assert_eq!(emulator.held_until(), None);
     emulator.feed(b"\x1b[?2026h two\x1b[?2026l three");
@@ -508,25 +501,57 @@ fn text_can_come_in_any_pieces() {
 }
 
 #[test]
-fn a_title_without_an_end_is_not_kept() {
-    let mut emulator = emulator(80, 2);
+fn what_is_not_for_the_screen_is_left_out() {
+    let asides = [
+        "\x1b]0;a title\x07",
+        "\x1b]2;um título\x1b\\",
+        "\x1b]8;;http://localhost\x1b\\",
+        "\x1b]52;c;aGk=\x18",
+        "\x1b]4;1;#102030\x1a",
+        "\x1b\x1b]11;#405060\x07",
+        "\x1b\r\x7f\u{80}]0;x\x07",
+        "\x1b]0;x\x1b[31m",
+        "\x1b ]0;x\x07",
+        "\x1b[3]0;x\x07",
+        "\x1b]",
+    ];
+    // The screen is the same as that of a terminal which gets everything, and in one piece.
+    for seed in 1..=300 {
+        let mut dice = Dice(seed);
+        let (mut all, mut ours) = (vec![], emulator(30, 8));
+        for _ in 0..60 {
+            let next = match dice.below(3) {
+                0 => dice.one(&asides).into(),
+                _ => piece(&mut dice),
+            };
+            all.extend(&next);
+            let cut = dice.below(next.len() + 1);
+            ours.feed(&next[..cut]);
+            ours.feed(&next[cut..]);
+        }
+        let mut theirs = Term::new(Config::default(), &Area(ours.size()), Answers::default());
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut theirs, &all);
+        parser.stop_sync(&mut theirs);
+        // Ends a character that has only begun.
+        ours.feed(b"\x18");
+        ours.release();
+        parser.advance(&mut theirs, b"\x18");
+        let shown = |term: &Term<Answers>| {
+            let cells = term.grid().display_iter();
+            let cells = cells.map(|cell| (cell.c, cell.fg, cell.bg, cell.flags));
+            (cells.collect::<Vec<_>>(), term.grid().cursor.point)
+        };
+        assert_eq!(shown(&ours.term), shown(&theirs), "seed {seed}");
+    }
+    let mut emulator = emulator(20, 2);
     emulator.feed(b"\x1b]0;");
-    // In pieces that begin in the middle of a character, too.
-    let line = "\r\nétait là, là-bas, déjà".repeat(60_000);
-    for piece in line.as_bytes().chunks(4_096) {
-        emulator.feed(piece);
+    for _ in 0..100 {
+        emulator.feed("a title that never ends ".repeat(4_000).as_bytes());
+        assert_eq!(emulator.unread.capacity(), 0);
     }
-    // It gave up on the title and shows the text again.
-    let rows = emulator.screen().rows;
-    assert_eq!(texts(&rows), ["était là, là-bas, déjà"; 2]);
-    // Text without an escape is not harmed by that.
-    let mut emulator = self::emulator(80, 2);
-    for piece in line.as_bytes().chunks(4_096) {
-        emulator.feed(piece);
-    }
-    for row in emulator.lines(0, u64::MAX).rows {
-        assert_eq!(text(&row), "était là, là-bas, déjà");
-    }
+    emulator.feed(b"\x07text");
+    assert_eq!(texts(&emulator.screen().rows), ["text", ""]);
 }
 
 #[test]
@@ -534,7 +559,7 @@ fn any_size_can_be_asked_for() {
     for side in [0, 1, 2, 999, 1_000, 1_001, u16::MAX] {
         let size = |columns, rows| Size { columns, rows };
         for size in [size(side, 24), size(80, side)] {
-            let mut emulator = Emulator::new(size);
+            let mut emulator = Emulator::new(fit(size));
             emulator.feed("日本 and more\r\n".repeat(30).as_bytes());
             emulator.resize(self::Size {
                 columns: 80,

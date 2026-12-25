@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Each thread has one shell at most, and all clients share it. The comment names what a successful call gets. `Gone`
-/// says that there is no shell, or that the client has not opened it.
+/// says that there is no shell, or that the client has not opened this one.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Call {
@@ -13,6 +13,7 @@ pub enum Call {
     Open(Size),
     /// `Terminal`: what is different from what the client has, once something is, and 8 ms after the last at the
     /// soonest. The client asks again when it has dealt with that. It gets the newest state then, not all in between.
+    /// `Gone` for the first when it asks twice.
     Next,
     /// `Lines`: what the scrollback has of `from..to`.
     Lines { from: u64, to: u64 },
@@ -43,7 +44,7 @@ pub enum Input {
         #[serde(default)]
         mods: Mods,
     },
-    /// From the clipboard. Its control characters do not reach the program, so it cannot press keys.
+    /// From the clipboard. Of its control characters only line breaks and tabs reach the program.
     Paste(String),
     /// Only a full-screen program gets it. Elsewhere the wheel moves through the scrollback, which is up to the client.
     Wheel { up: bool, lines: u16 },
@@ -99,8 +100,9 @@ pub struct Update {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Frame {
     pub size: Size,
-    /// The number of the first row. A line keeps its number while it moves up, and no later line gets the same. After a
-    /// new size all of them have new ones.
+    /// The number of the first row. A line keeps its number while it moves up, and in the scrollback no other line ever
+    /// has the same. All lines get new numbers when the daemon cannot tell which is which: after a new size, or when a
+    /// program clears the scrollback.
     pub top: u64,
     /// `oldest..top` is the scrollback. What is there does not change any more.
     pub oldest: u64,

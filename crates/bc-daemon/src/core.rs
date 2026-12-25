@@ -96,7 +96,7 @@ pub struct Core {
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
     limited: HashMap<AccountId, i64>,
-    /// Threads whose shell runs something. Up to date for `Input::Hello` and `Input::Stop`.
+    /// Threads whose shell runs something. Up to date whenever `interrupted` is asked.
     pub shells: HashSet<ThreadId>,
 }
 

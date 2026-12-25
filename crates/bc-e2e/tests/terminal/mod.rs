@@ -4,6 +4,7 @@ use super::support::*;
 use bc_proto::terminal::{Call as Do, Input, Key, Lines, Row, Screen, Size};
 use bc_proto::*;
 use std::fs;
+use std::io::Read as _;
 use std::time::Instant;
 
 const SIZE: Size = Size {
@@ -172,4 +173,31 @@ fn a_shell_ends_with_a_daemon_that_fails() {
     let agent = home.agent_pid("pid-a");
     home.kill();
     until(WAIT, || (gone(front) && gone(agent)).then_some(()));
+}
+
+#[test]
+fn a_client_that_reads_nothing_is_dropped() {
+    let mut home = started();
+    let mut slow = Terminal::open(&home);
+    slow.number("done", "seq 100000 105000; echo done=1");
+    let (from, to) = (0, u64::MAX);
+    let lines = Call::Terminal {
+        thread: T,
+        call: Do::Lines { from, to },
+    };
+    for _ in 0..1_000 {
+        slow.w.request(lines.clone());
+    }
+    until(WAIT, || {
+        home.read("log").contains("Dropped client").then_some(())
+    });
+    let mut received = 0;
+    while let Ok(n @ 1..) = slow.w.reader.read(&mut [0; 65_536]) {
+        received += n;
+    }
+    assert!(received < 1024 * 1024, "{received}");
+    // The shell stays, also for others.
+    let mut other = Terminal::open(&home);
+    assert_eq!(other.number("still", "echo still=1"), 1);
+    home.stop(true);
 }

@@ -2,7 +2,7 @@ use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Line;
 use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
-use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
+use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, CursorShape, Processor};
 use bc_proto::terminal::*;
 use std::cell::RefCell;
@@ -12,26 +12,38 @@ use std::time::Instant;
 const SCROLLBACK: usize = 5_000;
 /// The emulator forgets lines without telling. It has room for more than are kept, so that we do that instead.
 const ROOM: usize = SCROLLBACK + 1_000;
-/// Every byte can be a line. No more of them than there is room for go in at once.
+/// Every byte can be a line. In pieces like this, plain output never fills the room before we look.
 const CHUNK: usize = 900;
 const MAX_SIDE: u16 = 1_000;
 /// More marks on one character than any language has.
 const MAX_MARKS: usize = 16;
-const MAX_TITLE: usize = 1024 * 1024;
+const BELL: u8 = 0x07;
+const CANCEL: u8 = 0x18;
+const SUBSTITUTE: u8 = 0x1a;
+const ESCAPE: u8 = 0x1b;
 
 /// What a program wrote, as rows.
 pub struct Emulator {
     term: Term<Answers>,
     parser: Processor,
     answers: Answers,
-    /// The beginning of a character. The parser loses others when it gets one in two pieces.
-    partial: Vec<u8>,
+    reading: Reading,
+    /// What is not parsed yet: the beginning of a character. The parser loses others when it gets one in two pieces.
+    unread: Vec<u8>,
     /// The number of the first row of the screen.
     top: u64,
     /// `None` when the lines are no longer the same ones.
     mark: Option<Mark>,
-    /// Bytes since the last one that ends a title.
-    untitled: usize,
+}
+
+/// Where in the output we are.
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    Text,
+    /// Right after an escape.
+    Escape,
+    /// In what a program tells the desktop and not the screen: a title, a link, the clipboard, other colours.
+    Aside,
 }
 
 /// The lines above the screen when we last looked: how many there were, and a link on the newest one that no other line
@@ -76,43 +88,68 @@ pub fn fit(size: Size) -> Size {
 }
 
 impl Emulator {
+    /// `size` is one that fits, here and in `resize`.
     pub fn new(size: Size) -> Self {
         let config = Config {
             scrolling_history: ROOM,
-            osc52: Osc52::Disabled,
             ..Config::default()
         };
         let answers = Answers::default();
         Self {
-            term: Term::new(config, &Area(fit(size)), answers.clone()),
+            term: Term::new(config, &Area(size), answers.clone()),
             parser: Processor::new(),
             answers,
-            partial: vec![],
+            reading: Reading::Text,
+            unread: vec![],
             top: 0,
             mark: Some(Mark {
                 above: 0,
                 link: None,
             }),
-            untitled: 0,
         }
     }
 
-    pub fn feed(&mut self, bytes: &[u8]) {
-        // The parser keeps all of a title, also when a stray byte began it and it never ends.
-        let ends = b"\x07\x18\x1a\x1b".iter().any(|end| bytes.contains(end));
-        self.untitled = if ends { 0 } else { self.untitled + bytes.len() };
-        if self.untitled > MAX_TITLE {
-            self.parser.advance(&mut self.term, b"\x18");
-            self.untitled = 0;
-        }
-        let bytes = [&self.partial, bytes].concat();
+    /// Returns what the program gets for it.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.leave_out(bytes);
+        let bytes = std::mem::take(&mut self.unread);
         let mut rest = &bytes[..];
         while let (chunk @ [_, ..], after) = rest.split_at(whole(&rest[..rest.len().min(CHUNK)])) {
             self.parser.advance(&mut self.term, chunk);
             self.settle();
             rest = after;
         }
-        self.partial = rest.to_vec();
+        self.unread = rest.to_vec();
+        self.answers.0.take()
+    }
+
+    /// Asides do not reach the parser. It would keep all of one, however long, and the terminal copies of it.
+    fn leave_out(&mut self, mut bytes: &[u8]) {
+        loop {
+            if self.reading == Reading::Text {
+                let text = bytes.iter().position(|byte| *byte == ESCAPE);
+                let (text, after) = bytes.split_at(text.unwrap_or(bytes.len()));
+                self.unread.extend(text);
+                bytes = after;
+            }
+            let Some((&byte, after)) = bytes.split_first() else {
+                return;
+            };
+            bytes = after;
+            let (reading, kept) = match (self.reading, byte) {
+                (_, ESCAPE) => (Reading::Escape, Some(ESCAPE)),
+                (_, CANCEL | SUBSTITUTE) => (Reading::Text, Some(byte)),
+                // The parser has the escape already.
+                (Reading::Escape, b']') => (Reading::Aside, Some(CANCEL)),
+                // Does not end the escape.
+                (Reading::Escape, 0..=0x1f | 0x7f..) => (Reading::Escape, Some(byte)),
+                (Reading::Aside, BELL) => (Reading::Text, None),
+                (Reading::Aside, _) => (Reading::Aside, None),
+                (Reading::Escape | Reading::Text, _) => (Reading::Text, Some(byte)),
+            };
+            self.reading = reading;
+            self.unread.extend(kept);
+        }
     }
 
     /// A program can ask for its output to be shown all at once. This is when it has had its time.
@@ -120,19 +157,17 @@ impl Emulator {
         self.parser.sync_timeout().sync_timeout()
     }
 
-    pub fn release(&mut self) {
+    /// Returns what the program gets for it.
+    pub fn release(&mut self) -> Vec<u8> {
         self.parser.stop_sync(&mut self.term);
         self.settle();
+        self.answers.0.take()
     }
 
     pub fn resize(&mut self, size: Size) {
         self.term.resize(Area(size));
         self.mark = None;
         self.settle();
-    }
-
-    pub fn answers(&self) -> Vec<u8> {
-        self.answers.0.take()
     }
 
     pub fn mode(&self) -> TermMode {
@@ -259,7 +294,7 @@ impl Emulator {
                 c => c,
             };
             let marks = cell.zerowidth().unwrap_or_default();
-            let style = self.style(cell);
+            let style = style(cell);
             let columns = 1 + u16::from(whole);
             match runs.last_mut() {
                 Some(run)
@@ -287,37 +322,31 @@ impl Emulator {
             continues: line > grid.topmost_line() && goes_on(line - 1),
         }
     }
+}
 
-    fn style(&self, cell: &Cell) -> Style {
-        let has = |flag| cell.flags.intersects(flag);
-        Style {
-            fore: self.color(cell.fg),
-            back: self.color(cell.bg),
-            bold: has(Flags::BOLD),
-            dim: has(Flags::DIM),
-            italic: has(Flags::ITALIC),
-            inverse: has(Flags::INVERSE),
-            hidden: has(Flags::HIDDEN),
-            strike: has(Flags::STRIKEOUT),
-            underline: has(Flags::ALL_UNDERLINES).then(|| Underline {
-                wavy: has(Flags::UNDERCURL),
-                color: cell.underline_color().and_then(|color| self.color(color)),
-            }),
-        }
+fn style(cell: &Cell) -> Style {
+    let has = |flag| cell.flags.intersects(flag);
+    Style {
+        fore: color(cell.fg),
+        back: color(cell.bg),
+        bold: has(Flags::BOLD),
+        dim: has(Flags::DIM),
+        italic: has(Flags::ITALIC),
+        inverse: has(Flags::INVERSE),
+        hidden: has(Flags::HIDDEN),
+        strike: has(Flags::STRIKEOUT),
+        underline: has(Flags::ALL_UNDERLINES).then(|| Underline {
+            wavy: has(Flags::UNDERCURL),
+            color: cell.underline_color().and_then(color),
+        }),
     }
+}
 
-    fn color(&self, color: ansi::Color) -> Option<Color> {
-        let (index, usual) = match color {
-            ansi::Color::Spec(rgb) => return Some(Color::Rgb(rgb.r, rgb.g, rgb.b)),
-            ansi::Color::Indexed(index) => (index.into(), Some(Color::Palette(index))),
-            ansi::Color::Named(name) => {
-                let index = name as usize;
-                (index, (index < 16).then_some(Color::Palette(index as u8)))
-            }
-        };
-        // A program can change what a colour looks like.
-        let changed = self.term.colors()[index];
-        changed.map_or(usual, |rgb| Some(Color::Rgb(rgb.r, rgb.g, rgb.b)))
+fn color(color: ansi::Color) -> Option<Color> {
+    match color {
+        ansi::Color::Spec(rgb) => Some(Color::Rgb(rgb.r, rgb.g, rgb.b)),
+        ansi::Color::Indexed(index) => Some(Color::Palette(index)),
+        ansi::Color::Named(name) => u8::try_from(name as usize).ok().map(Color::Palette),
     }
 }
 

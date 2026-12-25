@@ -27,8 +27,7 @@ struct Window<'a> {
     client: Client,
     thread: ThreadId,
     last: u64,
-    queued: Arc<AtomicUsize>,
-    tx: UnboundedSender<Arc<Vec<u8>>>,
+    way: super::Window,
     rx: UnboundedReceiver<Arc<Vec<u8>>>,
     screen: Screen,
 }
@@ -69,8 +68,11 @@ impl Home {
             client,
             thread: T,
             last: 0,
-            queued: Arc::default(),
-            tx,
+            way: super::Window {
+                tx,
+                queued: Arc::default(),
+                full: Arc::default(),
+            },
             rx,
             screen: Screen::default(),
         }
@@ -94,11 +96,7 @@ impl Drop for Home {
 impl Window<'_> {
     fn send(&mut self, call: Call) {
         self.last += 1;
-        let caller = Caller {
-            token: Token(self.client, self.last),
-            tx: self.tx.clone(),
-            queued: self.queued.clone(),
-        };
+        let caller = Caller::new(Token(self.client, self.last), self.way.clone());
         // The hub, which knows the folder of each thread.
         let (hub, mut asked) = mpsc::channel::<crate::hub::Incoming>(1);
         let folder = self.home.folder.path().join("here");
@@ -371,7 +369,7 @@ fn after_its_end_a_new_one_starts() {
     assert!(gone(first));
     assert_eq!(a.code(Call::Next), ErrorCode::Gone);
     assert_eq!(a.code(Call::Input(Did::Text("x".into()))), ErrorCode::Gone);
-    assert_eq!(a.call(Call::End), Ok(Reply::Done));
+    assert_eq!(a.code(Call::End), ErrorCode::Gone);
     // One had asked before, and one asks only now.
     let (_, update) = b.reply();
     let Ok(Reply::Terminal(update)) = update else {
@@ -387,7 +385,56 @@ fn after_its_end_a_new_one_starts() {
     a.open(SIZE);
     assert!(!a.screen.frame.ended);
     assert_ne!(a.number("echo =$$"), first);
-    assert_eq!(b.code(Call::Next), ErrorCode::Gone);
+    // The others do not type into a shell that they do not see.
+    let input = Did::Text("x".into());
+    for call in [Call::Next, Call::Input(input), Call::Close, Call::End] {
+        assert_eq!(b.code(call), ErrorCode::Gone);
+    }
+}
+
+#[test]
+fn what_was_asked_of_a_shell_that_ends_goes_to_the_next() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    let mut last = w.number("echo =$$");
+    for _ in 0..20 {
+        w.send(Call::Next);
+        w.send(Call::End);
+        w.send(Call::Open(SIZE));
+        let mut replies: Vec<_> = (0..3).map(|_| w.reply()).collect();
+        replies.sort_by_key(|(id, _)| *id);
+        assert_eq!(replies[1].1, Ok(Reply::Done));
+        let Ok(Reply::Terminal(all)) = &replies[2].1 else {
+            panic!("{replies:?}")
+        };
+        w.screen = Screen::default();
+        w.screen.apply(all.clone());
+        assert!(!w.screen.frame.ended);
+        let shell = w.number("echo =$$");
+        assert_ne!(shell, last);
+        last = shell;
+    }
+}
+
+#[test]
+fn what_a_program_held_back_is_not_lost() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    // It waits for the answer, and nothing else happens.
+    w.run(
+        "stty raw -echo; printf '\\033[2J\\033[H\\033[?2026h\\033[6n'; \
+        answer=$(dd bs=1 count=6 2>/dev/null | od -An -c); stty sane; echo; echo $answer",
+    );
+    w.until_line("033 [ 1 ; 1 R");
+    w.run("printf '\\033[?2026hthe last'; exit");
+    w.until(|screen| screen.frame.ended);
+    assert!(
+        texts(&w.screen.rows)
+            .iter()
+            .any(|row| row.starts_with("the last"))
+    );
 }
 
 #[test]
@@ -397,13 +444,14 @@ fn ending_a_shell_ends_what_it_runs() {
     w.open(SIZE);
     let shell = w.number("echo =$$");
     assert_eq!(home.busy(), []);
-    let front = w.number("sh -c 'echo =$$; exec sleep 1000'");
+    // It can still put its things in order.
+    let line = "sh -c 'trap \"echo 1 >left; exit\" HUP; echo =$$; while :; do read x; done'";
+    let front = w.number(line);
     assert_eq!(home.busy(), [T]);
-    let start = Instant::now();
     assert_eq!(w.call(Call::End), Ok(Reply::Done));
     w.until(|screen| screen.frame.ended);
     wait_for(|| gone(shell) && gone(front));
-    assert!(start.elapsed() < shell::GRACE);
+    assert!(home.folder.path().join("here/left").exists());
     assert_eq!(home.busy(), []);
 }
 
@@ -418,8 +466,8 @@ fn what_does_not_hang_up_is_killed_after_a_moment() {
     // A new one does not wait for that.
     w.until(|screen| screen.frame.ended);
     w.open(SIZE);
-    assert_eq!(w.number("echo =7"), 7);
     assert!(!gone(front));
+    assert_eq!(w.number("echo =7"), 7);
     wait_for(|| gone(shell) && gone(front));
 }
 
@@ -438,7 +486,7 @@ fn a_shell_at_its_prompt_is_not_busy() {
     // In the background, and stopped.
     w.number("sleep 1000 & echo =$!");
     assert_eq!(home.busy(), [T]);
-    w.run("kill $!; wait");
+    w.run("kill -9 $!; wait");
     wait_for(|| home.busy().is_empty());
     w.number("sh -c 'echo =1; exec sleep 1000'");
     w.control('z');
@@ -449,7 +497,7 @@ fn a_shell_at_its_prompt_is_not_busy() {
     // What the shell keeps running for itself has nothing to do with the terminal.
     let helper = w.number("sleep 1000 </dev/null >/dev/null 2>&1 & echo =$!");
     wait_for(|| home.busy().is_empty());
-    w.number(&format!("kill {helper}; echo =1"));
+    w.number(&format!("kill -9 {helper}; echo =1"));
 }
 
 #[test]
@@ -469,11 +517,7 @@ fn a_folder_that_is_gone() {
     assert_eq!(other.code(Call::Next), ErrorCode::Gone);
     let (hub, asked) = mpsc::channel(1);
     drop(asked);
-    let caller = Caller {
-        token: Token(2, 9),
-        tx: other.tx.clone(),
-        queued: Arc::default(),
-    };
+    let caller = Caller::new(Token(2, 9), other.way.clone());
     let call = home.terminals.call(&hub, caller, T, Call::Open(SIZE));
     home.rt.block_on(call);
     assert_eq!(other.reply().1.unwrap_err().code, ErrorCode::Stopping);
@@ -542,6 +586,19 @@ fn clients_see_the_same_and_one_that_does_not_read_costs_nothing() {
     b.send(Call::Next);
     let (id, result) = b.reply();
     assert_eq!((id, result.unwrap_err().code), (asked, ErrorCode::Gone));
+}
+
+#[test]
+fn a_client_with_too_much_unread_gets_no_more() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.way.queued.store(MAX_QUEUED + 1, Relaxed);
+    let (from, to) = (0, u64::MAX);
+    w.send(Call::Lines { from, to });
+    let told = async { timeout(WAIT, w.way.full.notified()).await };
+    home.rt.block_on(told).unwrap();
+    assert!(w.rx.is_empty());
 }
 
 #[test]

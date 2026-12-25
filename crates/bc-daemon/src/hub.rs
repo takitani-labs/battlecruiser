@@ -6,8 +6,8 @@ use crate::{agent, db, folders, recent, socket};
 use anyhow::{Result, anyhow};
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, Reply, ServerMsg, ThreadId,
-    encode, home,
+    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply, ServerMsg,
+    ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -187,6 +187,7 @@ impl Hub {
                 match &incoming.input {
                     Input::Gone(id) => gone.push(*id),
                     Input::Tick => self.tick = false,
+                    Input::Hello(_, PROTO) => {}
                     Input::Hello(..) | Input::Stop(..) => core.shells = self.terminals.busy(),
                     _ => {}
                 }

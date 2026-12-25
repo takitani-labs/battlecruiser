@@ -1,6 +1,6 @@
 use crate::core::{Client, Input, Token};
-use crate::hub::{Incoming, MAX_QUEUED, Sender};
-use crate::terminal::{Caller, Terminals};
+use crate::hub::{Incoming, Sender};
+use crate::terminal::{Caller, Terminals, Window};
 use bc_proto::{Call, ClientMsg, MAX_CALL_BYTES, PROTO};
 use std::io;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 pub enum Peer {
     Request(OwnedWriteHalf),
@@ -111,17 +111,19 @@ async fn client(
     {
         return Ok(());
     }
+    let full = Arc::new(Notify::new());
+    let window = Window {
+        tx,
+        queued: queued.clone(),
+        full: full.clone(),
+    };
     let reading = async {
         while let Ok(ClientMsg::Call { id: call_id, call }) =
             message(&mut reader, &mut buf, false).await
         {
             // Past the hub, which can wait for the disk.
             if let Call::Terminal { thread, call } = call {
-                let (token, tx, queued) = (Token(id, call_id), tx.clone(), queued.clone());
-                if queued.load(Relaxed) > MAX_QUEUED {
-                    break;
-                }
-                let caller = Caller { token, tx, queued };
+                let caller = Caller::new(Token(id, call_id), window.clone());
                 terminals.call(&hub, caller, thread, call).await;
                 continue;
             }
@@ -144,6 +146,7 @@ async fn client(
     };
     tokio::select! {
         _ = closed => {},
+        _ = full.notified() => log!("Dropped client {id}"),
         _ = reading => {},
         _ = writing => {},
     }

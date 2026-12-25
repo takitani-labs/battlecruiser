@@ -58,7 +58,7 @@ fn press(key: Key, mods: Mods, application: bool) -> String {
     }
 }
 
-/// The character that a key makes together with Ctrl, as Xlib has it.
+/// The character that a key makes together with Ctrl.
 fn control(c: char) -> char {
     match c {
         ' ' | '@'..='~' => (c as u8 & 0x1f).into(),
