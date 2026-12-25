@@ -160,10 +160,59 @@ fn what_another_build_wrote_is_refused_and_stays_as_it_was() {
         (VERSION, &newer, "a newer battlecruiserd"),
     ] {
         let folder = Folder::of(version, sql);
-        let before = folder.files();
-        assert_eq!(before.len(), 1);
-        let error = open(&folder.path()).unwrap_err().to_string();
-        assert!(error.starts_with(why), "{error}");
-        assert!(folder.files() == before, "it changed something: {error}");
+        // One whose daemon was killed has a part of it beside the file.
+        for killed in [false, true] {
+            let db = Connection::open(folder.path()).unwrap();
+            db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, killed)
+                .unwrap();
+            db.execute_batch("INSERT INTO ids VALUES(7)").unwrap();
+            drop(db);
+            let mut before = folder.files();
+            assert_eq!(before.len(), if killed { 3 } else { 1 });
+            let error = open(&folder.path()).unwrap_err().to_string();
+            assert!(error.starts_with(why), "{error}");
+            let mut after = folder.files();
+            // Whoever reads the log makes its index anew.
+            let index = folder.path().with_extension("db-shm");
+            for files in [&mut before, &mut after] {
+                files.remove(&index);
+            }
+            assert!(before == after, "{sql}: it changed something");
+        }
     }
+}
+
+#[test]
+fn every_table_and_every_column_has_to_be_there() {
+    let folder = Folder::since(VERSION);
+    let db = Connection::open(folder.path()).unwrap();
+    let all = columns(&db).unwrap();
+    assert!(all.len() > 60, "{all:?}");
+    let tables: std::collections::BTreeSet<_> = all.iter().map(|(table, _)| table).collect();
+    let renamed = |from: &str, to: &str| format!("ALTER TABLE {from} RENAME TO {to}");
+    let mut changes: Vec<_> = (tables.iter())
+        .map(|table| (renamed(table, "gone"), renamed("gone", table)))
+        .collect();
+    changes.extend(all.iter().map(|(table, column)| {
+        let renamed =
+            |from: &str, to: &str| format!("ALTER TABLE {table} RENAME COLUMN {from} TO {to}");
+        (renamed(column, "gone"), renamed("gone", column))
+    }));
+    for (change, back) in changes {
+        db.execute_batch(&change).unwrap();
+        let error = open(&folder.path()).unwrap_err().to_string();
+        assert!(error.starts_with("another build"), "{change}: {error}");
+        db.execute_batch(&back).unwrap();
+        open(&folder.path()).unwrap();
+    }
+}
+
+#[test]
+fn a_table_of_somebody_else_is_left_alone() {
+    let folder = Folder::of(
+        2,
+        "CREATE TABLE _tool (seq INTEGER); INSERT INTO _tool VALUES(1)",
+    );
+    let db = open(&folder.path()).unwrap();
+    assert_eq!(rows(&db, "_tool", "seq"), ["1"]);
 }
