@@ -278,6 +278,19 @@ fn a_report_that_was_said_before_the_last_call_is_not_there_twice() {
 }
 
 #[test]
+fn a_report_that_is_still_being_written_is_not_there_twice() {
+    let mut c = nested();
+    let text = |s: &str| Content::Text(s.into());
+    c.ev(inside(4, Some(1), Status::Running, text("All is")));
+    let parts = vec![markdown("look"), markdown("All is well")];
+    c.ev(ended(1, Status::Done, parts));
+    c.ev(inside(4, Some(1), Status::Done, text("All is well")));
+    let id = c.current().subagents[0].thread();
+    let all = ["look", "Agent: inner", "All is well"];
+    assert_eq!(words(&opened(&mut c, id)), all);
+}
+
+#[test]
 fn a_call_that_something_happens_in_is_a_subagent() {
     let mut c = started();
     c.ev(begin());
@@ -430,6 +443,28 @@ fn a_long_subagent_comes_in_pages_of_items() {
         before: id.0,
     };
     assert_eq!(c.ok(last), Reply::Older(Page::default()));
+}
+
+#[test]
+fn a_text_that_is_being_written_is_only_on_the_newest_page() {
+    let mut c = nested();
+    c.page_size = 3;
+    c.ev(run(4, 1, "Read"));
+    c.ev(run(5, 1, "Write"));
+    let text = Content::Text("Next".into());
+    c.ev(inside(6, Some(1), Status::Running, text));
+    let id = c.current().subagents[0].thread();
+    let page = opened(&mut c, id).page;
+    assert_eq!(page.items.len(), 3);
+    let before = page.more.unwrap();
+    let Reply::Older(older) = c.ok(Call::Older { thread: id, before }) else {
+        panic!()
+    };
+    let t = Transcript {
+        page: older,
+        ..opened(&mut c, id)
+    };
+    assert_eq!(words(&t), ["look", "Agent: inner"]);
 }
 
 #[test]

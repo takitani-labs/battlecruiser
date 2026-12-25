@@ -34,6 +34,18 @@ impl Transcript {
         self.clock.runs()
     }
 
+    /// What came bit by bit looks as if all of it had been there when it was opened.
+    pub(crate) fn assert_like_new(&self, when: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (store, previews) = (self.store.clone(), self.previews.clone());
+        let new = cx.new(|cx| Transcript::new(store, previews, window, cx));
+        new.update(cx, |new, cx| {
+            new.show(self.conversation().cloned(), cx);
+            new.model.open.clone_from(&self.model.open);
+            new.rebuild(cx);
+            assert_eq!(self.rows, new.rows, "{when}");
+        });
+    }
+
     /// Another one after each draw.
     pub(crate) fn last_frame(&self) -> Rc<dyn std::any::Any> {
         self.frame.clone()

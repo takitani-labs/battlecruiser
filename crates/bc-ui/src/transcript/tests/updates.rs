@@ -48,14 +48,7 @@ fn arbitrary_changes_and_appends_match_a_fresh_snapshot(cx: &mut TestAppContext)
             f.store.update(cx, |store, cx| store.receive(events, cx));
             cx.run_until_parked();
             f.view.update_in(cx, |v, window, cx| {
-                let fresh =
-                    cx.new(|cx| Transcript::new(f.store.clone(), v.previews.clone(), window, cx));
-                fresh.update(cx, |fresh, cx| {
-                    fresh.show(v.conversation().cloned(), cx);
-                    fresh.model.open.clone_from(&v.model.open);
-                    fresh.rebuild(cx);
-                    assert_eq!(v.rows, fresh.rows, "seed {seed}");
-                });
+                v.assert_like_new(&format!("seed {seed}"), window, cx);
             });
         };
         let mut page = ended("older").page;

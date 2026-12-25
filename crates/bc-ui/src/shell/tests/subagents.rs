@@ -487,6 +487,10 @@ fn five_thousand_items_come_by_the_page_and_in_one_turn(cx: &mut TestAppContext)
     key(cx, "home");
     assert_eq!(app.place(cx).0, 0);
     assert!(app.asked().is_empty());
+    let open = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
+    open.update_in(cx, |t, window, cx| {
+        t.assert_like_new("at the top", window, cx)
+    });
 }
 
 #[gpui::test]

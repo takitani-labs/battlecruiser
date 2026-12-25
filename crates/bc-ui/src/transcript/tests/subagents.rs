@@ -101,3 +101,41 @@ fn those_that_run_stay_in_sight_while_the_agent_goes_on(cx: &mut TestAppContext)
     ];
     assert_eq!(f.kinds(cx), rows);
 }
+
+#[gpui::test]
+fn older_pages_of_a_subagent_belong_to_its_one_turn(cx: &mut TestAppContext) {
+    let done = |id: i64, content| Item {
+        id: ItemId(id),
+        status: Status::Done,
+        ended: Some(2),
+        ..item(content)
+    };
+    let step = |id| done(id, call().content);
+    for (mut t, keys) in [
+        (data(""), "home"),
+        (ended(""), "home"),
+        (ended(""), "home enter"),
+    ] {
+        t.page.items = (300..500).map(step).collect();
+        t.page
+            .items
+            .push(done(500, Content::Text("All is well.".into())));
+        t.page.more = Some(300);
+        let mut items = vec![done(11, Content::User("Look at this.".into()))];
+        items.extend((12..300).map(step));
+        let when = format!("{:?}, {keys}", t.page.turns[0].end);
+        let mut app = cx.clone();
+        let (f, cx) = setup(&mut app, t);
+        cx.simulate_keystrokes(keys);
+        let (id, _) = next_call(&f.sent);
+        let page = Page {
+            items,
+            ..Page::default()
+        };
+        f.store
+            .update(cx, |s, cx| s.reply(id, Ok(Reply::Older(page)), cx));
+        cx.run_until_parked();
+        f.view
+            .update_in(cx, |v, window, cx| v.assert_like_new(&when, window, cx));
+    }
+}

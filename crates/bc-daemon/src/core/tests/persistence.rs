@@ -340,6 +340,20 @@ fn a_constraint_only_reverts_its_own_step() {
 }
 
 #[test]
+fn a_message_that_was_not_stored_does_not_reach_the_agent() {
+    let mut c = started();
+    // The thread is saved after the message.
+    c.db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON threads WHEN (SELECT count(*) FROM pending)=2
+         BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    )
+    .unwrap();
+    let out = c.call_as(1, send(2, A));
+    assert_eq!(commands(&out), [&Control::Retire { interrupt: true }]);
+    assert!(out.iter().any(|o| matches!(o, Out::Drop(1))));
+}
+
+#[test]
 fn failure_to_write_storage_does_not_return_any_output() {
     let mut c = started();
     c.db.execute_batch("PRAGMA query_only=ON").unwrap();
