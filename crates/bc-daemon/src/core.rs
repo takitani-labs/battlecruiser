@@ -36,6 +36,7 @@ pub struct Start {
     pub cwd: String,
     pub resume: Option<String>,
     pub config: Config,
+    pub first_model: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]

@@ -58,6 +58,7 @@ impl Run {
                 cwd,
                 resume,
                 config,
+                first_model: account.models.into_iter().next().map(|m| m.id),
             },
         ));
         for p in self.waiting() {

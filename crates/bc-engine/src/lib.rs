@@ -45,6 +45,8 @@ pub struct Spec {
     pub resume: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The first of the account's models, for an agent that has no other way back to its default.
+    pub first_model: Option<String>,
     /// The daemon's own environment, to build the agent's from.
     pub env: Vec<(OsString, OsString)>,
 }

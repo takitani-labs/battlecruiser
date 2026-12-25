@@ -71,6 +71,23 @@ fn switches_wait_for_exit_and_only_session_events_change_ownership() {
 }
 
 #[test]
+fn a_start_says_the_first_model_of_the_account() {
+    let model = |id: &str| Model {
+        id: id.into(),
+        name: id.into(),
+        efforts: vec![],
+    };
+    let mut c = done();
+    c.exit();
+    let out = c.call_as(1, send(2, A));
+    assert_eq!(launches(&out)[0].first_model, None);
+    c.ev(Event::Models(vec![model("m"), model("a")]));
+    c.exit();
+    let out = c.call_as(1, send(3, A));
+    assert_eq!(launches(&out)[0].first_model.as_deref(), Some("m"));
+}
+
+#[test]
 fn newest_thread_sets_project_config_and_models_survive_scan() {
     let mut c = done();
     c.ok(Call::Start {

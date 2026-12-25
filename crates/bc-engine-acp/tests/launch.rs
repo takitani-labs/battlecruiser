@@ -93,6 +93,7 @@ fn spec(person: &Path, home: &str) -> Spec {
         resume: None,
         model: None,
         effort: None,
+        first_model: None,
         env: vec![
             ("HOME".into(), person.into()),
             ("PATH".into(), person.join("bin").into()),

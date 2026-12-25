@@ -14,6 +14,7 @@ pub fn wire(open: &Value) -> Box<dyn Protocol> {
         resume: given("resume"),
         model: given("model"),
         effort: given("effort"),
+        first_model: given("first_model"),
         env: vec![
             ("HOME".into(), "/home/me".into()),
             (
