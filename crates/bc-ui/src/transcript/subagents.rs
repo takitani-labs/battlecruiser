@@ -73,6 +73,14 @@ impl Transcript {
         open.missing().is_none() && more.zip(top).is_some_and(|(more, top)| top.before(more))
     }
 
+    /// Some models of Codex do not say what they asked an agent, and only a message brings the space above it.
+    pub(super) fn begins_without_words(&self, cx: &App) -> bool {
+        let whole = |open: &Conversation| open.transcript().is_none_or(|t| t.page.more.is_none());
+        let first = self.rows.first().map(|row| &row.kind);
+        !matches!(first, None | Some(Kind::Message { .. }))
+            && self.conversation().is_some_and(|open| whole(open.read(cx)))
+    }
+
     pub(super) fn subagents<'a>(&self, cx: &'a App) -> &'a [Subagent] {
         let thread = self.within.as_ref().or(self.open.as_ref());
         thread

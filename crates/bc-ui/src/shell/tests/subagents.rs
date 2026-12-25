@@ -522,6 +522,23 @@ fn one_that_ends_while_it_is_open_shows_its_report(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn one_that_begins_with_a_call_has_space_above_it(cx: &mut TestAppContext) {
+    let all = [agent(2000, 0, RUNS), agent(3000, 2000, RUNS)];
+    let mut tops = vec![];
+    // With older pages this is not where it begins.
+    for more in [Some(2000), None] {
+        let (app, cx) = open(cx, WIDE, &all);
+        key(cx, &format!("{KEY} enter"));
+        let mut t = inside(2000, Some(&all[1]));
+        t.page.items.retain(|item| item.id == all[1].id);
+        t.page.more = more;
+        app.give(2000, t, cx);
+        tops.push(place(cx, "call 3000").unwrap().top());
+    }
+    assert_eq!(tops[1] - tops[0], px(16.));
+}
+
+#[gpui::test]
 fn one_that_is_taken_back_while_it_is_open_says_so(cx: &mut TestAppContext) {
     let all = [agent(2000, 0, RUNS), agent(3000, 2000, RUNS)];
     for width in [WIDE, TILED] {

@@ -63,6 +63,7 @@ impl Transcript {
         div()
             .w_full()
             .px(px(16.))
+            .when(ix == 0 && self.begins_without_words(cx), |d| d.pt(px(16.)))
             .flex()
             .justify_center()
             .child(row)
