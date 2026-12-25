@@ -8,6 +8,7 @@ mod failure;
 mod launch;
 mod line;
 mod options;
+mod permission;
 mod protocol;
 mod tools;
 mod words;

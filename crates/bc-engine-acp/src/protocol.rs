@@ -5,6 +5,7 @@ use crate::{
     line::frame,
     list, nonempty,
     options::{Offer, Setting},
+    permission::Permission,
     string,
     tools::is_diff,
     words::{Kind, Words, notice},
@@ -33,7 +34,7 @@ pub(crate) struct Wire {
     stopping: bool,
     /// What the agent wrote instead of failing the turn.
     failed: Option<String>,
-    asks: BTreeMap<String, Open>,
+    asks: BTreeMap<String, Permission>,
     /// The number of the last item.
     last: u64,
     words: Words,
@@ -56,12 +57,6 @@ struct Message {
     request: RequestId,
     text: String,
     pictures: Vec<Image>,
-}
-
-struct Open {
-    id: Value,
-    options: Vec<(String, Value)>,
-    call: String,
 }
 
 impl Wire {
@@ -348,49 +343,42 @@ impl Wire {
     }
 
     fn request(&mut self, id: &Value, method: &str, params: &Value, cx: &mut Cx) {
-        let options: Vec<_> = list(&params["options"])
-            .iter()
-            .filter(|option| nonempty(&option["optionId"]).is_some())
-            .map(|option| (string(option, "kind").into(), option["optionId"].clone()))
-            .collect();
         let error = if method != "session/request_permission" {
             json!({"code":-32601,"message":"Method not found"})
-        } else if options.is_empty() {
-            json!({"code":-32602,"message":"Invalid params"})
+        } else if let Some(permission) = Permission::read(id, params) {
+            return self.asked(id.to_string(), permission, &params["toolCall"], cx);
         } else {
-            let call = &params["toolCall"];
-            let open = Open {
-                id: id.clone(),
-                options,
-                call: string(call, "toolCallId").into(),
-            };
-            let ask = id.to_string();
-            if self.stopping {
-                open.answer(None, cx);
-            } else if !self.asks.contains_key(&ask) {
-                if matches!(self.step, Step::Turn) && call.is_object() {
-                    // It says what the call is, and in its text only why it asks.
-                    let mut word = call.clone();
-                    let mut diffs = list(&call["content"])
-                        .iter()
-                        .filter(|b| is_diff(b))
-                        .peekable();
-                    word["content"] = match diffs.peek() {
-                        Some(_) => diffs.cloned().collect(),
-                        None => Value::Null,
-                    };
-                    self.call(&word, cx);
-                }
-                cx.events.push(Event::Asked {
-                    ask: ask.clone(),
-                    what: self.calls.ask(call, &self.paths),
-                });
-                self.asks.insert(ask, open);
-            }
-            return;
+            json!({"code":-32602,"message":"Invalid params"})
         };
         cx.lines
             .push(json!({"jsonrpc":"2.0","id":id,"error":error}).to_string());
+    }
+
+    fn asked(&mut self, ask: String, permission: Permission, call: &Value, cx: &mut Cx) {
+        if self.stopping {
+            return permission.answer(None, cx);
+        }
+        if self.asks.contains_key(&ask) {
+            return;
+        }
+        if matches!(self.step, Step::Turn) && call.is_object() {
+            // It says what the call is, and in its text only why it asks.
+            let mut word = call.clone();
+            let mut diffs = list(&call["content"])
+                .iter()
+                .filter(|b| is_diff(b))
+                .peekable();
+            word["content"] = match diffs.peek() {
+                Some(_) => diffs.cloned().collect(),
+                None => Value::Null,
+            };
+            self.call(&word, cx);
+        }
+        cx.events.push(Event::Asked {
+            ask: ask.clone(),
+            what: self.calls.ask(call, &self.paths),
+        });
+        self.asks.insert(ask, permission);
     }
 
     fn interrupt(&mut self, cx: &mut Cx) {
@@ -406,30 +394,10 @@ impl Wire {
     }
 
     fn withdraw(&mut self, cx: &mut Cx) {
-        for (ask, open) in std::mem::take(&mut self.asks) {
-            open.answer(None, cx);
+        for (ask, permission) in std::mem::take(&mut self.asks) {
+            permission.answer(None, cx);
             cx.events.push(Event::AskWithdrawn(ask));
         }
-    }
-}
-
-impl Open {
-    /// Without an answer the turn was stopped.
-    fn answer(self, answer: Option<Answer>, cx: &mut Cx) {
-        let kinds = match answer {
-            Some(Answer::Allow) => ["allow_once", "allow_always"],
-            Some(_) => ["reject_once", "reject_always"],
-            None => ["", ""],
-        };
-        let option = kinds
-            .iter()
-            .find_map(|kind| self.options.iter().find(|(k, _)| k == kind));
-        let outcome = match option {
-            Some((_, id)) => json!({"outcome":"selected","optionId":id}),
-            None => json!({"outcome":"cancelled"}),
-        };
-        cx.lines
-            .push(json!({"jsonrpc":"2.0","id":self.id,"result":{"outcome":outcome}}).to_string());
     }
 }
 
@@ -474,9 +442,10 @@ impl Protocol for Wire {
             }
             Command::Interrupt => self.interrupt(cx),
             Command::Answer { ask, answer } => {
-                if let Some(open) = self.asks.remove(&ask) {
-                    self.calls.answered(&open.call, answer != Answer::Allow);
-                    open.answer(Some(answer), cx);
+                if let Some(permission) = self.asks.remove(&ask) {
+                    self.calls
+                        .answered(&permission.call, answer != Answer::Allow);
+                    permission.answer(Some(answer), cx);
                 }
             }
         }
@@ -493,8 +462,8 @@ impl Protocol for Wire {
             Some("session/update") => self.update(&frame["params"], cx),
             Some("$/cancel_request") => {
                 let ask = frame["params"]["requestId"].to_string();
-                if let Some(open) = self.asks.remove(&ask) {
-                    open.answer(None, cx);
+                if let Some(permission) = self.asks.remove(&ask) {
+                    permission.answer(None, cx);
                     cx.events.push(Event::AskWithdrawn(ask));
                 }
             }
