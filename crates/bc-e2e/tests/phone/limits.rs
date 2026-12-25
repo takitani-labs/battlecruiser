@@ -100,6 +100,30 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
 }
 
 #[test]
+fn who_shows_only_the_cookie_is_a_stranger() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let own = site.origin();
+    let head = [("Origin", own.as_str()), ("Cookie", pass.cookie.as_str())];
+    let start = Instant::now();
+    let mut silent: Vec<_> = (0..16).map(|_| site.try_talk(&head).unwrap()).collect();
+    let one_more = site.try_talk(&head).is_ok();
+    assert!(start.elapsed() < Duration::from_secs(9), "too slow to tell");
+    assert!(!one_more, "they keep every place of this address");
+    let hello = site.words(PROTO, Some(&pass.secret));
+    let mut phone = silent.pop().unwrap();
+    phone.socket.send(Message::text(&hello)).unwrap();
+    assert!(matches!(phone.message(), ServerMsg::Welcome { .. }));
+    let mut other = until(WAIT, || site.try_talk(&head).ok());
+    // Spaces around it do not change what it says.
+    let long = hello + &" ".repeat(4096);
+    let _ = other.socket.send(Message::text(long));
+    assert_eq!(other.next(), None);
+    assert!(matches!(phone.call(Call::Watch), Reply::Shell(_)));
+    home.stop(true);
+}
+
+#[test]
 fn what_is_too_large_ends_the_connection() {
     let (mut home, mut window, site) = open(DONE);
     let pass = site.pair(&mut window);

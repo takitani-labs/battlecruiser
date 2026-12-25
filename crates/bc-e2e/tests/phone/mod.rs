@@ -174,14 +174,19 @@ impl Site {
         let mut phone = self
             .try_talk(&[("Origin", &origin), ("Cookie", cookie)])
             .unwrap();
+        let hello = self.words(proto, secret);
+        phone.socket.send(Message::text(hello)).unwrap();
+        phone
+    }
+
+    /// Its hello.
+    pub fn words(&self, proto: u32, secret: Option<&str>) -> String {
         let hello = PhoneMsg::Hello {
             proto,
             build: self.build.clone(),
             secret: secret.map(str::to_owned),
         };
-        let hello = serde_json::to_string(&hello).unwrap();
-        phone.socket.send(Message::text(hello)).unwrap();
-        phone
+        serde_json::to_string(&hello).unwrap()
     }
 
     pub fn talk(&self, pass: &Pass) -> Phone {

@@ -8,8 +8,7 @@ use crate::core::{Client, Input, Token, error};
 use crate::hub::{Incoming, Sender};
 use crate::socket::Peer;
 use bc_proto::{ClientMsg, ErrorCode, PROTO, PhoneMsg, ServerMsg, WRONG_SECRET, encode};
-use futures_util::stream::SplitStream;
-use futures_util::{SinkExt as _, StreamExt as _};
+use futures_util::{SinkExt as _, Stream, StreamExt as _};
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::{Bytes, Incoming as Body};
 use hyper::header::{self, HeaderMap, HeaderValue};
@@ -26,11 +25,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Error;
 use tokio_tungstenite::tungstenite::handshake::server::create_response_with_body;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Message, Role, WebSocketConfig};
 
@@ -39,6 +40,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// Connections of those who are not paired: from one address, which is enough for a browser, and from all.
 const FROM_ONE: usize = 16;
 const FROM_ALL: usize = 64;
+/// All that a phone may say before its secret was right.
+const MAX_HELLO_BYTES: u64 = 4 * 1024;
 /// A page may hold two texts of the largest size, and JSON makes them longer.
 const MAX_CALL_BYTES: usize = 8 * 1024 * 1024;
 /// A phone that sleeps acknowledges nothing. Without this, what it misses would pile up here.
@@ -98,8 +101,8 @@ struct Guest {
     from: IpAddr,
     /// Until it showed the token of a phone.
     stranger: Mutex<Option<Stranger>>,
-    /// It becomes a WebSocket when its answer is written.
-    talk: Mutex<Option<(OnUpgrade, Known)>>,
+    /// It becomes a WebSocket when its answer is written, and counts again until its secret was right.
+    talk: Mutex<Option<(OnUpgrade, Known, Stranger)>>,
 }
 
 impl Door {
@@ -171,10 +174,10 @@ impl Door {
             }
         }
         let talk = lock(&guest.talk).take();
-        if let Some((upgrade, known)) = talk
+        if let Some((upgrade, known, counted)) = talk
             && let Ok(stream) = upgrade.await
         {
-            self.talk(stream, known).await;
+            self.talk(stream, known, counted).await;
         }
     }
 
@@ -243,7 +246,10 @@ impl Door {
                 let Ok(answer) = create_response_with_body(&request, Full::default) else {
                     return say(StatusCode::BAD_REQUEST, "This is not a WebSocket.");
                 };
-                *lock(&guest.talk) = Some((upgrade, phone));
+                let Some(counted) = Stranger::new(guest.from, &self.strangers) else {
+                    return say(StatusCode::SERVICE_UNAVAILABLE, "Try again in a moment.");
+                };
+                *lock(&guest.talk) = Some((upgrade, phone, counted));
                 answer
             }
             (Some(_), Some(known)) => kept(known, &self.build),
@@ -335,16 +341,16 @@ impl Door {
     }
 
     /// The same as `socket::client`, for a phone.
-    async fn talk(&self, stream: Upgraded, known: Known) {
+    async fn talk(&self, stream: Upgraded, known: Known, counted: Stranger) {
         let config = WebSocketConfig::default()
             .read_buffer_size(8 * 1024)
             .write_buffer_size(0)
             .max_message_size(Some(MAX_CALL_BYTES))
             .max_frame_size(Some(MAX_CALL_BYTES));
-        let io = TokioIo::new(stream);
-        let socket = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
-        let (mut write, mut read) = socket.split();
-        let first = timeout(PATIENCE, next::<PhoneMsg>(&mut read)).await;
+        let (read, write) = tokio::io::split(TokioIo::new(stream));
+        let io = tokio::io::join(read.take(MAX_HELLO_BYTES), write);
+        let mut socket = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
+        let first = timeout(PATIENCE, next::<PhoneMsg>(&mut socket)).await;
         let Ok(Some(PhoneMsg::Hello { proto, secret, .. })) = first else {
             return;
         };
@@ -364,13 +370,19 @@ impl Door {
             None
         };
         if let Some(refusal) = refusal {
-            let _ = write.send(refusal).await;
-            let _ = write.close().await;
+            let _ = socket.send(refusal).await;
+            let _ = socket.close(None).await;
+            let io = socket.get_mut();
+            let _ = io.shutdown().await;
             // It did not wait for this, and what it said meanwhile has to be read. Otherwise this may never reach it.
-            let rest = async { while let Some(Ok(_)) = read.next().await {} };
+            let mut nowhere = tokio::io::sink();
+            let rest = tokio::io::copy(io.reader_mut().get_mut(), &mut nowhere);
             let _ = timeout(PATIENCE, rest).await;
             return;
         }
+        drop(counted);
+        socket.get_mut().reader_mut().set_limit(u64::MAX);
+        let (mut write, mut read) = socket.split();
         let id: Client = NEXT.fetch_add(1, Relaxed);
         let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
         let queued = Arc::new(AtomicUsize::new(0));
@@ -427,7 +439,7 @@ fn may_come(place: Place, from: IpAddr) -> bool {
 
 /// `None` when the connection is over, or should be.
 async fn next<T: DeserializeOwned>(
-    read: &mut SplitStream<WebSocketStream<TokioIo<Upgraded>>>,
+    read: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
 ) -> Option<T> {
     loop {
         match read.next().await? {

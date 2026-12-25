@@ -1,5 +1,4 @@
 use super::*;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 #[test]
 fn a_phone_is_called_by_what_it_is() {
