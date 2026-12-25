@@ -8,6 +8,7 @@ mod phone;
 mod pictures;
 mod support;
 mod terminal;
+mod window;
 mod worktree;
 use bc_proto::*;
 use std::fs;

@@ -11,6 +11,7 @@ use std::fmt;
 use std::fs::{DirBuilder, File};
 use std::io::{self, ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::DirBuilderExt as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -300,6 +301,8 @@ fn start(exe: &Path, home_dir: &Path) -> io::Result<Log> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)
+        // Or Ctrl+C in the terminal that the window was started from ends it, and closing that terminal too.
+        .process_group(0)
         .spawn()?;
     // Reaps it if it ends before the window does.
     std::thread::spawn(move || daemon.wait());
