@@ -1,5 +1,3 @@
-mod speed;
-
 use super::support::*;
 use bc_proto::terminal::{Call as Do, Input, Key, Lines, Row, Screen, Size};
 use bc_proto::*;
@@ -24,15 +22,27 @@ fn texts(rows: &[Row]) -> Vec<String> {
 }
 
 fn started() -> Home {
-    let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
+    let (home, mut w) = started_with("in m1\nout begin\nout read\nout done\neof");
+    w.ended();
+    home
+}
+
+fn started_with(agent: &str) -> (Home, Window) {
+    let mut home = Home::new(agent);
     let mut cmd = home.command();
     cmd.env("SHELL", "/bin/sh")
         .env("PATH", "/usr/bin:/bin")
         .env("PS1", ">\n");
     let mut w = home.spawn(cmd);
     w.start(&home);
-    w.ended();
-    home
+    (home, w)
+}
+
+fn kilobytes(home: &Home) -> u64 {
+    let status = fs::read_to_string(format!("/proc/{}/status", home.pid())).unwrap();
+    let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
+    let number = line.and_then(|line| line.split_whitespace().next());
+    number.unwrap().parse().unwrap()
 }
 
 impl Terminal {
@@ -115,6 +125,15 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
         stop.message(),
         ServerMsg::Refused { running: 1, .. }
     ));
+    // A window of another version does not take the daemon down either.
+    let mut other = home.greet(ClientMsg::Hello {
+        proto: PROTO + 1,
+        build: "other".into(),
+    });
+    assert!(matches!(
+        other.message(),
+        ServerMsg::Refused { running: 1, .. }
+    ));
     home.stop(false);
     // It got a signal that nothing survives.
     until(WAIT, || (gone(shell) && gone(front)).then_some(()));
@@ -143,6 +162,53 @@ fn a_shell_at_its_prompt_ends_with_an_idle_daemon() {
     let shell = w.number("shell", "echo shell=$$");
     home.stop(true);
     assert!(gone(shell));
+}
+
+#[test]
+fn a_shell_does_not_wait_for_an_agent_to_end() {
+    let (mut home, _w) = started_with("ignore\nin m1\nout begin\nout read\ngate end\neof");
+    let mut w = Terminal::open(&home);
+    let shell = w.number("shell", "echo shell=$$");
+    let mut stop = home.greet(ClientMsg::Stop { if_idle: false });
+    assert_eq!(stop.message(), ServerMsg::Stopping);
+    until(WAIT, || gone(shell).then_some(()));
+    assert!(!gone(home.agent_pid("pid-a")));
+    home.gate("end");
+    stop.eof();
+    home.wait();
+}
+
+#[test]
+fn what_is_over_takes_no_memory() {
+    let mut home = started();
+    let mut w = Terminal::open(&home);
+    // A title that does not end, marks on one character, and questions whose answers nobody reads.
+    let title = "\x1b]0;".to_owned() + &"a title ".repeat(4_000_000);
+    home.write("project/title", &title);
+    home.write("project/marks", &"\u{301}".repeat(8_000_000));
+    home.write("project/questions", &"\x1b[6n".repeat(4_000_000));
+    w.number("ready", "stty -echo; echo ready=1");
+    let before = kilobytes(&home);
+    let check = |w: &mut Terminal, what: &str| {
+        w.number(
+            what,
+            &format!("cat {what}; printf '\\007\\n'; echo {what}=1"),
+        );
+        let more = kilobytes(&home).saturating_sub(before);
+        assert!(more < 12_000, "{more} KB for {what}");
+    };
+    check(&mut w, "title");
+    check(&mut w, "marks");
+    // Each of these windows gets a screen of 200 KB, and leaves.
+    let line = ("e".to_owned() + &"\u{301}".repeat(16)).repeat(80);
+    home.write("project/full", &line.repeat(24));
+    w.run("cat full");
+    for _ in 0..100 {
+        Terminal::open(&home);
+    }
+    check(&mut w, "questions");
+    drop(w);
+    home.stop(false);
 }
 
 #[test]

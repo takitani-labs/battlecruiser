@@ -3,6 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// In one answer. More than this could be too long for the socket.
+pub const MAX_LINES: u64 = 500;
+
 /// Each thread has one shell at most, and all clients share it. The comment names what a successful call gets. `Gone`
 /// says that there is no shell, or that the client has not opened this one.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -11,11 +14,12 @@ pub enum Call {
     /// `Terminal`, about an empty `Screen`. Starts the person's shell in the folder of the thread, unless it runs
     /// already: then that one takes the size.
     Open(Size),
-    /// `Terminal`: what is different from what the client has, once something is, and 8 ms after the last at the
-    /// soonest. The client asks again when it has dealt with that. It gets the newest state then, not all in between.
+    /// `Terminal`: what is different from what the client has, once something is. While output floods, that is every
+    /// 8 ms. The client asks again when it has dealt with that. It gets the newest state then, not all in between.
     /// `Gone` for the first when it asks twice.
     Next,
-    /// `Lines`: what the scrollback has of `from..to`.
+    /// `Lines`: what the scrollback has of `from..to`, and `MAX_LINES` at most. The client asks for the rest when it has
+    /// those.
     Lines { from: u64, to: u64 },
     /// `Done`, or `Busy` when the program does not read what it was sent before.
     Input(Input),

@@ -176,6 +176,7 @@ impl Emulator {
 
     /// Numbers the lines. They get new numbers when it is not certain which they were.
     fn settle(&mut self) {
+        self.cut_marks();
         if self.mode().contains(TermMode::ALT_SCREEN) {
             return;
         }
@@ -202,7 +203,7 @@ impl Emulator {
         let mark = self.mark.take()?;
         let grid = self.term.grid_mut();
         let above = grid.history_size();
-        let moved = above.checked_sub(mark.above).filter(|_| above < ROOM)?;
+        let moved = above.checked_sub(mark.above)?;
         if let Some(link) = mark.link {
             let last = grid.last_column();
             let cell = &mut grid[Line(-1 - moved as i32)][last];
@@ -212,6 +213,22 @@ impl Emulator {
             cell.set_hyperlink(None);
         }
         Some(moved)
+    }
+
+    /// The grid would keep any number of them. They go to the last character before the cursor.
+    fn cut_marks(&mut self) {
+        let grid = self.term.grid_mut();
+        let at = grid.cursor.point;
+        // A wide character has two columns, and at the end of a row the cursor stays on the last one.
+        for cell in grid[at.line][..=at.column].iter_mut().rev().take(3) {
+            let marks = cell.zerowidth().unwrap_or_default();
+            if marks.len() > MAX_MARKS {
+                let (marks, color) = (marks[..MAX_MARKS].to_vec(), cell.underline_color());
+                cell.extra = None;
+                cell.set_underline_color(color);
+                marks.into_iter().for_each(|mark| cell.push_zerowidth(mark));
+            }
+        }
     }
 
     pub fn size(&self) -> Size {
@@ -259,7 +276,7 @@ impl Emulator {
     pub fn lines(&self, from: u64, to: u64) -> Lines {
         let Frame { top, oldest, .. } = self.frame();
         let from = from.clamp(oldest, top);
-        let lines = from..to.clamp(from, top);
+        let lines = from..to.clamp(from, top.min(from + MAX_LINES));
         Lines {
             from,
             rows: lines

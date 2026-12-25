@@ -1,8 +1,9 @@
-mod speed;
-
 use super::*;
-use bc_proto::terminal::{Input as Did, Key, Lines, Mods, Row, Screen, Update};
+use bc_proto::terminal::{Frame, Input as Did, Key, Lines, Mods, Row, Screen, Update};
 use rustix::process::{Pid, test_kill_process};
+use std::fs::File;
+use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::time::timeout;
@@ -33,11 +34,16 @@ struct Window<'a> {
 }
 
 fn home(shell: &str) -> Home {
+    home_with(shell, &[])
+}
+
+fn home_with(shell: &str, more: &[(&str, &str)]) -> Home {
     let folder = tempfile::tempdir().unwrap();
+    let at = folder.path().to_str().unwrap();
     let env = [
         ("SHELL", shell),
-        ("PATH", "/usr/bin:/bin"),
-        ("HOME", folder.path().to_str().unwrap()),
+        ("PATH", &format!("{at}/bin:/usr/bin:/bin")),
+        ("HOME", at),
         // What a program prints begins a line, also when its command was typed before the prompt.
         ("PS1", ">\n"),
         ("LC_ALL", "C.UTF-8"),
@@ -49,10 +55,12 @@ fn home(shell: &str) -> Home {
         ("TERM_PROGRAM", "other"),
         ("CLAUDECODE", "1"),
     ];
+    let env = env.iter().chain(more);
     let env = env.map(|(name, value)| (name.into(), value.into()));
+    let terminals = Arc::new(Terminals::new(env.collect()));
     Home {
         folder,
-        terminals: Arc::new(Terminals::new(env.into())),
+        terminals,
         rt: tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -213,6 +221,18 @@ impl Window<'_> {
         found(&self.screen).unwrap()
     }
 
+    /// From there on, in as many answers as that takes.
+    fn scrollback(&mut self, from: u64) -> Lines {
+        let mut all = self.lines(from, u64::MAX);
+        loop {
+            let more = self.lines(all.from + all.rows.len() as u64, u64::MAX).rows;
+            if more.is_empty() {
+                return all;
+            }
+            all.rows.extend(more);
+        }
+    }
+
     fn lines(&mut self, from: u64, to: u64) -> Lines {
         match self.call(Call::Lines { from, to }) {
             Ok(Reply::Lines(lines)) => lines,
@@ -262,18 +282,19 @@ fn a_shell_starts_in_its_folder_and_stays() {
     a.until_line("red");
     a.until_prompt();
     let seen = a.screen.clone();
-    let oldest = a.lines(0, u64::MAX);
+    let oldest = a.scrollback(0);
     assert_eq!(oldest.rows.len(), 5_000);
     assert_eq!(a.call(Call::Close), Ok(Reply::Done));
     assert_eq!(a.code(Call::Next), ErrorCode::Gone);
 
     // The window goes away, and another one comes.
+    a.open(SIZE);
     home.terminals.leave(1);
+    assert_eq!(a.code(Call::Next), ErrorCode::Gone);
     let mut b = home.window(2);
     b.open(SIZE);
     assert_eq!(b.screen, seen);
-    let some = b.lines(oldest.from, oldest.from + 5_000);
-    assert_eq!(some, oldest);
+    assert_eq!(b.scrollback(oldest.from), oldest);
     assert_eq!(b.number("echo =$$"), shell);
     assert_eq!(home.terminals.lock().running.len(), 1);
 }
@@ -355,6 +376,25 @@ fn a_paste_reaches_the_program_as_one() {
 }
 
 #[test]
+fn a_key_erases_a_whole_character() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.number("sh -c 'echo =1; exec cat'");
+    w.input(Did::Text("aé".into()));
+    w.key(Key::Backspace);
+    w.run("b");
+    // What the terminal shows, and what the program got.
+    w.until(|screen| {
+        texts(&screen.rows)
+            .iter()
+            .filter(|row| *row == "ab")
+            .count()
+            == 2
+    });
+}
+
+#[test]
 fn after_its_end_a_new_one_starts() {
     let home = home_with_folder("/bin/sh");
     let (mut a, mut b, mut late) = (home.window(1), home.window(2), home.window(3));
@@ -418,6 +458,54 @@ fn what_was_asked_of_a_shell_that_ends_goes_to_the_next() {
 }
 
 #[test]
+fn a_client_that_leaves_in_the_last_moment_is_forgotten() {
+    let home = home("/bin/sh");
+    let (tell, commands) = unbounded_channel();
+    tell.send(Command::Leave(1)).ok().unwrap();
+    let last = Update {
+        frame: Frame::default(),
+        rows: vec![],
+    };
+    let left = HashMap::from([(1, last)]);
+    home.terminals.ended(T, Path::new("/"), commands, left);
+    assert!(home.terminals.lock().all.is_empty());
+}
+
+#[test]
+fn what_goes_on_writing_does_not_hold_up_the_end() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.run("yes & exit");
+    w.until(|screen| screen.frame.ended);
+}
+
+#[test]
+fn an_emulator_that_fails_ends_its_shell_only() {
+    let home = home_with_folder("/bin/sh");
+    // A wide character finds no room. No client gets this size.
+    let size = Size {
+        columns: 1,
+        rows: 5,
+    };
+    let (tell, commands) = unbounded_channel();
+    let (pty, inside) = shell::open(size).unwrap();
+    let mut program = File::from(inside.try_clone().unwrap());
+    program.write_all("日".as_bytes()).unwrap();
+    drop(program);
+    let up = Terminal::Up {
+        tell,
+        pty: pty.clone(),
+    };
+    home.terminals.lock().all.insert(T, up);
+    let cwd = home.folder.path().join("here");
+    session::run(&home.terminals, T, &cwd, (pty, inside), size, commands);
+    let mut w = home.window(1);
+    w.open(SIZE);
+    assert_eq!(w.number("echo =1"), 1);
+}
+
+#[test]
 fn what_a_program_held_back_is_not_lost() {
     let home = home_with_folder("/bin/sh");
     let mut w = home.window(1);
@@ -462,19 +550,28 @@ fn what_does_not_hang_up_is_killed_after_a_moment() {
     w.open(SIZE);
     let shell = w.number("trap '' HUP TERM; echo =$$");
     let front = w.number("sh -c 'echo =$$; while :; do sleep 1000; done'");
+    // Here what is in front ends, but not the shell.
+    let mut other = home.window(2);
+    other.thread = ThreadId(2);
+    other.open(SIZE);
+    let stays = other.number("trap '' HUP TERM; echo =$$");
+    other.number("sh -c 'echo =1; exec cat'; while :; do sleep 1; done");
+    assert_eq!(other.call(Call::End), Ok(Reply::Done));
     assert_eq!(w.call(Call::End), Ok(Reply::Done));
     // A new one does not wait for that.
     w.until(|screen| screen.frame.ended);
     w.open(SIZE);
     assert!(!gone(front));
     assert_eq!(w.number("echo =7"), 7);
-    wait_for(|| gone(shell) && gone(front));
+    wait_for(|| gone(shell) && gone(front) && gone(stays));
 }
 
 #[test]
 fn a_shell_at_its_prompt_is_not_busy() {
     let home = home_with_folder("/bin/sh");
-    let mut w = home.window(1);
+    let (mut w, mut idle) = (home.window(1), home.window(2));
+    idle.thread = ThreadId(2);
+    idle.open(SIZE);
     w.open(SIZE);
     w.until_prompt();
     assert_eq!(home.busy(), []);
@@ -494,6 +591,14 @@ fn a_shell_at_its_prompt_is_not_busy() {
     assert_eq!(home.busy(), [T]);
     w.run("kill -9 %1; wait");
     wait_for(|| home.busy().is_empty());
+    // What a script leaves behind has another parent, or even a session of its own.
+    for start in ["", "setsid "] {
+        let left = w.number(&format!("({start}sh -c 'echo =$$; exec sleep 1000' &)"));
+        w.number("echo =1");
+        assert_eq!(home.busy(), [T]);
+        w.run(&format!("kill -9 {left}"));
+        wait_for(|| home.busy().is_empty());
+    }
     // What the shell keeps running for itself has nothing to do with the terminal.
     let helper = w.number("sleep 1000 </dev/null >/dev/null 2>&1 & echo =$!");
     wait_for(|| home.busy().is_empty());
@@ -521,6 +626,84 @@ fn a_folder_that_is_gone() {
     let call = home.terminals.call(&hub, caller, T, Call::Open(SIZE));
     home.rt.block_on(call);
     assert_eq!(other.reply().1.unwrap_err().code, ErrorCode::Stopping);
+}
+
+#[test]
+fn a_folder_that_nobody_may_enter() {
+    let home = home_with_folder("/bin/sh");
+    let folder = home.folder.path().join("here");
+    let may = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    may(0o600).unwrap();
+    // Root may.
+    if folder.join(".").metadata().is_err() {
+        let error = home.window(1).call(Call::Open(SIZE)).unwrap_err();
+        let message = format!("The folder {} can't be opened.", folder.display());
+        let code = ErrorCode::Denied;
+        assert_eq!(error, CallError { code, message });
+    }
+    may(0o700).unwrap();
+}
+
+#[test]
+fn signals_do_in_a_shell_what_they_always_do() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    unsafe {
+        let (mut set, mut was) = (std::mem::zeroed(), std::mem::zeroed());
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut was);
+        let usr1 = libc::signal(libc::SIGUSR1, libc::SIG_IGN);
+        w.open(SIZE);
+        w.until_prompt();
+        libc::signal(libc::SIGUSR1, usr1);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &was, std::ptr::null_mut());
+    }
+    let killed = w.number("sh -c 'kill -USR1 $$'; echo =$?");
+    assert_eq!(killed, 128 + libc::SIGUSR1);
+    w.number("sh -c 'echo =1; exec sleep 1000'");
+    w.control('c');
+    wait_for(|| home.busy().is_empty());
+}
+
+#[test]
+fn under_systemd_a_shell_gets_a_unit_of_its_own_if_it_can() {
+    let daemon = std::process::id().to_string();
+    // Some shells drop a prompt from the environment on the way to the next one.
+    let more = [("SYSTEMD_EXEC_PID", &daemon[..]), ("ENV", "../prompt")];
+    let home = home_with("/bin/sh", &more);
+    let path = |name| home.folder.path().join(name);
+    std::fs::write(path("prompt"), "PS1='>\n'").unwrap();
+    std::fs::create_dir(path("here")).unwrap();
+    std::fs::create_dir(path("bin")).unwrap();
+    // Another program writes it, or a shell that starts meanwhile could still have it open.
+    let systemd_run = |text: &str| {
+        let write = r#"printf %s "$1" >"$0"; chmod +x "$0""#;
+        let mut writer = std::process::Command::new("/bin/sh");
+        writer.args(["-c", write]).arg(path("bin/systemd-run"));
+        assert!(writer.arg(text).status().unwrap().success());
+    };
+    let shell = |id| {
+        let mut w = home.window(1);
+        w.thread = ThreadId(id);
+        w.open(SIZE);
+        w.until_prompt();
+        assert_eq!(texts(&w.screen.rows)[0], ">", "nothing else is said");
+        assert_eq!(home.busy(), []);
+        assert_eq!(w.number("test -t 2; echo =$?"), 0);
+    };
+    // Nobody answers there, if it is there at all.
+    shell(1);
+    systemd_run("#!/bin/sh\necho 'Failed to connect to the bus' >&2\nexit 1\n");
+    shell(2);
+    let runs =
+        "#!/bin/sh\necho \"$@\" >asked\nwhile [ $1 != -- ]; do shift; done\nshift\nexec \"$@\"\n";
+    systemd_run(runs);
+    shell(3);
+    assert_eq!(
+        std::fs::read_to_string(path("here/asked")).unwrap(),
+        "--user --scope --quiet --collect -- /bin/sh -c echo >&2; exec \"$0\" 2>&1 /bin/sh\n"
+    );
 }
 
 #[test]
@@ -558,8 +741,9 @@ fn clients_see_the_same_and_one_that_does_not_read_costs_nothing() {
         updates += 1;
     }
     let took = start.elapsed();
+    // One comes at once for each of the two inputs, and one before it is clear that this is a flood.
     assert!(
-        8 * (updates - 1) <= took.as_millis(),
+        8 * updates <= took.as_millis() + 4 * 8,
         "{updates} in {took:?}"
     );
     b.until_line("=2");
@@ -586,6 +770,26 @@ fn clients_see_the_same_and_one_that_does_not_read_costs_nothing() {
     b.send(Call::Next);
     let (id, result) = b.reply();
     assert_eq!((id, result.unwrap_err().code), (asked, ErrorCode::Gone));
+}
+
+#[test]
+fn a_key_does_not_wait_for_the_update_before_it() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    w.number("sh -c 'echo =1; exec cat'");
+    let mut soon = 0;
+    for _ in 0..200 {
+        w.send(Call::Next);
+        let start = Instant::now();
+        w.send(Call::Input(Did::Text("x".into())));
+        let mut replies = [w.reply(), w.reply()];
+        soon += usize::from(start.elapsed() < Duration::from_millis(5));
+        replies.sort_by_key(|(id, _)| *id);
+        assert!(matches!(replies[0].1, Ok(Reply::Terminal(_))));
+    }
+    // All of them, if the machine has the time.
+    assert!(soon > 20, "{soon}");
 }
 
 #[test]

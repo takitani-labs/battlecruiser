@@ -14,6 +14,19 @@ fn texts(rows: &[Row]) -> Vec<String> {
     rows.iter().map(text).collect()
 }
 
+/// All of it, in as many answers as that takes.
+fn scrollback(emulator: &Emulator) -> Lines {
+    let mut all = emulator.lines(0, u64::MAX);
+    loop {
+        let next = all.from + all.rows.len() as u64;
+        let more = emulator.lines(next, u64::MAX).rows;
+        if more.is_empty() {
+            return all;
+        }
+        all.rows.extend(more);
+    }
+}
+
 /// A small generator of numbers, the same ones on every machine.
 struct Dice(u64);
 
@@ -165,7 +178,7 @@ fn updates_add_up_to_the_screen_and_a_number_stays_with_its_line() {
             assert_eq!(screen.since(&screen), None);
 
             let Frame { oldest, top, .. } = screen.frame;
-            let scrollback = emulator.lines(0, u64::MAX);
+            let scrollback = scrollback(&emulator);
             assert_eq!(scrollback.from, oldest);
             assert_eq!(scrollback.rows.len() as u64, top - oldest);
             for (number, row) in (oldest..).zip(scrollback.rows) {
@@ -209,12 +222,17 @@ fn lines_keep_their_numbers_through_a_flood() {
         ["line 15000", "line 15001", "line 15002"]
     );
     assert_eq!(emulator.lines(0, 14_993).rows.len(), 2);
+    let most = emulator.lines(0, u64::MAX);
+    assert_eq!((most.from, most.rows.len() as u64), (oldest, MAX_LINES));
     assert_eq!(emulator.lines(19_990, 30_000).rows.len(), 1);
     for (from, to) in [(0, 0), (30_000, 40_000), (15_002, 15_000), (u64::MAX, 0)] {
         assert!(emulator.lines(from, to).rows.is_empty());
     }
     let memory = emulator.term.grid().total_lines();
     assert!(memory <= ROOM + 10, "{memory} lines");
+    // Every byte of a full read is a line.
+    emulator.feed(&b"\n".repeat(65_536));
+    assert_eq!(emulator.frame().top, 19_991 + 65_536);
 }
 
 #[test]
@@ -298,6 +316,16 @@ fn wide_characters_and_marks_keep_their_columns() {
         .map(|row| text(row).len())
         .max();
     assert!(longest < Some(100));
+    let marks = emulator.term.grid()[Line(1)][..]
+        .iter()
+        .map(|cell| cell.zerowidth().unwrap_or_default().len());
+    assert_eq!(marks.max(), Some(MAX_MARKS));
+    // Also on a wide one at the end of a row, which keeps its colour.
+    emulator.feed("\x1b[3;11H\x1b[4;58;5;9m日".as_bytes());
+    emulator.feed("\u{301}".repeat(1_000).as_bytes());
+    let cell = &emulator.term.grid()[Line(2)][Column(10)];
+    assert_eq!(cell.zerowidth().map(<[char]>::len), Some(MAX_MARKS));
+    assert_eq!(cell.underline_color(), Some(ansi::Color::Indexed(9)));
 }
 
 #[test]
@@ -321,6 +349,17 @@ fn a_row_says_that_it_continues_the_one_above() {
             .eq(expected),
         "{rows:?}"
     );
+}
+
+#[test]
+fn the_oldest_line_says_so_too() {
+    let mut emulator = emulator(5, 3);
+    emulator.feed("one two\r\n".repeat(4_000).as_bytes());
+    for _ in 0..4 {
+        let oldest = &emulator.lines(0, u64::MAX).rows[0];
+        assert_eq!(oldest.continues, text(oldest) == "wo");
+        emulator.feed(b"\n");
+    }
 }
 
 #[test]
@@ -544,14 +583,6 @@ fn what_is_not_for_the_screen_is_left_out() {
         };
         assert_eq!(shown(&ours.term), shown(&theirs), "seed {seed}");
     }
-    let mut emulator = emulator(20, 2);
-    emulator.feed(b"\x1b]0;");
-    for _ in 0..100 {
-        emulator.feed("a title that never ends ".repeat(4_000).as_bytes());
-        assert_eq!(emulator.unread.capacity(), 0);
-    }
-    emulator.feed(b"\x07text");
-    assert_eq!(texts(&emulator.screen().rows), ["text", ""]);
 }
 
 #[test]

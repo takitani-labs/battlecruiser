@@ -234,7 +234,7 @@ impl Terminals {
     }
 
     /// The shell ended. What was asked of it since is for the next one.
-    fn part(
+    fn ended(
         self: &Arc<Self>,
         thread: ThreadId,
         cwd: &Path,
@@ -265,9 +265,10 @@ impl Terminals {
 
     /// The threads whose shell runs something.
     pub fn busy(&self) -> HashSet<ThreadId> {
+        let connected = shell::connected();
         let inner = self.lock();
         let busy = inner.all.iter().filter(|(_, terminal)| match terminal {
-            Terminal::Up { pty, .. } => shell::is_busy(pty),
+            Terminal::Up { pty, .. } => shell::is_busy(pty, &connected),
             Terminal::Ended(_) => false,
         });
         busy.map(|(thread, _)| *thread).collect()

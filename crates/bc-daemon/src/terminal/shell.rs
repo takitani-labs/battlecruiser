@@ -3,7 +3,7 @@ use bc_proto::terminal::Size;
 use bc_proto::{CallError, ErrorCode};
 use rustix::io::ioctl_fionbio;
 use rustix::process::test_kill_process_group;
-use rustix::process::{Signal, ioctl_tiocsctty, kill_process_group, setsid};
+use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, ptsname, unlockpt};
 use rustix::termios::{
     InputModes, OptionalActions, Winsize, tcgetattr, tcgetpgrp, tcgetsid, tcsetattr, tcsetwinsize,
@@ -13,17 +13,29 @@ use std::fs::{self, File};
 use std::io;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep, timeout};
 
-/// What a program gets to end by itself.
+/// What a program gets to do its part.
 pub const GRACE: Duration = Duration::from_secs(2);
+
+/// Systemd ends all that is in the unit of the daemon together with it, also what closing a terminal leaves alone, like
+/// `tmux`. So a shell gets a unit of its own.
+const SCOPE: [&str; 5] = ["--user", "--scope", "--quiet", "--collect", "--"];
+/// The empty line tells us that it is in there. Before that, errors do not go to the terminal.
+const INSIDE: [&str; 3] = ["/bin/sh", "-c", r#"echo >&2; exec "$0" 2>&1"#];
 
 /// Our side of a pseudo terminal. It hangs up when the last `Arc` goes.
 pub type Pty = Arc<File>;
+
+/// The file system and the number of a file. Terminals in containers have the same names and numbers as ours.
+type Place = (u64, u64);
 
 pub struct Shell {
     pub child: Child,
@@ -56,29 +68,43 @@ pub fn resize(pty: &File, size: Size) -> io::Result<()> {
     Ok(tcsetwinsize(pty, size)?)
 }
 
-/// Whether something besides the shell runs in the terminal, in front or in the background. The helpers that a shell
-/// starts for itself are not connected to it.
-pub fn is_busy(pty: &File) -> bool {
+fn place(file: impl AsRef<Path>) -> Option<Place> {
+    let file = fs::metadata(file).ok()?;
+    Some((file.dev(), file.ino()))
+}
+
+/// The processes that read from a terminal or write to it. For all shells together, because it looks at each process.
+pub fn connected() -> Vec<(Pid, Place)> {
+    let all = fs::read_dir("/proc").into_iter().flatten().flatten();
+    let all = all.filter_map(|process| process.file_name().to_str()?.parse().ok());
+    let files = all.flat_map(|pid| (0..3).map(move |fd| (pid, format!("/proc/{pid}/fd/{fd}"))));
+    let connected = files.filter_map(|(pid, file)| {
+        // To ask any other file for its place can take forever, for example over a network.
+        let is_terminal = fs::read_link(&file).is_ok_and(|to| to.starts_with("/dev/pts"));
+        Some((Pid::from_raw(pid)?, place(file).filter(|_| is_terminal)?))
+    });
+    connected.collect()
+}
+
+/// Whether something besides the shell runs in the terminal, whoever started it. The helpers that a shell starts for
+/// itself are not connected to it.
+pub fn is_busy(pty: &File, connected: &[(Pid, Place)]) -> bool {
     let (Ok(shell), Ok(name)) = (tcgetsid(pty), ptsname(pty, vec![])) else {
         return false;
     };
-    if tcgetpgrp(pty).is_ok_and(|front| front != shell) {
-        return true;
-    }
-    let shell = shell.as_raw_nonzero();
-    let children = fs::read_to_string(format!("/proc/{shell}/task/{shell}/children"));
-    let terminal = Path::new(OsStr::from_bytes(name.as_bytes()));
-    children
-        .unwrap_or_default()
-        .split_whitespace()
-        .any(|child| {
-            let file = |fd| fs::read_link(format!("/proc/{child}/fd/{fd}"));
-            (0..3).any(|fd| file(fd).is_ok_and(|file| file == terminal))
-        })
+    let here = place(OsStr::from_bytes(name.as_bytes()));
+    tcgetpgrp(pty).is_ok_and(|front| front != shell)
+        || (connected.iter()).any(|(pid, place)| *pid != shell && Some(*place) == here)
+}
+
+/// Whether systemd started this daemon itself, and not something that started it.
+fn is_unit(env: &Env) -> bool {
+    let daemon = std::process::id().to_string();
+    bc_engine::var(env, "SYSTEMD_EXEC_PID").is_some_and(|pid| pid == OsStr::new(&daemon))
 }
 
 impl Shell {
-    pub fn start(env: &Env, cwd: &Path, inside: OwnedFd) -> Result<Self, CallError> {
+    pub async fn start(env: &Env, cwd: &Path, inside: OwnedFd) -> Result<Self, CallError> {
         // The dot asks for the right to enter it too.
         if let Err(error) = cwd.join(".").metadata() {
             let (code, why) = match error.kind() {
@@ -88,8 +114,7 @@ impl Shell {
             let message = format!("The folder {} {why}.", cwd.display());
             return Err(CallError { code, message });
         }
-        let program = bc_engine::var(env, "SHELL").unwrap_or(OsStr::new("/bin/sh"));
-        let start = || -> io::Result<Child> {
+        let command = |program: &OsStr| -> io::Result<Command> {
             let mut command = Command::new(program);
             command
                 .current_dir(cwd)
@@ -102,17 +127,27 @@ impl Shell {
                 .stderr(inside.try_clone()?);
             unsafe {
                 command.pre_exec(|| {
-                    // What the daemon ignores, the shell would ignore too.
+                    // What the daemon ignores or blocks, the shell would too.
                     for signal in 1..=64 {
                         libc::signal(signal, libc::SIG_DFL);
                     }
+                    let mut none = std::mem::zeroed();
+                    libc::sigemptyset(&mut none);
+                    libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
                     setsid()?;
                     Ok(ioctl_tiocsctty(BorrowedFd::borrow_raw(0))?)
                 });
             }
-            command.spawn()
+            Ok(command)
         };
-        match start() {
+        let program = bc_engine::var(env, "SHELL").unwrap_or(OsStr::new("/bin/sh"));
+        if is_unit(env)
+            && let Ok(mut scope) = command(OsStr::new("systemd-run"))
+            && let Some(child) = in_scope(scope.args(SCOPE).args(INSIDE).arg(program)).await
+        {
+            return Ok(Self { child, inside });
+        }
+        match command(program).and_then(|mut command| command.spawn()) {
             Ok(child) => Ok(Self { child, inside }),
             Err(error) => Err(CallError {
                 code: ErrorCode::Internal,
@@ -125,12 +160,14 @@ impl Shell {
     /// moment is killed.
     pub async fn end(self, pty: Pty) {
         let Self { mut child, inside } = self;
-        let front = tcgetpgrp(&pty).ok();
+        let mut front = tcgetpgrp(&pty).ok();
         drop((pty, inside));
         let until = Instant::now() + GRACE;
         loop {
             let ended = !matches!(child.try_wait(), Ok(None));
-            if ended && front.is_none_or(|front| test_kill_process_group(front).is_err()) {
+            // Another program can get the number of one that is gone.
+            front = front.filter(|front| test_kill_process_group(*front).is_ok());
+            if ended && front.is_none() {
                 return;
             }
             if Instant::now() > until {
@@ -144,4 +181,15 @@ impl Shell {
         let _ = child.start_kill();
         let _ = timeout(GRACE, child.wait()).await;
     }
+}
+
+/// `None` when systemd does not answer, or not in time.
+async fn in_scope(command: &mut Command) -> Option<Child> {
+    let mut child = command.stderr(Stdio::piped()).spawn().ok()?;
+    let mut said = child.stderr.take()?;
+    if let Ok(Ok(b'\n')) = timeout(GRACE, said.read_u8()).await {
+        return Some(child);
+    }
+    let _ = child.kill().await;
+    None
 }

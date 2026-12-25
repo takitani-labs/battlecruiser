@@ -56,9 +56,7 @@ pub fn run(
         .enable_all()
         .build();
     let started = runtime.map_err(failed).and_then(|runtime| {
-        let within = runtime.enter();
-        let shell = Shell::start(&terminals.env, cwd, inside)?;
-        drop(within);
+        let shell = runtime.block_on(Shell::start(&terminals.env, cwd, inside))?;
         Ok((runtime, shell))
     });
     let (runtime, mut shell) = match started {
@@ -79,7 +77,7 @@ pub fn run(
         session.emulator = Emulator::new(size);
     }
     let left = session.end();
-    terminals.part(id, cwd, commands, left);
+    terminals.ended(id, cwd, commands, left);
     runtime.block_on(shell.end(pty));
 }
 
@@ -167,7 +165,8 @@ impl Session {
             {
                 caller.reply(Ok(Reply::Terminal(update)));
                 viewer.sent = screen.clone();
-                viewer.due = now + PACE;
+                // Two can follow each other at once. When more do, output floods.
+                viewer.due = now.max(viewer.due + PACE);
             }
         }
     }
@@ -199,8 +198,13 @@ impl Session {
             }
         };
         let client = caller.client();
-        if !matches!(call, Call::Open(_)) && self.viewer(client).is_none() {
-            return;
+        match self.viewer(client) {
+            // The person waits for what a key does.
+            Some(viewer) if matches!(call, Call::Input(_)) => {
+                viewer.due = viewer.due.min(Instant::now());
+            }
+            None if !matches!(call, Call::Open(_)) => return,
+            _ => {}
         }
         let reply = match call {
             Call::Open(size) => {
