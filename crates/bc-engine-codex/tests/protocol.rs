@@ -428,6 +428,17 @@ fn questions_can_be_answered_in_part_declined_or_kept_secret() {
 }
 
 #[test]
+fn unrecorded_a_question_that_codex_forgets_goes_with_its_turn() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let questions = json!({"questions":[{"id":"a","header":"","question":"First?"}]});
+    let (name, _) = ask(w, 0, "item/tool/requestUserInput", questions);
+    let events = hear(w, ended("one", "failed"));
+    assert_eq!(events[0], Event::AskWithdrawn(name));
+    assert_eq!(row(events.into_iter().nth(1)).0, Status::Stopped);
+}
+
+#[test]
 fn questions_that_the_agent_does_not_wait_for_outlive_the_turn() {
     let mut wire = in_turn();
     let w = wire.as_mut();
