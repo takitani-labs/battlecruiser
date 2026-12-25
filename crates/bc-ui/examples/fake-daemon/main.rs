@@ -5,8 +5,8 @@
 //!     [--folders N] [--bare] [--no-accounts] [--agents] [--hurry] [--picture FILE]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
-//! agents. Thread 11 stops only by force. With `--hurry` the agent answers in a second. `--picture` only writes a
-//! screenshot to paste.
+//! agents, and threads of Codex in every state. Thread 11 stops only by force. With `--hurry` the agent answers in a
+//! second. `--picture` only writes a screenshot to paste.
 
 mod data;
 mod pictures;
@@ -275,7 +275,7 @@ impl World {
                 let gone = pending.len() == before;
                 self.change(thread, |_| {});
                 if gone {
-                    Err(error(ErrorCode::Gone, "Claude has read it."))
+                    Err(error(ErrorCode::Gone, "The agent has read it."))
                 } else {
                     Ok(Reply::Done)
                 }
@@ -291,6 +291,9 @@ impl World {
             }
             Call::Answer { thread, ask, .. } => {
                 self.change(thread, |t| t.live.asks.retain(|open| open.id != ask));
+                if self.begin(thread) {
+                    then = Some((thread, Prompt::default()));
+                }
                 self.set_state(thread, State::Working);
                 Ok(Reply::Done)
             }
@@ -444,10 +447,27 @@ impl World {
     }
 
     /// Whether the agent has to be woken up for it.
-    fn receive(&mut self, thread: ThreadId, request: RequestId, prompt: &Prompt) -> bool {
+    fn begin(&mut self, thread: ThreadId) -> bool {
         let idle = self.transcripts[&thread].live.activity == Activity::Resting;
         let account = self.threads[&thread].config.account;
-        let turn = TurnId(self.next_id());
+        let id = TurnId(self.next_id());
+        let turn = Turn {
+            id,
+            account,
+            by_agent: false,
+            at: now(),
+            end: None,
+        };
+        if idle {
+            self.change(thread, |t| {
+                t.page.turns.push(turn);
+                t.live.activity = Activity::Starting;
+            });
+        }
+        idle
+    }
+
+    fn receive(&mut self, thread: ThreadId, request: RequestId, prompt: &Prompt) -> bool {
         let prompt = prompt.clone();
         self.change(thread, |t| {
             let state = PendingState::Waiting;
@@ -456,17 +476,8 @@ impl World {
                 prompt,
                 state,
             });
-            if idle {
-                t.page.turns.push(Turn {
-                    id: turn,
-                    account,
-                    by_agent: false,
-                    at: now(),
-                    end: None,
-                });
-                t.live.activity = Activity::Starting;
-            }
         });
+        let idle = self.begin(thread);
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
         }
