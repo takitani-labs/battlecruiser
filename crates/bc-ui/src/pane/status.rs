@@ -187,11 +187,13 @@ impl Render for StatusLine {
         if self.line == Line::Idle {
             return div();
         }
-        let escape = !self.tiles
+        let waiting = matches!(self.line, Line::Waiting(..));
+        // Whoever reads the field is drawn again with its caret, and a question shows no Esc.
+        let escape = !waiting
+            && !self.tiles
             && self.field.focus_handle(cx).is_focused(window)
             && self.field.read(cx).text().len() == 0;
         let p = cx.palette();
-        let waiting = matches!(self.line, Line::Waiting(..));
         let ticks = matches!(self.line, Line::Working(..) | Line::Retry { .. });
         let sign = match self.line {
             Line::Background(_) => Some(Mark::Background),

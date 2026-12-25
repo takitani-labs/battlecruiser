@@ -18,7 +18,7 @@ use crate::panel::Panel;
 use crate::store::Store;
 use crate::theme::{NARROW, Themed as _};
 use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
-use bc_proto::{ProjectId, ThreadId};
+use bc_proto::{AskId, ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -58,6 +58,9 @@ enum Part {
     Composer,
     Panel,
 }
+
+/// What has the focus, with the question if it is the card of one.
+type Keyboard = (FocusHandle, Option<AskId>);
 
 fn narrow(window: &Window) -> bool {
     window.viewport_size().width < px(NARROW)
@@ -204,6 +207,21 @@ impl Shell {
             self.focus_main(window, cx);
         }
         cx.notify();
+    }
+
+    fn keyboard(&self, window: &Window, cx: &App) -> Option<Keyboard> {
+        let ask = self.pane.read(cx).ask();
+        let ask = ask.filter(|_| in_part(window, context::CARD));
+        Some((window.focused(cx)?, ask))
+    }
+
+    fn go_back(&mut self, (to, ask): Keyboard, window: &mut Window, cx: &mut Context<Self>) {
+        // Nobody has read another question yet, and it takes a single key as its answer.
+        if ask.is_some() && ask != self.pane.read(cx).ask() {
+            self.focus_main(window, cx);
+        } else {
+            to.focus(window, cx);
+        }
     }
 
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
