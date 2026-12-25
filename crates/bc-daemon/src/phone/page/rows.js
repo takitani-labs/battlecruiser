@@ -115,7 +115,7 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add) {
 	if (outcome !== "failed") return;
 	const { failed } = end.outcome;
 	const say = FAILURES[kind(failed)] ?? (() => ["The turn failed", ""]);
-	const [title, text, detail] = say(failed[kind(failed)], { name, agent, elapsed, told: all.length, now: view.now });
+	const [title, text, detail] = say(failed[kind(failed)], { name, agent, elapsed, told: all.some(({ content }) => !content.notice), now: view.now });
 	add(`f${id}`, "failure", { title, text, detail, mark: failed.limit ? "limit" : "failed" });
 }
 

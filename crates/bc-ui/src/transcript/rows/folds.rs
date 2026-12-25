@@ -28,7 +28,7 @@ impl Model {
                 },
             });
         }
-        let told = !items.is_empty();
+        let told = items.iter().any(|i| !notice(i));
         let mut items: Vec<_> = items.iter().filter(|i| !empty(i)).collect();
         // An agent can say something before it has read the message.
         let before = items.iter().take_while(|i| notice(i)).count();

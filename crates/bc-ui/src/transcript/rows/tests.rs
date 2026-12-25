@@ -584,7 +584,10 @@ fn a_message_that_was_not_sent_is_sent_again_after_the_sign_in() {
         rows.iter().any(|row| row.text().contains(words))
     };
     assert!(says(&t, "then send Continue."));
-    t.page.items.clear();
-    assert!(says(&t, "then send your message again."));
-    assert!(!says(&t, "Continue"));
+    // It said something before it read the message, or nothing at all.
+    for items in [transcript("n").page.items, vec![]] {
+        t.page.items = items;
+        assert!(says(&t, "then send your message again."));
+        assert!(!says(&t, "Continue"));
+    }
 }
