@@ -128,7 +128,7 @@ fn every_kind() -> Vec<ChangedFile> {
 /// `turns` is how many the thread had, so that there is news after each.
 pub fn list(thread: &Thread, turns: usize) -> Result<Option<Changes>, CallError> {
     use ChangeKind::*;
-    let files = match thread.id.0 {
+    let mut files = match thread.id.0 {
         1 | 10 => vec![],
         3 => every_kind(),
         5 => return Err(git("Git says: fatal: index file corrupt.")),
@@ -144,7 +144,7 @@ pub fn list(thread: &Thread, turns: usize) -> Result<Option<Changes>, CallError>
             let first = row(Added, "all_tables.rs", (50_000, 0));
             [first].into_iter().chain((0..19_999).map(file)).collect()
         }
-        7 => return Err(git("The folder /home/me/work/repos/ledger is gone.")),
+        7 => return Err(git("The folder /tmp/ledger is gone.")),
         _ if thread.project == LOOSE => return Ok(None),
         _ => vec![
             row(Changed, "docs/steps.md", (turns as u32, 0)),
@@ -152,6 +152,7 @@ pub fn list(thread: &Thread, turns: usize) -> Result<Option<Changes>, CallError>
             row(Added, "notes.txt", (1, 0)),
         ],
     };
+    files.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
     let mut lines = bc_proto::Changed::default();
     for some in files.iter().filter_map(|file| file.lines) {
         lines.added += some.added;
