@@ -60,7 +60,7 @@ enum Part {
 }
 
 /// What has the focus, with the question if it is the card of one.
-type Keyboard = (FocusHandle, Option<AskId>);
+pub type Keyboard = (FocusHandle, Option<AskId>);
 
 fn narrow(window: &Window) -> bool {
     window.viewport_size().width < px(NARROW)

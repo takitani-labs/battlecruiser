@@ -108,12 +108,8 @@ impl Shell {
     fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !in_part(window, context::PANEL) {
             // The composer has more to do than to take the focus.
-            let from = window
-                .focused(cx)
-                .filter(|_| !in_part(window, context::COMPOSER));
-            let ask = self.pane.read(cx).ask();
-            let ask = ask.filter(|_| in_part(window, context::CARD));
-            self.panel.from = from.map(|from| (from, ask));
+            let from = self.keyboard(window, cx);
+            self.panel.from = from.filter(|_| !in_part(window, context::COMPOSER));
         }
         self.focus_panel(window, cx);
     }
@@ -126,11 +122,7 @@ impl Shell {
 
     fn leave_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.panel.from.take() {
-            // Nobody has read another question yet, and it takes a single key as its answer.
-            Some((_, Some(ask))) if self.pane.read(cx).ask() != Some(ask) => {
-                self.focus_main(window, cx)
-            }
-            Some((from, _)) => from.focus(window, cx),
+            Some(from) => self.go_back(from, window, cx),
             None => self.focus_main(window, cx),
         }
     }
