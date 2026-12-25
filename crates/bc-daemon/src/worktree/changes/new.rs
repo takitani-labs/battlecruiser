@@ -93,7 +93,7 @@ pub(super) struct Index {
 
 impl Index {
     pub(super) fn with(git: &Git, sides: &Sides, new: &[&[u8]]) -> Result<Self, String> {
-        let dir = tempfile::tempdir().map_err(|error| format!("{error}."))?;
+        let dir = tempfile::tempdir_in(&git.scratch).map_err(|error| format!("{error}."))?;
         let git = git.with("GIT_INDEX_FILE", dir.path().join("index"));
         // Any object will do: git sees that the file is another one, and reads that.
         let entry = |path: &&[u8]| {

@@ -27,8 +27,8 @@ fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result
             signal: None,
             error,
         })?;
-        if let Some(branch) = back {
-            let _ = hub.blocking_send(Input::Branch(id, branch).into());
+        if let Some(head) = back {
+            let _ = hub.blocking_send(Input::Head(id, head).into());
         }
     }
     let cwd = PathBuf::from(&start.cwd);

@@ -168,12 +168,10 @@ fn a_file_that_is_committed_while_somebody_looks_is_not_missing() {
     let worktree = repo.made("x");
     let folder = Path::new(&worktree.path);
     // Right after the first of the two things that the list is made of.
-    let between = repo.around().join("home/git");
     let commit = "git add new && git commit --quiet -m now && : > \"$HOME/done\"";
     let script = "git \"$@\" || exit\ncase \"$*\" in *ls-files*|*--raw*) [ -e \"$HOME/done\" ] ||";
-    program(&between, &format!("{script} {{ {commit}; }};; esac"));
+    repo.scripted(&format!("{script} {{ {commit}; }};; esac"));
     put(&folder.join("new"), "one\n");
-    repo.git.program = between;
     let list = changes::list(&repo.git, folder, Some(&worktree))
         .unwrap()
         .unwrap();

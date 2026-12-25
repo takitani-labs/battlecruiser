@@ -14,7 +14,16 @@ use bc_proto::{CallError, ErrorCode, FilePath, Reply, RequestId, ThreadId};
 use git::Git;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// What a worktree has checked out.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Head {
+    Branch(String),
+    /// Without a branch.
+    Commit(String),
+}
 
 /// What the daemon remembers about the worktree of a thread.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -22,7 +31,9 @@ pub struct Worktree {
     /// The folder of the repository itself, which is never a worktree.
     pub repository: String,
     pub path: String,
-    pub branch: String,
+    /// As of the last turn. Without its folder, this is what comes back.
+    #[serde(flatten)]
+    pub head: Head,
     /// The commit that it began at, and the branch that was checked out there.
     pub base: String,
     pub base_branch: Option<String>,
@@ -32,7 +43,10 @@ pub struct Worktree {
 impl Worktree {
     pub fn shown(self, folder: String) -> bc_proto::Worktree {
         bc_proto::Worktree {
-            branch: self.branch,
+            branch: match self.head {
+                Head::Branch(branch) => Some(branch),
+                Head::Commit(_) => None,
+            },
             base: self.base_branch,
             folder,
             removed: self.removed,
@@ -68,7 +82,7 @@ pub enum Job {
         thread: ThreadId,
         worktree: Worktree,
     },
-    Branch {
+    Head {
         thread: ThreadId,
         worktree: Worktree,
     },
@@ -86,9 +100,12 @@ pub enum Job {
 }
 
 impl Job {
-    /// `None` when there is nothing to tell.
-    pub fn run(self) -> Option<Input> {
-        let git = Git::new();
+    /// `None` when there is nothing to tell. Files of its own are in `scratch`.
+    pub fn run(self, scratch: PathBuf) -> Option<Input> {
+        let git = Git {
+            scratch,
+            ..Git::new()
+        };
         Some(match self {
             Self::Make {
                 request,
@@ -100,17 +117,17 @@ impl Job {
                 Input::Made(request, made.map_err(failed))
             }
             Self::Remove { thread, worktree } => {
-                let (branch, removed) = remove::remove(&git, &worktree);
+                let (head, removed) = remove::remove(&git, &worktree);
                 let result = removed.map(|()| Reply::Done).map_err(|message| CallError {
                     code: ErrorCode::Busy,
                     message,
                 });
-                Input::Removed(thread, branch, result)
+                Input::Removed(thread, head, result)
             }
-            Self::Branch { thread, worktree } => {
+            Self::Head { thread, worktree } => {
                 let there = worktree.is_there();
-                let branch = there.then(|| make::branch(&git, Path::new(&worktree.path)));
-                Input::Branch(thread, branch?.ok()??)
+                let head = there.then(|| make::head(&git, Path::new(&worktree.path)));
+                Input::Head(thread, head?.ok()?)
             }
             Self::Find { token, folder } => {
                 let root = git.root(Path::new(&folder));
@@ -144,10 +161,11 @@ fn failed(message: String) -> CallError {
     }
 }
 
-/// Before an agent starts in it: the branch that is checked out, if it had to come back. The error is a sentence.
-pub fn bring_back(worktree: &Worktree) -> Result<Option<String>, String> {
+/// Before an agent starts in it: what is checked out, if it is back. The error is a sentence.
+pub fn bring_back(worktree: &Worktree) -> Result<Option<Head>, String> {
     if worktree.is_there() {
-        return Ok(None);
+        // Somebody else can have put it there.
+        return Ok(worktree.removed.then(|| worktree.head.clone()));
     }
-    make::bring_back(&Git::new(), worktree)
+    make::bring_back(&Git::new(), worktree).map(Some)
 }

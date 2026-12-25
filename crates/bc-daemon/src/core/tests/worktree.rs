@@ -17,7 +17,7 @@ fn worktree() -> Worktree {
     Worktree {
         repository: "/r".into(),
         path: "/r--worktrees/fix-it".into(),
-        branch: "fix-it".into(),
+        head: Head::Branch("fix-it".into()),
         base: "abc".into(),
         base_branch: Some("master".into()),
         removed: false,
@@ -26,7 +26,7 @@ fn worktree() -> Worktree {
 
 fn shown(branch: &str, removed: bool) -> Option<bc_proto::Worktree> {
     Some(bc_proto::Worktree {
-        branch: branch.into(),
+        branch: Some(branch.into()),
         base: Some("master".into()),
         folder: "/r--worktrees/fix-it/app".into(),
         removed,
@@ -109,11 +109,11 @@ fn remove() -> Call {
 }
 
 fn branch(name: &str) -> Input {
-    Input::Branch(T, name.into())
+    Input::Head(T, Head::Branch(name.into()))
 }
 
 fn removed(branch: &str) -> Input {
-    Input::Removed(T, Some(branch.into()), Ok(Reply::Done))
+    Input::Removed(T, Some(Head::Branch(branch.into())), Ok(Reply::Done))
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn a_worktree_goes_when_its_agent_has_left() {
     assert_eq!(c.row().worktree, shown("other", true));
     let out = c.call_as(1, send(2, A));
     let gone = Worktree {
-        branch: "other".into(),
+        head: Head::Branch("other".into()),
         removed: true,
         ..worktree()
     };
@@ -274,7 +274,7 @@ fn the_branch_is_the_one_that_the_agent_left_behind() {
     c.apply(made(1));
     c.ev(begin());
     let out = c.ev(end());
-    let look = Job::Branch {
+    let look = Job::Head {
         thread: T,
         worktree: worktree(),
     };
@@ -290,7 +290,8 @@ fn the_branch_is_the_one_that_the_agent_left_behind() {
     // The agent ended the turn with itself, and the thread rests in the database.
     c.exit();
     c.apply(branch("better"));
-    assert_eq!(db::worktree(&c.db, T).unwrap().1.unwrap().branch, "better");
+    let kept = db::worktree(&c.db, T).unwrap().1.unwrap().head;
+    assert_eq!(kept, Head::Branch("better".into()));
     // What somebody saw before the removal does not bring it back.
     c.call_as(1, remove());
     c.apply(removed("better"));
@@ -390,7 +391,11 @@ fn what_could_not_be_deleted_is_said_and_the_worktree_is_gone_all_the_same() {
     let mut c = rested();
     c.exit();
     c.call_as(9, remove());
-    let out = c.apply(Input::Removed(T, Some("fix-it".into()), Err(no())));
+    let out = c.apply(Input::Removed(
+        T,
+        Some(Head::Branch("fix-it".into())),
+        Err(no()),
+    ));
     assert_eq!(answers(&out), [(1, 9, Err(no()))]);
     assert_eq!(c.row().worktree, shown("fix-it", true));
 }

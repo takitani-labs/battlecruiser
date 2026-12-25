@@ -27,6 +27,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// For files that nobody needs once the daemon is gone.
+const SCRATCH: &str = "scratch";
+
 pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
     let dir = home::home().context("There is no home directory")?;
     let path = home::socket(&dir);
@@ -78,6 +81,13 @@ fn serve(dir: &Path, path: &Path, engines: Vec<Box<dyn Engine>>) -> Result<()> {
     {
         return Err(e.into());
     }
+    let scratch = dir.join(SCRATCH);
+    // A daemon that was killed left it.
+    let _ = fs::remove_dir_all(&scratch);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&scratch)?;
     let exe = std::env::current_exe()?;
     let build = home::build_of(&exe)?;
     log!(
@@ -91,6 +101,7 @@ fn serve(dir: &Path, path: &Path, engines: Vec<Box<dyn Engine>>) -> Result<()> {
         .build()?;
     let result = runtime.block_on(hub::serve(dir, path, Arc::new(engines), exe, build));
     runtime.shutdown_timeout(Duration::from_millis(100));
+    let _ = fs::remove_dir_all(&scratch);
     let _ = fs::remove_file(path);
     drop(guard);
     log!("Stopped battlecruiserd");

@@ -45,7 +45,7 @@ impl Ui<'_> {
 
 fn worktree() -> Option<bc_proto::Worktree> {
     Some(bc_proto::Worktree {
-        branch: "x".into(),
+        branch: Some("x".into()),
         base: None,
         folder: "/repo/importer--worktrees/x".into(),
         removed: false,

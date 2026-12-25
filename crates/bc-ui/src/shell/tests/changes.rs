@@ -52,7 +52,7 @@ fn diff(text: &str) -> Reply {
 
 fn worktree(branch: &str, removed: bool) -> Option<Worktree> {
     Some(Worktree {
-        branch: branch.into(),
+        branch: Some(branch.into()),
         base: Some("master".into()),
         folder: format!("/work/zebra--worktrees/{branch}"),
         removed,

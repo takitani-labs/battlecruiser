@@ -51,7 +51,7 @@ fn sides(git: &Git, folder: &Path, worktree: Option<&Worktree>) -> Result<Option
     };
     let to = match there {
         true => None,
-        false => Some(make::last(git, worktree)?.commit),
+        false => Some(make::last(git, worktree)?.1),
     };
     // The branch can go on after the thread began, or lose that commit, and a rebase can follow the remote alone.
     let mut names = vec![worktree.base.clone()];

@@ -24,7 +24,7 @@ fn a_worktree_lies_beside_its_repository_and_starts_from_what_is_checked_out() {
     let expected = Worktree {
         repository: repo.at("").to_str().unwrap().trim_end_matches('/').into(),
         path: folder,
-        branch: "arruma-o-login-do-portal".into(),
+        head: on("arruma-o-login-do-portal"),
         base,
         base_branch: Some("master".into()),
         removed: false,
@@ -58,7 +58,7 @@ fn a_name_that_is_taken_gets_a_number() {
     let repo = Repo::new();
     let next = |taken: &[String]| {
         let made = make::make(&repo.git, &repo.at(""), "Fix it", taken);
-        made.unwrap().1.branch
+        made.unwrap().1.branch().to_owned()
     };
     repo.run("", &["branch", "fix-it"]);
     assert_eq!(next(&[]), "fix-it-2");
@@ -91,20 +91,17 @@ fn a_name_that_only_the_remote_has_is_taken() {
         let name = format!("refs/remotes/origin/{name}");
         repo.run("", &["update-ref", &name, "HEAD"]);
     }
-    assert_eq!(repo.made("fix login").branch, "fix-login-2");
-    assert_eq!(repo.made("fix other").branch, "fix-other-2");
-    assert_eq!(repo.made("origin").branch, "origin");
+    assert_eq!(repo.made("fix login").branch(), "fix-login-2");
+    assert_eq!(repo.made("fix other").branch(), "fix-other-2");
+    assert_eq!(repo.made("origin").branch(), "origin");
 }
 
 #[test]
 fn a_branch_that_somebody_makes_in_between_takes_its_name() {
     let mut repo = Repo::new();
-    let between = repo.around().join("home/git");
-    let script = "case \"$*\" in *'switch '*' x') git branch x HEAD;; esac\nexec git \"$@\"";
-    program(&between, script);
-    repo.git.program = between;
+    repo.scripted("case \"$*\" in *'switch '*' x') git branch x HEAD;; esac\nexec git \"$@\"");
     let worktree = repo.made("x");
-    assert_eq!(worktree.branch, "x-2");
+    assert_eq!(worktree.branch(), "x-2");
     assert!(worktree.path.ends_with("/repo--worktrees/x-2"));
     assert_eq!(repo.branches(), "master\nx\nx-2\n");
     assert_eq!(repo.beside(), ["repo--worktrees"]);
@@ -117,16 +114,14 @@ fn somebody_who_holds_the_branches_for_a_moment_is_waited_for() {
     let Some(mut repo) = with_reftable() else {
         return;
     };
-    let holds = repo.around().join("home/git");
     let lock = repo.at(".git/reftable/tables.list.lock");
     let script = format!(
         "case \"$*\" in *'switch '*) : > '{0}'; (sleep 0.5; rm '{0}') > /dev/null 2>&1 & ;; esac\n\
          exec git \"$@\"",
         lock.display()
     );
-    program(&holds, &script);
-    repo.git.program = holds;
-    assert_eq!(repo.made("x").branch, "x");
+    repo.scripted(&script);
+    assert_eq!(repo.made("x").branch(), "x");
 }
 
 #[test]
@@ -136,7 +131,7 @@ fn many_can_start_at_once_with_the_same_title() {
         let starts: Vec<_> = (0..8).map(|_| scope.spawn(|| repo.made("same"))).collect();
         let mut names: Vec<_> = starts
             .into_iter()
-            .map(|s| s.join().unwrap().branch)
+            .map(|s| s.join().unwrap().branch().to_owned())
             .collect();
         names.sort();
         names
@@ -416,6 +411,6 @@ fn a_folder_that_somebody_can_still_want_back_keeps_its_name() {
     let mine = mine.to_str().unwrap();
     repo.run("", &["worktree", "add", "--quiet", "--detach", mine]);
     fs::remove_dir_all(mine).unwrap();
-    assert_eq!(repo.made("fix it").branch, "fix-it-2");
+    assert_eq!(repo.made("fix it").branch(), "fix-it-2");
     assert!(repo.run("", &["worktree", "list"]).contains(mine));
 }

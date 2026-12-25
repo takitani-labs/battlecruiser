@@ -1,6 +1,6 @@
-use super::Worktree;
 use super::git::{Arg, Git};
 use super::make;
+use super::{Head, Worktree};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
@@ -22,14 +22,14 @@ const HALF_DONE: [(&str, &str); 7] = [
 const NAMED: [&str; 3] = ["--branches", "--tags", "--remotes"];
 const NO_BRANCH: &str = "The last commit there is on no branch.";
 
-/// The branch that the folder comes back from, once it is gone, and what the person gets to know.
-pub fn remove(git: &Git, worktree: &Worktree) -> (Option<String>, Result<(), String>) {
-    let branch = check(git, worktree).and_then(|branch| {
+/// What the folder had checked out, once it is gone, and what the person gets to know.
+pub fn remove(git: &Git, worktree: &Worktree) -> (Option<Head>, Result<(), String>) {
+    let head = check(git, worktree).and_then(|head| {
         put_aside(git, worktree)?;
-        Ok(branch)
+        Ok(head)
     });
-    let branch = match branch {
-        Ok(branch) => branch,
+    let head = match head {
+        Ok(head) => head,
         Err(why) => return (None, Err(why)),
     };
     let mut deleted = Ok(());
@@ -43,7 +43,7 @@ pub fn remove(git: &Git, worktree: &Worktree) -> (Option<String>, Result<(), Str
             ));
         }
     }
-    (Some(branch), deleted)
+    (Some(head), deleted)
 }
 
 const ASIDE: &str = ".removed-";
@@ -83,16 +83,15 @@ fn put_aside(git: &Git, worktree: &Worktree) -> Result<(), String> {
     })
 }
 
-/// The branch that is checked out. The error is a sentence that says what is in the way.
-fn check(git: &Git, worktree: &Worktree) -> Result<String, String> {
+/// What is checked out. The error is a sentence that says what is in the way.
+fn check(git: &Git, worktree: &Worktree) -> Result<Head, String> {
     let (repository, path) = (Path::new(&worktree.repository), Path::new(&worktree.path));
     if path.symlink_metadata().is_err() {
-        let last = make::last(git, worktree)?;
-        if last.branch.is_none() && loose(git, repository, &[&last.commit], &NAMED)? {
+        let (head, commit) = make::last(git, worktree)?;
+        if loose(git, repository, &[&commit], &NAMED)? {
             return Err(NO_BRANCH.into());
         }
-        let own = || own_branch(git, repository, &worktree.branch, &last.commit);
-        return last.branch.clone().map_or_else(own, Ok);
+        return Ok(head);
     }
     let known = make::known(git, repository)?;
     // Without its own link to git, the folder can look like a part of a repository around it.
@@ -117,9 +116,11 @@ fn check(git: &Git, worktree: &Worktree) -> Result<String, String> {
             return Err(format!("A {what} is not finished there."));
         }
     }
-    let mut branch = None;
+    let mut head = worktree.head.clone();
+    // A new branch has no commit yet.
     if make::commit(git, path, "HEAD")?.is_some() {
-        branch = make::branch(git, path)?;
+        head = make::head(git, path)?;
+        make::find(git, path, &head)?;
         if loose(git, path, &["HEAD"], &NAMED)? {
             return Err(NO_BRANCH.into());
         }
@@ -149,15 +150,7 @@ fn check(git: &Git, worktree: &Worktree) -> Result<String, String> {
 
     folders(git, path, &entries)?;
     repositories(&inside(git), &dir, Some(worktree.base.clone()))?;
-    branch.map_or_else(|| own_branch(git, path, &worktree.branch, "HEAD"), Ok)
-}
-
-/// A commit without a branch comes back as the branch of the thread, which somebody can have deleted.
-fn own_branch(git: &Git, dir: &Path, name: &str, commit: &str) -> Result<String, String> {
-    if make::commit(git, dir, &format!("refs/heads/{name}"))?.is_none() {
-        git.get(dir, &[&"branch", &"--no-track", &name, &commit])?;
-    }
-    Ok(name.into())
+    Ok(head)
 }
 
 fn parts(list: &[u8]) -> impl Iterator<Item = &[u8]> {

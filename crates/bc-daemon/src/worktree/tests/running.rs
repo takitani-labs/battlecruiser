@@ -1,21 +1,14 @@
 use super::*;
 use std::time::Instant;
 
-/// Git in the hands of a script.
-fn scripted(script: &str) -> (tempfile::TempDir, Git) {
+/// Git in the hands of a script, in a folder of its own.
+fn with(text: &str) -> (tempfile::TempDir, Git) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("git");
-    program(&path, script);
-    let git = Git {
-        program: path,
+    let mut git = Git {
         env: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
-        look: Duration::from_secs(60),
-        work: Duration::from_secs(60),
+        ..Git::new()
     };
-    // Another test that starts a program at this moment can hold the file open for a moment.
-    while let Err(why) = git.ask(dir.path(), &[]) {
-        assert!(why.contains("Text file busy"), "{why}");
-    }
+    scripted(&mut git, dir.path().join("git"), text);
     (dir, git)
 }
 
@@ -54,8 +47,8 @@ fn a_git_that_hangs_ends_with_its_helpers() {
         ),
         ("has closed its output", "exec >&- 2>&-; sleep 1000"),
     ] {
-        let (dir, mut git) = scripted(&format!(
-            "[ $# = 13 ] && exit 0\necho $$ > pid\n(echo; while :; do sleep 1000; done) & echo $! > helper\n{script}"
+        let (dir, mut git) = with(&format!(
+            "echo $$ > pid\n(echo; while :; do sleep 1000; done) & echo $! > helper\n{script}"
         ));
         git.look = Duration::from_millis(100);
         // On a busy machine it may take longer until it hangs.
@@ -74,15 +67,15 @@ fn a_git_that_hangs_ends_with_its_helpers() {
 
 #[test]
 fn a_helper_that_stays_behind_does_not_hold_the_answer() {
-    let (dir, git) = scripted("[ $# = 13 ] && exit 0\nsleep 1000 & echo $! > helper\necho answer");
+    let (dir, git) = with("sleep 1000 & echo $! > helper\necho answer");
     assert_eq!(git.line(dir.path(), &[&"x"]).unwrap(), "answer");
     dies(&dir.path().join("helper"));
 }
 
 #[test]
 fn much_output_on_both_ends_does_not_stop_it() {
-    let (dir, git) = scripted(
-        "[ $# = 13 ] && exit 0\nyes 'warning: something' | head -c 3000000 >&2\n\
+    let (dir, git) = with(
+        "yes 'warning: something' | head -c 3000000 >&2\n\
          yes 1234567 | head -c 4000000\necho >&2\necho 'fatal: the end.' >&2\nexit 3",
     );
     let said = git.ask(dir.path(), &[&"x"]).unwrap();
@@ -105,17 +98,15 @@ fn why_it_failed_has_the_reason_and_not_only_what_did_not_work() {
         ("something else\n", "Git says: something else."),
         ("\n", "Git failed and did not say why."),
     ] {
-        let (dir, git) = scripted(&format!(
-            "[ $# = 13 ] && exit 0\ncat >&2 <<'END'\n{says}\nEND\nexit 1"
-        ));
+        let (dir, git) = with(&format!("cat >&2 <<'END'\n{says}\nEND\nexit 1"));
         assert_eq!(git.ask(dir.path(), &[&"x"]).unwrap().why, why);
     }
 }
 
 #[test]
 fn another_git_at_the_same_moment_is_waited_for() {
-    let (dir, git) = scripted(
-        "[ $# = 13 ] && exit 0\necho x >> tries\n[ $(wc -l < tries) = 3 ] && echo answer && exit\n\
+    let (dir, git) = with(
+        "echo x >> tries\n[ $(wc -l < tries) = 3 ] && echo answer && exit\n\
          echo half\necho 'fatal: failed to read .git/worktrees/x/commondir: Success' >&2\nexit 128",
     );
     assert_eq!(git.line(dir.path(), &[&"x"]).unwrap(), "answer");
@@ -126,8 +117,8 @@ fn another_git_at_the_same_moment_is_waited_for() {
 
 #[test]
 fn git_has_no_settings_of_the_daemon_and_asks_nobody() {
-    let (dir, git) = scripted("env; cat");
-    let env = String::from_utf8(git.get(dir.path(), &[]).unwrap()).unwrap();
+    let (dir, git) = with("env; cat");
+    let env = String::from_utf8(git.get(dir.path(), &[&"x"]).unwrap()).unwrap();
     for set in ["LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0"] {
         assert!(env.lines().any(|line| line == set), "{env}");
     }
@@ -137,4 +128,12 @@ fn git_has_no_settings_of_the_daemon_and_asks_nobody() {
         own.iter()
             .all(|(name, _)| !name.to_string_lossy().starts_with("GIT_"))
     );
+}
+
+/// Bash takes functions from the environment, also when it runs as `sh`.
+#[test]
+fn a_function_with_the_name_of_git_does_not_run() {
+    let mut repo = Repo::new();
+    repo.git = repo.git.with("BASH_FUNC_git%%", "() { exit 3; }");
+    assert_eq!(repo.made("x").branch(), "x");
 }

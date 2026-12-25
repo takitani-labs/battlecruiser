@@ -15,7 +15,7 @@ pub type Arg<'a> = &'a dyn AsRef<OsStr>;
 
 /// Nothing that a repository configures runs, except for its filters: without them git takes a file for changed that is
 /// not.
-const SETTINGS: [&str; 13] = [
+pub const SETTINGS: [&str; 13] = [
     "--no-pager",
     "-c",
     "core.fsmonitor=false",
@@ -44,7 +44,8 @@ const ENV: [(&str, &str); 6] = [
 /// The end of the daemon is a signal for its child alone, and what git started would go on and write files.
 const ALL_OF_GIT: [&str; 3] = [
     "-c",
-    "trap 'trap - TERM; kill 0' TERM; \"$@\" & wait $!",
+    // Without `exec`, a function with the name of git that somebody exported runs instead of it.
+    "trap 'trap - TERM; kill 0' TERM; exec \"$@\" & wait $!",
     "git",
 ];
 
@@ -58,6 +59,8 @@ pub struct Git {
     pub look: Duration,
     /// How long it may write the files of a worktree.
     pub work: Duration,
+    /// A folder for files of its own.
+    pub scratch: PathBuf,
 }
 
 pub struct Said {
@@ -75,6 +78,7 @@ impl Git {
             env: std::env::vars_os().filter(|(name, _)| !own(name)).collect(),
             look: Duration::from_secs(60),
             work: Duration::from_secs(300),
+            scratch: std::env::temp_dir(),
         }
     }
 
@@ -84,6 +88,7 @@ impl Git {
         Self {
             program: self.program.clone(),
             env,
+            scratch: self.scratch.clone(),
             ..*self
         }
     }

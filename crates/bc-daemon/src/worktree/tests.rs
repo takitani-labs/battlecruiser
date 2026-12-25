@@ -40,6 +40,7 @@ impl Repo {
             env: env.map(|(name, value)| (name.into(), value)).into(),
             look: Duration::from_secs(60),
             work: Duration::from_secs(60),
+            scratch: path.join("home"),
         };
         let repo = Self { dir, git };
         repo.run("", &["init", "--quiet"]);
@@ -84,9 +85,16 @@ impl Repo {
         self.make(title).unwrap().1
     }
 
+    /// The branch that it had checked out, or the commit.
     fn remove(&self, worktree: &Worktree) -> Result<String, String> {
-        let (branch, done) = remove::remove(&self.git, worktree);
-        done.map(|()| branch.unwrap())
+        let (head, done) = remove::remove(&self.git, worktree);
+        let (Head::Branch(name) | Head::Commit(name)) = done.map(|()| head.unwrap())?;
+        Ok(name)
+    }
+
+    fn scripted(&mut self, text: &str) {
+        let path = self.around().join("home/git");
+        scripted(&mut self.git, path, text);
     }
 
     fn branches(&self) -> String {
@@ -159,6 +167,30 @@ fn with_library() -> (Repo, PathBuf) {
     repo.run("", &["submodule", "--quiet", "add", &url, "lib"]);
     repo.commit("library");
     (repo, library)
+}
+
+impl Worktree {
+    fn branch(&self) -> &str {
+        match &self.head {
+            Head::Branch(branch) => branch,
+            Head::Commit(_) => panic!("{self:?}"),
+        }
+    }
+}
+
+fn on(branch: &str) -> Head {
+    Head::Branch(branch.into())
+}
+
+/// Puts a script in the place of git. It does nothing when it gets the settings alone.
+fn scripted(git: &mut Git, path: PathBuf, text: &str) {
+    let settings = git::SETTINGS.len();
+    program(&path, &format!("[ $# = {settings} ] && exit\n{text}"));
+    git.program = path;
+    // Another test that starts a program at this moment can hold the file open for a moment.
+    while let Err(why) = git.ask(Path::new("/"), &[]) {
+        assert!(why.contains("Text file busy"), "{why}");
+    }
 }
 
 fn program(path: &Path, script: &str) {

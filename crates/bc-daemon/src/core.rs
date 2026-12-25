@@ -7,7 +7,7 @@ mod tests;
 mod worktree;
 
 use crate::db;
-use crate::worktree::{Job, Worktree};
+use crate::worktree::{Head, Job, Worktree};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
@@ -28,9 +28,9 @@ pub enum Input {
     /// The folder for the thread of this request, and the worktree around it.
     Made(RequestId, Result<(String, Worktree), CallError>),
     /// What is checked out in the worktree of a thread, which is there.
-    Branch(ThreadId, String),
-    /// The branch that is left once the worktree is gone, and the answer to who asked for that.
-    Removed(ThreadId, Option<String>, Result<Reply, CallError>),
+    Head(ThreadId, Head),
+    /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
+    Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
     Exit(ThreadId, Failure),
     Tick,
@@ -184,10 +184,9 @@ impl Core {
 
     fn guarded(&mut self, input: Input) -> Sql<()> {
         let target = match &input {
-            Input::Agent(t, _)
-            | Input::Exit(t, _)
-            | Input::Branch(t, _)
-            | Input::Removed(t, ..) => Some(*t),
+            Input::Agent(t, _) | Input::Exit(t, _) | Input::Head(t, _) | Input::Removed(t, ..) => {
+                Some(*t)
+            }
             Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
                 self.next.checked_add(1).map(ThreadId)
             }
@@ -290,9 +289,9 @@ impl Core {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
             Input::Made(request, made) => self.made(request, made)?,
-            Input::Branch(id, branch) => self.edit(id, |r, c| r.checked_out(c, branch))?,
-            Input::Removed(id, branch, result) => {
-                self.edit(id, |r, c| r.worktree_removed(c, branch, result))?
+            Input::Head(id, head) => self.edit(id, |r, c| r.checked_out(c, head))?,
+            Input::Removed(id, head, result) => {
+                self.edit(id, |r, c| r.worktree_removed(c, head, result))?
             }
             Input::Tick => {
                 let idle = self

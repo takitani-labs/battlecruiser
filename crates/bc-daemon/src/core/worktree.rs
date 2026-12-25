@@ -1,5 +1,4 @@
 use super::*;
-use crate::worktree::{Job, Worktree};
 
 const WORKS: &str = "An agent still works in this worktree.";
 
@@ -169,12 +168,12 @@ impl Run {
     pub(super) fn worktree_removed(
         &mut self,
         c: &mut Core,
-        branch: Option<String>,
+        head: Option<Head>,
         result: Result<Reply, CallError>,
     ) -> Sql<()> {
-        if let Some(branch) = branch {
+        if let Some(head) = head {
             self.set_worktree(c, |worktree| {
-                worktree.branch = branch;
+                worktree.head = head;
                 worktree.removed = true;
             })?;
         }
@@ -183,12 +182,12 @@ impl Run {
         self.left(c)
     }
 
-    /// The agent can have changed to another one.
-    pub(super) fn look_at_branch(&self, c: &mut Core) -> Sql<()> {
+    /// The agent can have checked out something else.
+    pub(super) fn look_at_head(&self, c: &mut Core) -> Sql<()> {
         if self.row.worktree.is_some()
             && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
         {
-            c.out.push(Out::Git(Job::Branch {
+            c.out.push(Out::Git(Job::Head {
                 thread: self.row.id,
                 worktree,
             }));
@@ -196,17 +195,14 @@ impl Run {
         Ok(())
     }
 
-    pub(super) fn checked_out(&mut self, c: &mut Core, branch: String) -> Sql<()> {
-        let Some(known) = &self.row.worktree else {
-            return Ok(());
-        };
+    pub(super) fn checked_out(&mut self, c: &mut Core, head: Head) -> Sql<()> {
         // Without an agent that brings it back, this is from before it was removed.
-        let late = known.removed && self.process == Process::None;
-        if late || (!known.removed && known.branch == branch) {
+        let removed = self.row.worktree.as_ref().is_some_and(|w| w.removed);
+        if removed && self.process == Process::None {
             return Ok(());
         }
         self.set_worktree(c, |worktree| {
-            worktree.branch = branch;
+            worktree.head = head;
             worktree.removed = false;
         })
     }
@@ -215,7 +211,11 @@ impl Run {
         let (folder, Some(mut worktree)) = db::worktree(&c.db, self.row.id)? else {
             return Ok(());
         };
+        let before = worktree.clone();
         set(&mut worktree);
+        if worktree == before {
+            return Ok(());
+        }
         db::save_worktree(&c.db, self.row.id, &worktree)?;
         self.row.worktree = Some(worktree.shown(folder));
         Ok(())

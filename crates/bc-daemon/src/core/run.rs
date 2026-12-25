@@ -226,7 +226,7 @@ impl Run {
         self.begun = false;
         self.live.activity = Activity::Resting;
         self.changed();
-        self.look_at_branch(c)
+        self.look_at_head(c)
     }
 
     pub(super) fn end_unbegun(&mut self, c: &mut Core) -> Sql<()> {

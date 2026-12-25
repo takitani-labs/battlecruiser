@@ -2,7 +2,7 @@ use super::{Changes, Found, Open};
 use crate::format::{bytes, count, counted};
 use crate::keys::{self, context};
 use crate::theme::{CONTROL, GUTTER, HEIGHT, Palette, Themed as _};
-use crate::widgets::{Look, Move, Type as _, action, button, icon, ring};
+use crate::widgets::{Look, Move, NO_BRANCH, Type as _, action, button, icon, ring};
 use bc_proto::{ChangeKind, Changed, ChangedFile, FilePath, Worktree};
 use gpui::{
     AnyView, Context, Div, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
@@ -116,6 +116,15 @@ pub(super) fn notes(open: &Open) -> String {
     notes.join(" ")
 }
 
+fn removed(worktree: &Worktree) -> String {
+    match &worktree.branch {
+        Some(branch) => format!(
+            "The worktree is removed. Its branch {branch} is still there, and the next message brings the folder back."
+        ),
+        None => "The worktree is removed. The next message brings the folder back.".into(),
+    }
+}
+
 impl Changes {
     /// Why there is nothing.
     pub(super) fn sentence(&self) -> String {
@@ -172,17 +181,16 @@ impl Changes {
     fn branch(&self, worktree: &Worktree, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let line = div().min_h(px(HEIGHT)).flex().items_center().gap(px(8.));
-        let branch = worktree.branch.clone();
+        let branch = worktree.branch.as_ref();
         if worktree.removed {
-            let text = format!(
-                "The worktree is removed. Its branch {branch} is still there, and the next message brings the \
-                 folder back."
-            );
-            let text = div().flex_1().min_w_0().py(px(4.)).child(text);
+            let text = div().flex_1().min_w_0().py(px(4.)).child(removed(worktree));
             return line.child(text.debug_selector(|| "removed".into()));
         }
-        let name = div().cut().medium().text_color(p.text).child(branch);
-        let from = worktree.base.as_ref().map(|base| format!("from {base}"));
+        let known = branch.is_some();
+        let name = branch.map_or(NO_BRANCH, |branch| branch).to_owned();
+        let name = div().cut().medium().text_color(p.text).child(name);
+        let from = worktree.base.as_ref().filter(|_| known);
+        let from = from.map(|base| format!("from {base}"));
         let (label, look) = match self.removing {
             true => ("Removing the worktree", Look::Off),
             false => ("Remove worktree", Look::Ghost),
@@ -193,7 +201,7 @@ impl Changes {
                 .min_w_0()
                 .flex()
                 .gap(px(4.))
-                .child(div().flex_none().child("Branch"))
+                .when(known, |d| d.child(div().flex_none().child("Branch")))
                 .child(name)
                 .children(from.map(|from| div().flex_none().max_w_full().cut().child(from))),
         )

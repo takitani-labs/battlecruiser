@@ -1,6 +1,6 @@
-use super::Worktree;
 use super::git::{Arg, Git};
 use super::name::names;
+use super::{Head, Worktree};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -77,7 +77,7 @@ pub fn make(
                 let worktree = Worktree {
                     repository,
                     path,
-                    branch,
+                    head: Head::Branch(branch),
                     base,
                     base_branch,
                     removed: false,
@@ -97,11 +97,10 @@ pub fn make(
     }
 }
 
-/// As it was checked out last, also when that is not its own branch any more, and which branch that is. The error is a
-/// sentence.
-pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<Option<String>, String> {
+/// As it was last, also when that is not its own branch any more. The error is a sentence.
+pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<Head, String> {
     let (repository, path) = (Path::new(&worktree.repository), Path::new(&worktree.path));
-    let last = last(git, worktree)?;
+    let (head, _) = last(git, worktree)?;
     if worktree.is_half_made() {
         undo(git, repository, path);
     }
@@ -109,19 +108,14 @@ pub fn bring_back(git: &Git, worktree: &Worktree) -> Result<Option<String>, Stri
     let _ = fs::remove_dir(path);
     forget(git, repository, path)?;
     claim(path).map_err(|error| not_created(path, &error))?;
-    let name = last.branch.as_ref().unwrap_or(&last.commit);
+    let (Head::Branch(name) | Head::Commit(name)) = &head;
     add(git, repository, path, name).inspect_err(|_| undo(git, repository, path))?;
-    Ok(last.branch)
+    Ok(head)
 }
 
-/// What a folder that is gone had checked out.
-pub struct Last {
-    pub branch: Option<String>,
-    pub commit: String,
-}
-
-/// Git remembers it until somebody tells it to forget the folder. The error is a sentence.
-pub fn last(git: &Git, worktree: &Worktree) -> Result<Last, String> {
+/// What a folder that is gone had checked out, and the commit of that. Git remembers it until somebody tells it to forget
+/// the folder. The error is a sentence.
+pub fn last(git: &Git, worktree: &Worktree) -> Result<(Head, String), String> {
     let repository = Path::new(&worktree.repository);
     let known = match repository.is_dir() {
         true => known(git, repository)?,
@@ -129,31 +123,42 @@ pub fn last(git: &Git, worktree: &Worktree) -> Result<Last, String> {
     };
     let path = Path::new(&worktree.path);
     let known = known.into_iter().find(|known| known.path == path);
-    let own = || Some(worktree.branch.clone());
-    let branch = known
-        .as_ref()
-        .map_or_else(own, |known| known.branch.clone());
-    let name = match (&branch, known) {
-        (Some(branch), _) => format!("refs/heads/{branch}"),
-        (None, known) => known.unwrap_or_default().head,
+    let head = known.and_then(|known| known.head);
+    let head = head.unwrap_or_else(|| worktree.head.clone());
+    let commit = find(git, repository, &head)?;
+    Ok((head, commit))
+}
+
+/// The commit from which it can come back. The error is a sentence.
+pub fn find(git: &Git, repository: &Path, head: &Head) -> Result<String, String> {
+    let name = match head {
+        Head::Branch(branch) => format!("refs/heads/{branch}"),
+        Head::Commit(commit) => commit.clone(),
     };
     if repository.is_dir()
         && let Some(commit) = commit(git, repository, &name)?
     {
-        return Ok(Last { branch, commit });
+        return Ok(commit);
     }
-    Err(format!(
-        "The worktree of this thread is gone, and so is its branch {}.",
-        branch.as_ref().unwrap_or(&worktree.branch)
-    ))
+    Err(match head {
+        // Git takes any bytes for a name, and this stands for some that are no text.
+        Head::Branch(branch) if branch.contains(char::REPLACEMENT_CHARACTER) => {
+            format!("The branch {branch} has a name that Battlecruiser can't store.")
+        }
+        Head::Branch(branch) => {
+            format!("The worktree of this thread is gone, and so is its branch {branch}.")
+        }
+        Head::Commit(commit) => {
+            format!("The worktree of this thread is gone, and so is the commit {commit}.")
+        }
+    })
 }
 
 /// A worktree on git's list, where it stays when somebody deletes its folder.
 #[derive(Default)]
 pub struct Known {
     pub path: PathBuf,
-    pub head: String,
-    pub branch: Option<String>,
+    pub head: Option<Head>,
     pub locked: bool,
 }
 
@@ -174,8 +179,8 @@ pub fn known(git: &Git, repository: &Path) -> Result<Vec<Known>, String> {
             });
         } else if let Some(last) = known.last_mut() {
             match what {
-                b"HEAD" => last.head = text(),
-                b"branch" => last.branch = text().strip_prefix("refs/heads/").map(Into::into),
+                b"HEAD" => last.head = Some(Head::Commit(text())),
+                b"branch" => last.head = own(&text()).map(Head::Branch),
                 b"locked" => last.locked = true,
                 _ => {}
             }
@@ -213,7 +218,9 @@ fn claim(path: &Path) -> io::Result<()> {
 
 /// With `what` checked out: a branch, or a commit alone.
 fn add(git: &Git, repository: &Path, path: &Path, what: &str) -> Result<(), String> {
-    git.work(repository, &[&"worktree", &"add", &"--quiet", &path, &what])
+    // A branch can have a name like an option.
+    let add: [Arg; 6] = [&"worktree", &"add", &"--quiet", &"--", &path, &what];
+    git.work(repository, &add)
         .map_err(|why| format!("The worktree could not be created. {why}"))
 }
 
@@ -275,7 +282,22 @@ pub fn commit(git: &Git, dir: &Path, name: &str) -> Result<Option<String>, Strin
 /// The one that is checked out. `None` when it is a commit without a branch.
 pub fn branch(git: &Git, dir: &Path) -> Result<Option<String>, String> {
     let head = git.find(dir, &[&"symbolic-ref", &"--quiet", &"HEAD"])?;
-    Ok(head.and_then(|name| Some(name.strip_prefix("refs/heads/")?.into())))
+    Ok(head.and_then(|name| own(&name)))
+}
+
+/// The name of a branch, without what git puts before it.
+fn own(name: &str) -> Option<String> {
+    name.strip_prefix("refs/heads/").map(Into::into)
+}
+
+pub fn head(git: &Git, dir: &Path) -> Result<Head, String> {
+    if let Some(branch) = branch(git, dir)? {
+        return Ok(Head::Branch(branch));
+    }
+    let commit = commit(git, dir, "HEAD")?;
+    commit
+        .map(Head::Commit)
+        .ok_or_else(|| "Nothing is checked out there.".into())
 }
 
 /// Of a worktree, it is the repository that the worktree belongs to.

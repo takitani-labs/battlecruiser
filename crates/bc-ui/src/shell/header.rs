@@ -1,7 +1,7 @@
 use super::*;
 use crate::format::short_path;
 use crate::theme::BAR;
-use crate::widgets::avatar;
+use crate::widgets::{NO_BRANCH, avatar};
 
 /// The most that the name of a project takes from the title.
 const PROJECT: f32 = 180.;
@@ -49,6 +49,7 @@ impl Shell {
                     .child(t.title.clone())
             }))
             .children(worktree.map(|worktree| {
+                let branch = worktree.branch.as_deref().unwrap_or(NO_BRANCH);
                 div()
                     .debug_selector(|| "branch".into())
                     // What the title leaves. A title that shrinks with it loses a word for a fraction of a pixel.
@@ -61,7 +62,7 @@ impl Shell {
                     .t12()
                     .text_color(p.text_2)
                     .child(icon("bc/worktree.svg", 14., p.text_2))
-                    .child(div().cut().child(worktree.branch.clone()))
+                    .child(div().cut().child(branch.to_owned()))
             }));
         // It has a second line, out of sight, for the path when there is no room for it.
         let names = div()

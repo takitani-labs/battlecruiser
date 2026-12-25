@@ -36,7 +36,7 @@ fn a_name_stays_in_its_line_whatever_it_is() {
 #[test]
 fn it_says_since_what() {
     let worktree = |base: Option<&str>| Worktree {
-        branch: "x".into(),
+        branch: Some("x".into()),
         base: base.map(str::to_owned),
         folder: String::new(),
         removed: false,
@@ -44,6 +44,23 @@ fn it_says_since_what() {
     assert_eq!(since(None), "not committed");
     assert_eq!(since(Some(&worktree(Some("main")))), "since main");
     assert_eq!(since(Some(&worktree(None))), "since the thread began");
+}
+
+#[test]
+fn it_says_what_comes_back() {
+    let worktree = |branch: Option<&str>| Worktree {
+        branch: branch.map(str::to_owned),
+        base: None,
+        folder: String::new(),
+        removed: true,
+    };
+    let back = "he next message brings the folder back.";
+    assert_eq!(
+        removed(&worktree(Some("x"))),
+        format!("The worktree is removed. Its branch x is still there, and t{back}")
+    );
+    let none = format!("The worktree is removed. T{back}");
+    assert_eq!(removed(&worktree(None)), none);
 }
 
 /// The words that stand above a diff.

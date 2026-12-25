@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::ffi::OsStrExt;
 
 /// Commits all there is in the worktree.
 fn commit(repo: &Repo, path: &Path) {
@@ -140,12 +141,12 @@ fn commits_without_a_branch_are_in_the_way_and_another_branch_is_the_one_to_come
     );
     let branch = repo.remove(&worktree).unwrap();
     assert_eq!(branch, "better/name");
-    let worktree = Worktree { branch, ..worktree };
+    let worktree = Worktree {
+        head: on(&branch),
+        ..worktree
+    };
     make::bring_back(&repo.git, &worktree).unwrap();
     assert!(path.join("work").exists());
-    // Without a branch, but on one.
-    said(&repo.git, path, &["checkout", "--quiet", "--detach"]);
-    assert_eq!(repo.remove(&worktree), Ok("better/name".into()));
 }
 
 #[test]
@@ -212,7 +213,7 @@ fn what_cannot_be_deleted_does_not_leave_half_a_worktree() {
     let mode = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
     mode(&path.join("cache"), 0o555).unwrap();
     let (branch, done) = remove::remove(&repo.git, &worktree);
-    assert_eq!(branch.as_deref(), Some("x"));
+    assert_eq!(branch, Some(on("x")));
     let aside = path.with_file_name("x.removed-1");
     let why = format!(
         "The worktree is removed, but some of it is left in {}: ",
@@ -225,7 +226,7 @@ fn what_cannot_be_deleted_does_not_leave_half_a_worktree() {
     assert!(path.join("file").exists());
     // The next one has another name, and tries again.
     let (branch, done) = remove::remove(&repo.git, &worktree);
-    assert_eq!(branch.as_deref(), Some("x"));
+    assert_eq!(branch, Some(on("x")));
     assert!(done.unwrap_err().starts_with(&why));
     assert!(aside.exists() && !path.with_file_name("x.removed-2").exists());
     mode(&aside.join("cache"), 0o755).unwrap();
@@ -267,10 +268,8 @@ fn what_a_daemon_left_that_was_killed_goes_with_the_next_removal() {
 fn a_folder_that_git_does_not_let_go_of_is_back_in_its_place() {
     let mut repo = Repo::new();
     let worktree = repo.made("x");
-    let refuses = repo.around().join("home/git");
     let script = "case \"$*\" in *'worktree remove'*) echo 'fatal: no.' >&2; exit 128;; esac\nexec git \"$@\"";
-    program(&refuses, script);
-    repo.git.program = refuses;
+    repo.scripted(script);
     let error = repo.remove(&worktree).unwrap_err();
     assert_eq!(error, "The worktree could not be removed. Git says: no.");
     assert!(Path::new(&worktree.path).join("file").exists());
@@ -279,34 +278,127 @@ fn a_folder_that_git_does_not_let_go_of_is_back_in_its_place() {
 
 /// "Merge it and delete the branch."
 #[test]
-fn a_branch_that_is_merged_and_deleted_is_made_again() {
+fn a_branch_that_somebody_deleted_stays_deleted() {
     let repo = Repo::new();
-    for gone in [false, true] {
+    for by_hand in [false, true] {
         let worktree = repo.made("x");
         let path = Path::new(&worktree.path);
-        put(&path.join("work"), format!("{gone}"));
+        put(&path.join("work"), format!("{by_hand}"));
         commit(&repo, path);
         repo.run("", &["merge", "--quiet", "x"]);
-        said(
-            &repo.git,
-            path,
-            &["checkout", "--quiet", "--detach", "master"],
-        );
-        said(&repo.git, path, &["branch", "-D", "x"]);
-        if gone {
+        let work = repo.run("", &["rev-parse", "x"]).trim().to_owned();
+        said(&repo.git, path, &["checkout", "--quiet", "--detach"]);
+        repo.run("", &["branch", "-D", "x"]);
+        // One that fails leaves no trace either.
+        let place = path.parent().unwrap();
+        fs::set_permissions(place, fs::Permissions::from_mode(0o555)).unwrap();
+        if !by_hand {
+            let why = repo.remove(&worktree).unwrap_err();
+            assert!(why.starts_with("The worktree could not be removed."));
+        }
+        fs::set_permissions(place, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(repo.branches(), "master\n");
+        if by_hand {
             fs::remove_dir_all(path).unwrap();
         }
-        assert_eq!(repo.remove(&worktree), Ok("x".into()));
-        assert_eq!(repo.branches(), "master\nx\n");
-        let back = make::bring_back(&repo.git, &worktree);
-        assert_eq!(back, Ok(Some("x".into())));
-        assert_eq!(
-            fs::read_to_string(path.join("work")).unwrap(),
-            format!("{gone}")
-        );
-        assert_eq!(repo.remove(&worktree), Ok("x".into()));
-        repo.run("", &["branch", "-D", "x"]);
+        assert_eq!(repo.remove(&worktree), Ok(work.clone()));
+        let removed = Worktree {
+            head: Head::Commit(work.clone()),
+            ..worktree.clone()
+        };
+        let back = make::bring_back(&repo.git, &removed);
+        assert_eq!(back, Ok(removed.head.clone()));
+        assert_eq!(repo.branches(), "master\n");
+        assert_eq!(said(&repo.git, path, &["rev-parse", "HEAD"]).trim(), work);
+        let there = fs::read_to_string(path.join("work")).unwrap();
+        assert_eq!(there, format!("{by_hand}"));
+        assert_eq!(repo.remove(&removed), Ok(work));
     }
+}
+
+/// The agent pushes what it has checked out, and gives it a name only there.
+#[test]
+fn work_without_a_branch_comes_back() {
+    let repo = Repo::new();
+    repo.run("..", &["clone", "--quiet", "--bare", "repo", "hub.git"]);
+    let hub = repo.around().join("hub.git");
+    repo.run("", &["remote", "add", "origin", hub.to_str().unwrap()]);
+    let worktree = repo.made("x");
+    let path = Path::new(&worktree.path);
+    said(&repo.git, path, &["checkout", "--quiet", "--detach"]);
+    put(&path.join("work"), "done");
+    commit(&repo, path);
+    let work = said(&repo.git, path, &["rev-parse", "HEAD"]);
+    said(
+        &repo.git,
+        path,
+        &["push", "--quiet", "origin", "HEAD:refs/heads/review"],
+    );
+    let commit = repo.remove(&worktree).unwrap();
+    assert_eq!(commit, work.trim());
+    let removed = Worktree {
+        head: Head::Commit(commit),
+        removed: true,
+        ..worktree.clone()
+    };
+    let gone = repo.look_into(&removed);
+    assert_eq!(gone.rows(), ["work Added +1 -0"]);
+    make::bring_back(&repo.git, &removed).unwrap();
+    assert!(path.join("work").exists());
+
+    let lost = Worktree {
+        head: Head::Commit("1".repeat(40)),
+        ..removed
+    };
+    repo.remove(&lost).unwrap();
+    let why = make::bring_back(&repo.git, &lost).unwrap_err();
+    assert_eq!(
+        why,
+        format!(
+            "The worktree of this thread is gone, and so is the commit {}.",
+            "1".repeat(40)
+        )
+    );
+}
+
+/// Only `git update-ref` makes such a branch.
+#[test]
+fn a_branch_with_a_name_like_an_option_comes_back() {
+    let repo = Repo::new();
+    let worktree = repo.made("x");
+    let path = Path::new(&worktree.path);
+    put(&path.join("work"), "done");
+    commit(&repo, path);
+    said(&repo.git, path, &["update-ref", "refs/heads/-f", "HEAD"]);
+    said(&repo.git, path, &["symbolic-ref", "HEAD", "refs/heads/-f"]);
+    said(&repo.git, path, &["update-ref", "refs/heads/x", "HEAD~1"]);
+    assert_eq!(repo.remove(&worktree), Ok("-f".into()));
+    let removed = Worktree {
+        head: on("-f"),
+        ..worktree.clone()
+    };
+    make::bring_back(&repo.git, &removed).unwrap();
+    assert!(path.join("work").exists());
+    let head = said(&repo.git, path, &["rev-parse", "HEAD", "refs/heads/-f"]);
+    let (head, branch) = head.trim().split_once('\n').unwrap();
+    assert_eq!(head, branch);
+}
+
+/// Git takes any bytes for the name of a branch.
+#[test]
+fn a_branch_whose_name_cannot_be_stored_says_so() {
+    let repo = Repo::new();
+    let worktree = repo.made("x");
+    let path = Path::new(&worktree.path);
+    let name = OsStr::from_bytes(b"caf\xe9");
+    let switch: [git::Arg; 4] = [&"switch", &"--quiet", &"-c", &name];
+    repo.git.get(path, &switch).unwrap();
+    let why = "The branch caf\u{fffd} has a name that Battlecruiser can't store.";
+    assert_eq!(repo.remove(&worktree).unwrap_err(), why);
+    assert!(path.join("file").exists());
+    fs::remove_dir_all(path).unwrap();
+    assert_eq!(repo.remove(&worktree).unwrap_err(), why);
+    assert_eq!(make::bring_back(&repo.git, &worktree).unwrap_err(), why);
 }
 
 /// Nobody has them but this repository, and that is enough: the branch stays.

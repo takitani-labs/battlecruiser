@@ -67,7 +67,7 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
     w.ended();
     let folder = "project--worktrees/arruma-o-login-ja";
     let mut worktree = Worktree {
-        branch: "arruma-o-login-ja".into(),
+        branch: Some("arruma-o-login-ja".into()),
         base: Some("master".into()),
         folder: home.path(folder).display().to_string(),
         removed: false,
@@ -194,7 +194,7 @@ fn many_that_start_at_once_get_one_worktree_each() {
     let mut branches: Vec<_> = shell(&mut w)
         .threads
         .into_iter()
-        .map(|t| t.worktree.unwrap().branch)
+        .map(|t| t.worktree.unwrap().branch.unwrap())
         .collect();
     branches.sort();
     assert_eq!(branches, ["arruma-o-login-ja", "arruma-o-login-ja-2"]);
@@ -267,10 +267,11 @@ fn nobody_waits_for_a_git_that_hangs() {
 }
 
 /// Until the thread says what is expected of its worktree.
-fn shows(w: &mut Window, branch: &str, removed: bool) {
+fn shows(w: &mut Window, branch: impl Into<Option<&'static str>>, removed: bool) {
+    let expected = (branch.into(), removed);
     until(WAIT, || {
         let shown = shell(w).threads[0].worktree.clone().unwrap();
-        ((shown.branch.as_str(), shown.removed) == (branch, removed)).then_some(())
+        ((shown.branch.as_deref(), shown.removed) == expected).then_some(())
     });
 }
 
@@ -358,4 +359,96 @@ fn a_daemon_that_dies_during_a_start_leaves_nothing() {
     w.ended();
     shows(&mut w, "arruma-o-login-ja", false);
     home.stop(true);
+}
+
+#[test]
+fn a_folder_that_somebody_put_back_is_not_removed() {
+    let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
+    let mut w = home.start();
+    let project = w.project(&home);
+    w.call(start(1, project));
+    w.ended();
+    w.call(Call::RemoveWorktree { thread: T });
+    shows(&mut w, "arruma-o-login-ja", true);
+    let path = home.path("project--worktrees/arruma-o-login-ja");
+    let add = ["worktree", "add", "--quiet", path.to_str().unwrap()];
+    git(&home, "project", &add);
+    home.write("a/script", "in m2\nout begin\nout read\nout done");
+    w.call(send(2, 1));
+    w.ended();
+    shows(&mut w, "arruma-o-login-ja", false);
+    home.stop(true);
+}
+
+/// "Merge it and delete the branch."
+#[test]
+fn a_thread_without_a_branch_goes_and_comes_back_without_one() {
+    let work = "git checkout --quiet --detach; git branch --quiet -D arruma-o-login-ja; touch done";
+    let script = format!("in {TITLE}\nout begin\nout read\nrun {work}\ngate done\nout done\neof");
+    let mut home = repository(&script);
+    home.write("project/.gitignore", "order\npid-*\ndone\n");
+    git(
+        &home,
+        "project",
+        &["commit", "--quiet", "--all", "-m", "ignore"],
+    );
+    let mut w = home.start();
+    let project = w.project(&home);
+    w.call(start(1, project));
+    w.ended();
+    shows(&mut w, None, false);
+    assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
+    shows(&mut w, None, true);
+    home.write("a/script", "in m2\nout begin\nout read\nout done\neof");
+    w.call(send(2, 1));
+    let t = w.ended();
+    let end = t.page.turns[1].end.as_ref().unwrap();
+    assert_eq!(end.outcome, Outcome::Completed);
+    shows(&mut w, None, false);
+    let branches = ["for-each-ref", "--format=%(refname)", "refs/heads"];
+    assert_eq!(git(&home, "project", &branches), "refs/heads/master\n");
+    home.stop(true);
+}
+
+/// The names of new files are in it.
+#[test]
+fn what_git_notes_while_it_looks_is_private_and_goes_with_the_daemon() {
+    let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
+    home.write("project/.gitattributes", "*.slow filter=slow\n");
+    home.write("holds", "");
+    let holds = home.path("holds").display().to_string();
+    let slow = format!("while [ -e '{holds}' ]; do sleep 0.05; done; cat");
+    git(&home, "project", &["config", "filter.slow.clean", &slow]);
+    git(&home, "project", &["add", "--all"]);
+    git(&home, "project", &["commit", "--quiet", "-m", "slow"]);
+    let mut w = home.start();
+    let project = w.project(&home);
+    w.call(start(1, project));
+    w.ended();
+    home.write("project--worktrees/arruma-o-login-ja/new.slow", "x\n");
+    let scratch = home.path("state/scratch");
+    let mut looks = |home: &Home| {
+        let mut w = home.window();
+        w.request(Call::Changes { thread: T });
+        until(WAIT, || {
+            let mut inside = fs::read_dir(&scratch).unwrap();
+            inside
+                .next()?
+                .unwrap()
+                .path()
+                .join("index")
+                .exists()
+                .then_some(())
+        });
+        let mode = fs::metadata(&scratch).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    };
+    looks(&home);
+    home.kill();
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 1);
+    home.start();
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+    looks(&home);
+    home.stop(false);
+    assert!(!scratch.exists());
 }

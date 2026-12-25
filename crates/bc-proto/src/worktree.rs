@@ -5,9 +5,9 @@ use std::fmt;
 /// The git worktree that a thread got when it started.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Worktree {
-    /// The one that is checked out there, as of the last turn. It stays the same while none is, and it is the one that
-    /// the next message brings back.
-    pub branch: String,
+    /// The one that is checked out there, as of the last turn. `None` for a commit without one. What is checked out is
+    /// also what the next message brings back.
+    pub branch: Option<String>,
     /// The branch it began at, if one was checked out then.
     pub base: Option<String>,
     /// Where the thread works. Deeper than the worktree itself when the project is a folder inside its repository.

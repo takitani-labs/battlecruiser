@@ -14,9 +14,12 @@ pub fn worktree(thread: ThreadId, title: &str, project: &str) -> Option<Worktree
         1..12 => false,
         n => n % 3 == 0,
     };
-    has.then(|| Worktree {
+    let shown = has.then(|| new(title, project));
+    shown.map(|worktree| Worktree {
         removed: thread.0 == 9,
-        ..new(title, project)
+        // Its agent has checked out a commit.
+        branch: worktree.branch.filter(|_| thread.0 != 10),
+        ..worktree
     })
 }
 
@@ -26,7 +29,7 @@ pub fn new(title: &str, project: &str) -> Worktree {
     let branch = words.join("-").to_lowercase();
     Worktree {
         folder: format!("{project}--worktrees/{branch}"),
-        branch,
+        branch: Some(branch),
         base: Some("master".into()),
         removed: false,
     }
