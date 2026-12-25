@@ -32,7 +32,10 @@ pub fn remove(
     let head = check(git, worktree).and_then(|head| {
         let commit = make::find(git, Path::new(&worktree.repository), &head)?;
         if !clear() {
-            return Err("A program still runs in a terminal of this worktree.".into());
+            return Err(
+                "A program still runs in a terminal of this worktree, perhaps in the background."
+                    .into(),
+            );
         }
         put_aside(git, worktree, &commit)?;
         Ok(head)

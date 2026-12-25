@@ -211,7 +211,7 @@ fn shells_end_last_and_one_that_runs_something_keeps_the_worktree() {
     let not_asked = || panic!("another reason came first");
     assert_eq!(remove::remove(&repo.git, &worktree, not_asked).0, None);
     fs::remove_file(path.join("new")).unwrap();
-    let why = "A program still runs in a terminal of this worktree.";
+    let why = "A program still runs in a terminal of this worktree, perhaps in the background.";
     let removed = remove::remove(&repo.git, &worktree, || false);
     assert_eq!(removed, (None, Err(why.into())));
     assert_eq!(

@@ -190,7 +190,7 @@ fn a_shell_in_a_worktree_keeps_it_while_it_runs_something_and_ends_with_it_other
     // An agent that waits for a message leaves, but a program does not.
     t.number("front", "sh -c 'echo front=1; read line'");
     let error = w.result(Call::RemoveWorktree { thread: T }).unwrap_err();
-    let why = "A program still runs in a terminal of this worktree.";
+    let why = "A program still runs in a terminal of this worktree, perhaps in the background.";
     assert_eq!((error.code, &*error.message), (ErrorCode::Busy, why));
     assert!(folder.join("order").exists());
     t.run("");
