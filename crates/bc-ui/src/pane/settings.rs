@@ -1,4 +1,4 @@
-use super::{Pane, Setting, Showing, now};
+use super::{Pane, Setting, Showing, knows::Knows, now};
 use crate::format::{clock, counted};
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::Store;
@@ -424,12 +424,16 @@ impl Pane {
         let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
         let fallback = normalize(&mut config, account, &store.label(account), previous)
             .map(|text| (config.clone(), turn.map(|t| t.id), text));
-        let failed = matches!(
-            turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome),
-            Some(Outcome::Failed(
-                Failure::Limit { .. } | Failure::SignedOut { .. }
-            ))
-        );
+        let items = self.conversation(cx).map(|t| &t.page.items);
+        let told = items.and_then(|i| i.last()).map(|i| i.id.0) > turn.map(|t| t.id.0);
+        let failed = match turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome) {
+            Some(Outcome::Failed(Failure::Limit { .. })) => true,
+            // A sign-in can fail before the agent has the message.
+            Some(Outcome::Failed(Failure::SignedOut { .. })) => told,
+            _ => false,
+        };
+        let goes_on = failed
+            && (self.conversation(cx)).is_some_and(|t| Knows::of(t, account, store) == Knows::All);
         let local = self.local.entry(place).or_default();
         let Place::Thread(thread) = place else {
             local.fallback = fallback;
@@ -443,7 +447,7 @@ impl Pane {
         if row.config == config {
             return;
         }
-        let resume = row.config.account != config.account && failed;
+        let resume = row.config.account != config.account && goes_on;
         let revision = local.draft.revision;
         let account = config.account;
         local.configuring = true;

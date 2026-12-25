@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod accounts;
 mod agents;
 mod cards;
 mod drafts;
@@ -60,6 +61,7 @@ pub(super) fn shell() -> Shell {
         home: String::new(),
         engine: "claude".into(),
         agent: "Claude".into(),
+        shares: true,
         present: id != 3,
         models: vec![
             Model {

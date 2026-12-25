@@ -212,6 +212,7 @@ fn labels_name_the_agent_once_there_is_another(cx: &mut TestAppContext) {
         home: String::new(),
         engine: agent.to_lowercase(),
         agent: agent.into(),
+        shares: true,
         present: true,
         models: vec![],
         model: None,

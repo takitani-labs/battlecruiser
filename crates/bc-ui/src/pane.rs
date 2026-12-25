@@ -1,6 +1,7 @@
 //! The open thread: header, transcript, status line and composer.
 
 mod card;
+mod knows;
 mod message;
 mod settings;
 mod status;

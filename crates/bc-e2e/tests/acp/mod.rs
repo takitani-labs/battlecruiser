@@ -195,3 +195,52 @@ fn an_interrupt_stops_the_command_and_the_thread_goes_on() {
     assert_eq!(super::text(&ended(&mut w, T, 2)), "Hello there.");
     home.stop(true);
 }
+
+#[test]
+fn a_thread_that_comes_back_to_an_agent_goes_on_where_that_was() {
+    const CLAUDE: &str = ".claude-profiles/work";
+    let mut home = home("work");
+    fs::create_dir_all(home.path(CLAUDE)).unwrap();
+    home.write(&format!("{CLAUDE}/settings.json"), "{}");
+    home.write(&format!("{CLAUDE}/fixture"), "tools");
+    let mut cmd = home.command();
+    cmd.env("BATTLECRUISER_CLAUDE", env!("CARGO_BIN_EXE_fake-claude"));
+    cmd.env("PATH", home.path("bin"));
+    let mut w = home.spawn(cmd);
+    let resumed = |home: &Home| {
+        let launch: Value =
+            serde_json::from_str(&home.read(&format!("{CLAUDE}/launch.json"))).unwrap();
+        let args = launch["args"].as_array().unwrap();
+        let at = args.iter().position(|arg| arg == "--resume");
+        at.map(|at| args[at + 1].clone())
+    };
+    w.start(&home);
+    let t = ended(&mut w, T, 1);
+    assert_eq!(super::text(&t), "pong");
+    assert_eq!(t.live.sessions, [AccountId(1)]);
+    assert_eq!(resumed(&home), None);
+    home.write(&format!("{CLAUDE}/fixture"), "resume_other_account");
+
+    for (turn, account) in [(2, 2), (3, 1), (4, 2)] {
+        if turn == 4 {
+            play(&home, "resume");
+        }
+        let config = config(account);
+        assert_eq!(w.call(Call::Configure { thread: T, config }), Reply::Done);
+        assert_eq!(w.call(send(turn, account)), Reply::Done);
+        let t = ended(&mut w, T, turn as usize);
+        assert_eq!(outcome(&t), &Outcome::Completed, "{turn}");
+        assert_eq!(t.live.sessions, [AccountId(1), AccountId(2)]);
+    }
+    assert_eq!(
+        resumed(&home).unwrap(),
+        "12a530d5-0056-4587-adad-c716ae14d3e9"
+    );
+    let told = told(&home, "kimi");
+    let opened = |method| {
+        let lines = told.iter().filter(|line| line["method"] == method);
+        lines.count()
+    };
+    assert_eq!((opened("session/new"), opened("session/resume")), (1, 1));
+    home.stop(true);
+}

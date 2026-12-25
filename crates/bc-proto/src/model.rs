@@ -27,6 +27,9 @@ pub struct Account {
     /// What people call the engine's agent, as in "Message Claude".
     #[serde(default)]
     pub agent: String,
+    /// It can go on with a conversation that another account of the agent had.
+    #[serde(default)]
+    pub shares: bool,
     pub name: String,
     pub home: String,
     /// The home directory is still there.
@@ -285,6 +288,9 @@ pub struct Live {
     pub asks: Vec<OpenAsk>,
     /// What the agent left running, in its own words.
     pub background: Vec<String>,
+    /// For each agent that has a conversation here, the account that had it last.
+    #[serde(default)]
+    pub sessions: Vec<AccountId>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

@@ -15,6 +15,7 @@ fn account(name: &str) -> Account {
         name: name.into(),
         engine: "test".into(),
         agent: "Test".into(),
+        shares: true,
         home: format!("/{name}"),
         present: true,
         models: vec![],

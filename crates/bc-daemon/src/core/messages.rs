@@ -44,7 +44,8 @@ impl Run {
         };
         let (cwd, resume) =
             c.db.prepare_cached(
-                "SELECT cwd,CASE WHEN engine=? THEN session END FROM threads WHERE id=?",
+                "SELECT cwd,(SELECT session FROM sessions WHERE thread=id AND engine=?)
+                 FROM threads WHERE id=?",
             )?
             .query_row(params![account.engine, self.row.id.0], |r| {
                 Ok((r.get(0)?, r.get(1)?))

@@ -32,6 +32,10 @@ impl Engine for Acp {
         self.0.title
     }
 
+    fn shares(&self) -> bool {
+        false
+    }
+
     fn accounts(&self, person: &Path) -> Vec<Found> {
         let agent = self.0;
         let mut homes: Vec<(String, PathBuf)> = agent

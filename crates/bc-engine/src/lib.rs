@@ -19,6 +19,9 @@ pub trait Engine: Send + Sync {
     /// What people call the agent, as in "Message Claude".
     fn title(&self) -> &'static str;
 
+    /// Whether an account can go on with a conversation that another account of this agent had.
+    fn shares(&self) -> bool;
+
     /// The accounts under this person's home directory, in the order to show them. Only reads.
     fn accounts(&self, person: &Path) -> Vec<Found>;
 

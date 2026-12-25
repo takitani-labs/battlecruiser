@@ -247,8 +247,10 @@ impl Render for StatusLine {
                         div()
                             .debug_selector(|| "status-text".into())
                             .map(|d| match self.line {
-                                // The reason is in the words of a service, and some are long.
-                                Line::Retry { .. } => d.min_w_0().line_clamp(2).text_ellipsis(),
+                                // These are in the words of a service, or name accounts, and some are long.
+                                Line::Retry { .. } | Line::Next(_) => {
+                                    d.min_w_0().line_clamp(2).text_ellipsis()
+                                }
                                 _ => d.cut(),
                             })
                             .when(ticks, |d| d.figures())
@@ -273,20 +275,7 @@ impl Pane {
 
     pub(super) fn sync_status(&self, cx: &mut Context<Self>) {
         let t = self.conversation(cx);
-        let last = t.and_then(|t| t.page.turns.last());
-        let next = self.config(cx).and_then(|config| {
-            if let Some((chosen, turn, text)) = &self.current()?.fallback
-                && chosen == &config
-                && *turn == last.map(|t| t.id)
-            {
-                return Some(text.clone());
-            }
-            let store = self.store.read(cx);
-            let account = store.label(store.account(config.account)?);
-            (last?.account != config.account).then(|| {
-                format!("The next message runs on {account}. The conversation goes with it.")
-            })
-        });
+        let next = self.next_message(cx);
         let card = self.current().and_then(|s| s.card.as_ref());
         let ask = card.map(|card| match card.ask {
             Ask::Approval { .. } => Mark::Approval,

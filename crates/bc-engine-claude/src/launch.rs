@@ -18,6 +18,10 @@ impl Engine for Claude {
         "Claude"
     }
 
+    fn shares(&self) -> bool {
+        true
+    }
+
     fn accounts(&self, person: &Path) -> Vec<Found> {
         let mut profiles: Vec<_> = fs::read_dir(person.join(".claude-profiles"))
             .into_iter()

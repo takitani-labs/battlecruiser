@@ -46,6 +46,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             home: "/account".into(),
             engine: "claude".into(),
             agent: "Claude".into(),
+            shares: true,
             present: true,
             models: vec![],
             model: None,

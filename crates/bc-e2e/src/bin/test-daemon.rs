@@ -12,6 +12,9 @@ impl Engine for Test {
     fn title(&self) -> &'static str {
         "Test"
     }
+    fn shares(&self) -> bool {
+        true
+    }
     fn accounts(&self, person: &Path) -> Vec<Found> {
         ["a", "b"]
             .into_iter()

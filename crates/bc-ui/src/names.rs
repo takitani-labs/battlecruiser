@@ -60,6 +60,7 @@ mod tests {
             id: AccountId(1),
             engine: agent.to_lowercase(),
             agent: agent.into(),
+            shares: true,
             name: name.into(),
             home: String::new(),
             present: true,

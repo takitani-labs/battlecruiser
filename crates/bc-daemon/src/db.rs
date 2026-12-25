@@ -10,6 +10,7 @@ use std::time::Duration;
 const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
     include_str!("db/pictures.sql"),
+    include_str!("db/sessions.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -109,6 +110,13 @@ pub fn account(db: &Connection, id: AccountId) -> Result<Option<Account>> {
         .optional()
 }
 
+/// For each agent of a thread, the account that had its conversation last.
+pub fn sessions(db: &Connection, id: ThreadId) -> Result<Vec<AccountId>> {
+    db.prepare_cached("SELECT account FROM sessions WHERE thread=? ORDER BY engine")?
+        .query_map([id.0], |r| r.get(0).map(AccountId))?
+        .collect()
+}
+
 pub fn store_account(db: &Connection, a: &Account) -> Result<()> {
     db.prepare_cached(
         "INSERT INTO accounts VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
@@ -191,7 +199,7 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     Ok(())
 }
 
-pub fn pending(db: &Connection, id: ThreadId) -> Result<Vec<Pending>> {
+fn pending(db: &Connection, id: ThreadId) -> Result<Vec<Pending>> {
     db.prepare_cached("SELECT request,state,text,pictures FROM pending WHERE thread=? ORDER BY id")?
         .query_map([id.0], |r| {
             Ok(Pending {
@@ -201,6 +209,15 @@ pub fn pending(db: &Connection, id: ThreadId) -> Result<Vec<Pending>> {
             })
         })?
         .collect()
+}
+
+/// What is stored of what goes on in a thread.
+pub fn live(db: &Connection, id: ThreadId) -> Result<Live> {
+    Ok(Live {
+        pending: pending(db, id)?,
+        sessions: sessions(db, id)?,
+        ..Live::default()
+    })
 }
 
 pub fn known(db: &Connection, request: RequestId) -> Result<Option<ThreadId>> {
@@ -249,7 +266,7 @@ fn pragmas_and_version_guard() {
         .unwrap();
     assert_eq!(mode, "wal");
     for (key, value) in [
-        ("user_version", 2),
+        ("user_version", 3),
         ("auto_vacuum", 2),
         ("synchronous", 2),
         ("foreign_keys", 1),

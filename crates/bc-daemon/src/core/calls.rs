@@ -269,10 +269,7 @@ impl Core {
     pub(super) fn snapshot(&self, id: ThreadId) -> Sql<Transcript> {
         let live = match self.active.get(&id) {
             Some(r) => r.live.clone(),
-            None => Live {
-                pending: db::pending(&self.db, id)?,
-                ..Live::default()
-            },
+            None => db::live(&self.db, id)?,
         };
         Ok(Transcript {
             live,

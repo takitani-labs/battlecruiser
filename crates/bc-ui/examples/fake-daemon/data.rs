@@ -317,6 +317,7 @@ pub fn world(threads: usize, rows: usize, folders: usize, bare: bool, agents: bo
         id: AccountId(i as i64 + 1),
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
+        shares: *agent == "Claude",
         name: name.to_string(),
         home: format!("/home/me/.claude-profiles/{name}"),
         present: *name != "team-max",

@@ -51,7 +51,7 @@ pub(crate) enum StoreEvent {
     Projects,
     Threads,
     Recent,
-    Draft(Place, DraftNews),
+    Draft(Place, Box<DraftNews>),
 }
 
 /// In the order in which the daemon says it.
@@ -307,7 +307,7 @@ impl Store {
                         match waiting {
                             Waiting::Draft(place, news) => {
                                 let news = news(Err(CallFailed::Unanswered));
-                                cx.emit(StoreEvent::Draft(place, news));
+                                cx.emit(StoreEvent::Draft(place, Box::new(news)));
                             }
                             Waiting::Caller(tell) => {
                                 let _ = tell.try_send(Err(CallFailed::Unanswered));
@@ -367,7 +367,10 @@ impl Store {
                 Some(StoreEvent::Threads)
             }
             ServerMsg::Draft { place, prompt } => {
-                cx.emit(StoreEvent::Draft(place, DraftNews::Changed(prompt)));
+                cx.emit(StoreEvent::Draft(
+                    place,
+                    Box::new(DraftNews::Changed(prompt)),
+                ));
                 None
             }
             ServerMsg::Change(change) => {
@@ -409,7 +412,7 @@ impl Store {
                     }
                     (Waiting::Draft(place, news), result) => {
                         let news = news(result.map_err(CallFailed::Refused));
-                        cx.emit(StoreEvent::Draft(place, news));
+                        cx.emit(StoreEvent::Draft(place, Box::new(news)));
                     }
                     (Waiting::Caller(tell), result) => {
                         let _ = tell.try_send(result.map_err(CallFailed::Refused));

@@ -157,6 +157,7 @@ impl Walk {
         }
         old.live = Live {
             pending: old.live.pending,
+            sessions: old.live.sessions,
             ..Live::default()
         };
         if let Some(last) = old.page.turns.last_mut()
@@ -432,7 +433,7 @@ fn simulate(seed: u64) {
                 w.settle(&mut c);
             }
             c.active.clear();
-            c.db.execute_batch("DELETE FROM pending; DELETE FROM items; DELETE FROM turns; DELETE FROM threads; UPDATE ids SET reserved=0").unwrap();
+            c.db.execute_batch("DELETE FROM pending; DELETE FROM items; DELETE FROM turns; DELETE FROM sessions; DELETE FROM threads; UPDATE ids SET reserved=0").unwrap();
             c.next = 0;
             c.reserved = 0;
             for s in c.clients.values_mut() {
