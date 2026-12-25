@@ -7,7 +7,7 @@ import { diff, markdown } from "../../../bc-daemon/src/phone/page/dom.js";
 import { show, until } from "../../../bc-e2e/tests/phone/browser.mjs";
 
 const page = "../../../bc-daemon/src/phone/page";
-const html = readFileSync(new URL(`${page}/app.html`, import.meta.url), "utf8");
+const [html, style] = ["app.html", "style.css"].map((name) => readFileSync(new URL(`${page}/${name}`, import.meta.url), "utf8"));
 
 const account = { id: 1, name: "personal", agent: "Claude", models: [] };
 const project = { id: 1, name: "importer", path: "/home/me/importer", config: null };
@@ -16,7 +16,7 @@ const threads = Array.from({ length: 5000 }, (_, i) => ({
 }));
 Object.assign(threads[6], { title: "Fix the importer", state: "question", unseen: false });
 
-const live = { activity: "resting", pending: [], asks: [], background: [] };
+const live = { activity: "resting", pending: [], asks: [], background: [], sessions: [] };
 const item = (id, turn, content, more) => ({ id, turn, at: id * 1000, ended: id * 1000, status: "done", parts: [], content, ...more });
 const tool = (label, kind = "command", note = "") => ({ tool: { name: "Bash", kind, label, detail: "ls", note, changed: null } });
 const turns = (from, count) => {
@@ -160,6 +160,34 @@ test("several questions, own words, and an approval", async () => {
   change({ live: { ...live, asks: [{ id: 9003, ask: { questions: [] } }] } });
   await press("button", "Don't answer");
   assert.equal(asked("answer").at(-1).answer, "deny");
+  change({ live });
+  await until(() => !$("ask").children.length);
+});
+
+// The stand-in lays nothing out, so this adds up what the style says.
+test("the buttons of a card are in sight on a small screen, however much is asked", async () => {
+  const rule = (name) => style.match(new RegExp(`^${name} \\{ (.*) \\}$`, "m"))[1];
+  const pixels = (name, what) => Number(rule(name).match(new RegExp(`(?:^| )${what}: (\\d+)`))[1]);
+  const button = pixels("button, input, textarea", "min-height");
+  const [above, below] = [2 * 8 + button + 1, 2 * 8 + button + 8 + 2 * (8 + 1) + button];
+  for (const height of [844, 568]) {
+    const card = Math.floor((height * pixels("#ask", "max-height")) / 100);
+    assert(above + card + below <= height, `all of the card's frame is on a screen of ${height}`);
+    assert(card >= 3 * button);
+  }
+  assert.match(rule("#ask"), /^max-height: \d+cqh; overflow: auto; /);
+  // What sticks stays inside the box around it, which has to be the whole card. In a grid it would be a row.
+  assert.match(rule("#ask > div"), /^display: flex; flex-direction: column; /);
+  assert.match(rule("#ask \\.buttons"), /^position: sticky; bottom: \d+px; background: /);
+
+  const choices = Array.from({ length: 9 }, (_, i) => ({ label: `Choice ${i}`, text: "In many words. ".repeat(20), preview: null }));
+  const question = { header: "Database", text: "Which one?", multi: true, choices };
+  const long = "x\n".repeat(500);
+  for (const [id, ask] of [[9030, { questions: [question, question] }], [9031, { approval: { title: "Run", subject: long, reason: long } }]]) {
+    change({ live: { ...live, asks: [{ id, ask }] } });
+    await until(() => $("ask").children[0]?.key === id);
+    assert.equal($("ask").children[0].lastChild.className, "buttons");
+  }
   change({ live });
   await until(() => !$("ask").children.length);
 });

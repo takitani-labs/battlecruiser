@@ -117,8 +117,9 @@ em.fault, .call em { font-style: normal; }
 #status, #status div, .buttons { display: flex; gap: 8px; align-items: center; }
 #status div, #status small, .buttons button, #text { flex: 1; }
 #status:not(:empty) { margin-bottom: 8px; }
-#ask { max-height: 55cqh; overflow: auto; }
-#ask > div { margin-bottom: 8px; }
+#ask { max-height: 55cqh; overflow: auto; scroll-padding-bottom: 60px; }
+#ask > div { display: flex; flex-direction: column; margin-bottom: 8px; }
+#ask .buttons { position: sticky; bottom: 8px; background: var(--panel); box-shadow: 0 0 0 8px var(--panel); }
 .choice { display: grid; text-align: left; }
 .picked { background: var(--selected); }
 #write { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
