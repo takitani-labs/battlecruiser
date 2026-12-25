@@ -6,7 +6,7 @@ Read(d7aa4b11-2888-4924-97e6-49b9482df346)
 Session("c528a17f-4015-4c07-93e8-89b8b3e70ce3")
 #1 Running AskUserQuestion Question "Question" "" ""
 #1 Running AskUserQuestion Question "2 questions: Color, Size" "" "" | Markdown "Which color?\n\n- [ ] Red: warm\n- [ ] Blue: cold\n\nWhich sizes?\n\n- [ ] S: small\n- [ ] L: large\n"
-Asked { ask: "2ee309c9-522a-4b58-99f8-7035cefd0b92", what: Questions([Question { header: "Color", text: "Which color?", multi: false, choices: [Choice { label: "Red", text: "warm", preview: None }, Choice { label: "Blue", text: "cold", preview: None }] }, Question { header: "Size", text: "Which sizes?", multi: true, choices: [Choice { label: "S", text: "small", preview: None }, Choice { label: "L", text: "large", preview: None }] }]) }
+Asked { ask: "2ee309c9-522a-4b58-99f8-7035cefd0b92", what: Questions([Question { header: "Color", text: "Which color?", multi: false, choices_only: false, choices: [Choice { label: "Red", text: "warm", preview: None }, Choice { label: "Blue", text: "cold", preview: None }] }, Question { header: "Size", text: "Which sizes?", multi: true, choices_only: false, choices: [Choice { label: "S", text: "small", preview: None }, Choice { label: "L", text: "large", preview: None }] }]) }
 > {"type":"control_response","response":{"subtype":"success","request_id":"2ee309c9-522a-4b58-99f8-7035cefd0b92","response":{"behavior":"deny","message":"The user chose not to answer."}}}
 #1 Done AskUserQuestion Question "2 questions: Color, Size" "" "declined" | Markdown "Which color?\n\n- [ ] Red: warm\n- [ ] Blue: cold\n\nWhich sizes?\n\n- [ ] S: small\n- [ ] L: large\n"
 #2 Running Text("done")

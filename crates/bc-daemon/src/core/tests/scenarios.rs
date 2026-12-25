@@ -248,6 +248,7 @@ fn an_answer_must_match_the_open_ask() {
         header: "Choice".into(),
         text: "Which?".into(),
         multi: false,
+        choices_only: false,
         choices: vec![],
     };
     for valid in [Answer::Choices(vec![vec![], vec![]]), Answer::Deny] {
