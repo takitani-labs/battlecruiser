@@ -10,6 +10,11 @@ fn the_cookie_alone_opens_nothing_that_matters() {
     let pass = site.pair(&mut window);
     let other = site.pair(&mut window);
     let token = pass.cookie.split_once('=').unwrap().1;
+    let watch = ClientMsg::Call {
+        id: 1,
+        call: Call::Watch,
+    };
+    let watch = serde_json::to_string(&watch).unwrap() + &" ".repeat(1024 * 1024);
     for secret in [
         None,
         Some(""),
@@ -18,12 +23,14 @@ fn the_cookie_alone_opens_nothing_that_matters() {
         Some(&*other.secret),
     ] {
         let mut phone = site.hello(&pass.cookie, PROTO, secret);
-        // It does not wait for the answer to its hello.
-        let _ = phone.send(&ClientMsg::Call {
-            id: 1,
-            call: Call::Watch,
-        });
+        // It does not wait for the answer to its hello, and says more than the daemon reads at once.
+        let _ = phone.socket.send(Message::text(watch.clone()));
         assert_eq!(phone.ends(), Some(4001), "{secret:?}");
+        let last = phone.socket.read();
+        assert!(
+            matches!(last, Err(tungstenite::Error::ConnectionClosed)),
+            "{last:?}"
+        );
     }
     let paired = phones(&mut window, |_| true).paired;
     assert!(paired.iter().all(|p| !p.here && p.seen == p.paired));

@@ -209,12 +209,8 @@ pub struct Phone {
 
 impl Phone {
     pub fn say(&mut self, message: &ClientMsg) {
-        self.send(message).unwrap();
-    }
-
-    pub fn send(&mut self, message: &ClientMsg) -> tungstenite::Result<()> {
-        let line = serde_json::to_string(message).unwrap();
-        self.socket.send(Message::text(line))
+        let line = String::from_utf8(encode(message)).unwrap();
+        self.socket.send(Message::text(line)).unwrap();
     }
 
     /// `None` when the connection is over.

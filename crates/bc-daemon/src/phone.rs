@@ -172,7 +172,7 @@ mod tests {
                 command.args(["--map-root-user", "--net"]).arg(program);
                 command
             };
-            if !alone(Path::new("ip"))
+            if !alone(Path::new("true"))
                 .output()
                 .is_ok_and(|probe| probe.status.success())
             {
