@@ -32,7 +32,7 @@ export function rows({ page, live }, view) {
 		// Some agents do one piece of work by themselves in several turns, and the first names them.
 		const goesOn = last?.by_agent && last.end?.outcome === "completed" && turn.at - last.end.at < 60000 && ![...own, ...gap].some(({ content }) => content.user);
 		own = until((item) => item.turn !== turn.id);
-		whole((last = turn), goesOn, own, view, add);
+		whole((last = turn), goesOn, own, view, add, live.sessions);
 	}
 	for (const item of items) single(item, view, add);
 	for (const { request, prompt, state } of live.pending) add(`p${request}`, "message", { prompt, pending: state, request });
@@ -64,7 +64,7 @@ function noted(notice, view) {
 
 const ENDED = { completed: "Worked for", stopped: "Stopped after", failed: "Failed after" };
 
-function whole({ id, account, at, end, by_agent }, goesOn, all, view, add) {
+function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessions) {
 	const outcome = end && kind(end.outcome);
 	const { name, agent } = view.account(account);
 	const items = all.filter((item) => !isEmpty(item));
@@ -114,8 +114,10 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add) {
 	if (answer || outcome !== "failed") add(`e${id}`, "footer", { at: end.at, account: name });
 	if (outcome !== "failed") return;
 	const { failed } = end.outcome;
+	const other = sessions.find((id) => id !== account && view.account(id).agent === agent);
+	const had = other ? view.account(other).name : "Another account";
 	const say = FAILURES[kind(failed)] ?? (() => ["The turn failed", ""]);
-	const [title, text, detail] = say(failed[kind(failed)], { name, agent, elapsed, told: all.some(({ content }) => !content.notice), now: view.now });
+	const [title, text, detail] = say(failed[kind(failed)], { name, agent, had, elapsed, told: all.some(({ content }) => !content.notice), now: view.now });
 	add(`f${id}`, "failure", { title, text, detail, mark: failed.limit ? "limit" : "failed" });
 }
 
@@ -150,9 +152,9 @@ const FAILURES = {
 		`${agent} no longer has this conversation`,
 		"Your next message starts a new one. It does not know what is above.",
 	],
-	no_session: (_, { name }) => [
+	no_session: (_, { name, had }) => [
 		`${name} can't open this conversation`,
-		"Another account had this conversation last. Choose that one to go on, or start a new thread.",
+		`${had} had this conversation last. Choose that one to go on, or start a new thread.`,
 	],
 	exited({ code, signal, error }, { agent, elapsed }) {
 		if (code === null && signal === null) return [`${agent} could not be started`, error];

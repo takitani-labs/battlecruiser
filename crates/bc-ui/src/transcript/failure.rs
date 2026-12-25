@@ -17,10 +17,10 @@ pub fn elsewhere(had: &str) -> String {
     format!("{had} had this conversation last. Choose that one to go on, or start a new thread.")
 }
 
+/// `had` is the account that had the conversation, if it is not this one.
 pub fn explain(
     failure: &Failure,
-    agent: &str,
-    name: &str,
+    [agent, name, had]: [&str; 3],
     elapsed: Millis,
     now: Millis,
     last: bool,
@@ -75,7 +75,7 @@ pub fn explain(
         ),
         Failure::NoSession => (
             format!("{name} can't open this conversation"),
-            elsewhere("Another account"),
+            elsewhere(had),
         ),
         Failure::Exited {
             code,

@@ -288,7 +288,7 @@ fn turn(dice: &mut Dice, id: i64) -> Turn {
     };
     Turn {
         id: TurnId(id),
-        account: AccountId(1 + dice.roll(2) as i64),
+        account: AccountId(1 + dice.roll(3) as i64),
         by_agent: dice.roll(3) == 0,
         at: id * 10_000,
         end: (dice.roll(6) > 0).then_some(end),
@@ -445,7 +445,16 @@ pub fn rows() -> Value {
             held.live.pending = waits().into_iter().enumerate().map(pending).collect();
         }
         let mut model = Model::default();
-        for (id, name, agent) in [(1, "personal", "Claude"), (2, "Codex client", "Codex")] {
+        held.live.sessions = (1..=3)
+            .filter(|_| dice.roll(2) == 0)
+            .map(AccountId)
+            .collect();
+        model.sessions.clone_from(&held.live.sessions);
+        for (id, name, agent) in [
+            (1, "personal", "Claude"),
+            (2, "Codex client", "Codex"),
+            (3, "client", "Claude"),
+        ] {
             let both = (name.into(), agent.into());
             model.names.insert(AccountId(id), both);
         }

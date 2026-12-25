@@ -174,6 +174,8 @@ pub struct Model {
     pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
     /// What each account is called, and its agent.
     pub names: HashMap<AccountId, (String, String)>,
+    /// The accounts that had a conversation here last.
+    pub sessions: Vec<AccountId>,
     pub multiple: bool,
 }
 

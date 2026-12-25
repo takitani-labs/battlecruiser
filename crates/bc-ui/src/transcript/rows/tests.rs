@@ -519,6 +519,34 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
 }
 
 #[test]
+fn a_refused_conversation_names_the_account_that_had_it() {
+    let mut m = Model::default();
+    let names = [("Codex a", "Codex"), ("Codex b", "Codex"), ("Kimi", "Kimi")];
+    for (id, (name, agent)) in (1..).zip(names) {
+        m.names.insert(AccountId(id), (name.into(), agent.into()));
+    }
+    let mut t = transcript("");
+    t.page.turns[0].end = Some(End {
+        at: 1,
+        outcome: Outcome::Failed(Failure::NoSession),
+    });
+    for (sessions, had) in [
+        (&[1, 3][..], "Codex a"),
+        (&[3], "Another account"),
+        // It has begun one of its own since.
+        (&[2, 3], "Another account"),
+    ] {
+        m.sessions = sessions.iter().map(|id| AccountId(*id)).collect();
+        let row = &build(&mut m, &t)[0];
+        let rest = "had this conversation last. Choose that one to go on, or start a new thread.";
+        assert!(
+            row.text().ends_with(&format!("{had} {rest}")),
+            "{sessions:?}"
+        );
+    }
+}
+
+#[test]
 fn texts_name_the_agent_of_the_account() {
     use Failure::*;
     let mut m = Model::default();

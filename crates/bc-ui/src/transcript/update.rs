@@ -300,6 +300,7 @@ impl Transcript {
         });
         let turns = turn..page.turns.len();
         let items = first..page.items.len();
+        self.model.sessions.clone_from(&data.live.sessions);
         let rows = self.model.page(page, turns, items, now());
         let mut rows = self.with_subagents(rows, cx);
         self.model.pending(data, &mut rows);
