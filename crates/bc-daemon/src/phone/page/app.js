@@ -32,8 +32,9 @@ let trouble = "";
 const link = connect(() => new WebSocket(`ws://${location.host}/talk`), { proto: +proto, build }, {
 	async open() {
 		const answer = link.call("watch");
-		write.resume();
-		if (here) follow(here);
+		let lost;
+		write.resume(() => lost);
+		lost = here && follow(here);
 		const all = (await answer)?.Ok?.shell;
 		if (!all) return;
 		connected = true;
@@ -83,6 +84,7 @@ const PUSH = {
 	append: (it) => !opening && it.thread === here && (append(held.get(here), it) || follow(here)),
 };
 
+// Returns whether there was no answer.
 async function follow(thread) {
 	opening = true;
 	const answer = await link.call({ open: { thread } });
@@ -96,6 +98,7 @@ async function follow(thread) {
 		write.load(thread);
 	}
 	later();
+	return !answer;
 }
 
 function route() {

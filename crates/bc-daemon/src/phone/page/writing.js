@@ -67,11 +67,12 @@ export function writing(store, call, id, changed) {
 	// Messages, and messages that are asked back, that nobody said anything about yet.
 	let waiting = load("waiting") ?? [];
 	const settle = () => keep("waiting", waiting.length && waiting);
-	const deliver = async (one) => {
+	// `lost()` says whether the connection ended before the daemon showed what it has now.
+	const deliver = async (one, lost) => {
 		const { thread, what, prompt, again } = one;
 		const { send } = what;
 		const answer = await call(what);
-		if (!answer || answer.Err?.code === "stopping") return;
+		if (!answer || answer.Err?.code === "stopping" || (await lost?.())) return;
 		waiting = waiting.filter((other) => other !== one);
 		const d = draft(thread);
 		// Who asks a second time cannot know who has the message. It is better to have it twice than not at all.
@@ -116,8 +117,8 @@ export function writing(store, call, id, changed) {
 			if (!waiting.some(({ what }) => what.take_back?.request === request)) begin(thread, { take_back: { thread, request } }, prompt);
 		},
 		// The connection is back: first what was on its way. The daemon knows a message that it already has.
-		resume() {
-			for (const one of waiting) deliver(Object.assign(one, { again: true }));
+		resume(lost) {
+			for (const one of waiting) deliver(Object.assign(one, { again: true }), lost);
 		},
 	};
 }

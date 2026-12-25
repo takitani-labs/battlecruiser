@@ -90,6 +90,28 @@ for (const line of ["before", "after"])
       assert.deepEqual(Object.keys(store.data), []);
     });
 
+test("a message that was sent again is on its way until its thread is here", async () => {
+  const [daemon, store] = [new Daemon(), new Storage()];
+  const phone = open(daemon, store);
+  daemon.line = "after";
+  phone.type(7, prompt("Hello"));
+  phone.send(7, 1);
+  await settle();
+  daemon.line = "up";
+  for (const lost of [true, false]) {
+    let opened;
+    const thread = new Promise((done) => (opened = done));
+    phone.resume(() => thread);
+    await settle();
+    assert.equal(phone.waiting(7).length, 1);
+    opened(lost);
+    await settle();
+    assert.equal(phone.waiting(7).length, +lost);
+  }
+  assert.equal(daemon.taken.size, 1);
+  assert.equal(phone.draft(7).mine.text, "");
+});
+
 test("what the daemon refuses comes back, with the reason", async () => {
   const [daemon, store] = [new Daemon(), new Storage()];
   const phone = open(daemon, store);
