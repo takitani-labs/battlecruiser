@@ -749,3 +749,47 @@ fn older_turns_of_another_account_move_nothing_in_sight(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(f.places(cx), before);
 }
+
+#[gpui::test]
+fn older_turns_can_begin_what_the_agent_does_by_itself(cx: &mut TestAppContext) {
+    let own = |first| {
+        let mut page = short_turns(first, 1);
+        page.turns.iter_mut().for_each(|turn| turn.by_agent = true);
+        page.items
+            .retain(|item| matches!(item.content, Content::Text(_)));
+        page
+    };
+    let named = |f: &Fixture, cx: &VisualTestContext| -> Vec<_> {
+        let rows = |v: &Transcript, _: &_| v.rows.iter().map(|row| row.key).collect::<Vec<_>>();
+        let mut keys = f.view.read_with(cx, rows);
+        keys.retain(|key| matches!(key, Key::Agent(_)));
+        keys
+    };
+    let mut page = own(31);
+    page.more = true;
+    let live = Live::default();
+    let (f, cx) = setup(cx, proto::Transcript { page, live });
+    assert_eq!(named(&f, cx), [Key::Agent(TurnId(310))]);
+    let mut next = own(61);
+    f.push(
+        ServerMsg::Change(Change {
+            thread: THREAD,
+            turns: vec![next.turns.remove(0)],
+            items: vec![next.items.remove(0)],
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    assert_eq!(named(&f, cx), [Key::Agent(TurnId(310))]);
+    cx.simulate_keystrokes("home");
+    f.wheel(-46., cx);
+    cx.run_until_parked();
+    let before = f.places(cx);
+    let (id, _) = next_call(&f.sent);
+    f.store
+        .update(cx, |s, cx| s.reply(id, Ok(Reply::Older(own(1))), cx));
+    cx.run_until_parked();
+    assert_eq!(named(&f, cx), [Key::Agent(TurnId(10))]);
+    assert_eq!(f.places(cx), before);
+}

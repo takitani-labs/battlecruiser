@@ -73,12 +73,8 @@ fn build(model: &mut Model, t: &Transcript) -> Vec<Row> {
 }
 
 fn rows(model: &Model, t: &Transcript) -> Vec<Row> {
-    let mut rows = model.page(
-        &t.page.turns,
-        &t.page.items,
-        t.page.turns.last().map(|t| t.id),
-        2000,
-    );
+    let (turns, items) = (t.page.turns.len(), t.page.items.len());
+    let mut rows = model.page(&t.page, 0..turns, 0..items, 2000);
     model.pending(t, &mut rows);
     rows
 }
@@ -288,6 +284,56 @@ fn accounts_notices_agent_and_pending() {
     for (row, pending) in rows[5..].iter().zip(t.live.pending) {
         assert!(matches!(row.kind,Kind::Message{pending:Some(s),..} if s==pending.state));
     }
+}
+
+#[test]
+fn one_piece_of_work_names_the_agent_once() {
+    let own = |turns: i64, gap: Millis, outcome: Outcome| {
+        let mut t = transcript("t");
+        let (turn, item) = (t.page.turns.remove(0), t.page.items.remove(0));
+        let mut at = 0;
+        for n in 0..turns {
+            let id = TurnId(n * 10);
+            let ended = at + 1000;
+            t.page.turns.push(Turn {
+                id,
+                by_agent: true,
+                at,
+                end: Some(End {
+                    at: ended,
+                    outcome: outcome.clone(),
+                }),
+                ..turn.clone()
+            });
+            t.page.items.push(Item {
+                id: ItemId(id.0 + 1),
+                turn: Some(id),
+                ..item.clone()
+            });
+            at = ended + gap;
+        }
+        t
+    };
+    let named = |t: &Transcript| -> Vec<_> {
+        let rows = build(&mut Model::default(), t);
+        rows.iter()
+            .filter_map(|row| match row.key {
+                Key::Agent(id) => Some(id.0),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(named(&own(3000, 59_999, Outcome::Completed)), [0]);
+    assert_eq!(named(&own(3, 60_000, Outcome::Completed)), [0, 10, 20]);
+    assert_eq!(named(&own(3, 0, Outcome::Stopped)), [0, 10, 20]);
+    let failed = Outcome::Failed(Failure::SessionLost);
+    assert_eq!(named(&own(3, 0, failed)), [0, 10, 20]);
+
+    // The person said something between the two, in a turn of its own or in the first.
+    let mut t = own(5, 0, Outcome::Completed);
+    t.page.turns[1].by_agent = false;
+    t.page.items[3].content = Content::User("And now?".into());
+    assert_eq!(named(&t), [0, 20, 40]);
 }
 
 #[test]

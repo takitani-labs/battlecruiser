@@ -7,6 +7,7 @@ use crate::format::{count, counted, tokens, took};
 use bc_proto::*;
 use gpui::SharedString;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 pub type PartId = (ItemId, u32);
@@ -198,22 +199,23 @@ impl Model {
 
     pub fn page(
         &self,
-        turns: &[Turn],
-        items: &[Item],
-        last: Option<TurnId>,
+        page: &Page,
+        turns: Range<usize>,
+        items: Range<usize>,
         now: Millis,
     ) -> Vec<Row> {
         let mut rows = vec![];
-        let mut items = items;
-        for turn in turns {
+        let mut items = &page.items[items];
+        for n in turns {
+            let turn = &page.turns[n];
             let before = items.partition_point(|i| i.id.0 < turn.id.0);
             for item in &items[..before] {
                 self.item(item, &mut rows);
             }
             items = &items[before..];
-            let n = items.iter().take_while(|i| i.turn == Some(turn.id)).count();
-            self.turn(turn, &items[..n], Some(turn.id) == last, now, &mut rows);
-            items = &items[n..];
+            let end = items.iter().take_while(|i| i.turn == Some(turn.id)).count();
+            self.turn(page, n, &items[..end], now, &mut rows);
+            items = &items[end..];
         }
         for item in items {
             self.item(item, &mut rows);

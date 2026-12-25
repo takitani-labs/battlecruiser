@@ -49,12 +49,14 @@ impl Transcript {
                     self.parse(item, false, cx);
                 }
                 self.model.accounts(page);
-                let turns = &page.turns[..(*turns).min(page.turns.len())];
-                let rows = self
-                    .model
-                    .page(turns, older, page.turns.last().map(|t| t.id), now());
+                let turns = (*turns).min(page.turns.len());
+                let rows = self.model.page(page, 0..turns, 0..older.len(), now());
                 let end = self.rows.partition_point(|row| row.before(first));
                 self.replace(0..end, rows);
+                // It may go on with what the agent did by itself in the one before.
+                if let Some(turn) = page.turns.get(turns).filter(|turn| turn.by_agent) {
+                    self.build(Some(turn.id), cx);
+                }
                 cx.notify();
                 return;
             }
@@ -279,12 +281,9 @@ impl Transcript {
                 page.items.partition_point(|i| i.id.0 < id.0),
             )
         });
-        let mut rows = self.model.page(
-            &page.turns[turn..],
-            &page.items[first..],
-            page.turns.last().map(|t| t.id),
-            now(),
-        );
+        let turns = turn..page.turns.len();
+        let items = first..page.items.len();
+        let mut rows = self.model.page(page, turns, items, now());
         self.model.pending(data, &mut rows);
         if start == 0
             && let Some(why) = open.missing()
