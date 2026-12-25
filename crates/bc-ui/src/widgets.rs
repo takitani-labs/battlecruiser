@@ -123,9 +123,6 @@ pub fn row_icon(path: &'static str, cx: &App) -> Div {
         .child(icon)
 }
 
-/// What stands where the name of a branch would.
-pub const NO_BRANCH: &str = "No branch";
-
 /// The height of a row in a list that opens over the window.
 pub const ROW: f32 = HEIGHT;
 

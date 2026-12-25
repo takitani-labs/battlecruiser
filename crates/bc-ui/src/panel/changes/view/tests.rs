@@ -70,6 +70,7 @@ fn what_a_diff_cannot_show_is_said() {
         file,
         gone: false,
         lines: None,
+        ends: false,
         failed: None,
     };
     for (kind, note) in [
@@ -126,6 +127,7 @@ fn what_is_cut_or_empty_is_said(cx: &mut gpui::TestAppContext) {
             file: file(kind, "a"),
             gone: false,
             lines: Some((part, diff)),
+            ends: false,
             failed: None,
         })
     };

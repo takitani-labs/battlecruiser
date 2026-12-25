@@ -271,7 +271,7 @@ impl Threads {
                     .gap(px(4.))
                     .t12()
                     .text_color(p.text_3)
-                    .children(thread.worktree.is_some().then(|| {
+                    .children(thread.worktree.as_ref().filter(|w| !w.removed).map(|_| {
                         div()
                             .debug_selector(move || format!("worktree of {}", id.0))
                             .child(icon("bc/worktree.svg", 12., p.text_3))

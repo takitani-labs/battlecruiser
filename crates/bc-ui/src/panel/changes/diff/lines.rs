@@ -1,5 +1,5 @@
 use crate::theme::{ADVANCE, GUTTER, LINE, MONO, MONO_FONT, Palette};
-use crate::transcript::body::{Body, Content, Line};
+use crate::transcript::body::{Body, Content, Line, RETURN};
 use crate::transcript::{NUMBER, SIGN, colours, visible_line};
 use bc_proto::Format;
 use gpui::{
@@ -12,6 +12,8 @@ pub struct Lines {
     body: Body,
     /// Of the longest number.
     digits: usize,
+    /// Each line that is gone is in its place again, and only ends in another way.
+    pub only_ends: bool,
 }
 
 /// What shows of the text of a line.
@@ -80,6 +82,18 @@ impl Row {
     }
 }
 
+fn only_ends(body: &Body) -> bool {
+    let side = |sign| {
+        body.rows.iter().filter_map(move |row| match row.as_ref() {
+            Content::Text(line) if line.sign == Some(sign) => Some(line),
+            _ => None,
+        })
+    };
+    let gone = side('-').map(|line| (line.old, line.text.get(1..), !line.returns));
+    let new = side('+').map(|line| (line.new, line.text.get(1..), line.returns));
+    side('+').next().is_some() && gone.eq(new)
+}
+
 impl Lines {
     /// Not where the window is drawn: there can be very many.
     pub fn read(text: String) -> Self {
@@ -90,7 +104,12 @@ impl Lines {
         });
         let digits = numbers.flatten().max().map_or(1, |n| n.to_string().len());
         let digits = digits.max((NUMBER / ADVANCE).round() as usize);
-        Self { body, digits }
+        let only_ends = only_ends(&body);
+        Self {
+            body,
+            digits,
+            only_ends,
+        }
     }
 
     pub fn source(&self) -> &str {
@@ -173,8 +192,12 @@ impl Lines {
             background_color: ground(piece.start),
             ..run(piece.len(), p.text)
         });
-        let runs: Vec<_> = runs.collect();
-        let text = line.text.get(part.clone())?.to_owned();
+        let mut runs: Vec<_> = runs.collect();
+        let mut text = line.text.get(part.clone())?.to_owned();
+        if line.returns && part.end == line.text.len() {
+            text.push_str(RETURN);
+            runs.push(run(RETURN.len(), p.text_3));
+        }
         Some(Shown {
             text: shape(text, &runs, window),
             from: part.start,
@@ -241,4 +264,21 @@ fn a_line_is_cut_where_its_ground_changes() {
     assert_eq!(cut(5..8, 2..6, 0..100), [1, 2]);
     assert_eq!(cut(5..8, 0..2, 9..12), [3]);
     assert!(cut(0..0, 0..0, 0..3).is_empty());
+}
+
+#[test]
+fn only_the_ends_of_lines_are_others() {
+    let only = |lines: &str| Lines::read(format!("@@ -1,9 +1,9 @@\n{lines}")).only_ends;
+    assert!(only("-a\r\n-b\r\n+a\n+b\n same\n-c\n+c\r\n"));
+    for other in [
+        " same\r\n",
+        "+a\r\n",
+        "-a\r\n+a \n",
+        "-a\r\n-b\r\n+a\n",
+        "-a\r\n-b\n+a\n+b\n",
+        // It went to another place.
+        "-a\r\n same\n+a\n",
+    ] {
+        assert!(!only(other), "{other:?}");
+    }
 }

@@ -220,3 +220,27 @@ fn horizontal_scroll_reaches_the_end_and_clamps_after_resize_and_replacement(
         px(91.)
     );
 }
+
+#[gpui::test]
+fn a_carriage_return_is_drawn_and_not_copied(cx: &mut TestAppContext) {
+    let text = "@@ -1,2 +1,2 @@\n same\r\n-one\n+one\r\n";
+    for (text, drawn) in [(text.to_owned(), true), (text.replace('\r', ""), false)] {
+        let mut t = data("");
+        t.page.items[0] = Item {
+            parts: vec![part(Format::Diff, &text)],
+            ..call()
+        };
+        let (f, cx) = setup(cx, t);
+        cx.simulate_keystrokes("home enter");
+        f.body(0, &text, cx);
+        assert_eq!(cx.debug_bounds("return").is_some(), drawn);
+        let last = Key::Body((ITEM, 0), 3);
+        let from = f.view.read_with(cx, |v, _| v.frame.position(last, 1));
+        let end = from + point(px(300.), px(0.));
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        cx.simulate_keystrokes("ctrl-c");
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "one");
+    }
+}

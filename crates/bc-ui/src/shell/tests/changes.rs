@@ -603,6 +603,37 @@ fn a_worktree_is_removed_at_once_or_the_daemon_says_why_not(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn why_a_removed_worktree_cannot_be_read_stands_alone(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE);
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    app.has(worktree("x", true), cx);
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("removed").is_some());
+    key(cx, "ctrl-r");
+    app.fails(app.asks_all(), "The worktree of this thread is gone.", cx);
+    assert!(cx.debug_bounds("failed").is_some());
+    // It says that the next message brings the folder back.
+    assert!(cx.debug_bounds("removed").is_none());
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    assert!(cx.debug_bounds("removed").is_some());
+}
+
+#[gpui::test]
+fn it_says_when_everything_is_committed(cx: &mut TestAppContext) {
+    let (app, cx) = with(cx, vec![changed("a")]);
+    assert!(cx.debug_bounds("committed").is_none());
+    key(cx, "ctrl-r");
+    let committed = All {
+        files: vec![changed("a")],
+        committed: true,
+        ..All::default()
+    };
+    app.reply(app.asks_all(), Reply::Changes(Some(committed)), cx);
+    assert!(cx.debug_bounds("committed").is_some());
+}
+
+#[gpui::test]
 fn the_buttons_can_be_reached_and_pressed_with_keys(cx: &mut TestAppContext) {
     let (app, cx) = with(cx, vec![changed("a"), changed("b")]);
     app.has(worktree("x", false), cx);
@@ -681,6 +712,10 @@ fn the_header_and_the_sidebar_show_a_worktree(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("worktree of 1").is_some());
     assert!(cx.debug_bounds("worktree of 2").is_none());
     assert!(cx.debug_bounds("path").unwrap().size.width < path);
+    // Which threads still have a folder shows in the sidebar.
+    app.has(worktree("x", true), cx);
+    assert!(cx.debug_bounds("branch").is_some());
+    assert!(cx.debug_bounds("worktree of 1").is_none());
     // The branch has what the title leaves.
     app.has(worktree(&"a-branch-that-goes-on-".repeat(20), false), cx);
     assert_eq!(cx.debug_bounds("title").unwrap().size.width, title);

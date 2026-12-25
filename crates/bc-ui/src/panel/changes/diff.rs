@@ -168,7 +168,10 @@ impl Diff {
         let shown = (self.lines).text(row, self.left, &(0..0), window, cx.palette())?;
         let x = to.x - bounds.left() - shown.x;
         let inside = x >= px(0.) && x < shown.text.width();
-        (near || inside).then(|| (row, shown.from + shown.text.closest_index_for_x(x)))
+        // What stands for the end of a line is no part of its text.
+        let len = self.lines.get(row)?.text.len();
+        let at = (shown.from + shown.text.closest_index_for_x(x)).min(len);
+        (near || inside).then_some((row, at))
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -339,6 +342,12 @@ impl Diff {
 
     pub fn drawn(&self) -> usize {
         self.drawn
+    }
+
+    /// The text of a line as it is drawn.
+    pub fn text(&self, row: usize, window: &Window, cx: &App) -> String {
+        let shown = (self.lines).text(row, self.left, &(0..0), window, cx.palette());
+        shown.unwrap().text.text.to_string()
     }
 
     /// Where the pointer has to be for this place in the text.

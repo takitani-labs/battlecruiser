@@ -1,6 +1,6 @@
 use super::{AGENT, Draw};
 use crate::theme::{ADVANCE, COLUMN, CONTROL, LINE, Palette, SMALL, UI_FONT};
-use crate::transcript::body::Line;
+use crate::transcript::body::{Content, Line, RETURN};
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind};
 use crate::widgets::Type as _;
@@ -272,10 +272,19 @@ impl Draw<'_, '_> {
         let left = (offset / px(advance)) as usize;
         let text = self.row.text().get(base..).unwrap_or_default();
         let (range, origin) = visible_line(text, left, 128);
-        let line = self
+        let whole = range.end == text.len();
+        let mut line = self
             .range(base + range.start..base + range.end)
             .flex_none()
             .whitespace_nowrap();
+        if let Kind::Part { content, .. } = &self.row.kind
+            && matches!(content.as_ref(), Content::Text(line) if line.returns)
+            && whole
+        {
+            let end = div().debug_selector(|| "return".into());
+            let end = end.text_color(self.p.text_3).child(RETURN);
+            line = div().flex_none().flex().child(line).child(end);
+        }
         self.sideways(
             key,
             px(columns as f32 * advance),

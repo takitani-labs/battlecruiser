@@ -1,12 +1,22 @@
 use super::*;
-use crate::format::short_path;
+use crate::format::{branch, short_path};
 use crate::theme::BAR;
-use crate::widgets::{NO_BRANCH, avatar};
+use crate::widgets::avatar;
+use bc_proto::{Project, Worktree};
 
 /// The most that the name of a project takes from the title.
 const PROJECT: f32 = 180.;
 /// With less than this a path or a branch says nothing.
 const PATH: f32 = 80.;
+
+/// The folder that a thread works in.
+fn place(worktree: Option<&Worktree>, project: Option<&Project>) -> Option<String> {
+    match worktree {
+        Some(worktree) if worktree.removed => Some("Worktree removed".into()),
+        Some(worktree) => Some(short_path(&worktree.folder)),
+        None => project.map(|project| short_path(&project.path)),
+    }
+}
 
 impl Shell {
     /// Over the open thread, and over the panel too.
@@ -19,7 +29,7 @@ impl Shell {
         let thread = store.thread(id);
         let project = thread.and_then(|t| store.project(t.project));
         let worktree = thread.and_then(|t| t.worktree.as_ref());
-        let folder = worktree.map(|w| &w.folder).or(project.map(|p| &p.path));
+        let path = place(worktree, project);
         let title = div()
             .min_w_0()
             .max_w_full()
@@ -49,7 +59,6 @@ impl Shell {
                     .child(t.title.clone())
             }))
             .children(worktree.map(|worktree| {
-                let branch = worktree.branch.as_deref().unwrap_or(NO_BRANCH);
                 div()
                     .debug_selector(|| "branch".into())
                     // What the title leaves. A title that shrinks with it loses a word for a fraction of a pixel.
@@ -62,7 +71,7 @@ impl Shell {
                     .t12()
                     .text_color(p.text_2)
                     .child(icon("bc/worktree.svg", 14., p.text_2))
-                    .child(div().cut().child(branch.to_owned()))
+                    .child(div().cut().child(branch(worktree).to_owned()))
             }));
         // It has a second line, out of sight, for the path when there is no room for it.
         let names = div()
@@ -74,7 +83,7 @@ impl Shell {
             .flex_wrap()
             .gap_x(px(12.))
             .child(title.h_full())
-            .children(folder.map(|folder| {
+            .children(path.map(|path| {
                 div()
                     .debug_selector(|| "path".into())
                     .h_full()
@@ -85,7 +94,7 @@ impl Shell {
                     .justify_end()
                     .t12()
                     .text_color(p.text_3)
-                    .child(div().cut().child(short_path(folder)))
+                    .child(div().cut().child(path))
             }));
         let buttons: Vec<_> = self.tab_buttons(cx).collect();
         let header = div()
@@ -105,4 +114,19 @@ impl Shell {
             });
         Some(header)
     }
+}
+
+#[test]
+fn a_folder_that_is_gone_is_not_shown() {
+    let project = super::tests::project(1, "studio");
+    let worktree = |removed| Worktree {
+        branch: None,
+        base: None,
+        folder: "/work/studio--worktrees/x".into(),
+        removed,
+    };
+    let place = |worktree: Option<Worktree>| place(worktree.as_ref(), Some(&project)).unwrap();
+    assert_eq!(place(None), "/work/studio");
+    assert_eq!(place(Some(worktree(false))), "/work/studio--worktrees/x");
+    assert_eq!(place(Some(worktree(true))), "Worktree removed");
 }

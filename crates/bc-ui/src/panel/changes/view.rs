@@ -1,8 +1,8 @@
 use super::{Changes, Found, Open};
-use crate::format::{bytes, count, counted};
+use crate::format::{self, bytes, count, counted};
 use crate::keys::{self, context};
 use crate::theme::{CONTROL, GUTTER, HEIGHT, Palette, Themed as _};
-use crate::widgets::{Look, Move, NO_BRANCH, Type as _, action, button, icon, ring};
+use crate::widgets::{Look, Move, Type as _, action, button, icon, ring};
 use bc_proto::{ChangeKind, Changed, ChangedFile, FilePath, Worktree};
 use gpui::{
     AnyView, Context, Div, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
@@ -104,6 +104,7 @@ pub(super) fn notes(open: &Open) -> String {
         ChangeKind::Submodule => {
             "It is a repository of its own. Only its commit counts here.".into()
         }
+        _ if open.ends => "Only the ends of its lines have changed.".into(),
         ChangeKind::Moved if none => "Nothing in it has changed.".into(),
         _ if none => "There are no lines in it.".into(),
         _ => String::new(),
@@ -156,6 +157,10 @@ impl Changes {
                     .child(div().flex_none().medium().text_color(p.text).child(files))
                     .child(div().cut().child(since(self.worktree.as_ref())))
                     .child(lines(all.lines, p).pl(px(8.)))
+                    .when(all.committed, |d| {
+                        let word = div().cut().pl(px(8.)).child("Everything is committed");
+                        d.child(word.debug_selector(|| "committed".into()))
+                    })
             }
             _ if self.failed.is_some() => text.text_color(p.fault).child(self.sentence()),
             _ => text.child(self.sentence()),
@@ -182,13 +187,12 @@ impl Changes {
     fn branch(&self, worktree: &Worktree, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let line = div().min_h(px(HEIGHT)).flex().items_center().gap(px(8.));
-        let branch = worktree.branch.as_ref();
         if worktree.removed {
             let text = div().flex_1().min_w_0().py(px(4.)).child(removed(worktree));
             return line.child(text.debug_selector(|| "removed".into()));
         }
-        let known = branch.is_some();
-        let name = branch.map_or(NO_BRANCH, |branch| branch).to_owned();
+        let known = worktree.branch.is_some();
+        let name = format::branch(worktree).to_owned();
         let name = div().cut().medium().text_color(p.text).child(name);
         let from = worktree.base.as_ref().filter(|_| known);
         let from = from.map(|base| format!("from {base}"));
@@ -216,6 +220,9 @@ impl Changes {
 
     fn head(&self, cx: &Context<Self>) -> Div {
         let p = cx.palette();
+        // Why it failed says what became of a folder that is gone.
+        let worktree = self.worktree.as_ref();
+        let worktree = worktree.filter(|w| !w.removed || self.failed.is_none());
         // Without files it stands in the place of their number.
         let failed = self.failed.clone().filter(|_| !self.files().is_empty());
         let fault = |name: &'static str, why: String| {
@@ -236,7 +243,7 @@ impl Changes {
             .text_color(p.text_2)
             .child(self.summary(cx))
             .children(failed.map(|why| fault("failed", why)))
-            .children(self.worktree.as_ref().map(|w| self.branch(w, cx)))
+            .children(worktree.map(|w| self.branch(w, cx)))
             .children(self.refused.clone().map(|why| fault("refused", why)))
     }
 

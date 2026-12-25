@@ -77,13 +77,10 @@ impl Pane {
         let makes = |local: &super::Local| {
             local.draft.sending().is_some() && local.start.in_worktree() == Some(true)
         };
-        matches!(self.showing, Some(Showing::New(_))) && self.current().is_some_and(makes)
+        self.current().is_some_and(makes)
     }
 
     pub(super) fn start(&self, cx: &Context<Self>) -> Option<Div> {
-        let Some(Showing::New(_)) = self.showing else {
-            return None;
-        };
         let (path, label) = match self.current()?.start.in_worktree()? {
             true => ("bc/worktree.svg", "New worktree"),
             false => ("icons/folder.svg", "Project folder"),

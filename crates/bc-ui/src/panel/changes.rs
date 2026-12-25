@@ -61,6 +61,8 @@ struct Open {
     /// The list does not have it any more.
     gone: bool,
     lines: Option<(Part, Entity<Diff>)>,
+    /// Nothing but the ends of lines has changed.
+    ends: bool,
     /// Why there are no newer lines.
     failed: Option<String>,
 }
@@ -315,10 +317,17 @@ impl Changes {
         if open.failed.take().is_some() {
             cx.notify();
         }
+        open.ends = part.bytes == part.total && lines.only_ends;
         match &mut open.lines {
-            Some((_, diff)) if diff.read(cx).source() == lines.source() => return,
             Some((known, diff)) => {
-                *known = part;
+                // Of a diff that is cut there can be more, and here the same.
+                if *known != part {
+                    *known = part;
+                    cx.notify();
+                }
+                if diff.read(cx).source() == lines.source() {
+                    return;
+                }
                 diff.update(cx, |diff, cx| diff.replace(lines, cx));
             }
             none => *none = Some((part, cx.new(|_| Diff::new(lines)))),
@@ -371,6 +380,7 @@ impl Changes {
             file,
             gone: false,
             lines: None,
+            ends: false,
             failed: None,
         });
         self.ask(What::Diff, cx);

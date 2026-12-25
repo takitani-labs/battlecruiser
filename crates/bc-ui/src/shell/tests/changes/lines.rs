@@ -154,3 +154,63 @@ fn a_hidden_diff_does_not_go_on_with_a_drag(cx: &mut TestAppContext) {
     wait(cx, Duration::from_secs(1));
     assert_eq!(top(cx), before);
 }
+
+#[gpui::test]
+fn a_diff_that_is_cut_says_how_much_there_is_now(cx: &mut TestAppContext) {
+    let (app, cx) = with(cx, vec![changed("a")]);
+    key(cx, "enter");
+    let cut = |total| match diff("@@ -1 +1 @@\n-one\r\n+one\n") {
+        Reply::Diff { part, text } => Reply::Diff {
+            part: Part { total, ..part },
+            text,
+        },
+        _ => panic!(),
+    };
+    app.reply(app.asks_for("a"), cut(9 << 20), cx);
+    let says = |app: &Fixture, cx: &VisualTestContext| app.see(cx, Changes::open).unwrap().1;
+    assert_eq!(
+        says(&app, cx),
+        "Cut: the first 23 bytes of 9.0 MB are here."
+    );
+    let drawn = |cx: &mut VisualTestContext| cx.debug_bounds("next-file").is_some();
+    key(cx, "ctrl-r");
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    let before = FRAMES.get();
+    app.reply(app.asks_for("a"), cut(12 << 20), cx);
+    assert_eq!(
+        says(&app, cx),
+        "Cut: the first 23 bytes of 12.0 MB are here."
+    );
+    assert!(FRAMES.get() > before && drawn(cx));
+}
+
+#[gpui::test]
+fn the_ends_of_lines_show_and_are_not_copied(cx: &mut TestAppContext) {
+    let (app, cx) = with(cx, vec![changed("a")]);
+    key(cx, "enter");
+    let text = "@@ -1,2 +1,2 @@\n same\r\n-one\r\n+one\n";
+    app.reply(app.asks_for("a"), diff(text), cx);
+    let says = app.see(cx, Changes::open).unwrap().1;
+    assert_eq!(says, "Only the ends of its lines have changed.");
+    let lines = app.lines(cx);
+    cx.update(|window, cx| {
+        let text = |row| lines.read(cx).text(row, window, cx);
+        assert_eq!([1, 2, 3].map(text), ["same", "one\u{240d}", "one"]);
+    });
+    let from = cx.update(|window, cx| lines.read(cx).place(2, 1, window, cx));
+    let end = from + point(px(300.), px(0.));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    let selected = lines.read_with(cx, |diff, _| diff.selection());
+    assert_eq!(selected.unwrap(), "one");
+    // Beside the end there is nothing to select.
+    cx.simulate_mouse_down(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(26.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    assert_eq!(lines.read_with(cx, |diff, _| diff.selection()), None);
+}

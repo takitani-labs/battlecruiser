@@ -5,6 +5,8 @@ use gpui::SharedString;
 use std::{ops::Range, sync::Arc};
 
 pub const PREVIEW: usize = 40;
+/// Stands for a carriage return, which nobody sees.
+pub const RETURN: &str = "\u{240d}";
 
 #[derive(Debug, PartialEq)]
 pub enum Content {
@@ -21,6 +23,8 @@ pub struct Line {
     pub sign: Option<char>,
     pub change: Option<Range<usize>>,
     pub continued: bool,
+    /// It was added or removed, and a carriage return ends it.
+    pub returns: bool,
 }
 
 pub struct Body {
@@ -58,7 +62,7 @@ impl Body {
                 .map(|line| {
                     let text = &line.text[usize::from(line.sign.is_some())..];
                     if let Some((_, cols)) = columns(text).last() {
-                        width = width.max(cols);
+                        width = width.max(cols + usize::from(line.returns));
                     }
                     Arc::new(Content::Text(line))
                 })
@@ -122,7 +126,8 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
         Format::Source { from } => Some(u64::from(from)),
         _ => None,
     };
-    for line in source.lines() {
+    for whole in source.split_inclusive('\n') {
+        let line = whole.lines().next().unwrap_or_default();
         let mut sign = None;
         if kind == Format::Diff {
             if let Some(rest) = line.strip_prefix("@@ ") {
@@ -141,6 +146,7 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
                 sign,
                 change: None,
                 continued,
+                returns: matches!(sign, Some('+' | '-')) && whole.ends_with("\r\n"),
                 old: if matches!(sign, Some('-' | ' ')) {
                     take(&mut old)
                 } else {
