@@ -1,7 +1,8 @@
 //! Who gets in, and what they get. Whoever is in can make agents run commands, so everything is refused unless it is
 //! known to be right.
 
-use super::{Place, call, page, tailnet};
+use super::page::{self, Answer, guard};
+use super::{Place, call, tailnet};
 use crate::core::phones::{AtDoor, Paired, hash, hash_code};
 use crate::core::{Client, Input, Token, error};
 use crate::hub::{Incoming, Sender};
@@ -9,7 +10,7 @@ use crate::socket::Peer;
 use bc_proto::{ClientMsg, ErrorCode, PROTO, PhoneId, ServerMsg, encode};
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::{BodyExt as _, Full, Limited};
-use hyper::body::{Bytes, Incoming as Body};
+use hyper::body::Incoming as Body;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -44,8 +45,6 @@ const SILENCE: Duration = Duration::from_secs(30);
 
 /// Windows count from 1.
 static NEXT: AtomicU64 = AtomicU64::new(1 << 63);
-
-type Answer = Response<Full<Bytes>>;
 
 #[derive(Clone)]
 pub struct Door {
@@ -315,7 +314,9 @@ impl Door {
         let (mut write, mut read) = socket.split();
         let mut next = async || loop {
             match read.next().await? {
-                Ok(Message::Text(text)) => return serde_json::from_str::<ClientMsg>(&text).ok(),
+                Ok(Message::Text(text)) => {
+                    return serde_json::from_slice::<ClientMsg>(text.as_bytes()).ok();
+                }
                 Ok(Message::Ping(_) | Message::Pong(_)) => {}
                 _ => return None,
             }
@@ -409,34 +410,6 @@ fn kept(known: &page::File, build: &str) -> Answer {
     let mut answer = file(known, build);
     let keep = HeaderValue::from_static("private, max-age=31536000, immutable");
     answer.headers_mut().insert(header::CACHE_CONTROL, keep);
-    answer
-}
-
-/// What every answer says to the browser. `host` is ours, or empty.
-fn guard(mut answer: Answer, host: &str) -> Answer {
-    // Some browsers do not count a WebSocket as 'self'.
-    let policy = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; \
-         connect-src 'self' ws://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
-         require-trusted-types-for 'script'; trusted-types 'none'"
-    );
-    let headers = answer.headers_mut();
-    if let Ok(policy) = HeaderValue::try_from(policy) {
-        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-    }
-    for (name, value) in [
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "no-referrer"),
-        (header::X_FRAME_OPTIONS, "DENY"),
-        (
-            header::HeaderName::from_static("cross-origin-resource-policy"),
-            "same-origin",
-        ),
-    ] {
-        headers.insert(name, HeaderValue::from_static(value));
-    }
-    let nothing = HeaderValue::from_static("no-store");
-    headers.entry(header::CACHE_CONTROL).or_insert(nothing);
     answer
 }
 
