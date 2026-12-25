@@ -281,15 +281,16 @@ fn item(dice: &mut Dice, id: i64, turn: Option<i64>) -> Item {
 
 fn turn(dice: &mut Dice, id: i64) -> Turn {
     let outcomes = outcomes(dice);
+    let took = *dice.pick(&[9_000, 9_000_000]);
     let end = End {
-        at: id * 1000 + dice.roll(9_000_000) as i64,
+        at: id * 10_000 + dice.roll(took) as i64,
         outcome: dice.pick(&outcomes).clone(),
     };
     Turn {
         id: TurnId(id),
         account: AccountId(1 + dice.roll(2) as i64),
-        by_agent: dice.roll(5) == 0,
-        at: id * 1000,
+        by_agent: dice.roll(3) == 0,
+        at: id * 10_000,
         end: (dice.roll(6) > 0).then_some(end),
     }
 }
@@ -307,7 +308,8 @@ fn transcript_of(dice: &mut Dice, from: i64, count: u64) -> Transcript {
         let owner = id;
         turns.push(turn(dice, id));
         id += 1;
-        for _ in 0..dice.roll(12) {
+        let most = *dice.pick(&[1, 12, 12]);
+        for _ in 0..dice.roll(most) {
             items.push(item(dice, id, Some(owner)));
             id += 1 + dice.roll(2) as i64;
         }
@@ -341,7 +343,7 @@ pub fn transcripts() -> Value {
                         "live": (dice.roll(3) == 0).then(|| to_value(Live::default()).unwrap()),
                     }})
                 }
-                2 | 3 => {
+                2 | 3 if !held.page.items.is_empty() => {
                     let target = dice.pick(&held.page.items).clone();
                     let size = match &target.content {
                         Content::Text(text) | Content::Thinking(text) => text.len() as u64,
@@ -432,7 +434,7 @@ fn plain(rows: &[Row], names: &Model) -> Vec<Value> {
 pub fn rows() -> Value {
     let mut dice = Dice(31);
     let mut all = vec![];
-    for round in 0..120 {
+    for round in 0..300 {
         let mut held = transcript_of(&mut dice, 100, 1 + round % 4);
         if round % 3 == 0 {
             let pending = |(i, state)| Pending {

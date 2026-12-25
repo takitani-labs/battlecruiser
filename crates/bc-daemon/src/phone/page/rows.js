@@ -27,10 +27,10 @@ export function rows({ page, live }, view) {
 	};
 	let last, own;
 	for (const turn of page.turns) {
-		const between = until(({ id }) => id >= turn.id);
-		for (const item of between) single(item, view, add);
+		const gap = until(({ id }) => id >= turn.id);
+		for (const item of gap) single(item, view, add);
 		// Some agents do one piece of work by themselves in several turns, and the first names them.
-		const goesOn = last?.by_agent && last.end?.outcome === "completed" && turn.at - last.end.at < 60000 && ![...own, ...between].some(({ content }) => content.user);
+		const goesOn = last?.by_agent && last.end?.outcome === "completed" && turn.at - last.end.at < 60000 && ![...own, ...gap].some(({ content }) => content.user);
 		own = until((item) => item.turn !== turn.id);
 		whole((last = turn), goesOn, own, view, add);
 	}
@@ -45,7 +45,7 @@ function single(item, view, add) {
 	if (user) add(`m${id}`, "message", { prompt: user });
 	else if (tool) add(`c${id}`, "call", { item });
 	else if (notice?.said) add(`n${id}`, "said", notice.said);
-	else if (notice) add(`n${id}`, "divider", { text: told(notice, view) });
+	else if (notice) add(`n${id}`, "divider", { text: noted(notice, view) });
 	else if ((text ?? thinking) === undefined) add(`n${id}`, "divider", { text: unknown(content) });
 	else if (!isEmpty(item)) {
 		const detail = (thinking ?? "").slice(0, 512).split(/\r?\n/)[0].replace(/^\*+|\*+$/g, "");
@@ -53,7 +53,7 @@ function single(item, view, add) {
 	}
 }
 
-function told(notice, view) {
+function noted(notice, view) {
 	const { switched, compacted } = notice;
 	if (switched) return `Switched from ${view.account(switched.from).name} to ${view.account(switched.to).name}`;
 	if (!compacted) return unknown(notice);
@@ -111,7 +111,7 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add) {
 	if (outcome !== "failed") return;
 	const { failed } = end.outcome;
 	const say = FAILURES[kind(failed)] ?? (() => ["The turn failed", ""]);
-	const [title, text, detail] = say(failed[kind(failed)], { name, agent, elapsed, now: view.now });
+	const [title, text, detail] = say(failed[kind(failed)], { name, agent, elapsed, told: all.length, now: view.now });
 	add(`f${id}`, "failure", { title, text, detail, mark: failed.limit ? "limit" : "failed" });
 }
 
@@ -131,9 +131,9 @@ const FAILURES = {
 		`There is nothing to run at ${path}. Install ${agent}, then send your message again.`,
 	],
 	no_folder: ({ path }) => [`The folder ${path} is gone`, "You can read this thread. Put the folder back to go on."],
-	signed_out: ({ command }, { name, agent }) => [
+	signed_out: ({ command }, { name, agent, told }) => [
 		`${name} is not signed in`,
-		`Run this in a terminal, then send Continue. ${agent} has your message already.`,
+		told ? `Run this in a terminal, then send Continue. ${agent} has your message already.` : "If you are online, run this in a terminal, then send your message again.",
 		command,
 	],
 	limit({ name: limit, until }, { name, agent, now }) {
