@@ -432,8 +432,8 @@ impl Pane {
             Some(Outcome::Failed(Failure::SignedOut { .. })) => told,
             _ => false,
         };
-        let goes_on = failed
-            && (self.conversation(cx)).is_some_and(|t| Knows::of(t, account, store) == Knows::All);
+        let knows = self.conversation(cx).map(|t| Knows::of(t, account, store));
+        let goes_on = failed && matches!(knows, Some(Knows::All | Knows::Perhaps));
         let local = self.local.entry(place).or_default();
         let Place::Thread(thread) = place else {
             local.fallback = fallback;

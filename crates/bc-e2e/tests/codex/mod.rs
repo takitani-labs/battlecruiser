@@ -122,15 +122,27 @@ fn never_seen_for_real_a_conversation_refused_elsewhere_goes_on_where_it_was() {
     let (mut home, mut w) = start("resume_before");
     w.ended();
     process_ended(&home, 1);
-    for (count, account, home_of, fixture, end) in [
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    assert!(shell.accounts.iter().all(|account| account.shares));
+    for (count, account, home_of, fixture, end, kept) in [
         (
             2,
             2,
             CLIENT,
             "other_account_refused",
             Outcome::Failed(Failure::NoSession),
+            &["m2"][..],
         ),
-        (3, 1, PERSONAL, "account_back", Outcome::Completed),
+        (
+            3,
+            1,
+            PERSONAL,
+            "account_back",
+            Outcome::Completed,
+            &["m2", "m3", "Back again."],
+        ),
     ] {
         home.write(&format!("{home_of}/fixture"), fixture);
         w.call(Call::Configure {
@@ -138,7 +150,11 @@ fn never_seen_for_real_a_conversation_refused_elsewhere_goes_on_where_it_was() {
             config: config(account),
         });
         w.call(send(count, account));
-        assert_eq!(outcome(&w.ended()), &end);
+        let t = w.ended();
+        assert_eq!(outcome(&t), &end);
+        // The first account keeps the conversation. Codex had the message by then, so it stays in the thread.
+        assert_eq!(t.live.sessions, [AccountId(1)]);
+        assert_eq!(said(&t)[2..], *kept);
         process_ended(&home, usize::try_from(count).unwrap());
     }
     let resumed = told(&home, PERSONAL, "thread/resume").remove(0);

@@ -445,7 +445,7 @@ pub fn world(
         id: AccountId(i as i64 + 1),
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
-        shares: *agent == "Claude",
+        shares: ["Claude", "Codex"].contains(agent),
         name: name.to_string(),
         home: format!("/home/me/.{}-profiles/{name}", agent.to_lowercase()),
         present: *name != "team-max",

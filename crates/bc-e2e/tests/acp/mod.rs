@@ -219,7 +219,7 @@ fn a_thread_that_comes_back_to_an_agent_goes_on_where_that_was() {
     let Reply::Shell(shell) = w.call(Call::Watch) else {
         panic!()
     };
-    // The accounts of Claude alone share what they know.
+    // Among these only the account of Claude can go on with what another one had.
     let shares: Vec<_> = shell.accounts.iter().map(|a| a.shares).collect();
     assert_eq!(shares, [true, false, false, false, false, false, false]);
     w.start(&home);

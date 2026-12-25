@@ -3,7 +3,7 @@
 use super::*;
 use bc_proto::{Content, End, Failure, Item, ItemId, Outcome, Status};
 
-/// Two of Claude, two of Kimi, one of Grok and two of Codex. Only those of Claude share what they know.
+/// Two of Claude, two of Kimi, one of Grok and two of Codex. Those of Claude and of Codex share what they know.
 fn world() -> Shell {
     let mut shell = shell();
     let accounts = [
@@ -22,7 +22,7 @@ fn world() -> Shell {
             id: AccountId(id),
             engine: agent.to_lowercase(),
             agent: agent.into(),
-            shares: agent == "Claude",
+            shares: ["Claude", "Codex"].contains(&agent),
             name: name.into(),
             ..any.clone()
         })
@@ -114,7 +114,15 @@ fn a_change_of_account_says_what_the_next_agent_knows(cx: &mut TestAppContext) {
         (&[1, 3], &[1, 3], 6, codex),
         (&[1, 3, 6], &[3, 1, 6], 1, claude),
         (&[6, 1], &[1, 6], 6, codex),
-        (&[6], &[6], 7, &only.replace("Kimi", "Codex")),
+        // Nobody has seen yet that the conversation goes with it.
+        (&[6], &[6], 7, "The next message runs on Codex client."),
+        // It was refused there, and this one has it.
+        (
+            &[6, 7],
+            &[6],
+            6,
+            "The next message runs on Codex personal. The conversation goes with it.",
+        ),
         // The account that has it is chosen again after another tried.
         (
             &[3, 4],
@@ -183,6 +191,7 @@ fn continue_is_offered_only_to_who_knows_what(cx: &mut TestAppContext) {
         (&limit, 1, 3, true, ""),
         (&limit, 3, 1, true, ""),
         (&limit, 3, 4, true, ""),
+        (&limit, 6, 7, true, "Continue."),
         (&out, 1, 2, true, "Continue."),
         // It never got the message.
         (&out, 1, 2, false, ""),
@@ -190,7 +199,7 @@ fn continue_is_offered_only_to_who_knows_what(cx: &mut TestAppContext) {
         (&Outcome::Completed, 1, 2, true, ""),
         (&limit, 1, 1, true, ""),
     ] {
-        let mut t = thread_of(&[from], &[1, 3], outcome.clone());
+        let mut t = thread_of(&[from], &[1, 3, 6], outcome.clone());
         if told {
             t.page.items.push(message(10));
         }

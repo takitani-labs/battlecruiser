@@ -20,9 +20,9 @@ impl Engine for Codex {
         "Codex"
     }
 
-    /// Another account can be refused the reasoning, which is encrypted.
+    /// The service may refuse the reasoning, which is encrypted. The turn fails then.
     fn shares(&self) -> bool {
-        false
+        true
     }
 
     fn accounts(&self, person: &Path) -> Vec<Found> {
