@@ -326,6 +326,8 @@ impl Wire {
                 cx.events.push(Event::Compacting);
             }
             "contextCompaction" if main => {
+                // Only this account can read the summary.
+                self.keep(cx);
                 self.working(cx);
                 let (before, after) = (self.before.take(), self.tokens);
                 let notice = Notice::Compacted { before, after };

@@ -64,8 +64,11 @@ pub(crate) fn failure(error: &Value, limits: &Limits, login: &str) -> Failure {
         };
     }
     let message = string(error, "message");
-    // Codex passes some refusals on as the body it got.
-    let body: Value = serde_json::from_str(message).unwrap_or_default();
+    // Codex passes some refusals on as the body it got, some with words before it.
+    let body = message.find('{').and_then(|at| message.get(at..));
+    let body: Value = body
+        .and_then(|body| serde_json::from_str(body).ok())
+        .unwrap_or_default();
     // The thoughts in a conversation can only be read for the account that had them.
     if body["error"]["code"] == "invalid_encrypted_content" {
         return Failure::NoSession;

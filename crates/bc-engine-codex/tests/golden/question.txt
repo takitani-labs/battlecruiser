@@ -8,7 +8,7 @@ Session("01a2ab2e-7e92-7da2-9449-74f3fa1032f6")
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Done request_user_input Question ("2 questions", "", "") | Markdown "Tabs or spaces?\n\n- [ ] Tabs\n- [ ] Spaces\n\nWhat name?\n\n"
-Asked { ask: "call_0001", what: Questions([Question { header: "", text: "Tabs or spaces?", multi: false, choices: [Choice { label: "Tabs", text: "", preview: None }, Choice { label: "Spaces", text: "", preview: None }] }, Question { header: "", text: "What name?", multi: false, choices: [] }]) }
+Asked { ask: "call_0001", what: Questions([Question { header: "", text: "Tabs or spaces?", multi: false, choices_only: false, choices: [Choice { label: "Tabs", text: "", preview: None }, Choice { label: "Spaces", text: "", preview: None }] }, Question { header: "", text: "What name?", multi: false, choices_only: false, choices: [] }]) }
 #2 Running Text("I go on with")
 +2 " tabs."
 #2 Done Text("I go on with tabs.")
@@ -22,8 +22,8 @@ TurnEnded(Completed)
 > {"id":6,"method":"turn/start","params":{"threadId":"01a2ab2e-7e92-7da2-9449-74f3fa1032f6","input":[{"type":"text","text":"And the colour?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
-#4 Done request_user_input Question ("Question", "", "") | Markdown "Which colour?\n\n- [ ] Red\n- [ ] Blue\n"
-Asked { ask: "call_0008", what: Questions([Question { header: "", text: "Which colour?", multi: false, choices: [Choice { label: "Red", text: "", preview: None }, Choice { label: "Blue", text: "", preview: None }] }]) }
+#4 Done request_user_input Question ("Question: Which colour?", "", "") | Markdown "Which colour?\n\n- [ ] Red\n- [ ] Blue\n"
+Asked { ask: "call_0008", what: Questions([Question { header: "", text: "Which colour?", multi: false, choices_only: false, choices: [Choice { label: "Red", text: "", preview: None }, Choice { label: "Blue", text: "", preview: None }] }]) }
 #5 Running Text("I wait.")
 #5 Done Text("I wait.")
 TurnEnded(Completed)

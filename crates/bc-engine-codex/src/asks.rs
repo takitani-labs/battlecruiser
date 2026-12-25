@@ -32,7 +32,10 @@ struct Row {
 impl Row {
     fn item(&self, status: Status, answers: &[Vec<String>], note: &str) -> Event {
         let headers: Vec<_> = self.questions.iter().map(|q| q.header.as_str()).collect();
-        let headers = headers.join(", ");
+        let headers = match &self.questions[..] {
+            [one] if one.header.is_empty() => line(&one.text),
+            _ => headers.join(", "),
+        };
         let label = match self.questions.len() {
             1 => with_detail("Question", &headers, ": "),
             n if headers.trim_matches([',', ' ']).is_empty() => format!("{n} questions"),
@@ -195,6 +198,7 @@ impl Asks {
                 header: String::new(),
                 text: string(q, "title").into(),
                 multi: false,
+                choices_only: false,
                 choices: list(&q["options"])
                     .iter()
                     .filter_map(nonempty)
@@ -313,6 +317,7 @@ fn question(q: &Value) -> Question {
         header: string(q, "header").into(),
         text: string(q, "question").into(),
         multi: false,
+        choices_only: false,
         choices: list(&q["options"])
             .iter()
             .map(|c| Choice {
@@ -384,6 +389,8 @@ fn field(name: &str, schema: &Value) -> Option<Field> {
             header: header.into(),
             text: text.into(),
             multi: matches!(kind, Kind::Many(_)),
+            // The server gets the answer as it is and may refuse any other.
+            choices_only: !choices.is_empty(),
             choices,
         },
         kind,

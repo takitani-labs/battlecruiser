@@ -573,6 +573,10 @@ fn unrecorded_forms_use_the_names_of_choices_and_answer_with_their_values() {
         questions.iter().map(|q| q.multi).collect::<Vec<_>>(),
         [false, false, true, true, false, false, false, false, false]
     );
+    assert_eq!(
+        questions.iter().map(|q| q.choices_only).collect::<Vec<_>>(),
+        [true, true, true, true, false, true, true, true, false]
+    );
     let said = choices(&[
         &["Small"],
         &["Web"],
@@ -729,11 +733,14 @@ fn never_seen_for_real_a_conversation_with_thoughts_that_the_service_cannot_read
     let refused = json!({"error":{
         "type":"invalid_request_error","code":"invalid_encrypted_content","message":"Could not be verified."
     }});
-    let mut wire = in_turn();
-    assert_eq!(
-        hear(wire.as_mut(), failed(json!("other"), &refused.to_string())),
-        [Event::TurnEnded(Outcome::Failed(Failure::NoSession))]
-    );
+    for before in ["", "Error running remote compact task: "] {
+        let mut wire = in_turn();
+        let refused = failed(json!("other"), &format!("{before}{refused}"));
+        assert_eq!(
+            hear(wire.as_mut(), refused),
+            [Event::TurnEnded(Outcome::Failed(Failure::NoSession))]
+        );
+    }
 }
 
 #[test]
@@ -1158,4 +1165,18 @@ fn unrecorded_an_agent_can_begin_before_anything_says_whose_it_is() {
         label(hear(w, turn("turn/completed", "completed"))),
         (1, Status::Done, "Agent: Look".into())
     );
+}
+
+#[test]
+fn who_made_the_summary_has_the_conversation() {
+    let mut wire = common::wire(resumed());
+    let w = wire.as_mut();
+    w.open(&mut Cx::default());
+    line(w, json!({"id":1,"result":{}}));
+    hear(w, json!({"id":3,"result":{"thread":{"id":"main"}}}));
+    send(w, 1);
+    hear(w, started("one"));
+    let summary = |done| item(done, json!({"type":"contextCompaction","id":"c"}));
+    assert!(!hear(w, summary(false)).contains(&ours()));
+    assert!(hear(w, summary(true)).contains(&ours()));
 }
