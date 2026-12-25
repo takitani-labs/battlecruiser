@@ -427,7 +427,7 @@ fn what_git_notes_while_it_looks_is_private_and_goes_with_the_daemon() {
     w.ended();
     home.write("project--worktrees/arruma-o-login-ja/new.slow", "x\n");
     let scratch = home.path("state/scratch");
-    let mut looks = |home: &Home| {
+    let looks = |home: &Home| {
         let mut w = home.window();
         w.request(Call::Changes { thread: T });
         until(WAIT, || {
