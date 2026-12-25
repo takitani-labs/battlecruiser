@@ -125,9 +125,9 @@ impl Line {
                 let reason = if why.is_empty() {
                     String::new()
                 } else {
-                    format!(" {why}.")
+                    format!(": {why}")
                 };
-                format!("Retrying {when}{count}.{reason}")
+                format!("Retrying {when}{count}{reason}.")
             }
             Self::Compacting => "Compacting the conversation".into(),
             Self::Working(at, _) => format!("Working for {}", running(now.saturating_sub(*at))),
