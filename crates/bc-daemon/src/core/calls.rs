@@ -145,8 +145,12 @@ impl Core {
                         *t = r.row.clone();
                     }
                 }
+                let mut accounts = db::accounts(&self.db)?;
+                if self.is_phone(token.0) {
+                    accounts.iter_mut().for_each(for_phone);
+                }
                 let shell = Shell {
-                    accounts: db::accounts(&self.db)?,
+                    accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,
                 };
@@ -396,11 +400,22 @@ impl Core {
         Ok(())
     }
 
-    pub(super) fn update(&mut self, a: Account) -> Sql<()> {
+    pub(super) fn update(&mut self, mut a: Account) -> Sql<()> {
         db::store_account(&self.db, &a)?;
-        self.push(None, ServerMsg::Account(a));
+        let watching = self.clients.iter().filter(|(_, c)| c.watching);
+        let (phones, windows): (Vec<_>, Vec<_>) = watching
+            .map(|(id, _)| *id)
+            .partition(|id| self.is_phone(*id));
+        self.send(windows, ServerMsg::Account(a.clone()));
+        for_phone(&mut a);
+        self.send(phones, ServerMsg::Account(a));
         Ok(())
     }
+}
+
+/// It chooses no model, and an agent can have hundreds.
+fn for_phone(account: &mut Account) {
+    account.models.clear();
 }
 
 fn title(prompt: &Prompt) -> String {

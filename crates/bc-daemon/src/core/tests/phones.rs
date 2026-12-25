@@ -415,6 +415,49 @@ fn a_phone_sees_the_call_of_a_subagent_and_not_what_was_done_in_it() {
     }
 }
 
+#[test]
+fn a_phone_is_not_told_the_models() {
+    const PHONE: Client = 50;
+    let mut c = on();
+    let [token, _] = c.paired();
+    let phone = c.who(&token).unwrap().phone.0;
+    assert!(c.hello(PHONE, phone));
+    let models = |c: &mut Core, client| {
+        let out = c.apply(Input::Call(Token(client, 7), Call::Watch));
+        let Ok(Reply::Shell(shell)) = reply(out, 7) else {
+            panic!()
+        };
+        shell.accounts[0].models.len()
+    };
+    for client in [1, PHONE] {
+        models(&mut c, client);
+    }
+    let mut model = Model {
+        id: "m".into(),
+        name: "m".into(),
+        efforts: vec![],
+        efforts_later: true,
+    };
+    c.ok(send(2, A));
+    let mut heard = vec![];
+    let news = [Event::Models(vec![model.clone()]), {
+        model.efforts_later = false;
+        Event::Model(model)
+    }];
+    for event in news {
+        for out in c.ev(event) {
+            if let Out::Send(to, message) = out
+                && let ServerMsg::Account(account) = *message
+            {
+                heard.push((to.contains(&PHONE), account.models.len()));
+            }
+        }
+    }
+    assert_eq!(heard, [(false, 1), (true, 0), (false, 1), (true, 0)]);
+    assert_eq!(models(&mut c, PHONE), 0);
+    assert_eq!(models(&mut c, 1), 1);
+}
+
 /// Every row of every table there was.
 fn rows(db: &Connection) -> Vec<String> {
     let mut all = vec![];
