@@ -265,20 +265,23 @@ impl Threads {
                     .when(unread(thread), |d| d.bold())
                     .child(names.title.clone()),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .t12()
-                    .text_color(p.text_3)
-                    .children(thread.worktree.as_ref().filter(|w| !w.removed).map(|_| {
-                        div()
-                            .debug_selector(move || format!("worktree of {}", id.0))
-                            .child(icon("bc/worktree.svg", 12., p.text_3))
-                    }))
-                    .child(div().cut().child(names.account.clone())),
-            )
+            .child({
+                let line = div().t12().text_color(p.text_3);
+                let account = names.account.clone();
+                match &thread.worktree {
+                    Some(worktree) if !worktree.removed => line
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .debug_selector(move || format!("worktree of {}", id.0))
+                                .child(icon("bc/worktree.svg", 12., p.text_3)),
+                        )
+                        .child(div().cut().child(account)),
+                    _ => line.cut().child(account),
+                }
+            })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(
             div()
