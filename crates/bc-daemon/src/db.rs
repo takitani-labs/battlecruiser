@@ -22,6 +22,9 @@ const MIGRATIONS: &[&str] = &[
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
+/// Nothing reads them since there is a table of sessions. The first builds that made that table kept them.
+const UNUSED: [&str; 3] = ["engine", "session", "session_account"];
+
 #[cfg(test)]
 mod tests;
 
@@ -75,7 +78,12 @@ fn look(path: &Path) -> anyhow::Result<(Connection, usize)> {
     let mut own = Connection::open_in_memory()?;
     migrate(&mut own, 0, version)?;
     let (known, mut here) = (columns(&own)?, columns(&db)?);
-    here.retain(|(table, _)| known.iter().any(|(own, _)| own == table));
+    let is_unused =
+        |(table, name): &(String, String)| table == "threads" && UNUSED.contains(&&**name);
+    here.retain(|column| {
+        let is_ours = known.iter().any(|(own, _)| *own == column.0);
+        known.contains(column) || is_ours && !is_unused(column)
+    });
     anyhow::ensure!(
         here == known,
         "another build of battlecruiserd wrote it, and this one does not know its tables"

@@ -86,7 +86,7 @@ fn threads_from_before_are_as_they_were() {
     assert_eq!(threads(&db).unwrap(), expected);
     assert_eq!(worktree(&db, ThreadId(2)).unwrap(), ("/p/x".into(), None));
     assert_eq!(taken(&db).unwrap(), [] as [String; 0]);
-    let session = "SELECT session FROM threads WHERE id=3";
+    let session = "SELECT session FROM sessions WHERE thread=3";
     let session: String = db.query_row(session, [], |r| r.get(0)).unwrap();
     assert_eq!(session, "s3");
 }

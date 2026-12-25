@@ -86,22 +86,35 @@ fn an_upgraded_database_is_like_a_new_one() {
 fn upgraded(version: usize) -> Connection {
     let old = Folder::since(version);
     let before = Connection::open(old.path()).unwrap();
-    let tables: Vec<(String, String)> = before
-        .prepare(
-            "SELECT t.name,group_concat(c.name) FROM pragma_table_list t, pragma_table_info(t.name) c
-             WHERE t.schema='main' AND t.name NOT LIKE 'sqlite_%' GROUP BY 1",
-        )
+    let mut tables = BTreeMap::<String, String>::new();
+    for (table, column) in columns(&before).unwrap() {
+        if table != "threads" || !UNUSED.contains(&&*column) {
+            let columns = tables.entry(table).or_default();
+            *columns += if columns.is_empty() { "" } else { "," };
+            *columns += &column;
+        }
+    }
+    let in_threads = columns(&before)
         .unwrap()
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
+        .contains(&("threads".into(), "session".into()));
+    let sessions = match in_threads {
+        true => {
+            "(SELECT id thread,engine,session,session_account account FROM threads WHERE session IS NOT NULL)"
+        }
+        false => "sessions",
+    };
+    let sessions = rows(&before, sessions, "thread,engine,session,account");
+    assert_eq!(sessions.len(), 4);
     let all: Vec<_> = tables
         .iter()
         .map(|(table, columns)| rows(&before, table, columns))
         .collect();
     drop(before);
     let db = open(&old.path()).unwrap();
+    assert_eq!(
+        rows(&db, "sessions", "thread,engine,session,account"),
+        sessions
+    );
     for ((table, columns), was) in tables.iter().zip(all) {
         let is = rows(&db, table, columns);
         // The reports of its subagents become items, with the next ids.
@@ -215,4 +228,36 @@ fn a_table_of_somebody_else_is_left_alone() {
     );
     let db = open(&folder.path()).unwrap();
     assert_eq!(rows(&db, "_tool", "seq"), ["1"]);
+}
+
+#[test]
+fn columns_that_nothing_reads_any_more_may_be_there() {
+    // What the builds left that had the table of sessions and did not drop them.
+    let left =
+        "ALTER TABLE threads ADD COLUMN engine TEXT; ALTER TABLE threads ADD COLUMN session TEXT;
+        ALTER TABLE threads ADD COLUMN session_account INTEGER REFERENCES accounts;
+        UPDATE threads SET (engine,session,session_account)=
+            (SELECT engine,session,account FROM sessions WHERE thread=threads.id);
+        CREATE UNIQUE INDEX threads_session ON threads(engine, session) WHERE session IS NOT NULL";
+    let before_sessions = 4;
+    for version in before_sessions..=VERSION {
+        let folder = Folder::since(version);
+        let db = Connection::open(folder.path()).unwrap();
+        if version == before_sessions {
+            db.execute_batch("ALTER TABLE threads DROP COLUMN session_account")
+                .unwrap();
+            assert!(open(&folder.path()).is_err(), "they are read here");
+            continue;
+        }
+        db.execute_batch(left).unwrap();
+        let old = rows(&db, "threads", "id,engine,session,session_account");
+        drop(db);
+        let db = open(&folder.path()).unwrap();
+        assert_eq!(
+            rows(&db, "threads", "id,engine,session,session_account"),
+            old
+        );
+        assert_eq!(threads(&db).unwrap().len(), 4);
+        assert_eq!(sessions(&db, ThreadId(1)).unwrap(), [AccountId(2)]);
+    }
 }
