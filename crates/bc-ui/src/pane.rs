@@ -452,6 +452,10 @@ impl Pane {
         if let StoreEvent::Draft(place, news) = event {
             return self.draft_news(*place, news, window, cx);
         }
+        if let StoreEvent::Removal(thread, why) = event {
+            let local = self.local.entry(Place::Thread(*thread)).or_default();
+            local.draft.note.clone_from(why);
+        }
         if *event == StoreEvent::Link && self.store.read(cx).link() == &Link::Online {
             self.forget_refusal();
             for local in self.local.values_mut() {

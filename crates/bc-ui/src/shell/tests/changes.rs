@@ -1,11 +1,11 @@
-use super::panel::{TILED, WIDE, long, press, resize};
+use super::panel::{TILED, WIDE, long, press, resize, width};
 use super::shortcuts::{ONE, TWO};
 use super::*;
 use crate::panel::Tab;
 use crate::panel::changes::{Changes, diff::Diff};
 use bc_proto::{
-    CallError, Change, ChangeKind, Changed, ChangedFile, Changes as All, End, ErrorCode, FilePath,
-    Format, Outcome, Part, Turn, TurnId, Worktree,
+    Activity, CallError, Change, ChangeKind, Changed, ChangedFile, Changes as All, End, ErrorCode,
+    FilePath, Format, Live, Outcome, Part, Place, Turn, TurnId, Worktree,
 };
 use gpui::{MouseButton, Pixels};
 use std::time::Duration;
@@ -91,6 +91,13 @@ impl Fixture {
         };
         assert_eq!(asked.to_string(), path);
         id
+    }
+
+    /// Whether somebody asked for the end of a turn.
+    fn stops(&self, stops: bool) {
+        let sent: Vec<_> = std::iter::from_fn(|| self.sent.try_recv().ok()).collect();
+        let stop = |line: &Vec<u8>| String::from_utf8_lossy(line).contains("{\"stop\":");
+        assert_eq!(sent.iter().any(stop), stops);
     }
 
     fn asks_nothing(&self) {
@@ -666,4 +673,123 @@ fn the_header_and_the_sidebar_show_a_worktree(cx: &mut TestAppContext) {
     );
     assert_eq!(branch.size.width, px(80.));
     assert!(title.right() <= branch.left());
+}
+
+#[gpui::test]
+fn why_a_worktree_stayed_reaches_who_has_gone_on(cx: &mut TestAppContext) {
+    const WHY: &str = "Some of it is not committed: a.";
+    let note = Some(format!("Remove worktree: {WHY}"));
+    for width in [WIDE, TILED] {
+        let (app, cx) = open(cx, width);
+        app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+        app.has(worktree("x", false), cx);
+        app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+        let remove = |app: &Fixture, cx: &mut VisualTestContext| {
+            press(cx, "remove worktree");
+            let (id, call) = app.call();
+            assert_eq!(call, Call::RemoveWorktree { thread: ONE });
+            id
+        };
+        // Who sees the tab reads it there.
+        app.fails(remove(&app, cx), WHY, cx);
+        assert_eq!(app.fault(cx), None);
+        assert!(cx.debug_bounds("refused").is_some());
+
+        let id = remove(&app, cx);
+        key(cx, "ctrl-2");
+        app.opened(TWO, long(TWO), cx);
+        app.fails(id, WHY, cx);
+        assert_eq!(app.fault(cx), None);
+        key(cx, "ctrl-1");
+        assert_eq!(app.fault(cx), note);
+        // The daemon has a draft for this thread.
+        let draft = ServerMsg::Draft {
+            place: Place::Thread(ONE),
+            prompt: "a draft".to_string().into(),
+        };
+        app.push(draft, cx);
+        assert_eq!(app.draft(cx), "a draft");
+        key(cx, "end s ctrl-2 ctrl-1");
+        assert_eq!(app.fault(cx), note);
+
+        // In the same thread the tab has it too, and with the next try it is old.
+        while app.sent.try_recv().is_ok() {}
+        key(cx, KEY);
+        app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+        let id = remove(&app, cx);
+        key(cx, KEY);
+        app.fails(id, WHY, cx);
+        assert_eq!(app.fault(cx), note);
+        key(cx, KEY);
+        assert!(cx.debug_bounds("refused").is_some());
+        app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+        app.reply(remove(&app, cx), Reply::Done, cx);
+        assert_eq!(app.fault(cx), None);
+    }
+}
+
+#[gpui::test]
+fn many_escapes_lead_out_of_a_file_and_stop_no_turn(cx: &mut TestAppContext) {
+    for width in [WIDE, TILED] {
+        let (app, cx) = open(cx, width);
+        app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+        let working = Live {
+            activity: Activity::Working,
+            ..Default::default()
+        };
+        app.live(working, cx);
+        app.turn(None, cx);
+        key(cx, "enter");
+        app.reply(app.asks_for("a"), diff("@@ -1 +1 @@\n-one\n+two\n"), cx);
+        let lines = app.lines(cx);
+        let word = cx.update(|window, cx| lines.read(cx).place(1, 2, window, cx));
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: word,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        let selected = |cx: &mut VisualTestContext| lines.read_with(cx, |d, _| d.selection());
+        assert!(selected(cx).is_some());
+        key(cx, "escape");
+        assert_eq!(selected(cx), None);
+        assert!(app.see(cx, Changes::open).is_some());
+        key(cx, "escape");
+        assert_eq!(app.see(cx, Changes::open), None);
+        focused(cx, context::CHANGES);
+        key(cx, "escape");
+        focused(cx, context::COMPOSER);
+        key(cx, "escape");
+        app.stops(false);
+        key(cx, "a backspace escape");
+        app.stops(true);
+    }
+}
+
+#[gpui::test]
+fn another_thread_shows_its_conversation_and_the_tab_is_back_with_the_room(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = open(cx, TILED);
+    app.reply(app.asks_all(), all(vec![changed("a")]), cx);
+    key(cx, "enter ctrl-2");
+    app.asks_for("a");
+    app.opened(TWO, long(TWO), cx);
+    assert_eq!(app.tab(cx), None);
+    assert!(width(cx, "transcript").is_some());
+    focused(cx, context::COMPOSER);
+    wait(cx, MOMENT);
+    app.asks_nothing();
+    resize(cx, WIDE);
+    assert_eq!(app.tab(cx), Some(Tab::Changes));
+    focused(cx, context::COMPOSER);
+    // It is the one of this thread, which nobody has read yet.
+    assert_eq!(app.see(cx, Changes::open), None);
+    app.asks_nothing();
+    wait(cx, MOMENT);
+    let (id, call) = app.call();
+    assert_eq!(call, Call::Changes { thread: TWO });
+    app.reply(id, all(vec![changed("b")]), cx);
+    assert_eq!(app.see(cx, Changes::chosen).unwrap(), "b");
+    assert!(cx.debug_bounds("file 0").is_some());
 }

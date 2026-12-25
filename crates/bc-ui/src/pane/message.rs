@@ -38,6 +38,8 @@ pub(super) struct Draft {
     /// Why what was pasted is not there. Whoever goes on typing meanwhile must see it too, so only the next paste and the
     /// message that goes out take it away.
     pub missing: Option<String>,
+    /// What went wrong elsewhere in the thread while nobody looked. It stays as long.
+    pub note: Option<String>,
     delivery: Delivery,
     /// Some of it is only here, as far as this window knows.
     pub dirty: bool,
@@ -115,10 +117,11 @@ impl Draft {
 
     /// What the person sees above it.
     pub fn fault(&self) -> Option<String> {
-        (self.error.as_ref())
+        let own = (self.error.as_ref())
             .or(self.missing.as_ref())
-            .or(self.unsaved())
-            .cloned()
+            .or(self.unsaved());
+        let all: Vec<_> = self.note.iter().chain(own).map(String::as_str).collect();
+        (!all.is_empty()).then(|| all.join("\n"))
     }
 
     /// Nobody knows whether the daemon has this message. It is better to see it twice than to lose it.
@@ -155,6 +158,7 @@ impl Draft {
             && self.hold.is_none()
             && self.error.is_none()
             && self.missing.is_none()
+            && self.note.is_none()
             && matches!(self.delivery, Delivery::Editing)
         {
             *self = Self::default();

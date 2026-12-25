@@ -116,6 +116,11 @@ impl Pane {
         self.field.read(cx).value().to_string()
     }
 
+    /// What stands above the composer.
+    pub(crate) fn fault(&self) -> Option<String> {
+        self.current()?.draft.fault()
+    }
+
     pub(crate) fn at(&self, cx: &App) -> (usize, gpui::Pixels) {
         self.transcript.read(cx).at()
     }

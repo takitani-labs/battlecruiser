@@ -52,6 +52,8 @@ pub(crate) enum StoreEvent {
     Threads,
     Recent,
     Draft(Place, DraftNews),
+    /// Somebody tried to remove the worktree of this thread: why it did not work, unless they have seen that already.
+    Removal(ThreadId, Option<String>),
 }
 
 /// In the order in which the daemon says it.

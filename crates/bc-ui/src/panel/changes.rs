@@ -443,12 +443,20 @@ impl Changes {
         cx.notify();
         let call = Call::RemoveWorktree { thread: self.id };
         let answer = self.store.update(cx, |store, _| store.call(call));
+        let (thread, store) = (self.id, self.store.clone());
         cx.spawn(async move |this, cx| {
-            let answer = answer.await;
-            let _ = this.update(cx, |this, cx| {
-                this.removing = false;
-                this.refused = answer.err().map(|error| error.to_string());
-                cx.notify();
+            let why = answer.await.err().map(|error| error.to_string());
+            cx.update(|cx| {
+                let seen = this.update(cx, |this, cx| {
+                    this.removing = false;
+                    this.refused.clone_from(&why);
+                    cx.notify();
+                    !this.listening.is_empty()
+                });
+                // The person can be in another thread by now.
+                let why = why.filter(|_| !seen.unwrap_or_default());
+                let why = why.map(|why| format!("Remove worktree: {why}"));
+                store.update(cx, |_, cx| cx.emit(StoreEvent::Removal(thread, why)));
             });
         })
         .detach();
