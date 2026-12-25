@@ -7,7 +7,7 @@ use gpui::{Bounds, ScrollDelta, ScrollWheelEvent};
 /// One in each bar.
 const BARS: [&str; 4] = ["title", "close panel", "new thread", "add project"];
 
-const PLACES: [&str; 10] = [
+const PLACES: [&str; 11] = [
     "title",
     "path",
     "show Sample",
@@ -18,6 +18,7 @@ const PLACES: [&str; 10] = [
     "close panel",
     "new thread",
     "add project",
+    "phone",
 ];
 
 /// What happens, and how.
@@ -179,11 +180,12 @@ fn the_last_project_that_goes_reaches_what_is_kept(cx: &mut TestAppContext) {
 fn what_is_kept_can_be_used(cx: &mut TestAppContext) {
     let (app, cx) = keeping(cx, WIDE);
     let at = |cx: &mut VisualTestContext, name| cx.debug_bounds(name).unwrap().center();
-    let [show, tab, close, new] = [
+    let [show, tab, close, new, phone] = [
         "show Sample",
         "tab Console with a name that is far too long",
         "close panel",
         "new thread",
+        "phone",
     ]
     .map(|name| at(cx, name));
     let press = |at, cx: &mut VisualTestContext| {
@@ -204,7 +206,11 @@ fn what_is_kept_can_be_used(cx: &mut TestAppContext) {
     press(show, cx);
     assert!(app.tab(cx).is_some());
     key(cx, "escape");
-    tick(&app, cx);
-    press(new, cx);
-    assert!(app.dialog(cx));
+    for button in [phone, new] {
+        tick(&app, cx);
+        press(button, cx);
+        assert!(app.dialog(cx));
+        key(cx, "escape");
+        assert!(!app.dialog(cx));
+    }
 }

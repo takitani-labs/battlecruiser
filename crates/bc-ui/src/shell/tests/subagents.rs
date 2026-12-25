@@ -196,6 +196,37 @@ fn the_button_counts_those_that_run_or_all(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_count_reaches_the_bar_that_is_kept(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(Keep));
+    let (app, cx) = open(cx, WIDE, &[]);
+    let header = |cx: &mut VisualTestContext| cx.debug_bounds("title").is_some();
+    let button = |cx: &mut VisualTestContext| cx.debug_bounds("show Subagents");
+    let busy = |id, line: &str| Subagent {
+        line: line.into(),
+        ..agent(id, 0, RUNS)
+    };
+    let both = vec![ItemId(2000), ItemId(3000)];
+    for (what, changed, removed, counts) in [
+        ("the first", vec![busy(2000, "a")], vec![], true),
+        ("what it does", vec![busy(2000, "b")], vec![], false),
+        ("one more", vec![busy(3000, "a")], vec![], true),
+        ("one ended", vec![agent(3000, 0, DONE)], vec![], true),
+        ("the last", vec![agent(2000, 0, DONE)], vec![], true),
+        ("none", vec![], both, true),
+    ] {
+        key(cx, "a");
+        assert!(!header(cx), "before {what}");
+        app.news(changed, removed, cx);
+        assert_eq!(header(cx), counts, "{what}");
+        let now = button(cx);
+        if counts {
+            assert_eq!(now.is_some(), what != "none");
+            assert_eq!(now, place(cx, "show Subagents"), "{what}");
+        }
+    }
+}
+
+#[gpui::test]
 fn the_list_has_every_one_and_follows_them(cx: &mut TestAppContext) {
     let all = [
         agent(2000, 0, DONE),
