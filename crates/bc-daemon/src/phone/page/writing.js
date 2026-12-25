@@ -64,9 +64,10 @@ export function writing(store, call, id, changed) {
 		save(thread);
 	};
 
-	// Messages, and messages that are asked back, that nobody said anything about yet.
-	let waiting = load("waiting") ?? [];
-	const settle = () => keep("waiting", waiting.length && waiting);
+	// Messages, and messages that are asked back, that nobody said anything about yet. Each has a key of its own, so that
+	// two tabs do not write over each other. The key tells which one was first.
+	const keys = Object.keys(store).filter((key) => /^sent\d/.test(key));
+	let waiting = keys.sort().map((key) => load(key)).filter(Boolean);
 	// `lost()` says whether the connection ended before the daemon showed what it has now.
 	const deliver = async (one, lost) => {
 		const { thread, what, prompt, again } = one;
@@ -79,13 +80,13 @@ export function writing(store, call, id, changed) {
 		const mine = (send ? answer.Err : answer.Ok || again) ? join(prompt, d.mine) : d.mine;
 		const was = send && answer.Ok && same(d.was, send.was) ? NOTHING : d.was;
 		put(thread, { mine, was, why: (send && answer.Err?.message) || d.why });
-		settle();
+		keep(one.key);
 		save(thread);
 	};
 	const begin = (thread, what, prompt) => {
-		const one = { thread, what, prompt };
+		const one = { key: `sent${Date.now()}.${id()}`, thread, what, prompt };
 		waiting.push(one);
-		settle();
+		keep(one.key, one);
 		deliver(one);
 	};
 

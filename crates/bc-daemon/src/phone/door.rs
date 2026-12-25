@@ -3,20 +3,22 @@
 
 use super::page::{self, Answer, guard};
 use super::{Place, call, set, tailnet};
-use crate::core::phones::{AtDoor, Paired, hash, hash_code};
+use crate::core::phones::{AtDoor, Known, Paired, hash, hash_code};
 use crate::core::{Client, Input, Token, error};
 use crate::hub::{Incoming, Sender};
 use crate::socket::Peer;
-use bc_proto::{ClientMsg, ErrorCode, PROTO, PhoneId, ServerMsg, encode};
+use bc_proto::{ClientMsg, ErrorCode, PROTO, PhoneMsg, ServerMsg, WRONG_SECRET, encode};
+use futures_util::stream::SplitStream;
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::{BodyExt as _, Full, Limited};
-use hyper::body::Incoming as Body;
+use hyper::body::{Bytes, Incoming as Body};
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::upgrade::{OnUpgrade, Upgraded};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io;
@@ -30,7 +32,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::server::create_response_with_body;
-use tokio_tungstenite::tungstenite::protocol::{Message, Role, WebSocketConfig};
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Message, Role, WebSocketConfig};
 
 /// How long somebody who is not paired may stay, and how long a request may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -52,6 +54,7 @@ pub struct Door {
     address: SocketAddr,
     place: Place,
     strangers: Strangers,
+    name: Arc<tailnet::Name>,
 }
 
 type Strangers = Arc<Mutex<HashMap<IpAddr, usize>>>;
@@ -92,10 +95,11 @@ impl Drop for Stranger {
 
 /// What a connection has come to.
 struct Guest {
+    from: IpAddr,
     /// Until it showed the token of a phone.
     stranger: Mutex<Option<Stranger>>,
     /// It becomes a WebSocket when its answer is written.
-    talk: Mutex<Option<(OnUpgrade, PhoneId)>>,
+    talk: Mutex<Option<(OnUpgrade, Known)>>,
 }
 
 impl Door {
@@ -106,6 +110,7 @@ impl Door {
             address,
             place,
             strangers: Strangers::default(),
+            name: Arc::default(),
         }
     }
 
@@ -120,11 +125,9 @@ impl Door {
                 }
             };
             while guests.try_join_next().is_some() {}
-            // Tailscale can also pass on what comes from other networks.
-            if matches!(self.place, Place::Tailnet) && !tailnet::contains(from.ip()) {
-                continue;
-            }
-            if let Some(stranger) = Stranger::new(from.ip(), &self.strangers) {
+            if may_come(self.place, from.ip())
+                && let Some(stranger) = Stranger::new(from.ip(), &self.strangers)
+            {
                 guests.spawn(self.clone().serve(stream, stranger));
             }
         }
@@ -135,6 +138,7 @@ impl Door {
             return;
         }
         let guest = Guest {
+            from: stranger.0,
             stranger: Mutex::new(Some(stranger)),
             talk: Mutex::default(),
         };
@@ -161,21 +165,31 @@ impl Door {
             }
         }
         let talk = lock(&guest.talk).take();
-        if let Some((upgrade, phone)) = talk
+        if let Some((upgrade, known)) = talk
             && let Ok(stream) = upgrade.await
         {
-            self.talk(stream, phone).await;
+            self.talk(stream, known).await;
         }
     }
 
     async fn answer(&self, guest: &Guest, request: Request<Body>) -> Answer {
-        let Some(host) = self.host(request.headers()).await else {
-            let why = "This is not the address of this computer in your tailnet.";
-            return guard(say(StatusCode::MISDIRECTED_REQUEST, why), "");
+        let pairs = request.method() == Method::POST;
+        let (host, answer) = match self.host(request.headers()).await {
+            Some(host) => {
+                let answer = self.route(guest, &host, request).await;
+                (host, answer)
+            }
+            None => {
+                let why = "This is not the address of this computer in your tailnet.";
+                (String::new(), say(StatusCode::MISDIRECTED_REQUEST, why))
+            }
         };
-        let mut answer = guard(self.route(guest, &host, request).await, &host);
-        if answer.status() == StatusCode::UNAUTHORIZED && lock(&guest.stranger).is_none() {
-            // It was forgotten, and nothing else counts this connection any more.
+        let mut answer = guard(answer, &host);
+        // Whoever is not paired asks once per connection, so that the limits on connections limit what they can ask. A
+        // phone that was forgotten is not counted any more.
+        let status = answer.status();
+        let wrong = status.is_client_error() || status.is_server_error();
+        if wrong || pairs || lock(&guest.stranger).is_some() {
             let close = HeaderValue::from_static("close");
             answer.headers_mut().insert(header::CONNECTION, close);
         }
@@ -185,33 +199,32 @@ impl Door {
     async fn route(&self, guest: &Guest, host: &str, mut request: Request<Body>) -> Answer {
         let path = request.uri().path().to_owned();
         let (pair, talk) = (path == "/pair", path == "/talk");
-        if pair || talk {
+        let code = pair && *request.method() == Method::POST;
+        if code || talk {
             let own = format!("http://{host}");
             let origin = one(request.headers(), header::ORIGIN);
             if origin.is_none_or(|origin| origin.as_bytes() != own.as_bytes()) {
                 return say(StatusCode::FORBIDDEN, "Open the page itself.");
             }
         }
-        let method = if pair { Method::POST } else { Method::GET };
-        if *request.method() != method {
-            return say(StatusCode::METHOD_NOT_ALLOWED, "This does not work here.");
+        if code {
+            return self.pair(guest, request).await;
         }
-        if pair {
-            return self.pair(request).await;
+        if *request.method() != Method::GET {
+            return say(StatusCode::METHOD_NOT_ALLOWED, "This does not work here.");
         }
         let phone = self.phone(request.headers()).await;
         if phone.is_some() {
             lock(&guest.stranger).take();
         }
-        if path == "/" {
-            return match phone {
-                Some(_) => file(&page::APP, &self.build),
-                None => {
-                    let mut answer = file(&page::PAIR, &self.build);
-                    *answer.status_mut() = StatusCode::UNAUTHORIZED;
-                    answer
-                }
-            };
+        if path == "/" && phone.is_some() {
+            return file(&page::APP, &self.build);
+        }
+        // The second is for a phone that lost its secret and still has its cookie.
+        if path == "/" || pair {
+            let mut answer = file(&page::PAIR, &self.build);
+            *answer.status_mut() = StatusCode::UNAUTHORIZED;
+            return answer;
         }
         let known = path
             .strip_prefix('/')
@@ -245,11 +258,12 @@ impl Door {
         if port != self.address.port().to_string() || asked.parse::<IpAddr>().is_ok() {
             return None;
         }
-        is(asked, &tailnet::name().await?).then(|| host.into())
+        let name = self.name.get(tailnet::name).await?;
+        is(asked, &name).then(|| host.into())
     }
 
     /// Whose token the request shows.
-    async fn phone(&self, headers: &HeaderMap) -> Option<PhoneId> {
+    async fn phone(&self, headers: &HeaderMap) -> Option<Known> {
         let name = self.cookie();
         let mut cookies = headers
             .get_all(header::COOKIE)
@@ -269,18 +283,25 @@ impl Door {
         format!("battlecruiser-{}", self.address.port())
     }
 
-    async fn pair(&self, request: Request<Body>) -> Answer {
+    async fn pair(&self, guest: &Guest, request: Request<Body>) -> Answer {
         let agent = one(request.headers(), header::USER_AGENT);
         let name = called(agent.and_then(|agent| agent.to_str().ok()).unwrap_or(""));
         let Ok(body) = Limited::new(request.into_body(), 64).collect().await else {
             return say(StatusCode::PAYLOAD_TOO_LARGE, "This is not a code.");
         };
         let code = hash_code(&String::from_utf8_lossy(&body.to_bytes()));
+        // A code works once, so from here on nobody cuts off the answer. It still counts.
+        let _counted = lock(&guest.stranger).take();
         let (answer, paired) = oneshot::channel();
-        let ask = Input::Phone(AtDoor::Pair { code, name, answer });
+        let ask = Input::Phone(AtDoor::Pair {
+            code,
+            name,
+            from: guest.from,
+            answer,
+        });
         let _ = self.hub.send(ask.into()).await;
-        let token = match paired.await {
-            Ok(Paired::Token(token)) => token,
+        let (token, secret) = match paired.await {
+            Ok(Paired::In { token, secret }) => (token, secret),
             Ok(Paired::Wrong) => {
                 return say(
                     StatusCode::FORBIDDEN,
@@ -302,13 +323,13 @@ impl Door {
             return say(StatusCode::INTERNAL_SERVER_ERROR, "Try again in a moment.");
         };
         cookie.set_sensitive(true);
-        let mut answer = say(StatusCode::OK, "Paired.");
+        let mut answer = say(StatusCode::OK, secret);
         answer.headers_mut().insert(header::SET_COOKIE, cookie);
         answer
     }
 
     /// The same as `socket::client`, for a phone.
-    async fn talk(&self, stream: Upgraded, phone: PhoneId) {
+    async fn talk(&self, stream: Upgraded, known: Known) {
         let config = WebSocketConfig::default()
             .read_buffer_size(8 * 1024)
             .write_buffer_size(0)
@@ -317,26 +338,31 @@ impl Door {
         let io = TokioIo::new(stream);
         let socket = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
         let (mut write, mut read) = socket.split();
-        let mut next = async || loop {
-            match read.next().await? {
-                Ok(Message::Text(text)) => {
-                    return serde_json::from_slice::<ClientMsg>(text.as_bytes()).ok();
-                }
-                Ok(Message::Ping(_) | Message::Pong(_)) => {}
-                _ => return None,
-            }
-        };
-        let Ok(Some(ClientMsg::Hello { proto, .. })) = timeout(PATIENCE, next()).await else {
+        let first = timeout(PATIENCE, next::<PhoneMsg>(&mut read)).await;
+        let Ok(Some(PhoneMsg::Hello { proto, secret, .. })) = first else {
             return;
         };
-        if proto != PROTO {
+        let refusal = if proto != PROTO {
             // Its page is from another version. It loads itself again when it hears this.
-            let refused = encode(&ServerMsg::Refused {
+            Some(text(&encode(&ServerMsg::Refused {
                 proto: PROTO,
                 build: self.build.clone(),
                 running: 0,
-            });
-            let _ = write.send(text(&refused)).await;
+            })))
+        } else if secret.is_none_or(|secret| hash(&secret) != known.secret) {
+            Some(Message::Close(Some(CloseFrame {
+                code: WRONG_SECRET.into(),
+                reason: "".into(),
+            })))
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            let _ = write.send(refusal).await;
+            let _ = write.close().await;
+            // It did not wait for this, and what it said meanwhile has to be read. Otherwise this may never reach it.
+            let rest = async { while let Some(Ok(_)) = read.next().await {} };
+            let _ = timeout(PATIENCE, rest).await;
             return;
         }
         let id: Client = NEXT.fetch_add(1, Relaxed);
@@ -349,14 +375,14 @@ impl Door {
             cancel,
         };
         let hello = Incoming {
-            input: Input::Phone(AtDoor::Hello(id, phone)),
+            input: Input::Phone(AtDoor::Hello(id, known.phone)),
             peer: Some((id, peer)),
         };
         if self.hub.send(hello).await.is_err() {
             return;
         }
         let reading = async {
-            while let Some(ClientMsg::Call { id: call_id, call }) = next().await {
+            while let Some(ClientMsg::Call { id: call_id, call }) = next(&mut read).await {
                 let token = Token(id, call_id);
                 let input = if call::may(&call) {
                     Input::Call(token, call)
@@ -385,6 +411,27 @@ impl Door {
     }
 }
 
+/// Tailscale can also pass on what comes from other networks.
+fn may_come(place: Place, from: IpAddr) -> bool {
+    match place {
+        Place::Tailnet => tailnet::contains(from),
+        Place::At(_) => true,
+    }
+}
+
+/// `None` when the connection is over, or should be.
+async fn next<T: DeserializeOwned>(
+    read: &mut SplitStream<WebSocketStream<TokioIo<Upgraded>>>,
+) -> Option<T> {
+    loop {
+        match read.next().await? {
+            Ok(Message::Text(text)) => return serde_json::from_slice(text.as_bytes()).ok(),
+            Ok(Message::Ping(_) | Message::Pong(_)) => {}
+            _ => return None,
+        }
+    }
+}
+
 /// Whether somebody asked for this machine by its name in the tailnet, or by the first part of it.
 fn is(asked: &str, name: &str) -> bool {
     let asked = asked.trim_end_matches('.');
@@ -402,8 +449,8 @@ fn one(headers: &HeaderMap, name: header::HeaderName) -> Option<&HeaderValue> {
     all.next().filter(|_| all.next().is_none())
 }
 
-fn say(status: StatusCode, text: &'static str) -> Answer {
-    let mut answer = Response::new(Full::from(text));
+fn say(status: StatusCode, text: impl Into<Bytes>) -> Answer {
+    let mut answer = Response::new(Full::new(text.into()));
     *answer.status_mut() = status;
     let kind = HeaderValue::from_static("text/plain; charset=utf-8");
     answer.headers_mut().insert(header::CONTENT_TYPE, kind);
@@ -426,34 +473,11 @@ fn kept(known: &page::File, build: &str) -> Answer {
 }
 
 /// What the person knows the phone by. The browser can say anything, so these are only words of our own.
-fn called(agent: &str) -> String {
-    let find = |names: &[(&str, &'static str)]| {
-        let mut names = names.iter();
-        names.find(|(sign, _)| agent.contains(sign)).map(|n| n.1)
-    };
-    let device = find(&[
-        ("iPhone", "iPhone"),
-        ("iPad", "iPad"),
-        ("Android", "Android"),
-        ("Macintosh", "Mac"),
-        ("Windows", "Windows"),
-        ("Linux", "Linux"),
-    ]);
-    // Most of them also claim to be the ones further down.
-    let browser = find(&[
-        ("Firefox/", "Firefox"),
-        ("FxiOS/", "Firefox"),
-        ("SamsungBrowser/", "Samsung Internet"),
-        ("Edg", "Edge"),
-        ("CriOS/", "Chrome"),
-        ("Chrome/", "Chrome"),
-        ("Safari/", "Safari"),
-    ]);
-    match (device, browser) {
-        (Some(device), Some(browser)) => format!("{device}, {browser}"),
-        (Some(one), None) | (None, Some(one)) => one.into(),
-        (None, None) => "Unknown device".into(),
-    }
+fn called(agent: &str) -> &'static str {
+    let mut known = ["iPhone", "iPad", "Android"].into_iter();
+    known
+        .find(|name| agent.contains(name))
+        .unwrap_or("Another device")
 }
 
 /// The kernel ends a connection whose other side is silent although something was sent to it, and looks after a quarter
@@ -467,71 +491,4 @@ fn set_up(stream: &TcpStream) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_phone_is_called_by_what_it_is() {
-        for (agent, name) in [
-            (
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) \
-                 Version/19.1 Mobile/15E148 Safari/604.1",
-                "iPhone, Safari",
-            ),
-            (
-                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile \
-                 Safari/537.36",
-                "Android, Chrome",
-            ),
-            (
-                "Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0",
-                "Android, Firefox",
-            ),
-            ("curl/8", "Unknown device"),
-            ("<script>iPad</script>", "iPad"),
-        ] {
-            assert_eq!(called(agent), name);
-        }
-    }
-
-    #[test]
-    fn only_the_name_in_the_tailnet_is_this_machine() {
-        let name = "desk.tail1234.ts.net";
-        for asked in [
-            "desk",
-            "Desk",
-            "desk.tail1234.ts.net",
-            "DESK.tail1234.TS.net.",
-        ] {
-            assert!(is(asked, name), "{asked}");
-        }
-        for asked in [
-            "",
-            "des",
-            "desk.example.org",
-            "tail1234.ts.net",
-            "desk.tail1234.ts.net.example.org",
-            "a.desk",
-        ] {
-            assert!(!is(asked, name), "{asked}");
-        }
-    }
-
-    #[test]
-    fn strangers_are_counted_until_they_go() {
-        let all = Strangers::default();
-        let ip = |n: u8| IpAddr::from([100, 64, 0, n]);
-        let mut here: Vec<_> = (0..FROM_ONE).map(|_| Stranger::new(ip(1), &all)).collect();
-        assert!(here.iter().all(Option::is_some));
-        assert!(Stranger::new(ip(1), &all).is_none());
-        for n in 2.. {
-            let Some(next) = Stranger::new(ip(n), &all) else {
-                break;
-            };
-            here.push(Some(next));
-        }
-        assert_eq!(here.len(), FROM_ALL);
-        here.clear();
-        assert!(lock(&all).is_empty());
-    }
-}
+mod tests;

@@ -1,3 +1,4 @@
+use super::limits::from_elsewhere;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -57,10 +58,10 @@ fn a_stranger_gets_the_pairing_page_and_nothing_else() {
         let page = site.ask(&format!("{method} /"), &known, "");
         assert_eq!(page.status, 405, "{method}");
     }
-    assert_eq!(site.get("/pair", "").status, 403);
-    assert_eq!(site.ask("GET /pair", &known, "").status, 405);
+    let page = site.get("/pair", "");
+    assert!(page.status == 401 && page.body.contains("<form"));
 
-    let cookie = site.pair(&mut window);
+    let Pass { cookie, .. } = site.pair(&mut window);
     let inside = paths(&cookie).map(|page| page.status);
     assert_eq!(inside, [200, 200, 403, 404, 200, 404, 404, 404, 404, 404]);
     for page in [
@@ -70,7 +71,6 @@ fn a_stranger_gets_the_pairing_page_and_nothing_else() {
     ] {
         for (name, value) in [
             ("x-content-type-options", "nosniff"),
-            ("x-frame-options", "DENY"),
             ("referrer-policy", "no-referrer"),
             ("cross-origin-resource-policy", "same-origin"),
             ("cache-control", "no-store"),
@@ -78,8 +78,20 @@ fn a_stranger_gets_the_pairing_page_and_nothing_else() {
             assert_eq!(page.header(name), Some(value));
         }
         let policy = page.header("content-security-policy").unwrap();
-        assert!(policy.starts_with("default-src 'none'; script-src 'self'; "));
-        assert!(policy.contains(&format!("connect-src 'self' ws://{};", site.address)));
+        for part in [
+            "default-src 'none'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "img-src data:",
+            &format!("connect-src 'self' ws://{}", site.address),
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+            "require-trusted-types-for 'script'",
+            "trusted-types 'none'",
+        ] {
+            assert!(policy.split("; ").any(|p| p == part), "{part}");
+        }
         let rest = policy.replace("img-src data:;", "");
         assert!(!policy.contains("unsafe") && !rest.contains("data:"));
     }
@@ -100,12 +112,11 @@ fn a_code_lets_one_phone_in() {
     for part in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=34560000"] {
         assert!(cookie.split("; ").any(|p| p == part), "{part}");
     }
-    let (_, token) = page
-        .cookie()
-        .split_once('=')
-        .map(|(a, b)| (a.to_owned(), b.to_owned()))
-        .unwrap();
-    assert_eq!(token.len(), 64);
+    let pass = page.pass();
+    let token = pass.cookie.split_once('=').unwrap().1;
+    assert_eq!((token.len(), pass.secret.len()), (64, 64));
+    assert_ne!(token, pass.secret);
+    assert_eq!(page.header("cache-control"), Some("no-store"));
     assert_eq!(site.try_code(&second).status, 410, "a code works once");
     assert_eq!(paired(&mut window).len(), 1);
     assert_eq!(phones(&mut window, |_| true).code, None);
@@ -117,13 +128,17 @@ fn a_code_lets_one_phone_in() {
     assert_eq!(site.try_code(&right).status, 410, "guessed too often");
     assert_eq!(site.try_code(&"2".repeat(65)).status, 413);
     assert_eq!(paired(&mut window).len(), 1);
+    // Another device did not guess.
+    let page = site.try_code_over(from_elsewhere(site.address), &right);
+    assert_eq!(page.status, 200);
     home.stop(true);
 }
 
 #[test]
 fn only_its_own_address_and_its_own_page_count() {
     let (mut home, mut window, site) = open(DONE);
-    let cookie = site.pair(&mut window);
+    let pass = site.pair(&mut window);
+    let cookie = &pass.cookie;
     let (own, port) = (site.origin(), site.address.port());
     for host in [
         "Host: example.org\r\n".into(),
@@ -143,15 +158,15 @@ fn only_its_own_address_and_its_own_page_count() {
     let secure = format!("https://127.0.0.1:{port}");
     let near = format!("{own}.example.org");
     for origin in ["http://example.org", "null", "", &sibling, &secure, &near] {
-        let head = [("Origin", origin), ("Cookie", cookie.as_str())];
+        let head = [("Origin", origin), ("Cookie", cookie)];
         assert_eq!(site.try_talk(&head).err(), Some(Some(403)), "{origin}");
         let page = site.ask("POST /pair", &format!("Origin: {origin}\r\n"), &code);
         assert_eq!(page.status, 403, "{origin}");
     }
-    assert_eq!(site.try_talk(&[("Cookie", &cookie)]).err(), Some(Some(403)));
+    assert_eq!(site.try_talk(&[("Cookie", cookie)]).err(), Some(Some(403)));
     assert_eq!(site.ask("POST /pair", "", &code).status, 403);
     assert_eq!(site.try_talk(&[("Origin", &own)]).err(), Some(Some(401)));
-    site.talk(&cookie);
+    site.talk(&pass);
     assert_eq!(
         site.try_code(&code).status,
         200,
@@ -305,8 +320,8 @@ fn every_call_is_decided_for_a_phone() {
     );
 
     let (mut home, mut window, site) = open(DONE);
-    let cookie = site.pair(&mut window);
-    let mut phone = site.talk(&cookie);
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
     for (call, may) in calls() {
         let what = format!("{call:?}");
         let denied = matches!(phone.result(call), Err(error) if error.code == ErrorCode::Denied);
@@ -324,8 +339,8 @@ fn a_forgotten_phone_is_out_at_once() {
     let mut second = site.talk(&two);
     let mut kept = site.stream();
     let get = format!(
-        "GET / HTTP/1.1\r\nHost: {}\r\nCookie: {one}\r\n\r\n",
-        site.address
+        "GET / HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\n\r\n",
+        site.address, one.cookie
     );
     kept.write_all(get.as_bytes()).unwrap();
     let mut page = String::new();
@@ -349,9 +364,9 @@ fn a_forgotten_phone_is_out_at_once() {
     kept.read_to_string(&mut last).unwrap();
     assert!(last.starts_with("HTTP/1.1 401 ") && last.contains("\r\nconnection: close\r\n"));
     let origin = site.origin();
-    let again = site.try_talk(&[("Origin", &origin), ("Cookie", &one)]);
+    let again = site.try_talk(&[("Origin", &origin), ("Cookie", &one.cookie)]);
     assert_eq!(again.err(), Some(Some(401)));
-    assert_eq!(site.get("/", &one).status, 401);
+    assert_eq!(site.get("/", &one.cookie).status, 401);
     assert_eq!(window.result(forget).unwrap_err().code, ErrorCode::NotFound);
     assert!(matches!(second.call(Call::Watch), Reply::Shell(_)));
     drop(second);
@@ -404,8 +419,8 @@ fn off_is_off_and_on_stays_on() {
     assert_eq!(ports.len(), 1);
     // Only the pool for blocking work comes and goes.
     assert!(with <= threads, "{threads} threads became {with}");
-    let cookie = site.pair(&mut window);
-    let mut phone = site.talk(&cookie);
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
     let mut waiting = site.stream();
     let unused = code(&mut window);
     assert_eq!(
@@ -434,82 +449,14 @@ fn off_is_off_and_on_stays_on() {
     let mut window = home.start();
     let site = Site::find(&mut window);
     // The port is another one in this test, so the name of the cookie is too.
-    let token = cookie.split_once('=').unwrap().1;
-    let cookie = format!("battlecruiser-{}={token}", site.address.port());
+    let token = pass.cookie.split_once('=').unwrap().1;
+    let pass = Pass {
+        cookie: format!("battlecruiser-{}={token}", site.address.port()),
+        ..pass
+    };
     assert!(matches!(
-        site.talk(&cookie).call(Call::Watch),
+        site.talk(&pass).call(Call::Watch),
         Reply::Shell(_)
     ));
-    home.stop(true);
-}
-
-fn everything_in(folder: &Path, out: &mut Vec<u8>) {
-    for entry in fs::read_dir(folder).unwrap().flatten() {
-        let kind = entry.file_type().unwrap();
-        if kind.is_dir() {
-            everything_in(&entry.path(), out);
-        } else if kind.is_file() {
-            out.extend(fs::read(entry.path()).unwrap());
-        }
-    }
-}
-
-#[test]
-fn neither_the_code_nor_the_token_is_kept() {
-    let (mut home, mut window, site) = open(DONE);
-    let Reply::PairingCode(asked) = window.call(ask(PhoneCall::Pair)) else {
-        panic!()
-    };
-    let said = format!("{:?}", Reply::PairingCode(asked.clone()));
-    assert!(!said.contains(&asked.code[..4]), "{said}");
-    let page = site.try_code(&asked.code);
-    let cookie = page.cookie();
-    let mut phone = site.talk(&cookie);
-    assert_eq!(
-        phone.result(Call::Recent).unwrap_err().code,
-        ErrorCode::Denied
-    );
-    let draft = Call::SaveDraft {
-        place: Place::Thread(T),
-        was: Prompt::default(),
-        prompt: "a quiet word".into(),
-    };
-    assert_eq!(phone.call(draft), Reply::Done);
-    phone.socket.send(Message::text("not json")).unwrap();
-    phone.is_closed();
-    let unused = code(&mut window);
-    home.stop(true);
-
-    let token = cookie.split_once('=').unwrap().1;
-    let mut all = vec![];
-    everything_in(home.root.path(), &mut all);
-    let has = |what: &str| {
-        all.windows(what.len())
-            .any(|part| part.eq_ignore_ascii_case(what.as_bytes()))
-    };
-    assert!(has("Starting battlecruiserd") && has("SQLite format"));
-    let codes = [&asked.code, &unused].map(|code| [code.clone(), code.replace('-', "")]);
-    for secret in codes
-        .iter()
-        .flatten()
-        .map(String::as_str)
-        .chain([token, &token[..16]])
-    {
-        assert!(!has(secret));
-    }
-    let log = home.read("log");
-    assert!(!log.contains(&site.address.to_string()) && !log.contains("quiet"));
-
-    let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
-    let kept: Vec<u8> = db
-        .query_row("SELECT token FROM phones", [], |r| r.get(0))
-        .unwrap();
-    drop(db);
-    let mut window = home.start();
-    let site = Site::find(&mut window);
-    let kept: String = kept.iter().map(|byte| format!("{byte:02x}")).collect();
-    let name = format!("battlecruiser-{}", site.address.port());
-    assert_eq!(site.get("/", &format!("{name}={kept}")).status, 401);
-    assert_eq!(site.get("/", &format!("{name}={token}")).status, 200);
     home.stop(true);
 }

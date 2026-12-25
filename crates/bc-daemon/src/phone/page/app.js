@@ -1,5 +1,5 @@
 // The page: a list of threads, and one thread. It keeps nothing that the daemon could not give it again, but for what
-// the person writes.
+// the person writes and what it shows to be let in.
 
 import { begin, card } from "./ask.js";
 import { diff, fill, h, markdown } from "./dom.js";
@@ -29,7 +29,7 @@ let following = true;
 let shown = 60;
 let trouble = "";
 
-const link = connect(() => new WebSocket(`ws://${location.host}/talk`), { proto: +proto, build }, {
+const link = connect(() => new WebSocket(`ws://${location.host}/talk`), () => ({ proto: +proto, build, secret: localStorage.getItem("secret") }), {
 	async open() {
 		const answer = link.call("watch");
 		let lost;
@@ -48,11 +48,13 @@ const link = connect(() => new WebSocket(`ws://${location.host}/talk`), { proto:
 		connected = false;
 		later();
 	},
-	// Nobody can see why a WebSocket was refused. Who is not known here any more gets another page.
-	async failed() {
+	// 4001 is said to who does not show the right secret. Nobody can see why a WebSocket did not open at all, but the
+	// page is not there either for who is not known any more.
+	async failed(code) {
 		this.lost();
-		const page = await fetch("/").catch(() => null);
-		if (page?.status === 401) location.replace("/");
+		if (code === 4001) localStorage.removeItem("secret");
+		else if ((await fetch("/").catch(() => null))?.status !== 401) return;
+		location.replace(`/pair${location.hash}`);
 	},
 	push(what, value) {
 		PUSH[what]?.(value);

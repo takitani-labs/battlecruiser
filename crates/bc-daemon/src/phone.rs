@@ -122,3 +122,94 @@ fn set(socket: &impl AsRawFd, level: i32, name: i32, value: i32) -> io::Result<(
         _ => Err(io::Error::last_os_error()),
     }
 }
+
+#[cfg(test)]
+fn read(socket: &impl AsRawFd, level: i32, name: i32) -> i32 {
+    let mut value = 0;
+    let mut size = size_of::<i32>() as libc::socklen_t;
+    let to = (&raw mut value).cast();
+    let read = unsafe { libc::getsockopt(socket.as_raw_fd(), level, name, to, &mut size) };
+    assert_eq!(read, 0);
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::Incoming;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::Duration;
+    use tokio::net::TcpStream;
+    use tokio::sync::mpsc;
+    use tokio::time::timeout;
+
+    #[tokio::test]
+    async fn the_port_is_open_on_one_interface_only() {
+        let lo = unsafe { libc::if_nametoindex(c"lo".as_ptr()) };
+        assert!(lo > 0);
+        for interface in [lo, 0] {
+            let (listener, _) = listen("127.0.0.1:0".parse().unwrap(), interface).unwrap();
+            let bound = read(&listener, libc::SOL_SOCKET, libc::SO_BINDTOIFINDEX);
+            assert_eq!(bound, interface as i32);
+        }
+    }
+
+    const NAME: &str = "phone::tests::the_door_follows_the_address";
+    const INSIDE: &str = "BATTLECRUISER_TEST_OWN_NETWORK";
+
+    fn ip(what: &str) {
+        let done = Command::new("ip").args(what.split(' ')).status();
+        assert!(done.unwrap().success(), "{what}");
+    }
+
+    /// In a network that only this test has.
+    #[tokio::test]
+    async fn the_door_follows_the_address() {
+        if std::env::var_os(INSIDE).is_none() {
+            let alone = |program: &Path| {
+                let mut command = Command::new("unshare");
+                command.args(["--map-root-user", "--net"]).arg(program);
+                command
+            };
+            if !alone(Path::new("ip"))
+                .output()
+                .is_ok_and(|probe| probe.status.success())
+            {
+                eprintln!("SKIPPED: this machine does not let a test have a network of its own");
+                return;
+            }
+            let mut inside = alone(&std::env::current_exe().unwrap());
+            inside
+                .args(["--exact", NAME, "--nocapture"])
+                .env(INSIDE, "1");
+            let out = inside.output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.contains("1 passed"), "{out:?}");
+            return;
+        }
+        let (hub, mut heard) = mpsc::channel(1);
+        let door = tokio::spawn(run(Place::Tailnet, hub, "b1".into()));
+        let mut access = async || match timeout(Duration::from_secs(15), heard.recv()).await {
+            Ok(Some(Incoming {
+                input: Input::Phone(AtDoor::Access(access)),
+                ..
+            })) => access,
+            _ => panic!("the door says nothing"),
+        };
+        assert!(matches!(access().await, Access::Blocked { .. }));
+        ip("link set lo up");
+        ip("link add tailscale0 type dummy");
+        ip("link set tailscale0 up");
+        for address in ["100.64.0.1", "100.64.0.2"] {
+            ip(&format!("address add {address}/32 dev tailscale0"));
+            let url = format!("http://{address}:7447");
+            // It looks again for every address that comes or goes, also on its way there.
+            while access().await != (Access::On { url: url.clone() }) {}
+            TcpStream::connect((address, PORT)).await.unwrap();
+            ip(&format!("address del {address}/32 dev tailscale0"));
+            while !matches!(access().await, Access::Blocked { .. }) {}
+        }
+        door.abort();
+    }
+}

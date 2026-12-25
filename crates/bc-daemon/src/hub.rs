@@ -194,6 +194,9 @@ impl Hub {
                 self.peers.remove(&id);
             }
             self.agents.retain(|_, tx| !tx.is_closed());
+            if core.phones_due() {
+                core.note_phones();
+            }
             if core.finished() {
                 break;
             }
@@ -205,6 +208,7 @@ impl Hub {
                 log!("Slow batch took {:?}", start.elapsed());
             }
         }
+        core.note_phones();
         core.db
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())

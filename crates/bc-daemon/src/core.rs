@@ -73,7 +73,10 @@ pub enum Out {
     Fetch(Token, PictureId, bool),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
-    Known(oneshot::Sender<Option<PhoneId>>, Option<PhoneId>),
+    Known(
+        oneshot::Sender<Option<phones::Known>>,
+        Option<phones::Known>,
+    ),
     Paired(oneshot::Sender<phones::Paired>, phones::Paired),
     Scan,
     CheckBuild,

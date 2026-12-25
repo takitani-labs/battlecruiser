@@ -2,7 +2,8 @@
 
 const PATIENCE = 8000;
 
-// `open()` makes a socket. `on` hears `open()`, `lost()`, `push(kind, value)` and `failed()`: nobody answered the door.
+// `open()` makes a socket, and `hello()` what to say first. `on` hears `open()`, `lost()`, `push(kind, value)` and
+// `failed(code)`: the door stayed closed.
 export function connect(open, hello, on) {
 	let [socket, timer, pause, next, heard] = [null, null, 500, 1, 0];
 	let calls = new Map();
@@ -14,7 +15,7 @@ export function connect(open, hello, on) {
 		timer = setTimeout(f, ms);
 	};
 
-	const lose = () => {
+	const lose = (event) => {
 		const [old, asked, silent] = [socket, calls, !heard];
 		[socket, calls, heard] = [null, new Map(), 0];
 		old.onopen = old.onmessage = old.onclose = null;
@@ -22,7 +23,7 @@ export function connect(open, hello, on) {
 		clearTimeout(timer);
 		if (!document.hidden) wait(pause, begin);
 		pause = Math.min(pause * 2, PATIENCE);
-		if (silent) on.failed();
+		if (silent) on.failed(event?.code);
 		else on.lost();
 		for (const answer of asked.values()) answer(null);
 	};
@@ -30,12 +31,12 @@ export function connect(open, hello, on) {
 	const begin = () => {
 		socket = open();
 		socket.onopen = () => {
-			say({ hello });
+			say({ hello: hello() });
 			on.open();
 		};
 		socket.onclose = lose;
 		socket.onmessage = ({ data }) => {
-			if (!heard) clearTimeout(timer);
+			clearTimeout(timer);
 			heard = Date.now();
 			const [[kind, value]] = Object.entries(JSON.parse(data));
 			// Several messages can come at once. Who waits for an answer goes on before what came after it is heard.
@@ -57,13 +58,13 @@ export function connect(open, hello, on) {
 		});
 
 	/** A phone that slept does not learn that its connection is gone. */
-	const check = async (after = 0) => {
+	const check = (after = 0) => {
 		if (!socket) return begin();
 		if (!heard || Date.now() - heard < after) return;
-		const asked = socket;
 		heard = Date.now();
-		wait(3000, () => asked === socket && lose());
-		if (await call({ close: { thread: 0 } })) clearTimeout(timer);
+		// A large answer may be on its way, and nobody hears of it before all of it is here. This ends before the next check.
+		wait(after && calls.size ? 25_000 : 3000, lose);
+		call({ close: { thread: 0 } });
 	};
 
 	begin();

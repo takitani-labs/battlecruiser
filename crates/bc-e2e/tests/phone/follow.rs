@@ -11,9 +11,9 @@ fn a_phone_follows_answers_and_sends_a_message_once() {
     let mut window = home.start();
     window.start(&home);
     let site = Site::open(&mut window);
-    let cookie = site.pair(&mut window);
+    let pass = site.pair(&mut window);
 
-    let mut phone = site.talk(&cookie);
+    let mut phone = site.talk(&pass);
     let Reply::Shell(shell) = phone.call(Call::Watch) else {
         panic!()
     };
@@ -46,7 +46,7 @@ fn a_phone_follows_answers_and_sends_a_message_once() {
     drop(phone);
     phones(&mut window, |phones| !phones.paired[0].here);
 
-    let mut phone = site.talk(&cookie);
+    let mut phone = site.talk(&pass);
     let mut seen = phone.open(T);
     assert_eq!(phone.call(send.clone()), Reply::Done);
     let mine = |t: &Transcript| {
@@ -79,12 +79,13 @@ fn the_page_itself_answers_and_sends_each_message_once() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/phone/page.mjs");
     let mut node = Command::new("node");
     node.arg(script).arg(site.address.to_string());
-    node.arg(code(&mut window)).stdout(Stdio::piped());
+    node.arg(code(&mut window));
+    node.stdin(Stdio::piped()).stdout(Stdio::piped());
     let log = fs::File::options().append(true).open(home.path("log"));
     let mut node = node.stderr(log.unwrap()).spawn().unwrap();
-    let mut said = BufReader::new(node.stdout.take().unwrap());
+    let mut out = BufReader::new(node.stdout.take().unwrap());
     let mut line = String::new();
-    said.read_line(&mut line).unwrap();
+    out.read_line(&mut line).unwrap();
     assert_eq!(line, "sent\n", "{}", home.read("log"));
 
     let seen = window.ended();
@@ -102,6 +103,25 @@ fn the_page_itself_answers_and_sends_each_message_once() {
         window.call(Call::Draft { place }),
         Reply::Draft(Prompt::default())
     );
+
+    // The page sends one more and sleeps before it hears of it. Meanwhile somebody at the window takes it back.
+    writeln!(node.stdin.as_ref().unwrap(), "sleep").unwrap();
+    let request = until(WAIT, || {
+        let pending = window.open(T).live.pending;
+        let failed = pending.iter().find(|p| p.state == PendingState::NotSent);
+        failed.map(|p| p.request)
+    });
+    let turns = window.open(T).page.turns.len();
+    let back = Call::TakeBack { thread: T, request };
+    assert_eq!(window.call(back), Reply::Done);
+    writeln!(node.stdin.as_ref().unwrap(), "wake").unwrap();
+    line.clear();
+    out.read_line(&mut line).unwrap();
+    assert_eq!(line, "it is here again\n", "{}", home.read("log"));
+    let seen = window.open(T);
+    assert_eq!((seen.page.turns.len(), seen.live.pending.len()), (turns, 0));
+    assert_eq!(said(&seen), ["m1", "from the phone", "once more"]);
+
     let paired = phones(&mut window, |phones| phones.paired.len() == 1).paired;
     let phone = paired[0].id;
     window.call(ask(PhoneCall::Forget { phone }));

@@ -1,8 +1,10 @@
 //! What a phone can do, over real sockets. The daemon of these tests listens on 127.0.0.1 instead of a tailnet.
 
 mod access;
+mod disk;
 mod follow;
 mod limits;
+mod secrets;
 
 use super::*;
 use std::io::Read;
@@ -31,11 +33,20 @@ impl Page {
             .map(|(_, value)| value)
     }
 
-    /// As the phone sends it back.
-    pub fn cookie(&self) -> String {
+    /// What a phone keeps of the answer to its code.
+    pub fn pass(&self) -> Pass {
         let cookie = self.header("set-cookie").unwrap();
-        cookie.split(';').next().unwrap().into()
+        Pass {
+            cookie: cookie.split(';').next().unwrap().into(),
+            secret: self.body.clone(),
+        }
     }
+}
+
+/// What a phone shows from then on.
+pub struct Pass {
+    pub cookie: String,
+    pub secret: String,
 }
 
 pub fn ask(call: PhoneCall) -> Call {
@@ -84,7 +95,10 @@ impl Site {
 
     /// `head` holds whole lines. A request without a host gets the right one.
     pub fn ask(&self, first: &str, head: &str, body: &str) -> Page {
-        let mut stream = self.stream();
+        self.ask_over(self.stream(), first, head, body)
+    }
+
+    fn ask_over(&self, mut stream: TcpStream, first: &str, head: &str, body: &str) -> Page {
         let host = match head.to_ascii_lowercase().contains("host:") {
             true => String::new(),
             false => format!("Host: {}\r\n", self.address),
@@ -120,15 +134,18 @@ impl Site {
     }
 
     pub fn try_code(&self, code: &str) -> Page {
-        let origin = format!("Origin: http://{}\r\n", self.address);
-        self.ask("POST /pair", &origin, code)
+        self.try_code_over(self.stream(), code)
     }
 
-    /// Returns what the phone shows from then on.
-    pub fn pair(&self, window: &mut Window) -> String {
+    pub fn try_code_over(&self, stream: TcpStream, code: &str) -> Page {
+        let origin = format!("Origin: http://{}\r\n", self.address);
+        self.ask_over(stream, "POST /pair", &origin, code)
+    }
+
+    pub fn pair(&self, window: &mut Window) -> Pass {
         let page = self.try_code(&code(window));
         assert_eq!(page.status, 200, "{}", page.body);
-        page.cookie()
+        page.pass()
     }
 
     pub fn try_talk(&self, head: &[(&'static str, &str)]) -> Result<Phone, Option<u16>> {
@@ -151,16 +168,24 @@ impl Site {
         format!("http://{}", self.address)
     }
 
-    /// A phone that said hello.
-    pub fn talk(&self, cookie: &str) -> Phone {
+    /// A phone that said hello, whatever comes of it.
+    pub fn hello(&self, cookie: &str, proto: u32, secret: Option<&str>) -> Phone {
         let origin = self.origin();
         let mut phone = self
             .try_talk(&[("Origin", &origin), ("Cookie", cookie)])
             .unwrap();
-        phone.say(&ClientMsg::Hello {
-            proto: PROTO,
+        let hello = PhoneMsg::Hello {
+            proto,
             build: self.build.clone(),
-        });
+            secret: secret.map(str::to_owned),
+        };
+        let hello = serde_json::to_string(&hello).unwrap();
+        phone.socket.send(Message::text(hello)).unwrap();
+        phone
+    }
+
+    pub fn talk(&self, pass: &Pass) -> Phone {
+        let mut phone = self.hello(&pass.cookie, PROTO, Some(&pass.secret));
         let welcome = ServerMsg::Welcome {
             proto: PROTO,
             build: self.build.clone(),
@@ -184,8 +209,12 @@ pub struct Phone {
 
 impl Phone {
     pub fn say(&mut self, message: &ClientMsg) {
-        let line = String::from_utf8(encode(message)).unwrap();
-        self.socket.send(Message::text(line)).unwrap();
+        self.send(message).unwrap();
+    }
+
+    pub fn send(&mut self, message: &ClientMsg) -> tungstenite::Result<()> {
+        let line = serde_json::to_string(message).unwrap();
+        self.socket.send(Message::text(line))
     }
 
     /// `None` when the connection is over.
@@ -244,5 +273,13 @@ impl Phone {
     /// The daemon ends the connection by itself.
     pub fn is_closed(&mut self) {
         while self.next().is_some() {}
+    }
+
+    /// Returns the code with which the daemon ends it, and it says nothing before that.
+    pub fn ends(&mut self) -> Option<u16> {
+        match self.socket.read() {
+            Ok(Message::Close(frame)) => frame.map(|frame| frame.code.into()),
+            other => panic!("{other:?}"),
+        }
     }
 }

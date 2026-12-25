@@ -1,10 +1,12 @@
 // The page itself against the real daemon, in a stand-in for a browser: `node page.mjs ADDRESS CODE`. It pairs, answers,
-// and sends two messages over a line that breaks at the worst moments. It says "sent", and ends when it is thrown out.
+// and sends two messages over a line that breaks at the worst moments. It says "sent", sends one more between the lines
+// that it hears, and ends when it is thrown out.
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { show, until } from "./browser.mjs";
 
 const [host, code] = process.argv.slice(2);
@@ -58,15 +60,20 @@ const strange = await get("/");
 assert.equal(strange.status, 401);
 const pairing = await strange.text();
 show(pairing, { location, fetch: get });
+// It was paired before, and only the cookie is gone.
+localStorage.setItem("secret", "from before");
 await import(await files(pairing));
 await until(() => location.went.length);
 assert.deepEqual(location.went, ["/"]);
 assert.equal(location.hash, "", "the code does not stay in the address");
+const { localStorage: kept } = globalThis;
+assert.match(kept.getItem("secret"), /^[\da-f]{64}$/);
+assert(!cookie.includes(kept.getItem("secret")));
 
 const inside = await get("/");
 assert.equal(inside.status, 200);
 const html = await inside.text();
-const document = show(html, { location, fetch: get, WebSocket: Line });
+const document = show(html, { location, fetch: get, WebSocket: Line, localStorage: kept });
 const $ = (id) => document.getElementById(id);
 await import(await files(html));
 
@@ -97,6 +104,21 @@ await until(() => $("rows").find("strong", "mundo"));
 await until(() => !$("status").children.length);
 console.log("sent");
 
+const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+await lines.next();
+document.hidden = true;
+$("text").enter("drop the table");
+cut = "after";
+$("write").onsubmit({ preventDefault() {} });
+await until(() => !cut);
+await lines.next();
+document.hidden = false;
+document.onvisibilitychange();
+await until(() => $("text").value === "drop the table");
+assert.equal($("why").textContent, "This message was taken back.");
+assert(!$("rows").textContent.includes("drop the table"));
+console.log("it is here again");
+
 await until(() => location.went.length === 2);
-assert.deepEqual(location.went, ["/", "/"]);
+assert.deepEqual(location.went, ["/", "/pair#1"]);
 process.exit();

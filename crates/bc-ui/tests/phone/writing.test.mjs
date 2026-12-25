@@ -42,6 +42,7 @@ class Daemon {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (send) {
       if (send.account !== 1) return { Err: { code: "other_account", message: "This thread is using another account." } };
+      if (this.back.has(send.request)) return { Err: { code: "gone", message: "This message was taken back." } };
       if (!this.taken.has(send.request)) this.taken.set(send.request, send.prompt.text);
       if (same(this.draft, send.was)) this.draft = prompt("");
     }
@@ -87,7 +88,7 @@ for (const line of ["before", "after"])
       assert.equal(phone.waiting(7).length, 0);
       assert.equal(phone.draft(7).mine.text, "And then");
       assert.equal(daemon.draft.text, "And then");
-      assert.deepEqual(Object.keys(store.data), []);
+      assert.deepEqual(Object.keys(store), []);
     });
 
 test("a message that was sent again is on its way until its thread is here", async () => {
@@ -110,6 +111,58 @@ test("a message that was sent again is on its way until its thread is here", asy
   }
   assert.equal(daemon.taken.size, 1);
   assert.equal(phone.draft(7).mine.text, "");
+});
+
+test("a message that somebody took back meanwhile is not sent again and comes back", async () => {
+  const [daemon, store] = [new Daemon(), new Storage()];
+  let phone = open(daemon, store);
+  daemon.line = "after";
+  phone.type(7, prompt("Hello", "p"));
+  phone.send(7, 1);
+  await settle();
+  const [request] = daemon.taken.keys();
+  daemon.taken.clear();
+  daemon.back.add(request);
+  phone = open(daemon, store);
+  phone.type(7, prompt("And then"));
+  daemon.line = "up";
+  phone.resume();
+  await settle();
+  assert.equal(daemon.taken.size, 0);
+  assert.equal(phone.waiting(7).length, 0);
+  assert.deepEqual(phone.draft(7).mine, prompt("Hello\n\nAnd then", "p"));
+  assert.equal(phone.draft(7).why, "This message was taken back.");
+  assert.equal(daemon.draft.text, "Hello\n\nAnd then");
+  // From here on it is another message.
+  phone.send(7, 1);
+  await settle();
+  assert.deepEqual([...daemon.taken.values()], ["Hello\n\nAnd then"]);
+});
+
+test("two tabs keep the messages of each other, and send them in order", async () => {
+  const [daemon, store] = [new Daemon(), new Storage()];
+  const tabs = [open(daemon, store), open(daemon, store)];
+  daemon.line = "down";
+  let now = 1_800_000_000_000;
+  const clock = Date.now;
+  Date.now = () => now++;
+  for (const [i, text] of ["one", "two", "three", "four"].entries()) {
+    const [tab, thread] = [tabs[i % 2], 7 + (i % 2)];
+    tab.type(thread, prompt(text));
+    tab.send(thread, 1);
+    await settle();
+  }
+  Date.now = clock;
+  daemon.line = "up";
+  const page = open(daemon, store);
+  assert.equal(page.waiting(7).length + page.waiting(8).length, 4);
+  page.resume();
+  await settle();
+  assert.deepEqual([...daemon.taken.values()], ["one", "two", "three", "four"]);
+  for (const tab of tabs) tab.resume();
+  await settle();
+  assert.equal(daemon.taken.size, 4);
+  assert.deepEqual(Object.keys(store), []);
 });
 
 test("what the daemon refuses comes back, with the reason", async () => {
@@ -137,7 +190,7 @@ test("a message that is asked back is here again, also when the answer is lost",
     phone.resume();
     await settle();
     assert.equal(phone.draft(7).mine.text, "Hello", line);
-    assert.equal(store.getItem("waiting"), null);
+    assert.deepEqual(Object.keys(store), []);
   }
   const daemon = new Daemon();
   daemon.back.add("r");
@@ -193,7 +246,8 @@ function line() {
     socket.onmessage({ data: JSON.stringify({ reply: { id: socket.said.at(-1).call.id, result } }) });
   };
   const on = Object.fromEntries(["open", "lost", "failed", "push"].map((name) => [name, () => it.heard.push(name)]));
-  return Object.assign(it, connect(open, { proto: 4, build: "b" }, on));
+  on.failed = (code) => it.heard.push(code ? `failed ${code}` : "failed");
+  return Object.assign(it, connect(open, () => ({ proto: 4, build: "b", secret: it.secret }), on));
 }
 
 test("the connection comes back by itself, later each time", async () => {
@@ -231,6 +285,51 @@ test("who waits for an answer hears it before what came after it", async () => {
   it.sockets[0].onmessage({ data: '{"account_gone":1}' });
   await settle();
   assert.deepEqual(it.heard, ["open", "push", "answer", "push"]);
+});
+
+test("each time it shows the secret of now, and hears that it is not the right one", async () => {
+  const it = line();
+  for (const secret of ["old", "new"]) {
+    it.secret = secret;
+    const socket = it.sockets.at(-1);
+    socket.readyState = 1;
+    socket.onopen();
+    assert.equal(socket.said[0].hello.secret, secret);
+    socket.onclose({ code: 4001 });
+    assert.equal(it.heard.at(-1), "failed 4001");
+    it.pass(1000);
+  }
+});
+
+test("a large answer has time to arrive over a slow line that lives", async () => {
+  const it = line();
+  it.up();
+  await settle();
+  const body = it.call({ body: { item: 1, part: 0 } });
+  const asked = it.sockets[0].said.at(-1).call.id;
+  it.pass(30_000);
+  it.check(30_000);
+  it.pass(24_000);
+  assert.equal(it.heard.at(-1), "push");
+  // One that has arrived tells that the line lives, although there is more on its way.
+  it.sockets[0].onmessage({ data: '{"account_gone":1}' });
+  it.pass(20_000);
+  it.sockets[0].onmessage({ data: JSON.stringify({ reply: { id: asked, result: { Ok: { body: "x" } } } }) });
+  assert.deepEqual(await body, { Ok: { body: "x" } });
+  assert.equal(it.sockets.length, 1);
+  // A dead one is found out before the page looks again.
+  it.call({ body: { item: 1, part: 0 } });
+  it.pass(30_000);
+  it.check(30_000);
+  it.pass(25_000);
+  assert.equal(it.heard.at(-1), "lost");
+  // Who comes back to the page does not wait that long.
+  it.pass(500);
+  it.up();
+  it.call({ body: { item: 1, part: 0 } });
+  it.check();
+  it.pass(3000);
+  assert.equal(it.heard.at(-1), "lost");
 });
 
 test("nothing is tried while nobody looks, and at once when somebody does", async () => {

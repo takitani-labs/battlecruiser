@@ -1,5 +1,5 @@
-// As much of a browser as the page for a phone needs. Every row is 50 high and the screen 500, and whatever would read
-// text as HTML throws.
+// As much of a browser as the page for a phone needs. A row is 50 high, and 100 more for each body that is open in it.
+// The screen is 500 high, and whatever would read text as HTML throws.
 
 const never = () => {
   throw new Error("text was about to become HTML");
@@ -19,6 +19,14 @@ class Element {
   constructor(name) {
     Object.assign(this, { name, childNodes: [], className: "", hidden: false, style: {}, dataset: {}, parentNode: null });
     if (name === "input" || name === "textarea") this.value = "";
+    if (name === "textarea") {
+      let held = "";
+      const set = (text) => {
+        this.sets = (this.sets ?? 0) + 1;
+        held = text.replace(/\r\n?/g, "\n");
+      };
+      Object.defineProperty(this, "value", { get: () => held, set });
+    }
   }
   get children() {
     return this.childNodes.filter((node) => node instanceof Element);
@@ -70,6 +78,7 @@ class Element {
   }
   close() {
     this.open = false;
+    this.onclose?.();
   }
   click() {
     if (this.disabled) throw new Error("it cannot be pressed");
@@ -98,8 +107,11 @@ class Element {
   get clientHeight() {
     return 500;
   }
+  get tall() {
+    return 50 + 100 * this.children.filter((el) => el.className === "body" && el.childNodes.length).length;
+  }
   get scrollHeight() {
-    return Math.max(500, 50 * this.list.length);
+    return Math.max(500, this.list.reduce((sum, row) => sum + row.tall, 0));
   }
   get scrollTop() {
     return Math.min(this.scrolled ?? 0, this.scrollHeight - 500);
@@ -109,8 +121,9 @@ class Element {
   }
   getBoundingClientRect() {
     if (this.parentNode?.id !== "rows") return { top: 0, bottom: 500 };
-    const top = 50 * this.parentNode.children.indexOf(this) - this.parentNode.parentNode.scrollTop;
-    return { top, bottom: top + 50 };
+    const rows = this.parentNode.children;
+    const top = rows.slice(0, rows.indexOf(this)).reduce((sum, row) => sum + row.tall, -this.parentNode.parentNode.scrollTop);
+    return { top, bottom: top + this.tall };
   }
 }
 for (const name of ["innerHTML", "outerHTML", "srcdoc"]) Object.defineProperty(Element.prototype, name, { get: never, set: never });
@@ -144,18 +157,16 @@ export function read(html) {
   return document;
 }
 
+/** Its keys are those of the object, as in a browser. */
 export class Storage {
-  constructor(data = {}) {
-    this.data = data;
-  }
   getItem(key) {
-    return this.data[key] ?? null;
+    return Object.hasOwn(this, key) ? this[key] : null;
   }
   setItem(key, value) {
-    this.data[key] = String(value);
+    this[key] = String(value);
   }
   removeItem(key) {
-    delete this.data[key];
+    delete this[key];
   }
 }
 

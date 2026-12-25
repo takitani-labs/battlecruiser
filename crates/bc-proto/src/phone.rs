@@ -26,7 +26,7 @@ pub enum PhoneCall {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Phones {
     pub access: Access,
-    /// The last code works until then. `None` once a phone used it, or somebody guessed too often.
+    /// The last code works until then. `None` once a phone used it.
     pub code: Option<Millis>,
     /// In the order in which they were paired.
     pub paired: Vec<Phone>,
@@ -53,14 +53,30 @@ pub enum Access {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Phone {
     pub id: PhoneId,
-    /// What it said it is, as in "iPhone, Safari".
+    /// What it said it is, as in "iPhone".
     pub name: String,
     pub paired: Millis,
-    /// When it was last connected.
+    /// When it was last connected. The same as `paired`: never, so it may not know that it is paired.
     pub seen: Millis,
     /// It is connected now.
     pub here: bool,
 }
+
+/// What a phone says first: `ClientMsg::Hello` and one field more. After `Welcome` it speaks like a window.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneMsg {
+    /// `secret` is what its page got when it was paired and keeps for itself, because a browser sends the cookie to every
+    /// port of a machine.
+    Hello {
+        proto: u32,
+        build: String,
+        secret: Option<String>,
+    },
+}
+
+/// How a WebSocket ends when that is not the right secret. The phone has to be paired again.
+pub const WRONG_SECRET: u16 = 4001;
 
 /// Lets one phone in. It is shown to the person and nowhere else, so `Debug` leaves it out.
 #[derive(Serialize, Deserialize, Clone, PartialEq)]

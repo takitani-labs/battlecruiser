@@ -5,9 +5,13 @@ use std::ffi::{CStr, CString};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::time::{Duration, Instant};
 use tokio::io::unix::AsyncFd;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
+use tokio::sync::Mutex;
+
+const NAME_LASTS: Duration = Duration::from_secs(10);
 
 /// Tailscale's ranges: `100.64.0.0/10` and `fd7a:115c:a1e0::/48`.
 pub fn contains(ip: IpAddr) -> bool {
@@ -114,7 +118,25 @@ impl News {
     }
 }
 
-/// Such as `desk.tail1234.ts.net`. Asked each time, because it can be changed at any time.
+/// The last answer of `name`. It can be another one at any time, and anybody in the tailnet can make the daemon ask.
+#[derive(Default)]
+pub struct Name(Mutex<Option<(Instant, Option<String>)>>);
+
+impl Name {
+    pub async fn get(&self, ask: impl AsyncFnOnce() -> Option<String>) -> Option<String> {
+        let mut known = self.0.lock().await;
+        if let Some((asked, name)) = &*known
+            && asked.elapsed() < NAME_LASTS
+        {
+            return name.clone();
+        }
+        let name = ask().await;
+        *known = Some((Instant::now(), name.clone()));
+        name
+    }
+}
+
+/// Such as `desk.tail1234.ts.net`.
 pub async fn name() -> Option<String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
@@ -184,6 +206,25 @@ mod tests {
         );
         assert_eq!(with(&[("tailscale0", "100.128.0.1")]), None);
         assert_eq!(with(&[("tailscale0", "100.63.0.1")]), None);
+    }
+
+    #[tokio::test]
+    async fn the_name_is_asked_for_once_in_a_while() {
+        let name = Name::default();
+        let mut asked = 0;
+        for _ in 0..1000 {
+            let found = name.get(async || {
+                asked += 1;
+                Some("desk.tail1234.ts.net".into())
+            });
+            assert_eq!(found.await.as_deref(), Some("desk.tail1234.ts.net"));
+        }
+        assert_eq!(asked, 1);
+        if let Some((at, _)) = &mut *name.0.lock().await {
+            *at = at.checked_sub(NAME_LASTS).unwrap();
+        }
+        let other = name.get(async || Some("other.tail1234.ts.net".into()));
+        assert_eq!(other.await.as_deref(), Some("other.tail1234.ts.net"));
     }
 
     #[test]

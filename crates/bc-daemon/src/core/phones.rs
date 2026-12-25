@@ -3,12 +3,16 @@
 use super::*;
 use sha2::{Digest as _, Sha256};
 use std::io::Read as _;
+use std::net::IpAddr;
 use tokio::sync::oneshot;
 
 pub type Hash = [u8; 32];
 
 const CODE_LASTS: Millis = 5 * 60 * 1000;
+/// From one address, so that nobody else in the tailnet can use up the code of the person.
 const GUESSES: u8 = 5;
+/// How old the note about a phone may get while it comes and goes.
+const DAY: Millis = 24 * 60 * 60 * 1000;
 /// Nothing that looks like something else. A byte picks one of these 32 without a bias.
 const LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -16,27 +20,38 @@ const LETTERS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 pub enum AtDoor {
     /// Whether it is open now. Every connection from before is gone.
     Access(Access),
-    Who(Hash, oneshot::Sender<Option<PhoneId>>),
+    Who(Hash, oneshot::Sender<Option<Known>>),
     Pair {
         code: Hash,
-        name: String,
+        name: &'static str,
+        from: IpAddr,
         answer: oneshot::Sender<Paired>,
     },
     Hello(Client, PhoneId),
 }
 
+/// Whose token somebody showed, and what else to ask for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Known {
+    pub phone: PhoneId,
+    pub secret: Hash,
+}
+
 pub enum Paired {
     /// What the phone shows from now on.
-    Token(String),
+    In {
+        token: String,
+        secret: String,
+    },
     Wrong,
-    /// It was used, it is too old, somebody guessed too often, or nobody asked for one.
+    /// It was used, it is too old, this address guessed too often, or nobody asked for one.
     NoCode,
 }
 
 struct Code {
     hash: Hash,
     until: Millis,
-    guesses: u8,
+    guesses: HashMap<IpAddr, u8>,
 }
 
 pub(super) struct Door {
@@ -44,6 +59,9 @@ pub(super) struct Door {
     code: Option<Code>,
     /// Windows that want to hear of the next change.
     waiting: HashMap<Client, (Token, Phones)>,
+    /// When a phone was last here, if that is not in the database yet.
+    seen: HashMap<PhoneId, Millis>,
+    due: bool,
 }
 
 pub fn hash(secret: &str) -> Hash {
@@ -66,6 +84,10 @@ fn random() -> Result<Hash, CallError> {
     Ok(bytes)
 }
 
+fn secret() -> Result<String, CallError> {
+    Ok(random()?.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 impl Door {
     /// With what has to be done first.
     pub fn new(db: &Connection) -> Sql<(Self, Vec<Out>)> {
@@ -78,6 +100,8 @@ impl Door {
             },
             code: None,
             waiting: HashMap::new(),
+            seen: HashMap::new(),
+            due: false,
         };
         let open = allowed.then_some(Out::Phones(true));
         Ok((door, open.into_iter().collect()))
@@ -112,7 +136,7 @@ impl Core {
                     self.db.execute("UPDATE phone_access SET allowed=?", [on])?;
                     self.door.access = if on { Access::Opening } else { Access::Off };
                     self.door.code = None;
-                    self.close_phones(None)?;
+                    self.close_phones(None);
                     self.out.push(Out::Phones(on));
                 }
                 Ok(Reply::Done)
@@ -132,12 +156,13 @@ impl Core {
                 self.door.code = Some(Code {
                     hash: hash_code(&code),
                     until,
-                    guesses: 0,
+                    guesses: HashMap::new(),
                 });
                 Reply::PairingCode(PairingCode { code, until })
             }),
             PhoneCall::Forget { phone } => {
-                self.close_phones(Some(phone))?;
+                self.close_phones(Some(phone));
+                self.door.seen.remove(&phone);
                 match self
                     .db
                     .execute("DELETE FROM phones WHERE id=?", [phone.0])?
@@ -156,7 +181,7 @@ impl Core {
         match news {
             AtDoor::Access(access) => {
                 if allowed(&self.db)? {
-                    self.close_phones(None)?;
+                    self.close_phones(None);
                     if !matches!(access, Access::On { .. }) {
                         self.door.code = None;
                     }
@@ -164,22 +189,32 @@ impl Core {
                 }
             }
             AtDoor::Who(token, answer) => {
-                let phone = self
+                let known = self
                     .db
-                    .prepare_cached("SELECT id FROM phones WHERE token=?")?
-                    .query_row([token], |r| r.get(0).map(PhoneId))
+                    .prepare_cached("SELECT id,secret FROM phones WHERE token=?")?
+                    .query_row([token], |r| {
+                        Ok(Known {
+                            phone: PhoneId(r.get(0)?),
+                            secret: r.get(1)?,
+                        })
+                    })
                     .optional()?;
-                self.out.push(Out::Known(answer, phone));
+                self.out.push(Out::Known(answer, known));
                 return Ok(());
             }
-            AtDoor::Pair { code, name, answer } => {
-                let paired = self.pair(code, &name)?;
+            AtDoor::Pair {
+                code,
+                name,
+                from,
+                answer,
+            } => {
+                let paired = self.pair(code, name, from)?;
                 self.out.push(Out::Paired(answer, paired));
             }
             AtDoor::Hello(client, phone) => {
                 // It may have been forgotten, or the door closed, since it showed its token.
                 let open = matches!(self.door.access, Access::On { .. });
-                if !open || !self.saw(phone)? {
+                if !open || !self.comes(phone)? {
                     self.out.push(Out::Drop(client));
                     return Ok(());
                 }
@@ -196,50 +231,73 @@ impl Core {
         self.tell_of_phones()
     }
 
-    fn pair(&mut self, code: Hash, name: &str) -> Sql<Paired> {
+    fn pair(&mut self, code: Hash, name: &str, from: IpAddr) -> Sql<Paired> {
         let now = self.now;
         let Some(open) = self.door.code.as_mut().filter(|c| c.until > now) else {
             return Ok(Paired::NoCode);
         };
+        let guesses = open.guesses.entry(from).or_default();
+        if *guesses >= GUESSES {
+            return Ok(Paired::NoCode);
+        }
         if open.hash != code {
-            open.guesses += 1;
-            if open.guesses >= GUESSES {
-                self.door.code = None;
-            }
+            *guesses += 1;
             return Ok(Paired::Wrong);
         }
-        let Ok(bytes) = random() else {
+        let (Ok(token), Ok(secret)) = (secret(), secret()) else {
             return Ok(Paired::NoCode);
         };
         self.door.code = None;
-        let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         self.db.execute(
-            "INSERT INTO phones(token,name,paired,seen) VALUES(?1,?2,?3,?3)",
-            params![hash(&token), name, now],
+            "INSERT INTO phones(token,secret,name,paired,seen) VALUES(?1,?2,?3,?4,?4)",
+            params![hash(&token), hash(&secret), name, now],
         )?;
-        Ok(Paired::Token(token))
+        Ok(Paired::In { token, secret })
     }
 
     /// `false` when there is no such phone.
-    fn saw(&self, phone: PhoneId) -> Sql<bool> {
-        let row = self
+    fn comes(&mut self, phone: PhoneId) -> Sql<bool> {
+        let old = self
             .db
-            .prepare_cached("UPDATE phones SET seen=? WHERE id=?")?
-            .execute([self.now, phone.0])?;
-        Ok(row > 0)
+            .prepare_cached("SELECT seen=paired OR seen<?2 FROM phones WHERE id=?1")?
+            .query_row([phone.0, self.now.saturating_sub(DAY)], |r| r.get(0))
+            .optional()?;
+        self.door.due |= old == Some(true);
+        if old.is_some() {
+            self.door.seen.insert(phone, self.now);
+        }
+        Ok(old.is_some())
+    }
+
+    /// A phone came for the first time, or for the first time in a day.
+    pub fn phones_due(&mut self) -> bool {
+        std::mem::take(&mut self.door.due)
+    }
+
+    /// Writes down when each phone was last here, outside of any batch: a phone that only looks must not end the daemon
+    /// because the disk is full, nor make every window wait for the disk.
+    pub fn note_phones(&mut self) {
+        for phone in self.clients.values().filter_map(|c| c.phone) {
+            self.door.seen.insert(phone, self.now);
+        }
+        for (phone, at) in &self.door.seen {
+            let _ = self
+                .db
+                .execute("UPDATE phones SET seen=? WHERE id=?", [*at, phone.0]);
+        }
     }
 
     pub(super) fn gone(&mut self, client: Client) -> Sql<()> {
         self.door.waiting.remove(&client);
         if let Some(phone) = self.clients.remove(&client).and_then(|c| c.phone) {
-            self.saw(phone)?;
+            self.door.seen.insert(phone, self.now);
             self.tell_of_phones()?;
         }
         Ok(())
     }
 
     /// Of one phone or of all.
-    fn close_phones(&mut self, only: Option<PhoneId>) -> Sql<()> {
+    fn close_phones(&mut self, only: Option<PhoneId>) {
         let here = self
             .clients
             .iter()
@@ -249,10 +307,9 @@ impl Core {
             .collect();
         for (client, phone) in here {
             self.clients.remove(&client);
-            self.saw(phone)?;
+            self.door.seen.insert(phone, self.now);
             self.out.push(Out::Drop(client));
         }
-        Ok(())
     }
 
     fn phones(&self) -> Sql<Phones> {
@@ -266,7 +323,10 @@ impl Core {
                     id,
                     name: r.get(1)?,
                     paired: r.get(2)?,
-                    seen: r.get(3)?,
+                    seen: match self.door.seen.get(&id) {
+                        Some(at) => *at,
+                        None => r.get(3)?,
+                    },
                     here: here.contains(&id),
                 })
             })?

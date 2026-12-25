@@ -5,7 +5,7 @@ use super::*;
 use std::os::fd::FromRawFd;
 
 /// From 127.0.0.2, which is another machine as far as the daemon can tell.
-fn from_elsewhere(to: SocketAddr) -> TcpStream {
+pub fn from_elsewhere(to: SocketAddr) -> TcpStream {
     let address = |ip: [u8; 4], port: u16| libc::sockaddr_in {
         sin_family: libc::AF_INET as u16,
         sin_port: port.to_be(),
@@ -30,10 +30,10 @@ fn from_elsewhere(to: SocketAddr) -> TcpStream {
 #[test]
 fn strangers_who_waste_time_do_not_keep_a_phone_out() {
     let (mut home, mut window, site) = open(DONE);
-    let cookie = site.pair(&mut window);
+    let pass = site.pair(&mut window);
     let (own, address) = (site.origin(), site.address);
     let start = Instant::now();
-    let mut phone = site.talk(&cookie);
+    let mut phone = site.talk(&pass);
     let mut silent = from_elsewhere(address);
     let mut slow = from_elsewhere(address);
     slow.write_all(b"GET / HTTP/1.1\r\nHost: ").unwrap();
@@ -42,7 +42,14 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
         "POST /pair HTTP/1.1\r\nHost: {address}\r\nOrigin: {own}\r\nContent-Length: 9\r\n\r\n2"
     );
     body.write_all(head.as_bytes()).unwrap();
-    let head = [("Origin", own.as_str()), ("Cookie", cookie.as_str())];
+    // Of a phone that is paired, and begins to ask for something else.
+    let mut half = site.stream();
+    let cookie = &pass.cookie;
+    let request = format!("GET / HTTP/1.1\r\nHost: {address}\r\nCookie: {cookie}\r\n\r\n");
+    half.write_all(request.as_bytes()).unwrap();
+    assert!(half.read(&mut [0; 1024]).unwrap() > 0);
+    half.write_all(b"GET / HTTP/1.1\r\nHost: ").unwrap();
+    let head = [("Origin", own.as_str()), ("Cookie", pass.cookie.as_str())];
     let mut mute = site.try_talk(&head).unwrap();
 
     let crowd: Vec<_> = (0..100).map(|_| site.stream()).collect();
@@ -66,6 +73,7 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
 
     assert!(matches!(phone.call(Call::Watch), Reply::Shell(_)));
     let mut other = from_elsewhere(address);
+    let cookie = &pass.cookie;
     let request = format!(
         "GET / HTTP/1.1\r\nHost: {address}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
     );
@@ -78,6 +86,7 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
         ("silent", &mut silent),
         ("slow", &mut slow),
         ("body", &mut body),
+        ("half", &mut half),
     ] {
         stream.set_read_timeout(Some(WAIT)).unwrap();
         let ended = stream.read_to_end(&mut vec![]);
@@ -93,7 +102,7 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
 #[test]
 fn what_is_too_large_ends_the_connection() {
     let (mut home, mut window, site) = open(DONE);
-    let cookie = site.pair(&mut window);
+    let pass = site.pair(&mut window);
     let long = format!("Cookie: {}\r\n", "x".repeat(100_000));
     assert_eq!(site.ask("GET /", &long, "").status, 431);
     let many = "X-A: b\r\n".repeat(200);
@@ -107,7 +116,7 @@ fn what_is_too_large_ends_the_connection() {
 
     // The longest message with the longest draft fits.
     let text = "\n".repeat(1024 * 1024);
-    let mut phone = site.talk(&cookie);
+    let mut phone = site.talk(&pass);
     let save = |was: &str, text: &str| Call::SaveDraft {
         place: Place::Thread(T),
         was: was.into(),
@@ -115,34 +124,86 @@ fn what_is_too_large_ends_the_connection() {
     };
     assert_eq!(phone.call(save("", &text)), Reply::Done);
     assert_eq!(phone.call(save(&text, "")), Reply::Done);
-    let line = "x".repeat(8 * 1024 * 1024 + 1);
-    let _ = phone.socket.send(Message::text(line));
+    // Spaces around it do not change what it says.
+    let watch = |size: usize| {
+        let mut line = String::from_utf8(encode(&ClientMsg::Call {
+            id: 77,
+            call: Call::Watch,
+        }))
+        .unwrap();
+        line.extend(std::iter::repeat_n(' ', size - line.len()));
+        Message::text(line)
+    };
+    let most = 8 * 1024 * 1024;
+    phone.socket.send(watch(most)).unwrap();
+    assert!(matches!(
+        phone.message(),
+        ServerMsg::Reply {
+            id: 77,
+            result: Ok(_)
+        }
+    ));
+    let _ = phone.socket.send(watch(most + 1));
     phone.is_closed();
-    let mut phone = site.talk(&cookie);
+    let mut phone = site.talk(&pass);
     phone.socket.send(Message::binary(vec![1, 2, 3])).unwrap();
     phone.is_closed();
-    let mut phone = site.talk(&cookie);
+    let mut phone = site.talk(&pass);
     let deep = format!("{{\"call\":{}", "[".repeat(1_000_000));
     phone.socket.send(Message::text(deep)).unwrap();
     phone.is_closed();
     assert!(matches!(
-        site.talk(&cookie).call(Call::Watch),
+        site.talk(&pass).call(Call::Watch),
         Reply::Shell(_)
     ));
     home.stop(true);
 }
 
 #[test]
+fn a_stranger_asks_once_per_connection() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let address = site.address;
+    let get =
+        |path: &str, head: &str| format!("GET {path} HTTP/1.1\r\nHost: {address}\r\n{head}\r\n");
+    let answers = |requests: [&str; 2]| {
+        let mut stream = site.stream();
+        let _ = stream.write_all(requests.concat().as_bytes());
+        let mut said = vec![];
+        // What was not read may reset the connection.
+        let _ = stream.read_to_end(&mut said);
+        String::from_utf8_lossy(&said).matches("HTTP/1.1 ").count()
+    };
+    code(&mut window);
+    let origin = format!("Origin: {}\r\nContent-Length: 9\r\n", site.origin());
+    let guess = get("/pair", &origin).replace("GET", "POST") + "2222-2222";
+    for first in [
+        &get("/", ""),
+        &get(&site.file("pair.js"), ""),
+        &get("/none", ""),
+        &get("/", "").replace(&address.to_string(), "example.org"),
+        &guess,
+    ] {
+        assert_eq!(answers([first, &get("/", "")]), 1, "{first}");
+    }
+    let own = format!("Cookie: {}\r\n", pass.cookie);
+    let last = get("/", &format!("{own}Connection: close\r\n"));
+    assert_eq!(answers([&get("/", &own), &last]), 2, "a phone goes on");
+    assert_eq!(answers([&get("/none", &own), &last]), 1);
+    home.stop(true);
+}
+
+#[test]
 fn a_phone_that_does_not_read_is_dropped_and_delays_nobody() {
     let (mut home, mut window, site) = open(DONE);
-    let cookie = site.pair(&mut window);
+    let pass = site.pair(&mut window);
     let rename = |title: &str| Call::Rename {
         thread: T,
         title: title.into(),
     };
     window.call(rename(&"a".repeat(1024 * 1024)));
-    let mut asleep = site.talk(&cookie);
-    let mut awake = site.talk(&cookie);
+    let mut asleep = site.talk(&pass);
+    let mut awake = site.talk(&pass);
     awake.call(Call::Watch);
     // Every answer holds the title.
     for id in 1..=80 {
