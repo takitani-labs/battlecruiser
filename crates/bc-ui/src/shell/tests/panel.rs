@@ -404,7 +404,10 @@ fn it_goes_and_comes_with_the_room(cx: &mut TestAppContext) {
         key(cx, "ctrl-b");
         focused(cx, "Sample");
     }
-    key(cx, "ctrl-b escape");
+    key(cx, "ctrl-b escape ctrl-k");
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::SIDEBAR);
+    key(cx, "ctrl-b");
     for tab in [Some(Tab::Sample), None, Some(Tab::Sample)] {
         assert_eq!(app.tab(cx), tab);
         focused(cx, context::COMPOSER);
@@ -644,7 +647,14 @@ fn a_dialog_over_it_gives_the_focus_back(cx: &mut TestAppContext) {
             focused(cx, "Sample");
         }
     }
-    // The room goes and comes while the dialog is open.
+    // The room goes while the dialog is open.
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, &format!("{SAMPLE} ctrl-/"));
+    resize(cx, TILED);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, "Sample");
+    // It goes and comes.
     for sizes in [&[TILED][..], &[TILED, WIDE]] {
         let (app, _, cx) = open(cx, WIDE);
         key(cx, &format!("{SAMPLE} escape ctrl-/"));

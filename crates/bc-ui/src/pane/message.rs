@@ -459,7 +459,7 @@ impl Pane {
     fn not_saved(&mut self, place: Place, why: String, cx: &mut Context<Self>) {
         self.local.entry(place).or_default().draft.refused = Some(why);
         if matches!(self.close, Close::Waiting { .. }) {
-            self.close = Close::Refused;
+            self.refuse(Close::Refused, cx);
         }
         cx.notify();
     }

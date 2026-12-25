@@ -259,10 +259,17 @@ impl Shell {
             .flex_col()
             .child(self.tab_row(self.panel.about()?, cx))
             .child(place(focus))
-            .child(div().flex_1().min_h_0().child(made.view()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(made.view()),
+            )
             // It covers a question too.
             .when(beside.is_none(), |d| {
-                d.children(self.pane.read(cx).waiting(cx))
+                let line = self.pane.read(cx).waiting(cx);
+                d.children(line.map(|line| div().border_t_1().border_color(p.line).child(line)))
             })
             .when(inside, |d| {
                 let ring = div().debug_selector(|| "panel ring".into());
@@ -284,8 +291,6 @@ impl Shell {
             .h_full()
             .occlude()
             .cursor_col_resize()
-            // It leaves the focus where it is.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_drag(Edge, |_, _, _, cx| cx.new(|_| EmptyView))
             .child(
                 div()

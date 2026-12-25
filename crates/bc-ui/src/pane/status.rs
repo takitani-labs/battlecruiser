@@ -214,12 +214,12 @@ impl Render for StatusLine {
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(Stop { force })))
         });
         let away = waiting && !self.card.contains_focused(window, cx);
+        // A terminal takes this key. Before the first frame of a tab, the window does not know yet what it is.
+        let works = in_part(window, context::SHELL) && !in_part(window, context::TERMINAL);
         let answer = away.then(|| {
             button("answer", "Answer", Look::Ghost, cx)
                 .px(px(8.))
-                .when(!in_part(window, context::TERMINAL), |d| {
-                    d.child(keycap("Ctrl+J", cx))
-                })
+                .children(works.then(|| keycap("Ctrl+J", cx)))
                 .debug_selector(|| "answer".into())
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(NextNeedsYou), cx))
         });

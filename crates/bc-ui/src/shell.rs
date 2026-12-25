@@ -140,7 +140,6 @@ impl Shell {
                 });
             }));
         }
-        shell.settle(window, cx);
         shell.sync(window, cx);
         shell
     }

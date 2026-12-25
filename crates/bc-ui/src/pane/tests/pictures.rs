@@ -762,8 +762,10 @@ fn closing_shows_the_reason_when_the_last_picture_is_refused(cx: &mut TestAppCon
     let mut ui = Ui::open(cx, Default::default());
     ui.paste_picture(1, "ctrl-v");
     let id = ui.keep(1);
+    let told = ui.refusals();
     assert!(!ui.cx.simulate_close());
     ui.error(id, ErrorCode::Denied);
+    assert_eq!(told.get(), 1);
     assert!(ui.tiles().is_empty());
     assert_eq!(
         ui.update(|p, _, cx| p.refusal(cx)).as_deref(),

@@ -105,6 +105,23 @@ fn a_tab_comes_back_with_the_room_unless_somebody_closed_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_tab_goes_and_comes_with_the_room_under_a_dialog_too(cx: &mut TestAppContext) {
+    let (app, _, cx) = open(cx, WIDE);
+    key(cx, &format!("{SAMPLE} escape ctrl-shift-n"));
+    resize(cx, TILED);
+    // It ends with another thread, and not with the focus where it was.
+    key(cx, "enter ctrl-1");
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ONE)));
+    assert_eq!(app.tab(cx), None);
+    focused(cx, context::COMPOSER);
+    key(cx, "ctrl-/");
+    resize(cx, WIDE);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), Some(Tab::Sample));
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
 fn who_writes_in_a_project_that_goes_does_not_end_in_a_tab(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, TILED);
     key(cx, &format!("{SAMPLE} ctrl-n a"));

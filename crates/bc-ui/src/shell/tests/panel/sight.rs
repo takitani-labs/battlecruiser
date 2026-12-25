@@ -94,8 +94,12 @@ fn a_question_under_the_panel_stands_below_the_tab(cx: &mut TestAppContext) {
         press(cx, "answer");
         assert_eq!(app.tab(cx), None);
         focused(cx, context::CARD);
-        // It goes with the question.
+        // The first frame of a terminal names no key that it takes. The line goes with the question.
         key(cx, tab);
+        let again = cx.debug_bounds("answer").unwrap().size.width;
+        if tab == CONSOLE {
+            assert_eq!(again, answer.size.width);
+        }
         app.live(Live::default(), cx);
         assert!(app.tab(cx).is_some());
         assert!(cx.debug_bounds("answer").is_none());
@@ -136,11 +140,16 @@ fn a_window_that_does_not_close_shows_why(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, TILED);
     let lost = Event::Down(Down::Lost("gone".into()));
     app.store.update(cx, |s, cx| s.receive(vec![lost], cx));
-    key(cx, &format!("d r a f t {SAMPLE}"));
-    assert!(!cx.simulate_close());
-    cx.run_until_parked();
-    assert_eq!(app.tab(cx), None);
-    focused(cx, context::COMPOSER);
+    // With and without a dialog over it.
+    for (over, back) in [("", ""), (" f2", "escape")] {
+        key(cx, &format!("a {SAMPLE}{over}"));
+        assert!(app.tab(cx).is_some());
+        assert!(!cx.simulate_close());
+        cx.run_until_parked();
+        assert_eq!(app.tab(cx), None);
+        key(cx, back);
+        focused(cx, context::COMPOSER);
+    }
     // Who has read it can open the tab again.
     key(cx, SAMPLE);
     app.say(cx);
