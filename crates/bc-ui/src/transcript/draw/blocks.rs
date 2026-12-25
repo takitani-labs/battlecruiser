@@ -1,19 +1,18 @@
 use super::{AGENT, Draw};
-use crate::theme::{COLUMN, CONTROL, LINE, Palette, SMALL, UI_FONT};
+use crate::theme::{ADVANCE, COLUMN, CONTROL, LINE, Palette, SMALL, UI_FONT};
 use crate::transcript::body::Line;
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind};
 use crate::widgets::Type as _;
 use bc_proto::Format;
 use gpui::{
-    DispatchPhase, Div, HitboxBehavior, InteractiveElement as _, ParentElement as _, Pixels,
+    DispatchPhase, Div, HitboxBehavior, Hsla, InteractiveElement as _, ParentElement as _, Pixels,
     ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _, canvas, div,
     prelude::FluentBuilder as _, px,
 };
 use pulldown_cmark::Alignment;
 
-/// The width of a letter of code, of the numbers of lines up to 99,999, and of the sign of a line.
-pub(crate) const ADVANCE: f32 = 7.2;
+/// The width of the numbers of lines up to 99,999, and of the sign of a line.
 pub(crate) const NUMBER: f32 = 36.;
 pub(crate) const SIGN: f32 = 26.;
 
@@ -195,9 +194,40 @@ impl Draw<'_, '_> {
                 .when(first, |d| d.child(div().flex_none().child("$ ")))
                 .child(self.plain().flex_1().min_h(px(LINE))),
             Format::Diff | Format::Source { .. } => {
-                let sign = usize::from(line.sign.is_some());
-                let text = self.mono_line(key, columns, sign, ADVANCE, LINE);
-                well.child(numbered(line, NUMBER, text, p))
+                let (bg, ink, num) = colours(line.sign, p);
+                let number = |n: Option<u64>| {
+                    div()
+                        .w(px(NUMBER))
+                        .flex_none()
+                        .text_right()
+                        .text_color(num)
+                        .children(n.map(|n| n.to_string()))
+                };
+                let diff = line.kind == Format::Diff;
+                let row = div()
+                    .w_full()
+                    .flex()
+                    .h(px(LINE))
+                    .bg(bg)
+                    .whitespace_nowrap()
+                    .when(diff, |d| d.child(number(line.old)))
+                    .child(number(line.new))
+                    .child(
+                        div()
+                            .w(px(if diff { SIGN } else { 12. }))
+                            .flex_none()
+                            .text_center()
+                            .text_color(ink)
+                            .children(line.sign.map(|c| c.to_string())),
+                    )
+                    .child(div().flex_1().min_w_0().child(self.mono_line(
+                        key,
+                        columns,
+                        usize::from(line.sign.is_some()),
+                        ADVANCE,
+                        LINE,
+                    )));
+                well.child(row)
             }
             _ => well
                 .px(px(12.))
@@ -311,43 +341,17 @@ impl Draw<'_, '_> {
     }
 }
 
-/// A line of a diff or of a file: its numbers and its sign, on the ground that goes with it.
-pub(crate) fn numbered(line: &Line, number: f32, text: Div, p: &Palette) -> Div {
-    let (bg, ink, num) = match line.sign {
+/// The ground, the sign and the numbers of a line in a diff.
+pub(crate) fn colours(sign: Option<char>, p: &Palette) -> (Hsla, Hsla, Hsla) {
+    match sign {
         Some('+') => (p.add_ground, p.add, p.text_2),
         Some('-') => (p.del_ground, p.del, p.text_2),
         _ => (p.well, p.text_3, p.text_3),
-    };
-    let number = |n: Option<u64>| {
-        div()
-            .w(px(number))
-            .flex_none()
-            .text_right()
-            .text_color(num)
-            .children(n.map(|n| n.to_string()))
-    };
-    let diff = line.kind == Format::Diff;
-    div()
-        .w_full()
-        .flex()
-        .h(px(LINE))
-        .bg(bg)
-        .whitespace_nowrap()
-        .when(diff, |d| d.child(number(line.old)))
-        .child(number(line.new))
-        .child(
-            div()
-                .w(px(if diff { SIGN } else { 12. }))
-                .flex_none()
-                .text_center()
-                .text_color(ink)
-                .children(line.sign.map(|c| c.to_string())),
-        )
-        .child(div().flex_1().min_w_0().child(text))
+    }
 }
 
-/// The bytes to draw of a line that is scrolled to the column `left` and shows `room` of them, and the column where they
-/// begin.
+/// The bytes to draw of a line that is scrolled to the column `left` and has room for this many, and the column where
+/// they begin.
 pub(crate) fn visible_line(
     text: &str,
     left: usize,

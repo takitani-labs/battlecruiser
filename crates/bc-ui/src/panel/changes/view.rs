@@ -260,7 +260,7 @@ impl Changes {
                     .child(word),
             )
             .child(div().flex_1().cut().t13().text_color(p.text).child(path))
-            .child(self.amount(file, cx))
+            .child(self.amount(file, cx).pl(px(8.)))
             .on_click(cx.listener(move |this, _, window, cx| this.pick(row, window, cx)));
         // With the edge of the list its text begins where that of the head does.
         let row = div().w_full().h(px(ROW)).pl(px(6.)).pr(px(GUTTER));

@@ -10,8 +10,8 @@ mod rows;
 mod selection;
 mod update;
 
-pub(crate) use draw::{ADVANCE, NUMBER, SIGN, code, numbered, visible_line};
-pub(crate) use selection::{Anchor, Frame as Painted, word};
+pub(crate) use draw::{NUMBER, SIGN, colours, visible_line};
+pub(crate) use selection::word;
 
 use crate::format::now;
 use crate::keys::{self, context};

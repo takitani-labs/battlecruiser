@@ -2,8 +2,7 @@ mod blocks;
 mod call;
 mod text;
 
-pub(crate) use blocks::{ADVANCE, NUMBER, SIGN, numbered, visible_line};
-pub(crate) use text::code;
+pub(crate) use blocks::{NUMBER, SIGN, colours, visible_line};
 
 use super::body::Content;
 use super::rows::{Key, Kind, Row};

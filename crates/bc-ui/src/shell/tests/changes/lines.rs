@@ -18,7 +18,7 @@ fn text_can_be_selected_and_copied(cx: &mut TestAppContext) {
     let lines = app.lines(cx);
     let place = |row, at, cx: &mut VisualTestContext| {
         cx.run_until_parked();
-        lines.read_with(cx, |diff, _| diff.place(row, at))
+        cx.update(|window, cx| lines.read(cx).place(row, at, window, cx))
     };
     let drag = |from, to, cx: &mut VisualTestContext| {
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
@@ -54,7 +54,7 @@ fn a_selection_outlives_an_answer_that_brings_nothing_new(cx: &mut TestAppContex
     let text = numbered(1..9);
     app.reply(app.asks_for("a"), diff(&text), cx);
     let lines = app.lines(cx);
-    let at = lines.read_with(cx, |diff, _| diff.place(3, 2));
+    let at = cx.update(|window, cx| lines.read(cx).place(3, 2, window, cx));
     cx.simulate_event(gpui::MouseDownEvent {
         position: at,
         button: MouseButton::Left,
@@ -120,7 +120,7 @@ fn two_fingers_that_go_down_do_not_go_aside(cx: &mut TestAppContext) {
     let text = format!("{}+{}\n", numbered(1..500), "word ".repeat(1000));
     app.reply(app.asks_for("a"), diff(&text), cx);
     let lines = app.lines(cx);
-    let position = lines.read_with(cx, |diff, _| diff.place(5, 1));
+    let position = cx.update(|window, cx| lines.read(cx).place(5, 1, window, cx));
     let mut turn = |x: f32, y: f32| {
         cx.simulate_event(gpui::ScrollWheelEvent {
             position,
@@ -142,7 +142,7 @@ fn a_hidden_diff_does_not_go_on_with_a_drag(cx: &mut TestAppContext) {
     app.reply(app.asks_for("a"), diff(&numbered(1..5000)), cx);
     let lines = app.lines(cx);
     let top = |cx: &VisualTestContext| lines.read_with(cx, |diff, _| diff.top().0);
-    let from = lines.read_with(cx, |diff, _| diff.place(5, 2));
+    let from = cx.update(|window, cx| lines.read(cx).place(5, 2, window, cx));
     let below = point(from.x, cx.debug_bounds("panel").unwrap().bottom() + px(50.));
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(below, MouseButton::Left, Modifiers::none());

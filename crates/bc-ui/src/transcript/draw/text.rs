@@ -1,68 +1,12 @@
 use super::Draw;
-use crate::theme::{MONO_FONT, Palette};
-use crate::transcript::body::{Content, Line};
+use crate::theme::MONO_FONT;
+use crate::transcript::body::Content;
 use crate::transcript::rows::Kind;
 use gpui::{
     Div, FontStyle, FontWeight, HighlightStyle, ParentElement as _, StrikethroughStyle,
     Styled as _, StyledText, UnderlineStyle, div, px,
 };
 use std::ops::Range;
-
-/// `range` of a text in this style, as far as it is in the `part` that is drawn, with what is `selected` on a ground of its
-/// own. Counted from the start of the part.
-fn highlights(
-    part: &Range<usize>,
-    selected: &Range<usize>,
-    range: Range<usize>,
-    style: HighlightStyle,
-    p: &Palette,
-) -> impl Iterator<Item = (Range<usize>, HighlightStyle)> + use<> {
-    let start = range.start.max(part.start);
-    let end = range.end.min(part.end).max(start);
-    let a = selected.start.clamp(start, end);
-    let b = selected.end.clamp(a, end);
-    let ground = HighlightStyle {
-        background_color: Some(p.selection),
-        ..style
-    };
-    let from = part.start;
-    [(start..a, style), (a..b, ground), (b..end, style)]
-        .into_iter()
-        .filter(|(range, style)| !range.is_empty() && *style != HighlightStyle::default())
-        .map(move |(range, style)| (range.start - from..range.end - from, style))
-}
-
-/// The words of a line that are different in the other one.
-fn changed(line: &Line, p: &Palette) -> HighlightStyle {
-    HighlightStyle {
-        color: Some(p.text),
-        background_color: Some(match line.sign {
-            Some('+') => p.add_word,
-            _ => p.del_word,
-        }),
-        ..Default::default()
-    }
-}
-
-/// `part` of a line that is no row of a conversation.
-pub(crate) fn code(
-    line: &Line,
-    part: Range<usize>,
-    selected: Range<usize>,
-    p: &Palette,
-) -> StyledText {
-    let plain = HighlightStyle::default;
-    let word = line.change.clone().unwrap_or(0..0);
-    let spans = [
-        (0..word.start, plain()),
-        (word.clone(), changed(line, p)),
-        (word.end..line.text.len(), plain()),
-    ]
-    .into_iter()
-    .flat_map(|(range, style)| highlights(&part, &selected, range, style, p));
-    let text = line.text.get(part.clone()).unwrap_or_default();
-    StyledText::new(text.to_owned()).with_highlights(spans.collect::<Vec<_>>())
-}
 
 impl Draw<'_, '_> {
     pub(super) fn plain(&self) -> Div {
@@ -75,7 +19,29 @@ impl Draw<'_, '_> {
         let mut spans = vec![];
         let mut code = vec![];
         let mut paint = |r: Range<usize>, style: HighlightStyle| {
-            spans.extend(highlights(&part, &selected, r, style, self.p));
+            let start = r.start.max(part.start);
+            let end = r.end.min(part.end);
+            if end <= start {
+                return;
+            }
+            let a = selected.start.clamp(start, end);
+            let b = selected.end.clamp(a, end);
+            let normal = style != HighlightStyle::default();
+            if normal && start < a {
+                spans.push((start - part.start..a - part.start, style));
+            }
+            if a < b {
+                spans.push((
+                    a - part.start..b - part.start,
+                    HighlightStyle {
+                        background_color: Some(self.p.selection),
+                        ..style
+                    },
+                ));
+            }
+            if normal && b < end {
+                spans.push((b - part.start..end - part.start, style));
+            }
         };
         let mut at = 0;
         if let Some(segment) = self.row.segment() {
@@ -111,7 +77,19 @@ impl Draw<'_, '_> {
             && let Some(r) = &line.change
         {
             paint(0..r.start, HighlightStyle::default());
-            paint(r.clone(), changed(line, self.p));
+            let color = if line.sign == Some('+') {
+                self.p.add_word
+            } else {
+                self.p.del_word
+            };
+            paint(
+                r.clone(),
+                HighlightStyle {
+                    color: Some(self.p.text),
+                    background_color: Some(color),
+                    ..Default::default()
+                },
+            );
             at = r.end;
         } else if let Kind::Failure {
             command: Some(_), ..

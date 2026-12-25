@@ -24,8 +24,10 @@ pub(crate) const COLUMN: f32 = 760.;
 pub(crate) const NARROW: f32 = 860.;
 /// What a list that opens over the window leaves free above and below it.
 pub(crate) const AROUND: f32 = 180.;
-/// The height of a line of code.
+/// The height of a line of code, its letters and how wide each of them is.
 pub(crate) const LINE: f32 = 18.;
+pub(crate) const CODE: f32 = 12.;
+pub(crate) const ADVANCE: f32 = 7.2;
 /// The least width of an age at the end of a row, so that they stand in a column.
 pub(crate) const AGE: f32 = 30.;
 
@@ -50,7 +52,7 @@ pub trait Type: Styled + Sized {
     }
     fn mono(self) -> Self {
         self.font_family(MONO_FONT)
-            .text_size(px(12.))
+            .text_size(px(CODE))
             .line_height(px(LINE))
     }
     fn medium(self) -> Self {

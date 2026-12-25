@@ -9,32 +9,23 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Where the last frame painted what. `K` names a row.
-pub(crate) struct Frame<K = Key> {
-    blocks: RefCell<Vec<(K, Bounds<Pixels>)>>,
-    hits: RefCell<Vec<Hit<K>>>,
+#[derive(Default)]
+pub(super) struct Frame {
+    blocks: RefCell<Vec<(Key, Bounds<Pixels>)>>,
+    hits: RefCell<Vec<Hit>>,
 }
 
-impl<K> Default for Frame<K> {
-    fn default() -> Self {
-        Self {
-            blocks: RefCell::default(),
-            hits: RefCell::default(),
-        }
-    }
-}
-
-struct Hit<K> {
-    key: K,
+struct Hit {
+    key: Key,
     base: usize,
     layout: TextLayout,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
-pub(crate) struct Anchor<K = Key>(pub K, pub usize);
+struct Anchor(Key, usize);
 
-impl<K: Copy + 'static> Frame<K> {
-    pub fn block(self: &Rc<Self>, key: K) -> impl IntoElement + use<K> {
+impl Frame {
+    pub fn block(self: &Rc<Self>, key: Key) -> impl IntoElement + use<> {
         let frame = self.clone();
         canvas(
             |_, _, _| {},
@@ -49,10 +40,10 @@ impl<K: Copy + 'static> Frame<K> {
 
     pub fn register(
         self: &Rc<Self>,
-        key: K,
+        key: Key,
         base: usize,
         layout: TextLayout,
-    ) -> impl IntoElement + use<K> {
+    ) -> impl IntoElement + use<> {
         let frame = self.clone();
         // Only painted text has a layout. The list also requests rows just to measure them.
         canvas(
@@ -63,7 +54,7 @@ impl<K: Copy + 'static> Frame<K> {
         .inset_0()
     }
 
-    pub fn hit(&self, point: Point<Pixels>, drag: bool) -> Option<Anchor<K>> {
+    fn hit(&self, point: Point<Pixels>, drag: bool) -> Option<Anchor> {
         let hits = self.hits.borrow();
         let hit = hits.iter().min_by_key(|hit| {
             let b = hit.layout.bounds();
@@ -373,8 +364,8 @@ impl Transcript {
 }
 
 #[cfg(test)]
-impl<K: Copy + PartialEq + 'static> Frame<K> {
-    pub fn position(&self, key: K, offset: usize) -> Point<Pixels> {
+impl Frame {
+    pub fn position(&self, key: Key, offset: usize) -> Point<Pixels> {
         let hits = self.hits.borrow();
         let hit = hits
             .iter()
@@ -382,9 +373,5 @@ impl<K: Copy + PartialEq + 'static> Frame<K> {
             .unwrap();
         let at = hit.layout.position_for_index(offset - hit.base).unwrap();
         at + gpui::point(px(1.), px(5.))
-    }
-
-    pub fn len(&self) -> usize {
-        self.hits.borrow().len()
     }
 }
