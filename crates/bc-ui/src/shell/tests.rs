@@ -516,6 +516,18 @@ fn the_pointer_reaches_the_threads_of_a_narrow_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_sidebar_that_opens_shows_where_the_keyboard_is(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx, snapshot(5));
+    for (width, keys) in [(1200., "ctrl-b ctrl-k"), (700., "ctrl-b"), (700., "ctrl-k")] {
+        cx.simulate_resize(size(px(width), px(800.)));
+        key(cx, keys);
+        assert!(cx.debug_bounds("row ring").is_some(), "{width} {keys}");
+        key(cx, "escape");
+        assert!(cx.debug_bounds("row ring").is_none(), "{width} {keys}");
+    }
+}
+
+#[gpui::test]
 fn hiding_and_showing_a_sidebar_beside_the_pane_keeps_the_focus(cx: &mut TestAppContext) {
     let (_, cx) = setup(cx, snapshot(2));
     cx.simulate_resize(size(px(1280.), px(800.)));

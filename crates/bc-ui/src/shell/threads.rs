@@ -275,7 +275,8 @@ impl Threads {
             .when(selected, |d| d.bg(p.selected))
             .when(!selected, |d| d.hover(|s| s.bg(p.panel)))
             .when(focused && self.cursor == Some(id), |d| {
-                d.shadow(vec![ring(p.focus, 2., true)])
+                d.debug_selector(|| "row ring".into())
+                    .shadow(vec![ring(p.focus, 2., true)])
             })
             .child(top)
             .child(

@@ -80,6 +80,10 @@ impl Shell {
         let subscriptions = vec![
             cx.on_focus_lost(window, |_, w, cx| cx.defer_in(w, Self::restore)),
             cx.on_focus(&focus, window, |_, w, cx| cx.defer_in(w, Self::restore)),
+            // A sidebar that opens with the focus in it is drawn before the window knows that.
+            cx.on_focus_in(&sidebar, window, |this, _, cx| {
+                this.threads.update(cx, |_, cx| cx.notify())
+            }),
             cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)),
             cx.subscribe_in(&threads, window, |this, _, id, window, cx| {
                 this.open(Showing::Thread(*id), window, cx);
