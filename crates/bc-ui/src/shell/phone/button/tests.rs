@@ -96,7 +96,7 @@ fn the_dot_is_there_while_a_phone_is_connected_whatever_is_open(cx: &mut TestApp
 #[gpui::test]
 fn the_dot_moves_nothing(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
-    let mut places = |cx: &mut VisualTestContext| {
+    let places = |cx: &mut VisualTestContext| {
         ["phone", "phone icon", "add project"].map(|name| cx.debug_bounds(name).unwrap())
     };
     for (wide, high) in [(929., 713.), (1600., 1000.)] {

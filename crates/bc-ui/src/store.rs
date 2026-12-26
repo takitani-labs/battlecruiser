@@ -803,7 +803,12 @@ impl Store {
 pub(crate) fn next_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
     loop {
         match any_call(sent) {
-            (_, Call::Phone { call }) if matches!(call, PhoneCall::Watch { .. }) => {}
+            (
+                _,
+                Call::Phone {
+                    call: PhoneCall::Watch { .. },
+                },
+            ) => {}
             other => return other,
         }
     }
@@ -813,8 +818,9 @@ pub(crate) fn next_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) 
 #[cfg(test)]
 pub(crate) fn next_watch(sent: &smol::channel::Receiver<Vec<u8>>) -> Option<Phones> {
     loop {
-        if let Call::Phone { call } = any_call(sent).1
-            && let PhoneCall::Watch { known } = call
+        if let Call::Phone {
+            call: PhoneCall::Watch { known },
+        } = any_call(sent).1
         {
             return known;
         }

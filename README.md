@@ -2,7 +2,7 @@
 
 Battlecruiser is a native Linux app for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. A Rust daemon runs the agents and stores conversations in SQLite, and a GPUI window connects to it over a Unix socket.
 
-A thread can move to another account and go on with the same conversation. It can also move to another agent, which sees only its own part. A panel beside the thread shows its subagents (Ctrl+Shift+S), a terminal (Ctrl+Shift+T) and the changes in its folder (Ctrl+Shift+D). In a git repository, a new thread can start in a worktree of its own, in a folder called `<repository>--worktrees` beside the repository. Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads. Ctrl+/ lists all keys.
+A thread can move to another account and go on with the same conversation. It can also move to another agent, which sees only its own part. A panel beside the thread shows its subagents (Ctrl+Shift+S), a terminal (Ctrl+Shift+T) and the changes in its folder (Ctrl+Shift+D). In a git repository, a new thread can start in a worktree of its own, in a folder called `<repository>--worktrees` beside the repository. Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads. While one is connected, the phone icon below the list of threads has a dot. Ctrl+/ lists all keys.
 
 ## Build and run
 
