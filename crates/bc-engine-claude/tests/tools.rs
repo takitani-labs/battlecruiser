@@ -664,6 +664,35 @@ fn a_command_that_the_agent_waits_for_names_its_file_and_then_its_output() {
 }
 
 #[test]
+fn a_command_that_is_stopped_gives_no_output_and_no_file() {
+    let mut by_result = result(json!("The user doesn't want"), json!("User rejected"));
+    by_result["message"]["content"][0]["is_error"] = true.into();
+    by_result["tool_result_meta"] = json!([{"id":"t","call_ended":"stopped_during_run"}]);
+    let by_turn = json!({"type":"result","subtype":"error_during_execution","is_error":true});
+    for end in [by_result, by_turn] {
+        let mut wire = common::wire();
+        let w = wire.as_mut();
+        begin(w);
+        feed(w, call("Bash", "t", json!({"command":"go"})));
+        assert!(file(&feed(w, started("b1", "t", "local_bash"))[0]).is_some());
+        let events = feed(w, end);
+        let stopped = (1, Status::Stopped, "", Some(vec!["go", ""]));
+        assert_eq!(row(&events[0]), stopped);
+        assert_eq!(file(&events[0]), None);
+    }
+    // Claude leaves this file where it is.
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    begin(w);
+    feed(w, call("Bash", "t", json!({"command":"go"})));
+    feed(w, started("b1", "t", "local_bash"));
+    feed(w, list("b1", "local_bash"));
+    let none = system("background_tasks_changed", json!({"tasks":[]}));
+    let events = feed(w, none);
+    assert_eq!(row(&events[0]), (1, Status::Stopped, "", None));
+}
+
+#[test]
 fn a_command_can_run_on_after_the_agent_waited_for_it() {
     let mut wire = common::wire();
     let w = wire.as_mut();

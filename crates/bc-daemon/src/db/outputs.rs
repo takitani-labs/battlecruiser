@@ -33,8 +33,13 @@ pub fn is_work(db: &Connection, id: ItemId) -> Result<bool> {
         .exists([id.0])
 }
 
-/// `None`: it is only in its file.
-pub fn save_bodies(db: &Connection, id: ItemId, bodies: &[Option<String>]) -> Result<()> {
+/// `None`: it is only in its file. `reads`: there is a file, and at the end the daemon looks what it has.
+pub fn save_bodies(
+    db: &Connection,
+    id: ItemId,
+    bodies: &[Option<String>],
+    reads: bool,
+) -> Result<()> {
     db.prepare_cached("DELETE FROM bodies WHERE item=?")?
         .execute([id.0])?;
     for (part, text) in (0..).zip(bodies) {
@@ -42,11 +47,9 @@ pub fn save_bodies(db: &Connection, id: ItemId, bodies: &[Option<String>]) -> Re
             save_body(db, id, part, text)?;
         }
     }
-    if bodies.iter().any(Option::is_none) {
+    if reads {
         db.prepare_cached("INSERT OR IGNORE INTO unkept VALUES(?)")?
             .execute([id.0])?;
-    } else {
-        found(db, id)?;
     }
     Ok(())
 }

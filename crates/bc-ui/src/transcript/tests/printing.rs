@@ -396,6 +396,45 @@ fn the_text_stays_until_the_result_is_here(cx: &mut TestAppContext) {
     assert!(f.asked().is_empty());
 }
 
+/// The daemon reads the file once more, which nobody else finds any more.
+#[gpui::test]
+fn the_text_stays_when_the_file_has_more_than_the_agent_said(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..30)), cx);
+    f.asked();
+    let mut failed = over(0, 0);
+    failed.status = Status::Failed;
+    failed.parts[1] = part(Format::Output, &lines(0..5));
+    let mut kept = failed.clone();
+    let text = lines(10..40);
+    let (before, bytes) = (700, text.len() as u64);
+    let part = &mut kept.parts[1];
+    (part.before, part.bytes, part.total) = (before, bytes, before + bytes);
+    let shown = f.shows(cx);
+    let mut asked = vec![];
+    for call in [failed, kept] {
+        f.push(change(vec![], vec![call], vec![]), cx);
+        assert_eq!(f.shows(cx), shown);
+        while !f.sent.is_empty() {
+            let (id, call) = next_call(&f.sent);
+            asked.extend((call == OUTPUT).then_some(id));
+        }
+    }
+    let [early, late] = asked[..] else {
+        panic!("{asked:?}")
+    };
+    for (id, text) in [(early, lines(0..5)), (late, text)] {
+        assert_eq!(f.shows(cx), shown);
+        let body = Ok(Reply::Body(text));
+        f.store.update(cx, |s, cx| s.reply(id, body, cx));
+        cx.run_until_parked();
+    }
+    let shown = f.shows(cx);
+    let above = "Cut here: 700 bytes came before this.";
+    assert_eq!((&*shown[0], &*shown[1]), (above, "all 30"));
+    assert_eq!(shown.last().unwrap(), "line 39");
+}
+
 /// Such as one on another workspace.
 #[gpui::test]
 fn a_window_that_does_not_draw_lets_go(cx: &mut TestAppContext) {

@@ -2,11 +2,12 @@ use super::*;
 use crate::output::{PART, last_line};
 use bc_engine::NewPart;
 
-/// An output without a text is in its file.
-fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<Option<String>>) {
+/// An output without a text is in its file, or nobody said what became of it.
+fn parts(new: Vec<NewPart>, status: Status) -> (Vec<Part>, Vec<Option<String>>) {
     new.into_iter()
         .map(|mut p| {
-            let is_in_file = p.format == Format::Output && p.text.is_empty() && p.file.is_some();
+            let is_open = p.file.is_some() || status == Status::Stopped;
+            let is_unsaid = p.format == Format::Output && p.text.is_empty() && is_open;
             let total = p.total.unwrap_or_default().max(p.text.len() as u64);
             p.text.truncate(p.text.floor_char_boundary(PART));
             (
@@ -14,11 +15,11 @@ fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<Option<String>>) {
                     format: p.format,
                     before: 0,
                     bytes: p.text.len() as u64,
-                    total: if is_in_file { 0 } else { total },
+                    total: if is_unsaid { 0 } else { total },
                     file: p.file,
                     picture: p.picture.map(albums::look),
                 },
-                (!is_in_file).then_some(p.text),
+                (!is_unsaid).then_some(p.text),
             )
         })
         .unzip()
@@ -105,7 +106,7 @@ impl Run {
             let report = report(&item, new.as_deref());
             let is_work = db::is_work(&c.db, id)?;
             let bodies = new.map(|new| {
-                let (meta, bodies) = parts(new);
+                let (meta, bodies) = parts(new, status);
                 item.parts = meta;
                 if is_work {
                     outputs::with_output(&mut item.parts);
@@ -130,7 +131,7 @@ impl Run {
         db::save_item(&c.db, self.row.id, parent, None, &item)?;
         if let Some(bodies) = bodies {
             c.list_pictures(self.row.id, parent, &item)?;
-            db::save_bodies(&c.db, item.id, &bodies)?;
+            db::save_bodies(&c.db, item.id, &bodies, item.in_file().is_some())?;
             let mut parts = item.parts.iter().zip(&bodies);
             if let Some((_, Some(text))) = parts.find(|(p, _)| p.format == Format::Output) {
                 db::set_line(&c.db, item.id, &last_line(text))?;

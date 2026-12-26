@@ -9,7 +9,6 @@ use bc_ui::store::Store;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use std::fs::File;
 use std::io::Write as _;
-use std::path::PathBuf;
 use std::time::Duration;
 
 fn append(path: &Path, text: &str) {
@@ -92,15 +91,9 @@ fn a_command_that_the_agent_waits_for_shows_what_it_prints_in_the_next_daemon() 
     let mut home = accounts("slow_command", "resume_other_account");
     let runs = format!("{WORK}/runs");
     home.write(&runs, "");
-    let person = unsafe { libc::getuid() };
-    let folder = "-home-dev-demo/81d359e6-df61-4cd5-ab13-4d2fc8c3519b/tasks";
-    let path: PathBuf = home.path(&format!("claude-{person}/{folder}/b1v4nonhv.output"));
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, "one\n").unwrap();
-    let mut cmd = home.command();
-    cmd.env("BATTLECRUISER_CLAUDE", crate::claude::CLAUDE)
-        .env("TMPDIR", home.root.path());
-    let mut w = home.spawn(cmd);
+    let place = "81d359e6-df61-4cd5-ab13-4d2fc8c3519b/tasks/b1v4nonhv";
+    let path = writing(&home, place, "one\n");
+    let mut w = launch_with_folder(&mut home);
     w.start(&home);
     let mut t = w.open(T);
     let call = |t: &Transcript| t.page.items.iter().find(|i| i.prints().is_some()).cloned();
@@ -114,14 +107,27 @@ fn a_command_that_the_agent_waits_for_shows_what_it_prints_in_the_next_daemon() 
     append(&path, "two\n");
     assert_eq!(news(&mut w).text, "two\n");
     fs::remove_file(home.path(&runs)).unwrap();
-    let ended = w.ended();
-    let item = ended.page.items.iter().find(|i| i.id == item).unwrap();
-    assert_eq!(item.status, Status::Done);
-    let kept = w.call(Call::Body {
-        item: item.id,
-        part: 1,
-    });
-    assert_eq!(kept, Reply::Body("ok".into()));
+    let mut ended = w.ended();
+    let call = |t: &Transcript| t.page.items.iter().find(|i| i.id == item).cloned().unwrap();
+    // Claude has another word for what it printed. The file says more.
+    w.fold(&mut ended, |t| call(t).parts[1].bytes == 8);
+    assert_eq!(call(&ended).status, Status::Done);
+    let kept = w.call(Call::Body { item, part: 1 });
+    assert_eq!(kept, Reply::Body("one\ntwo\n".into()));
     assert!(ended.subagents.is_empty());
+    home.stop(false);
+}
+
+#[test]
+fn a_file_that_claude_deleted_goes_to_the_next_daemon() {
+    let (mut home, _, item, path) = counting();
+    append(&path, "line 2\n");
+    // Its command can end while nobody listens, and nobody finds the file any more.
+    fs::remove_file(path).unwrap();
+    for _ in 0..2 {
+        home.hand_over(daemon(), daemon());
+    }
+    let kept = stopped(&mut home.window(), item);
+    assert_eq!(kept, Ok(Reply::Body("line 1\nline 2\n".into())));
     home.stop(false);
 }

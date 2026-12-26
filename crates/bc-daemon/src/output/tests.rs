@@ -14,8 +14,12 @@ fn file(content: impl AsRef<[u8]>) -> (TempDir, PathBuf) {
     (dir, path)
 }
 
+fn end(path: &Path, room: usize, from: Option<u64>) -> Option<Tail> {
+    tail(&open(path)?, room, from)
+}
+
 fn all(path: &Path) -> Option<Tail> {
-    tail(path, PART, None)
+    end(path, PART, None)
 }
 
 fn text(content: impl AsRef<[u8]>) -> String {
@@ -96,7 +100,7 @@ fn of_gigabytes_only_the_end_is_read() {
     drop(file);
     let len = fs::metadata(&path).unwrap().len();
     for room in [PART, LINE_ROOM] {
-        let found = tail(&path, room, None).unwrap();
+        let found = end(&path, room, None).unwrap();
         assert_eq!(found.before, len - room as u64);
         assert_eq!(found.text.len(), room);
         assert!(found.text.ends_with("\0\nthe end\n"));
@@ -137,13 +141,13 @@ fn bytes_that_are_no_text_stay_within_a_part() {
 fn it_starts_where_it_started_as_long_as_a_part_can_hold_it() {
     let line = "0123456789abcde\n";
     let (_dir, path) = file(line.repeat(PART / 16 * 2));
-    let first = tail(&path, PART / 2, None).unwrap();
+    let first = end(&path, PART / 2, None).unwrap();
     let mut file = File::options().append(true).open(&path).unwrap();
     let mut last = first.before;
     let mut moved = 0;
     for _ in 0..100 {
         file.write_all(line.repeat(256).as_bytes()).unwrap();
-        let next = tail(&path, PART / 2, Some(last)).unwrap();
+        let next = end(&path, PART / 2, Some(last)).unwrap();
         assert!(next.text.len() <= PART);
         moved += usize::from(next.before != last);
         last = next.before;
@@ -152,7 +156,7 @@ fn it_starts_where_it_started_as_long_as_a_part_can_hold_it() {
     assert_eq!(moved, 3);
     // Somebody emptied it.
     file.set_len(5).unwrap();
-    let next = tail(&path, PART / 2, Some(last)).unwrap();
+    let next = end(&path, PART / 2, Some(last)).unwrap();
     assert_eq!((next.before, &*next.text), (0, "01234"));
 }
 

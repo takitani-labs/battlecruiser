@@ -4,7 +4,7 @@ use super::rows::{Key, Kind, PartId, Row, markdown_rows, missing, thinking_detai
 use super::subagents::agent;
 use super::{Transcript, now};
 use crate::store::{CallFailed, ConversationEvent};
-use bc_proto::{Call, Content, Format, Item, ItemId, Page, Part, Reply, ToolKind};
+use bc_proto::{Call, Content, Format, Item, ItemId, Page, Part, Reply, Status, ToolKind};
 use gpui::{AppContext as _, Context, ListOffset};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -130,7 +130,8 @@ impl Transcript {
             let Some(now) = item.parts.get(n as usize).filter(|now| *now == part) else {
                 // What it printed so far stays until its end is in sight again.
                 let output = |part: &Part| part.format == Format::Output;
-                return is_tail(part) && item.parts.get(n as usize).is_some_and(output);
+                let stays = is_tail(part) || output(part) && item.status != Status::Running;
+                return stays && item.parts.get(n as usize).is_some_and(output);
             };
             // An answer marks a choice, and the text keeps its length.
             let question =

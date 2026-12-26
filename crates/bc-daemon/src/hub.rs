@@ -282,7 +282,10 @@ impl Hub {
         core.db
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         let kept = core.kept();
-        Ok(kept.map(|(program, kept)| (program, kept, self.terminals.left())))
+        Ok(kept.map(|(program, mut kept)| {
+            kept.files = self.outputs.left();
+            (program, kept, self.terminals.left())
+        }))
     }
 
     fn timer(&self, secs: u64, input: Input) {
@@ -428,6 +431,9 @@ impl Hub {
                 }
             }
             Out::Unfollow(client, of) => self.outputs.unfollow(client, of),
+            Out::Hold(item, path) => self.outputs.hold(item, path),
+            Out::TakeFile(left) => self.outputs.take(left),
+            Out::LetGo(item) => self.outputs.let_go(item),
             Out::Read(item, path) => self.outputs.keep(item, path),
             Out::Phones(on) => {
                 let before = self.phones.take();

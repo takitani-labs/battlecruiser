@@ -142,7 +142,8 @@ impl Calls {
                 call.workflow.end(key, cx);
                 let failed = status == Status::Failed;
                 let kept = if failed { input } else { call.parts.len() };
-                let parts = call.take_parts(kept);
+                let unsaid = (status == Status::Stopped).then(|| call.unsaid()).flatten();
+                let parts = unsaid.unwrap_or_else(|| call.take_parts(kept));
                 call.show(key, status, Some(parts), cx);
                 self.rest(key);
                 self.stop_children(HashSet::from([key]), cx);
@@ -501,6 +502,16 @@ impl Call {
         parts
     }
 
+    /// Its parts when it is stopped while the agent waits for it. Claude deletes the file and says nothing of it.
+    fn unsaid(&self) -> Option<Vec<NewPart>> {
+        let waits = self.phase == Phase::Foreground && self.file.is_some();
+        waits.then(|| {
+            let mut parts = self.running();
+            parts.iter_mut().for_each(|part| part.file = None);
+            parts
+        })
+    }
+
     fn sort(&self) -> Sort {
         match &*self.kind {
             _ if self.tool.name == "Monitor" => Sort::Monitor,
@@ -537,7 +548,7 @@ impl Call {
     fn stop(&mut self, key: Key, cx: &mut Cx) {
         self.workflow.end(key, cx);
         self.tool.note.clear();
-        self.show(key, Status::Stopped, None, cx);
+        self.show(key, Status::Stopped, self.unsaid(), cx);
     }
 
     fn notify(&mut self, key: Key, status: Status, frame: &Value, cx: &mut Cx) {

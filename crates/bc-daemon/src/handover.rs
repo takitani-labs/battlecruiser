@@ -60,9 +60,11 @@ impl HandOver {
     fn fds(&self) -> impl Iterator<Item = Fd> {
         let shells = self.shells.iter().flat_map(terminal::Left::fds);
         let agents = self.core.agents().flat_map(|agent| agent.fds());
+        let files = self.core.files.iter().map(|left| left.file);
         [self.lock, self.listener]
             .into_iter()
             .chain(agents)
+            .chain(files)
             .chain(shells)
     }
 

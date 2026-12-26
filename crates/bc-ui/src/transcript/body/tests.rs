@@ -103,6 +103,10 @@ fn names_the_file_and_how_much_was_cut() {
         above(&part, part.before).unwrap(),
         "Cut here: 973 KB came before this. The whole text is in log."
     );
+    part.file = None;
+    assert!(below(&part).is_none() && is_tail(&part));
+    let above = above(&part, part.before).unwrap();
+    assert_eq!(above, "Cut here: 973 KB came before this.");
     part.total = u64::MAX;
     part.before = u64::MAX;
     assert!(below(&part).is_none());

@@ -1,5 +1,6 @@
 use super::subagents::{agent, markdown};
 use super::*;
+use crate::handover::Fd;
 
 const FILE: &str = "/tmp/tasks/b1.output";
 
@@ -130,7 +131,11 @@ fn printed(out: &[Out]) -> Vec<(&[Client], &Printed)> {
 
 fn tail(before: u64, text: &str) -> Option<Tail> {
     let text = text.into();
-    Some(Tail { before, text })
+    Some(Tail {
+        before,
+        text,
+        gone: false,
+    })
 }
 
 fn whole(item: ItemId) -> Follow {
@@ -301,12 +306,144 @@ fn a_command_that_the_agent_waits_for_is_followed_and_then_has_its_result() {
     assert_eq!(follows(&out), [(1, whole(id), Some(FILE))]);
     let out = c.ev(command(1, None, Status::Done, Some(output("ok", None))));
     assert_eq!(follows(&out), [(1, whole(id), None)]);
-    assert_eq!(reads(&out), []);
+    assert_eq!(reads(&out), [(id, FILE)]);
+    c.apply(Input::Read(id, tail(0, "ok\n")));
     assert_eq!(said(&mut c, id, 1), "ok");
     assert_eq!(db::unkept(&c.db, None).unwrap(), []);
     // When its process is gone, nobody gives its result.
     c.ev(in_file(2));
     assert_eq!(reads(&c.exit()).len(), 1);
+}
+
+fn holds(out: &[Out]) -> Vec<(ItemId, Option<&str>)> {
+    out.iter()
+        .filter_map(|o| match o {
+            Out::Hold(item, path) => Some((*item, Some(&**path))),
+            Out::LetGo(item) => Some((*item, None)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn what_the_agent_leaves_out_of_an_output_comes_from_the_file() {
+    let whole = |text: &str| {
+        let bytes = text.len() as u64;
+        (text.to_owned(), 0, bytes, bytes)
+    };
+    let cut = NewPart {
+        total: Some(9000),
+        ..output("one\ntwo", None)
+    };
+    let elsewhere = NewPart {
+        file: Some("/kept/b1.txt".into()),
+        ..cut.clone()
+    };
+    let all = "one\ntwo\nthe last error\n";
+    use Status::{Done, Failed, Stopped};
+    for (status, given, found, kept, file) in [
+        (
+            Failed,
+            output("one\ntwo", None),
+            tail(0, all),
+            whole(all),
+            None,
+        ),
+        (Stopped, output("", None), tail(0, all), whole(all), None),
+        (Stopped, output("", None), tail(0, ""), whole(""), None),
+        (
+            Done,
+            cut.clone(),
+            tail(900, "end"),
+            ("end".into(), 900, 3, 903),
+            None,
+        ),
+        (
+            Done,
+            elsewhere.clone(),
+            tail(0, all),
+            whole(all),
+            Some("/kept/b1.txt"),
+        ),
+        // What the agent gives stands as long as the file has no more.
+        (
+            Done,
+            output("one\ntwo", None),
+            tail(0, "one\ntwo\n"),
+            whole("one\ntwo"),
+            None,
+        ),
+        (
+            Failed,
+            output("Timed out\none", None),
+            tail(0, "one\n"),
+            whole("Timed out\none"),
+            None,
+        ),
+        (Failed, output("one", None), None, whole("one"), None),
+        (Done, cut, None, ("one\ntwo".into(), 0, 7, 9000), None),
+        (
+            Done,
+            elsewhere,
+            None,
+            ("one\ntwo".into(), 0, 7, 9000),
+            Some("/kept/b1.txt"),
+        ),
+    ] {
+        let mut c = started();
+        c.ev(begin());
+        c.ev(in_file(1));
+        let id = call(&c).id;
+        let out = c.ev(command(1, None, status, Some(given.clone())));
+        assert_eq!(reads(&out), [(id, file.unwrap_or(FILE))]);
+        c.apply(Input::Read(id, found));
+        let part = call(&c).parts.remove(1);
+        let now = (said(&mut c, id, 1), part.before, part.bytes, part.total);
+        assert_eq!((now, part.file.as_deref()), (kept, file), "{given:?}");
+        assert_eq!(reads(&c.ev(over(1, status))), []);
+    }
+    // Then nobody knows.
+    let mut c = started();
+    c.ev(begin());
+    c.ev(in_file(1));
+    let id = call(&c).id;
+    c.ev(command(1, None, Stopped, Some(output("", None))));
+    c.apply(Input::Read(id, None));
+    assert_eq!(said(&mut c, id, 1), "The agent gave no output.");
+}
+
+#[test]
+fn a_file_that_is_gone_is_not_named_when_its_end_was_kept() {
+    let mut c = one();
+    let id = call(&c).id;
+    c.ev(over(1, Status::Done));
+    let found = tail(1000, "the end").map(|tail| Tail { gone: true, ..tail });
+    c.apply(Input::Read(id, found));
+    let part = call(&c).parts.remove(1);
+    assert_eq!((part.before, part.file), (1000, None));
+}
+
+#[test]
+fn a_file_is_held_from_when_it_is_named_until_its_end_is_kept() {
+    let mut c = started();
+    c.ev(begin());
+    let named = c.ev(in_file(1));
+    let id = call(&c).id;
+    assert_eq!(holds(&named), [(id, Some(FILE))]);
+    assert_eq!(holds(&c.ev(in_file(1))), [], "once");
+    let other = output("", Some("/tmp/tasks/other"));
+    let moved = c.ev(command(1, None, Status::Running, Some(other)));
+    assert_eq!(holds(&moved), [(id, Some("/tmp/tasks/other"))]);
+    let ended = c.ev(command(1, None, Status::Done, Some(output("ok", None))));
+    assert_eq!(holds(&ended), []);
+    assert_eq!(reads(&ended), [(id, "/tmp/tasks/other")]);
+    assert_eq!(holds(&c.apply(Input::Read(id, None))), [(id, None)]);
+    assert_eq!(holds(&c.apply(Input::Read(id, None))), []);
+
+    // One that is taken back is let go of too.
+    c.ev(in_file(2));
+    let id = c.current().page.items.last().unwrap().id;
+    assert_eq!(holds(&c.ev(Event::Removed(Key(2)))), [(id, None)]);
 }
 
 #[test]
@@ -490,19 +627,36 @@ fn a_restart_keeps_what_the_files_still_have() {
 fn the_next_daemon_reads_what_is_over_and_leaves_alone_what_runs() {
     let mut c = one();
     c.ev(in_file(2));
+    // It is over, and the agent names its file no more.
     c.ev(in_file(3));
-    let over_now = c.ev(over(3, Status::Done));
+    let stopped = command(3, None, Status::Stopped, Some(output("", None)));
+    let over_now = c.ev(stopped);
     let [(ended, _)] = reads(&over_now)[..] else {
         panic!()
     };
     let before = c.current();
+    let [first, second, _] = &before.page.items[before.page.items.len() - 3..] else {
+        panic!()
+    };
     c.apply(Input::HandOver(9, "/next".into()));
     c.apply(Input::Left(T, super::simulation::left()));
     assert!(c.finished(), "it does not wait for the answer");
-    let (_, kept) = c.kept().unwrap();
+    let (_, mut kept) = c.kept().unwrap();
+    // What it had open. The second one was not yet.
+    kept.files = [first.id, ended]
+        .map(|item| output::Left {
+            item,
+            path: FILE.into(),
+            file: Fd::leave(std::fs::File::open("/dev/null").unwrap()),
+        })
+        .into();
     let kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
     let mut c = Core::take_over(c.db, "/next".into(), c.now, kept).unwrap();
-    assert_eq!(reads(&c.apply(Input::Hello(1, PROTO))), [(ended, FILE)]);
+    let out = c.apply(Input::Hello(1, PROTO));
+    assert_eq!(reads(&out), [(ended, FILE)]);
+    assert_eq!(holds(&out), [(second.id, Some(FILE))]);
+    let taken = out.iter().filter(|o| matches!(o, Out::TakeFile(_)));
+    assert_eq!(taken.count(), 2);
     assert_eq!(c.current(), before);
 
     // It has not forgotten that the agent does not wait for this one.

@@ -91,6 +91,9 @@ In the end
   "server" "Command" Stopped "sleep 300" "" "two"
     - "server"
 
+# command_stopped
+Reads "bq8f9kmmh.output"
+
 # command_timeout
   "slow" "Command" Running "echo start; sleep 20" "" ""
 In the end
@@ -111,6 +114,9 @@ In the end
     - "Let me look at it."
     - "say hi"
     - "SUB REPORT: all fine"
+
+# large_output
+Reads "bdh03qk2d.txt"
 
 # monitor
   "Watch the count" "Monitor" Running "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "" ""
@@ -189,6 +195,12 @@ In the end
     - "CHILD:leaf go"
     - "Say leaf"
     - "LEAF REPORT"
+
+# slow_command
+Reads "b1v4nonhv.output"
+
+# steer
+Reads "b87xgls2l.output"
 
 # subagent
   "Agent" "" Running 0 ""
@@ -483,6 +495,8 @@ In the end
   "Look around" "general-purpose" Done 0 "FIRST REPORT"
   "Look around" "general-purpose" Running 0 "FIRST REPORT"
   "Look around" "general-purpose" Running 1 "Do one more thing"
+Reads "bv2r07zgw.output"
+Reads "b97l1ahed.output"
   "Look around" "general-purpose" Running 1 "SECOND REPORT"
   "Look around" "general-purpose" Done 1 "SECOND REPORT"
 In the end
@@ -554,6 +568,9 @@ In the end
     - "Say deep"
     - "GRAND REPORT"
 
+# tool_shapes
+Reads "bugl9sf4l.txt"
+
 # typed_skill_agent_goes_on
   "/forky" "general-purpose" Running 0 ""
   "/forky" "general-purpose" Running 1 "Agent: Inner of fork"
@@ -563,6 +580,7 @@ In the end
   "/forky" "general-purpose" Done 1 "Agent: Inner of fork"
   "/forky" "general-purpose" Done 2 "Say forked"
   "/forky" "general-purpose" Done 2 "FORK REPORT"
+Reads "b4ctel6h3.output"
     "Inner of fork" "general-purpose" Running 1 "LEAF REPORT"
     "Inner of fork" "general-purpose" Done 1 "LEAF REPORT"
 In the end

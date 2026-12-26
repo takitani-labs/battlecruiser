@@ -30,8 +30,9 @@ impl Core {
     pub(super) fn keep_what_is_left(&mut self, thread: Option<ThreadId>) -> Sql<()> {
         for item in db::unkept(&self.db, thread)? {
             match db::item(&self.db, item) {
-                Ok(Some(item)) if item.status != Status::Running => self.keep_output(&item)?,
-                Ok(_) => {}
+                Ok(Some(item)) if item.status == Status::Running => self.hold(&item),
+                Ok(Some(item)) => self.keep_output(&item)?,
+                Ok(None) => {}
                 Err(FromSqlConversionFailure(..)) => log!("Could not read a stored call"),
                 Err(error) => return Err(error),
             }
@@ -39,14 +40,31 @@ impl Core {
         Ok(())
     }
 
+    fn hold(&mut self, item: &Item) {
+        let file = item.prints().and_then(|(_, part)| part.file.as_ref());
+        if let Some(file) = file.filter(|file| self.held.get(&item.id) != Some(file)) {
+            self.held.insert(item.id, file.clone());
+            self.out.push(Out::Hold(item.id, file.clone()));
+        }
+    }
+
+    pub(super) fn let_go(&mut self, item: ItemId) {
+        if self.held.remove(&item).is_some() {
+            self.out.push(Out::LetGo(item));
+        }
+    }
+
+    /// The agent may name no file any more, and give less than there is in the one that its program wrote.
     fn keep_output(&mut self, item: &Item) -> Sql<()> {
-        if let Some((_, part)) = item.in_file()
-            && let Some(file) = part.file.clone()
-            && db::is_unkept(&self.db, item.id)?
-            && !self.reading.contains_key(&item.id)
-        {
+        if self.reading.contains_key(&item.id) || !db::is_unkept(&self.db, item.id)? {
+            return Ok(());
+        }
+        let named = item.in_file().and_then(|(_, part)| part.file.as_ref());
+        if let Some(file) = named.or(self.held.get(&item.id)).cloned() {
             self.reading.insert(item.id, file.clone());
             self.out.push(Out::Read(item.id, file));
+        } else {
+            db::found(&self.db, item.id)?;
         }
         Ok(())
     }
@@ -54,15 +72,16 @@ impl Core {
     /// The end of the file, or nothing when it could not be read.
     pub(super) fn has_read(&mut self, id: ItemId, tail: Option<Tail>) -> Sql<()> {
         let file = self.reading.remove(&id);
-        let Some((thread, parent)) = db::place_of(&self.db, id)? else {
-            return Ok(());
-        };
-        let kept = self.edit(thread, |r, c| r.keep_tail(c, id, parent, file, tail));
-        if let Err(FromSqlConversionFailure(..)) = kept {
-            log!("Could not read a stored conversation");
-            return Ok(());
+        if let Some((thread, parent)) = db::place_of(&self.db, id)? {
+            match self.edit(thread, |r, c| r.keep_tail(c, id, parent, file, tail)) {
+                Err(FromSqlConversionFailure(..)) => log!("Could not read a stored conversation"),
+                other => other?,
+            }
         }
-        kept
+        if !self.reading.contains_key(&id) {
+            self.let_go(id);
+        }
+        Ok(())
     }
 
     pub(super) fn follow(&mut self, client: Client, of: Follow) -> Sql<()> {
@@ -147,6 +166,7 @@ impl Run {
     /// After every change of a stored call.
     pub(super) fn look_at_output(&self, c: &mut Core, item: &Item) -> Sql<()> {
         if item.status == Status::Running {
+            c.hold(item);
             c.show_output(item);
             return Ok(());
         }
@@ -177,10 +197,16 @@ impl Run {
             return Ok(());
         }
         let mut parts = (0..).zip(&mut item.parts);
-        let part = parts.find(|(_, p)| p.format == Format::Output && p.file.is_some());
+        let part = parts.find(|(_, p)| p.format == Format::Output);
+        let is_more = |part: &Part, tail: &Tail| {
+            let all = tail.text.trim_end().len() as u64;
+            part.bytes == 0 || tail.before > 0 || all > part.bytes
+        };
         if let Some(tail) = tail
             && let Some((index, part)) = part
+            && is_more(part, &tail)
         {
+            part.file = part.file.take().filter(|_| !tail.gone);
             part.before = tail.before;
             part.bytes = tail.text.len() as u64;
             part.total = part.before.saturating_add(part.bytes);

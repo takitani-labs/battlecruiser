@@ -14,7 +14,7 @@ mod worktree;
 
 use crate::output::Tail;
 use crate::worktree::{Head, Job, Worktree};
-use crate::{agent, db};
+use crate::{agent, db, output};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 pub use handover::Kept;
@@ -125,6 +125,11 @@ pub enum Out {
     /// Brings what the file has and gets to a client. Another file takes the place of the first one.
     Follow(Client, Follow, String),
     Unfollow(Client, Follow),
+    /// An item that runs writes this file. It has to be found at the end, also when the agent has deleted it.
+    Hold(ItemId, String),
+    /// One that the daemon before this one had open.
+    TakeFile(output::Left),
+    LetGo(ItemId),
     /// The end of this file, for the output of an item.
     Read(ItemId, String),
     /// Opens the way in for phones, or closes it with everything that came through.
@@ -179,6 +184,8 @@ pub struct Core {
     pub shells: HashSet<ThreadId>,
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
+    /// The files that calls write, until their end is kept.
+    held: HashMap<ItemId, String>,
     /// Calls that are over, each with the file whose end is on its way here.
     reading: HashMap<ItemId, String>,
     door: phones::Door,
@@ -251,6 +258,7 @@ impl Core {
             touched_albums: BTreeSet::new(),
             shells: HashSet::new(),
             programs: HashSet::new(),
+            held: HashMap::new(),
             reading: HashMap::new(),
             door,
         };

@@ -1,10 +1,12 @@
 //! What a program printed into a file, whose path its agent gave.
 
 mod follow;
+mod held;
 #[cfg(test)]
 mod tests;
 
 pub use follow::Outputs;
+pub use held::Left;
 
 use bc_engine::{plain_output, rows, without_end};
 use rustix::fs::OFlags;
@@ -21,11 +23,12 @@ pub struct Tail {
     /// How much of the file is above `text`.
     pub before: u64,
     pub text: String,
+    /// Nobody else finds the file any more.
+    pub gone: bool,
 }
 
-/// The end of a file, as somebody would read it on a terminal. It starts at `from` as long as a part can hold all after
-/// that, and otherwise so that it has about `room` bytes. `None`: there is no such file, or it is no plain one.
-pub fn tail(path: &Path, room: usize, from: Option<u64>) -> Option<Tail> {
+/// `None`: there is no such file, or it is no plain one.
+fn open(path: &Path) -> Option<File> {
     // Whoever writes to a pipe goes on when it is opened, so it must not be, not even to look at what it is.
     if !path.is_absolute() || !fs::symlink_metadata(path).ok()?.is_file() {
         return None;
@@ -33,12 +36,14 @@ pub fn tail(path: &Path, room: usize, from: Option<u64>) -> Option<Tail> {
     let flags = OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::NOCTTY;
     let flags = flags.bits().cast_signed();
     let file = File::options().read(true).custom_flags(flags).open(path);
-    let mut file = file.ok()?;
-    let found = file.metadata().ok()?;
-    if !found.is_file() {
-        return None;
-    }
-    let len = found.len();
+    let file = file.ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+/// The end of a file, as somebody would read it on a terminal. It starts at `from` as long as a part can hold all after
+/// that, and otherwise so that it has about `room` bytes.
+fn tail(mut file: &File, room: usize, from: Option<u64>) -> Option<Tail> {
+    let len = file.metadata().ok()?.len();
     let holds = |from: &u64| len.checked_sub(*from).is_some_and(|n| n <= PART as u64);
     let start = from.filter(holds);
     let mut before = start.unwrap_or_else(|| len.saturating_sub(room as u64));
@@ -58,7 +63,11 @@ pub fn tail(path: &Path, room: usize, from: Option<u64>) -> Option<Tail> {
     // One byte for one byte that is no text, so that this gets no longer than a part.
     let text = String::from_utf8_lossy(&bytes).replace(char::REPLACEMENT_CHARACTER, "?");
     let text = without_end(&plain_output(&text)).into();
-    Some(Tail { before, text })
+    Some(Tail {
+        before,
+        text,
+        gone: false,
+    })
 }
 
 /// Where the first line begins that is there whole, or else the first character.

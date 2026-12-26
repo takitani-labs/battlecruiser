@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub struct Kept {
     threads: Vec<Working>,
     limited: HashMap<AccountId, i64>,
+    /// What its calls write.
+    #[serde(default)]
+    pub files: Vec<output::Left>,
 }
 
 /// A thread with an agent.
@@ -73,12 +76,17 @@ impl Core {
         let kept = Kept {
             threads: threads.collect(),
             limited: std::mem::take(&mut self.limited),
+            files: vec![],
         };
         Some((program, kept))
     }
 
     pub(super) fn restore(&mut self, kept: Kept) -> Sql<()> {
         self.limited = kept.limited;
+        for file in kept.files {
+            self.held.insert(file.item, file.path.clone());
+            self.out.push(Out::TakeFile(file));
+        }
         for was in kept.threads {
             let run = Run::load(&self.db, was.thread)?;
             let mut run = run.ok_or(rusqlite::Error::QueryReturnedNoRows)?;

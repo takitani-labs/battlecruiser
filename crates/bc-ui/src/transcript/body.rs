@@ -139,7 +139,8 @@ impl Body {
 
 /// Whether it is the end of a file, as far as there is something of it.
 pub fn is_tail(part: &Part) -> bool {
-    part.format == Format::Output && part.file.is_some() && !is_cut(part)
+    let is_from_file = part.file.is_some() || part.before > 0;
+    part.format == Format::Output && is_from_file && !is_cut(part)
 }
 
 fn is_cut(part: &Part) -> bool {

@@ -264,8 +264,9 @@ pub struct NewPart {
     pub text: String,
     /// How long it was before the agent itself cut it.
     pub total: Option<u64>,
-    /// Where the agent left the whole of it. An `Output` without a text is still in there: whoever looks at it while the
-    /// call runs reads it from there, and at the end the daemon does, to keep it.
+    /// Where the agent left the whole of it, or its program still writes it. Whoever looks at an `Output` while the call
+    /// runs reads it from there. At the end the daemon does, and keeps that if it is more than `text`. An agent that
+    /// deletes the file names none at the end, and gives an `Output` without a text when it says nothing of it.
     pub file: Option<String>,
     /// Then the part is this picture, and its text is empty.
     #[serde(default)]

@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::os::unix::ffi::OsStrExt as _;
+use std::path::PathBuf;
 
 /// Tells how often a file was opened.
 pub struct Opened(File);
@@ -34,7 +35,7 @@ impl Opened {
 }
 
 /// The path of the only output that a recording names, somewhere under `home`, with this in it.
-pub fn printed(home: &Home, fixture: &str, text: &str) -> std::path::PathBuf {
+pub fn printed(home: &Home, fixture: &str, text: &str) -> PathBuf {
     let fixtures = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../bc-engine-claude/tests/fixtures"
@@ -68,6 +69,56 @@ pub fn writes_into(w: &mut Window, entry: &Subagent, path: &std::path::Path) {
         let named = named.and_then(|(_, part)| part.file.as_deref());
         (named == path.to_str()).then_some(())
     });
+}
+
+/// Where the program of a call that Claude waits for writes, with this in it. Claude's `TMPDIR` is the folder of `home`.
+pub fn writing(home: &Home, place: &str, text: &str) -> PathBuf {
+    let person = unsafe { libc::getuid() };
+    let path = home.path(&format!("claude-{person}/-home-dev-demo/{place}.output"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+pub fn launch_with_folder(home: &mut Home) -> Window {
+    let mut cmd = home.command();
+    cmd.env("BATTLECRUISER_CLAUDE", CLAUDE)
+        .env("TMPDIR", home.root.path());
+    home.spawn(cmd)
+}
+
+/// A command that Claude waits for in a folder below its own, and that prints. The daemon has the file.
+pub fn counting() -> (Home, Window, ItemId, PathBuf) {
+    let mut home = accounts("command_stopped", "resume_other_account");
+    let place = "e9b2c260-1dcd-4f48-ba8e-8707de25f38d/tasks/bq8f9kmmh";
+    let path = writing(&home, place, "line 1\n");
+    let mut w = launch_with_folder(&mut home);
+    w.start(&home);
+    w.ended();
+    w.call(send(2, 1));
+    let mut t = w.open(T);
+    let call = |t: &Transcript| t.page.items.iter().find(|i| i.prints().is_some()).cloned();
+    w.fold(&mut t, |t| call(t).is_some());
+    let files = format!("/proc/{}/fd", home.pid());
+    until(WAIT, || {
+        let mut files = fs::read_dir(&files).unwrap().flatten();
+        let is_open = files.any(|fd| fs::read_link(fd.path()).is_ok_and(|open| open == path));
+        is_open.then_some(())
+    });
+    (home, w, call(&t).unwrap().id, path)
+}
+
+/// Stops the command, and has what is kept of its output.
+pub fn stopped(w: &mut Window, item: ItemId) -> Result<Reply, CallError> {
+    w.call(Call::Stop {
+        thread: T,
+        force: false,
+    });
+    let mut t = w.open(T);
+    let call = |t: &Transcript| t.page.items.iter().find(|i| i.id == item).cloned().unwrap();
+    w.fold(&mut t, |t| call(t).parts[1].bytes > 0);
+    assert_eq!(call(&t).status, Status::Stopped);
+    w.result(Call::Body { item, part: 1 })
 }
 
 pub fn news(w: &mut Window) -> Printed {
@@ -197,5 +248,19 @@ fn a_command_whose_file_is_gone_says_so() {
         said,
         format!("The output is lost. It was in {}", path.display())
     );
+    home.stop(false);
+}
+
+#[test]
+fn what_a_stopped_command_printed_is_kept_although_claude_deletes_it() {
+    let (mut home, mut w, item, path) = counting();
+    let mut file = File::options().append(true).open(&path).unwrap();
+    file.write_all(b"line 2\n").unwrap();
+    let deleted = format!("{} (deleted)", path.display());
+    fs::remove_file(path).unwrap();
+    assert_eq!(open_files(&home, &deleted), 1);
+    let kept = stopped(&mut w, item);
+    assert_eq!(kept, Ok(Reply::Body("line 1\nline 2\n".into())));
+    until(WAIT, || (open_files(&home, &deleted) == 0).then_some(()));
     home.stop(false);
 }

@@ -1,4 +1,5 @@
-use super::{PART, Tail, last_line, tail};
+use super::held::Held;
+use super::{PART, Tail, last_line, open, tail};
 use crate::core::{Client, Input};
 use crate::hub::Sender;
 use bc_proto::{Follow, ItemId, Printed};
@@ -24,12 +25,13 @@ const LINE: usize = 8 * 1024;
 
 /// Reads the files off the hub. One that hangs keeps a thread of the runtime, so there are never many of those.
 pub struct Outputs {
-    hub: Sender,
-    rt: Handle,
+    pub(super) hub: Sender,
+    pub(super) rt: Handle,
     /// Dropping one ends it.
     followed: HashMap<(Client, Follow), oneshot::Sender<()>>,
     looking: HashMap<ItemId, Weak<Mutex<()>>>,
-    keeping: Arc<Semaphore>,
+    pub(super) held: HashMap<ItemId, Arc<Held>>,
+    pub(super) keeping: Arc<Semaphore>,
 }
 
 impl Outputs {
@@ -39,22 +41,9 @@ impl Outputs {
             rt,
             followed: HashMap::new(),
             looking: HashMap::new(),
+            held: HashMap::new(),
             keeping: Arc::new(Semaphore::new(16)),
         }
-    }
-
-    /// What the program of a call left, now that it is over.
-    pub fn keep(&self, item: ItemId, path: String) {
-        let (hub, keeping) = (self.hub.clone(), self.keeping.clone());
-        self.rt.spawn(async move {
-            let one = keeping.acquire_owned().await;
-            let found = spawn_blocking(move || {
-                let _one = one;
-                tail(Path::new(&path), PART, None)
-            });
-            let found = found.await.unwrap_or_default();
-            let _ = hub.send(Input::Read(item, found).into()).await;
-        });
     }
 
     /// `queued`: how much waits for this client to read it.
@@ -152,14 +141,14 @@ impl Followed {
             watch.set(&self.path);
         }
         let from = self.last.as_ref().map(|last| last.before);
-        let now = if self.of.whole {
-            tail(&self.path, PART / 4 * 3, from)
-        } else {
-            tail(&self.path, LINE, None).map(|tail| Tail {
-                before: 0,
+        let file = open(&self.path);
+        let now = file.and_then(|file| match self.of.whole {
+            true => tail(&file, PART / 4 * 3, from),
+            false => tail(&file, LINE, None).map(|tail| Tail {
                 text: last_line(&tail.text),
-            })
-        };
+                ..Tail::default()
+            }),
+        });
         let was_gone = std::mem::replace(&mut self.gone, now.is_none());
         let now = now.or_else(|| self.last.clone()).unwrap_or_default();
         if self.last.as_ref() == Some(&now) && self.gone == was_gone {

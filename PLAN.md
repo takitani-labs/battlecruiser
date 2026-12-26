@@ -93,7 +93,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - A reload keeps the process of the daemon. It hands its children, their pipes and what it knows of them to the new program and becomes that program, so an agent never notices. The new program says first whether it can do that. If it cannot, the old one goes on.
 - On a reload the new window opens first, and the old one closes when the new one shows the same. A build that does not work costs nobody their window.
 - What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.
-- What a command prints that runs on is in a file, whose path only the engine gives. The daemon reads it while somebody looks at it, when the kernel tells of a change, and keeps its end like any other part once the command is over.
+- What a command prints that runs on is in a file, whose path only the engine gives. The daemon reads it while somebody looks at it, when the kernel tells of a change, and keeps its end like any other part once the command is over. It has the file open until then, because an agent can delete it first.
 - The phone uses a web page that the daemon serves over Tailscale. There is no second native client.
 - Code and docs are in English.
 

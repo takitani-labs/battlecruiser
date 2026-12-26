@@ -3,6 +3,7 @@ use crate::core::{Client, Input};
 use crate::hub::Incoming;
 use crate::output::Outputs;
 use crate::output::follow::{BLIND, GAP, sees_all};
+use crate::output::held::MOST;
 use bc_proto::{Follow, ItemId, Printed};
 use rustix::fs::inotify::{self, WatchFlags};
 use std::sync::Arc;
@@ -52,6 +53,23 @@ impl Trial {
         self.outputs.follow(client, of, path, self.queued.clone());
     }
 
+    fn keep(&self, item: i64, path: &Path) {
+        let path = path.to_str().unwrap().into();
+        self.outputs.keep(ItemId(item), path);
+    }
+
+    fn hold(&mut self, item: i64, path: &Path) {
+        let path = path.to_str().unwrap().into();
+        self.outputs.hold(ItemId(item), path);
+    }
+
+    async fn kept(&mut self) -> (i64, Option<Tail>) {
+        match self.news.recv().await.unwrap().input {
+            Input::Read(item, tail) => (item.0, tail),
+            _ => panic!("no end"),
+        }
+    }
+
     async fn next(&mut self) -> (Client, Printed) {
         match self.news.recv().await.unwrap().input {
             Input::Printed(client, news) => (client, news),
@@ -85,13 +103,13 @@ fn append(path: &Path, text: &str) {
     file.write_all(text.as_bytes()).unwrap();
 }
 
-/// How often a file was opened or read.
+/// Whether somebody opened or read a file.
 struct Reads(rustix::fd::OwnedFd);
 
 impl Reads {
-    fn of(path: &Path) -> Self {
+    fn of(path: &Path, what: WatchFlags) -> Self {
         let fd = inotify::init(inotify::CreateFlags::NONBLOCK).unwrap();
-        inotify::add_watch(&fd, path, WatchFlags::OPEN | WatchFlags::ACCESS).unwrap();
+        inotify::add_watch(&fd, path, what).unwrap();
         Self(fd)
     }
 
@@ -134,7 +152,7 @@ async fn the_last_line_comes_only_when_it_is_another_one() {
 #[tokio::test(start_paused = true)]
 async fn nobody_reads_when_nothing_changes_or_nobody_looks() {
     let (_dir, path) = file("one\n");
-    let reads = Reads::of(&path);
+    let reads = Reads::of(&path, WatchFlags::OPEN | WatchFlags::ACCESS);
     let mut trial = Trial::new();
     append(&path, "two\n");
     assert!(reads.any(), "the test itself");
@@ -304,17 +322,109 @@ async fn two_windows_have_the_same() {
 async fn what_is_over_is_read_once_for_the_daemon() {
     let (dir, path) = file("one\ntwo\n\n[exited with code 0]\n");
     let mut trial = Trial::new();
-    trial.outputs.keep(ItemId(7), path.to_str().unwrap().into());
-    let gone = dir.path().join("gone");
-    trial.outputs.keep(ItemId(8), gone.to_str().unwrap().into());
-    let mut found = vec![];
-    for _ in 0..2 {
-        match trial.news.recv().await.unwrap().input {
-            Input::Read(item, tail) => found.push((item, tail.map(|t| t.text))),
-            _ => panic!("no output"),
-        }
-    }
+    trial.keep(7, &path);
+    trial.keep(8, &dir.path().join("gone"));
+    let mut found = [trial.kept().await, trial.kept().await];
     found.sort_by_key(|(item, _)| *item);
-    let expected = [(ItemId(7), Some("one\ntwo\n".into())), (ItemId(8), None)];
-    assert_eq!(found, expected);
+    let text = "one\ntwo\n".into();
+    let tail = Tail {
+        text,
+        ..Tail::default()
+    };
+    assert_eq!(found, [(7, Some(tail)), (8, None)]);
+}
+
+/// How often this program has the file open.
+fn open_here(path: &Path) -> usize {
+    let all = fs::read_dir("/proc/self/fd").unwrap();
+    let all = all.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
+    all.filter(|open| open == path).count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_the_agent_deletes_is_read_all_the_same() {
+    let (_dir, path) = file("one\n");
+    let reads = Reads::of(&path, WatchFlags::ACCESS);
+    let mut trial = Trial::new();
+    trial.hold(7, &path);
+    trial.hold(7, &path);
+    sleep(GAP).await;
+    assert_eq!(open_here(&path), 1);
+    let mut writes = File::options().append(true).open(&path).unwrap();
+    writes.write_all(b"two\n").unwrap();
+    assert!(!reads.any(), "nobody looks");
+    fs::remove_file(&path).unwrap();
+    writes.write_all(b"three\n").unwrap();
+    trial.keep(7, &path);
+    let (_, tail) = trial.kept().await;
+    let tail = tail.unwrap();
+    assert_eq!((&*tail.text, tail.gone), ("one\ntwo\nthree\n", true));
+    // Another file is not the one that it has.
+    trial.keep(7, &path.with_extension("other"));
+    assert_eq!(trial.kept().await, (7, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_waits_until_its_file_is_open() {
+    let (_dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    // Nothing is opened or read as long as these hang.
+    let few = trial.outputs.keeping.clone();
+    let hang = few.acquire_many(16).await.unwrap();
+    trial.hold(7, &path);
+    trial.keep(7, &path);
+    trial.keep(8, &path);
+    assert!(timeout(BLIND, trial.kept()).await.is_err());
+    assert_eq!(open_here(&path), 0);
+    drop(hang);
+    assert!(trial.kept().await.1.is_some() && trial.kept().await.1.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_so_many_files_are_open_and_only_as_long_as_they_have_to() {
+    let (dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    for item in 0..1000 {
+        trial.hold(item, &path);
+    }
+    sleep(GAP).await;
+    assert_eq!(open_here(&path), MOST);
+    for item in 1..1000 {
+        trial.outputs.let_go(ItemId(item));
+    }
+    assert_eq!(open_here(&path), 1);
+    let other = dir.path().join("other");
+    fs::write(&other, "two\n").unwrap();
+    trial.hold(0, &other);
+    sleep(GAP).await;
+    assert_eq!((open_here(&path), open_here(&other)), (0, 1));
+
+    // Whoever writes to a pipe goes on when somebody opens it.
+    let pipe = dir.path().join("pipe");
+    let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
+    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, mode).unwrap();
+    trial.hold(1, &pipe);
+    sleep(GAP).await;
+    assert_eq!(open_here(&pipe), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_open_file_goes_to_the_next_daemon() {
+    let (dir, path) = file("one\n");
+    let mut before = Trial::new();
+    before.hold(7, &path);
+    before.hold(8, &dir.path().join("missing"));
+    sleep(GAP).await;
+    let left = before.outputs.left();
+    drop(before);
+    fs::remove_file(&path).unwrap();
+    let mut after = Trial::new();
+    assert_eq!(left.len(), 1);
+    for left in left {
+        after.outputs.take(left);
+    }
+    // It is told again of all that runs.
+    after.hold(7, &path);
+    after.keep(7, &path);
+    assert_eq!(after.kept().await.1.unwrap().text, "one\n");
 }

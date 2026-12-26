@@ -1,0 +1,21 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"ae83cc24-d8c8-4174-927d-3fbe22e63113","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Go into sub."}]}}
+TurnStarted { by_agent: false }
+Read(ae83cc24-d8c8-4174-927d-3fbe22e63113)
+Session("e9b2c260-1dcd-4f48-ba8e-8707de25f38d")
+#1 Running Bash Command "Run" "" ""
+#1 Running Bash Command "Go below" "mkdir -p sub && cd sub && pwd" "" | Command "mkdir -p sub && cd sub && pwd"
+#1 Done Bash Command "Go below" "mkdir -p sub && cd sub && pwd" "" | Command "mkdir -p sub && cd sub && pwd" Output "/home/dev/demo/sub"
+#2 Running Text("done")
+#2 Done Text("done")
+TurnEnded(Completed)
+> {"type":"user","uuid":"6bfffbcc-3fd5-439a-818a-c9850397ea82","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Count."}]}}
+TurnStarted { by_agent: false }
+Read(6bfffbcc-3fd5-439a-818a-c9850397ea82)
+#3 Running Bash Command "Run" "" ""
+#3 Running Bash Command "Count" "for i in 1 2 3 4 5 6 7 8 9; do echo line $i; sleep 1; done" "" | Command "for i in 1 2 3 4 5 6 7 8 9; do echo line $i; sleep 1; done"
+#3 Running Bash Command "Count" "for i in 1 2 3 4 5 6 7 8 9; do echo line $i; sleep 1; done" "" | Command "for i in 1 2 3 4 5 6 7 8 9; do echo line $i; sleep 1; done" Output "" file="/tmp/claude-1000/-home-dev-demo/e9b2c260-1dcd-4f48-ba8e-8707de25f38d/tasks/bq8f9kmmh.output"
+> {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
+#3 Stopped Bash Command "Count" "for i in 1 2 3 4 5 6 7 8 9; do echo line $i; sleep 1; done" "" | Command "for i in 1 2 3 4 5 6 7 8 9; do echo line $i; sleep 1; done" Output ""
+TurnEnded(Stopped)

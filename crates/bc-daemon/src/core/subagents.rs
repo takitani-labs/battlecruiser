@@ -282,6 +282,7 @@ impl Run {
         }
         for &item in &gone {
             c.stop_following(item);
+            c.let_go(item);
             self.streaming.remove(&item);
             self.hidden.remove(&item);
             let row =
