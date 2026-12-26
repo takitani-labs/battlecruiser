@@ -5,7 +5,7 @@ use bc_proto::{Follow, Printed};
 use gpui::{Context, Subscription, WeakEntity};
 
 /// Hold it only while it shows: the daemon reads the file for as long as somebody does.
-pub(crate) struct Output {
+pub struct Output {
     /// `None` until the daemon has looked.
     pub printed: Option<String>,
     /// How much of it is above that.

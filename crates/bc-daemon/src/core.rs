@@ -51,7 +51,7 @@ pub enum Input {
     Phone(phones::AtDoor),
     Printed(Client, Printed),
     /// The answer to `Out::Read`.
-    Kept(ItemId, Option<Tail>),
+    Read(ItemId, Option<Tail>),
     Tick,
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
@@ -193,8 +193,6 @@ struct Run {
     keys: HashMap<Key, ItemId>,
     streaming: BTreeMap<ItemId, Item>,
     hidden: HashMap<ItemId, ItemId>,
-    /// Calls that the agent does not wait for.
-    left: HashSet<ItemId>,
     change: Change,
     /// Of its subagents that somebody has open.
     inside: BTreeMap<ThreadId, Change>,
@@ -378,7 +376,7 @@ impl Core {
                 self.send(self.windows(), ServerMsg::Program { thread, runs });
             }
             Input::Printed(client, news) => self.printed(client, news),
-            Input::Kept(item, tail) => self.kept(item, tail)?,
+            Input::Read(item, tail) => self.has_read(item, tail)?,
             Input::Made(request, made) => self.made(request, made)?,
             Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
             Input::Looked(id, look, head, there) => {

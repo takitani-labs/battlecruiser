@@ -15,6 +15,11 @@ DELETE FROM outputs WHERE NOT in_file AND (bytes>1000 OR NOT EXISTS (SELECT 1 FR
 UPDATE items SET work='"command"', calls=0, line='' WHERE id IN (SELECT id FROM outputs);
 UPDATE items SET work='"monitor"', calls=0, line='' WHERE content LIKE '{"tool":{"name":"Monitor"%' AND calls IS NULL
     AND EXISTS (SELECT 1 FROM bodies b WHERE b.item=id AND b.text LIKE 'Monitor started (task %');
+-- An agent can be at work meanwhile, and what runs on after its turn was left running.
+UPDATE items SET work='"command"', calls=0, line='',
+    parts=json_insert(parts, '$[#]', json('{"format":"output","bytes":0,"total":0,"file":null}'))
+    WHERE ended IS NULL AND parent IS NULL AND work IS NULL AND content LIKE '{"tool":{"name":"%","kind":"command",%'
+    AND json_valid(parts) AND parts NOT LIKE '%"output"%' AND EXISTS (SELECT 1 FROM turns t WHERE t.id=items.turn AND t.ended IS NOT NULL);
 
 -- The files can still be there.
 INSERT OR IGNORE INTO unkept SELECT id FROM outputs WHERE in_file;

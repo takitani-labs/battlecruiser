@@ -71,7 +71,7 @@ fn listing(recording: &str) -> String {
         for (item, path) in read.collect::<Vec<_>>() {
             writeln!(out, "Reads {:?}", path.rsplit('/').next().unwrap()).unwrap();
             let text = "one\ntwo\n".into();
-            sent.extend(c.apply(Input::Kept(item, Some(Tail { before: 0, text }))));
+            sent.extend(c.apply(Input::Read(item, Some(Tail { before: 0, text }))));
         }
         for msg in pushes(&sent) {
             match msg {

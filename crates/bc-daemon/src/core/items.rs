@@ -101,10 +101,11 @@ impl Run {
         } else {
             let id = item.id;
             let report = report(&item, new.as_deref());
+            let is_work = db::is_work(&c.db, id)?;
             let bodies = new.map(|new| {
                 let (meta, bodies) = parts(new);
                 item.parts = meta;
-                if self.left.contains(&id) {
+                if is_work {
                     outputs::with_output(&mut item.parts);
                 }
                 bodies

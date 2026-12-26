@@ -54,7 +54,6 @@ impl Run {
             keys: HashMap::new(),
             streaming: BTreeMap::new(),
             hidden: HashMap::new(),
-            left: HashSet::new(),
             change: change(id),
             inside: BTreeMap::new(),
         }))
@@ -297,7 +296,6 @@ impl Run {
         self.stop_items(c)?;
         self.keys.clear();
         self.hidden.clear();
-        self.left.clear();
         self.asks.clear();
         if !self.live.asks.is_empty() || !self.background.is_empty() {
             self.live.asks.clear();

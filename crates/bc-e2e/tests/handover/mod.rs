@@ -1,3 +1,5 @@
+mod output;
+
 use crate::support::*;
 use crate::{preparing, text};
 use bc_proto::*;

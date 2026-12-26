@@ -23,6 +23,7 @@ pub(crate) struct Row {
     pub tool: Tool,
     pub phase: Phase,
     /// `Event::LeftRunning` has been sent.
+    #[serde(default)]
     pub left: bool,
     /// Its origin: the turn in the person's thread that led to it, also through agents.
     pub turn: u64,

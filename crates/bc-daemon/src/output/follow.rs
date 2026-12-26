@@ -53,7 +53,7 @@ impl Outputs {
                 tail(Path::new(&path), PART, None)
             });
             let found = found.await.unwrap_or_default();
-            let _ = hub.send(Input::Kept(item, found).into()).await;
+            let _ = hub.send(Input::Read(item, found).into()).await;
         });
     }
 

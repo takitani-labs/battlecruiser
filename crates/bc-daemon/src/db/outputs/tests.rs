@@ -3,7 +3,7 @@ use super::*;
 const RUNS: &str =
     "Command running in background with ID: b2. Output is being written to: /tmp/b2.output.";
 
-/// One call as version seven stored it, with its parts as (format, text, file).
+/// One call as the versions before stored it, with its parts as (format, text, file).
 fn store(db: &Connection, id: i64, tool: [&str; 3], status: &str, parts: &[(&str, &str, &str)]) {
     let [name, kind, note] = tool;
     let content = serde_json::json!({"tool":{
@@ -28,9 +28,15 @@ fn store(db: &Connection, id: i64, tool: [&str; 3], status: &str, parts: &[(&str
 }
 
 #[test]
-fn version_seven_gets_the_commands_that_ran_on() {
+fn a_database_gets_the_commands_that_ran_on() {
+    for version in [7, 8] {
+        upgrade(version);
+    }
+}
+
+fn upgrade(version: usize) {
     let mut db = Connection::open_in_memory().unwrap();
-    migrate(&mut db, 0, 7).unwrap();
+    migrate(&mut db, 0, version).unwrap();
     db.execute_batch(
         r#"
         INSERT INTO accounts VALUES(1,'test','/a','{}');
@@ -38,6 +44,7 @@ fn version_seven_gets_the_commands_that_ran_on() {
         INSERT INTO threads(id,project,cwd,title,account,outcome_state,since,returned,unseen)
             VALUES(1,1,'/p','title',1,'"idle"',0,0,0);
         INSERT INTO turns VALUES(2,1,1,0,1,2,'"completed"');
+        INSERT INTO turns(id,thread,account,by_agent,at) VALUES(30,1,1,0,3);
     "#,
     )
     .unwrap();
@@ -78,7 +85,17 @@ fn version_seven_gets_the_commands_that_ran_on() {
     ] {
         store(&db, id, ["Monitor", "other", note], status, &watching);
     }
+    // Its agent says no file.
+    store(&db, 20, bash(""), running, &[typed]);
     // These did not.
+    store(&db, 21, bash(""), running, &[typed]);
+    db.execute_batch("UPDATE items SET turn=30 WHERE id=21")
+        .unwrap();
+    store(&db, 22, bash(""), running, &[typed]);
+    db.execute_batch("UPDATE items SET parent=6 WHERE id=22")
+        .unwrap();
+    store(&db, 23, ["Read", "read", ""], running, &[]);
+    store(&db, 24, bash("denied"), done, &[typed]);
     store(&db, 19, bash(""), done, &[typed, ("output", "ok", "")]);
     store(
         &db,
@@ -117,7 +134,10 @@ fn version_seven_gets_the_commands_that_ran_on() {
             "INSERT INTO items(id,thread,at,status,content,parts) VALUES(?,1,1,'\"done\"',?,?)";
         db.execute(sql, params![id, content, parts]).unwrap();
     }
-    migrate(&mut db, 7, VERSION).unwrap();
+    store(&db, 25, bash(""), running, &[typed]);
+    db.execute_batch("UPDATE items SET parts='[{' WHERE id=25")
+        .unwrap();
+    migrate(&mut db, version, VERSION).unwrap();
 
     let all = subagents(&db, ThreadId(1)).unwrap();
     let list: Vec<_> = (all.iter())
@@ -138,6 +158,7 @@ fn version_seven_gets_the_commands_that_ran_on() {
             (8, "Monitor", Status::Done, ""),
             (9, "Monitor", Status::Stopped, ""),
             (10, "Monitor", Status::Failed, "exit 6"),
+            (20, "Command", Status::Running, ""),
         ]
     );
     assert_eq!(all[0].title, "Call 3");
@@ -157,4 +178,7 @@ fn version_seven_gets_the_commands_that_ran_on() {
         file: Some(tasks.into()),
     };
     assert_eq!(old.in_file(), Some((1, &part)));
+    let runs = item(&db, ItemId(20)).unwrap().unwrap();
+    assert_eq!(runs.parts.len(), 2);
+    assert_eq!(runs.parts[1], Part { file: None, ..part });
 }

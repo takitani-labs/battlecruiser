@@ -984,6 +984,7 @@ mod tests {
                             send,
                             watches: true,
                             open: BTreeSet::new(),
+                            follows: HashMap::new(),
                         },
                     );
                     let accounts = world.accounts.iter().map(|a| (a.id, true)).collect();

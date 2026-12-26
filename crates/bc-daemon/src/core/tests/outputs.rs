@@ -192,7 +192,7 @@ fn it_is_an_entry_from_the_moment_it_runs_on_and_stays_one() {
     assert_eq!((all[2].parent, &*all[2].sort), (Some(all[0].id), "dream"));
 
     c.ev(over(1, Status::Failed));
-    c.apply(Input::Kept(all[1].id, tail(0, "one\n  two\n\n")));
+    c.apply(Input::Read(all[1].id, tail(0, "one\n  two\n\n")));
     let failed = c.current().subagents.remove(1);
     assert_eq!(failed.status, Status::Failed);
     assert_eq!(failed.work.as_ref().unwrap().note, "exit 3");
@@ -224,7 +224,7 @@ fn what_it_printed_is_kept_when_it_ends() {
             said(&mut c, id, 1),
             format!("The output is still only in {FILE}")
         );
-        let out = c.apply(Input::Kept(id, tail(1000, "the end")));
+        let out = c.apply(Input::Read(id, tail(1000, "the end")));
         let part = Part {
             format: Format::Output,
             before: 1000,
@@ -236,8 +236,8 @@ fn what_it_printed_is_kept_when_it_ends() {
         assert_eq!(said(&mut c, id, 1), "the end");
         // Not a second time, and nobody can take it away.
         assert_eq!(reads(&c.ev(over(1, status))), []);
-        c.apply(Input::Kept(id, None));
-        c.apply(Input::Kept(id, tail(0, "other")));
+        c.apply(Input::Read(id, None));
+        c.apply(Input::Read(id, tail(0, "other")));
         let mut c = restarted(c);
         assert_eq!(reads(&c.apply(Input::Tick)), []);
         assert_eq!(call(&c).parts[1], part);
@@ -253,7 +253,7 @@ fn output_that_was_gone_or_never_there_says_so() {
     let mut c = one();
     let id = call(&c).id;
     c.ev(over(1, Status::Done));
-    c.apply(Input::Kept(id, None));
+    c.apply(Input::Read(id, None));
     let lost = format!("The output is lost. It was in {FILE}");
     assert_eq!(said(&mut c, id, 1), lost);
     assert_eq!(call(&c).parts.len(), 2);
@@ -381,9 +381,9 @@ fn a_file_that_is_named_while_another_is_read_is_the_one_that_is_kept() {
     let other = output("", Some("/tmp/tasks/other"));
     let end = command(1, None, Status::Done, Some(other));
     assert_eq!(reads(&c.ev(end)), []);
-    let out = c.apply(Input::Kept(id, tail(0, "wrong")));
+    let out = c.apply(Input::Read(id, tail(0, "wrong")));
     assert_eq!(reads(&out), [(id, "/tmp/tasks/other")]);
-    c.apply(Input::Kept(id, tail(0, "right")));
+    c.apply(Input::Read(id, tail(0, "right")));
     assert_eq!(said(&mut c, id, 1), "right");
 }
 
@@ -403,7 +403,7 @@ fn an_opened_entry_is_only_the_call() {
     assert!(t.page.turns.is_empty() && t.page.more.is_none());
     assert_eq!(t.live.activity, Activity::Working);
     let mut sent = c.ev(over(1, Status::Done));
-    sent.extend(c.apply(Input::Kept(id, tail(0, "ok\n"))));
+    sent.extend(c.apply(Input::Read(id, tail(0, "ok\n"))));
     for out in sent {
         if let Out::Send(_, msg) = out
             && let ServerMsg::Change(change) = *msg
@@ -468,7 +468,7 @@ fn a_restart_keeps_what_the_files_still_have() {
     let asked = reads(&out);
     assert_eq!(asked.len(), 3000);
     let mut answers: Vec<_> = (asked.into_iter())
-        .map(|(id, file)| Input::Kept(id, tail(0, file)))
+        .map(|(id, file)| Input::Read(id, tail(0, file)))
         .collect();
     let late = answers.split_off(2990);
     c.batch(c.now, answers).unwrap();
@@ -485,6 +485,36 @@ fn a_restart_keeps_what_the_files_still_have() {
 }
 
 #[test]
+fn the_next_daemon_reads_what_is_over_and_leaves_alone_what_runs() {
+    let mut c = one();
+    c.ev(in_file(2));
+    c.ev(in_file(3));
+    let over_now = c.ev(over(3, Status::Done));
+    let [(ended, _)] = reads(&over_now)[..] else {
+        panic!()
+    };
+    let before = c.current();
+    c.apply(Input::HandOver(9, "/next".into()));
+    c.apply(Input::Left(T, super::simulation::left()));
+    assert!(c.finished(), "it does not wait for the answer");
+    let (_, kept) = c.kept().unwrap();
+    let kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
+    let mut c = Core::take_over(c.db, "/next".into(), c.now, kept).unwrap();
+    assert_eq!(reads(&c.apply(Input::Hello(1, PROTO))), [(ended, FILE)]);
+    assert_eq!(c.current(), before);
+
+    // It has not forgotten that the agent does not wait for this one.
+    c.ev(command(1, None, Status::Running, None));
+    let id = call(&c).id;
+    let nothing = "The agent gives no output while this runs.";
+    assert_eq!(said(&mut c, id, 1), nothing);
+    c.ev(in_file(1));
+    assert_eq!(reads(&c.ev(over(1, Status::Done))), [(id, FILE)]);
+    c.apply(Input::Read(id, tail(0, "ok\n")));
+    assert_eq!(entry(&c).line, "ok");
+}
+
+#[test]
 fn a_stop_waits_for_the_output_but_not_for_ever() {
     for hangs in [false, true] {
         let mut c = one();
@@ -495,7 +525,7 @@ fn a_stop_waits_for_the_output_but_not_for_ever() {
         assert!(!c.finished());
         c.apply(match hangs {
             true => Input::Deadline,
-            false => Input::Kept(id, tail(0, "ok")),
+            false => Input::Read(id, tail(0, "ok")),
         });
         assert!(c.finished());
         let mut c = restarted(c);
@@ -520,7 +550,7 @@ fn a_call_that_cannot_be_read_does_not_keep_the_daemon_from_starting() {
         c.db.execute(&format!("UPDATE {table}"), []).unwrap();
         let mut c = Core::new(c.db, "again".into(), 9).unwrap();
         for id in [id, ItemId(9999)] {
-            c.apply(Input::Kept(id, tail(0, "ok")));
+            c.apply(Input::Read(id, tail(0, "ok")));
         }
     }
 }

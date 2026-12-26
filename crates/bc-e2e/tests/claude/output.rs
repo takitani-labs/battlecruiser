@@ -7,10 +7,10 @@ use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::os::unix::ffi::OsStrExt as _;
 
 /// Tells how often a file was opened.
-struct Opened(File);
+pub struct Opened(File);
 
 impl Opened {
-    fn new(path: &std::path::Path) -> Self {
+    pub fn new(path: &std::path::Path) -> Self {
         let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
         let events = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
         assert!(events >= 0);
@@ -22,7 +22,7 @@ impl Opened {
     }
 
     /// Since the last time.
-    fn count(&mut self) -> usize {
+    pub fn count(&mut self) -> usize {
         let mut events = [0; 4096];
         match self.0.read(&mut events) {
             // No event of a file itself has a name.
@@ -34,7 +34,7 @@ impl Opened {
 }
 
 /// The path of the only output that a recording names, somewhere under `home`, with this in it.
-fn printed(home: &Home, fixture: &str, text: &str) -> std::path::PathBuf {
+pub fn printed(home: &Home, fixture: &str, text: &str) -> std::path::PathBuf {
     let fixtures = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../bc-engine-claude/tests/fixtures"
@@ -54,13 +54,13 @@ fn printed(home: &Home, fixture: &str, text: &str) -> std::path::PathBuf {
     path
 }
 
-fn work(w: &mut Window, ready: impl Fn(&Subagent) -> bool) -> Subagent {
+pub fn work(w: &mut Window, ready: impl Fn(&Subagent) -> bool) -> Subagent {
     let mut t = w.open(T);
     w.fold(&mut t, |t| t.subagents.iter().any(&ready));
     t.subagents.into_iter().find(ready).unwrap()
 }
 
-fn news(w: &mut Window) -> Printed {
+pub fn news(w: &mut Window) -> Printed {
     loop {
         if let ServerMsg::Printed(news) = w.message() {
             return news;
@@ -68,7 +68,7 @@ fn news(w: &mut Window) -> Printed {
     }
 }
 
-fn output(w: &mut Window, entry: &Subagent) -> Result<Reply, CallError> {
+pub fn output(w: &mut Window, entry: &Subagent) -> Result<Reply, CallError> {
     let t = w.open(entry.thread());
     let (part, _) = t.page.items[0].in_file().unwrap();
     let item = entry.id;

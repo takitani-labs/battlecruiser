@@ -29,8 +29,8 @@ impl Core {
     pub(super) fn keep_what_is_left(&mut self, thread: Option<ThreadId>) -> Sql<()> {
         for item in db::unkept(&self.db, thread)? {
             match db::item(&self.db, item) {
-                Ok(Some(item)) => self.keep_output(&item)?,
-                Ok(None) => {}
+                Ok(Some(item)) if item.status != Status::Running => self.keep_output(&item)?,
+                Ok(_) => {}
                 Err(FromSqlConversionFailure(..)) => log!("Could not read a stored call"),
                 Err(error) => return Err(error),
             }
@@ -51,12 +51,12 @@ impl Core {
     }
 
     /// The end of the file, or nothing when it could not be read.
-    pub(super) fn kept(&mut self, id: ItemId, tail: Option<Tail>) -> Sql<()> {
+    pub(super) fn has_read(&mut self, id: ItemId, tail: Option<Tail>) -> Sql<()> {
         let file = self.reading.remove(&id);
         let Some((thread, parent)) = db::place_of(&self.db, id)? else {
             return Ok(());
         };
-        let kept = self.edit(thread, |r, c| r.kept(c, id, parent, file, tail));
+        let kept = self.edit(thread, |r, c| r.keep_tail(c, id, parent, file, tail));
         if let Err(FromSqlConversionFailure(..)) = kept {
             log!("Could not read a stored conversation");
             return Ok(());
@@ -139,7 +139,6 @@ impl Run {
             return Ok(());
         };
         db::set_work(&c.db, id, sort)?;
-        self.left.insert(id);
         with_output(&mut item.parts);
         self.persist(c, item, None)
     }
@@ -158,7 +157,7 @@ impl Run {
         c.keep_output(item)
     }
 
-    fn kept(
+    fn keep_tail(
         &mut self,
         c: &mut Core,
         id: ItemId,

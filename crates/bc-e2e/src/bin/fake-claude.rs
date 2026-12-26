@@ -1,12 +1,13 @@
 //! Replays the recording that the account's file "fixture" names. Writes how it was started to "launch.json" and
 //! every line it was told to "told.ndjson". Output that the recording has in files is in the folder that the account's
-//! file "tasks" names.
+//! file "tasks" names. No program ends while the account has a file "runs".
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json, value::RawValue};
 use std::collections::HashMap;
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 use std::{env, fs};
 
 fn main() -> Result<ExitCode> {
@@ -64,6 +65,11 @@ fn main() -> Result<ExitCode> {
             }
             if let Some(tasks) = &tasks {
                 frame = frame.replace("/tmp/claude-1000/-home-dev-demo", tasks);
+            }
+            while frame.contains(r#""subtype":"task_notification""#)
+                && account.join("runs").exists()
+            {
+                std::thread::sleep(Duration::from_millis(1));
             }
             writeln!(output, "{frame}")?;
         } else if let Some(error) = record.get("err") {

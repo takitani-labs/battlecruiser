@@ -2,7 +2,8 @@
 
 mod common;
 
-use bc_engine::{Cx, Event, Key, NewPart, Protocol};
+use bc_engine::{Cx, Engine, Event, Key, NewPart, Protocol};
+use bc_engine_claude::Claude;
 use bc_proto::{Changed, Content, Format, Sort, Status, Tool};
 use serde_json::{Value, json};
 
@@ -713,5 +714,30 @@ fn only_a_failure_has_an_exit_code() {
         let end = json!({"task_id":"b1","status":status,"summary":summary});
         let events = feed(w, system("task_notification", end));
         assert_eq!(row(&events[0]).2, note, "{summary}");
+    }
+}
+
+/// What the build before `Event::LeftRunning` handed over while a command ran on.
+const OLDER: &str = include_str!("saved/background_command.json");
+
+#[test]
+fn a_session_of_an_older_build_goes_on() {
+    let file = "/tmp/claude-1000/-home-dev-demo/5dbb8de9-0c48-4e54-9c9c-2a14de1e6730/tasks/bbi6vxoln.output";
+    let end = json!({"task_id":"bbi6vxoln","status":"completed","output_file":file});
+    let end = system("task_notification", end);
+    for lists in [false, true] {
+        let mut wire = Claude.restore(serde_json::from_str(OLDER).unwrap());
+        let w = wire.as_mut().unwrap().as_mut();
+        if lists {
+            let events = feed(w, list("bbi6vxoln", "local_bash"));
+            let sort = Sort::Command;
+            let left = Event::LeftRunning { key: Key(1), sort };
+            assert_eq!(events.last(), Some(&left));
+            assert_eq!(feed(w, list("bbi6vxoln", "local_bash")), []);
+        }
+        let events = feed(w, end.clone());
+        let parts = vec!["sleep 1; echo finished", ""];
+        assert_eq!(row(&events[0]), (1, Status::Done, "", Some(parts)));
+        assert_eq!(self::file(&events[0]), Some(file));
     }
 }

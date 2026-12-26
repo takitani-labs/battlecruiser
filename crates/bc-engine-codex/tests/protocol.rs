@@ -2,7 +2,8 @@
 
 mod common;
 
-use bc_engine::{Command, Cx, Event, Image, Key, NewPart, Protocol};
+use bc_engine::{Command, Cx, Engine, Event, Image, Key, NewPart, Protocol};
+use bc_engine_codex::Codex;
 use bc_proto::{
     Answer, Ask, Choice, Content, Failure, Notice, Outcome, Question, RequestId, Sort, Status,
 };
@@ -863,6 +864,27 @@ fn command(id: &str, done: bool) -> Value {
         done,
         json!({"type":"commandExecution","id":id,"command":words,"status":status,"exitCode":0}),
     )
+}
+
+#[test]
+fn a_command_that_ran_on_under_an_older_build_is_told() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    hear(w, command("a", false));
+    line(w, ended("one", "completed"));
+    let saved = w.save().unwrap().to_string();
+    let older = saved.replace(r#""left":true,"#, "");
+    assert_ne!(older, saved);
+    let mut wire = Codex.restore(serde_json::from_str(&older).unwrap());
+    let w = wire.as_mut().unwrap().as_mut();
+    let left = |key| Event::LeftRunning {
+        key: Key(key),
+        sort: Sort::Command,
+    };
+    let events = hear(w, command("b", false));
+    assert!(events.contains(&left(1)) && events.contains(&left(2)));
+    let is_left = |event: &Event| matches!(event, Event::LeftRunning { .. });
+    assert!(!hear(w, command("a", true)).iter().any(is_left));
 }
 
 #[test]

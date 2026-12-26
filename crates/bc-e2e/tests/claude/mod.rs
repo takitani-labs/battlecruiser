@@ -3,11 +3,11 @@ use bc_proto::*;
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
-const CLAUDE: &str = env!("CARGO_BIN_EXE_fake-claude");
-const WORK: &str = ".claude-profiles/work";
+pub const CLAUDE: &str = env!("CARGO_BIN_EXE_fake-claude");
+pub const WORK: &str = ".claude-profiles/work";
 const SECOND: &str = ".claude-profiles/zebra";
 
-fn accounts(first: &str, second: &str) -> Home {
+pub fn accounts(first: &str, second: &str) -> Home {
     let home = Home::new("");
     for (path, fixture) in [(WORK, first), (SECOND, second)] {
         fs::create_dir_all(home.path(path)).unwrap();
@@ -17,7 +17,7 @@ fn accounts(first: &str, second: &str) -> Home {
     home
 }
 
-fn launch(home: &mut Home) -> Window {
+pub fn launch(home: &mut Home) -> Window {
     let mut cmd = home.command();
     cmd.env("BATTLECRUISER_CLAUDE", CLAUDE);
     home.spawn(cmd)
@@ -390,7 +390,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
     }
 }
 
-mod output;
+pub mod output;
 mod store;
 mod subagents;
 

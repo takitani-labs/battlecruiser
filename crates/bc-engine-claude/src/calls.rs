@@ -15,9 +15,9 @@ pub(crate) struct Calls {
     calls: BTreeMap<Key, Call>,
     /// Subagents that came back, by task: a message can wake them.
     resting: HashMap<String, (Key, Call)>,
-    /// Those that run on without the agent, and what Claude calls their sort.
-    tasks: HashMap<String, String>,
+    tasks: HashSet<String>,
     descriptions: Vec<String>,
+    #[serde(default)]
     pub files: Tasks,
 }
 
@@ -27,11 +27,16 @@ struct Call {
     tool: Tool,
     parts: Vec<NewPart>,
     /// Where it writes while it runs.
+    #[serde(default)]
     file: Option<String>,
     task: Option<String>,
+    /// Claude's word for what the task is.
+    #[serde(default)]
+    kind: String,
     /// Claude has sent only that it started. The call comes later, or never.
     announced: bool,
-    /// It is work that the agent left running, and no message to a subagent.
+    /// `Event::LeftRunning` has been sent.
+    #[serde(default)]
     left: bool,
     phase: Phase,
     /// What it says to a subagent.
@@ -109,10 +114,7 @@ impl Calls {
             let status = result::finish(&mut call.tool, &mut call.parts, block, data, meta);
             let message = std::mem::take(&mut call.message);
             if status == Status::Done
-                && call
-                    .task
-                    .as_ref()
-                    .is_some_and(|id| self.tasks.contains_key(id))
+                && call.task.as_ref().is_some_and(|id| self.tasks.contains(id))
             {
                 call.phase = Phase::Background;
                 let parts = if call.tool.kind == ToolKind::Agent {
@@ -194,13 +196,13 @@ impl Calls {
         let Some(tasks) = tasks.as_array() else {
             return;
         };
-        let mut ids = HashMap::new();
+        let mut ids = HashSet::new();
         let mut descriptions = Vec::new();
         for task in tasks {
             let Some(id) = nonempty(&task["task_id"]) else {
                 return;
             };
-            ids.insert(id.to_owned(), string(task, "task_type").to_owned());
+            ids.insert(id.to_owned());
             if task["ambient"] != true {
                 let Some(description) = task["description"].as_str() else {
                     return;
@@ -215,7 +217,7 @@ impl Calls {
                 && call
                     .task
                     .as_ref()
-                    .is_some_and(|id| !self.tasks.contains_key(id))
+                    .is_some_and(|id| !self.tasks.contains(id))
             {
                 call.phase = Phase::Missing;
                 call.stop(key, cx);
@@ -243,11 +245,12 @@ impl Calls {
         .collect();
         for (&key, call) in &mut self.calls {
             // A message to a subagent has the same task.
-            if call.phase == Phase::Foreground
+            if !call.left
+                && call.phase != Phase::Missing
                 && let Some(task) = call.task.as_ref().filter(|task| !agents.contains(*task))
-                && let Some(kind) = self.tasks.get(task)
+                && self.tasks.contains(task)
             {
-                let sort = call.sort(kind);
+                let sort = call.sort();
                 call.phase = Phase::Background;
                 call.left = true;
                 call.tool.note = "background".into();
@@ -322,7 +325,7 @@ impl Calls {
             return;
         }
         let file = (frame["task_type"] == "local_bash").then(|| self.files.file(frame));
-        let runs_on = self.tasks.contains_key(task);
+        let runs_on = self.tasks.contains(task);
         let is_housekeeping = frame["ambient"] == true || frame["skip_transcript"] == true;
         let Some((key, call)) = self.of_task(task, frame) else {
             if self.agent(task).is_some() {
@@ -339,6 +342,7 @@ impl Calls {
                 call.become_agent(key, task, frame, cx);
             } else {
                 call.task = Some(task.into());
+                call.kind = string(frame, "task_type").into();
                 if call.writes(file.flatten().as_deref()) && !runs_on {
                     call.show(key, Status::Running, Some(call.running()), cx);
                 }
@@ -384,6 +388,7 @@ impl Calls {
         let parent = self.agent(string(frame, "parent_task_id"));
         let (key, mut call) = (Key::after(next), Call::new(parent, tool));
         call.task = Some(task.into());
+        call.kind = name.into();
         call.file = file;
         let id = nonempty(&frame["tool_use_id"]);
         self.ids.extend(id.map(|id| (id.into(), key)));
@@ -436,6 +441,7 @@ impl Call {
             parts: vec![],
             file: None,
             task: None,
+            kind: String::new(),
             announced: false,
             left: false,
             phase: Phase::Foreground,
@@ -468,6 +474,7 @@ impl Call {
     /// Its parts before its end.
     fn running(&self) -> Vec<NewPart> {
         let mut parts = self.parts.clone();
+        parts.retain(|part| self.file.is_none() || part.format != Format::Output);
         parts.extend(self.file.clone().map(|file| NewPart {
             format: Format::Output,
             text: String::new(),
@@ -477,13 +484,12 @@ impl Call {
         parts
     }
 
-    /// `kind` is Claude's word for it.
-    fn sort(&self, kind: &str) -> Sort {
-        match kind {
+    fn sort(&self) -> Sort {
+        match &*self.kind {
             _ if self.tool.name == "Monitor" => Sort::Monitor,
             "local_bash" => Sort::Command,
             "" => rows::sort(&self.tool),
-            _ => Sort::Other(rows::line(kind)),
+            kind => Sort::Other(rows::line(kind)),
         }
     }
 
@@ -535,17 +541,16 @@ impl Call {
             String::new()
         };
         let agent = self.tool.kind == ToolKind::Agent;
+        let to_agent = self.tool.name == "SendMessage";
         let report = frame["summary_is_report"] == true;
-        let named = self.left && self.writes(nonempty(&frame["output_file"]));
+        let named = !agent && !to_agent && self.writes(nonempty(&frame["output_file"]));
         let mut parts = named.then(|| self.running());
         if agent && self.parts.is_empty() {
             // Nobody knows what it was asked, and the first part has to say that.
             if status == Status::Failed {
                 self.tool.note = rows::line(summary);
             }
-        } else if (agent || self.tool.name == "SendMessage")
-            && (report || status == Status::Failed)
-            && !summary.is_empty()
+        } else if (agent || to_agent) && (report || status == Status::Failed) && !summary.is_empty()
         {
             let format = if report {
                 Format::Markdown

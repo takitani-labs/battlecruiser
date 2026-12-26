@@ -350,7 +350,7 @@ impl Store {
     }
 
     /// What the program of a call that runs prints, for as long as somebody holds it.
-    pub(crate) fn output(&mut self, of: Follow, cx: &mut Context<Self>) -> Entity<Output> {
+    pub fn output(&mut self, of: Follow, cx: &mut Context<Self>) -> Entity<Output> {
         if let Some(output) = self.outputs.get(&of).and_then(WeakEntity::upgrade) {
             return output;
         }

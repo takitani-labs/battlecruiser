@@ -310,7 +310,7 @@ async fn what_is_over_is_read_once_for_the_daemon() {
     let mut found = vec![];
     for _ in 0..2 {
         match trial.news.recv().await.unwrap().input {
-            Input::Kept(item, tail) => found.push((item, tail.map(|t| t.text))),
+            Input::Read(item, tail) => found.push((item, tail.map(|t| t.text))),
             _ => panic!("no output"),
         }
     }

@@ -32,6 +32,14 @@ fn full(c: &Core, mut t: Transcript) -> Transcript {
     t
 }
 
+pub fn left() -> agent::Left {
+    let agent = serde_json::json!({
+        "engine": "test", "pid": 0, "stdin": 0, "stdout": 0, "stderr": 0,
+        "protocol": null, "read": "", "unsent": "", "tail": "",
+    });
+    serde_json::from_value(agent).unwrap()
+}
+
 impl Walk {
     fn receive(&mut self, out: Vec<Out>) {
         for action in out {
@@ -187,11 +195,7 @@ impl Walk {
         }
         if self.agent.up {
             assert!(!c.finished());
-            let agent = serde_json::json!({
-                "engine": "test", "pid": 0, "stdin": 0, "stdout": 0, "stderr": 0,
-                "protocol": null, "read": "", "unsent": "", "tail": "",
-            });
-            c.apply(Input::Left(T, serde_json::from_value(agent).unwrap()));
+            c.apply(Input::Left(T, left()));
         }
         assert!(c.finished());
         let old = full(c, c.current());
