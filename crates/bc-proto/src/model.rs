@@ -1,4 +1,4 @@
-use crate::{Prompt, Worktree};
+use crate::{Look, Prompt, Worktree};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 
@@ -261,6 +261,9 @@ pub struct Part {
     pub total: u64,
     /// Where the agent left the whole of it.
     pub file: Option<String>,
+    /// Then the part is this picture, and its text is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Look>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

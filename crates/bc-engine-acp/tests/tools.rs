@@ -50,6 +50,7 @@ mod from_the_protocol {
             text: text.into(),
             total: None,
             file: None,
+            picture: None,
         }
     }
 

@@ -2,6 +2,7 @@
 //!
 //! Enums keep serde's default tagging. A client speaks first, with `Hello` or `Stop`.
 
+mod album;
 mod call;
 pub mod home;
 mod model;
@@ -12,6 +13,7 @@ pub mod terminal;
 mod transcript;
 mod worktree;
 
+pub use album::*;
 pub use call::*;
 pub use model::*;
 pub use phone::*;
@@ -23,7 +25,7 @@ pub use worktree::*;
 use serde::{Deserialize, Serialize};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 7;
+pub const PROTO: u32 = 8;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -31,7 +33,7 @@ pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
 /// The largest picture that the daemon keeps.
 pub const MAX_PICTURE_BYTES: usize = 20 * 1000 * 1000;
 
-/// What one message may hold.
+/// What one message may hold. `MAX_PICTURES` is also what the daemon keeps of the result of one call.
 pub const MAX_PICTURES: usize = 20;
 pub const MAX_PICTURES_BYTES: u64 = 100 * 1000 * 1000;
 
@@ -95,6 +97,7 @@ pub enum ServerMsg {
     Change(Change),
     Append(Append),
     Subagents(Subagents),
+    Albums(Albums),
 }
 
 /// One line of the socket, newline included.

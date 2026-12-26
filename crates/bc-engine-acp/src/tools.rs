@@ -1,5 +1,5 @@
 use crate::{agents::Agent, diff, list, nonempty, string};
-use bc_engine::{NewPart, plain_output, rows::*};
+use bc_engine::{NewPart, NewPicture, plain_output, rows::*};
 use bc_proto::{Ask, Changed, Format, Status, Tool, ToolKind};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -248,29 +248,38 @@ pub(crate) fn end(
         ToolKind::Command => [command(call), &tool.label],
         _ => ["", ""],
     };
-    let text = if call["status"] == "in_progress" && call["rawInput"].is_null() {
+    let blocks = if call["status"] == "in_progress" && call["rawInput"].is_null() {
         // Until the call runs, Kimi writes the input there as it comes.
-        String::new()
+        &[]
     } else {
-        said(call, &known)
+        list(&call["content"])
     };
     if tool.kind == ToolKind::Command {
+        let text = words(blocks, &known);
         let code = call["exit"].as_i64();
         let code = code.or_else(|| code_in(failed.then_some(&text)?));
         let code = code.filter(|code| *code != 0);
         add(&mut parts, Format::Output, plain_output(&text));
+        add_pictures(&mut parts, blocks);
         if let Some(code) = code {
             tool.note = format!("exit {code}");
             return (Status::Failed, parts);
         }
     } else if tool.kind == ToolKind::Edit && !failed {
         edited(call, tool, agent, paths, &mut parts);
+        add_pictures(&mut parts, blocks);
     } else {
         let format = match tool.kind {
             ToolKind::Agent | ToolKind::Fetch if !failed => Format::Markdown,
             _ => Format::Plain,
         };
-        add(&mut parts, format, text);
+        add_blocks(&mut parts, format, blocks, |b| words(b, &known), picture);
+        if let Some(file) = looked_at(call, tool).filter(|_| !failed) {
+            tool.note = "image".into();
+            if parts.iter().all(|part| part.picture.is_none()) {
+                add_picture(&mut parts, NewPicture::Named(paths.cwd.join(file)));
+            }
+        }
     }
     if failed {
         tool.note = "failed".into();
@@ -329,13 +338,55 @@ fn skipped(diff: &Value, agent: &Agent) -> Option<usize> {
         .or((!agent.excerpts).then_some(0))
 }
 
+/// The picture that a call read. Most agents say nothing about it but the name of the file.
+fn looked_at<'a>(call: &'a Value, tool: &Tool) -> Option<&'a str> {
+    let files = files(call);
+    let ([file], ToolKind::Read) = (&files[..], tool.kind) else {
+        return None;
+    };
+    let end = Path::new(file).extension()?.to_str()?.to_lowercase();
+    ["png", "jpg", "jpeg", "gif", "webp"]
+        .contains(&end.as_str())
+        .then_some(*file)
+}
+
+fn add_pictures(parts: &mut Vec<NewPart>, blocks: &[Value]) {
+    for picture in blocks.iter().filter_map(picture) {
+        add_picture(parts, picture);
+    }
+}
+
+fn picture(block: &Value) -> Option<NewPicture> {
+    let content = &block["content"];
+    let (source, data) = match string(content, "type") {
+        "image" => (content, "data"),
+        "resource" if string(&content["resource"], "mimeType").starts_with("image/") => {
+            (&content["resource"], "blob")
+        }
+        _ => return None,
+    };
+    Some(NewPicture::Sent {
+        base64: source[data].as_str()?.into(),
+        media_type: string(source, "mimeType").into(),
+        file: nonempty(&source["uri"]).map(str::to_owned),
+        original: None,
+    })
+}
+
 /// The text of a call, without the blocks that only say again what is `known`.
 pub(crate) fn said(call: &Value, known: &[&str]) -> String {
+    words(list(&call["content"]), known)
+}
+
+fn words(blocks: &[Value], known: &[&str]) -> String {
     let bare = |text: &str| text.trim_matches(['`', '\n']).to_owned();
     let known: Vec<_> = known.iter().map(|text| bare(text)).collect();
     let mut text = String::new();
-    for block in list(&call["content"]) {
+    for block in blocks {
         let block = &block["content"];
+        if block["type"] == "image" {
+            continue;
+        }
         let words = nonempty(&block["text"])
             .or_else(|| nonempty(&block["resource"]["text"]))
             .or_else(|| nonempty(&block["uri"]))

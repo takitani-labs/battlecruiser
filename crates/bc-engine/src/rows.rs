@@ -1,6 +1,6 @@
 //! The words of the rows. Every engine takes them from here, so that the same thing is called the same everywhere.
 
-use crate::NewPart;
+use crate::{NewPart, NewPicture};
 use bc_proto::Format;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -116,8 +116,38 @@ pub fn add(parts: &mut Vec<NewPart>, format: Format, text: String) {
             text,
             total: None,
             file: None,
+            picture: None,
         });
     }
+}
+
+pub fn add_picture(parts: &mut Vec<NewPart>, picture: NewPicture) {
+    parts.push(NewPart {
+        format: Format::Plain,
+        text: String::new(),
+        total: None,
+        file: None,
+        picture: Some(picture),
+    });
+}
+
+/// What came back, in its order: the pictures, and between them the `words` of the other blocks.
+pub fn add_blocks(
+    parts: &mut Vec<NewPart>,
+    format: Format,
+    blocks: &[Value],
+    words: impl Fn(&[Value]) -> String,
+    picture: impl Fn(&Value) -> Option<NewPicture>,
+) {
+    let mut from = 0;
+    for (at, block) in blocks.iter().enumerate() {
+        if let Some(picture) = picture(block) {
+            add(parts, format, words(&blocks[from..at]));
+            add_picture(parts, picture);
+            from = at + 1;
+        }
+    }
+    add(parts, format, words(&blocks[from..]));
 }
 
 /// Writes a folder as short as it can be: from the thread's folder, else from the person's.

@@ -30,6 +30,9 @@ struct Call {
     phase: Phase,
     /// What it says to a subagent.
     message: String,
+    /// What it reads.
+    #[serde(default)]
+    file: String,
     workflow: Workflow,
 }
 
@@ -60,6 +63,8 @@ impl Calls {
         call.parts = tools::input_parts(&call.tool, input);
         if call.tool.name == "SendMessage" {
             call.message = string(input, "message").into();
+        } else if call.tool.kind == ToolKind::Read {
+            call.file = tools::file_path(input).into();
         }
         call.show(key, Status::Running, Some(call.parts.clone()), cx);
         self.ids.insert(id, key);
@@ -90,7 +95,8 @@ impl Calls {
                 .find(|m| m["id"] == *id)
                 .unwrap_or(&Value::Null);
             let input = call.parts.len();
-            let status = result::finish(&mut call.tool, &mut call.parts, block, data, meta);
+            let (tool, parts, file) = (&mut call.tool, &mut call.parts, &call.file);
+            let status = result::finish(tool, parts, block, data, meta, file);
             let message = std::mem::take(&mut call.message);
             if status == Status::Done
                 && call.task.as_ref().is_some_and(|id| self.tasks.contains(id))
@@ -351,6 +357,7 @@ impl Call {
             announced: false,
             phase: Phase::Foreground,
             message: String::new(),
+            file: String::new(),
             workflow: Workflow::default(),
         }
     }

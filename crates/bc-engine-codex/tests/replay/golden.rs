@@ -1,5 +1,5 @@
 use super::{Mode, Step, fixtures, replay};
-use bc_engine::{Event, Key};
+use bc_engine::{Event, Key, NewPicture};
 use bc_proto::Content;
 use serde_json::Value;
 use std::fmt::Write;
@@ -16,6 +16,14 @@ fn sent(line: &str) -> String {
         }
     }
     sent.to_string()
+}
+
+/// Without what the picture holds.
+fn short(mut picture: NewPicture) -> NewPicture {
+    if let NewPicture::Sent { base64, .. } = &mut picture {
+        *base64 = format!("… ({} bytes)", base64.len());
+    }
+    picture
 }
 
 fn show(event: Event) -> String {
@@ -53,6 +61,10 @@ fn show(event: Event) -> String {
                 out.push_str(" |");
             }
             for p in parts.into_iter().flatten() {
+                if let Some(picture) = p.picture {
+                    write!(out, " {:?}", short(picture)).unwrap();
+                    continue;
+                }
                 assert!(p.total.is_none() && p.file.is_none());
                 write!(out, " {:?} {:?}", p.format, p.text).unwrap();
             }
