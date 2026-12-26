@@ -1,3 +1,4 @@
+use super::Of;
 use super::tree::{Line, lines};
 use crate::format::now;
 use crate::output::Output;
@@ -27,11 +28,13 @@ const DEEPEST: usize = 8;
 pub struct List {
     thread: Entity<Conversation>,
     store: Entity<Store>,
+    of: Of,
     /// The keyboard is somewhere in the tab.
     focus: FocusHandle,
     /// The field above the rows, which gets the keyboard first.
     field: FocusHandle,
     listening: Option<Subscription>,
+    /// All of the thread, also what is in the other list.
     all: Vec<Subagent>,
     /// What the filter compares, for those that it has seen.
     names: HashMap<ItemId, String>,
@@ -61,6 +64,7 @@ impl EventEmitter<ItemId> for List {}
 
 impl List {
     pub fn new(
+        of: Of,
         thread: Entity<Conversation>,
         store: Entity<Store>,
         focus: FocusHandle,
@@ -69,6 +73,7 @@ impl List {
         Self {
             thread,
             store,
+            of,
             focus,
             field,
             listening: None,
@@ -153,9 +158,9 @@ impl List {
 
     fn arrange(&mut self, cx: &mut Context<Self>) {
         if self.query.is_empty() {
-            self.lines = lines(&self.all, |_| true);
+            self.lines = lines(&self.all, |s| self.of.has(s), |_| true);
         } else {
-            for s in &self.all {
+            for s in self.all.iter().filter(|s| self.of.has(s)) {
                 self.names.entry(s.id).or_insert_with(|| {
                     let command = s.work.as_ref().map_or("", |work| &work.command);
                     rank::fold(&format!("{} {} {command}", s.title, s.sort))
@@ -163,11 +168,11 @@ impl List {
             }
             let query = rank::fold(&self.query);
             let words: Vec<_> = query.split_whitespace().collect();
-            self.lines = lines(&self.all, |s| {
-                self.names
-                    .get(&s.id)
-                    .is_some_and(|name| rank::has_words(&words, name))
-            });
+            let matches = |s: &Subagent| {
+                let name = self.names.get(&s.id);
+                name.is_some_and(|name| rank::has_words(&words, name))
+            };
+            self.lines = lines(&self.all, |s| self.of.has(s), matches);
         }
         if self.lines.is_empty() {
             // Then it is not drawn.
@@ -186,7 +191,7 @@ impl List {
 
     /// How many lines there are of how many.
     pub fn count(&self) -> (usize, usize) {
-        (self.lines.len(), self.all.len())
+        (self.lines.len(), self.of.all(&self.all).count())
     }
 
     pub fn cursor(&self) -> Option<ItemId> {
@@ -273,6 +278,18 @@ impl List {
         let printed = printed.and_then(|output| output.printed.as_deref());
         let line = printed.unwrap_or(&s.line);
         let command = div().ml(px(8.)).children(typed(s).map(str::to_owned));
+        // The subagent that left it running has its place in the other list.
+        let by = s.parent.filter(|_| s.work.is_some());
+        let by = by.and_then(|id| Subagent::find(&self.all, id)).map(|by| {
+            div()
+                .cut()
+                .flex_none()
+                .max_w(px(200.))
+                .ml(px(12.))
+                .text_color(p.text_3)
+                .debug_selector(|| format!("{} by {}", id.0, by.title))
+                .child(format!("by {}", by.title))
+        });
         let card = div()
             .id(("subagent", id.0 as u64))
             .debug_selector(|| format!("subagent {}", id.0))
@@ -301,7 +318,8 @@ impl List {
             )
             .when(!is_bare(s) || s.calls > 0, |d| {
                 let below = div().h(px(16.)).pl(px(24.)).flex().t12();
-                d.child(below.children(doing(s, line, cx)).children(calls(s, cx)))
+                let below = below.children(doing(s, line, cx)).children(calls(s, cx));
+                d.child(below.children(by))
             })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         // A line for each one around it, down to its last row.

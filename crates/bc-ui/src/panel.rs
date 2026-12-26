@@ -19,6 +19,7 @@ pub(crate) mod tests;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
     Subagents,
+    Background,
     Terminal,
     Changes,
     Pictures,
@@ -45,6 +46,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 /// From left to right.
 pub const TABS: &[About] = &[
     subagents::ABOUT,
+    subagents::BACKGROUND,
     terminal::ABOUT,
     changes::ABOUT,
     pictures::ABOUT,

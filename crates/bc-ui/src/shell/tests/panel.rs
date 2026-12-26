@@ -839,7 +839,7 @@ fn a_narrow_panel_keeps_its_buttons(cx: &mut TestAppContext) {
     key(cx, SAMPLE);
     let icon = px(32.);
     let console = "tab Console with a name that is far too long";
-    drag(cx, -200.);
+    drag(cx, -300.);
     assert!(cx.debug_bounds(console).unwrap().size.width > icon);
     drag(cx, 2000.);
     let [panel, open, other, close] =

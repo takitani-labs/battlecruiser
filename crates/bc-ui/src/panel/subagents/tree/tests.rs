@@ -18,7 +18,7 @@ fn one(id: i64, parent: i64, status: Status) -> Subagent {
 
 /// The ids, each after as many dots as it is deep.
 fn drawn(all: &[Subagent], shown: impl Fn(&Subagent) -> bool) -> Vec<String> {
-    let lines = lines(all, shown);
+    let lines = lines(all, |s| s.work.is_none(), shown);
     let line = |l: &Line| format!("{}{}", ".".repeat(l.depth), all[l.at].id.0);
     lines.iter().map(line).collect()
 }
@@ -78,5 +78,25 @@ fn every_one_has_a_line_whatever_its_parent_is() {
     ];
     assert_eq!(drawn(&all, |_| true), ["3", ".4", "2", "1"]);
     let deep: Vec<_> = (1..=100_000).map(|id| one(id, id - 1, DONE)).collect();
-    assert_eq!(lines(&deep, |_| true).len(), deep.len());
+    assert_eq!(lines(&deep, |_| true, |_| true).len(), deep.len());
+}
+
+#[test]
+fn what_is_in_another_list_counts_for_nothing() {
+    let all = [
+        one(1, 0, DONE),
+        one(2, 1, RUNS),
+        one(3, 1, DONE),
+        one(4, 0, RUNS),
+        one(5, 2, DONE),
+        one(6, 0, RUNS),
+    ];
+    let drawn = |odd: bool| {
+        let lines = lines(&all, |s| (s.id.0 % 2 == 1) == odd, |_| true);
+        let line = |l: &Line| (all[l.at].id.0, l.depth);
+        lines.iter().map(line).collect::<Vec<_>>()
+    };
+    // The first one is over, though what it left behind runs.
+    assert_eq!(drawn(true), [(5, 0), (1, 0), (3, 1)]);
+    assert_eq!(drawn(false), [(2, 0), (4, 0), (6, 0)]);
 }

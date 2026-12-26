@@ -1,7 +1,9 @@
-//! What is in the list besides subagents.
+//! What is no subagent, and has a list of its own.
 
 use super::*;
 use bc_proto::{End, Follow, Format, Outcome, Part, Printed, Sort, Work};
+
+const KEY: &str = "ctrl-shift-b";
 
 fn work(id: i64, sort: Sort, status: Status) -> Subagent {
     Subagent {
@@ -93,19 +95,22 @@ impl Fixture {
         (new, gone)
     }
 
-    fn says(&self, cx: &VisualTestContext) -> Option<String> {
+    /// Beside the names of the two tabs.
+    fn says(&self, cx: &VisualTestContext) -> [Option<String>; 2] {
         let thread = self.shell.read_with(cx, |s, cx| s.pane.read(cx).thread());
-        let store = self.store.clone();
-        let says = thread
-            .unwrap()
-            .read_with(cx, |t, cx| (subagents::ABOUT.says)(t, store.read(cx)));
-        says.map(|says| says.to_string())
+        let thread = thread.unwrap();
+        [subagents::ABOUT, subagents::BACKGROUND].map(|about| {
+            let says = thread.read_with(cx, |t, cx| (about.says)(t, self.store.read(cx)));
+            says.map(|says| says.to_string())
+        })
     }
 }
 
 #[gpui::test]
-fn everything_that_works_for_the_thread_is_listed_and_counted(cx: &mut TestAppContext) {
-    const NOTHING: &str = "The agent works alone so far. When it starts a subagent, or leaves a command running, you can follow that here.";
+fn subagents_and_other_work_have_a_tab_each(cx: &mut TestAppContext) {
+    const ALONE: &str =
+        "The agent works alone so far. When it starts a subagent, you can follow that here.";
+    const NOTHING: &str = "Nothing runs in the background. When the agent leaves a command running, you can follow that here.";
     let other = Sort::Other("dream".into());
     let jobs = [
         command(2002, DONE),
@@ -114,23 +119,106 @@ fn everything_that_works_for_the_thread_is_listed_and_counted(cx: &mut TestAppCo
     ];
     let agents = [agent(2000, 0, DONE), agent(2001, 0, RUNS)];
     let both = [&agents[..], &jobs[..]].concat();
+    let (some, more) = (&[2001, 2000][..], &[2003, 2004, 2002][..]);
     for (all, says, rows) in [
-        (&agents[..], Some("1 running"), &[2001, 2000][..]),
-        (&jobs[..], Some("2 running"), &[2003, 2004, 2002]),
+        (&agents[..], [Some("1 running"), None], [some, &[]]),
+        (&jobs[..], [None, Some("2 running")], [&[], more]),
         (
             &both[..],
-            Some("3 running"),
-            &[2001, 2003, 2004, 2002, 2000],
+            [Some("1 running"), Some("2 running")],
+            [some, more],
         ),
-        (&jobs[..1], Some("1"), &[2002]),
-        (&[], None, &[]),
+        (&jobs[..1], [None, Some("1")], [&[], &[2002]]),
+        (&[], [None, None], [&[], &[]]),
     ] {
         let (app, cx) = open(cx, WIDE, all);
-        assert_eq!(app.says(cx).as_deref(), says);
-        key(cx, KEY);
-        let ids: Vec<_> = app.rows(cx).iter().map(|row| row.0).collect();
-        assert_eq!(ids, rows);
-        assert_eq!(place(cx, NOTHING).is_some(), rows.is_empty());
+        assert_eq!(app.says(cx).each_ref().map(Option::as_deref), says);
+        let buttons = ["show Subagents", "show Background"];
+        let shown = buttons.map(|name| place(cx, name).is_some());
+        assert_eq!(shown, says.map(|says| says.is_some()));
+        let tabs = [
+            (super::KEY, Tab::Subagents, ALONE),
+            (KEY, Tab::Background, NOTHING),
+        ];
+        for ((open, tab, nothing), rows) in tabs.into_iter().zip(rows) {
+            key(cx, open);
+            assert_eq!(app.tab(cx), Some(tab));
+            let ids: Vec<_> = app.rows(cx).iter().map(|row| row.0).collect();
+            assert_eq!(ids, rows);
+            assert_eq!(place(cx, nothing).is_some(), rows.is_empty());
+        }
+    }
+}
+
+#[gpui::test]
+fn what_a_subagent_left_running_says_whose_it_is(cx: &mut TestAppContext) {
+    let of = |id, parent| Subagent {
+        parent: Some(ItemId(parent)),
+        ..command(id, RUNS)
+    };
+    // One of a subagent that is over, and one of a subagent that nobody knows.
+    let all = [
+        agent(2000, 0, DONE),
+        of(2001, 2000),
+        of(2002, 1999),
+        command(2003, RUNS),
+    ];
+    let (app, cx) = open(cx, TILED, &all);
+    key(cx, KEY);
+    assert_eq!(app.rows(cx), [(2001, 0), (2002, 0), (2003, 0)]);
+    assert!(place(cx, "2001 by Letter 2000").is_some());
+    // The subagent itself is over, and stands so in its own list.
+    key(cx, super::KEY);
+    assert_eq!(app.rows(cx), [(2000, 0)]);
+    assert!(place(cx, "2000 says Done").is_some());
+}
+
+/// Somebody who looks at the commands opens a subagent in the conversation.
+#[gpui::test]
+fn a_subagent_opens_in_its_own_tab(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS), command(2001, RUNS)]);
+    key(cx, KEY);
+    let id = ItemId(2000);
+    app.shell.update_in(cx, |s, window, cx| {
+        s.open_subagent(id, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    app.give(2000, inside(2000, None), cx);
+    key(cx, KEY);
+    assert_eq!(app.rows(cx), [(2001, 0)]);
+}
+
+#[gpui::test]
+fn the_tabs_have_room_at_any_width(cx: &mut TestAppContext) {
+    let runs = |id| [agent(id, 0, RUNS), command(id + 1, RUNS)];
+    let all: Vec<_> = (0..12).flat_map(|n| runs(2000 + 2 * n)).collect();
+    let (_, cx) = open(cx, WIDE, &all);
+    let tabs = [
+        "tab Subagents",
+        "tab Background",
+        "tab Terminal",
+        "tab Changes",
+        "tab Pictures",
+    ];
+    for open in [super::KEY, KEY] {
+        key(cx, open);
+        // The narrowest one, the first, and the widest.
+        for x in [1240., 1060., 700.] {
+            let from = place(cx, "edge").unwrap().center();
+            let to = gpui::point(px(x), from.y);
+            cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+            for _ in 0..2 {
+                cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+            }
+            cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+            let tabs = tabs.map(|name| place(cx, name).unwrap());
+            for (one, next) in tabs.iter().zip(&tabs[1..]) {
+                assert!(one.size.width >= px(32.) && one.right() < next.left());
+            }
+            let way = place(cx, "way out").unwrap();
+            assert!(tabs[4].right() < way.left(), "at {x}");
+        }
     }
 }
 

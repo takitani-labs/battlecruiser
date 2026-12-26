@@ -12,8 +12,9 @@ const ROOM: f32 = 960.;
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
 pub(super) const FIRST: f32 = 540.;
-/// In a narrower one only the tab in sight has its name.
-const NAMES: f32 = 620.;
+/// In a narrower one only the tab in sight has its name. In one that is narrower than the first, no tab says a count,
+/// which the button above it does.
+const NAMES: f32 = 800.;
 /// The height of the row of tabs.
 const TABS: f32 = HEIGHT + 8.;
 
@@ -213,7 +214,8 @@ impl Shell {
             .child(icon(about.icon, 16., ink))
             .when(named, |d| {
                 let name = div().cut().child(about.name);
-                d.flex_shrink_1().min_w_0().gap(px(6.)).child(name)
+                // With no room for its name it keeps its icon.
+                d.flex_shrink_1().min_w(px(32.)).gap(px(6.)).child(name)
             })
             .children(says.map(|says| {
                 div()
@@ -227,7 +229,8 @@ impl Shell {
 
     pub(super) fn tab_buttons(&self, cx: &Context<Self>) -> impl Iterator<Item = Stateful<Div>> {
         let some = |(about, says): &(&About, Option<SharedString>)| {
-            !matches!(about.tab, Tab::Subagents | Tab::Pictures) || says.is_some()
+            let empty = says.is_none();
+            !(empty && matches!(about.tab, Tab::Subagents | Tab::Background | Tab::Pictures))
         };
         self.panel.tabs().filter(some).map(move |(about, says)| {
             self.tab_button("show", about, says, false, cx)
@@ -249,6 +252,7 @@ impl Shell {
         let p = cx.palette();
         let tabs = self.panel.tabs().map(|(about, says)| {
             let named = names || about.tab == shown.tab;
+            let says = says.filter(|_| room >= px(FIRST));
             self.tab_button("tab", about, says, named, cx)
                 .on_click(cx.listener(move |s, _, window, cx| s.open_tab(about.tab, window, cx)))
         });

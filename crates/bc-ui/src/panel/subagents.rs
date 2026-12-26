@@ -1,4 +1,5 @@
-//! What works for the thread besides its agent, or did: all of it, and one at a time.
+//! What works for the thread besides its agent, or did: all of it, and one at a time. Subagents have one tab, and what
+//! an agent left running has another.
 
 mod list;
 mod tree;
@@ -29,13 +30,54 @@ pub const ABOUT: About = About {
     name: "Subagents",
     icon: "bc/branches.svg",
     key: "Ctrl+Shift+S",
-    says,
+    says: |thread, _| Of::Agents.says(thread),
     make: make::<Subagents>,
 };
+
+pub const BACKGROUND: About = About {
+    tab: Tab::Background,
+    name: "Background",
+    icon: "bc/background.svg",
+    key: "Ctrl+Shift+B",
+    says: |thread, _| Of::Work.says(thread),
+    make: |thread, store, window, cx| {
+        Box::new(cx.new(|cx| Subagents::with(Of::Work, thread, store, window, cx)))
+    },
+};
+
+/// What a tab has of the list of its thread.
+#[derive(Clone, Copy)]
+enum Of {
+    Agents,
+    Work,
+}
+
+impl Of {
+    fn has(self, s: &Subagent) -> bool {
+        matches!(self, Self::Work) == s.work.is_some()
+    }
+
+    fn all(self, all: &[Subagent]) -> impl Iterator<Item = &Subagent> {
+        all.iter().filter(move |s| self.has(s))
+    }
+
+    /// How many run, or how many there are.
+    fn says(self, thread: &Conversation) -> Option<SharedString> {
+        let list = &thread.transcript()?.subagents;
+        let running = |s: &&Subagent| s.status == Status::Running;
+        let running = self.all(list).filter(running).count();
+        match (running, self.all(list).count()) {
+            (0, 0) => None,
+            (0, all) => Some(count(all as u64).into()),
+            _ => Some(format!("{} running", count(running as u64)).into()),
+        }
+    }
+}
 
 pub struct Subagents {
     thread: Entity<Conversation>,
     store: Entity<Store>,
+    of: Of,
     focus: FocusHandle,
     listening: Option<Subscription>,
     there: There,
@@ -57,17 +99,6 @@ struct Step {
     _events: Subscription,
 }
 
-/// How many run, or how many there are.
-fn says(thread: &Conversation, _: &Store) -> Option<SharedString> {
-    let all = &thread.transcript()?.subagents;
-    let running = all.iter().filter(|s| s.status == Status::Running).count();
-    match (running, all.len()) {
-        (0, 0) => None,
-        (0, all) => Some(count(all as u64).into()),
-        _ => Some(format!("{} running", count(running as u64)).into()),
-    }
-}
-
 impl View for Subagents {
     const CACHED: bool = false;
 
@@ -77,35 +108,7 @@ impl View for Subagents {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus = cx.focus_handle();
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
-        let field = filter.focus_handle(cx);
-        let list = cx.new(|_| List::new(thread.clone(), store.clone(), focus.clone(), field));
-        let subscriptions = [
-            cx.subscribe_in(&list, window, |this, _, id, window, cx| {
-                this.step_into(*id, window, cx);
-            }),
-            cx.subscribe(&filter, |this, filter, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let query = filter.read(cx).value();
-                    this.list.update(cx, |list, cx| list.filter(&query, cx));
-                    cx.notify();
-                }
-            }),
-        ];
-        Self {
-            thread,
-            store,
-            focus,
-            listening: None,
-            there: There::Loading,
-            wait: None,
-            list,
-            filter,
-            steps: vec![],
-            clock: Clock::default(),
-            _subscriptions: subscriptions,
-        }
+        Self::with(Of::Agents, thread, store, window, cx)
     }
 
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -126,6 +129,45 @@ impl View for Subagents {
 }
 
 impl Subagents {
+    fn with(
+        of: Of,
+        thread: Entity<Conversation>,
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+        let field = filter.focus_handle(cx);
+        let list = cx.new(|_| List::new(of, thread.clone(), store.clone(), focus.clone(), field));
+        let subscriptions = [
+            cx.subscribe_in(&list, window, |this, _, id, window, cx| {
+                this.step_into(*id, window, cx);
+            }),
+            cx.subscribe(&filter, |this, filter, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = filter.read(cx).value();
+                    this.list.update(cx, |list, cx| list.filter(&query, cx));
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            thread,
+            store,
+            of,
+            focus,
+            listening: None,
+            there: There::Loading,
+            wait: None,
+            list,
+            filter,
+            steps: vec![],
+            clock: Clock::default(),
+            _subscriptions: subscriptions,
+        }
+    }
+
     /// Puts what shows into sight, or takes it out of it.
     fn top(&self, shown: bool, cx: &mut Context<Self>) {
         let Some(step) = self.steps.last() else {
@@ -144,7 +186,7 @@ impl Subagents {
         let there = match thread.loaded() {
             Loaded::Not => There::Loading,
             Loaded::Failed(error) => There::Failed(error.message.clone()),
-            Loaded::Ready(t) if t.subagents.is_empty() => There::Nothing,
+            Loaded::Ready(t) if self.of.all(&t.subagents).next().is_none() => There::Nothing,
             Loaded::Ready(_) => There::Some,
         };
         let mut other = self.there != there;
@@ -345,11 +387,21 @@ impl Subagents {
     }
 
     fn all(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let (nothing, no_one) = match self.of {
+            Of::Agents => (
+                "The agent works alone so far. When it starts a subagent, you can follow that here.",
+                "No subagent",
+            ),
+            Of::Work => (
+                "Nothing runs in the background. When the agent leaves a command running, you can follow that here.",
+                "Nothing",
+            ),
+        };
         let listed = Listed {
             there: &self.there,
             waits: self.wait.is_some(),
-            nothing: "The agent works alone so far. When it starts a subagent, or leaves a command running, you can follow that here.",
-            no_one: "Nothing",
+            nothing,
+            no_one,
             filter: &self.filter,
             count: self.list.read(cx).count(),
             list: self.list.clone().into(),

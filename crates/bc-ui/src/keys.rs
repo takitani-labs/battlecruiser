@@ -494,7 +494,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
         ],
     ),
     (
-        "Subagents",
+        "Subagents and background",
         &[
             ("Up, Down", "Move by row"),
             ("PageUp, PageDown", "Move by page"),
