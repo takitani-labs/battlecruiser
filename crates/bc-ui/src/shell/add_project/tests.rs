@@ -303,7 +303,7 @@ fn shift_tab_goes_up_from_the_resolved_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reconnect_repeats_an_interrupted_read_but_never_an_add(cx: &mut TestAppContext) {
     use crate::link::{Down, Event};
-    use crate::store::next_call;
+    use crate::store::{next_call, next_watch};
     let (app, cx) = setup(cx, snapshot(0));
     open(&app, cx);
     let reconnect = |cx: &mut VisualTestContext, batched| {
@@ -319,6 +319,7 @@ fn reconnect_repeats_an_interrupted_read_but_never_an_add(cx: &mut TestAppContex
         }
         cx.run_until_parked();
         assert_eq!(next_call(&sent).1, Call::Watch);
+        next_watch(&sent);
         sent
     };
     let sent = reconnect(cx, false);

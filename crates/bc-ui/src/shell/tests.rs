@@ -158,7 +158,7 @@ pub(super) fn setup(cx: &mut TestAppContext, data: Snapshot) -> (Fixture, &mut V
 pub(super) struct Keep;
 impl gpui::Global for Keep {}
 
-thread_local!(static FRAMES: Cell<usize> = const { Cell::new(0) });
+thread_local!(pub(super) static FRAMES: Cell<usize> = const { Cell::new(0) });
 
 /// Goes up with every frame of the window.
 struct Counted(Entity<Shell>);

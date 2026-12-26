@@ -107,13 +107,7 @@ impl Shell {
             .tooltip(|window, cx| Tooltip::new("Keys").build(window, cx))
             .child(keycap("Ctrl+/", cx))
             .on_click(cx.listener(|s, _, w, cx| s.keys(w, cx)));
-        let phone = action("phone", Look::Ghost, cx)
-            .debug_selector(|| "phone".into())
-            .px(px(8.))
-            .child(icon("bc/phone.svg", 16., p.text_2))
-            .when(centered, |d| d.tab_index(1))
-            .tooltip(|window, cx| Tooltip::new("Phone, Ctrl+Shift+P").build(window, cx))
-            .on_click(cx.listener(|s, _, w, cx| s.phone(w, cx)));
+        let phone = self.phone_button(cx).when(centered, |d| d.tab_index(1));
         div()
             .h(px(BAR))
             .flex_none()

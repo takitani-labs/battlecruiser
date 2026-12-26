@@ -2,6 +2,7 @@ use super::view::seen;
 use super::*;
 use crate::link::{Down, Event};
 use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
+use crate::store::next_watch;
 use bc_proto::{CallError, Phone};
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, size};
 use std::{cell::Cell, rc::Rc};
@@ -41,8 +42,6 @@ fn code(until: Millis) -> PairingCode {
 struct Ui<'a> {
     app: Fixture,
     view: Entity<PhoneView>,
-    /// The call that waits for something else than this.
-    watch: u64,
     cx: &'a mut VisualTestContext,
 }
 
@@ -56,14 +55,7 @@ impl<'a> Ui<'a> {
                 Dialog::Phone(view, _) => view.clone(),
                 _ => panic!(),
             });
-        let mut ui = Self {
-            app,
-            view,
-            watch: 0,
-            cx,
-        };
-        ui.watches(None);
-        ui
+        Self { app, view, cx }
     }
 
     fn with(cx: &'a mut TestAppContext, first: Phones) -> Self {
@@ -79,18 +71,16 @@ impl<'a> Ui<'a> {
         }
     }
 
-    fn watches(&mut self, known: Option<&Phones>) {
-        let (id, call) = self.asked();
-        let known = known.cloned();
-        assert_eq!(call, PhoneCall::Watch { known });
-        self.watch = id;
+    fn watches(&self, known: &Phones) {
+        assert_eq!(next_watch(&self.app.sent).as_ref(), Some(known));
     }
 
     /// This is the case now, whoever changed it.
     fn say(&mut self, phones: &Phones) {
-        self.app
-            .reply(self.watch, Reply::Phones(phones.clone()), self.cx);
-        self.watches(Some(phones));
+        let store = &self.app.store;
+        store.update(self.cx, |s, cx| s.say_phones(phones.clone(), cx));
+        self.cx.run_until_parked();
+        self.watches(phones);
         assert!(self.app.sent.is_empty());
     }
 
@@ -239,6 +229,11 @@ fn it_goes_on_when_the_connection_is_back(cx: &mut TestAppContext) {
     let mut ui = Ui::with(cx, known.clone());
     let until = now() + 300_000;
     ui.pair(until);
+    let with_code = Phones {
+        code: Some(until),
+        ..known.clone()
+    };
+    ui.say(&with_code);
     for batch in [false, true] {
         let (send, sent) = smol::channel::unbounded();
         let down = Event::Down(Down::Lost(String::new()));
@@ -260,11 +255,7 @@ fn it_goes_on_when_the_connection_is_back(cx: &mut TestAppContext) {
         ui.cx.run_until_parked();
         ui.app.sent = sent;
         assert_eq!(ui.app.call().1, Call::Watch);
-        let with_code = Phones {
-            code: Some(until),
-            ..known.clone()
-        };
-        ui.watches(Some(&with_code));
+        ui.watches(&with_code);
         assert_eq!(ui.stage(), Stage::Pairing);
         assert!(ui.ready());
     }

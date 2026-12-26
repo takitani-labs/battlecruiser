@@ -1,4 +1,4 @@
-//! What the daemon says about phones. None ever comes here: one that is made up types the code after some seconds.
+//! What the daemon says about phones. All of them are made up, also the one that types the code after some seconds.
 
 use crate::{World, lock, now};
 use bc_proto::*;
@@ -26,15 +26,16 @@ fn on() -> Access {
 }
 
 impl Door {
-    pub fn new(access: &str, count: i64, lasts: Millis) -> Self {
+    pub fn new(access: &str, count: i64, here: i64, lasts: Millis) -> Self {
         let phone = |id: i64| {
             // From some weeks ago until today.
             let paired = now() - (count - id + 1) * 1_300 * MINUTE;
             let name = ["iPhone", "Android", "iPad", "Another device"][id as usize % 4];
-            let (seen, here) = match id % 5 {
-                1 if access == "on" => (now(), true),
-                2 => (paired, false),
-                n => (now() - n * n * 7 * MINUTE, false),
+            let here = access == "on" && id <= here;
+            let seen = match id % 5 {
+                _ if here => now(),
+                2 => paired,
+                n => now() - n * n * 7 * MINUTE,
             };
             Phone {
                 id: PhoneId(id),
@@ -75,8 +76,12 @@ impl World {
     fn change_phones(&mut self, change: impl FnOnce(&mut Phones)) {
         change(&mut self.door.now);
         let now = self.door.now.clone();
-        for (client, (id, _)) in std::mem::take(&mut self.door.waiting) {
-            self.say(client, id, Ok(Reply::Phones(now.clone())));
+        for (client, (id, known)) in std::mem::take(&mut self.door.waiting) {
+            if known == now {
+                self.door.waiting.insert(client, (id, known));
+            } else {
+                self.say(client, id, Ok(Reply::Phones(now.clone())));
+            }
         }
     }
 }
@@ -136,6 +141,19 @@ pub fn call(world: &Arc<Mutex<World>>, id: u64, call: PhoneCall) {
         }
     };
     state.say(client, id, Ok(result));
+}
+
+/// The last one opens the page and closes it again, over and over.
+pub fn visit(world: &Arc<Mutex<World>>, every: Duration) {
+    loop {
+        sleep(every);
+        lock(world).change_phones(|phones| {
+            let on = matches!(phones.access, Access::On { .. });
+            if let Some(phone) = phones.paired.last_mut().filter(|_| on) {
+                (phone.here, phone.seen) = (!phone.here, now());
+            }
+        });
+    }
 }
 
 /// The one that paired last opens the page.

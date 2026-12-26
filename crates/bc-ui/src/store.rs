@@ -3,9 +3,9 @@
 use crate::link::{self, Daemon, Down, Event};
 use crate::names;
 use bc_proto::{
-    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Draft, Page, Place, Project,
-    ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread, ThreadId, Transcript,
-    encode,
+    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Draft, Page, PhoneCall, Phones,
+    Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread,
+    ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -30,6 +30,8 @@ pub struct Store {
     programs: HashSet<ThreadId>,
     /// Until the daemon has looked, nothing.
     recent: Option<Vec<Recent>>,
+    /// Without a connection nobody is here.
+    phones: Option<Phones>,
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
 
     /// Of the daemon that was there last.
@@ -61,6 +63,7 @@ pub(crate) enum StoreEvent {
     Threads,
     Programs,
     Recent,
+    Phones,
     Draft(Place, Box<DraftNews>),
     /// Somebody tried to remove the worktree of this thread: why it did not work, unless they have seen that already.
     Removal(ThreadId, Option<String>),
@@ -82,6 +85,7 @@ impl EventEmitter<StoreEvent> for Store {}
 enum Waiting {
     Watch,
     Recent,
+    Phones,
     Open(ThreadId),
     Older(ThreadId),
     Draft(Place, fn(Answered) -> DraftNews),
@@ -155,6 +159,7 @@ impl Store {
             programs: HashSet::new(),
             recent: None,
             search: None,
+            phones: None,
             open: HashMap::new(),
             build: String::new(),
             log: None,
@@ -297,6 +302,19 @@ impl Store {
         self.recent = None;
     }
 
+    /// `None` until the daemon said something about them.
+    pub fn phones(&self) -> Option<&Phones> {
+        self.phones.as_ref()
+    }
+
+    /// The only watch of this window: the daemon ends the one before when another comes. It answers when something is
+    /// different from what is known here.
+    fn watch_phones(&mut self) {
+        let known = self.phones.clone();
+        let call = PhoneCall::Watch { known };
+        self.ask(Call::Phone { call }, Waiting::Phones);
+    }
+
     /// `StoreEvent::Draft` brings the answer. `false`: there is no connection, so none comes.
     pub(crate) fn draft(
         &mut self,
@@ -357,6 +375,7 @@ impl Store {
                     self.link = Link::Online;
                     self.programs.clear();
                     self.ask(Call::Watch, Waiting::Watch);
+                    self.watch_phones();
                     let open: Vec<ThreadId> = self.open.keys().copied().collect();
                     for thread in open {
                         self.ask(Call::Open { thread }, Waiting::Open(thread));
@@ -380,8 +399,14 @@ impl Store {
                             }
                             Waiting::Watch
                             | Waiting::Recent
+                            | Waiting::Phones
                             | Waiting::Open(_)
                             | Waiting::Older(_) => {}
+                        }
+                    }
+                    for phone in self.phones.iter_mut().flat_map(|all| &mut all.paired) {
+                        if std::mem::take(&mut phone.here) {
+                            changed.push(StoreEvent::Phones);
                         }
                     }
                     Some(StoreEvent::Link)
@@ -403,6 +428,7 @@ impl Store {
             StoreEvent::Threads,
             StoreEvent::Programs,
             StoreEvent::Recent,
+            StoreEvent::Phones,
         ] {
             if changed.contains(&event) {
                 cx.emit(event);
@@ -490,6 +516,11 @@ impl Store {
                         self.recent = Some(found);
                         return Some(StoreEvent::Recent);
                     }
+                    (Waiting::Phones, Ok(Reply::Phones(phones))) => {
+                        self.phones = Some(phones);
+                        self.watch_phones();
+                        return Some(StoreEvent::Phones);
+                    }
                     (Waiting::Open(thread), Ok(Reply::Opened(transcript))) => {
                         self.with_open(thread, cx, |open, cx| open.opened(Ok(transcript), cx));
                     }
@@ -510,7 +541,11 @@ impl Store {
                         let _ = tell.try_send(result.map_err(CallFailed::Refused));
                     }
                     (
-                        Waiting::Watch | Waiting::Recent | Waiting::Open(_) | Waiting::Older(_),
+                        Waiting::Watch
+                        | Waiting::Recent
+                        | Waiting::Phones
+                        | Waiting::Open(_)
+                        | Waiting::Older(_),
                         _,
                     ) => {}
                 }
@@ -743,6 +778,16 @@ impl Store {
         self.receive(vec![Event::Message(Box::new(msg))], cx);
     }
 
+    /// Answers the one watch of phones that there has to be.
+    pub(crate) fn say_phones(&mut self, phones: Phones, cx: &mut Context<Self>) {
+        let watches = self.waiting.iter();
+        let mut watches = watches.filter(|(_, waiting)| matches!(waiting, Waiting::Phones));
+        let (Some((&id, _)), None) = (watches.next(), watches.next()) else {
+            panic!("not one watch");
+        };
+        self.reply(id, Ok(Reply::Phones(phones)), cx);
+    }
+
     pub(crate) fn reply(
         &mut self,
         id: u64,
@@ -753,9 +798,31 @@ impl Store {
     }
 }
 
-/// The next call that a `Store::fake` made.
+/// The next call that a `Store::fake` made, apart from the watch of phones that every connection begins with.
 #[cfg(test)]
 pub(crate) fn next_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
+    loop {
+        match any_call(sent) {
+            (_, Call::Phone { call }) if matches!(call, PhoneCall::Watch { .. }) => {}
+            other => return other,
+        }
+    }
+}
+
+/// What a `Store::fake` knew of phones when it next asked for news of them.
+#[cfg(test)]
+pub(crate) fn next_watch(sent: &smol::channel::Receiver<Vec<u8>>) -> Option<Phones> {
+    loop {
+        if let Call::Phone { call } = any_call(sent).1
+            && let PhoneCall::Watch { known } = call
+        {
+            return known;
+        }
+    }
+}
+
+#[cfg(test)]
+fn any_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
     match serde_json::from_slice(&sent.try_recv().unwrap()).unwrap() {
         ClientMsg::Call { id, call } => (id, call),
         other => panic!("not a call: {other:?}"),

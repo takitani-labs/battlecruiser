@@ -3,7 +3,8 @@
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--subagents N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
-//!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--code-lasts SECONDS]
+//!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
+//!     [--code-lasts SECONDS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -11,8 +12,9 @@
 //! hundred, or as many as `--subagents` says, of which 50 run. With `--busy` those that run go on: one of thread 12 is
 //! taken back after 10 seconds, and one ends after 20. `--picture` only writes a screenshot to paste. The message
 //! "refuse" is refused. `--phones` are paired, and 12 seconds after a pairing code was asked for one more is, unless the
-//! code lasts less. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N undecided
-//! accounts across the agents.
+//! code lasts less. With `--phone on` the first of them are connected, as many as `--here` says, and with `--visits` the
+//! last one comes and goes that often. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N
+//! undecided accounts across the agents.
 //!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
@@ -110,9 +112,15 @@ fn main() -> std::io::Result<()> {
     world.door = phones::Door::new(
         access.map_or("off", String::as_str),
         number("--phones").unwrap_or(0) as i64,
+        number("--here").unwrap_or(0) as i64,
         number("--code-lasts").unwrap_or(300) as Millis * 1000,
     );
     let world = Arc::new(Mutex::new(world));
+    if let Some(seconds) = number("--visits") {
+        let world = world.clone();
+        let every = Duration::from_secs(seconds.max(1) as u64);
+        thread::spawn(move || phones::visit(&world, every));
+    }
     if has("--busy") {
         let world = world.clone();
         thread::spawn(move || busy::go_on(&world));

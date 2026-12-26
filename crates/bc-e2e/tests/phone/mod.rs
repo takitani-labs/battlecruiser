@@ -4,6 +4,7 @@ mod access;
 mod agents;
 mod disk;
 mod follow;
+mod here;
 mod limits;
 mod secrets;
 

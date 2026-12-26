@@ -1,5 +1,5 @@
 use super::*;
-use bc_proto::{Content, ErrorCode, Item, ItemId, Status};
+use bc_proto::{Access, Content, ErrorCode, Item, ItemId, Phone, PhoneId, Status};
 use gpui::TestAppContext;
 use smol::channel::Receiver;
 use std::cell::Cell;
@@ -160,6 +160,71 @@ fn a_new_connection_asks_for_everything_that_is_open(cx: &mut TestAppContext) {
     store.update(cx, |store, cx| store.receive(vec![Event::Up { send }], cx));
     assert_eq!(next_call(&sent).1, Call::Watch);
     assert_eq!(next_call(&sent).1, Call::Open { thread: ONE });
+    assert!(sent.is_empty());
+}
+
+#[gpui::test]
+fn it_watches_phones_once_and_nobody_is_here_without_a_connection(cx: &mut TestAppContext) {
+    let (store, mut sent) = setup(cx);
+    let phones = |here| Phones {
+        access: Access::On { url: "u".into() },
+        code: None,
+        paired: vec![Phone {
+            id: PhoneId(1),
+            name: "iPhone".into(),
+            paired: 1,
+            seen: 2,
+            here,
+        }],
+        reached: true,
+    };
+    let heard = Rc::new(Cell::new(0));
+    let _listening = cx.update(|cx| {
+        let heard = heard.clone();
+        cx.subscribe(&store, move |_, event, _| {
+            heard.set(heard.get() + usize::from(*event == StoreEvent::Phones));
+        })
+    });
+    let known = |cx: &mut TestAppContext| store.read_with(cx, |s, _| s.phones().cloned());
+    assert_eq!(known(cx), None);
+    for here in [false, true] {
+        store.update(cx, |s, cx| s.say_phones(phones(here), cx));
+        assert_eq!(known(cx), Some(phones(here)));
+        assert_eq!(next_watch(&sent), Some(phones(here)));
+        assert!(sent.is_empty());
+    }
+    assert_eq!(heard.get(), 2);
+
+    let down = || Event::Down(Down::Lost("gone".into()));
+    for apart in [true, false] {
+        store.update(cx, |s, cx| s.say_phones(phones(true), cx));
+        let before = heard.get();
+        let (send, now) = smol::channel::unbounded();
+        let mut batch = vec![down()];
+        if apart {
+            store.update(cx, |s, cx| s.receive(std::mem::take(&mut batch), cx));
+            assert_eq!(known(cx), Some(phones(false)));
+            // It is still away.
+            store.update(cx, |s, cx| s.receive(vec![down()], cx));
+        }
+        batch.push(Event::Up { send });
+        store.update(cx, |s, cx| s.receive(batch, cx));
+        sent = now;
+        assert_eq!(next_call(&sent).1, Call::Watch);
+        // The daemon answers this at once if the phone is still here.
+        assert_eq!(next_watch(&sent), Some(phones(false)));
+        assert!(sent.is_empty());
+        assert_eq!(known(cx), Some(phones(false)));
+        assert_eq!(heard.get(), before + 1);
+    }
+
+    // On its way down the daemon refuses it. The next one is asked.
+    let refusal = CallError {
+        code: ErrorCode::Stopping,
+        message: "It stops.".into(),
+    };
+    let id = store.read_with(cx, |s, _| s.last_call);
+    store.update(cx, |s, cx| s.reply(id, Err(refusal), cx));
     assert!(sent.is_empty());
 }
 

@@ -1,5 +1,6 @@
 //! The dialog "Phone". It shows what the daemon says about phones, and is told of every change while it is open.
 
+mod button;
 mod qr;
 #[cfg(test)]
 mod tests;
@@ -28,10 +29,9 @@ pub(super) struct PhoneView {
     cursor: Option<PhoneId>,
     scroll: UniformListScrollHandle,
     error: Option<String>,
-    watching: Task<()>,
     asking: Option<Task<()>>,
     clock: Clock,
-    _link: Subscription,
+    _told: Subscription,
 }
 
 struct Pairing {
@@ -76,14 +76,14 @@ pub(super) fn top(window: &Window) -> Pixels {
 
 impl PhoneView {
     fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let link = cx.subscribe_in(&store, window, |this, store, event, window, cx| {
-            if *event == StoreEvent::Link {
-                if *store.read(cx).link() == Link::Online {
-                    this.watch(window, cx);
-                    this.go_on(window, cx);
-                }
-                cx.notify();
+        let told = cx.subscribe_in(&store, window, |this, _, event, window, cx| {
+            match event {
+                StoreEvent::Phones => this.take(cx),
+                StoreEvent::Link => {}
+                _ => return,
             }
+            this.go_on(window, cx);
+            cx.notify();
         });
         let mut view = Self {
             store,
@@ -96,12 +96,11 @@ impl PhoneView {
             cursor: None,
             scroll: UniformListScrollHandle::new(),
             error: None,
-            watching: Task::ready(()),
             asking: None,
             clock: Clock::default(),
-            _link: link,
+            _told: told,
         };
-        view.watch(window, cx);
+        view.take(cx);
         view
     }
 
@@ -149,32 +148,10 @@ impl PhoneView {
         }
     }
 
-    /// The daemon answers when something is different from what is known here.
-    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let known = self.phones.clone();
-        let call = Call::Phone {
-            call: PhoneCall::Watch { known },
+    fn take(&mut self, cx: &App) {
+        let Some(phones) = self.store.read(cx).phones().cloned() else {
+            return;
         };
-        let answer = self.store.update(cx, |store, _| store.call(call));
-        self.watching = cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match answer {
-                    Ok(Reply::Phones(phones)) => {
-                        this.take(phones);
-                        this.watch(window, cx);
-                    }
-                    Err(CallFailed::Refused(error)) => this.error = Some(error.message),
-                    // The connection says when it is back.
-                    _ => {}
-                }
-                this.go_on(window, cx);
-                cx.notify();
-            });
-        });
-    }
-
-    fn take(&mut self, phones: Phones) {
         let paired = &phones.paired;
         if let Some(pairing) = &self.pairing {
             let new = paired.last().map(|phone| phone.id);

@@ -490,7 +490,7 @@ pub fn world(
         folders,
         subagents,
         hurry: false,
-        door: Door::new("off", 0, 0),
+        door: Door::new("off", 0, 0, 0),
         clients: HashMap::new(),
     };
     if bare {

@@ -60,6 +60,20 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
         .text_color(color)
 }
 
+/// An icon whose upper right corner can have a dot: what it stands for is on. The dot takes no room.
+pub fn dotted(icon: Svg, on: bool, cx: &App) -> Div {
+    let dot = div()
+        .debug_selector(|| "dot".into())
+        .absolute()
+        .top(px(-1.))
+        .right(px(-3.))
+        .size(px(6.))
+        .rounded_full()
+        .bg(Mark::Done.color(cx.palette()));
+    let place = div().relative().flex_none();
+    place.child(icon).when(on, |d| d.child(dot))
+}
+
 pub fn keycap(label: &'static str, cx: &App) -> Div {
     let p = cx.palette();
     div()
