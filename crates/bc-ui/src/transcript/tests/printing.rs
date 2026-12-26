@@ -300,6 +300,18 @@ fn the_end_stays_in_sight_however_much_comes(cx: &mut TestAppContext) {
     assert!(f.asked().is_empty());
 }
 
+#[gpui::test]
+fn the_button_says_how_many_lines_stay(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..100)), cx);
+    assert!(cx.debug_bounds("Show all 100 lines").is_some());
+    f.press(Key::More(TEXT, false), cx);
+    cx.simulate_keystrokes("end");
+    assert!(cx.debug_bounds("Show 12 lines").is_some());
+    f.press(Key::More(TEXT, false), cx);
+    assert_eq!(f.shows(cx).len(), 1 + 12);
+}
+
 /// It opens where its last line is just above the edge.
 #[gpui::test]
 fn the_end_stays_in_sight_when_little_comes(cx: &mut TestAppContext) {

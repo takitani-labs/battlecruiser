@@ -110,17 +110,18 @@ impl Draw<'_, '_> {
                 let Key::More(id, _) = key else { return div() };
                 let all = self.view.model.open.contains(&Key::More(id, false));
                 let bodies = &self.view.model.bodies;
-                let format = bodies.get(&id).map(|(part, _)| part.format);
+                let known = bodies.get(&id);
+                let format = known.map(|(part, _)| part.format);
+                let body = known.and_then(|(_, body)| body.as_ref()?.as_ref().ok());
                 // It begins where the text of its lines does.
                 let (indent, ground) = match format {
                     Some(bc_proto::Format::Diff) => (98., p.well),
                     Some(bc_proto::Format::Markdown) => (AGENT, gpui::transparent_black()),
                     _ => (12., p.well),
                 };
-                let text = if all {
-                    "Show 40 lines".to_string()
-                } else {
-                    format!("Show all {} lines", count(*lines as u64))
+                let text = match body.filter(|_| all) {
+                    Some(body) => format!("Show {} lines", body.shown),
+                    None => format!("Show all {} lines", count(*lines as u64)),
                 };
                 div().px(px(8.)).child(
                     div()
@@ -134,6 +135,7 @@ impl Draw<'_, '_> {
                         .t12()
                         .text_color(p.text_2)
                         .hover(|s| s.underline())
+                        .debug_selector(|| text.clone())
                         .child(text)
                         .on_click(cx.listener(move |this, _, _, cx| this.activate(key, cx))),
                 )
