@@ -63,6 +63,7 @@ mod tests {
             shares: true,
             name: name.into(),
             home: String::new(),
+            used: Some(true),
             present: true,
             models: vec![],
             model: None,

@@ -632,3 +632,49 @@ fn a_new_thread_can_start_where_an_agent_worked(cx: &mut TestAppContext) {
         assert_eq!(error.unwrap(), "There is no folder /lab/gone.");
     });
 }
+
+#[gpui::test]
+fn turning_off_search_keeps_the_word_as_a_folder_filter(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(0));
+    app.worked_in(&["/lab/importer", "/lab/other"], cx);
+    key(cx, "ctrl-o i m p");
+    assert_eq!(shown(&app, cx).0, ["importer"]);
+    let add = app.shell.read_with(cx, |s, _| {
+        let Dialog::Add(add, _) = &s.layer.as_ref().unwrap().content else {
+            panic!()
+        };
+        add.clone()
+    });
+    app.push(ServerMsg::Search(false), cx);
+    assert!(!add.read_with(cx, |a, _| a.searching));
+    let (id, call) = app.call();
+    assert_eq!(call, list("/work"));
+    app.reply(id, folder("/work", &["import", "other"]), cx);
+    add.read_with(cx, |a, _| {
+        assert_eq!(a.shown.len(), 1);
+        assert_eq!(a.entry(0).unwrap().name, "import");
+    });
+}
+
+#[gpui::test]
+fn browsing_without_search_and_enabling_it_in_another_window(cx: &mut TestAppContext) {
+    let mut data = snapshot(0);
+    data.search = Some(false);
+    let (app, cx) = setup(cx, data);
+    key(cx, "ctrl-shift-n");
+    focused(cx, context::PICKER);
+    key(cx, "escape");
+    assert!(app.sent.is_empty());
+    let (add, id) = open(&app, cx);
+    app.reply(id, folder("/work", &["here"]), cx);
+    assert!(app.sent.is_empty());
+    assert!(!add.read_with(cx, |a, _| a.searching));
+    app.push(ServerMsg::Search(true), cx);
+    app.found(&["/work/elsewhere"], cx);
+    let at = cx.debug_bounds("recent").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert!(add.read_with(cx, |a, _| a.searching && a.finder.new == 1));
+    app.push(ServerMsg::Search(false), cx);
+    assert!(!add.read_with(cx, |a, _| a.searching));
+    assert!(app.sent.is_empty());
+}

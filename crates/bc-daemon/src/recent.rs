@@ -1,6 +1,7 @@
 //! The folders in which agents worked lately, from the session files that they keep. Only the folder and the time are taken
 //! from those.
 
+use crate::core::Homes;
 use crate::folders::mounts;
 use bc_proto::{Millis, Recent};
 use serde::Deserialize;
@@ -29,12 +30,11 @@ fn changed(path: &Path) -> Option<Millis> {
 }
 
 /// `name` in each home of an agent, once: profiles share one by links.
-fn homes(person: &Path, agent: &str, name: &str) -> HashSet<PathBuf> {
-    let profiles = fs::read_dir(person.join(format!(".{agent}-profiles")));
-    let profiles = profiles.into_iter().flatten().flatten().map(|e| e.path());
-    let homes = profiles.chain([person.join(format!(".{agent}"))]);
-    homes
-        .filter_map(|home| home.join(name).canonicalize().ok())
+fn homes(chosen: &Homes, engine: &str, name: &str) -> HashSet<PathBuf> {
+    chosen
+        .iter()
+        .filter(|(agent, _)| agent == engine)
+        .filter_map(|(_, home)| Path::new(home).join(name).canonicalize().ok())
         .collect()
 }
 
@@ -86,8 +86,8 @@ fn sessions(dir: &Path, below: usize) -> Vec<(Millis, PathBuf)> {
     found
 }
 
-fn claude(person: &Path, seen: &mut Seen) {
-    for projects in homes(person, "claude", "projects") {
+fn claude(chosen: &Homes, seen: &mut Seen) {
+    for projects in homes(chosen, "claude", "projects") {
         // All sessions in one of these ran in the same folder. Its name says which, but not without doubt.
         for project in fs::read_dir(projects).into_iter().flatten().flatten() {
             let sessions = sessions(&project.path(), 0);
@@ -99,8 +99,8 @@ fn claude(person: &Path, seen: &mut Seen) {
     }
 }
 
-fn codex(person: &Path, seen: &mut Seen) {
-    let homes = homes(person, "codex", "sessions");
+fn codex(chosen: &Homes, seen: &mut Seen) {
+    let homes = homes(chosen, "codex", "sessions");
     // By year, month and day.
     let mut files: Vec<_> = homes.iter().flat_map(|dir| sessions(dir, 3)).collect();
     files.sort_unstable_by(|a, b| b.cmp(a));
@@ -118,8 +118,8 @@ fn codex(person: &Path, seen: &mut Seen) {
     });
 }
 
-fn kimi(person: &Path, seen: &mut Seen) {
-    for index in homes(person, "kimi-code", "session_index.jsonl") {
+fn kimi(chosen: &Homes, seen: &mut Seen) {
+    for index in homes(chosen, "kimi", "session_index.jsonl") {
         for line in lines(&index, u64::MAX) {
             let at = line.session.and_then(|dir| changed(&dir));
             if let (Some(folder), Some(at)) = (line.cwd, at) {
@@ -150,11 +150,11 @@ fn moved(repo: &Path) -> Option<Millis> {
 
 /// The repositories of a person: those where an agent worked, and all that lie beside one of them. Also the other folders
 /// where an agent worked. The latest comes first.
-pub fn recent(person: &Path) -> Vec<Recent> {
+pub fn recent(person: &Path, chosen: &Homes) -> Vec<Recent> {
     let mut seen = Seen::new();
-    claude(person, &mut seen);
-    codex(person, &mut seen);
-    kimi(person, &mut seen);
+    claude(chosen, &mut seen);
+    codex(chosen, &mut seen);
+    kimi(chosen, &mut seen);
 
     // Agents try things out in the first ones. In the others a look can take for ever, when their server is gone.
     let temp = ["/tmp", "/var/tmp", "/dev/shm"].map(PathBuf::from);

@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/sessions.sql"),
     include_str!("db/worktree.sql"),
     include_str!("db/drafts.sql"),
+    include_str!("db/setup.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -155,6 +156,10 @@ pub fn read<T: DeserializeOwned>(r: &Row<'_>, i: usize) -> Result<T> {
     serde_json::from_slice(r.get_ref(i)?.as_str()?.as_bytes()).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
     })
+}
+
+pub fn search(db: &Connection) -> Result<Option<bool>> {
+    db.query_row("SELECT search FROM setup", [], |r| r.get(0))
 }
 
 pub fn accounts(db: &Connection) -> Result<Vec<Account>> {

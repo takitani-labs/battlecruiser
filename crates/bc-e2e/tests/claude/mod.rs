@@ -430,3 +430,91 @@ fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {
     assert!(t.live.pending.is_empty());
     home.stop(true);
 }
+
+#[test]
+fn the_first_choice_unlocks_only_its_settings_and_sessions_and_survives_a_restart() {
+    let mut home = accounts("signed_out", "bad_flag");
+    for (account, folder) in [(WORK, "chosen"), (SECOND, "other")] {
+        home.write(
+            &format!("{account}/settings.json"),
+            r#"{"model":"sonnet","effortLevel":"high"}"#,
+        );
+        fs::create_dir(home.path(folder)).unwrap();
+        fs::create_dir_all(home.path(&format!("{account}/projects/example"))).unwrap();
+        home.write(
+            &format!("{account}/projects/example/one.jsonl"),
+            &json!({"cwd":home.path(folder),"message":"private"}).to_string(),
+        );
+    }
+    let launch = |home: &mut Home| {
+        let mut cmd = home.command();
+        cmd.env("BATTLECRUISER_CLAUDE", CLAUDE);
+        home.unconfigured(cmd)
+    };
+    let mut w = launch(&mut home);
+    let before = shell(&mut w);
+    assert_eq!(before.search, None);
+    assert_eq!(before.accounts.len(), 2);
+    assert!(
+        before
+            .accounts
+            .iter()
+            .all(|a| a.used.is_none() && a.model.is_none() && a.effort.is_none())
+    );
+    assert_eq!(w.call(Call::Recent), Reply::Recent(vec![]));
+    let project = w.project(&home);
+    let start = |account| Call::Start {
+        project,
+        config: config(account),
+        request: RequestId::from_u128(1),
+        was: Prompt::default(),
+        prompt: "hello".into(),
+        worktree: false,
+    };
+    for id in [1, 2] {
+        assert_eq!(w.result(start(id)).unwrap_err().code, ErrorCode::NotFound);
+    }
+    let mut other = home.window();
+    assert!(shell(&mut other).threads.is_empty());
+    for _ in 0..8 {
+        w.request(Call::LookForAccounts);
+    }
+    let choose = Call::Choose {
+        accounts: vec![(AccountId(1), true), (AccountId(2), false)],
+        search: true,
+    };
+    assert_eq!(other.call(choose), Reply::Done);
+    loop {
+        if let ServerMsg::Account(a) = other.message()
+            && a.model.is_some()
+        {
+            assert_eq!(a.name, "work");
+            assert_eq!(a.effort.as_deref(), Some("high"));
+            break;
+        }
+    }
+    let chosen = home.path("chosen").display().to_string();
+    let check = |w: &mut Window| {
+        let after = shell(w);
+        assert_eq!(after.search, Some(true));
+        assert!(after.accounts[0].in_use());
+        assert_eq!(after.accounts[0].model.as_deref(), Some("sonnet"));
+        assert_eq!(after.accounts[0].effort.as_deref(), Some("high"));
+        let other = &after.accounts[1];
+        assert_eq!(
+            (other.used, &other.model, &other.effort),
+            (Some(false), &None, &None)
+        );
+        assert_eq!(w.result(start(2)).unwrap_err().code, ErrorCode::NotFound);
+        let Reply::Recent(found) = w.call(Call::Recent) else {
+            panic!()
+        };
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, chosen);
+    };
+    check(&mut other);
+    home.stop(true);
+    let mut restarted = launch(&mut home);
+    check(&mut restarted);
+    home.stop(true);
+}

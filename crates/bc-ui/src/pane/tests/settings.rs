@@ -252,6 +252,64 @@ fn missing_account_cannot_silently_switch_to_a_different_one(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_message_joins_the_running_turn_even_when_its_account_is_no_longer_in_use(
+    cx: &mut TestAppContext,
+) {
+    for others in 0..=2 {
+        let mut data = shell();
+        data.accounts[0].used = Some(false);
+        data.accounts[1].used = Some(others > 0);
+        data.accounts[2].present = true;
+        data.accounts[2].used = Some(others > 1);
+        data.threads[0].state = State::Working;
+        let mut ui = Ui::new(cx, data);
+        ui.show(Showing::Thread(ONE));
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(1)));
+        let mut t = running(Default::default());
+        ui.opened(t.clone());
+        ui.draft("");
+        assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(1)));
+        let _listener = ui.cx.update(|_, cx| {
+            cx.subscribe(&ui.pane, |_, event, _| {
+                assert!(!matches!(event, PaneEvent::ChooseAccounts));
+            })
+        });
+        ui.keys("h i enter");
+        assert!(ui.update(|p, _, _| p.menu.is_none()));
+        let (
+            id,
+            Call::Send {
+                thread: ONE,
+                account: AccountId(1),
+                prompt,
+                ..
+            },
+        ) = ui.next()
+        else {
+            panic!()
+        };
+        assert_eq!(prompt.text, "hi");
+        ui.reply(id, Ok(Reply::Done));
+        t.page.turns[0].end = Some(End {
+            at: now(),
+            outcome: Outcome::Completed,
+        });
+        ui.push(ServerMsg::Change(Change {
+            thread: ONE,
+            turns: t.page.turns,
+            items: vec![],
+            removed: vec![],
+            live: None,
+        }));
+        ui.push(ServerMsg::Thread(thread(ONE)));
+        assert_eq!(
+            ui.update(|p, _, cx| p.config(cx)),
+            (others == 1).then(|| config(2))
+        );
+    }
+}
+
+#[gpui::test]
 fn the_only_remaining_account_is_configured_before_sending(cx: &mut TestAppContext) {
     let mut s = shell();
     s.accounts[0].present = false;
@@ -641,4 +699,25 @@ fn a_model_without_efforts_has_nothing_to_choose(cx: &mut TestAppContext) {
     ui.draft("");
     assert_eq!(ui.update(|p, _, cx| p.config(cx)), None);
     assert!(ui.cx.debug_bounds("effort").is_some());
+}
+
+#[gpui::test]
+fn a_new_thread_skips_unused_defaults_and_an_unused_last_account(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.projects[0].config = Some(config(1));
+    data.accounts[0].used = Some(false);
+    data.accounts[1].used = None;
+    let mut second = data.accounts[1].clone();
+    let mut ui = Ui::new(cx, data);
+    ui.show(NEW);
+    ui.draft("");
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), None);
+    second.used = Some(true);
+    ui.push(ServerMsg::Account(second));
+    assert_eq!(
+        ui.update(|p, _, cx| p.config(cx).map(|c| c.account)),
+        Some(AccountId(2))
+    );
+    ui.keys("ctrl-shift-a");
+    assert!(ui.cx.debug_bounds("choose accounts").is_some());
 }

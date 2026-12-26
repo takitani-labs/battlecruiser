@@ -31,6 +31,7 @@ enum Start<'a> {
     Waiting,
     Unreachable(&'a str, Option<&'a str>),
     NoAccounts,
+    Choose,
     NoProjects,
     NoThread,
 }
@@ -44,6 +45,8 @@ fn screen(store: &Store, accounts: usize) -> Start<'_> {
     }
     if accounts == 0 {
         Start::NoAccounts
+    } else if !store.accounts().any(|a| a.in_use()) {
+        Start::Choose
     } else if store.projects().next().is_none() {
         Start::NoProjects
     } else {
@@ -90,6 +93,13 @@ impl Shell {
     pub(super) fn start(&self, cx: &Context<Self>) -> Div {
         let store = self.store.read(cx);
         let accounts = store.accounts().filter(|a| a.present).count();
+        let used = store.accounts().filter(|a| a.in_use()).count();
+        let found = counted(accounts as u64, "account");
+        let none = if accounts == 1 {
+            "Battlecruiser found 1 account and does not use it.".into()
+        } else {
+            format!("Battlecruiser found {found} and uses none of them.")
+        };
         let screen = screen(store, accounts);
         let (title, body) = match screen {
             Start::Waiting => return div(),
@@ -98,6 +108,7 @@ impl Shell {
                 "No account found",
                 "Sign in to your agent in a terminal, for example with claude or codex. Then open this window again.",
             ),
+            Start::Choose => ("Choose the accounts to use", none.as_str()),
             Start::NoProjects => (
                 "Add a project to start",
                 "Pick a folder and your agents run there. Threads from every project share the list on the left.",
@@ -131,7 +142,20 @@ impl Shell {
                         .mt(px(8.))
                         .t14()
                         .text_color(p.text_2)
+                        .debug_selector(|| body.to_owned())
                         .child(body.to_owned()),
+                )
+            })
+            .when(screen == Start::Choose, |d| {
+                d.child(
+                    action("choose-here", Look::Primary, cx)
+                        .debug_selector(|| "choose here".into())
+                        .mt(px(24.))
+                        .h(px(40.))
+                        .px(px(16.))
+                        .child("Choose accounts")
+                        .child(keycap_on_primary("Ctrl+,", true, cx))
+                        .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
                 )
             })
             .when(matches!(screen, Start::NoThread | Start::NoProjects), |d| {
@@ -175,7 +199,26 @@ impl Shell {
                             d.child(mark(sign, cx))
                                 .child(state)
                                 .child(div().mx(px(4.)).w(px(1.)).h(px(12.)).bg(p.line))
-                                .child(format!("{} found", counted(accounts as u64, "account")))
+                                .map(|d| {
+                                    if used == 0 {
+                                        d.child(format!("{found} found"))
+                                    } else {
+                                        d.child(
+                                            action("in-use", Look::Ghost, cx)
+                                                .debug_selector(|| "in use".into())
+                                                .t12()
+                                                .h(px(20.))
+                                                .px(px(4.))
+                                                .child(format!(
+                                                    "{} in use",
+                                                    counted(used as u64, "account")
+                                                ))
+                                                .on_click(cx.listener(|s, _, w, cx| {
+                                                    s.choose_accounts(w, cx)
+                                                })),
+                                        )
+                                    }
+                                })
                         }
                     }),
             );

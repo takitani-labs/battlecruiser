@@ -49,6 +49,7 @@ fn an_account_is_there_when_somebody_signed_in() {
         fs::create_dir_all(home_path.join(file).parent().unwrap()).unwrap();
         assert_eq!(accounts(agent, temp.path()), [], "{agent}");
         write(home_path.join(file));
+        assert_eq!(engine(agent).settings(&home_path), (None, None));
         assert_eq!(
             accounts(agent, temp.path()),
             [("default".into(), home.into())],

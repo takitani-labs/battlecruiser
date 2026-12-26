@@ -205,22 +205,26 @@ fn a_refusal_reaches_the_caller(cx: &mut TestAppContext) {
     assert_eq!(smol::block_on(answer), Err(CallFailed::Refused(error)));
 }
 
-#[gpui::test]
-fn labels_name_the_agent_once_there_is_another(cx: &mut TestAppContext) {
-    let (store, _sent) = setup(cx);
-    let account = |id, agent: &str| Account {
+fn account(id: i64, agent: &str) -> Account {
+    Account {
         id: AccountId(id),
         name: "personal".into(),
         home: String::new(),
         engine: agent.to_lowercase(),
         agent: agent.into(),
         shares: true,
+        used: Some(true),
         present: true,
         models: vec![],
         model: None,
         effort: None,
         limited_until: None,
-    };
+    }
+}
+
+#[gpui::test]
+fn labels_name_the_agent_once_there_is_another(cx: &mut TestAppContext) {
+    let (store, _sent) = setup(cx);
     let claude = account(1, "Claude");
     for (new, label) in [
         (claude.clone(), "personal"),
@@ -282,4 +286,85 @@ fn a_subagent_that_goes_on_is_an_event_and_only_the_counts_wake_all(cx: &mut Tes
         let all = open.read_with(cx, |open, _| open.transcript().unwrap().subagents.clone());
         assert_eq!(all, changed);
     }
+}
+
+#[gpui::test]
+fn suggestions_wait_for_permission_and_ignore_a_late_reply(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let found = Recent {
+        path: "/work".into(),
+        last: 1,
+        repo: true,
+    };
+    let changes = Rc::new(Cell::new(0));
+    let count = changes.clone();
+    let _events = cx.update(|cx| {
+        cx.subscribe(&store, move |_, event, _| {
+            if *event == StoreEvent::Recent {
+                count.set(count.get() + 1);
+            }
+        })
+    });
+    store.update(cx, |s, cx| {
+        assert_eq!(s.search, None);
+        assert_eq!(s.recent(), Some([].as_slice()));
+        s.look_for_projects();
+        assert!(sent.is_empty());
+        s.push(ServerMsg::Search(true), cx);
+        assert_eq!(s.recent(), None);
+        let (id, Call::Recent) = next_call(&sent) else {
+            panic!()
+        };
+        s.push(ServerMsg::Search(false), cx);
+        s.look_for_projects();
+        assert_eq!(s.recent(), Some([].as_slice()));
+        assert!(sent.is_empty());
+        s.push(ServerMsg::Search(true), cx);
+        s.reply(id, Ok(Reply::Recent(vec![found.clone()])), cx);
+        assert_eq!(s.recent(), None);
+        let (id, Call::Recent) = next_call(&sent) else {
+            panic!()
+        };
+        s.reply(id, Ok(Reply::Recent(vec![found.clone()])), cx);
+        assert_eq!(s.recent(), Some([found].as_slice()));
+    });
+    assert_eq!(changes.get(), 4);
+}
+
+#[gpui::test]
+fn a_reconnect_refreshes_suggestions_only_when_the_choice_changed(cx: &mut TestAppContext) {
+    let (store, _) = setup(cx);
+    let mut shell = Shell {
+        search: Some(true),
+        accounts: vec![account(1, "Claude"), account(2, "Codex")],
+        ..Shell::default()
+    };
+    let reconnect = |shell: &Shell, refresh, cx: &mut TestAppContext| {
+        let (send, sent) = smol::channel::unbounded();
+        store.update(cx, |s, cx| {
+            let down = Event::Down(Down::Lost("gone".into()));
+            s.receive(vec![down, Event::Up { send }], cx);
+            let (id, Call::Watch) = next_call(&sent) else {
+                panic!()
+            };
+            s.reply(id, Ok(Reply::Shell(shell.clone())), cx);
+            if refresh {
+                assert!(s.recent().is_none());
+                let (id, Call::Recent) = next_call(&sent) else {
+                    panic!()
+                };
+                s.reply(id, Ok(Reply::Recent(vec![])), cx);
+            }
+            assert_eq!(s.recent(), Some([].as_slice()));
+            assert!(sent.is_empty());
+        });
+    };
+    reconnect(&shell, true, cx);
+    shell.accounts.reverse();
+    shell.accounts[0].present = false;
+    reconnect(&shell, false, cx);
+    shell.accounts[0].used = Some(false);
+    reconnect(&shell, true, cx);
+    shell.search = Some(false);
+    reconnect(&shell, false, cx);
 }

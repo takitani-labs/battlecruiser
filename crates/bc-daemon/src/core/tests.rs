@@ -1,6 +1,7 @@
 use super::*;
 use bc_engine::NewPart;
 use std::time::Duration;
+mod accounts;
 mod persistence;
 mod phones;
 mod scenarios;
@@ -22,6 +23,7 @@ fn account(name: &str) -> Account {
         shares: true,
         home: format!("/{name}"),
         present: true,
+        used: None,
         models: vec![],
         model: None,
         effort: None,
@@ -118,6 +120,15 @@ fn asked(key: &str) -> Event {
 }
 
 fn empty() -> Core {
+    let mut c = fresh();
+    c.ok(Call::Choose {
+        accounts: vec![(A, true), (B, true)],
+        search: true,
+    });
+    c
+}
+
+fn fresh() -> Core {
     let mut db = Connection::open_in_memory().unwrap();
     db::migrate(&mut db, 0, db::VERSION).unwrap();
     let mut c = Core::new(db, "test".into(), 1).unwrap();

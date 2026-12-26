@@ -288,3 +288,26 @@ fn an_upgrade_is_known_before_it_happens() {
         assert_eq!(upgrades(&folder.path()).unwrap(), None);
     }
 }
+
+#[test]
+fn only_an_upgrade_with_accounts_enables_search() {
+    assert_eq!(VERSION, 8);
+    for version in 1..VERSION {
+        for used in [false, true] {
+            let mut db = Connection::open_in_memory().unwrap();
+            migrate(&mut db, 0, version).unwrap();
+            if used {
+                let old =
+                    r#"{"id":1,"engine":"test","name":"a","home":"/a","present":true,"models":[]}"#;
+                db.execute("INSERT INTO accounts VALUES(1,'test','/a',?)", [old])
+                    .unwrap();
+            }
+            migrate(&mut db, version, VERSION).unwrap();
+            assert_eq!(search(&db).unwrap(), used.then_some(true));
+            assert_eq!(
+                accounts(&db).unwrap().iter().filter(|a| a.in_use()).count(),
+                usize::from(used)
+            );
+        }
+    }
+}

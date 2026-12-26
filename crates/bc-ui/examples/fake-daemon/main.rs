@@ -3,7 +3,7 @@
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--subagents N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
-//!     [--phone on|blocked] [--phones N] [--code-lasts SECONDS]
+//!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--code-lasts SECONDS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -11,7 +11,8 @@
 //! hundred, or as many as `--subagents` says, of which 50 run. With `--busy` those that run go on: one of thread 12 is
 //! taken back after 10 seconds, and one ends after 20. `--picture` only writes a screenshot to paste. The message
 //! "refuse" is refused. `--phones` are paired, and 12 seconds after a pairing code was asked for one more is, unless the
-//! code lasts less.
+//! code lasts less. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N undecided
+//! accounts across the agents.
 //!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
@@ -36,6 +37,7 @@ use std::thread::{self, sleep};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct World {
+    search: Option<bool>,
     accounts: Vec<Account>,
     projects: Vec<Project>,
     threads: HashMap<ThreadId, Thread>,
@@ -91,6 +93,11 @@ fn main() -> std::io::Result<()> {
         number("--subagents").unwrap_or(100),
         has("--bare"),
         has("--agents"),
+    );
+    data::setup(
+        &mut world,
+        has("--first-run"),
+        number("--new-accounts").unwrap_or(0),
     );
     if has("--no-accounts") {
         world.accounts.clear();
@@ -230,9 +237,46 @@ impl World {
                 }
                 Ok(Reply::Shell(Shell {
                     accounts: self.accounts.clone(),
+                    search: self.search,
                     projects: self.projects.clone(),
                     threads: self.threads.values().cloned().collect(),
                 }))
+            }
+            Call::LookForAccounts => Ok(Reply::Done),
+            Call::Choose { accounts, search } => {
+                let mut choices: HashMap<_, _> = accounts.into_iter().collect();
+                let changes: Vec<_> = self
+                    .accounts
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, a)| {
+                        let used = choices.remove(&a.id)?;
+                        (a.used != Some(used)).then_some((i, used))
+                    })
+                    .collect();
+                if !choices.is_empty() {
+                    return (Err(not_found("account")), None);
+                }
+                for (i, used) in changes {
+                    self.accounts[i].used = Some(used);
+                    self.tell(ServerMsg::Account(self.accounts[i].clone()), None);
+                }
+                if self.search != Some(search) {
+                    self.search = Some(search);
+                    self.tell(ServerMsg::Search(search), None);
+                }
+                Ok(Reply::Done)
+            }
+            Call::Start { ref config, .. } | Call::Configure { ref config, .. }
+                if !self
+                    .accounts
+                    .iter()
+                    .any(|a| a.id == config.account && a.in_use()) =>
+            {
+                Err(error(
+                    ErrorCode::NotFound,
+                    "This account is not in use. Choose it under Accounts first.",
+                ))
             }
             Call::Open { thread } => match self.transcripts.get(&thread) {
                 None => Err(not_found("thread")),
@@ -315,6 +359,22 @@ impl World {
                 account,
                 was,
             } => {
+                if self
+                    .accounts
+                    .iter()
+                    .any(|a| a.id == account && a.used != Some(true))
+                    && self.threads.get(&thread).is_some_and(|t| {
+                        !matches!(t.state, State::Working | State::Approval | State::Question)
+                    })
+                {
+                    return (
+                        Err(error(
+                            ErrorCode::NotFound,
+                            "The account of this thread is not in use any more. Choose another one in the window.",
+                        )),
+                        None,
+                    );
+                }
                 if prompt.text == "refuse" {
                     let why = "There is no room left on the disk.";
                     return (Err(error(ErrorCode::Internal, why)), None);
@@ -439,7 +499,12 @@ impl World {
                 None => Err(not_found("thread")),
                 Some(known) => changes::diff(known, self.turns(thread), &path),
             },
-            Call::Recent => Ok(Reply::Recent(data::recent())),
+            Call::Recent
+                if self.search == Some(true) && self.accounts.iter().any(Account::in_use) =>
+            {
+                Ok(Reply::Recent(data::recent()))
+            }
+            Call::Recent => Ok(Reply::Recent(vec![])),
             Call::AddProject { path } => {
                 let known = self.projects.iter().find(|p| p.path == path).map(|p| p.id);
                 let id = known.unwrap_or_else(|| {
@@ -850,6 +915,64 @@ fn error(code: ErrorCode, message: &str) -> CallError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_run_and_new_accounts_work_with_or_without_projects() {
+        for bare in [true, false] {
+            for agents in [true, false] {
+                for first in [true, false] {
+                    let mut world = data::world(0, 0, 0, 0, bare, agents);
+                    let before = world.accounts.len();
+                    assert!(world.accounts.iter().all(|a| a.used == Some(true)));
+                    assert_eq!(
+                        world
+                            .accounts
+                            .iter()
+                            .filter(|a| !a.present)
+                            .map(|a| a.name.as_str())
+                            .collect::<Vec<_>>(),
+                        ["team-max"]
+                    );
+                    data::setup(&mut world, first, 30);
+                    assert_eq!(world.search, (!first).then_some(true));
+                    assert_eq!(world.projects.is_empty(), bare);
+                    assert!(world.threads.is_empty());
+                    assert_eq!(world.accounts.len(), before + 30);
+                    assert!(
+                        world.accounts[..before]
+                            .iter()
+                            .all(|a| a.used == world.search)
+                    );
+                    let new = &world.accounts[before..];
+                    assert!(new.iter().all(|a| a.present && a.used.is_none()));
+                    assert_eq!(new[0].agent != new[1].agent, agents);
+                    let id = thread::current().id();
+                    let (send, heard) = channel();
+                    world.clients.insert(
+                        id,
+                        Client {
+                            send,
+                            watches: true,
+                            open: BTreeSet::new(),
+                        },
+                    );
+                    let accounts = world.accounts.iter().map(|a| (a.id, true)).collect();
+                    let choose = Call::Choose {
+                        accounts,
+                        search: false,
+                    };
+                    assert_eq!(world.call(id, choose).0, Ok(Reply::Done));
+                    assert!(world.accounts.iter().all(|a| a.used == Some(true)));
+                    assert_eq!(
+                        heard.try_iter().last().unwrap(),
+                        encode(&ServerMsg::Search(false))
+                    );
+                    assert_eq!(world.call(id, Call::Recent).0, Ok(Reply::Recent(vec![])));
+                    assert_eq!(world.call(id, Call::LookForAccounts).0, Ok(Reply::Done));
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_threads_of_every_agent_keep_their_numbers() {

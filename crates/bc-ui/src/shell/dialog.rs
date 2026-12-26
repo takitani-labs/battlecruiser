@@ -1,3 +1,4 @@
+use super::accounts::Accounts;
 use super::add_project::AddProject;
 use super::folders::Finder;
 use super::phone::PhoneView;
@@ -35,6 +36,7 @@ pub(super) enum Target {
 pub(super) enum Dialog {
     Projects(Entity<Picker<Target>>, Subscription),
     Add(Entity<AddProject>, Subscription),
+    Accounts(Entity<Accounts>, Subscription),
     Rename {
         thread: ThreadId,
         field: Entity<InputState>,
@@ -68,6 +70,7 @@ impl Shell {
             .or_else(|| self.keyboard(window, cx));
         match &content {
             Dialog::Projects(picker, _) => picker.update(cx, |picker, cx| picker.focus(window, cx)),
+            Dialog::Accounts(view, _) => view.update(cx, |v, cx| v.focus(window, cx)),
             Dialog::Add(add, _) => add.update(cx, |add, cx| add.focus(window, cx)),
             Dialog::Rename { field, .. } => {
                 let handle = field.focus_handle(cx);
@@ -105,6 +108,7 @@ impl Shell {
             None => self.restore(window, cx),
         }
         self.settle(window, cx);
+        self.first_choice(window, cx);
         cx.notify();
     }
 
@@ -197,7 +201,7 @@ impl Shell {
         let picker =
             cx.new(|cx| Picker::new("New thread in project", 558., choices, at, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this, _, event, window, cx| match event {
-            PickerEvent::Closed => this.dismiss(window, cx),
+            PickerEvent::Closed | PickerEvent::ChooseAccounts => this.dismiss(window, cx),
             PickerEvent::Picked(target) => {
                 this.layer = None;
                 match target {
@@ -334,6 +338,7 @@ impl Shell {
         let p = cx.palette();
         let (width, content) = match &layer.content {
             Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
+            Dialog::Accounts(view, _sub) => (640., div().child(view.clone())),
             Dialog::Add(add, _sub) => (
                 640.,
                 div()
@@ -453,7 +458,7 @@ impl Shell {
         let top = (window.viewport_size().height / 8.).min(px(160.));
         let top = match layer.content {
             Dialog::Projects(..) => Some(top),
-            Dialog::Add(..) => Some((top - px(TITLE)).max(px(16.))),
+            Dialog::Add(..) | Dialog::Accounts(..) => Some((top - px(TITLE)).max(px(16.))),
             Dialog::Phone(..) => Some(super::phone::top(window)),
             _ => None,
         };

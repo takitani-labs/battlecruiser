@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tokio::sync::oneshot;
 
+pub type Homes = HashSet<(String, String)>;
 pub type Client = u64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Token(pub Client, pub u64);
@@ -76,7 +77,7 @@ pub enum Out {
     Start(ThreadId, Start),
     Control(ThreadId, Control),
     List(Token, String),
-    Recent(Token),
+    Recent(Token, Homes),
     Add(Token, String),
     Keep {
         token: Token,
@@ -94,7 +95,7 @@ pub enum Out {
         Option<phones::Known>,
     ),
     Paired(oneshot::Sender<phones::Paired>, phones::Paired),
-    Scan,
+    Scan(Homes),
     CheckBuild,
     Stopping,
 }

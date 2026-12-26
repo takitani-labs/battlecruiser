@@ -35,17 +35,19 @@ impl Engine for Codex {
                 homes.push(("default".into(), default));
             }
         }
-        let account = |(name, home): (String, PathBuf)| {
-            let settings = settings(&home);
-            Found {
+        homes
+            .into_iter()
+            .map(|(name, home)| Found {
                 name,
                 home,
                 models: vec![],
-                model: text(settings.model),
-                effort: text(settings.model_reasoning_effort),
-            }
-        };
-        homes.into_iter().map(account).collect()
+            })
+            .collect()
+    }
+
+    fn settings(&self, home: &Path) -> (Option<String>, Option<String>) {
+        let settings = settings(home);
+        (text(settings.model), text(settings.model_reasoning_effort))
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
@@ -117,7 +119,11 @@ struct Settings {
 }
 
 fn settings(home: &Path) -> Settings {
-    let text = fs::read_to_string(home.join("config.toml")).unwrap_or_default();
+    let path = home.join("config.toml");
+    if !path.is_file() {
+        return Settings::default();
+    }
+    let text = fs::read_to_string(path).unwrap_or_default();
     toml::from_str(&text).unwrap_or_default()
 }
 

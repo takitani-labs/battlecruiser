@@ -92,7 +92,12 @@ impl Home {
             );
         cmd
     }
-    pub fn spawn(&mut self, mut cmd: Command) -> Window {
+    pub fn spawn(&mut self, cmd: Command) -> Window {
+        let path = PathBuf::from(cmd.get_program());
+        self.unconfigured(cmd).choose_all();
+        self.connect(&path)
+    }
+    pub fn unconfigured(&mut self, mut cmd: Command) -> Window {
         assert!(self.child.is_none());
         let path = PathBuf::from(cmd.get_program());
         cmd.arg("serve");
@@ -225,6 +230,21 @@ pub fn send(n: u128, account: i64) -> Call {
 }
 
 impl Window {
+    pub fn choose_all(&mut self) {
+        let Reply::Shell(shell) = self.call(Call::Watch) else {
+            panic!()
+        };
+        if shell.search.is_none() {
+            let accounts = shell.accounts.into_iter().map(|a| (a.id, true)).collect();
+            assert_eq!(
+                self.call(Call::Choose {
+                    accounts,
+                    search: true
+                }),
+                Reply::Done
+            );
+        }
+    }
     pub fn message(&mut self) -> ServerMsg {
         let mut line = vec![];
         assert_ne!(

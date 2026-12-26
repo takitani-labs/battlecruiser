@@ -421,6 +421,27 @@ fn config(accounts: &[Account], at: usize) -> Config {
     }
 }
 
+pub fn setup(world: &mut World, first: bool, new: usize) {
+    let mut agents = vec![];
+    for a in &mut world.accounts {
+        if first {
+            a.used = None;
+        }
+        if !agents.iter().any(|other: &Account| other.agent == a.agent) {
+            agents.push(a.clone());
+        }
+    }
+    world.search = (!first).then_some(true);
+    for (i, mut a) in agents.into_iter().cycle().take(new).enumerate() {
+        a.id = AccountId(world.accounts.len() as i64 + 1);
+        a.name = format!("new-{}", i + 1);
+        a.home = format!("/home/me/.{}-profiles/{}", a.engine, a.name);
+        a.present = true;
+        a.used = None;
+        world.accounts.push(a);
+    }
+}
+
 pub fn world(
     threads: usize,
     rows: usize,
@@ -448,6 +469,7 @@ pub fn world(
         shares: ["Claude", "Codex"].contains(agent),
         name: name.to_string(),
         home: format!("/home/me/.{}-profiles/{name}", agent.to_lowercase()),
+        used: Some(true),
         present: *name != "team-max",
         models: models(agent),
         model: (*name != "client-max").then(|| models(agent)[0].id.clone()),
@@ -455,6 +477,7 @@ pub fn world(
         limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
     };
     let mut world = World {
+        search: Some(true),
         accounts: names.enumerate().map(account).collect(),
         projects: vec![],
         threads: HashMap::new(),

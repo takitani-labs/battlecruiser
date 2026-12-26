@@ -40,6 +40,8 @@ const PLACES: &[&[&str]] = &[
     &[SHELL, PICKER, "Input"],
     &[SHELL, RENAME, "Input"],
     &[SHELL, ADD_PROJECT, "Input"],
+    &[SHELL, ACCOUNTS, "Input"],
+    &[SHELL, ACCOUNTS, BUTTON],
     &[SHELL, KEYS],
     &[SHELL, PHONES],
     &[SHELL, PHONES, BUTTON],
@@ -157,6 +159,7 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
         "ctrl-o",
         "ctrl-.",
         "ctrl-/",
+        "ctrl-,",
         "ctrl-1",
     ] {
         assert!(means(key, IN_A_SHELL).is_none(), "{key} is the program's");

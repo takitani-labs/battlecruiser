@@ -1,5 +1,5 @@
 use crate::SCRATCH;
-use crate::core::{Client, Control, Core, Input, Out, Token};
+use crate::core::{Client, Control, Core, Homes, Input, Out, Token};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::Terminals;
@@ -49,7 +49,7 @@ fn person() -> Option<PathBuf> {
     Some(home.into())
 }
 
-fn accounts(engines: &Engines) -> Vec<Account> {
+fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
     let Some(person) = person() else {
         return vec![];
     };
@@ -59,17 +59,24 @@ fn accounts(engines: &Engines) -> Vec<Account> {
             let Ok(home) = found.home.into_os_string().into_string() else {
                 continue;
             };
+            let key = (engine.name().to_owned(), home);
+            let (model, effort) = if homes.contains(&key) {
+                engine.settings(Path::new(&key.1))
+            } else {
+                (None, None)
+            };
             out.push(Account {
                 id: AccountId(0),
-                engine: engine.name().into(),
+                engine: key.0,
                 agent: engine.title().into(),
                 shares: engine.shares(),
                 name: found.name,
-                home,
+                home: key.1,
                 present: true,
+                used: None,
                 models: found.models,
-                model: found.model,
-                effort: found.effort,
+                model,
+                effort,
                 limited_until: None,
             });
         }
@@ -88,8 +95,6 @@ pub async fn serve(
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (tx, rx) = mpsc::channel(1024);
-    let lookup = engines.clone();
-    let found = tokio::task::spawn_blocking(move || accounts(&lookup)).await?;
     let terminals = Arc::new(Terminals::new(std::env::vars_os().collect(), tx.clone()));
     let hub = Hub {
         tx: tx.clone(),
@@ -103,6 +108,7 @@ pub async fn serve(
         agents: HashMap::new(),
         terminals: terminals.clone(),
         scanning: Arc::default(),
+        homes: Arc::default(),
         tick: false,
         phones_at,
         phones: None,
@@ -113,7 +119,7 @@ pub async fn serve(
     let thread = std::thread::Builder::new()
         .name("hub".into())
         .spawn(move || {
-            let result = hub.run(database, found, rx, ready);
+            let result = hub.run(database, rx, ready);
             let _ = done.send(());
             result
         })?;
@@ -157,6 +163,7 @@ struct Hub {
     agents: HashMap<ThreadId, mpsc::UnboundedSender<Control>>,
     terminals: Arc<Terminals>,
     scanning: Arc<Mutex<()>>,
+    homes: Arc<Homes>,
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
@@ -174,12 +181,12 @@ impl Hub {
     fn run(
         mut self,
         path: PathBuf,
-        found: Vec<Account>,
         mut rx: mpsc::Receiver<Incoming>,
         ready: oneshot::Sender<()>,
     ) -> Result<()> {
         let db = db::open(&path).map_err(|error| crate::cannot_open(&path, &error))?;
         let mut core = Core::new(db, self.build.clone(), now())?;
+        let found = accounts(&self.engines, &core.homes()?);
         for action in core.batch(now(), vec![Input::Accounts(found)])? {
             self.perform(action);
         }
@@ -309,8 +316,8 @@ impl Hub {
             Out::List(token, path) => {
                 self.answer(token, move || folders::list(&path).map(Reply::Folder))
             }
-            Out::Recent(token) => self.answer(token, || {
-                let found = person().map(|person| recent::recent(&person));
+            Out::Recent(token, homes) => self.answer(token, move || {
+                let found = person().map(|person| recent::recent(&person, &homes));
                 Ok(Reply::Recent(found.unwrap_or_default()))
             }),
             Out::Keep {
@@ -356,13 +363,16 @@ impl Hub {
             Out::Paired(answer, paired) => {
                 let _ = answer.send(paired);
             }
-            Out::Scan => {
+            Out::Scan(homes) => {
+                self.homes = Arc::new(homes);
+                let homes = Arc::downgrade(&self.homes);
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 let scanning = self.scanning.clone();
                 self.rt.spawn(async move {
-                    // One at a time: the newest has the last word.
                     let _one = scanning.lock().await;
-                    let found = tokio::task::spawn_blocking(move || accounts(&engines));
+                    // A newer scan may already have run with a different choice.
+                    let Some(homes) = homes.upgrade() else { return };
+                    let found = tokio::task::spawn_blocking(move || accounts(&engines, &homes));
                     if let Ok(found) = found.await {
                         let _ = tx.send(Input::Accounts(found).into()).await;
                     }

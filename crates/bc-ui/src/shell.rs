@@ -1,5 +1,6 @@
 //! The window owns navigation. The pane owns the open conversation.
 
+mod accounts;
 mod add_project;
 mod dialog;
 mod folders;
@@ -48,6 +49,7 @@ pub struct Shell {
     layer: Option<Layer>,
     /// The first snapshot was looked at.
     begun: bool,
+    asked: bool,
     starting: bool,
     delay: Option<Task<()>>,
     bars: Bars,
@@ -90,6 +92,7 @@ impl Shell {
                 this.open(Showing::Thread(*id), window, cx);
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
+                PaneEvent::ChooseAccounts => this.choose_accounts(window, cx),
                 PaneEvent::Refused => this.uncover(window, cx),
                 PaneEvent::Started(id) => {
                     this.threads
@@ -137,6 +140,7 @@ impl Shell {
             overlay: false,
             layer: None,
             begun: false,
+            asked: false,
             starting: false,
             delay: None,
             bars: Bars::new(cx),
@@ -178,9 +182,10 @@ impl Shell {
                 self.show(first.map(Showing::Thread), false, window, cx);
             }
             let store = self.store.read(cx);
-            let bare = store.projects().next().is_none() && store.accounts().any(|a| a.present);
-            // Then there is nothing else to do.
-            if !std::mem::replace(&mut self.begun, true) && bare && self.layer.is_none() {
+            let bare = store.projects().next().is_none() && store.accounts().any(|a| a.in_use());
+            let first = !std::mem::replace(&mut self.begun, true);
+            self.first_choice(window, cx);
+            if first && bare && self.layer.is_none() {
                 self.add_project(window, cx);
             }
         }
@@ -470,6 +475,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
         .on_action(cx.listener(|s, tab: &keys::OpenTab, w, cx| s.tab_key(tab.0, w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ChooseAccounts, w, cx| s.choose_accounts(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
     }
 

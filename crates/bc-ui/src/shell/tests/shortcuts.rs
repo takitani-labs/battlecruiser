@@ -28,6 +28,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("New thread", &NewThread);
     check("Choose a project", &NewThreadIn);
     check("Add project", &AddProject);
+    check("Choose accounts", &ChooseAccounts);
+    check("Use the chosen accounts", &UseAccounts);
     check("Filter threads", &FilterThreads);
     check("Show or hide the sidebar", &ToggleSidebar);
     check("Next thread", &NextThread);

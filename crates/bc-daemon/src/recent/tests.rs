@@ -44,10 +44,24 @@ impl Person {
         self.write(&format!("{path}/.git/logs/HEAD"), at, "");
     }
 
+    fn chosen(&self) -> Homes {
+        [
+            ("claude", ".claude"),
+            ("claude", ".claude-profiles/work"),
+            ("codex", ".codex"),
+            ("codex", ".codex-profiles/one"),
+            ("codex", ".codex-profiles/two"),
+            ("kimi", ".kimi-code"),
+        ]
+        .into_iter()
+        .map(|(agent, path)| (agent.into(), self.path(path).display().to_string()))
+        .collect()
+    }
+
     /// Each with its last use in seconds, from the home folder on.
     fn recent(&self) -> Vec<(String, i64, bool)> {
         let home = format!("{}/", self.path("").to_str().unwrap().trim_end_matches('/'));
-        let found = recent(&self.path("")).into_iter();
+        let found = recent(&self.path(""), &self.chosen()).into_iter();
         found
             .map(|r| (r.path.replacen(&home, "", 1), r.last / 1000, r.repo))
             .collect()
@@ -196,6 +210,34 @@ fn profiles_that_share_their_sessions_are_read_once() {
     fs::create_dir_all(me.path(".claude-profiles/work")).unwrap();
     let link = me.path(".claude-profiles/work/projects");
     std::os::unix::fs::symlink(me.path(".claude/projects"), link).unwrap();
-    assert_eq!(homes(&me.path(""), "claude", "projects").len(), 1);
+    assert_eq!(homes(&me.chosen(), "claude", "projects").len(), 1);
     assert_eq!(me.recent(), [at("shop", 5)]);
+}
+
+#[test]
+fn each_engine_looks_only_in_the_homes_it_was_given() {
+    let me = Person::new();
+    for path in ["one", "two", "three", "four"] {
+        me.write(&format!("{path}/file"), 1, "");
+    }
+    me.claude("work", 2, "~/one");
+    me.codex("one", 3, "~/two");
+    me.codex("two", 4, "~/three");
+    me.write(
+        ".kimi-code/session_index.jsonl",
+        5,
+        r#"{"sessionDir":"~/four","workDir":"~/four"}"#,
+    );
+    assert!(recent(&me.path(""), &Homes::new()).is_empty());
+    for (agent, dir, path) in [
+        ("claude", ".claude", "one"),
+        ("codex", ".codex-profiles/one", "two"),
+        ("codex", ".codex-profiles/two", "three"),
+        ("kimi", ".kimi-code", "four"),
+    ] {
+        let homes = Homes::from([(agent.into(), me.path(dir).display().to_string())]);
+        let found = recent(&me.path(""), &homes);
+        assert_eq!(found.len(), 1);
+        assert_eq!(Path::new(&found[0].path), me.path(path));
+    }
 }

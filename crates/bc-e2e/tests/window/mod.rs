@@ -156,6 +156,7 @@ fn a_terminal_that_ends_its_window_leaves_the_daemon_and_the_agents_alone() {
     for (closes, signal) in [(false, libc::SIGINT), (true, libc::SIGHUP)] {
         let home = Home::new("in m1\nout begin\nout read\ngate go\nout done\neof");
         let (mut window, mut terminal) = in_a_terminal(window(&home, "stays"));
+        home.window().choose_all();
         let mut w = home.window();
         let daemon = Pid::of(&home);
         w.start(&home);

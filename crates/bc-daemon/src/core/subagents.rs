@@ -65,6 +65,8 @@ impl Core {
             | Call::Diff { .. }
             | Call::KeepPicture { .. }
             | Call::ListFolder { .. }
+            | Call::Choose { .. }
+            | Call::LookForAccounts
             | Call::Recent
             | Call::AddProject { .. }
             | Call::RemoveProject { .. }

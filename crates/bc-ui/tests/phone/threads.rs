@@ -215,6 +215,7 @@ pub fn accounts() -> Value {
         home: String::new(),
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
+        used: Some(true),
         present: true,
         shares: false,
         models: vec![],

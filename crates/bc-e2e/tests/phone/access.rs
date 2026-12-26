@@ -346,6 +346,14 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (Call::ListFolder { path: path.clone() }, false),
         (Call::Recent, false),
+        (
+            Call::Choose {
+                accounts: vec![],
+                search: true,
+            },
+            false,
+        ),
+        (Call::LookForAccounts, false),
         (Call::AddProject { path }, false),
         (Call::RemoveProject { project }, false),
         (Call::RemoveWorktree { thread }, false),

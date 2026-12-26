@@ -39,6 +39,21 @@ impl Engine for Claude {
         profiles.into_iter().map(|(_, account)| account).collect()
     }
 
+    fn settings(&self, home: &Path) -> (Option<String>, Option<String>) {
+        let path = home.join("settings.json");
+        if !path.is_file() {
+            return (None, None);
+        }
+        let settings: Settings = fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        (
+            settings.model.as_str().map(str::to_owned),
+            settings.effort_level.as_str().map(str::to_owned),
+        )
+    }
+
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
         let person = var(&spec.env, "HOME").map(Path::new);
         let first = [".local/bin/claude"];
@@ -126,17 +141,9 @@ struct Settings {
 
 fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {
     let credentials = home.join(".credentials.json").is_file();
-    let path = home.join("settings.json");
-    let settings = if path.is_file() {
-        fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
-    } else if credentials {
-        Settings::default()
-    } else {
+    if !credentials && !home.join("settings.json").is_file() {
         return None;
-    };
+    }
     let models = ["Opus", "Fable", "Sonnet", "Haiku"]
         .into_iter()
         .map(|name| Model {
@@ -148,14 +155,5 @@ fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {
             efforts_later: false,
         })
         .collect();
-    Some((
-        credentials,
-        Found {
-            name,
-            home,
-            models,
-            model: settings.model.as_str().map(str::to_owned),
-            effort: settings.effort_level.as_str().map(str::to_owned),
-        },
-    ))
+    Some((credentials, Found { name, home, models }))
 }

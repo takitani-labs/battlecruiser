@@ -60,8 +60,6 @@ impl Engine for Acp {
                 name,
                 home,
                 models: Vec::new(),
-                model: None,
-                effort: None,
             })
             .collect()
     }

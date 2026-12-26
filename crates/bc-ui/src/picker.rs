@@ -3,7 +3,9 @@
 use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
 use crate::rank::{fold, rank};
 use crate::theme::{AROUND, GUTTER, Themed as _};
-use crate::widgets::{ROW, Type as _, avatar, icon, input, list_row, row_icon};
+use crate::widgets::{
+    Look, ROW, Type as _, avatar, button, icon, input, keycap, list_row, row_icon,
+};
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
@@ -35,6 +37,7 @@ pub struct Choice<T> {
 
 pub enum PickerEvent<T> {
     Picked(T),
+    ChooseAccounts,
     Closed,
 }
 
@@ -50,6 +53,7 @@ pub struct Picker<T> {
     scroll: UniformListScrollHandle,
     width: f32,
     note: SharedString,
+    unused: Option<usize>,
     _typing: Subscription,
 }
 
@@ -81,6 +85,7 @@ impl<T: Clone + 'static> Picker<T> {
             scroll: UniformListScrollHandle::new(),
             width,
             note: SharedString::default(),
+            unused: None,
             _typing: typing,
         }
     }
@@ -88,6 +93,11 @@ impl<T: Clone + 'static> Picker<T> {
     /// A line above the choices: what any of them will do, or why none can be picked.
     pub fn note(mut self, note: impl Into<SharedString>) -> Self {
         self.note = note.into();
+        self
+    }
+
+    pub fn accounts(mut self, unused: Option<usize>) -> Self {
+        self.unused = unused;
         self
     }
 
@@ -174,6 +184,11 @@ impl<T: Clone + 'static> Picker<T> {
 impl<T: Clone + 'static> Render for Picker<T> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let available = window.viewport_size().height - px(AROUND);
+        let available = if self.unused.is_some() {
+            available - px(44.)
+        } else {
+            available
+        };
         let page = ((available / px(ROW)) as usize).clamp(1, VISIBLE);
         let p = cx.palette();
         let field = div()
@@ -262,5 +277,32 @@ impl<T: Clone + 'static> Render for Picker<T> {
                             .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll)),
                     ),
             )
+            .children(self.unused.map(|unused| {
+                div()
+                    .pt(px(4.))
+                    .mt(px(4.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .border_t_1()
+                    .border_color(p.line)
+                    .child(div().t12().text_color(p.text_2).child(match unused {
+                        0 => String::new(),
+                        1 => "1 account is not in use".into(),
+                        n => format!(
+                            "{} are not in use",
+                            crate::format::counted(n as u64, "account")
+                        ),
+                    }))
+                    .child(
+                        button("choose-accounts", "Choose accounts", Look::Ghost, cx)
+                            .debug_selector(|| "choose accounts".into())
+                            .child(keycap("Ctrl+,", cx))
+                            .on_click(
+                                cx.listener(|_, _, _, cx| cx.emit(PickerEvent::ChooseAccounts)),
+                            ),
+                    )
+            }))
     }
 }

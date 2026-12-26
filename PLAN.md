@@ -35,7 +35,7 @@ Each milestone ends with something usable. All seven have landed.
 | # | Delivers | Done when |
 |---|---|---|
 | 0 | Workspace, CI that runs tests and the performance checks, a GPUI window connected to the daemon | The window opens and shows what the daemon knows |
-| 1 | Threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; adding any folder as a project, with the folders where agents worked lately suggested first | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
+| 1 | A first screen that asks which accounts to use and whether to look for projects in their sessions; threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; adding any folder as a project, with the folders where agents worked lately suggested first | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
 | 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
 | 3 | Subagent panel per thread | The subagent tree updates live |
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
@@ -47,7 +47,8 @@ Each milestone ends with something usable. All seven have landed.
 - No list is ever truncated silently. Long lists are virtualized and searchable over the full set.
 - Full access is the default permission mode. Approval UI stays minimal.
 - Accounts are a core concept: an account is an engine plus a home directory, and a thread that moves to another account keeps its conversation.
-- The daemon reads the session files of other tools only for the folder and the time of a session. It imports no conversation.
+- The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
+- Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use. It imports no conversation.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.
 
 ## Performance budgets

@@ -35,6 +35,9 @@ pub struct Account {
     pub home: String,
     /// The home directory is still there.
     pub present: bool,
+    /// Undecided until the person chooses. Older builds used every account they found.
+    #[serde(default = "previously_used")]
+    pub used: Option<bool>,
     /// The one that the agent uses by itself comes first.
     pub models: Vec<Model>,
     /// What the account itself is set to. The first thread that uses it starts from these.
@@ -42,6 +45,16 @@ pub struct Account {
     pub effort: Option<String>,
     /// It hit a usage limit, which resets then.
     pub limited_until: Option<Millis>,
+}
+
+fn previously_used() -> Option<bool> {
+    Some(true)
+}
+
+impl Account {
+    pub fn in_use(&self) -> bool {
+        self.present && self.used == Some(true)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

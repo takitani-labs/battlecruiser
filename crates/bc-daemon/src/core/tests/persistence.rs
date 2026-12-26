@@ -500,6 +500,10 @@ fn a_message_waits_for_another_program_that_writes() {
         ],
     )
     .unwrap();
+    c.ok(Call::Choose {
+        accounts: vec![(A, true)],
+        search: true,
+    });
     c.ok(start());
     let other = Connection::open(&path).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();

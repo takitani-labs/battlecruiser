@@ -125,7 +125,11 @@ fn ten_thousand_small_appends() {
 #[test]
 fn all_folders_and_links() {
     let mut home = Home::new("");
-    let mut w = home.start();
+    fs::create_dir(home.path(".codex")).unwrap();
+    home.write(".codex/auth.json", "{}");
+    let mut cmd = home.command();
+    cmd.env("BATTLECRUISER_CODEX", env!("CARGO_BIN_EXE_fake-codex"));
+    let mut w = home.spawn(cmd);
     let base = home.path("project");
     for i in 0..10000 {
         fs::create_dir(base.join(i.to_string())).unwrap();

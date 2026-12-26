@@ -26,8 +26,13 @@ pub trait Engine: Send + Sync {
     /// Whether an account can go on with a conversation that another account of this agent had.
     fn shares(&self) -> bool;
 
-    /// The accounts under this person's home directory, in the order to show them. Only reads.
+    /// The accounts under this person's home directory, in the order to show them. No file is opened.
     fn accounts(&self, person: &Path) -> Vec<Found>;
+
+    /// The model and effort set in a chosen account.
+    fn settings(&self, _home: &Path) -> (Option<String>, Option<String>) {
+        (None, None)
+    }
 
     /// How to start or resume a session, and the translator for it.
     fn session(&self, spec: Spec) -> Result<Session, Failure>;
@@ -38,9 +43,6 @@ pub struct Found {
     pub home: PathBuf,
     /// Until the agent sends its own list.
     pub models: Vec<Model>,
-    /// What the account itself is set to.
-    pub model: Option<String>,
-    pub effort: Option<String>,
 }
 
 /// No `Debug` here or on `Launch`: the environment can hold tokens.

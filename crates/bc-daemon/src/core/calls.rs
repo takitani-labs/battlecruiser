@@ -48,6 +48,14 @@ fn check_message(prompt: &Prompt) -> Result<(), CallError> {
     Ok(())
 }
 
+fn chosen(accounts: &[Account]) -> Homes {
+    accounts
+        .iter()
+        .filter(|a| a.used == Some(true))
+        .map(|a| (a.engine.clone(), a.home.clone()))
+        .collect()
+}
+
 impl Core {
     pub(super) fn call(&mut self, token: Token, call: Call) -> Sql<()> {
         if let Call::Start { request, was, .. } | Call::Send { request, was, .. } = &call
@@ -105,6 +113,13 @@ impl Core {
                     } => {
                         if account != r.row.config.account {
                             result = Some(Err(error(ErrorCode::OtherAccount)));
+                        } else if r.turn.is_none()
+                            && db::account(&c.db, account)?.is_some_and(|a| a.used != Some(true))
+                        {
+                            result = Some(Err(CallError {
+                                code: ErrorCode::NotFound,
+                                message: "The account of this thread is not in use any more. Choose another one in the window.".into(),
+                            }));
                         } else {
                             c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
                             r.send(c, token.0, request, prompt)?;
@@ -116,18 +131,16 @@ impl Core {
                     Call::Configure { config, .. } => {
                         if r.turn.is_some() {
                             result = Some(Err(error(ErrorCode::Busy)));
+                        } else if let Some(error) = c.unavailable(config.account)? {
+                            result = Some(Err(error));
                         } else if config != r.row.config {
-                            if db::account(&c.db, config.account)?.is_some_and(|a| a.present) {
-                                r.release(c, Outcome::Stopped, false)?;
-                                if config.account != r.row.config.account
-                                    && matches!(r.rest, State::Limited { .. })
-                                {
-                                    r.rest = State::Idle;
-                                }
-                                r.row.config = config;
-                            } else {
-                                result = Some(Err(error(ErrorCode::NotFound)));
+                            r.release(c, Outcome::Stopped, false)?;
+                            if config.account != r.row.config.account
+                                && matches!(r.rest, State::Limited { .. })
+                            {
+                                r.rest = State::Idle;
                             }
+                            r.row.config = config;
                         }
                     }
                     Call::Rename { title, .. } => r.row.title = title,
@@ -157,12 +170,17 @@ impl Core {
                     accounts.iter_mut().for_each(for_phone);
                 }
                 let shell = Shell {
+                    search: if self.is_phone(token.0) {
+                        None
+                    } else {
+                        db::search(&self.db)?
+                    },
                     accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,
                 };
                 self.clients.entry(token.0).or_default().watching = true;
-                self.out.push(Out::Scan);
+                self.out.push(Out::Scan(chosen(&shell.accounts)));
                 if !self.is_phone(token.0) {
                     for thread in self.programs.clone() {
                         let program = ServerMsg::Program { thread, runs: true };
@@ -170,6 +188,40 @@ impl Core {
                     }
                 }
                 Ok(Reply::Shell(shell))
+            }
+            Call::Choose { accounts, search } => {
+                let choices: HashMap<_, _> = accounts.into_iter().collect();
+                let mut accounts = db::accounts(&self.db)?;
+                let known = accounts
+                    .iter()
+                    .filter(|a| choices.contains_key(&a.id))
+                    .count();
+                if known == choices.len() {
+                    for a in &mut accounts {
+                        if let Some(&used) = choices.get(&a.id)
+                            && a.used != Some(used)
+                        {
+                            a.used = Some(used);
+                            if !used {
+                                a.model = None;
+                                a.effort = None;
+                            }
+                            self.update(a.clone())?;
+                        }
+                    }
+                    if db::search(&self.db)? != Some(search) {
+                        self.db.execute("UPDATE setup SET search=?", [search])?;
+                        self.send(self.windows(), ServerMsg::Search(search));
+                    }
+                    self.out.push(Out::Scan(chosen(&accounts)));
+                    Ok(Reply::Done)
+                } else {
+                    Err(error(ErrorCode::NotFound))
+                }
+            }
+            Call::LookForAccounts => {
+                self.out.push(Out::Scan(self.homes()?));
+                Ok(Reply::Done)
             }
             Call::Open { thread } => match self.transcript(thread)? {
                 Some(mut value) => {
@@ -208,9 +260,9 @@ impl Core {
                     .prepare_cached("SELECT path FROM projects WHERE id=?")?
                     .query_row([project.0], |r| r.get::<_, String>(0))
                     .optional()?;
-                if let Some(cwd) = path
-                    && db::account(&self.db, config.account)?.is_some_and(|a| a.present)
-                {
+                if let Some(error) = self.unavailable(config.account)? {
+                    Err(error)
+                } else if let Some(cwd) = path {
                     let (place, message) = ((project, cwd), (was, prompt));
                     if worktree {
                         return self.start_in_worktree(token, request, place, config, message);
@@ -268,8 +320,9 @@ impl Core {
                 self.out.push(Out::List(token, path));
                 return Ok(());
             }
+            Call::Recent if db::search(&self.db)? != Some(true) => Ok(Reply::Recent(vec![])),
             Call::Recent => {
-                self.out.push(Out::Recent(token));
+                self.out.push(Out::Recent(token, self.homes()?));
                 return Ok(());
             }
             Call::AddProject { path } => {
@@ -427,32 +480,51 @@ impl Core {
         Ok(())
     }
 
+    fn unavailable(&self, id: AccountId) -> Sql<Option<CallError>> {
+        Ok(match db::account(&self.db, id)? {
+            Some(a) if a.in_use() => None,
+            Some(a) if a.present => Some(CallError {
+                code: ErrorCode::NotFound,
+                message: "This account is not in use. Choose it under Accounts first.".into(),
+            }),
+            _ => Some(error(ErrorCode::NotFound)),
+        })
+    }
+
+    pub fn homes(&self) -> Sql<Homes> {
+        Ok(chosen(&db::accounts(&self.db)?))
+    }
+
     pub(super) fn accounts(&mut self, found: Vec<Account>) -> Sql<()> {
-        let mut known = db::accounts(&self.db)?;
+        let known = db::accounts(&self.db)?;
         let mut next = known.last().map_or(0, |a| a.id.0);
+        let by_home: HashMap<_, _> = known.iter().map(|a| ((&a.engine, &a.home), a)).collect();
         let mut present = HashSet::new();
         for mut a in found {
-            if let Some(old) = known
-                .iter()
-                .find(|old| old.engine == a.engine && old.home == a.home)
-            {
+            if !present.insert((a.engine.clone(), a.home.clone())) {
+                continue;
+            }
+            if let Some(&old) = by_home.get(&(&a.engine, &a.home)) {
                 a.id = old.id;
+                a.used = old.used;
+                if !a.in_use() {
+                    a.model = None;
+                    a.effort = None;
+                }
                 a.limited_until = old.limited_until;
                 a.models = old.models.clone();
-                present.insert(a.id);
                 if *old == a {
                     continue;
                 }
             } else {
                 next = next.checked_add(1).ok_or(rusqlite::Error::InvalidQuery)?;
                 a.id = AccountId(next);
-                known.push(a.clone());
-                present.insert(a.id);
+                a.used = None;
             }
             self.update(a)?;
         }
         for mut a in known {
-            if a.present && !present.contains(&a.id) {
+            if a.present && !present.contains(&(a.engine.clone(), a.home.clone())) {
                 a.present = false;
                 self.update(a)?;
             }

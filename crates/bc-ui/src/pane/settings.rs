@@ -1,4 +1,4 @@
-use super::{Pane, Setting, Showing, knows::Knows, now};
+use super::{Pane, PaneEvent, Setting, Showing, knows::Knows, now};
 use crate::format::{clock, counted};
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::Store;
@@ -94,6 +94,10 @@ fn normalize(
     fallback
 }
 
+fn in_turn(state: State) -> bool {
+    matches!(state, State::Working | State::Question | State::Approval)
+}
+
 fn choices(
     store: &Store,
     what: Setting,
@@ -116,13 +120,10 @@ fn choices(
     };
     if what == Setting::Account {
         let mut working = std::collections::HashMap::new();
-        for thread in store
-            .threads()
-            .filter(|t| matches!(t.state, State::Working | State::Question | State::Approval))
-        {
+        for thread in store.threads().filter(|t| in_turn(t.state)) {
             *working.entry(thread.config.account).or_insert(0_u64) += 1;
         }
-        let mut accounts: Vec<_> = store.accounts().filter(|a| a.present).collect();
+        let mut accounts: Vec<_> = store.accounts().filter(|a| a.in_use()).collect();
         // Those of one agent stand together.
         accounts.sort_by_cached_key(|a| store.accounts().position(|b| b.agent == a.agent));
         for account in accounts {
@@ -214,7 +215,20 @@ impl Pane {
         let store = self.store.read(cx);
         let local = self.current()?;
         let saved = match self.showing? {
-            Showing::Thread(id) => [Some(&store.thread(id)?.config), None, None, None],
+            Showing::Thread(id) => {
+                let thread = store.thread(id)?;
+                let running = self.conversation(cx).map_or(in_turn(thread.state), |t| {
+                    t.page.turns.last().is_some_and(|turn| turn.end.is_none())
+                });
+                if running
+                    && store
+                        .account(thread.config.account)
+                        .is_some_and(|a| a.present)
+                {
+                    return Some(thread.config.clone());
+                }
+                [Some(&thread.config), None, None, None]
+            }
             Showing::New(id) => [
                 local.chosen.as_ref(),
                 local.kept.as_ref(),
@@ -224,11 +238,11 @@ impl Pane {
         };
         let mut saved = saved.into_iter().flatten().peekable();
         let first = saved.peek().copied();
-        let present = |c: &&Config| store.account(c.account).is_some_and(|a| a.present);
-        if let Some(config) = saved.find(present) {
+        let in_use = |c: &&Config| store.account(c.account).is_some_and(|a| a.in_use());
+        if let Some(config) = saved.find(in_use) {
             return Some(config.clone());
         }
-        let mut accounts = store.accounts().filter(|a| a.present);
+        let mut accounts = store.accounts().filter(|a| a.in_use());
         let only = accounts.next()?;
         accounts
             .next()
@@ -371,6 +385,17 @@ impl Pane {
             _ => None,
         });
         let choices = choices(store, what, base, disabled, now());
+        if what == Setting::Account && choices.is_empty() && store.accounts().any(|a| a.present) {
+            self.close_picker(window, cx);
+            cx.emit(PaneEvent::ChooseAccounts);
+            return;
+        }
+        let unused = (what == Setting::Account).then(|| {
+            store
+                .accounts()
+                .filter(|a| a.present && !a.in_use())
+                .count()
+        });
         let current = choices
             .iter()
             .position(|row| Some(&row.value) == config.as_ref())
@@ -380,12 +405,17 @@ impl Pane {
             Setting::Model => ("Model", 320.),
             Setting::Effort => ("Effort", 320.),
         };
-        let picker =
-            cx.new(|cx| Picker::new(title, width, choices, current, window, cx).note(note.clone()));
+        let picker = cx.new(|cx| {
+            Picker::new(title, width, choices, current, window, cx)
+                .note(note.clone())
+                .accounts(unused)
+        });
         let events = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             this.focus_composer(window, cx);
-            if let PickerEvent::Picked(value) = event {
-                this.configure(value.clone(), false, window, cx);
+            match event {
+                PickerEvent::Picked(value) => this.configure(value.clone(), false, window, cx),
+                PickerEvent::ChooseAccounts => cx.emit(PaneEvent::ChooseAccounts),
+                PickerEvent::Closed => {}
             }
             cx.notify();
         });
@@ -410,7 +440,7 @@ impl Pane {
     ) {
         let Some(place) = self.place() else { return };
         let store = self.store.read(cx);
-        let Some(account) = store.account(config.account).filter(|a| a.present) else {
+        let Some(account) = store.account(config.account).filter(|a| a.in_use()) else {
             return;
         };
         if self.running(cx)

@@ -123,9 +123,13 @@ impl AddProject {
         if !self.searching {
             return;
         }
-        if self.field.read(cx).value().is_empty() && !self.searches("", cx) {
-            let base = self.base.clone();
-            return self.go(&base, window, cx);
+        let text = self.field.read(cx).value();
+        if !self.searches(&text, cx) {
+            if text.is_empty() {
+                let base = self.base.clone();
+                return self.go(&base, window, cx);
+            }
+            return self.search(&text, cx);
         }
         let moved = self.cursor.is_some_and(|row| row > 0);
         self.refilter();

@@ -28,6 +28,8 @@ actions!(
         PreviousPart,
         ShowKeys,
         ShowPhone,
+        ChooseAccounts,
+        UseAccounts,
         /// In a list: move, and act on the row.
         Up,
         Left,
@@ -99,6 +101,7 @@ pub(crate) mod context {
     pub const PICKER: &str = "Picker";
     pub const RENAME: &str = "Rename";
     pub const VERSION: &str = "Version";
+    pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
@@ -213,6 +216,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
         KeyBinding::new("ctrl-/", ShowKeys, global),
+        KeyBinding::new("ctrl-,", ChooseAccounts, Some("!Terminal")),
         KeyBinding::new("ctrl-shift-p", ShowPhone, Some("!Picker")),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
     ]);
@@ -340,6 +344,7 @@ pub fn bind(cx: &mut App) {
         context::PANEL,
         context::PICKER,
         context::ADD_PROJECT,
+        context::ACCOUNTS,
     ] {
         let field = field(around);
         cx.bind_keys([
@@ -365,6 +370,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", Pick, Some(&rename)),
         KeyBinding::new("escape", Back, Some(&rename)),
     ]);
+    for part in [context::ACCOUNTS, &field(context::ACCOUNTS)] {
+        cx.bind_keys([KeyBinding::new("ctrl-enter", UseAccounts, Some(part))]);
+    }
     let path = field(context::ADD_PROJECT);
     cx.bind_keys([
         KeyBinding::new("tab", Descend, Some(&path)),
@@ -397,6 +405,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("F6", "Focus the next part, but not from a shell"),
             ("Shift+F6", "Focus the previous part, but not from a shell"),
             ("Ctrl+/", "Show keys"),
+            ("Ctrl+,", "Choose accounts"),
             ("Ctrl+Shift+P", "Phone"),
             ("Delete", "Forget the chosen phone"),
             ("Esc", "Close or go back"),
@@ -474,6 +483,18 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Esc", "Return to the files"),
             ("Ctrl+R", "Read the changes again"),
             ("Ctrl+C", "Copy the path, diff or selection"),
+        ],
+    ),
+    (
+        "Accounts",
+        &[
+            ("Up, Down", "Previous or next row"),
+            ("PageUp, PageDown", "Move one page"),
+            ("Enter", "Tick or untick the row"),
+            ("Tab", "Next control"),
+            ("Space, Enter", "Press the focused button"),
+            ("Ctrl+Enter", "Use the chosen accounts"),
+            ("Esc", "Close without saving"),
         ],
     ),
     (

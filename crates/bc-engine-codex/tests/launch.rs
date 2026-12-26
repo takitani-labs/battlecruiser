@@ -12,6 +12,24 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 #[test]
+fn discovery_leaves_the_settings_file_unread() {
+    let person = tempfile::tempdir().unwrap();
+    let home = person.path().join(".codex");
+    fs::create_dir(&home).unwrap();
+    fs::write(home.join("auth.json"), "{}").unwrap();
+    let path = home.join("config.toml");
+    fs::write(&path, r#"model = "one""#).unwrap();
+    let file = fs::File::open(&path).unwrap();
+    let before = std::time::SystemTime::UNIX_EPOCH;
+    file.set_times(fs::FileTimes::new().set_accessed(before))
+        .unwrap();
+    let found = Codex.accounts(person.path());
+    assert_eq!(found.len(), 1);
+    assert_eq!(file.metadata().unwrap().accessed().unwrap(), before);
+    assert_eq!(Codex.settings(&found[0].home).0.as_deref(), Some("one"));
+}
+
+#[test]
 fn accounts_are_the_signed_in_homes_in_order_and_the_default_one_once() {
     let home = tempfile::tempdir().unwrap();
     let person = home.path();
@@ -47,7 +65,8 @@ TOKEN = "secret"
         accounts
             .map(|a| {
                 assert!(a.models.is_empty());
-                (a.name, a.home, a.model, a.effort)
+                let (model, effort) = Codex.settings(&a.home);
+                (a.name, a.home, model, effort)
             })
             .collect::<Vec<_>>()
     };

@@ -130,3 +130,17 @@ fn accounts_stand_with_their_agent_and_are_found_by_either_word(cx: &mut TestApp
         }
     });
 }
+
+#[gpui::test]
+fn the_account_list_leaves_out_declined_and_undecided_accounts(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.accounts[0].used = None;
+    data.accounts[1].used = Some(false);
+    data.accounts[2].present = true;
+    let store = cx.new(|cx| Store::fake(data, cx).0);
+    store.read_with(cx, |store, _| {
+        let rows = choices(store, Setting::Account, Some(&config(1)), false, 0);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].value.account, AccountId(3));
+    });
+}

@@ -9,6 +9,24 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 #[test]
+fn discovery_leaves_the_settings_file_unread() {
+    let person = tempfile::tempdir().unwrap();
+    let home = person.path().join(".claude");
+    fs::create_dir(&home).unwrap();
+    fs::write(home.join(".credentials.json"), "{}").unwrap();
+    let path = home.join("settings.json");
+    fs::write(&path, r#"{"model":"one"}"#).unwrap();
+    let file = fs::File::open(&path).unwrap();
+    let before = std::time::SystemTime::UNIX_EPOCH;
+    file.set_times(fs::FileTimes::new().set_accessed(before))
+        .unwrap();
+    let found = Claude.accounts(person.path());
+    assert_eq!(found.len(), 1);
+    assert_eq!(file.metadata().unwrap().accessed().unwrap(), before);
+    assert_eq!(Claude.settings(&found[0].home).0.as_deref(), Some("one"));
+}
+
+#[test]
 fn discovery_includes_links_and_unreadable_settings_in_account_order() {
     let home = tempfile::tempdir().unwrap();
     let person = home.path();
@@ -44,13 +62,16 @@ fn discovery_includes_links_and_unreadable_settings_in_account_order() {
     assert_eq!(accounts[0].home, profiles.join("linked"));
     assert_eq!(accounts[6].home, default);
     for i in [0, 1, 2, 5, 6] {
-        assert_eq!(accounts[i].model, None);
-        assert_eq!(accounts[i].effort, None);
+        assert_eq!(Claude.settings(&accounts[i].home), (None, None));
     }
-    assert_eq!(accounts[3].model.as_deref(), Some("haiku"));
-    assert_eq!(accounts[3].effort.as_deref(), Some("high"));
-    assert_eq!(accounts[4].model, None);
-    assert_eq!(accounts[4].effort.as_deref(), Some("low"));
+    assert_eq!(
+        Claude.settings(&accounts[3].home),
+        (Some("haiku".into()), Some("high".into()))
+    );
+    assert_eq!(
+        Claude.settings(&accounts[4].home),
+        (None, Some("low".into()))
+    );
     assert_eq!(
         accounts[0]
             .models

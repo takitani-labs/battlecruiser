@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 pub enum Call {
     /// `Shell`, then every change to an account, a project, a thread or a draft, until the socket closes.
     Watch,
+    /// `Done`. Accounts left out keep their choice.
+    Choose {
+        accounts: Vec<(AccountId, bool)>,
+        search: bool,
+    },
+    /// `Done` at once. Changes follow as `Account`.
+    LookForAccounts,
 
     /// `Opened` with the newest turns, then every `Change`, `Append` and `Subagents` of the thread, until `Close`.
     /// A subagent opens like a thread: `Subagent::thread`.
@@ -180,6 +187,8 @@ pub enum ErrorCode {
 /// Complete lists, in no particular order.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Shell {
+    /// Whether to suggest projects from sessions. None until the first choice.
+    pub search: Option<bool>,
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,
     pub threads: Vec<Thread>,

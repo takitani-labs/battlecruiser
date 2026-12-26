@@ -45,6 +45,7 @@ impl Showing {
 }
 
 pub enum PaneEvent {
+    ChooseAccounts,
     /// The window did not close. The reason stands in the composer.
     Refused,
     Started(ThreadId),
@@ -486,6 +487,13 @@ impl Pane {
         self.sync_settings(window, cx);
         self.sync_status(cx);
         cx.notify();
+    }
+
+    pub fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.is_some() {
+            self.focus_composer(window, cx);
+            cx.notify();
+        }
     }
 
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {

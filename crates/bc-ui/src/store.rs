@@ -21,6 +21,7 @@ pub struct Store {
     /// The first snapshot is here. Losing the connection keeps what it said.
     known: bool,
     accounts: BTreeMap<AccountId, Account>,
+    search: Option<bool>,
     projects: BTreeMap<ProjectId, Project>,
     tints: HashMap<ProjectId, usize>,
     several: bool,
@@ -103,6 +104,10 @@ impl fmt::Display for CallFailed {
     }
 }
 
+fn chosen(a: &Account) -> Option<AccountId> {
+    (a.used == Some(true)).then_some(a.id)
+}
+
 impl Store {
     /// Find the daemon (including reading its build) on the worker that connects to it.
     pub fn new(daemon: impl FnOnce() -> Daemon + Send + 'static, cx: &mut Context<Self>) -> Self {
@@ -144,6 +149,7 @@ impl Store {
             threads: HashMap::new(),
             programs: HashSet::new(),
             recent: None,
+            search: None,
             open: HashMap::new(),
             send: None,
             waiting: BTreeMap::new(),
@@ -161,6 +167,14 @@ impl Store {
     /// `false` until the first snapshot: an empty list means nothing before it.
     pub fn is_known(&self) -> bool {
         self.known
+    }
+
+    pub(crate) fn waiting_for_watch(&self) -> bool {
+        self.waiting.values().any(|w| matches!(w, Waiting::Watch))
+    }
+
+    pub fn search(&self) -> Option<bool> {
+        self.search
     }
 
     /// In the order they were found, which is also the order of their ids.
@@ -248,12 +262,23 @@ impl Store {
 
     /// Where agents worked lately, as of the last look.
     pub(crate) fn recent(&self) -> Option<&[Recent]> {
-        self.recent.as_deref()
+        if self.search == Some(true) {
+            self.recent.as_deref()
+        } else {
+            Some(&[])
+        }
     }
 
     /// `StoreEvent::Recent` says when it is done.
     pub(crate) fn look_for_projects(&mut self) {
-        self.ask(Call::Recent, Waiting::Recent);
+        if self.search == Some(true) {
+            self.ask(Call::Recent, Waiting::Recent);
+        }
+    }
+
+    fn reset_recent(&mut self) {
+        self.waiting.retain(|_, w| !matches!(w, Waiting::Recent));
+        self.recent = None;
     }
 
     /// `StoreEvent::Draft` brings the answer. `false`: there is no connection, so none comes.
@@ -345,6 +370,12 @@ impl Store {
             };
             changed.extend(what);
         }
+        if changed.contains(&StoreEvent::Accounts) {
+            self.name_again();
+        }
+        if changed.contains(&StoreEvent::Recent) && self.recent.is_none() {
+            self.look_for_projects();
+        }
         for event in [
             StoreEvent::Link,
             StoreEvent::Accounts,
@@ -369,9 +400,19 @@ impl Store {
         cx: &mut Context<Self>,
     ) -> Option<StoreEvent> {
         match msg {
+            ServerMsg::Search(search) => {
+                self.search = Some(search);
+                self.reset_recent();
+                Some(StoreEvent::Recent)
+            }
             ServerMsg::Account(account) => {
+                if self.search == Some(true)
+                    && chosen(&account) != self.accounts.get(&account.id).and_then(chosen)
+                {
+                    self.reset_recent();
+                    changed.push(StoreEvent::Recent);
+                }
                 self.accounts.insert(account.id, account);
-                self.name_again();
                 Some(StoreEvent::Accounts)
             }
             ServerMsg::Project(project) => {
@@ -421,10 +462,7 @@ impl Store {
             ServerMsg::Reply { id, result } => {
                 match (self.waiting.remove(&id)?, result) {
                     (Waiting::Watch, Ok(Reply::Shell(shell))) => {
-                        self.replace(shell);
-                        if self.recent.is_none() {
-                            self.look_for_projects();
-                        }
+                        self.replace(shell, changed);
                         changed.extend([StoreEvent::Accounts, StoreEvent::Projects]);
                         return Some(StoreEvent::Threads);
                     }
@@ -463,12 +501,21 @@ impl Store {
         }
     }
 
-    fn replace(&mut self, shell: Shell) {
-        self.accounts = shell.accounts.into_iter().map(|a| (a.id, a)).collect();
+    fn replace(&mut self, shell: Shell, changed: &mut Vec<StoreEvent>) {
+        let accounts: BTreeMap<_, _> = shell.accounts.into_iter().map(|a| (a.id, a)).collect();
+        let before = self.accounts.values().filter_map(chosen);
+        let after = accounts.values().filter_map(chosen);
+        if self.search != shell.search
+            || (shell.search == Some(true) && (self.recent.is_none() || before.ne(after)))
+        {
+            self.reset_recent();
+            changed.push(StoreEvent::Recent);
+        }
+        self.search = shell.search;
+        self.accounts = accounts;
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
         self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();
         self.known = true;
-        self.name_again();
     }
 
     fn with_open<R>(
@@ -664,9 +711,11 @@ impl Store {
         let (id, call) = next_call(&sent);
         assert_eq!(call, Call::Watch);
         store.reply(id, Ok(Reply::Shell(shell)), cx);
-        let (id, call) = next_call(&sent);
-        assert_eq!(call, Call::Recent);
-        store.reply(id, Ok(Reply::Recent(vec![])), cx);
+        if store.search == Some(true) {
+            let (id, call) = next_call(&sent);
+            assert_eq!(call, Call::Recent);
+            store.reply(id, Ok(Reply::Recent(vec![])), cx);
+        }
         (store, sent)
     }
 

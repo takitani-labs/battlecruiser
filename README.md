@@ -25,6 +25,8 @@ battlecruiser
 
 Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecruiser`. Set `BATTLECRUISER_HOME` to use a separate directory for the window and daemon. Accounts come from the folders where the agents keep their sign-in, such as `~/.claude` and `~/.codex`. More accounts of one agent are found in `~/.claude-profiles/*`, `~/.codex-profiles/*` and `~/.kimi-code-profiles/*`.
 
+The first window asks which accounts to use and whether to suggest projects from their sessions. Both choices start empty. Press `Ctrl+,` to open Accounts again. New accounts wait there until you choose them.
+
 Closing the window leaves the agents running. Close all windows before running `battlecruiserd stop` so they do not restart the daemon. Use `battlecruiserd stop --if-idle` to leave active work alone.
 
 ## Trying a build beside the installed one
@@ -35,7 +37,7 @@ Give the build a directory of its own:
 BATTLECRUISER_HOME=$HOME/battlecruiser-trial target/release/battlecruiser
 ```
 
-It has its own threads, but the accounts and the projects are the real ones: its agents use your quota and change your files. To stop it, close its windows and run
+An empty trial directory starts with its own account choices and threads. The first window asks which accounts to use. Once you choose them, their agents use your quota and can change your files. To stop it, close its windows and run
 
 ```sh
 BATTLECRUISER_HOME=$HOME/battlecruiser-trial target/release/battlecruiserd stop

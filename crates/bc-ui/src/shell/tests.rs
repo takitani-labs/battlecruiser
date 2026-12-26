@@ -40,6 +40,7 @@ pub(super) fn project(i: i64, name: &str) -> Project {
 
 pub(super) fn snapshot(n: i64) -> Snapshot {
     Snapshot {
+        search: Some(true),
         threads: (1..=n).map(thread).collect(),
         projects: vec![project(1, "café"), project(2, "zebra"), project(3, "empty")],
         accounts: vec![Account {
@@ -49,6 +50,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             engine: "claude".into(),
             agent: "Claude".into(),
             shares: true,
+            used: Some(true),
             present: true,
             models: vec![],
             model: None,

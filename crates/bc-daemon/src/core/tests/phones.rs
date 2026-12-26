@@ -541,3 +541,33 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
     assert_eq!((state.access, state.paired.len()), (Access::Off, 0));
     assert_eq!(c.current().page.items.len(), 2);
 }
+
+#[test]
+fn only_windows_choose_accounts_or_hear_about_search() {
+    let mut c = on();
+    let [token, _] = c.paired();
+    let phone = c.who(&token).unwrap().phone.0;
+    assert!(c.hello(50, phone));
+    c.ok(Call::Watch);
+    let ask = |c: &mut Core, call| reply(c.apply(Input::Call(Token(50, 1), call)), 1);
+    let Reply::Shell(snapshot) = ask(&mut c, Call::Watch).unwrap() else {
+        panic!()
+    };
+    assert_eq!(snapshot.search, None);
+    let choose = Call::Choose {
+        accounts: vec![(A, false)],
+        search: false,
+    };
+    for call in [choose.clone(), Call::LookForAccounts] {
+        assert_eq!(ask(&mut c, call).unwrap_err().code, ErrorCode::Denied);
+    }
+    let out = c.call_as(1, choose);
+    let heard: Vec<_> = out
+        .iter()
+        .filter_map(|o| match o {
+            Out::Send(to, msg) if matches!(**msg, ServerMsg::Search(false)) => Some(to.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(heard, [vec![1]]);
+}

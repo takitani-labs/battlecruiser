@@ -303,3 +303,42 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
     assert_eq!(encode(&message), line.as_bytes());
     assert_eq!(serde_json::from_str::<ClientMsg>(line).unwrap(), message);
 }
+
+#[test]
+fn account_choices_survive_storage_and_the_wire() {
+    assert_eq!(PROTO, 7);
+    let old = serde_json::json!({
+        "id": 4, "name":"work", "engine":"claude", "home":"/work",
+        "present":true, "models":[]
+    });
+    let mut account: Account = serde_json::from_value(old).unwrap();
+    assert!(account.in_use());
+    account.present = false;
+    assert!(!account.in_use());
+    account.present = true;
+    for used in [None, Some(false), Some(true)] {
+        account.used = used;
+        let stored = serde_json::to_value(&account).unwrap();
+        assert_eq!(stored.get("used"), Some(&serde_json::json!(used)));
+        let back: Account = serde_json::from_value(stored).unwrap();
+        assert_eq!(back.used, used);
+        assert_eq!(back.in_use(), used == Some(true));
+    }
+    for call in [
+        Call::Choose {
+            accounts: vec![(account.id, false)],
+            search: true,
+        },
+        Call::LookForAccounts,
+    ] {
+        assert_eq!(
+            serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
+            call
+        );
+    }
+    let msg = ServerMsg::Search(false);
+    assert_eq!(
+        serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
+        msg
+    );
+}

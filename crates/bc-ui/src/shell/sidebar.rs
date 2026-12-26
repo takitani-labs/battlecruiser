@@ -132,6 +132,10 @@ impl Shell {
         let p = cx.palette();
         let store = self.store.read(cx);
         let bare = store.projects().next().is_none();
+        let new = store
+            .accounts()
+            .filter(|a| store.search().is_some() && a.present && a.used.is_none())
+            .count();
         let list = self.threads.read(cx);
         let body = div().flex_1().min_h_0().map(|d| {
             let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
@@ -210,6 +214,18 @@ impl Shell {
             .child(kept(&self.bars.heading, BAR, cx))
             .child(self.search(window, cx))
             .child(body)
+            .when(new > 0, |d| {
+                d.child(
+                    action("new-accounts", Look::Ghost, cx)
+                        .debug_selector(|| "new accounts".into())
+                        .mx(px(8.))
+                        .mb(px(4.))
+                        .justify_start()
+                        .child(icon("icons/circle-user.svg", 16., p.text_2))
+                        .child(crate::format::counted(new as u64, "new account"))
+                        .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
+                )
+            })
             .child(kept(&self.bars.footer, BAR, cx))
     }
 }

@@ -64,6 +64,7 @@ pub(super) fn shell() -> Shell {
         engine: "claude".into(),
         agent: "Claude".into(),
         shares: true,
+        used: Some(true),
         present: id != 3,
         models: vec![
             Model {
@@ -84,6 +85,7 @@ pub(super) fn shell() -> Shell {
         limited_until: None,
     };
     Shell {
+        search: Some(true),
         accounts: vec![
             account(1, "client-max"),
             account(2, "team-max"),

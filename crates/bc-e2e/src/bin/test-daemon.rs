@@ -24,8 +24,6 @@ impl Engine for Test {
                 home.is_dir().then(|| Found {
                     name: name.into(),
                     home,
-                    model: None,
-                    effort: None,
                     models: vec![],
                 })
             })
