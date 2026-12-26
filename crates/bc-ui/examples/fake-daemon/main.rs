@@ -90,8 +90,10 @@ fn main() -> std::io::Result<()> {
         std::process::exit(1);
     };
     let has = |name: &str| args.iter().any(|a| a == name);
+    // One of them is continued from a session.
+    let threads = number("--threads").unwrap_or(40);
     let mut world = data::world(
-        number("--threads").unwrap_or(40),
+        threads - usize::from(threads > 1),
         number("--rows").unwrap_or(400),
         number("--folders").unwrap_or(0),
         number("--subagents").unwrap_or(100),
