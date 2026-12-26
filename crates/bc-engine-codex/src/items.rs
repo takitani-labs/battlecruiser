@@ -296,6 +296,7 @@ impl Items {
                 text,
                 total: None,
                 file: None,
+                picture: None,
             }]),
         });
     }

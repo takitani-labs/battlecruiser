@@ -24,6 +24,7 @@ pub(super) fn markdown(text: &str) -> NewPart {
         text: text.into(),
         total: None,
         file: None,
+        picture: None,
     }
 }
 

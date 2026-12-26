@@ -1,4 +1,5 @@
 mod output;
+mod pictures;
 
 use crate::support::*;
 use crate::{preparing, text};

@@ -88,7 +88,8 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessi
 			(items.some(({ content }) => content.thinking) && !(completed && answer)) ||
 			calls.some((item) => completed || (isCall(item) && item.status !== "running"));
 		const label = `${ENDED[outcome] ?? "Ended after"} ${took(elapsed)}`;
-		const detail = calls.length ? counted(calls.length, "call") : "";
+		const seen = calls.flatMap(pictures).length;
+		const detail = [calls.length && counted(calls.length, "call"), seen && counted(seen, "picture")].filter(Boolean).join(", ");
 		if (work) folded = !add(`w${id}`, "fold", { label, detail, failed: failures(items) });
 		else if (outcome === "stopped") add(`w${id}`, "said", { text: label });
 	}
@@ -123,11 +124,24 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessi
 
 const WORDS = { command: "command", read: "file", edit: "edit", search: "search", fetch: "page", agent: "agent", other: "other call" };
 
+/** The pictures that came with the result of a call. */
+export const pictures = ({ parts }) => parts.flatMap(({ picture }) => picture ?? []);
+
+/** One of them in words, for they show in the window only. */
+export function described({ kept: { Ok: one, Err: why }, file }) {
+	const name = ["Picture", file?.split("/").at(-1)].filter(Boolean).join(" ");
+	if (!one) return `${name}: ${why}`;
+	const size = one.width && one.height ? `, ${one.width} x ${one.height}` : "";
+	return `${name}${size}, ${bytes(one.bytes)}`;
+}
+
 function summary(group) {
-	const kinds = Map.groupBy(group, ({ content }) => (content.tool.kind in WORDS ? content.tool.kind : "other"));
+	const seen = group.flatMap(pictures).length;
+	const others = group.filter((item) => item.content.tool.kind !== "read" || !pictures(item).length);
+	const kinds = Map.groupBy(others, ({ content }) => (content.tool.kind in WORDS ? content.tool.kind : "other"));
 	const some = Object.keys(WORDS).filter((kind) => kinds.has(kind));
 	const word = (kind) => counted(kinds.get(kind).length, WORDS[kind]).replace("searchs", "searches");
-	return some.map((kind) => word(kind) + (kind === "read" ? " read" : "")).join(", ");
+	return [...some.map((kind) => word(kind) + (kind === "read" ? " read" : "")), ...(seen ? [counted(seen, "picture")] : [])].join(", ");
 }
 
 // Why a turn failed: a title, what to do, and what a program said. `it` has who, when and for how long.

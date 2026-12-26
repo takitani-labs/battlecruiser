@@ -115,9 +115,10 @@ impl Shell {
                     let tab = this.panel.tab().filter(|_| this.beside(window).is_some());
                     this.show_tab(tab, window, cx);
                 }
-                PaneEvent::Pictures(photos, index) => {
-                    this.pictures(photos.clone(), *index, window, cx)
+                PaneEvent::Pictures(shots, at) => {
+                    this.pictures(shots.clone(), *at, None, window, cx)
                 }
+                PaneEvent::Picture(item, index) => this.show_picture(*item, *index, window, cx),
                 PaneEvent::Subagent(id) => this.open_subagent(*id, window, cx),
             }),
             cx.subscribe(&store, |this, store, event, cx| {
@@ -501,6 +502,9 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::ChooseAccounts, w, cx| s.choose_accounts(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
+        .on_action(
+            cx.listener(|s, one: &keys::ShowPicture, w, cx| s.show_picture(one.0, one.1, w, cx)),
+        )
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {

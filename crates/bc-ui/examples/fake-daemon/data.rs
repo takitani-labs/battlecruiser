@@ -1,6 +1,6 @@
 mod codex;
 
-use crate::{World, changes, now, phones::Door, pictures::sample};
+use crate::{World, albums, changes, now, phones::Door, pictures::sample};
 use bc_proto::*;
 use std::collections::HashMap;
 
@@ -152,6 +152,7 @@ pub fn parts(all: &[(Format, String)]) -> Vec<Part> {
             bytes,
             total: bytes,
             file: None,
+            picture: None,
         }
     };
     all.iter().map(part).collect()
@@ -165,21 +166,21 @@ pub fn talks(sessions: &mut Vec<AccountId>, account: AccountId, all: &[Account])
 }
 
 /// Writes one thread, with ids that only grow.
-struct Pen<'a> {
+pub struct Pen<'a> {
     world: &'a mut World,
-    page: Page,
+    pub page: Page,
     live: Live,
-    at: Millis,
+    pub at: Millis,
     account: AccountId,
     subagents: Vec<Subagent>,
 }
 
 impl Pen<'_> {
-    fn turn(&mut self, text: &str) {
+    pub fn turn(&mut self, text: &str) {
         self.message(text, vec![]);
     }
 
-    fn message(&mut self, text: &str, pictures: Vec<Picture>) {
+    pub fn message(&mut self, text: &str, pictures: Vec<Picture>) {
         let prompt = Prompt {
             text: text.into(),
             pictures,
@@ -199,7 +200,7 @@ impl Pen<'_> {
         }
     }
 
-    fn end(&mut self, outcome: Outcome) {
+    pub fn end(&mut self, outcome: Outcome) {
         let end = End {
             at: self.at,
             outcome,
@@ -233,11 +234,11 @@ impl Pen<'_> {
         id
     }
 
-    fn text(&mut self, text: &str) {
+    pub fn text(&mut self, text: &str) {
         self.item(Content::Text(text.into()), Status::Done, 3 * SECOND);
     }
 
-    fn call(&mut self, tool: Tool, status: Status, took: Millis, bodies: &[(Format, String)]) {
+    pub fn call(&mut self, tool: Tool, status: Status, took: Millis, bodies: &[(Format, String)]) {
         let id = self.item(Content::Tool(tool), status, took);
         if let Some(item) = self.page.items.last_mut() {
             item.parts = parts(bodies);
@@ -246,7 +247,7 @@ impl Pen<'_> {
         self.world.bodies.insert(id, texts);
     }
 
-    fn command(&mut self, label: &str, command: &str, output: &str) {
+    pub fn command(&mut self, label: &str, command: &str, output: &str) {
         let bodies = [
             (Format::Command, command.into()),
             (Format::Output, output.into()),
@@ -255,7 +256,7 @@ impl Pen<'_> {
         self.call(call, Status::Done, 1700, &bodies);
     }
 
-    fn read(&mut self, file: &str, lines: u32) {
+    pub fn read(&mut self, file: &str, lines: u32) {
         let text: String = (1..=lines)
             .map(|n| format!("value_{n} = compute({n})\n"))
             .collect();
@@ -291,7 +292,7 @@ impl Pen<'_> {
         self.call(call, Status::Failed, 12 * SECOND, &bodies);
     }
 
-    fn edit(&mut self) {
+    pub fn edit(&mut self) {
         let mut call = tool(
             "Edit",
             ToolKind::Edit,
@@ -381,10 +382,12 @@ impl Pen<'_> {
         for turn in &self.page.turns {
             talks(&mut live.sessions, turn.account, &self.world.accounts);
         }
+        let albums = albums::list(&self.page, &self.subagents, &self.world.transcripts);
         let transcript = Transcript {
             page: self.page,
             live,
             subagents: self.subagents,
+            albums,
         };
         self.world.transcripts.insert(thread, transcript);
     }
@@ -450,6 +453,7 @@ pub fn world(
     rows: usize,
     folders: usize,
     subagents: usize,
+    shots: usize,
     bare: bool,
     agents: bool,
 ) -> World {
@@ -490,6 +494,8 @@ pub fn world(
         drafts: HashMap::new(),
         shells: crate::shells::some(),
         pictures: HashMap::new(),
+        small: HashMap::new(),
+        shots,
         last_id: threads.max(1000) as i64,
         folders,
         subagents,
@@ -625,6 +631,14 @@ pub fn world(
             Some((title, project, account, state, ago, unseen)) => {
                 (title.to_string(), *project, *account, *state, *ago, *unseen)
             }
+            None if id == albums::SHOTS => (
+                "Photograph every screen of the app".into(),
+                6,
+                0,
+                State::Idle,
+                50 * MINUTE,
+                false,
+            ),
             None => {
                 let what = ["Split", "Rename", "Speed up", "Explain", "Remove"][i % 5];
                 let title = format!("{what} the {} step number {i}", NAMES[i % 7]);
@@ -872,6 +886,7 @@ fn write(
                 pen.text("I will check the layout.");
                 pen.end(Outcome::Completed);
             }
+            albums::every_state(&mut pen);
         }
         9 => {
             let failures = [
@@ -987,6 +1002,11 @@ fn write(
         12 => check_the_site(&mut pen, since),
         13 => go_through_the_archive(&mut pen, since),
         14..=20 if agents => codex::write(&mut pen, id),
+        _ if id == albums::SHOTS => {
+            pen.at = since - 9 * HOUR;
+            let shots = pen.world.shots;
+            albums::many(&mut pen, shots);
+        }
         n => {
             pen.turn(&format!("Look at step number {n}."));
             pen.command(
@@ -1075,6 +1095,9 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
             for n in 0..7 {
                 pen.read(&format!("guide_{n}.md"), 120);
                 pen.edit();
+            }
+            for n in 9010..9014 {
+                pen.photograph(n);
             }
         },
     );

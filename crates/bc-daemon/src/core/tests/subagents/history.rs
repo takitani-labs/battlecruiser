@@ -42,7 +42,7 @@ impl Walk {
     }
 
     fn receive(&mut self, out: Vec<Out>) {
-        let mut lists = HashSet::new();
+        let (mut lists, mut albums) = (HashSet::new(), HashSet::new());
         for action in out {
             match action {
                 Out::Start(..) => self.process = Process::Up,
@@ -75,6 +75,11 @@ impl Walk {
                                 assert!(lists.insert(client), "one push for each batch");
                                 let t = self.windows.get_mut(&open(news.thread)).unwrap();
                                 news.apply(&mut t.subagents);
+                            }
+                            ServerMsg::Albums(news) => {
+                                assert!(albums.insert(client), "one push for each batch");
+                                let t = self.windows.get_mut(&open(news.thread)).unwrap();
+                                news.apply(&mut t.albums);
                             }
                             _ => {}
                         }
@@ -116,6 +121,7 @@ impl Walk {
             text: text.into(),
             total: None,
             file: None,
+            picture: None,
         };
         let status = match self.random(5) {
             0 | 1 => Status::Running,

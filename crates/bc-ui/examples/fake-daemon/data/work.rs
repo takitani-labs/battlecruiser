@@ -196,6 +196,7 @@ impl Pen<'_> {
             bytes: 0,
             total: 0,
             file: Some(file(id)),
+            picture: None,
         };
         let mut line = String::new();
         match output {

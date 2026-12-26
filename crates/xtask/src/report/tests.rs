@@ -7,7 +7,9 @@ const LOG: &str = r#"{"step":"key","draws":1,"p50_ms":1.2,"p95_ms":1.2,"max_ms":
 {"step":"load","thread":10,"items":10002,"threads":1000}
 {"step":"scroll","draws":300,"p50_ms":1.5,"p95_ms":3.3,"max_ms":5.0}
 {"step":"send","draws":180,"p50_ms":1.5,"p95_ms":3.4,"max_ms":6.0}
-{"step":"paste","ms":40.5}"#;
+{"step":"paste","ms":40.5}
+{"step":"key","draws":2,"p50_ms":1.2,"p95_ms":1.2,"max_ms":1.2}
+{"step":"scroll","draws":301,"p50_ms":1.5,"p95_ms":3.7,"max_ms":7.0}"#;
 
 fn launch(software: bool, first_frame_ms: f64, window_mb: f64, daemon_mb: f64) -> Launch {
     Launch {
@@ -65,6 +67,7 @@ fn frame_lists_keep_both_directions_and_require_the_whole_workload() {
             ("sidebar_up", 200, Some(3.2)),
             ("thread", 300, Some(3.3)),
             ("stream", 180, Some(3.4)),
+            ("pictures", 301, Some(3.7)),
             ("idle", 0, None)
         ]
     );
@@ -133,6 +136,7 @@ fn only_idle_can_have_no_draws() {
         (3, "sidebar up"),
         (5, "thread"),
         (6, "send"),
+        (9, "pictures"),
     ] {
         let mut lines: Vec<_> = LOG.lines().map(str::to_owned).collect();
         let mut empty: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();

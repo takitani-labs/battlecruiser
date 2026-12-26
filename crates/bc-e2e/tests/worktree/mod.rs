@@ -98,6 +98,7 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
             bytes: hunk.len() as u64,
             total: hunk.len() as u64,
             file: None,
+            picture: None,
         },
         text: hunk.into(),
     };

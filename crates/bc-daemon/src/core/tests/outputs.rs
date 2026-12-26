@@ -9,6 +9,7 @@ fn output(text: &str, file: Option<&str>) -> NewPart {
         text: text.into(),
         total: None,
         file: file.map(str::to_owned),
+        picture: None,
     }
 }
 
@@ -231,6 +232,7 @@ fn what_it_printed_is_kept_when_it_ends() {
             bytes: 7,
             total: 1007,
             file: Some(FILE.into()),
+            picture: None,
         };
         assert_eq!(change(&out).items[0].parts[1], part);
         assert_eq!(said(&mut c, id, 1), "the end");

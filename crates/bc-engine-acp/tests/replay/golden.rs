@@ -132,6 +132,10 @@ fn listing(steps: Vec<Step>) -> String {
                         other => write!(out, "{other:?}").unwrap(),
                     }
                     for part in parts.into_iter().flatten() {
+                        if let Some(picture) = part.picture {
+                            write!(out, " | {picture:?}").unwrap();
+                            continue;
+                        }
                         write!(out, " | {:?} {:?}", part.format, part.text).unwrap();
                     }
                 }

@@ -256,6 +256,7 @@ fn bodies_are_separate_cut_on_characters_and_survive_late_results() {
         total: Some(1_000_000),
         text,
         file: Some("log".into()),
+        picture: None,
     };
     c.ev(tool(Status::Running, Some(vec![p])));
     let i = c.current().page.items.pop().unwrap();
@@ -283,6 +284,7 @@ fn bodies_are_separate_cut_on_characters_and_survive_late_results() {
         total: None,
         text: "x".into(),
         file: None,
+        picture: None,
     };
     for (status, kept) in [(Status::Running, 0), (Status::Done, 1)] {
         c.ev(Event::Item {

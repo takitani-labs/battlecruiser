@@ -369,9 +369,22 @@ impl Hub {
                     kept.map(Reply::Picture)
                 })
             }
-            Out::Fetch(token, id, small) => {
+            Out::KeepSmall(token, id, small) => {
                 let pictures = self.pictures.clone();
-                self.answer(token, move || pictures.data(id, small).map(Reply::Data))
+                self.answer(token, move || {
+                    pictures.keep_small(id, &small).map(|()| Reply::Done)
+                })
+            }
+            Out::Fetch {
+                token,
+                id,
+                small,
+                sent,
+            } => {
+                let pictures = self.pictures.clone();
+                self.answer(token, move || {
+                    pictures.data(id, small, sent).map(Reply::Data)
+                })
             }
             Out::Git(job) => {
                 let (scratch, terminals) = (self.scratch.clone(), self.terminals.clone());

@@ -1,5 +1,6 @@
 //! The subagents that run go on, as fast as fifty of them do.
 
+use crate::albums::SHOTS;
 use crate::{World, data, lock, now};
 use bc_proto::*;
 use std::sync::{Arc, Mutex};
@@ -13,6 +14,14 @@ const WORDS: &str =
 
 /// Every 25 ms one of each thread writes a word, and every 50 ms another one makes a call.
 pub fn go_on(world: &Arc<Mutex<World>>) {
+    {
+        let mut world = lock(world);
+        if world.transcripts.contains_key(&SHOTS) {
+            world.begin(SHOTS);
+            world.change(SHOTS, |t| t.live.activity = Activity::Working);
+            world.set_state(SHOTS, State::Working);
+        }
+    }
     for beat in 0..=usize::MAX {
         sleep(Duration::from_millis(25));
         let mut world = lock(world);
@@ -34,6 +43,9 @@ pub fn go_on(world: &Arc<Mutex<World>>) {
             {
                 world.call_again(thread, next, beat);
             }
+        }
+        if beat % 80 == 40 {
+            world.take_picture(SHOTS, 800 + beat as u64 / 80);
         }
         let small = world.running(SMALL);
         match (beat, &small[..]) {

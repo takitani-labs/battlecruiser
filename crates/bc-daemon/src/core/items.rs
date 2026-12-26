@@ -16,6 +16,7 @@ fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<Option<String>>) {
                     bytes: p.text.len() as u64,
                     total: if is_in_file { 0 } else { total },
                     file: p.file,
+                    picture: p.picture.map(albums::look),
                 },
                 (!is_in_file).then_some(p.text),
             )
@@ -56,6 +57,7 @@ impl Run {
     ) -> Sql<()> {
         let item = self.new_item(c, Status::Done, content)?;
         db::save_item(&c.db, self.row.id, None, request, &item)?;
+        c.list_pictures(self.row.id, None, &item)?;
         self.change.items.push(item);
         Ok(())
     }
@@ -127,6 +129,7 @@ impl Run {
         let parent = self.hidden.get(&item.id).copied();
         db::save_item(&c.db, self.row.id, parent, None, &item)?;
         if let Some(bodies) = bodies {
+            c.list_pictures(self.row.id, parent, &item)?;
             db::save_bodies(&c.db, item.id, &bodies)?;
             let mut parts = item.parts.iter().zip(&bodies);
             if let Some((_, Some(text))) = parts.find(|(p, _)| p.format == Format::Output) {

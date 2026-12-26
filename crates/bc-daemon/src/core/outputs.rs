@@ -13,6 +13,7 @@ pub(super) fn with_output(parts: &mut Vec<Part>) {
             bytes: 0,
             total: 0,
             file: None,
+            picture: None,
         });
     }
 }

@@ -29,6 +29,7 @@ fn item(turn: Option<TurnId>, s: &Subagent) -> Item {
         bytes: 0,
         total: 0,
         file,
+        picture: None,
     };
     let file = format!("/tmp/{}.output", s.id.0);
     let mut item = call(TurnId(1), s);

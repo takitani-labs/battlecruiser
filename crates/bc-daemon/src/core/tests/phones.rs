@@ -653,3 +653,47 @@ fn only_windows_choose_accounts_or_hear_about_search() {
         .collect();
     assert_eq!(heard, [vec![1]]);
 }
+
+#[test]
+fn a_phone_hears_of_the_pictures_in_a_row_and_not_of_the_list() {
+    const PHONE: Client = 50;
+    let mut c = on();
+    let [token, _] = c.paired();
+    let phone = c.who(&token).unwrap().phone.0;
+    assert!(c.hello(PHONE, phone));
+    c.ok(send(2, A));
+    c.ev(begin());
+    let shown = NewPart {
+        picture: Some(bc_engine::NewPicture::Kept(picture(1).into())),
+        ..markdown("")
+    };
+    let ask = |c: &mut Core, call| c.apply(Input::Call(Token(PHONE, 7), call));
+    let mut heard = vec![];
+    for _ in 0..2 {
+        let Ok(Reply::Opened(seen)) = reply(ask(&mut c, Call::Open { thread: T }), 7) else {
+            panic!()
+        };
+        assert_eq!(seen.albums, []);
+        for out in c.ev(ended(1, Status::Done, vec![shown.clone()])) {
+            if let Out::Send(to, message) = out
+                && to.contains(&PHONE)
+            {
+                heard.push(*message);
+            }
+        }
+    }
+    let [ServerMsg::Change(change), ..] = &heard[..] else {
+        panic!("{heard:?}")
+    };
+    assert_eq!(change.items[0].parts[0].picture, Some(picture(1).into()));
+    assert!(!heard.iter().any(|m| matches!(m, ServerMsg::Albums(_))));
+    // The store knows which ones a person sent.
+    let (id, small) = (picture(1).id, true);
+    for (client, only_sent) in [(PHONE, true), (1, false)] {
+        let out = c.apply(Input::Call(Token(client, 8), Call::Picture { id, small }));
+        assert!(matches!(out[..], [Out::Fetch { sent, .. }] if sent == only_sent));
+    }
+    let small = String::new();
+    let denied = reply(ask(&mut c, Call::KeepSmall { id, small }), 7).unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Denied);
+}

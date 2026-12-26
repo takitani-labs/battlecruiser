@@ -227,6 +227,7 @@ impl Core {
                 Some(mut value) => {
                     if self.is_phone(token.0) {
                         value.subagents.clear();
+                        value.albums.clear();
                     }
                     self.clients.entry(token.0).or_default().open.insert(thread);
                     Ok(Reply::Opened(value))
@@ -322,7 +323,16 @@ impl Core {
                 return Ok(());
             }
             Call::Picture { id, small } => {
-                self.out.push(Out::Fetch(token, id, small));
+                self.out.push(Out::Fetch {
+                    token,
+                    id,
+                    small,
+                    sent: self.is_phone(token.0),
+                });
+                return Ok(());
+            }
+            Call::KeepSmall { id, small } => {
+                self.out.push(Out::KeepSmall(token, id, small));
                 return Ok(());
             }
             Call::ListFolder { path } => {
@@ -419,6 +429,7 @@ impl Core {
             live,
             page: self.page(id, i64::MAX)?,
             subagents: db::subagents(&self.db, id)?,
+            albums: db::albums(&self.db, id)?,
         })
     }
 

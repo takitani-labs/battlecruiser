@@ -1,7 +1,7 @@
 use super::{Draw, Key, Kind, now};
 use crate::format::{age, count, running, took};
 use crate::marks::{Mark, mark};
-use crate::theme::{CONTROL, Type as _};
+use crate::theme::{CONTROL, Palette, Type as _};
 use crate::widgets::icon;
 use bc_proto::{Status, ToolKind};
 use gpui::{
@@ -38,6 +38,7 @@ impl Draw<'_, '_> {
             }
             Kind::Call {
                 tool,
+                looks,
                 status,
                 at,
                 ended,
@@ -65,7 +66,8 @@ impl Draw<'_, '_> {
                 };
                 right = right
                     .debug_selector(move || format!("sign {sign:?}"))
-                    .children(sign.map(|sign| mark(sign, self.cx)));
+                    .children(sign.map(|sign| mark(sign, self.cx)))
+                    .children(pictures(looks.len(), p));
                 if !tool.note.is_empty() {
                     right = right.child(
                         div()
@@ -99,6 +101,7 @@ impl Draw<'_, '_> {
         } else {
             "icons/chevron-right.svg"
         };
+        let peeks = matches!(&self.row.kind, Kind::Call { looks, .. } if !looks.is_empty());
         let failed = sign == Some(Mark::Failed);
         let ink = if failed { p.fault } else { p.text_2 };
         let group = matches!(key, Key::Group(_));
@@ -115,6 +118,7 @@ impl Draw<'_, '_> {
         div().child(
             div()
                 .id("toggle")
+                .relative()
                 .w_full()
                 .h(px(24.))
                 .px(px(8.))
@@ -152,9 +156,21 @@ impl Draw<'_, '_> {
                 )
                 .when(!group, |d| d.children(failures()))
                 .child(right.ml_auto().items_center())
-                .child(icon(chevron, 16., p.text_3)),
+                .child(icon(chevron, 16., p.text_3))
+                .children(peeks.then(|| self.view.frame.block(key))),
         )
     }
+}
+
+/// That there is something to look at.
+fn pictures(n: usize, p: &Palette) -> Option<Div> {
+    let sign = div()
+        .debug_selector(|| "has pictures".into())
+        .flex()
+        .gap(px(4.));
+    let sign = sign.child(icon("bc/picture.svg", 16., p.text_2));
+    let many = (n > 1).then(|| count(n as u64));
+    (n > 0).then(|| sign.children(many))
 }
 
 fn short(s: &str) -> SharedString {

@@ -11,8 +11,9 @@ const ROOM: f32 = 960.;
 /// What the conversation keeps, and the least and the first width of the panel.
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
-/// In a narrower one only the tab in sight has its name.
 pub(super) const FIRST: f32 = 540.;
+/// In a narrower one only the tab in sight has its name.
+const NAMES: f32 = 620.;
 /// The height of the row of tabs.
 const TABS: f32 = HEIGHT + 8.;
 
@@ -101,6 +102,21 @@ impl Shell {
         }
         self.open_tab(Tab::Subagents, window, cx);
         open(self, window, cx);
+    }
+
+    /// This call in the conversation of a subagent.
+    pub(super) fn reveal_inside(
+        &mut self,
+        subagent: ItemId,
+        item: ItemId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_subagent(subagent, window, cx);
+        let made = self.panel.made_for(Tab::Subagents);
+        if let Some(Ok(view)) = made.map(|made| made.view().downcast()) {
+            view.update(cx, |view: &mut Subagents, cx| view.reveal(item, cx));
+        }
     }
 
     /// Opens the tab, goes to it, or closes it from inside.
@@ -211,7 +227,7 @@ impl Shell {
 
     pub(super) fn tab_buttons(&self, cx: &Context<Self>) -> impl Iterator<Item = Stateful<Div>> {
         let some = |(about, says): &(&About, Option<SharedString>)| {
-            about.tab != Tab::Subagents || says.is_some()
+            !matches!(about.tab, Tab::Subagents | Tab::Pictures) || says.is_some()
         };
         self.panel.tabs().filter(some).map(move |(about, says)| {
             self.tab_button("show", about, says, false, cx)
@@ -229,7 +245,7 @@ impl Shell {
     pub(super) fn tab_row(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let shown = self.panel.about()?;
         let room = self.beside(window).unwrap_or(window.viewport_size().width);
-        let names = room >= px(FIRST);
+        let names = room >= px(NAMES);
         let p = cx.palette();
         let tabs = self.panel.tabs().map(|(about, says)| {
             let named = names || about.tab == shown.tab;

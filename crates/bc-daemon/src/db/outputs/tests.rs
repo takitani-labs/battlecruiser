@@ -176,6 +176,7 @@ fn upgrade(version: usize) {
         bytes: 0,
         total: 0,
         file: Some(tasks.into()),
+        picture: None,
     };
     assert_eq!(old.in_file(), Some((1, &part)));
     let runs = item(&db, ItemId(20)).unwrap().unwrap();

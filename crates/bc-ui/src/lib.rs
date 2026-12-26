@@ -17,6 +17,7 @@ mod picture;
 mod previews;
 mod rank;
 pub mod shell;
+mod shots;
 pub mod store;
 mod subagent;
 pub mod theme;

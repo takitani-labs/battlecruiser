@@ -69,7 +69,7 @@ const SOFTWARE: Limits = Limits {
 pub struct Draws {
     rows: u64,
     idle_seconds: usize,
-    frames: [(&'static str, Frames); 5],
+    frames: [(&'static str, Frames); 6],
     /// From the key press until a sent screenshot is in the conversation.
     paste_ms: f64,
 }
@@ -98,6 +98,8 @@ impl Draws {
         let paste: serde_json::Value = serde_json::from_str(next()?)?;
         ensure!(paste["step"] == "paste", "expected a pasted picture");
         let paste_ms = paste["ms"].as_f64().context("missing time of the paste")?;
+        Frames::parse(next()?, "key")?;
+        let pictures = Frames::parse(next()?, "scroll").context("pictures scroll")?;
         ensure!(lines.next().is_none(), "unexpected benchmark output");
         Ok(Self {
             rows,
@@ -107,6 +109,7 @@ impl Draws {
                 ("sidebar_up", up),
                 ("thread", thread),
                 ("stream", stream),
+                ("pictures", pictures),
                 ("idle", idle),
             ],
             paste_ms,

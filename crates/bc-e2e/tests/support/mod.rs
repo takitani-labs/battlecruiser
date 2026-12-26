@@ -343,6 +343,7 @@ impl Window {
                 ServerMsg::Change(change) => t.apply(change),
                 ServerMsg::Append(append) => t.append(&append).unwrap(),
                 ServerMsg::Subagents(news) => news.apply(&mut t.subagents),
+                ServerMsg::Albums(news) => news.apply(&mut t.albums),
                 _ => {}
             }
         }
@@ -350,6 +351,12 @@ impl Window {
     pub fn ended(&mut self) -> Transcript {
         let mut t = self.open(T);
         self.fold(&mut t, |t| t.page.turns.last().unwrap().end.is_some());
+        t
+    }
+    /// The list of pictures comes after the change that ends the turn.
+    pub fn listed(&mut self, albums: usize) -> Transcript {
+        let mut t = self.ended();
+        self.fold(&mut t, |t| t.albums.len() == albums);
         t
     }
 }

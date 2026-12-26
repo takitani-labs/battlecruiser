@@ -12,7 +12,9 @@ pub use launch::*;
 pub use line::frame;
 pub use output::{plain_output, without_end};
 
-use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Sort, Status};
+use bc_proto::{
+    Answer, Ask, Content, Failure, Format, Look, Model, Original, Outcome, RequestId, Sort, Status,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
@@ -223,4 +225,24 @@ pub struct NewPart {
     /// Where the agent left the whole of it. An `Output` without a text is still in there: whoever looks at it while the
     /// call runs reads it from there, and at the end the daemon does, to keep it.
     pub file: Option<String>,
+    /// Then the part is this picture, and its text is empty.
+    #[serde(default)]
+    pub picture: Option<NewPicture>,
+}
+
+/// A picture that came with the result of a call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum NewPicture {
+    /// The agent sent it. Nothing in here was checked.
+    Sent {
+        base64: String,
+        media_type: String,
+        /// Its path or its name.
+        file: Option<String>,
+        original: Option<Original>,
+    },
+    /// The agent only said where it is. The daemon reads that file, once.
+    Named(PathBuf),
+    /// What the daemon makes of the other two before anything else sees the event. No engine says it.
+    Kept(Look),
 }

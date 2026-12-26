@@ -2,6 +2,7 @@ use super::*;
 use bc_engine::NewPart;
 use std::time::Duration;
 mod accounts;
+mod albums;
 mod outputs;
 mod persistence;
 mod phones;
@@ -118,6 +119,15 @@ fn asked(key: &str) -> Event {
             }
         },
     }
+}
+
+/// The agent is ready for another daemon.
+fn left() -> Input {
+    let agent = serde_json::json!({
+        "engine": "test", "pid": 0, "stdin": 0, "stdout": 0, "stderr": 0,
+        "protocol": null, "read": "", "unsent": "", "tail": "",
+    });
+    Input::Left(T, serde_json::from_value(agent).unwrap())
 }
 
 fn empty() -> Core {

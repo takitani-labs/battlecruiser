@@ -19,11 +19,45 @@ const MAX_PIXELS: u64 = 64_000_000;
 const SMALL: (u32, u32) = (400, 250);
 /// The short side of a long picture keeps this much, and the rest of its length is cut off.
 const SHORT: u32 = 100;
-/// The graphics card takes no picture that is longer than 16,384 pixels.
+/// The graphics card takes no picture with a side of more than 16,384 pixels.
 const SLICE: u32 = 4096;
-const UNKNOWN: &str = "Only PNG, JPEG, WebP, GIF, BMP and TIFF pictures can be attached.";
-const UNSUPPORTED: &str = "This kind of picture cannot be read. Take a screenshot of it.";
-const BROKEN: &str = "The picture is incomplete or damaged. Copy it again.";
+/// Up to this many bytes a picture that is small needs no smaller file for lists.
+const LIGHT: usize = 128 * 1024;
+
+/// Why a file is not shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    Unknown,
+    Unsupported,
+    Broken,
+    TooLarge,
+}
+
+impl Fault {
+    pub fn says(self) -> String {
+        match self {
+            Self::Unknown => "This is not a picture that can be shown.".into(),
+            Self::Unsupported => "This kind of picture cannot be read.".into(),
+            Self::Broken => "The picture is incomplete or damaged.".into(),
+            Self::TooLarge => format!(
+                "The picture is too large. It can have up to {} million pixels, and {MAX_SIDE} on a side.",
+                MAX_PIXELS / 1_000_000
+            ),
+        }
+    }
+
+    /// To somebody who attaches it.
+    fn advises(self) -> String {
+        match self {
+            Self::Unknown => {
+                "Only PNG, JPEG, WebP, GIF, BMP and TIFF pictures can be attached.".into()
+            }
+            Self::Unsupported => format!("{} Take a screenshot of it.", self.says()),
+            Self::Broken => format!("{} Copy it again.", self.says()),
+            Self::TooLarge => self.says(),
+        }
+    }
+}
 
 pub struct Checked {
     /// What the agent gets.
@@ -35,12 +69,26 @@ pub struct Checked {
     pub image: Arc<RenderImage>,
 }
 
-/// All of a picture as large as a window allows.
+/// For lists.
+pub struct Small {
+    pub image: Arc<RenderImage>,
+    /// Of an original that is not small itself: what lists can have from now on.
+    pub file: Option<Vec<u8>>,
+}
+
+/// All of a picture.
 pub struct Large {
     pub width: u32,
     pub height: u32,
-    /// From top to bottom.
-    pub slices: Vec<Arc<RenderImage>>,
+    /// The size of the file.
+    pub real: (u32, u32),
+    pub slices: Vec<Slice>,
+}
+
+pub struct Slice {
+    pub x: u32,
+    pub y: u32,
+    pub image: Arc<RenderImage>,
 }
 
 struct Decoded {
@@ -59,20 +107,15 @@ pub fn check(file: Vec<u8>) -> Result<Checked, String> {
         picture,
         format,
         faithful,
-    } = decode(&file)?;
+    } = decode(&file).map_err(Fault::advises)?;
     let data = if faithful && file.len() <= MAX_PICTURE_BYTES {
         file
     } else {
-        rewrite(&picture.to_rgb8(), format)?
+        rewrite(&picture.to_rgb8(), format).ok_or_else(|| Fault::TooLarge.advises())?
     };
     let (width, height) = (picture.width(), picture.height());
     let reduced = reduce(&picture);
-    let small = match &reduced {
-        Some(small) => png(&small.to_rgb8()),
-        // An animation can be small and heavy.
-        None if data.len() > 128 * 1024 => png(&picture.to_rgb8()),
-        None => None,
-    };
+    let small = light(reduced.as_ref(), &picture, data.len());
     Ok(Checked {
         data,
         small,
@@ -82,27 +125,59 @@ pub fn check(file: Vec<u8>) -> Result<Checked, String> {
     })
 }
 
-/// The small version that [`check`] made, or a small picture itself.
-pub fn small(file: &[u8]) -> Option<Arc<RenderImage>> {
-    let picture = decode(file).ok()?.picture;
-    Some(drawable(reduce(&picture).unwrap_or(picture)))
+/// From the version for lists, or from the original when there is none yet.
+pub fn small(file: &[u8], original: bool) -> Result<Small, Fault> {
+    let picture = decode(file)?.picture;
+    let reduced = reduce(&picture);
+    let file = original
+        .then(|| light(reduced.as_ref(), &picture, file.len()))
+        .flatten();
+    let image = drawable(reduced.unwrap_or(picture));
+    Ok(Small { image, file })
 }
 
-pub fn large(file: &[u8], width: u32, height: u32) -> Option<Large> {
-    let mut picture = decode(file).ok()?.picture;
-    let (width, height) = large_size(picture.width(), picture.height(), width, height);
-    if (width, height) != (picture.width(), picture.height()) {
+/// The file of the small version. `None` when the picture does without.
+fn light(reduced: Option<&DynamicImage>, picture: &DynamicImage, bytes: usize) -> Option<Vec<u8>> {
+    match reduced {
+        Some(small) => png(&small.to_rgb8()),
+        // An animation can be small and heavy.
+        None if bytes > LIGHT => png(&picture.to_rgb8()),
+        None => None,
+    }
+}
+
+/// For a window with this much room.
+pub fn large(file: &[u8], zoom: Zoom, room: (u32, u32)) -> Result<Large, Fault> {
+    let mut picture = decode(file)?.picture;
+    let real = (picture.width(), picture.height());
+    let (width, height) = zoom.size(real, room);
+    if (width, height) != real {
         picture = picture.resize_exact(width, height, FilterType::Triangle);
     }
-    let slices = (0..height)
-        .step_by(SLICE as usize)
-        .map(|y| drawable(picture.crop_imm(0, y, width, SLICE.min(height - y))))
+    let starts = |side: u32| (0..side).step_by(SLICE as usize);
+    let slices = starts(height).flat_map(|y| starts(width).map(move |x| (x, y)));
+    let slices = slices
+        .map(|(x, y)| {
+            let part = picture.crop_imm(x, y, SLICE.min(width - x), SLICE.min(height - y));
+            let image = drawable(part);
+            Slice { x, y, image }
+        })
         .collect();
-    Some(Large {
+    Ok(Large {
         width,
         height,
+        real,
         slices,
     })
+}
+
+/// What every program can paste: the file itself if it is a PNG, or one of it.
+pub fn for_others(file: Vec<u8>) -> Result<Vec<u8>, Fault> {
+    let decoded = decode(&file)?;
+    if decoded.format == ImageFormat::Png {
+        return Ok(file);
+    }
+    png(&decoded.picture.to_rgb8()).ok_or(Fault::TooLarge)
 }
 
 /// The size of the small version. The start of a long picture says more than a thin strip of all of it.
@@ -121,13 +196,38 @@ pub fn small_part(width: u32, height: u32) -> (f32, f32) {
     (part(width, SMALL.0), part(height, SMALL.1))
 }
 
-/// The size in a window: all of it, never enlarged. Only the page that would become a thin strip fills the width and is
-/// higher than the window.
-pub fn large_size(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
-    let wide = fit(width, max_width).min(1.);
-    let all = wide.min(fit(height, max_height));
-    let scale = if all * 2.5 < wide { wide } else { all };
-    (scaled(width, scale), scaled(height, scale))
+/// How a window shows a picture. None of them enlarges it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zoom {
+    /// All of it at once.
+    Whole,
+    /// It can be higher than the window.
+    Width,
+    /// Every pixel of it.
+    Real,
+}
+
+impl Zoom {
+    pub fn size(self, (width, height): (u32, u32), room: (u32, u32)) -> (u32, u32) {
+        let wide = fit(width, room.0).min(1.);
+        let scale = match self {
+            Self::Whole => wide.min(fit(height, room.1)),
+            Self::Width => wide,
+            Self::Real => 1.,
+        };
+        (scaled(width, scale), scaled(height, scale))
+    }
+}
+
+/// Those that differ, and the one to begin with. A page that all at once would be a thin strip fills the width at first.
+pub fn zooms(picture: (u32, u32), room: (u32, u32)) -> Vec<Zoom> {
+    let width = |zoom: Zoom| zoom.size(picture, room).0;
+    let mut zooms = match width(Zoom::Whole) * 5 < width(Zoom::Width) * 2 {
+        true => vec![Zoom::Width, Zoom::Real, Zoom::Whole],
+        false => vec![Zoom::Whole, Zoom::Real],
+    };
+    zooms.dedup_by_key(|zoom| zoom.size(picture, room));
+    zooms
 }
 
 fn small_scale(width: u32, height: u32) -> f64 {
@@ -144,19 +244,19 @@ fn scaled(side: u32, scale: f64) -> u32 {
 }
 
 /// A damaged file can make a decoder panic, and a task that panics takes the whole window with it.
-fn decode(file: &[u8]) -> Result<Decoded, String> {
-    std::panic::catch_unwind(|| decoded(file)).unwrap_or_else(|_| Err(BROKEN.into()))
+fn decode(file: &[u8]) -> Result<Decoded, Fault> {
+    std::panic::catch_unwind(|| decoded(file)).unwrap_or(Err(Fault::Broken))
 }
 
-fn decoded(file: &[u8]) -> Result<Decoded, String> {
+fn decoded(file: &[u8]) -> Result<Decoded, Fault> {
     use ImageFormat::{Bmp, Gif, Jpeg, Png, Tiff, WebP};
     let mut reader = ImageReader::new(Cursor::new(file))
         .with_guessed_format()
-        .map_err(|_| UNKNOWN)?;
+        .map_err(|_| Fault::Unknown)?;
     let format = reader
         .format()
         .filter(|f| matches!(f, Png | Jpeg | WebP | Gif | Bmp | Tiff))
-        .ok_or(UNKNOWN)?;
+        .ok_or(Fault::Unknown)?;
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
@@ -165,12 +265,12 @@ fn decoded(file: &[u8]) -> Result<Decoded, String> {
     let mut decoder = reader.into_decoder().map_err(why)?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > MAX_PIXELS || decoder.total_bytes() > MAX_PIXELS * 4 {
-        return Err(too_large());
+        return Err(Fault::TooLarge);
     }
     let turned = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut picture = DynamicImage::from_decoder(decoder).map_err(why)?;
     if width == 0 || height == 0 || (format == Jpeg && !has_end(file)) {
-        return Err(BROKEN.into());
+        return Err(Fault::Broken);
     }
     // Of several pictures only the first was decoded, and what comes after it may be cut off.
     let whole = match format {
@@ -200,19 +300,12 @@ fn decoded(file: &[u8]) -> Result<Decoded, String> {
     })
 }
 
-fn why(error: ImageError) -> String {
+fn why(error: ImageError) -> Fault {
     match error {
-        ImageError::Limits(_) => too_large(),
-        ImageError::Unsupported(_) => UNSUPPORTED.into(),
-        _ => BROKEN.into(),
+        ImageError::Limits(_) => Fault::TooLarge,
+        ImageError::Unsupported(_) => Fault::Unsupported,
+        _ => Fault::Broken,
     }
-}
-
-fn too_large() -> String {
-    format!(
-        "The picture is too large. It can have up to {} million pixels, and {MAX_SIDE} on a side.",
-        MAX_PIXELS / 1_000_000
-    )
 }
 
 /// The decoder paints what is missing at the end of a JPEG grey and says nothing. The preview inside the header of a
@@ -236,14 +329,13 @@ fn has_end(file: &[u8]) -> bool {
     false
 }
 
-fn rewrite(picture: &RgbImage, format: ImageFormat) -> Result<Vec<u8>, String> {
+fn rewrite(picture: &RgbImage, format: ImageFormat) -> Option<Vec<u8>> {
     let file = (format != ImageFormat::Jpeg)
         .then(|| png(picture))
         .flatten();
     file.filter(|f| f.len() <= MAX_PICTURE_BYTES)
         .or_else(|| jpeg(picture))
         .filter(|f| f.len() <= MAX_PICTURE_BYTES)
-        .ok_or_else(too_large)
 }
 
 fn png(picture: &RgbImage) -> Option<Vec<u8>> {

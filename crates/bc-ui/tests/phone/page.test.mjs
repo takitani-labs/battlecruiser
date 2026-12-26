@@ -328,6 +328,21 @@ test("the heading says on which branch the thread works", async () => {
   }
 });
 
+test("a picture that the agent looked at is said in words, with its size", async () => {
+  const looked = (picture) => ({ format: "plain", bytes: 0, total: 0, file: null, picture });
+  const kept = { Ok: { id: "77".repeat(32), width: 1131, height: 658, bytes: 114688 } };
+  const parts = [looked({ kept, file: "/tmp/shots/m1.png" }), looked({ kept: { Err: "The picture is empty." } })];
+  const at = calls.length;
+  change({ items: [item(3005, 3000, tool("Read m1.png", "read"), { parts })] });
+  const row = await until(() => $("rows").find("button.call", "Read m1.png"));
+  assert.match(row.textContent, /2 pictures/);
+  row.click();
+  await until(() => $("rows").find("div.body", "Picture m1.png, 1131 x 658, 112 KB"));
+  assert($("rows").find("div.body", "Picture: The picture is empty."));
+  await pause();
+  assert(!calls.slice(at).some(([what]) => ["body", "picture"].includes(what)), "it asks for none of them");
+});
+
 test("a call opens into its body, with the end of what a program printed", async () => {
   const part = { format: "output", bytes: 5000, total: 9000, file: null };
   change({ items: [item(3004, 3000, tool("Test it"), { parts: [part] })] });

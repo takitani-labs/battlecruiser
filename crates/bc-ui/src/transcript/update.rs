@@ -37,6 +37,7 @@ impl Transcript {
                 return;
             }
             ConversationEvent::Subagents(news) => return self.subagents_changed(news, cx),
+            ConversationEvent::Albums => return,
             // A subagent is one turn, whose rows belong together over all of its pages.
             ConversationEvent::Prepended { turns: 0, items }
                 if page.items.first().is_some_and(|i| i.turn.is_some()) =>
@@ -396,7 +397,7 @@ impl Transcript {
         let prints = call.prints().map(|(i, _)| i);
         let parts: Vec<_> = (0..)
             .zip(&call.parts)
-            .filter(|(i, _)| Some(*i) != prints)
+            .filter(|(i, part)| Some(*i) != prints && part.picture.is_none())
             .filter_map(|(i, part)| {
                 let key = (id, i);
                 self.model

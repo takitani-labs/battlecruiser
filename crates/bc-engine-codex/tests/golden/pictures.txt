@@ -14,8 +14,8 @@ TurnEnded(Completed)
 > {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2e-dca0-72f3-aed2-3afe0cc12056","input":[{"type":"text","text":"And in the folder?"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
-#2 Running imageView Read ("Read red.png", "", "image") |
-#2 Done imageView Read ("Read red.png", "", "image") |
+#2 Running imageView Read ("Read red.png", "", "") |
+#2 Done imageView Read ("Read red.png", "", "") | Named("/home/me/demo/red.png")
 #3 Running Text("Red as well.")
 #3 Done Text("Red as well.")
 TurnEnded(Completed)

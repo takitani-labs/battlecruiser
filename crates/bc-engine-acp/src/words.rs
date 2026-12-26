@@ -174,6 +174,7 @@ impl Words {
                 text,
                 total: None,
                 file: None,
+                picture: None,
             }]),
         });
     }

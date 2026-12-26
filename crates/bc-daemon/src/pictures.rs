@@ -1,4 +1,8 @@
-//! The pictures that people wrote about, as files named by what is in them. One that is there is whole and never changes.
+//! The pictures that people wrote about and that agents looked at, as files named by what is in them. One that is there
+//! is whole and never changes.
+
+pub mod looks;
+mod size;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_engine::Image;
@@ -8,11 +12,11 @@ use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub struct Pictures {
     dir: PathBuf,
-    /// One at a time: two windows can hand over the same picture at once.
+    /// One at a time: two windows can hand over the same picture at once, or a person sends what an agent looks at.
     writing: Mutex<()>,
 }
 
@@ -68,9 +72,28 @@ fn file(base64: &str) -> Result<Vec<u8>, CallError> {
     Ok(file)
 }
 
+fn gone() -> CallError {
+    CallError {
+        code: ErrorCode::NotFound,
+        message: "This picture is no longer there.".into(),
+    }
+}
+
+/// There is one writer, so what it has not finished has one name.
+const PART: &str = "part";
+
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let part = path.with_extension("part");
-    if let Err(error) = fs::remove_file(&part)
+    let part = path.with_file_name(PART);
+    let result = put_by(&part, path, bytes);
+    if result.is_err() {
+        // On a full disk every other one would leave its part too.
+        let _ = fs::remove_file(part);
+    }
+    result
+}
+
+fn put_by(part: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Err(error) = fs::remove_file(part)
         && error.kind() != ErrorKind::NotFound
     {
         return Err(error);
@@ -79,14 +102,16 @@ fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&part)?;
+        .open(part)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    fs::rename(&part, path)
+    fs::rename(part, path)
 }
 
 impl Pictures {
     pub fn new(dir: PathBuf) -> Self {
+        // A daemon that ended in the middle left it.
+        let _ = fs::remove_file(dir.join(PART));
         Self {
             dir,
             writing: Mutex::default(),
@@ -96,6 +121,11 @@ impl Pictures {
     fn path(&self, id: PictureId, small: bool) -> PathBuf {
         let end = if small { ".small" } else { "" };
         self.dir.join(format!("{id}{end}"))
+    }
+
+    /// One that only an agent had. A phone reads what people sent, and by its file it is known which one that is.
+    fn seen(&self, id: PictureId) -> PathBuf {
+        self.dir.join(format!("{id}.seen"))
     }
 
     pub fn keep(
@@ -108,11 +138,14 @@ impl Pictures {
         let data = file(data)?;
         let small = small.map(file).transpose()?;
         let id = digest(&data);
-        self.write(id, &data, small.as_deref())
+        let _one = self.alone();
+        self.write(id, Some((self.path(id, false), &data)), small.as_deref())
             .map_err(|error| CallError {
                 code: ErrorCode::Internal,
                 message: format!("The picture could not be stored: {error}"),
             })?;
+        // It has the other name now.
+        let _ = fs::remove_file(self.seen(id));
         Ok(Picture {
             id,
             width,
@@ -121,12 +154,35 @@ impl Pictures {
         })
     }
 
-    fn write(&self, id: PictureId, data: &[u8], small: Option<&[u8]>) -> io::Result<()> {
-        let path = self.path(id, false);
-        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let have_original = fs::read(&path).is_ok_and(|kept| kept == data);
+    /// The version for lists of a picture that is there without one.
+    pub fn keep_small(&self, id: PictureId, small: &str) -> Result<(), CallError> {
+        let small = file(small)?;
+        let _one = self.alone();
+        if !self.has(id) {
+            return Err(gone());
+        }
+        self.write(id, None, Some(&small))
+            .map_err(|error| CallError {
+                code: ErrorCode::Internal,
+                message: format!("The small picture could not be stored: {error}"),
+            })
+    }
+
+    fn alone(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only for who is `alone`.
+    fn write(
+        &self,
+        id: PictureId,
+        original: Option<(PathBuf, &[u8])>,
+        small: Option<&[u8]>,
+    ) -> io::Result<()> {
+        let original =
+            original.filter(|(path, data)| !fs::read(path).is_ok_and(|kept| kept == *data));
         let small = small.filter(|_| !self.path(id, true).is_file());
-        if have_original && small.is_none() {
+        if original.is_none() && small.is_none() {
             return Ok(());
         }
         DirBuilder::new()
@@ -137,28 +193,43 @@ impl Pictures {
         if let Some(small) = small {
             put(&self.path(id, true), small)?;
         }
-        if !have_original {
+        if let Some((path, data)) = original {
             put(&path, data)?;
         }
-        // A message that names the picture may be on disk a moment later.
+        // What names the picture may be on disk a moment later.
         File::open(&self.dir)?.sync_all()
+    }
+
+    fn has(&self, id: PictureId) -> bool {
+        self.seen(id).is_file() || self.path(id, false).is_file()
     }
 
     /// The version for lists where there is one.
     fn read(&self, id: PictureId, small: bool) -> io::Result<Vec<u8>> {
-        match fs::read(self.path(id, small)) {
-            Err(error) if small && error.kind() == ErrorKind::NotFound => self.read(id, false),
-            result => result,
+        if !small {
+            // It gets the other name before it loses this one.
+            return match fs::read(self.seen(id)) {
+                Err(error) if error.kind() == ErrorKind::NotFound => fs::read(self.path(id, false)),
+                read => read,
+            };
+        }
+        match fs::read(self.path(id, true)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => self.read(id, false),
+            // It is a version of nothing.
+            Ok(_) if !self.has(id) => Err(ErrorKind::NotFound.into()),
+            read => read,
         }
     }
 
-    pub fn data(&self, id: PictureId, small: bool) -> Result<String, CallError> {
+    /// `sent`: only if a person sent it.
+    pub fn data(&self, id: PictureId, small: bool, sent: bool) -> Result<String, CallError> {
+        if sent && !self.path(id, false).is_file() {
+            return Err(gone());
+        }
         match self.read(id, small) {
+            Ok(file) if !small && digest(&file) != id => Err(gone()),
             Ok(file) => Ok(BASE64_STANDARD.encode(file)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Err(CallError {
-                code: ErrorCode::NotFound,
-                message: "This picture is no longer there.".into(),
-            }),
+            Err(error) if error.kind() == ErrorKind::NotFound => Err(gone()),
             Err(error) => Err(CallError {
                 code: ErrorCode::Internal,
                 message: format!("This picture can't be read: {error}"),

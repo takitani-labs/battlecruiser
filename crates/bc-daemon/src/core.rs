@@ -1,3 +1,4 @@
+mod albums;
 mod calls;
 mod handover;
 mod items;
@@ -103,7 +104,14 @@ pub enum Out {
         width: u32,
         height: u32,
     },
-    Fetch(Token, PictureId, bool),
+    KeepSmall(Token, PictureId, String),
+    Fetch {
+        token: Token,
+        id: PictureId,
+        small: bool,
+        /// Only if a person sent it.
+        sent: bool,
+    },
     Git(Job),
     /// Brings what the file has and gets to a client. Another file takes the place of the first one.
     Follow(Client, Follow, String),
@@ -155,6 +163,8 @@ pub struct Core {
     limited: HashMap<AccountId, i64>,
     /// Subagents in which something happened in this batch, and whether that alone makes their entry a different one.
     touched_subagents: BTreeMap<(ThreadId, ItemId), bool>,
+    /// Items whose pictures became different ones in this batch.
+    touched_albums: BTreeSet<(ThreadId, ItemId)>,
     /// Threads whose shell runs something. Up to date whenever `interrupted` is asked.
     pub shells: HashSet<ThreadId>,
     /// As the shells themselves say it.
@@ -227,6 +237,7 @@ impl Core {
             page_size: 200,
             limited: HashMap::new(),
             touched_subagents: BTreeMap::new(),
+            touched_albums: BTreeSet::new(),
             shells: HashSet::new(),
             programs: HashSet::new(),
             reading: HashMap::new(),
@@ -259,6 +270,7 @@ impl Core {
             self.guarded(input)?;
         }
         self.publish_subagents()?;
+        self.publish_albums()?;
         self.db.prepare_cached("COMMIT")?.execute([])?;
         Ok(std::mem::take(&mut self.out))
     }

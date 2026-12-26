@@ -17,7 +17,8 @@ pub enum Call {
     /// `Done` at once. Changes follow as `Account`.
     LookForAccounts,
 
-    /// `Opened` with the newest turns, then every `Change`, `Append` and `Subagents` of the thread, until `Close`.
+    /// `Opened` with the newest turns, then every `Change`, `Append`, `Subagents` and `Albums` of the thread, until
+    /// `Close`.
     /// A subagent opens like a thread: `Subagent::thread`.
     Open { thread: ThreadId },
     /// `Done`
@@ -108,8 +109,11 @@ pub enum Call {
         width: u32,
         height: u32,
     },
-    /// `Data`: its file, or the version for lists, in base64.
+    /// `Data`: its file, or the version for lists, in base64. Without one that is the file.
     Picture { id: PictureId, small: bool },
+    /// `Done`: `small` is the version for lists of a picture that is there and had none. The daemon does not make one:
+    /// the first client that draws the picture does.
+    KeepSmall { id: PictureId, small: String },
 
     /// `Folder`: every folder inside `path`.
     ListFolder { path: String },

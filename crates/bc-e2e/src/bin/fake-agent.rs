@@ -63,6 +63,8 @@ fn main() -> Result<()> {
             "resume" => ensure!(resume == value, "Unexpected session"),
             "out" => writeln!(output, "{}", serde_json::to_string(value)?)?,
             "raw" => writeln!(output, "{value}")?,
+            // The next one ends the line.
+            "half" => write!(output, "{value}")?,
             "repeat" => {
                 let (count, text) = value.split_once(' ').context("No count")?;
                 let line = serde_json::to_string(text)?;

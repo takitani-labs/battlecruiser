@@ -49,6 +49,7 @@ pub fn diff(text: &str) -> Reply {
         bytes,
         total: bytes,
         file: None,
+        picture: None,
     };
     let text = text.into();
     Reply::Diff { part, text }

@@ -3,6 +3,7 @@ use crate::clipboard::Source;
 use crate::keys::{self, context};
 use crate::picture;
 use crate::previews::{self, Photo, View};
+use crate::shots::loose;
 use crate::store::Link;
 use crate::theme::{CONTROL, SMALL, Themed as _};
 use crate::widgets::{Type as _, icon};
@@ -341,8 +342,9 @@ impl Pane {
         let Some(local) = self.current() else { return };
         let known = local.draft.tiles.iter().filter(|t| t.picture().is_some());
         if let Some(index) = known.clone().position(|t| t.key == key) {
-            let photos = known.filter_map(Tile::photo).collect();
-            cx.emit(PaneEvent::Pictures(photos, index));
+            let photos = known.filter_map(Tile::photo);
+            let shots = photos.map(|photo| loose(photo.picture, photo.file));
+            cx.emit(PaneEvent::Pictures(shots.collect(), index));
         }
     }
 

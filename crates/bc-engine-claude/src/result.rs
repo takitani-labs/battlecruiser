@@ -1,4 +1,4 @@
-use crate::{nonempty, questions, string, texts};
+use crate::{blocks, nonempty, picture, questions, string, texts, words};
 use bc_engine::{NewPart, plain_output, rows::*};
 use bc_proto::{Changed, Format, Status, Tool, ToolKind};
 use serde_json::Value;
@@ -28,6 +28,7 @@ pub(crate) fn finish(
     block: &Value,
     data: &Value,
     meta: &Value,
+    file: &str,
 ) -> Status {
     if string(meta, "call_ended").starts_with("stopped_") {
         tool.note.clear();
@@ -72,17 +73,36 @@ pub(crate) fn finish(
                     .into(),
             );
         }
+        for picture in picture::pictures(content, file, data) {
+            add_picture(parts, picture);
+        }
         return Status::Failed;
     }
-    if structured(tool, parts, data).is_none() {
-        let text = texts(content);
-        match tool.kind {
-            ToolKind::Command => add(parts, Format::Output, plain_output(&text)),
-            ToolKind::Agent => add(parts, Format::Markdown, text),
-            ToolKind::Fetch if tool.name == "WebFetch" => add(parts, Format::Markdown, text),
-            _ => add(parts, Format::Plain, text),
+    let asked = parts.len();
+    if structured(tool, parts, data).is_some() {
+        // The last part of a subagent is its report.
+        let last = match tool.kind {
+            ToolKind::Agent => parts.split_off(asked.min(parts.len())),
+            _ => vec![],
+        };
+        for picture in picture::pictures(content, file, data) {
+            add_picture(parts, picture);
         }
+        parts.extend(last);
+        return Status::Done;
     }
+    let format = match tool.kind {
+        ToolKind::Command => Format::Output,
+        ToolKind::Agent => Format::Markdown,
+        ToolKind::Fetch if tool.name == "WebFetch" => Format::Markdown,
+        _ => Format::Plain,
+    };
+    let words = |blocks: &[Value]| match format {
+        Format::Output => plain_output(&words(blocks)),
+        _ => words(blocks),
+    };
+    let picture = |block: &Value| picture::picture(block, file, data);
+    add_blocks(parts, format, blocks(content), words, picture);
     Status::Done
 }
 
@@ -111,6 +131,7 @@ fn structured(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option
                     text,
                     total: data["persistedOutputSize"].as_u64(),
                     file: file.map(str::to_owned),
+                    picture: None,
                 });
             }
         }
@@ -192,7 +213,6 @@ fn structured(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option
 
 fn read(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option<()> {
     tool.note = match string(data, "type") {
-        "image" => "image".into(),
         "pdf" | "parts" => "PDF".into(),
         "notebook" => "notebook".into(),
         "text" => {

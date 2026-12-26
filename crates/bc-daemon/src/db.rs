@@ -1,8 +1,10 @@
+mod albums;
 mod outputs;
 mod page;
 mod subagents;
 mod worktree;
 
+pub(crate) use albums::*;
 use bc_proto::*;
 pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
@@ -23,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/drafts.sql"),
     include_str!("db/setup.sql"),
     include_str!("db/outputs.sql"),
+    include_str!("db/albums.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 

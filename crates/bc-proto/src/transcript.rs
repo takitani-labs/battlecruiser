@@ -20,6 +20,9 @@ pub struct Transcript {
     /// All of them, oldest first. Empty in the transcript of a subagent.
     #[serde(default)]
     pub subagents: Vec<Subagent>,
+    /// All pictures of the thread, oldest first. Empty in the transcript of a subagent.
+    #[serde(default)]
+    pub albums: Vec<Album>,
 }
 
 /// What became of a thread in one step of the daemon. Apply all of it before drawing.

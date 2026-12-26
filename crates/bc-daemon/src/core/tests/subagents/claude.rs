@@ -77,6 +77,7 @@ fn listing(recording: &str) -> String {
             match msg {
                 ServerMsg::Change(change) => t.apply(change.clone()),
                 ServerMsg::Append(append) => t.append(append).unwrap(),
+                ServerMsg::Albums(news) => news.clone().apply(&mut t.albums),
                 ServerMsg::Subagents(news) => {
                     news.clone().apply(&mut t.subagents);
                     for one in &news.changed {

@@ -15,7 +15,7 @@ Read(00000000-0000-4000-8000-000000000001)
 #2 Failed mcp__tickets__broken Other ("tickets: broken", "x", "failed") | Plain "{\n  \"query\": \"x\"\n}" Plain "The server is down"
 #3 Running mcp__tickets__chart Other ("tickets: chart", "y", "") | Plain "{\n  \"query\": \"y\"\n}"
 > {"id":2,"result":{"action":"accept","content":{}}}
-#3 Done mcp__tickets__chart Other ("tickets: chart", "y", "") | Plain "{\n  \"query\": \"y\"\n}" Plain "A chart"
+#3 Done mcp__tickets__chart Other ("tickets: chart", "y", "") | Plain "{\n  \"query\": \"y\"\n}" Plain "A chart" Sent { base64: "… (550 bytes)", media_type: "image/png", file: None, original: None }
 #4 Running mcp__tickets__delete Other ("tickets: delete", "TIC-1", "") | Plain "{\n  \"query\": \"TIC-1\"\n}"
 > {"id":3,"result":{"action":"accept","content":{}}}
 #4 Done mcp__tickets__delete Other ("tickets: delete", "TIC-1", "") | Plain "{\n  \"query\": \"TIC-1\"\n}" Plain "Gone"

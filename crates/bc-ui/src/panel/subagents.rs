@@ -6,7 +6,7 @@ mod tree;
 use super::{About, Tab, View, make};
 use crate::format::{count, now};
 use crate::keys;
-use crate::previews::Previews;
+use crate::previews::{FEW, Previews};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store};
 use crate::subagent::{state, typed};
 use crate::theme::{HEIGHT, Themed as _};
@@ -199,6 +199,13 @@ impl Subagents {
         }
     }
 
+    /// In the one that is open.
+    pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        if let Some(step) = self.steps.last() {
+            step.inside.update(cx, |inside, cx| inside.reveal(item, cx));
+        }
+    }
+
     fn step_into(&mut self, id: ItemId, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.thread.read(cx).transcript();
         let Some(entry) = t.and_then(|t| Subagent::find(&t.subagents, id)).cloned() else {
@@ -210,16 +217,19 @@ impl Subagents {
         self.top(false, cx);
         let store = self.store.clone();
         let inside = cx.new(|cx| {
-            let previews = cx.new(|cx| Previews::new(store.clone(), window, cx));
+            let previews = cx.new(|cx| Previews::new(store.clone(), FEW, window, cx));
             Transcript::new(store, previews, window, cx)
         });
         let events = cx.subscribe_in(&inside, window, |this, _, event, window, cx| match event {
             TranscriptEvent::Subagent(id) => this.step_into(*id, window, cx),
             TranscriptEvent::Leave => this.back_to(this.steps.len().saturating_sub(1), window, cx),
+            TranscriptEvent::Picture(item, index) => {
+                window.dispatch_action(Box::new(keys::ShowPicture(*item, *index)), cx);
+            }
             // Nobody writes to a subagent, and it runs on the account of its thread.
             TranscriptEvent::PickAccount
             | TranscriptEvent::TakeBack(_)
-            | TranscriptEvent::Pictures(..) => {}
+            | TranscriptEvent::Pending(..) => {}
         });
         self.steps.push(Step {
             entry,

@@ -3,10 +3,10 @@
 
 import { begin, card } from "./ask.js";
 import { diff, fill, h, markdown } from "./dom.js";
-import { bytes, clock, count, running, took } from "./format.js";
+import { bytes, clock, count, counted, running, took } from "./format.js";
 import { connect } from "./link.js";
 import { append, apply, fold, label, matches, names, order, prepend, reopen } from "./model.js";
-import { hint, piece, protect, rows, status } from "./rows.js";
+import { described, hint, piece, pictures as looked, protect, rows, status } from "./rows.js";
 import { writing } from "./writing.js";
 
 const $ = Object.fromEntries([...document.querySelectorAll("[id]")].map((el) => [el.id, el]));
@@ -224,7 +224,8 @@ const ROWS = {
 	call(row) {
 		const { id, content, status, parts } = row.item;
 		const { note, changed } = content.tool;
-		const last = [h(status === "failed" ? "em.fault" : "em", note), changed && h("small", `+${changed.added} -${changed.removed}`), h("small", row.time)];
+		const seen = looked(row.item).length;
+		const last = [h(status === "failed" ? "em.fault" : "em", note), seen > 0 && h("small", counted(seen, "picture")), changed && h("small", `+${changed.added} -${changed.removed}`), h("small", row.time)];
 		return h("div", line(row, content.tool, last), row.open && parts.map((part, i) => body(id, part, i)));
 	},
 	footer: ({ at, account }) => h("small", clock(at, Date.now()), shell.accounts.size > 1 && `, ${account}`),
@@ -293,6 +294,7 @@ async function earlier() {
 
 // A part of a call is asked for when somebody opens it, and again when it grew. What is here stays until more has come.
 function body(item, part, i) {
+	if (part.picture) return h("div.body", h("small", described(part.picture)));
 	const key = `${item}.${i}`;
 	const one = bodies.get(key) ?? { el: h("div.body"), lines: 40, bytes: -1 };
 	if (bodies.size > 50) bodies.clear();

@@ -1,5 +1,5 @@
 use super::{Mode, Step, fixtures, replay};
-use bc_engine::{Event, Key};
+use bc_engine::{Event, Key, NewPicture};
 use bc_proto::{Content, Format};
 use serde_json::Value;
 use std::fmt::Write;
@@ -22,6 +22,14 @@ fn preview(text: &str) -> String {
         text.chars().take(120).collect::<String>(),
         text.len()
     )
+}
+
+/// Without what the picture holds.
+fn short(mut picture: NewPicture) -> NewPicture {
+    if let NewPicture::Sent { base64, .. } = &mut picture {
+        *base64 = format!("… ({} bytes)", base64.len());
+    }
+    picture
 }
 
 fn listing(steps: Vec<Step>) -> String {
@@ -99,6 +107,10 @@ fn listing(steps: Vec<Step>) -> String {
                     if let Some(parts) = parts {
                         out.push_str(" |");
                         for p in parts {
+                            if let Some(picture) = p.picture {
+                                write!(out, " {:?}", short(picture)).unwrap();
+                                continue;
+                            }
                             let body = if p.format == Format::Output && p.file.is_some() {
                                 let stdout = &step.frame["tool_use_result"]["stdout"];
                                 assert!(p.text.is_empty() || *stdout == p.text);

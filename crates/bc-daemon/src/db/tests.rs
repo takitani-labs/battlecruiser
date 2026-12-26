@@ -291,7 +291,11 @@ fn an_upgrade_is_known_before_it_happens() {
 
 #[test]
 fn only_an_upgrade_with_accounts_enables_search() {
-    for version in 1..8 {
+    let choosing = 1 + MIGRATIONS
+        .iter()
+        .position(|sql| sql.contains("setup"))
+        .unwrap();
+    for version in 1..choosing {
         for used in [false, true] {
             let mut db = Connection::open_in_memory().unwrap();
             migrate(&mut db, 0, version).unwrap();

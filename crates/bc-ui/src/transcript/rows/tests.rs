@@ -619,3 +619,125 @@ fn a_message_that_was_not_sent_is_sent_again_after_the_sign_in() {
         assert!(!says(&t, "Continue"));
     }
 }
+
+fn pictured(kept: Result<u8, &str>) -> Part {
+    Part {
+        format: Format::Plain,
+        before: 0,
+        bytes: 0,
+        total: 0,
+        file: None,
+        picture: Some(Look {
+            kept: kept
+                .map(|n| Picture {
+                    id: PictureId([n; 32]),
+                    width: 80,
+                    height: 40,
+                    bytes: 100,
+                })
+                .map_err(Into::into),
+            file: None,
+            original: None,
+        }),
+    }
+}
+
+#[test]
+fn a_closed_group_counts_its_pictures_apart_from_the_files() {
+    let mut t = transcript("ucrrrt");
+    let mut m = Model::default();
+    t.page.items[1].parts = vec![pictured(Ok(1)), pictured(Ok(2)), pictured(Err("Empty."))];
+    t.page.items[2].parts = vec![pictured(Ok(1))];
+    // It is a picture that was looked at, whether it is kept or not.
+    t.page.items[3].parts = vec![pictured(Err("Damaged."))];
+    let detail = |rows: &[Row]| match &rows[1].kind {
+        Kind::Fold { label, detail, .. } => format!("{label}: {detail}"),
+        other => panic!("{other:?}"),
+    };
+    let rows = build(&mut m, &t);
+    assert_eq!(
+        detail(&rows),
+        "Ran 4 calls: 1 command, 1 file read, 5 pictures"
+    );
+    t.page.turns[0].end = Some(End {
+        at: 334000,
+        outcome: Outcome::Completed,
+    });
+    let rows = build(&mut m, &t);
+    assert_eq!(detail(&rows), "Worked for 5m 34s: 4 calls, 5 pictures");
+}
+
+#[test]
+fn an_open_call_has_its_text_and_its_pictures_in_the_order_of_the_result() {
+    let mut t = transcript("uc");
+    let text = |text: &str| Part {
+        format: Format::Plain,
+        before: 0,
+        bytes: text.len() as u64,
+        total: text.len() as u64,
+        file: None,
+        picture: None,
+    };
+    t.page.items[1].parts = vec![
+        pictured(Ok(1)),
+        text("one"),
+        pictured(Ok(2)),
+        pictured(Ok(3)),
+        pictured(Err("The picture is empty.")),
+        pictured(Ok(2)),
+        text("two"),
+    ];
+    let mut m = Model::default();
+    assert_eq!(build(&mut m, &t).len(), 2);
+    m.open.insert(Key::Call(ItemId(3)));
+    for (part, said) in [(1, "one"), (6, "two")] {
+        let result = Some(Ok(Body::new(Format::Plain, said.into())));
+        m.bodies.insert(
+            (ItemId(3), part),
+            (t.page.items[1].parts[part as usize].clone(), result),
+        );
+    }
+    let rows = build(&mut m, &t);
+    let shown = rows[2..].iter().map(|row| match (&row.kind, row.key) {
+        (Kind::Pictures(pictures, first), Key::Pictures((_, part))) => {
+            let ids: Vec<_> = pictures.iter().map(|p| p.id.0[0]).collect();
+            format!("{part}: {ids:?} from {first}")
+        }
+        (_, Key::Hint((_, part)) | Key::Body((_, part), _)) => format!("{part}: {}", row.text()),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(
+        shown.collect::<Vec<_>>(),
+        [
+            "0: [1] from 0",
+            "1: one",
+            "2: [2, 3] from 1",
+            "4: The picture is empty.",
+            "5: [2] from 4",
+            "6: two"
+        ]
+    );
+}
+
+#[test]
+fn a_call_is_unfolded_out_of_its_turn_and_its_group() {
+    let mut t = transcript("uccctcccct");
+    t.page.turns[0].end = Some(End {
+        at: 1,
+        outcome: Outcome::Completed,
+    });
+    let mut m = Model::default();
+    assert_eq!(kinds(&build(&mut m, &t)), "uwtz");
+    m.unfold(&t.page, &t.page.items[6]);
+    let rows = build(&mut m, &t);
+    assert!(
+        rows.iter()
+            .any(|row| row.key == Key::Call(t.page.items[6].id))
+    );
+    // The other group stays closed.
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.key == Key::Call(t.page.items[1].id))
+    );
+}

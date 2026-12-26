@@ -13,7 +13,8 @@ mod worktree;
 mod tests;
 
 use crate::format::now;
-use crate::previews::{Photo, Previews};
+use crate::previews::{FEW, Previews};
+use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Transcript, TranscriptEvent};
 use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
@@ -51,7 +52,10 @@ pub enum PaneEvent {
     /// All of it, as `save_all` was to do.
     Saved,
     Started(ThreadId),
-    Pictures(Vec<Photo>, usize),
+    /// Those that lie in the composer or wait to be read.
+    Pictures(Vec<Shot>, usize),
+    /// One of those that this item of the thread has.
+    Picture(ItemId, usize),
     Subagent(ItemId),
 }
 
@@ -132,7 +136,7 @@ impl EventEmitter<PaneEvent> for Pane {}
 
 impl Pane {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let previews = cx.new(|cx| Previews::new(store.clone(), window, cx));
+        let previews = cx.new(|cx| Previews::new(store.clone(), FEW, window, cx));
         let transcript = cx.new(|cx| Transcript::new(store.clone(), previews.clone(), window, cx));
         let mut input = |rows, cx: &mut Context<InputState>| {
             InputState::new(window, cx)
@@ -156,10 +160,13 @@ impl Pane {
                 &transcript,
                 window,
                 |this, _, event, window, cx| match event {
-                    TranscriptEvent::Pictures(pictures, index) => cx.emit(PaneEvent::Pictures(
-                        pictures.iter().copied().map(Photo::from).collect(),
-                        *index,
-                    )),
+                    TranscriptEvent::Picture(item, index) => {
+                        cx.emit(PaneEvent::Picture(*item, *index));
+                    }
+                    TranscriptEvent::Pending(pictures, index) => {
+                        let shots = pictures.iter().map(|p| loose(*p, None)).collect();
+                        cx.emit(PaneEvent::Pictures(shots, *index));
+                    }
                     TranscriptEvent::Subagent(id) => cx.emit(PaneEvent::Subagent(*id)),
                     TranscriptEvent::Leave => this.focus_composer(window, cx),
                     TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
@@ -527,6 +534,10 @@ impl Pane {
             self.transcript
                 .update(cx, |view, cx| view.focus(window, cx));
         }
+    }
+
+    pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        self.transcript.update(cx, |view, cx| view.reveal(item, cx));
     }
 
     fn call(

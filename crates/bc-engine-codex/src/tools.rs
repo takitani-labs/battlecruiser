@@ -1,5 +1,5 @@
 use crate::{changes, command, list, nonempty, string};
-use bc_engine::{NewPart, rows::*};
+use bc_engine::{NewPart, NewPicture, rows::*};
 use bc_proto::{Format, Status, Tool, ToolKind};
 use serde_json::Value;
 use std::path::Path;
@@ -47,13 +47,35 @@ pub(crate) fn show(item: &Value, done: bool, paths: &Paths) -> Shown {
             row.kind = ToolKind::Read;
             row.label = file_label("Read", path);
             row.detail = folder.unwrap_or_default();
-            row.note = "image".into();
+            // It says so twice, and one look is enough.
+            if done && !path.is_empty() {
+                let path = paths.cwd.join(path);
+                add_picture(&mut shown.parts, NewPicture::Named(path));
+            }
         }
         "imageGeneration" => {
             row.label = "Make a picture".into();
             row.detail = string(item, "revisedPrompt").into();
-            let file = string(item, "savedPath").into();
-            add(&mut shown.parts, Format::Plain, file);
+            let file = nonempty(&item["savedPath"]);
+            let base64 = nonempty(&item["result"]);
+            let picture = match (base64, file) {
+                (Some(base64), _) => Some(NewPicture::Sent {
+                    base64: base64.into(),
+                    media_type: String::new(),
+                    file: file.map(str::to_owned),
+                    original: None,
+                }),
+                (None, Some(file)) => Some(NewPicture::Named(paths.cwd.join(file))),
+                (None, None) => None,
+            };
+            if let Some(picture) = picture.filter(|_| done) {
+                add_picture(&mut shown.parts, picture);
+            }
+            add(
+                &mut shown.parts,
+                Format::Plain,
+                file.unwrap_or_default().into(),
+            );
         }
         "sleep" => {
             let time = Duration::from_millis(item["durationMs"].as_u64().unwrap_or_default());
@@ -105,18 +127,29 @@ fn mcp(item: &Value, shown: &mut Shown) {
         add(&mut shown.parts, Format::Plain, pretty(input));
     }
     let result = &item["result"];
-    let texts: Vec<_> = list(&result["content"])
-        .iter()
-        .filter_map(|block| block["text"].as_str())
-        .collect();
-    let text = if let Some(error) = nonempty(&item["error"]["message"]) {
-        error.into()
-    } else if texts.is_empty() && result["structuredContent"].is_object() {
-        pretty(&result["structuredContent"])
-    } else {
-        texts.join("\n")
-    };
-    add(&mut shown.parts, Format::Plain, text);
+    let content = list(&result["content"]);
+    if let Some(error) = nonempty(&item["error"]["message"]) {
+        add(&mut shown.parts, Format::Plain, error.into());
+    } else if words(content).is_empty() && result["structuredContent"].is_object() {
+        let text = pretty(&result["structuredContent"]);
+        add(&mut shown.parts, Format::Plain, text);
+    }
+    add_blocks(&mut shown.parts, Format::Plain, content, words, picture);
+}
+
+fn words(blocks: &[Value]) -> String {
+    let texts: Vec<_> = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    texts.join("\n")
+}
+
+fn picture(block: &Value) -> Option<NewPicture> {
+    let base64 = block["data"].as_str()?;
+    (block["type"] == "image").then(|| NewPicture::Sent {
+        base64: base64.into(),
+        media_type: string(block, "mimeType").into(),
+        file: None,
+        original: None,
+    })
 }
 
 fn web(item: &Value, row: &mut Tool) {

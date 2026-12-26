@@ -3,8 +3,12 @@ use gpui::{TestAppContext, VisualTestContext};
 use sha2::{Digest as _, Sha256};
 
 pub(crate) fn png(n: u8) -> Vec<u8> {
+    png_of(80, 40, n)
+}
+
+pub(crate) fn png_of(width: u32, height: u32, n: u8) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let image = image::RgbImage::from_pixel(80, 40, image::Rgb([n, 40, 30]));
+    let image = image::RgbImage::from_pixel(width, height, image::Rgb([n, 40, 30]));
     image
         .write_with_encoder(image::codecs::png::PngEncoder::new(&mut bytes))
         .unwrap();
@@ -36,7 +40,7 @@ fn setup(
         s
     });
     let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
-    let cache = cx.update(|w, cx| cx.new(|cx| Previews::new(store.clone(), w, cx)));
+    let cache = cx.update(|w, cx| cx.new(|cx| Previews::new(store.clone(), FEW, w, cx)));
     (cache, store, calls.unwrap(), cx)
 }
 
@@ -46,10 +50,10 @@ fn the_cached_frame_and_the_dialog_protect_their_textures(cx: &mut TestAppContex
     let mut frames = |view: View, n: u8| {
         cache.update_in(cx, |cache, window, cx| {
             let id = photo(n).id;
-            cache.put(id, picture::small(&png(n)).unwrap(), cx);
+            cache.put(id, picture::small(&png(n), false).unwrap().image, cx);
             cache.drawn[view as usize].replace(vec![photo(n).into()]);
             cache.finish(window, cx);
-            assert!(cache.entries.len() <= LIMIT);
+            assert!(cache.entries.len() <= FEW);
             assert!(cache.entries.contains_key(&photo(0).id));
             assert!(cache.entries.contains_key(&id));
         });
@@ -104,7 +108,7 @@ fn a_missing_file_is_marked_and_a_lost_request_retries_once(cx: &mut TestAppCont
     cx.run_until_parked();
     cache.update_in(cx, |cache, w, cx| {
         cache.finish(w, cx);
-        assert!(matches!(cache.entries[&id].state, State::Missing));
+        assert!(matches!(cache.entries[&id].state, State::Missing(_)));
     });
     assert!(calls.is_empty());
 }
