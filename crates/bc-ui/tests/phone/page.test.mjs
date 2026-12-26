@@ -352,6 +352,9 @@ test("a call opens into its body, with the end of what a program printed", async
   assert.match(body.textContent, /Cut here: 5 KB of 9 KB are kept./);
   body.find("button.more", "Show 460 lines more").click();
   assert.match(body.textContent, /line 100\n/);
+  const end = { ...part, bytes: 5001, total: 9097, before: 4096 };
+  change({ items: [item(3004, 3000, tool("Test it"), { parts: [end] })] });
+  await until(() => body.textContent.startsWith("Cut here: 4 KB came before this."));
   $("rows").find("button.open", "Test it").click();
 });
 

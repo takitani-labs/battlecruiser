@@ -211,10 +211,10 @@ export function status({ page, live }, agent, now) {
 	return say(`${count(background.length)} running in the background: ${background.join(", ")}`, "", false, "background");
 }
 
-/** What to say below a part of a call: that it was cut, or where all of it is. */
+/** What to say at the cut end of a part of a call, which is its start with a `before`, or where all of it is. */
 export function hint(part) {
 	if (part.total > part.bytes) {
-		const cut = `Cut here: ${bytes(part.bytes)} of ${bytes(part.total)} are kept.`;
+		const cut = `Cut here: ${part.before ? `${bytes(part.before)} came before this` : `${bytes(part.bytes)} of ${bytes(part.total)} are kept`}.`;
 		return part.file ? `${cut} The whole text is in ${part.file}.` : cut;
 	}
 	return part.format === "output" && part.file ? `Its output is in ${part.file}.` : null;

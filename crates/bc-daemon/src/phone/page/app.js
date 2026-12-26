@@ -312,8 +312,9 @@ function body(item, part, i) {
 		const prose = format === "markdown";
 		const pre = prose ? h("div.answer") : h("pre", format === "diff" ? diff(some) : some);
 		if (prose) markdown(pre, some);
-		const below = hint(part);
-		el.replaceChildren(...[tail && button, pre, !tail && button, below && h("small", below)].filter(Boolean));
+		const cut = hint(part);
+		const said = cut && h("small", cut);
+		el.replaceChildren(...[part.before && said, tail && button, pre, !tail && button, !part.before && said].filter(Boolean));
 	};
 	const ask = async () => {
 		const { bytes } = one.part;

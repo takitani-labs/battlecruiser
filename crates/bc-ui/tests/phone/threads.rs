@@ -524,12 +524,17 @@ pub fn rows() -> Value {
 
 pub fn hints() -> Value {
     let mut all = vec![];
-    for (bytes, total) in [(10, 10), (1000, 5_000_000), (300_000, 400_000)] {
+    for (before, bytes, total) in [
+        (0, 10, 10),
+        (0, 1000, 5_000_000),
+        (0, 300_000, 400_000),
+        (39_737_856, 262_144, 40_000_000),
+    ] {
         for file in [None, Some("/tmp/out.txt".to_string())] {
             for format in formats() {
                 let part = Part {
                     format,
-                    before: 0,
+                    before,
                     bytes,
                     total,
                     file: file.clone(),
@@ -538,7 +543,8 @@ pub fn hints() -> Value {
                 // The window shows what is in the file instead.
                 let path = file.as_ref().filter(|_| format == Format::Output);
                 let path = path.map(|file| format!("Its output is in {file}."));
-                let hint = transcript::body::below(&part).or(path);
+                let cut = transcript::body::above(&part, before);
+                let hint = cut.or(transcript::body::below(&part)).or(path);
                 all.push(json!({ "part": part, "hint": hint }));
             }
         }
