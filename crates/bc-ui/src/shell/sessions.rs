@@ -224,7 +224,7 @@ impl Sessions {
         };
         self.error = None;
         // What stands above the first one comes into sight with it.
-        let shown = if self.cursor == 1 { line } else { self.cursor };
+        let shown = if line == 0 { 0 } else { self.cursor };
         self.scroll.scroll_to_item(shown, ScrollStrategy::Nearest);
         cx.notify();
     }

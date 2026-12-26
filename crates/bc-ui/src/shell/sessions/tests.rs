@@ -132,6 +132,34 @@ fn thousands_of_sessions_are_all_there_and_enter_opens_the_thread(cx: &mut TestA
 }
 
 #[gpui::test]
+fn going_up_from_the_first_of_the_others_shows_what_is_chosen(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    // Without a person's session the first of the others stays, and the heading above it comes into sight.
+    for (persons, chosen, top) in [(0, 1, 0), (1, 0, 0), (2, 1, 1), (3, 2, 2)] {
+        let (view, id) = open(&app, cx);
+        let all = (0..60).map(|i| Session {
+            person: i < persons,
+            ..session(i)
+        });
+        app.reply(id, Reply::Sessions(all.collect()), cx);
+        for line in [50, persons + 1] {
+            view.update(cx, |s, cx| s.choose(line, cx));
+            cx.run_until_parked();
+        }
+        let at = |cx: &VisualTestContext| {
+            view.read_with(cx, |s, _| {
+                let scrolled = -s.scroll.0.borrow().base_handle.offset().y;
+                (s.cursor, scrolled / px(ROW))
+            })
+        };
+        assert_eq!(at(cx), (persons + 1, (persons + 1) as f32));
+        key(cx, "up");
+        assert_eq!(at(cx), (chosen, top as f32), "{persons}");
+        key(cx, "escape");
+    }
+}
+
+#[gpui::test]
 fn what_cannot_be_continued_says_why_and_is_not_picked(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
     let (view, id) = open(&app, cx);
