@@ -68,6 +68,12 @@ impl Wire {
                     cx.events.push(Event::Session(id.into()));
                 }
             }
+            // It runs a program, and Claude needs a file for that before it goes back into a worktree.
+            "hook_started" if !self.calls.files.used => {
+                let (files, began) = (&mut self.calls.files, self.paths.cwd.to_string_lossy());
+                files.works_in(&began, nonempty(&frame["session_id"]));
+                files.used = true;
+            }
             "status" => match frame.get("status") {
                 Some(Value::Null) => cx.working(&mut self.paused),
                 Some(s) if s == "requesting" => {

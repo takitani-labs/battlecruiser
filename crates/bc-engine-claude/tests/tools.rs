@@ -786,6 +786,12 @@ fn the_file_is_where_claude_first_needed_one() {
     let below = || init("s1", "/w/sub", "/w");
     let cleared = || init("s2", "/w", "/w");
     let inside = || init("s1", "/w/tree", "/w/tree");
+    let hook = || {
+        system(
+            "hook_started",
+            json!({"session_id":"s1","hook_event":"SessionStart"}),
+        )
+    };
     let search = || call("ToolSearch", "s", json!({"query":"select:EnterWorktree"}));
     let enter = || call("EnterWorktree", "t", json!({"name":"tree"}));
     let entered = || result(json!("ok"), json!({"worktreePath":"/w/tree"}));
@@ -795,6 +801,35 @@ fn the_file_is_where_claude_first_needed_one() {
         ("cd at once", vec![below()], "-w/s1"),
         ("clear", vec![first(), run("one"), cleared()], "-w/s1"),
         ("clear before", vec![first(), search(), cleared()], "-w/s2"),
+        (
+            "hook, clear",
+            vec![hook(), first(), cleared()],
+            "-home-dev-demo/s1",
+        ),
+        ("hook, tree", vec![hook(), inside()], "-home-dev-demo/s1"),
+        (
+            "read",
+            vec![
+                first(),
+                call("Read", "r", json!({"file_path":"/w/a"})),
+                cleared(),
+            ],
+            "-w/s1",
+        ),
+        (
+            "edit",
+            vec![
+                first(),
+                call("Edit", "e", json!({"file_path":"/w/a"})),
+                cleared(),
+            ],
+            "-w/s1",
+        ),
+        (
+            "a program without a call",
+            vec![first(), started("b0", "none", "local_bash"), cleared()],
+            "-w/s1",
+        ),
         (
             "tree",
             vec![first(), search(), enter(), entered()],
