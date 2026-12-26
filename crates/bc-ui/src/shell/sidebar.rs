@@ -29,12 +29,27 @@ impl Shell {
             .pr(px(12.))
             .child(div().t16().child("Threads"))
             .child(
-                action("new-thread", Look::Ghost, cx)
-                    .debug_selector(|| "new thread".into())
-                    .px(px(8.))
-                    .child(icon("bc/compose.svg", 16., p.text_2))
-                    .child("New thread")
-                    .on_click(cx.listener(|s, _, w, cx| s.new_button(w, cx))),
+                div()
+                    .flex()
+                    .child(
+                        action("continue", Look::Ghost, cx)
+                            .debug_selector(|| "continue".into())
+                            .px(px(8.))
+                            .child("Continue")
+                            .tooltip(|window, cx| {
+                                let text = "Continue a session of Claude Code, Ctrl+Shift+O";
+                                Tooltip::new(text).build(window, cx)
+                            })
+                            .on_click(cx.listener(|s, _, w, cx| s.sessions(w, cx))),
+                    )
+                    .child(
+                        action("new-thread", Look::Ghost, cx)
+                            .debug_selector(|| "new thread".into())
+                            .px(px(8.))
+                            .child(icon("bc/compose.svg", 16., p.text_2))
+                            .child("New thread")
+                            .on_click(cx.listener(|s, _, w, cx| s.new_button(w, cx))),
+                    ),
             )
     }
 

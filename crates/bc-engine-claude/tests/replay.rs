@@ -3,6 +3,8 @@
 mod common;
 #[path = "replay/golden.rs"]
 mod golden;
+#[path = "replay/past.rs"]
+mod past;
 
 use bc_engine::{Command, Cx, Event, Image, Key, NewPart};
 use bc_proto::{Answer, Content, Failure, Outcome, RequestId, Status};

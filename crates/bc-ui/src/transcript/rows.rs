@@ -79,7 +79,7 @@ pub enum Kind {
     Hint(SharedString),
     Footer {
         at: Millis,
-        account: AccountId,
+        account: Option<AccountId>,
         answer: Option<ItemId>,
     },
     Divider {
@@ -207,11 +207,15 @@ impl Model {
         self.names.get(&id).map_or("The agent", |(_, agent)| agent)
     }
 
+    /// The agent of a turn and the name of its account. A turn from before the thread names none.
+    fn who(&self, account: Option<AccountId>) -> [&str; 2] {
+        account.map_or(["The agent"; 2], |id| [self.agent(id), self.name(id)])
+    }
+
     pub fn accounts(&mut self, page: &Page) {
-        self.multiple = page
-            .turns
-            .first()
-            .is_some_and(|first| page.turns.iter().any(|t| t.account != first.account))
+        let mut accounts = page.turns.iter().filter_map(|turn| turn.account);
+        let first = accounts.next();
+        self.multiple = accounts.any(|account| Some(account) != first)
             || page
                 .items
                 .iter()

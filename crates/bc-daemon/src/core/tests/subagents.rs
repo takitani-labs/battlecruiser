@@ -1,5 +1,5 @@
 use super::*;
-mod claude;
+pub mod claude;
 mod history;
 
 fn call(kind: ToolKind, label: &str) -> Content {
@@ -256,7 +256,7 @@ fn a_subagent_has_the_account_of_the_turn_that_started_it() {
         let t = opened(&mut c, entry.thread());
         t.page.turns[0].account
     });
-    assert!(accounts.eq([A, B]));
+    assert!(accounts.eq([Some(A), Some(B)]));
 }
 
 #[test]

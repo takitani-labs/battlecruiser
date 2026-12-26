@@ -367,6 +367,13 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::LookForAccounts, false),
         (Call::AddProject { path }, false),
         (Call::RemoveProject { project }, false),
+        (Call::Sessions, false),
+        (
+            Call::Continue {
+                session: RequestId::nil().to_string(),
+            },
+            false,
+        ),
         (Call::RemoveWorktree { thread }, false),
         (Call::InRepository { project }, false),
         (Call::Changes { thread }, false),

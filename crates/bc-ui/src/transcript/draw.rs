@@ -171,9 +171,10 @@ impl Draw<'_, '_> {
                             .on_click(cx.listener(move |this, _, _, cx| this.copy_key(key, cx))),
                     )
                 })
-                .when(self.view.model.multiple, |d| {
-                    d.child(self.view.model.name(*account).to_owned())
-                }),
+                .when_some(
+                    account.filter(|_| self.view.model.multiple),
+                    |d, account| d.child(self.view.model.name(account).to_owned()),
+                ),
             Kind::Divider { switched, at, .. } => {
                 let divider = !matches!(key, Key::Agent(_));
                 div().pt(px(16.)).pb(px(4.)).child(

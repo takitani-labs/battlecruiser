@@ -6,7 +6,7 @@ fn transcript(kinds: &str) -> Transcript {
     let id = TurnId(1);
     page.turns.push(Turn {
         id,
-        account: AccountId(2),
+        account: Some(AccountId(2)),
         by_agent: false,
         at: 0,
         end: None,
@@ -277,7 +277,7 @@ fn accounts_notices_agent_and_pending() {
     assert!(matches!(
         rows[2].kind,
         Kind::Footer {
-            account: AccountId(2),
+            account: Some(AccountId(2)),
             answer: Some(ItemId(2)),
             ..
         }
@@ -286,6 +286,47 @@ fn accounts_notices_agent_and_pending() {
     assert_eq!(rows[4].text(), "Switched from first to second");
     for (row, pending) in rows[5..].iter().zip(t.live.pending) {
         assert!(matches!(row.kind,Kind::Message{pending:Some(s),..} if s==pending.state));
+    }
+}
+
+#[test]
+fn a_turn_from_before_the_thread_names_no_account() {
+    let mut m = Model::default();
+    for (id, name) in [(1, "first"), (2, "second")] {
+        let both = (name.into(), "Claude".into());
+        m.names.insert(AccountId(id), both);
+    }
+    m.sessions = vec![AccountId(1)];
+    let mut t = transcript("t");
+    let turn = &mut t.page.turns[0];
+    (turn.account, turn.by_agent) = (None, true);
+    turn.end = Some(End {
+        at: 12,
+        outcome: Outcome::Failed(Failure::Agent {
+            message: "Overloaded".into(),
+        }),
+    });
+    let rows = build(&mut m, &t);
+    assert_eq!(rows[0].text(), "The agent went on by itself");
+    assert!(matches!(rows[2].kind, Kind::Footer { account: None, .. }));
+    assert_eq!(rows[3].text(), "The agent reported an error\nOverloaded");
+    // Two old turns or one account beside them are not several accounts.
+    for (accounts, several) in [
+        (&[None, None][..], false),
+        (&[None, Some(1)], false),
+        (&[None, Some(1), None, Some(1)], false),
+        (&[None, Some(1), Some(2)], true),
+    ] {
+        let turn = |(i, account): (usize, &Option<i64>)| Turn {
+            id: TurnId(100 + i as i64),
+            account: account.map(AccountId),
+            ..t.page.turns[0].clone()
+        };
+        let turns = accounts.iter().enumerate().map(turn).collect();
+        let mut page = t.page.clone();
+        page.turns = turns;
+        m.accounts(&page);
+        assert_eq!(m.multiple, several, "{accounts:?}");
     }
 }
 

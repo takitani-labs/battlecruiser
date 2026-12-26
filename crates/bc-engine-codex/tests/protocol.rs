@@ -17,6 +17,7 @@ fn spec() -> bc_engine::Spec {
 fn resumed() -> bc_engine::Spec {
     bc_engine::Spec {
         resume: Some("main".into()),
+        copy_of: None,
         ..spec()
     }
 }

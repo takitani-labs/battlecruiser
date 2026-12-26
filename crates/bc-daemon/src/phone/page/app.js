@@ -228,7 +228,7 @@ const ROWS = {
 		const last = [h(status === "failed" ? "em.fault" : "em", note), seen > 0 && h("small", counted(seen, "picture")), changed && h("small", `+${changed.added} -${changed.removed}`), h("small", row.time)];
 		return h("div", line(row, content.tool, last), row.open && parts.map((part, i) => body(id, part, i)));
 	},
-	footer: ({ at, account }) => h("small", clock(at, Date.now()), shell.accounts.size > 1 && `, ${account}`),
+	footer: ({ at, account }) => h("small", clock(at, Date.now()), shell.accounts.size > 1 && account !== null && `, ${account}`),
 	divider: ({ text }) => h("small.divider", text),
 	said: ({ text, warning }) => h(warning ? "p.said.warning" : "p.said", text),
 	failure: ({ title, text, detail, mark }) => h("div.failure", h(`strong.mark.${mark}`, title), h("p", text), detail && h("pre", detail)),

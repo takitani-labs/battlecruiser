@@ -136,6 +136,7 @@ fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result
         cwd,
         home: start.home.into(),
         resume: start.resume,
+        copy_of: start.copy_of,
         model: start.config.model,
         effort: start.config.effort,
         first_model: start.first_model,

@@ -1,0 +1,164 @@
+//! The conversations that agents have on disk. The engines read them, and a thread can go on with one.
+
+use crate::core::past::{Found, News};
+use crate::folders;
+use crate::hub::Engines;
+use bc_engine::{Engine, Event, NewPart, Told};
+use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use tokio::sync::oneshot;
+
+/// So much comes at once: others wait for the daemon meanwhile.
+const EVENTS: usize = 256;
+const BYTES: usize = 1024 * 1024;
+
+fn homes(accounts: &[Account], engine: &dyn Engine) -> Vec<PathBuf> {
+    let accounts = accounts.iter().filter(|a| a.engine == engine.name());
+    accounts.map(|a| a.home.clone().into()).collect()
+}
+
+/// All that `accounts` have, without those that a thread has.
+pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) -> Vec<Session> {
+    let far = folders::mounts().into_iter().filter(|m| m.far);
+    let far: Vec<_> = far.map(|m| m.path).collect();
+    let is_there = |folder: &Path| {
+        // Nobody waits for a server that is gone.
+        let far = far.iter().any(|mount| folder.starts_with(mount));
+        folder.is_absolute() && (far || folder.is_dir())
+    };
+    let can = |home: &PathBuf| (accounts.iter()).any(|a| a.present && home == Path::new(&a.home));
+    let past = engines
+        .iter()
+        .flat_map(|engine| engine.past(&homes(accounts, &**engine)));
+    past.filter(|past| !taken.contains(&past.id))
+        .map(|past| {
+            let folder = past.folder.unwrap_or_default();
+            let blocked = if !is_there(&folder) {
+                Some(Blocked::NoFolder)
+            } else if !past.homes.iter().any(can) {
+                Some(Blocked::NoAccount)
+            } else {
+                None
+            };
+            Session {
+                id: past.id,
+                title: past.title,
+                folder: folder.to_string_lossy().into_owned(),
+                last: past.last,
+                person: past.person,
+                running: past.running,
+                blocked,
+            }
+        })
+        .collect()
+}
+
+/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more.
+pub fn read(
+    engines: &Engines,
+    accounts: &[Account],
+    person: Option<&Path>,
+    id: &str,
+    tell: impl Fn(News),
+) -> Option<Result<(), CallError>> {
+    let (found, told) = match find(engines, accounts, person, id) {
+        Ok(found) => found,
+        Err(error) => return Some(Err(error)),
+    };
+    let mut told = told.peekable();
+    if told.peek().is_none() {
+        let message = "Nobody said anything in this session.".into();
+        let code = ErrorCode::Internal;
+        return Some(Err(CallError { code, message }));
+    }
+    tell(News::Found(found));
+    let mut room = None::<oneshot::Receiver<()>>;
+    loop {
+        let (mut part, mut bytes) = (vec![], 0);
+        while part.len() < EVENTS
+            && bytes < BYTES
+            && let Some(next) = told.next()
+        {
+            let (at, event) = match next {
+                Ok(next) => next,
+                Err(why) => return Some(Err(unreadable(&why))),
+            };
+            bytes = bytes.saturating_add(size(&event));
+            part.push((at, event));
+        }
+        if let Some(room) = room {
+            room.blocking_recv().ok()?;
+        }
+        if part.is_empty() {
+            return Some(Ok(()));
+        }
+        let (more, next) = oneshot::channel();
+        tell(News::Told(part, more));
+        room = Some(next);
+    }
+}
+
+fn find(
+    engines: &Engines,
+    accounts: &[Account],
+    person: Option<&Path>,
+    id: &str,
+) -> Result<(Found, Told), CallError> {
+    let found = engines.iter().find_map(|engine| {
+        let told = engine.tell(&homes(accounts, &**engine), person, id);
+        Some((engine.name(), told.transpose()?))
+    });
+    let Some((engine, found)) = found else {
+        return Err(CallError {
+            code: ErrorCode::NotFound,
+            message: "This session is not there any more.".into(),
+        });
+    };
+    let (past, told) = found.map_err(|why| unreadable(&why))?;
+    let folder = past.folder.unwrap_or_default();
+    let folder = folders::project(&folder.to_string_lossy()).map_err(|why| CallError {
+        message: match why.code {
+            ErrorCode::Denied => format!("Permission denied: {}", folder.display()),
+            _ => format!("The folder of this session is gone: {}", folder.display()),
+        },
+        ..why
+    })?;
+    let found = Found {
+        engine,
+        folder,
+        title: past.title,
+        homes: past.homes,
+    };
+    Ok((found, told))
+}
+
+fn unreadable(why: &io::Error) -> CallError {
+    CallError {
+        code: ErrorCode::Internal,
+        message: format!("This session can't be read: {why}"),
+    }
+}
+
+fn size(event: &Event) -> usize {
+    match event {
+        Event::Append { text, .. } => text.len(),
+        Event::Item { content, parts, .. } => {
+            let parts = parts
+                .iter()
+                .flatten()
+                .map(|NewPart { text, .. }| text.len());
+            let text = match content {
+                Content::User(prompt) => prompt.text.len(),
+                Content::Text(text) | Content::Thinking(text) => text.len(),
+                Content::Tool(_) | Content::Notice(_) => 0,
+            };
+            parts.fold(text, usize::saturating_add)
+        }
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests;

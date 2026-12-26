@@ -124,6 +124,13 @@ pub enum Call {
     /// `Done`. `Busy` while the project has threads.
     RemoveProject { project: ProjectId },
 
+    /// `Sessions`: every conversation that an agent has on disk for the accounts that were chosen and no thread has, in no
+    /// particular order.
+    Sessions,
+    /// `Thread`, once all of the conversation is in it. Its first message goes on with a copy, so the session stays as it
+    /// is. While that message is not sent, the same call gets the same thread.
+    Continue { session: String },
+
     /// About the shell of a thread. `terminal::Call` names the replies.
     Terminal {
         thread: ThreadId,
@@ -163,6 +170,7 @@ pub enum Reply {
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
+    Sessions(Vec<Session>),
     Terminal(terminal::Update),
     Lines(terminal::Lines),
     Phones(Phones),

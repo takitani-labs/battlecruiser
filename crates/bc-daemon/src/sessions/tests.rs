@@ -1,0 +1,169 @@
+use super::*;
+use bc_engine::{Engine, Key, Past, Session as Agent, Spec};
+use bc_proto::Failure;
+use std::cell::RefCell;
+use std::io;
+use std::sync::Arc;
+
+const LONG: usize = 700 * 1024;
+
+/// Has two sessions of 5,000 short pieces of text and then ten long ones. The second one breaks off. Another account has
+/// the third one.
+struct Old(PathBuf);
+
+fn account(name: &str, present: bool) -> Account {
+    Account {
+        id: bc_proto::AccountId(1),
+        engine: "old".into(),
+        agent: "Old".into(),
+        shares: false,
+        name: name.into(),
+        home: format!("/{name}"),
+        present,
+        used: Some(true),
+        models: vec![],
+        model: None,
+        effort: None,
+        limited_until: None,
+    }
+}
+
+impl Engine for Old {
+    fn name(&self) -> &'static str {
+        "old"
+    }
+
+    fn title(&self) -> &'static str {
+        "Old"
+    }
+
+    fn shares(&self) -> bool {
+        false
+    }
+
+    fn accounts(&self, _: &Path) -> Vec<bc_engine::Found> {
+        vec![]
+    }
+
+    fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
+        let past = ["1", "2", "3"].map(|id| Past {
+            id: id.into(),
+            title: String::new(),
+            folder: Some(self.0.clone()),
+            last: 0,
+            person: true,
+            running: false,
+            homes: vec![if id == "3" { "/two" } else { "/one" }.into()],
+        });
+        let there = |past: &Past| homes.contains(&past.homes[0]);
+        past.into_iter().filter(there).collect()
+    }
+
+    fn tell(
+        &self,
+        homes: &[PathBuf],
+        _: Option<&Path>,
+        id: &str,
+    ) -> io::Result<Option<(Past, Told)>> {
+        let Some(past) = self.past(homes).into_iter().find(|past| past.id == id) else {
+            return Ok(None);
+        };
+        let sizes = std::iter::repeat_n(1, 5000).chain([LONG; 10]);
+        let text = |(at, size)| {
+            let text = "x".repeat(size);
+            (at, Event::Append { key: Key(1), text })
+        };
+        let broken = (id == "2").then(|| Err(io::ErrorKind::UnexpectedEof.into()));
+        let told = (0..).zip(sizes).map(text).map(Ok).chain(broken);
+        Ok(Some((past, Box::new(told))))
+    }
+
+    fn session(&self, _: Spec) -> Result<Agent, Failure> {
+        Err(Failure::NoSession)
+    }
+
+    fn restore(&self, _: serde_json::Value) -> serde_json::Result<Box<dyn bc_engine::Protocol>> {
+        Err(serde::de::Error::custom("nothing runs"))
+    }
+}
+
+fn engines(folder: &Path) -> Engines {
+    Arc::new(vec![Box::new(Old(folder.into()))])
+}
+
+/// How many events and bytes came at once, while somebody had room for `room` more, and whether that was all.
+fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
+    let folder = tempfile::tempdir().unwrap();
+    let engines = engines(folder.path());
+    let parts = RefCell::new(vec![]);
+    let over = read(&engines, &[account("one", true)], None, id, |news| {
+        if let News::Told(part, more) = news {
+            let bytes = part.iter().map(|(_, event)| size(event)).sum();
+            parts.borrow_mut().push((part.len(), bytes));
+            if parts.borrow().len() <= room {
+                more.send(()).unwrap();
+            }
+        }
+    });
+    (parts.into_inner(), over.map(|over| over.is_ok()))
+}
+
+#[test]
+fn a_long_conversation_comes_in_small_parts() {
+    let (parts, over) = parts("1", usize::MAX);
+    assert_eq!(over, Some(true));
+    let events: usize = parts.iter().map(|part| part.0).sum();
+    let bytes: usize = parts.iter().map(|part| part.1).sum();
+    assert_eq!((events, bytes), (5010, 5000 + 10 * LONG));
+    for (events, bytes) in parts {
+        assert!(events <= EVENTS && bytes < BYTES + LONG);
+    }
+}
+
+#[test]
+fn no_part_comes_before_there_is_room_and_none_when_nobody_wants_more() {
+    let (parts, over) = parts("1", 3);
+    assert_eq!((parts.len(), over), (4, None));
+}
+
+#[test]
+fn a_conversation_that_breaks_off_is_an_error() {
+    assert_eq!(parts("2", usize::MAX).1, Some(false));
+}
+
+#[test]
+fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let engines = engines(folder.path());
+    let listed = |accounts: &[Account], taken: &[&str]| -> Vec<_> {
+        let taken = taken.iter().map(|id| id.to_string()).collect();
+        let list = list(&engines, accounts, &taken).into_iter();
+        list.map(|session| (session.id, session.blocked)).collect()
+    };
+    let found = |id: &str, blocked| (id.to_owned(), blocked);
+    let gone = Some(Blocked::NoAccount);
+    let [one, two] = [account("one", true), account("two", false)];
+    assert_eq!(listed(&[], &[]), []);
+    assert_eq!(
+        listed(std::slice::from_ref(&one), &["1"]),
+        [found("2", None)]
+    );
+    let other = Account {
+        engine: "new".into(),
+        ..account("two", true)
+    };
+    assert_eq!(listed(&[one.clone(), other], &["1", "2"]), []);
+    assert_eq!(
+        listed(&[one, two], &["1"]),
+        [found("2", None), found("3", gone)]
+    );
+    // Who picks it all the same hears the same as for one that nobody has.
+    let error = read(&engines, &[account("one", true)], None, "3", |_| panic!());
+    let error = error.unwrap().unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    folder.close().unwrap();
+    assert_eq!(
+        listed(&[account("two", false)], &[]),
+        [found("3", Some(Blocked::NoFolder))]
+    );
+}

@@ -77,6 +77,8 @@ impl Core {
             | Call::Recent
             | Call::AddProject { .. }
             | Call::RemoveProject { .. }
+            | Call::Sessions
+            | Call::Continue { .. }
             | Call::Terminal { .. }
             | Call::Phone { .. } => Ok(true),
         }

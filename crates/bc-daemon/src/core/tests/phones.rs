@@ -496,8 +496,14 @@ fn a_phone_sees_the_call_of_a_subagent_and_not_what_was_done_in_it() {
         c.ok(call);
     }
     // The door lets only what a phone may ask for through. This is a call that somebody adds there without a thought.
-    let denied = ask(&mut c, Call::Changes { thread }).unwrap_err();
-    assert_eq!(denied.code, ErrorCode::Denied);
+    let session = "old".to_owned();
+    for call in [
+        Call::Changes { thread },
+        Call::Sessions,
+        Call::Continue { session },
+    ] {
+        assert_eq!(ask(&mut c, call).unwrap_err().code, ErrorCode::Denied);
+    }
 }
 
 #[test]

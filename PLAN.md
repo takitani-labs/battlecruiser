@@ -31,7 +31,7 @@ Cargo workspace:
 
 ## Milestones
 
-Each milestone ends with something usable. All seven have landed.
+Each milestone ends with something usable. Milestones 0 to 6 have landed.
 
 | # | Delivers | Done when |
 |---|---|---|
@@ -42,6 +42,7 @@ Each milestone ends with something usable. All seven have landed.
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
 | 5 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
+| 7 | Continuing a session that Claude Code has on disk | I can pick a session that I had in a terminal and go on with it in a thread, with the conversation in front of me |
 
 ## Rules for every milestone
 
@@ -49,7 +50,8 @@ Each milestone ends with something usable. All seven have landed.
 - Full access is the default permission mode. Approval UI stays minimal.
 - Accounts are a core concept: an account is an engine plus a home directory, and a thread that moves to another account keeps its conversation.
 - The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
-- Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use. It imports no conversation.
+- Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use.
+- When the person opens the list of sessions of Claude Code that can be continued, the daemon reads the session files of the accounts in use for it. It reads a conversation only when the person picks that session to continue, and then only that one.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.
 
 ## Performance budgets
@@ -79,7 +81,7 @@ Scope comes from how the tools are used today, read from the herdr session and t
 
 ## Out of scope
 
-Importing old sessions, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, voice, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
+Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, voice, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
 
 ## Decisions
 

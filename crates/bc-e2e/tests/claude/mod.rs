@@ -30,7 +30,7 @@ fn start(fixture: &str) -> (Home, Window) {
     (home, w)
 }
 
-fn outcome(t: &Transcript) -> &Outcome {
+pub fn outcome(t: &Transcript) -> &Outcome {
     &t.page.turns.last().unwrap().end.as_ref().unwrap().outcome
 }
 
@@ -69,7 +69,7 @@ fn tool_started(w: &mut Window) {
     });
 }
 
-fn shell(w: &mut Window) -> Shell {
+pub fn shell(w: &mut Window) -> Shell {
     let Reply::Shell(shell) = w.call(Call::Watch) else {
         panic!()
     };
@@ -372,7 +372,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
                 .iter()
                 .map(|turn| turn.account)
                 .collect::<Vec<_>>(),
-            [AccountId(1), AccountId(2)]
+            [1, 2].map(|id| Some(AccountId(id)))
         );
         assert!(t.page.items.iter().any(|item| item.content
             == Content::Notice(Notice::Switched {
@@ -391,6 +391,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
 }
 
 pub mod output;
+pub mod past;
 mod pictures;
 mod store;
 mod subagents;

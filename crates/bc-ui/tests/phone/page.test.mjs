@@ -493,6 +493,17 @@ test("a kind that the page does not know is a quiet line, and all around it stay
   await until(() => !$("ask").children.length);
 });
 
+test("only a turn that an account ran names one", async () => {
+  const id = 2920;
+  const turn = (id, account) => ({ id, account, by_agent: false, at: 0, end: { at: 5000, outcome: "completed" } });
+  push({ account: { ...account, id: 2, name: "client" } });
+  change({ turns: [turn(id, null), turn(id + 5, 1)], items: [item(id + 1, id, { text: "Before" }), item(id + 6, id + 5, { text: "After" })] });
+  await until(() => $("rows").find("div.answer", "After"));
+  const lines = $("rows").children.map(({ textContent }) => textContent);
+  const below = (text) => lines[lines.indexOf(text) + 1].split(", ")[1];
+  assert.deepEqual([below("Before"), below("After")], [undefined, "personal"]);
+});
+
 test("a message goes out once, and is here until then", async () => {
   assert($("send").disabled, "there is nothing to send");
   $("text").enter("Hello\nyou");

@@ -11,7 +11,7 @@ fn turn(r: &Row<'_>) -> Result<Turn> {
     };
     Ok(Turn {
         id: TurnId(r.get(0)?),
-        account: AccountId(r.get(1)?),
+        account: r.get::<_, Option<_>>(1)?.map(AccountId),
         by_agent: r.get(2)?,
         at: r.get(3)?,
         end,

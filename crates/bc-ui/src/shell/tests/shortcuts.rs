@@ -30,6 +30,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Add project", &AddProject);
     check("Choose accounts", &ChooseAccounts);
     check("Use the chosen accounts", &UseAccounts);
+    check("Continue a session of Claude Code", &ContinueSession);
     check("Filter threads", &FilterThreads);
     check("Show or hide the sidebar", &ToggleSidebar);
     check("Next thread", &NextThread);
@@ -397,7 +398,7 @@ fn a_failure_in_the_transcript_opens_the_account_menu(cx: &mut TestAppContext) {
     let mut t = Transcript::default();
     t.page.turns.push(Turn {
         id: TurnId(3),
-        account: AccountId(1),
+        account: Some(AccountId(1)),
         by_agent: false,
         at: 0,
         end: Some(End {

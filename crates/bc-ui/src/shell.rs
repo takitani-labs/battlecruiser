@@ -10,6 +10,7 @@ mod panel;
 mod phone;
 mod pictures;
 pub mod reload;
+mod sessions;
 mod sidebar;
 mod start;
 #[cfg(test)]
@@ -476,6 +477,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::NewThread, w, cx| s.new_thread(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::NewThreadIn, w, cx| s.new_thread(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::AddProject, w, cx| s.add_project(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ContinueSession, w, cx| s.sessions(w, cx)))
         .on_action(cx.listener(|s, _: &keys::FilterThreads, w, cx| s.toggle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ToggleSidebar, w, cx| s.toggle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::NextThread, w, cx| {

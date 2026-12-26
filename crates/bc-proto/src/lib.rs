@@ -9,6 +9,7 @@ mod model;
 mod output;
 mod phone;
 mod prompt;
+mod session;
 mod subagent;
 pub mod terminal;
 mod transcript;
@@ -20,6 +21,7 @@ pub use model::*;
 pub use output::*;
 pub use phone::*;
 pub use prompt::*;
+pub use session::*;
 pub use subagent::*;
 pub use transcript::*;
 pub use worktree::*;
@@ -27,7 +29,7 @@ pub use worktree::*;
 use serde::{Deserialize, Serialize};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 9;
+pub const PROTO: u32 = 10;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;

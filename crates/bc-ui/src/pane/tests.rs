@@ -106,7 +106,7 @@ pub(super) fn running(live: Live) -> bc_proto::Transcript {
         page: Page {
             turns: vec![Turn {
                 id: TurnId(4),
-                account: AccountId(1),
+                account: Some(AccountId(1)),
                 by_agent: false,
                 at: now(),
                 end: None,

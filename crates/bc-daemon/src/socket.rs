@@ -145,6 +145,11 @@ async fn client(
             queued.fetch_sub(line.len(), Relaxed);
         }
     };
+    let closed = async {
+        let _ = closed.await;
+        // What was said before still goes out.
+        tokio::task::yield_now().await;
+    };
     tokio::select! {
         _ = closed => {},
         _ = full.notified() => log!("Dropped client {id}"),
@@ -153,3 +158,6 @@ async fn client(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

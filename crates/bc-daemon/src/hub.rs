@@ -1,17 +1,17 @@
 use crate::SCRATCH;
 use crate::agent::End;
-use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token};
+use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token, error, past::News};
 use crate::handover::{Fd, HandOver};
 use crate::output::Outputs;
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
-use crate::{agent, db, folders, phone, recent, socket};
+use crate::{agent, db, folders, phone, recent, sessions, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply, ServerMsg,
-    ThreadId, encode, home,
+    Account, AccountId, CallError, ErrorCode, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply,
+    ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -169,6 +169,8 @@ pub async fn serve(
         });
     }
     let _ = finished.await;
+    // Every client gets its last lines.
+    tokio::task::yield_now().await;
     thread
         .join()
         .map_err(|_| anyhow::anyhow!("The hub failed"))?
@@ -301,7 +303,12 @@ impl Hub {
     }
 
     fn answer(&self, token: Token, f: impl FnOnce() -> Result<Reply, CallError> + Send + 'static) {
-        self.blocking(move || Some(Input::Answer(token, f())))
+        let tx = self.tx.clone();
+        let answer = self.rt.spawn_blocking(f);
+        self.rt.spawn(async move {
+            let answer = answer.await.unwrap_or(Err(error(ErrorCode::Internal)));
+            let _ = tx.send(Input::Answer(token, answer).into()).await;
+        });
     }
 
     fn perform(&mut self, out: Out) {
@@ -356,6 +363,31 @@ impl Hub {
                 let found = person().map(|person| recent::recent(&person, &homes));
                 Ok(Reply::Recent(found.unwrap_or_default()))
             }),
+            Out::Sessions(token, accounts, taken) => {
+                let engines = self.engines.clone();
+                self.answer(token, move || {
+                    Ok(Reply::Sessions(sessions::list(&engines, &accounts, &taken)))
+                })
+            }
+            Out::Continue(id, accounts) => {
+                let (engines, tx) = (self.engines.clone(), self.tx.clone());
+                self.rt.spawn(async move {
+                    let (hub, session) = (tx.clone(), id.clone());
+                    let read = tokio::task::spawn_blocking(move || {
+                        sessions::read(&engines, &accounts, person().as_deref(), &session, |news| {
+                            let _ = hub.blocking_send(Input::Past(session.clone(), news).into());
+                        })
+                    });
+                    // What an engine makes of a file can panic.
+                    let over = read.await.unwrap_or(Some(Err(error(ErrorCode::Internal))));
+                    if let Some(over) = over {
+                        let _ = tx.send(Input::Past(id, News::Over(over)).into()).await;
+                    }
+                });
+            }
+            Out::Room(more) => {
+                let _ = more.send(());
+            }
             Out::Keep {
                 token,
                 data,

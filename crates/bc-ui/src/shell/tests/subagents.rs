@@ -67,7 +67,7 @@ pub fn inside(id: i64, nested: Option<&Subagent>) -> Transcript {
     let mut t = Transcript::default();
     t.page.turns.push(Turn {
         id: turn,
-        account: AccountId(1),
+        account: Some(AccountId(1)),
         by_agent: false,
         at: 0,
         end: None,

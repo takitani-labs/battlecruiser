@@ -1,13 +1,19 @@
-use crate::{Claude, protocol::Wire, tasks::Tasks};
+use crate::{
+    Claude,
+    past::{self, Conversation},
+    protocol::Wire,
+    tasks::Tasks,
+};
 use bc_engine::{
-    Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
+    Engine, Found, Launch, Past, Protocol, Session, Spec, Told, clean, find_program, rows::Paths,
+    sign_in, var,
 };
 use bc_proto::{Failure, Model};
 use serde::Deserialize;
 use serde_json::Value;
 use std::ffi::OsString;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 impl Engine for Claude {
     fn name(&self) -> &'static str {
@@ -52,6 +58,26 @@ impl Engine for Claude {
             settings.model.as_str().map(str::to_owned),
             settings.effort_level.as_str().map(str::to_owned),
         )
+    }
+
+    fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
+        past::list(homes)
+    }
+
+    fn tell(
+        &self,
+        homes: &[PathBuf],
+        person: Option<&Path>,
+        id: &str,
+    ) -> io::Result<Option<(Past, Told)>> {
+        let Some((path, past)) = past::find(homes, id) else {
+            return Ok(None);
+        };
+        let paths = Paths {
+            cwd: past.folder.clone().unwrap_or_default(),
+            person: person.map(Path::to_owned),
+        };
+        Ok(Some((past, Box::new(Conversation::open(&path, paths)?))))
     }
 
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
@@ -100,11 +126,18 @@ impl Engine for Claude {
             }
         }
         if let Some(id) = spec.resume {
+            let source = spec
+                .copy_of
+                .filter(|source| *source == id || !past::whole(&spec.home, &id, source));
+            let copy = source.is_some();
             args.extend([
                 "--resume".into(),
-                id.into(),
+                source.unwrap_or(id).into(),
                 "--allow-account-switch".into(),
             ]);
+            if copy {
+                args.push("--fork-session".into());
+            }
         }
 
         let own = [

@@ -22,7 +22,7 @@ impl Model {
             rows.push(Row {
                 key: Key::Agent(id),
                 kind: Kind::Divider {
-                    text: format!("{} went on by itself", self.agent(turn.account)).into(),
+                    text: format!("{} went on by itself", self.who(turn.account)[0]).into(),
                     switched: false,
                     at: turn.at,
                 },
@@ -150,13 +150,13 @@ impl Model {
                 });
             }
             if let Outcome::Failed(failure) = &end.outcome {
-                let agent = self.agent(turn.account);
-                let mut others = self.sessions.iter().filter(|id| **id != turn.account);
+                let [agent, name] = self.who(turn.account);
+                let mut others = (self.sessions.iter()).filter(|id| Some(**id) != turn.account);
                 let had = others.find(|id| self.agent(**id) == agent);
                 let had = had.map_or("Another account", |id| self.name(*id));
                 let info = explain(
                     failure,
-                    [agent, self.name(turn.account), had],
+                    [agent, name, had],
                     end.at.saturating_sub(turn.at),
                     now,
                     n + 1 == page.turns.len(),

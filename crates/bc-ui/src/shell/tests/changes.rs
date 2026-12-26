@@ -128,7 +128,7 @@ impl Fixture {
     fn turn(&self, end: Option<Outcome>, cx: &mut VisualTestContext) {
         let turn = Turn {
             id: TurnId(7),
-            account: AccountId(1),
+            account: Some(AccountId(1)),
             by_agent: false,
             at: 0,
             end: end.map(|outcome| End { at: 1, outcome }),

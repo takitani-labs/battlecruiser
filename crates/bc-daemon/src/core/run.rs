@@ -21,7 +21,9 @@ impl Run {
                 "SELECT id,account FROM turns WHERE thread=? AND ended IS NOT NULL
              ORDER BY id DESC LIMIT 1",
             )?
-            .query_row([id.0], |r| Ok((TurnId(r.get(0)?), AccountId(r.get(1)?))))
+            .query_row([id.0], |r| {
+                Ok((TurnId(r.get(0)?), r.get::<_, Option<_>>(1)?.map(AccountId)))
+            })
             .optional()?;
         let turn = db
             .prepare_cached(
@@ -30,7 +32,7 @@ impl Run {
             .query_row([id.0], |r| {
                 Ok(Turn {
                     id: TurnId(r.get(0)?),
-                    account: AccountId(r.get(1)?),
+                    account: r.get::<_, Option<_>>(1)?.map(AccountId),
                     at: r.get(2)?,
                     by_agent: r.get(3)?,
                     end: None,
@@ -126,9 +128,10 @@ impl Run {
         if before != self.row || rest != self.rest {
             db::save_thread(&c.db, &self.row, self.rest)?;
             if before.config != self.row.config {
-                let newest: i64 =
-                    c.db.prepare_cached("SELECT max(id) FROM threads WHERE project=?")?
-                        .query_row([self.row.project.0], |r| r.get(0))?;
+                let newest: i64 = c
+                    .db
+                    .prepare_cached("SELECT max(id) FROM threads WHERE project=? AND NOT arriving")?
+                    .query_row([self.row.project.0], |r| r.get(0))?;
                 if newest == id.0 {
                     c.push_project(self.row.project)?;
                 }
@@ -173,7 +176,7 @@ impl Run {
             return Ok(());
         }
         let account = self.row.config.account;
-        if let Some((_, from)) = self.last
+        if let Some((_, Some(from))) = self.last
             && from != account
         {
             self.insert(
@@ -182,6 +185,15 @@ impl Run {
                 None,
             )?;
         }
+        self.open_as(c, Some(account), by_agent)
+    }
+
+    pub(super) fn open_as(
+        &mut self,
+        c: &mut Core,
+        account: Option<AccountId>,
+        by_agent: bool,
+    ) -> Sql<()> {
         let turn = Turn {
             id: TurnId(c.id()?),
             account,
@@ -193,7 +205,7 @@ impl Run {
             .execute(params![
                 turn.id.0,
                 self.row.id.0,
-                account.0,
+                account.map(|a| a.0),
                 c.now,
                 by_agent
             ])?;
@@ -204,36 +216,41 @@ impl Run {
         Ok(())
     }
 
-    fn end(&mut self, c: &mut Core, mut outcome: Outcome) -> Sql<()> {
+    pub(super) fn end(&mut self, c: &mut Core, mut outcome: Outcome) -> Sql<()> {
         let Some(mut turn) = self.turn.take() else {
             return Ok(());
         };
         if outcome == Outcome::Failed(Failure::NoSession) {
             let forgotten =
                 c.db.prepare_cached("DELETE FROM sessions WHERE thread=? AND account=?")?
-                    .execute(params![self.row.id.0, turn.account.0])?;
+                    .execute(params![self.row.id.0, turn.account.map(|a| a.0)])?;
             if forgotten > 0 {
                 self.live.sessions = db::sessions(&c.db, self.row.id)?;
                 outcome = Outcome::Failed(Failure::SessionLost);
             }
         }
-        let limit = match &outcome {
+        if outcome == Outcome::Completed {
+            // By now the copy of a session is whole.
+            c.db.prepare_cached(
+                "UPDATE sessions SET copy_of=NULL WHERE thread=? AND account=? AND session<>copy_of",
+            )?
+            .execute(params![self.row.id.0, turn.account.map(|a| a.0)])?;
+        }
+        let limit = match (&outcome, turn.account) {
             // A turn from before the limit says nothing about it.
-            Outcome::Completed
-                if c.limited
-                    .get(&turn.account)
-                    .is_none_or(|id| *id < turn.id.0) =>
+            (Outcome::Completed, Some(account))
+                if c.limited.get(&account).is_none_or(|id| *id < turn.id.0) =>
             {
-                Some(None)
+                Some((account, None))
             }
-            Outcome::Failed(Failure::Limit { until, .. }) => {
-                c.limited.insert(turn.account, c.next);
-                until.map(Some)
+            (Outcome::Failed(Failure::Limit { until, .. }), Some(account)) => {
+                c.limited.insert(account, c.next);
+                until.map(|until| (account, Some(until)))
             }
             _ => None,
         };
-        if let Some(until) = limit
-            && let Some(mut account) = db::account(&c.db, turn.account)?
+        if let Some((id, until)) = limit
+            && let Some(mut account) = db::account(&c.db, id)?
             && account.limited_until != until
         {
             account.limited_until = until;
@@ -420,7 +437,7 @@ impl Run {
                     return self.release(c, why, false);
                 }
                 c.db.prepare_cached(
-                    "INSERT INTO sessions SELECT t.id,a.engine,?1,a.id
+                    "INSERT INTO sessions(thread,engine,session,account) SELECT t.id,a.engine,?1,a.id
                   FROM threads t JOIN accounts a ON a.id=t.account WHERE t.id=?2
                   ON CONFLICT(thread,engine) DO UPDATE SET session=excluded.session,account=excluded.account",
                 )?

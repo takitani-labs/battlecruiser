@@ -54,7 +54,7 @@ pub fn thread_of(albums: Vec<Album>) -> Transcript {
         if t.page.turns.last().is_none_or(|last| last.id != turn.id) {
             t.page.turns.push(Turn {
                 id: turn.id,
-                account: AccountId(1),
+                account: Some(AccountId(1)),
                 by_agent: false,
                 at: turn.at,
                 end: Some(End {

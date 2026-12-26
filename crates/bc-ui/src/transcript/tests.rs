@@ -80,7 +80,7 @@ fn item(content: Content) -> Item {
 fn data(text: &str) -> proto::Transcript {
     let turn = Turn {
         id: TURN,
-        account: AccountId(1),
+        account: Some(AccountId(1)),
         at: 0,
         by_agent: false,
         end: None,
@@ -721,7 +721,7 @@ fn short_turns(first: i64, account: i64) -> Page {
         let turn = TurnId(n * 10);
         page.turns.push(Turn {
             id: turn,
-            account: AccountId(account),
+            account: Some(AccountId(account)),
             ..ended("").page.turns.remove(0)
         });
         for (id, content) in [

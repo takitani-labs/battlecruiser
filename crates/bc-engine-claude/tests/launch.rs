@@ -109,6 +109,7 @@ fn spec(person: &Path) -> Spec {
             ),
         ],
         resume: None,
+        copy_of: None,
         model: None,
         effort: None,
         first_model: None,
@@ -249,4 +250,42 @@ fn login_command_quotes_the_account_and_keeps_tilde_expansion() {
             ))]
         );
     }
+}
+
+#[test]
+fn a_past_session_goes_on_in_a_copy_until_the_copy_is_whole() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    let projects = person.join(".claude-profiles/work/projects/-repo");
+    fs::create_dir_all(&projects).unwrap();
+    let row = |id: &str| format!(r#"{{"type":"user","uuid":"{id}","message":{{"content":"x"}}}}"#);
+    let file = |name: &str, lines: &[String]| {
+        fs::write(projects.join(format!("{name}.jsonl")), lines.join("\n")).unwrap();
+    };
+    let resumed = |resume: &str| {
+        let mut spec = spec(person);
+        spec.resume = Some(resume.into());
+        spec.copy_of = Some("old".into());
+        let args = Claude.session(spec).unwrap().launch.args;
+        let at = args.iter().position(|a| a == "--resume").unwrap();
+        let args: Vec<_> = args[at..].iter().map(|a| a.to_str().unwrap()).collect();
+        args.join(" ")
+    };
+    let copies = "--resume old --allow-account-switch --fork-session";
+    file("old", &[row("a"), row("b")]);
+    assert_eq!(resumed("old"), copies);
+    // Named, but not there, without the conversation, and without anything of its own.
+    assert_eq!(resumed("new"), copies);
+    file("new", &[r#"{"type":"mode","mode":"x"}"#.into()]);
+    assert_eq!(resumed("new"), copies);
+    file("new", &[row("a"), row("b")]);
+    assert_eq!(resumed("new"), copies);
+
+    file("new", &[row("a"), row("b"), row("c")]);
+    let goes_on = "--resume new --allow-account-switch";
+    assert_eq!(resumed("new"), goes_on);
+    fs::remove_file(projects.join("old.jsonl")).unwrap();
+    assert_eq!(resumed("new"), goes_on);
+    assert_eq!(resumed("old"), copies);
 }

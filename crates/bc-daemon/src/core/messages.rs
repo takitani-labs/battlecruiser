@@ -50,13 +50,13 @@ impl Run {
         let Some(account) = db::account(&c.db, config.account)? else {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         };
-        let (cwd, resume) =
+        let (cwd, resume, copy_of) =
             c.db.prepare_cached(
-                "SELECT cwd,(SELECT session FROM sessions WHERE thread=id AND engine=?)
-                 FROM threads WHERE id=?",
+                "SELECT cwd,session,copy_of FROM threads t
+                 LEFT JOIN sessions s ON s.thread=t.id AND s.engine=? WHERE t.id=?",
             )?
             .query_row(params![account.engine, self.row.id.0], |r| {
-                Ok((r.get(0)?, r.get(1)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
         let (_, worktree) = db::worktree(&c.db, self.row.id)?;
         self.process = Process::Up;
@@ -67,6 +67,7 @@ impl Run {
                 home: account.home,
                 cwd,
                 resume,
+                copy_of,
                 config,
                 first_model: account.models.into_iter().next().map(|m| m.id),
                 worktree,

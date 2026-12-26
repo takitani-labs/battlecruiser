@@ -5,6 +5,7 @@ use bc_proto::*;
 use std::collections::HashMap;
 
 pub mod acp;
+pub mod past;
 pub mod work;
 
 const SECOND: Millis = 1000;
@@ -190,7 +191,7 @@ impl Pen<'_> {
         let (account, at) = (self.account, self.at);
         self.page.turns.push(Turn {
             id,
-            account,
+            account: Some(account),
             by_agent: prompt.is_empty(),
             at,
             end: None,
@@ -320,7 +321,7 @@ impl Pen<'_> {
         let page = Page {
             turns: vec![Turn {
                 id: TurnId(id.0),
-                account: self.account,
+                account: Some(self.account),
                 by_agent: false,
                 at: self.at,
                 end: None,
@@ -380,7 +381,9 @@ impl Pen<'_> {
     fn done(self, thread: ThreadId) {
         let mut live = self.live;
         for turn in &self.page.turns {
-            talks(&mut live.sessions, turn.account, &self.world.accounts);
+            if let Some(account) = turn.account {
+                talks(&mut live.sessions, account, &self.world.accounts);
+            }
         }
         let albums = albums::list(&self.page, &self.subagents, &self.world.transcripts);
         let transcript = Transcript {
@@ -501,6 +504,7 @@ pub fn world(
         subagents,
         hurry: false,
         door: Door::new("off", 0, 0, 0),
+        past: past::Past::default(),
         clients: HashMap::new(),
     };
     if bare {

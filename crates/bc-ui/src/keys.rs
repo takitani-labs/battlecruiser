@@ -12,6 +12,7 @@ actions!(
         NewThread,
         NewThreadIn,
         AddProject,
+        ContinueSession,
         FilterThreads,
         ToggleSidebar,
         NextThread,
@@ -113,6 +114,7 @@ pub(crate) mod context {
     pub const VERSION: &str = "Version";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
+    pub const SESSIONS: &str = "Sessions";
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
     pub const KEYS: &str = "Keys";
@@ -212,6 +214,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-n", NewThread, global),
         KeyBinding::new("ctrl-shift-n", NewThreadIn, always),
         KeyBinding::new("ctrl-o", AddProject, global),
+        KeyBinding::new("ctrl-shift-o", ContinueSession, always),
         KeyBinding::new("ctrl-k", FilterThreads, global),
         KeyBinding::new("ctrl-b", ToggleSidebar, global),
         KeyBinding::new("ctrl-tab", NextThread, always),
@@ -375,6 +378,7 @@ pub fn bind(cx: &mut App) {
         context::PICKER,
         context::ADD_PROJECT,
         context::ACCOUNTS,
+        context::SESSIONS,
     ] {
         let field = field(around);
         cx.bind_keys([
@@ -420,6 +424,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+N", "New thread"),
             ("Ctrl+Shift+N", "Choose a project"),
             ("Ctrl+O", "Add project"),
+            ("Ctrl+Shift+O", "Continue a session of Claude Code"),
             ("Ctrl+K", "Filter threads"),
             ("Ctrl+B", "Show or hide the sidebar"),
             ("Ctrl+Tab", "Next thread"),

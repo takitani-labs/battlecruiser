@@ -19,7 +19,7 @@ pub type RequestId = uuid::Uuid;
 /// Milliseconds since the Unix epoch.
 pub type Millis = i64;
 
-/// An engine plus a home directory. Accounts are never deleted, so an old turn can always name its own.
+/// An engine plus a home directory. Accounts are never deleted, so a turn can always name the one that ran it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Account {
     /// Counts from 1 and is never reused: clients draw the account's mark from it.
@@ -131,8 +131,9 @@ impl Thread {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Turn {
     pub id: TurnId,
-    /// The account that ran it, which may not be the one the thread has now.
-    pub account: AccountId,
+    /// The account that ran it, which may not be the one the thread has now. `None` if it is from a session that was
+    /// continued here: nobody knows who ran that.
+    pub account: Option<AccountId>,
     /// The agent began it by itself, for example because something in the background finished.
     pub by_agent: bool,
     pub at: Millis,

@@ -4,6 +4,7 @@ mod handover;
 mod items;
 mod messages;
 mod outputs;
+pub mod past;
 pub mod phones;
 mod run;
 mod subagents;
@@ -53,6 +54,8 @@ pub enum Input {
     Printed(Client, Printed),
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
+    /// Of the session that somebody continues.
+    Past(String, past::News),
     Tick,
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
@@ -66,6 +69,7 @@ pub struct Start {
     pub home: String,
     pub cwd: String,
     pub resume: Option<String>,
+    pub copy_of: Option<String>,
     pub config: Config,
     pub first_model: Option<String>,
     pub worktree: Option<Worktree>,
@@ -96,6 +100,11 @@ pub enum Out {
     Control(ThreadId, Control),
     List(Token, String),
     Recent(Token, Homes),
+    /// Of these accounts, without those that threads have.
+    Sessions(Token, Vec<Account>, HashSet<String>),
+    Continue(String, Vec<Account>),
+    /// For the next part of a session. Whoever waited while this one was stored comes first.
+    Room(oneshot::Sender<()>),
     Add(Token, String),
     Keep {
         token: Token,
@@ -146,6 +155,7 @@ pub struct Core {
     clients: HashMap<Client, ClientState>,
     active: HashMap<ThreadId, Run>,
     starting: HashMap<RequestId, worktree::Starting>,
+    arriving: HashMap<String, past::Arriving>,
     next: i64,
     reserved: i64,
     now: Millis,
@@ -188,7 +198,7 @@ struct Run {
     rest: State,
     /// When something last happened here.
     touched: Millis,
-    last: Option<(TurnId, AccountId)>,
+    last: Option<(TurnId, Option<AccountId>)>,
     turn: Option<Turn>,
     begun: bool,
     process: Process,
@@ -224,6 +234,7 @@ impl Core {
             clients: HashMap::new(),
             active: HashMap::new(),
             starting: HashMap::new(),
+            arriving: HashMap::new(),
             next: reserved,
             reserved,
             now,
@@ -264,6 +275,14 @@ impl Core {
 
     pub fn batch(&mut self, now: Millis, inputs: Vec<Input>) -> Sql<Vec<Out>> {
         self.now = now;
+        // If the power fails, nobody misses half an old conversation. Its end waits for the disk, and so for all of it.
+        let half = |input: &Input| matches!(input, Input::Past(_, past::News::Told(..)));
+        let level = if inputs.iter().all(half) {
+            "NORMAL"
+        } else {
+            "FULL"
+        };
+        self.db.pragma_update(None, "synchronous", level)?;
         // A reader that becomes a writer does not wait for another program's lock.
         self.db.prepare_cached("BEGIN IMMEDIATE")?.execute([])?;
         for input in inputs {
@@ -361,6 +380,7 @@ impl Core {
             Input::Hello(id, _) => self.refuse(id),
             Input::Gone(id) => self.gone(id)?,
             Input::Phone(news) => self.at_door(news)?,
+            Input::Past(session, news) => self.news(session, news)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
             Input::Project(token, result) if self.accept(token) => self.project(token, result)?,
@@ -419,7 +439,7 @@ impl Core {
             Input::Stop(client, false) if self.next_program.is_some() => {
                 self.send(client.into_iter().collect(), ServerMsg::Stopping);
                 self.next_program = None;
-                self.deadline = true;
+                self.end_now();
             }
             Input::Stop(client, if_idle) => {
                 if if_idle && self.interrupted() > 0 {
@@ -441,7 +461,7 @@ impl Core {
                     }
                 }
             }
-            Input::Deadline => self.deadline = true,
+            Input::Deadline => self.end_now(),
             _ => {}
         }
         Ok(())
@@ -495,7 +515,8 @@ impl Core {
     }
     pub fn finished(&self) -> bool {
         let mut agents = self.active.keys();
-        let ended = self.starting.is_empty() && agents.all(|id| self.left.contains_key(id));
+        let begun = self.starting.is_empty() && self.arriving.is_empty();
+        let ended = begun && agents.all(|id| self.left.contains_key(id));
         // The next program reads what this one did not.
         let ended = ended && (self.reading.is_empty() || self.next_program.is_some());
         self.stopping && (ended || self.deadline)

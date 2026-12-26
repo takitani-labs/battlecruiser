@@ -317,7 +317,7 @@ fn turn(dice: &mut Dice, id: i64) -> Turn {
     };
     Turn {
         id: TurnId(id),
-        account: AccountId(1 + dice.roll(3) as i64),
+        account: (1..=3).nth(dice.roll(4) as usize).map(AccountId),
         by_agent: dice.roll(3) == 0,
         at: id * 10_000,
         end: (dice.roll(6) > 0).then_some(end),
@@ -450,7 +450,7 @@ fn plain(rows: &[Row], names: &Model) -> Vec<Value> {
             }
             Kind::Call { .. } => json!({ "key": key, "kind": "call" }),
             Kind::Footer { at, account, .. } => {
-                json!({ "key": key, "kind": "footer", "at": at, "account": names.name(*account) })
+                json!({ "key": key, "kind": "footer", "at": at, "account": account.map(|id| names.name(id)) })
             }
             Kind::Divider { .. } => json!({ "key": key, "kind": "divider", "text": text }),
             Kind::Said { warning, .. } => json!({ "key": key, "kind": "said", "text": text, "warning": warning }),

@@ -4,7 +4,7 @@
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
-//!     [--code-lasts SECONDS]
+//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -17,6 +17,8 @@
 //! last one comes and goes that often. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N
 //! undecided accounts across the agents. Thread 8 has a picture of every kind, and all that can be wrong with one. The
 //! agent of thread 21 took 700, or as many as `--pictures` says, and with `--busy` one more every two seconds.
+//! There are 40 sessions to continue, or as many as `--sessions` says, and to list them or to read one takes as long as
+//! `--sessions-take` says.
 //!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
@@ -66,6 +68,7 @@ struct World {
     hurry: bool,
     clients: HashMap<thread::ThreadId, Client>,
     door: phones::Door,
+    past: data::past::Past,
 }
 
 struct Client {
@@ -97,8 +100,10 @@ fn main() -> std::io::Result<()> {
         std::process::exit(1);
     };
     let has = |name: &str| args.iter().any(|a| a == name);
+    // One of them is continued from a session.
+    let threads = number("--threads").unwrap_or(40);
     let mut world = data::world(
-        number("--threads").unwrap_or(40),
+        threads - usize::from(threads > 1),
         number("--rows").unwrap_or(400),
         number("--folders").unwrap_or(0),
         number("--subagents").unwrap_or(100),
@@ -116,6 +121,13 @@ fn main() -> std::io::Result<()> {
     }
     if has("--agents") && !world.threads.is_empty() {
         data::acp::add(&mut world, number("--rows").unwrap_or(400));
+    }
+    world.past = data::past::Past::new(
+        number("--sessions").unwrap_or(40),
+        number("--sessions-take").unwrap_or(0) as u64,
+    );
+    if !world.threads.is_empty() {
+        data::past::some(&mut world);
     }
     world.hurry = has("--hurry");
     let access = args.iter().skip_while(|a| *a != "--phone").nth(1);
@@ -210,7 +222,10 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
             } => phones::call(world, id, call),
             ClientMsg::Call { id, call } => {
                 let (world, send) = (world.clone(), send.clone());
-                let pause = changes::pause(&call);
+                let pause = match &call {
+                    Call::Sessions | Call::Continue { .. } => lock(&world).past.takes,
+                    _ => changes::pause(&call),
+                };
                 let work = move || {
                     sleep(pause);
                     let mut state = lock(&world);
@@ -541,6 +556,12 @@ impl World {
                 None => Err(not_found("thread")),
                 Some(known) => changes::diff(known, self.turns(thread), &path),
             },
+            Call::Sessions => {
+                let can = |a: &Account| a.engine == "claude" && a.in_use();
+                let any = self.accounts.iter().any(can);
+                Ok(Reply::Sessions(if any { self.past.left() } else { vec![] }))
+            }
+            Call::Continue { session } => data::past::go_on(self, &session).map(Reply::Thread),
             Call::Recent
                 if self.search == Some(true) && self.accounts.iter().any(Account::in_use) =>
             {
@@ -668,7 +689,7 @@ impl World {
         let id = TurnId(self.next_id());
         let turn = Turn {
             id,
-            account,
+            account: Some(account),
             by_agent: false,
             at: now(),
             end: None,
@@ -694,6 +715,7 @@ impl World {
                 state,
             });
         });
+        self.past.goes_on(thread);
         let idle = self.begin(thread);
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
