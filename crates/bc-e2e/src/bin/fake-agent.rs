@@ -65,6 +65,11 @@ fn main() -> Result<()> {
             "raw" => writeln!(output, "{value}")?,
             // The next one ends the line.
             "half" => write!(output, "{value}")?,
+            "long" => {
+                let all = vec![b'x'; value.parse()?];
+                output.write_all(&all)?;
+                writeln!(output)?;
+            }
             "repeat" => {
                 let (count, text) = value.split_once(' ').context("No count")?;
                 let line = serde_json::to_string(text)?;

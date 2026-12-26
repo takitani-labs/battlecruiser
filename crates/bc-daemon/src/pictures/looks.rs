@@ -159,7 +159,7 @@ fn too_large() -> String {
 }
 
 /// As the window writes it.
-fn in_words(bytes: u64) -> String {
+pub fn in_words(bytes: u64) -> String {
     match bytes {
         1 => "1 byte".into(),
         0..1024 => format!("{bytes} bytes"),

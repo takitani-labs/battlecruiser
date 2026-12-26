@@ -189,6 +189,32 @@ fn a_file_that_is_only_named_is_read_once_and_only_if_it_is_one() {
     home.stop(true);
 }
 
+#[test]
+fn what_is_too_long_to_read_leaves_words_in_its_place() {
+    let mut home = Home::new(&format!(
+        "in m1\nout begin\nout read\nout text\nout before\nlong 89128960\nout after\nout finish\n\
+         out look image/png:{PNG}\nout done\neof"
+    ));
+    let mut w = home.start();
+    w.start(&home);
+    let t = w.listed(1);
+    let said = "The agent sent 85.0 MB at once, and the most that can be read is 80 MB. What was in it is \
+                missing here.";
+    let contents: Vec<_> = t.page.items.iter().map(|item| &item.content).collect();
+    assert_eq!(
+        contents[1..3],
+        [
+            &Content::Text("beforeafter".into()),
+            &Content::Notice(Notice::Said {
+                warning: true,
+                text: said.into(),
+            }),
+        ]
+    );
+    assert_eq!(contents.len(), 4, "the next line is read as ever");
+    home.stop(true);
+}
+
 /// Decoding, hashing and writing twenty of the largest that Claude hands over.
 #[test]
 fn a_result_of_many_megabytes_holds_up_nobody_else() {

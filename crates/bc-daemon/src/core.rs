@@ -45,6 +45,8 @@ pub enum Input {
     /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
     Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
+    /// What the daemon has to say about its agent.
+    Said(ThreadId, String),
     Exit(ThreadId, Failure),
     /// Asks where the thread works.
     Folder(ThreadId, oneshot::Sender<Result<String, CallError>>),
@@ -297,6 +299,7 @@ impl Core {
     fn guarded(&mut self, input: Input) -> Sql<()> {
         let target = match &input {
             Input::Agent(t, _)
+            | Input::Said(t, _)
             | Input::Exit(t, _)
             | Input::Head(t, ..)
             | Input::Looked(t, ..)
@@ -392,6 +395,11 @@ impl Core {
                     .is_some_and(|r| r.process == Process::Up) =>
             {
                 self.edit(id, |r, c| r.event(c, event))?;
+            }
+            Input::Said(id, text) if self.active.contains_key(&id) => {
+                let warning = true;
+                let said = Content::Notice(Notice::Said { warning, text });
+                self.edit(id, |r, c| r.insert(c, said, None))?;
             }
             Input::Exit(id, why) if self.active.contains_key(&id) => {
                 self.edit(id, |r, c| r.exit(c, why))?;
