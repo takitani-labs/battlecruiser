@@ -78,6 +78,7 @@ fn upgrade(version: usize) {
         subagent: None,
         at: id * 10,
         call: None,
+        tool: None,
         turn: Some(Heading {
             id: TurnId(turn),
             at: turn * 10,
@@ -112,6 +113,7 @@ fn long(items: i64) -> Connection {
         subagent: None,
         at: 5,
         call: Some("Read screenshot.png".into()),
+        tool: Some("Read".into()),
         turn: Some(Heading {
             id: TurnId(1),
             at: 1,

@@ -357,6 +357,7 @@ fn a_long_press_of_escape_closes_the_view_and_does_not_stop_the_turn(cx: &mut Te
             subagent: None,
             at: 0,
             call: None,
+            tool: None,
             turn: None,
             looks: vec![photo(1).into()],
         }],

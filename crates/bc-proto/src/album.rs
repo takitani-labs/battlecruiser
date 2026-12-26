@@ -44,6 +44,9 @@ pub struct Album {
     pub at: Millis,
     /// `Tool::label` of the call. `None`: the person sent them.
     pub call: Option<String>,
+    /// `Tool::name` of the call, for whoever looks for one: a label can say only what the call is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     /// The newest turn when they came.
     pub turn: Option<Heading>,
     /// Never empty, and in the order of `Prompt::pictures` or of the parts that have one.

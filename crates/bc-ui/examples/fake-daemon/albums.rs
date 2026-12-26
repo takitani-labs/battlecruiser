@@ -28,13 +28,13 @@ fn headings(page: &Page) -> Vec<Heading> {
 /// What the calls of a page looked at, and what the person sent if it is the page of the thread itself.
 fn of_page(page: &Page, subagent: Option<ItemId>, turns: &[Heading]) -> Vec<Album> {
     let album = |item: &Item| {
-        let (call, looks): (_, Vec<Look>) = match &item.content {
+        let (tool, looks): (_, Vec<Look>) = match &item.content {
             Content::User(prompt) if subagent.is_none() => {
                 (None, prompt.pictures.iter().map(|p| (*p).into()).collect())
             }
             Content::Tool(tool) => {
                 let looks = item.parts.iter().filter_map(|part| part.picture.clone());
-                (Some(tool.label.clone()), looks.collect())
+                (Some(tool), looks.collect())
             }
             _ => return None,
         };
@@ -43,7 +43,8 @@ fn of_page(page: &Page, subagent: Option<ItemId>, turns: &[Heading]) -> Vec<Albu
             item: item.id,
             subagent,
             at: item.ended.unwrap_or(item.at),
-            call,
+            call: tool.map(|tool| tool.label.clone()),
+            tool: tool.map(|tool| tool.name.clone()),
             turn: turn.cloned(),
             looks,
         })

@@ -83,6 +83,7 @@ fn the_pictures_of_a_result_belong_to_its_row_and_to_the_list() {
         subagent: None,
         at: item.at,
         call: Some("Read m.png".into()),
+        tool: Some("Read".into()),
         turn: Some(Heading {
             id: turn.id,
             at: turn.at,
