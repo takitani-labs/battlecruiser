@@ -159,12 +159,18 @@ impl Core {
                 db::json(&State::Idle)?,
                 self.now
             ])?;
-        Run::load(&self.db, id)
+        let mut run = Run::load(&self.db, id)?;
+        if let Some(run) = &mut run {
+            // As with an agent that leaves, what its programs left is read later: when it is a thread.
+            run.process = Process::Leaving;
+        }
+        Ok(run)
     }
 
     /// From here on it is a thread like any other, and seen.
     fn arrived(&mut self, session: String, run: &mut Run) -> Sql<ThreadId> {
         run.release(self, Outcome::Stopped, false)?;
+        run.process = Process::None;
         run.rest = State::Idle;
         run.row.since = self.now;
         run.row.returned = self.now;
@@ -188,6 +194,7 @@ impl Core {
             .execute("UPDATE threads SET arriving=0 WHERE id=?", [id.0])?;
         self.push_project(run.row.project)?;
         self.push(None, ServerMsg::Thread(run.row.clone()));
+        self.keep_what_is_left(Some(id))?;
         Ok(id)
     }
 }

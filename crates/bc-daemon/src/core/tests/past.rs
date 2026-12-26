@@ -2,6 +2,7 @@ use super::*;
 use crate::core::past::{Found, News};
 
 mod claude;
+mod outputs;
 
 const THREAD: ThreadId = ThreadId(1);
 
