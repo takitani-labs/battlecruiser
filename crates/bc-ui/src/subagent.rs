@@ -66,7 +66,9 @@ pub fn state(s: &Subagent, now: Millis, cx: &App) -> impl Iterator<Item = Div> +
         (Status::Running, None) => "Working".into(),
         (Status::Running, Some(_)) => "Running".into(),
         (Status::Done, _) => "Done".into(),
-        (Status::Failed, Some(work)) if !work.note.is_empty() => format!("Failed, {}", work.note),
+        (Status::Failed, Some(work)) if !matches!(&*work.note, "" | "failed") => {
+            format!("Failed, {}", work.note)
+        }
         (Status::Failed, _) => "Failed".into(),
         (Status::Stopped, _) => "Stopped".into(),
     };

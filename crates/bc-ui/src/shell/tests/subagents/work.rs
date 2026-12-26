@@ -139,12 +139,15 @@ fn a_row_says_what_sort_of_work_it_is_and_how_it_ended(cx: &mut TestAppContext) 
     let mut failed = command(2001, Status::Failed);
     failed.work.as_mut().unwrap().note = "exit 2".into();
     failed.line = "No such page".into();
+    let mut without_code = command(2005, Status::Failed);
+    without_code.work.as_mut().unwrap().note = "failed".into();
     let all = [
         command(2000, RUNS),
         failed,
         work(2002, Sort::Monitor, Status::Stopped),
         work(2003, Sort::Other("dream".into()), DONE),
         command(2004, Status::Failed),
+        without_code,
     ];
     let (app, cx) = open(cx, TILED, &all);
     key(cx, KEY);
@@ -158,6 +161,7 @@ fn a_row_says_what_sort_of_work_it_is_and_how_it_ended(cx: &mut TestAppContext) 
         "2003 says dream",
         "2003 says Done",
         "2004 says Failed",
+        "2005 says Failed",
     ] {
         assert!(place(cx, says).is_some(), "{says}");
     }
