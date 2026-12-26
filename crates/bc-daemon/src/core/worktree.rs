@@ -90,7 +90,7 @@ impl Core {
         let (folder, worktree) = db::worktree(&self.db, thread)?;
         // The person can have changed what is checked out, or deleted the branch.
         if let (None, Some(worktree)) = (&file, worktree.clone()) {
-            self.out.push(Out::Git(Job::Head { thread, worktree }));
+            self.look_at(thread, worktree);
         }
         self.out.push(Out::Git(Job::Look {
             token,
@@ -99,6 +99,23 @@ impl Core {
             file,
         }));
         Ok(())
+    }
+
+    fn look_at(&mut self, thread: ThreadId, worktree: Worktree) {
+        self.looks += 1;
+        self.out.push(Out::Git(Job::Head {
+            thread,
+            look: self.looks,
+            worktree,
+        }));
+    }
+
+    /// Several can look at the same time, and one that began earlier can be the last to answer.
+    pub(super) fn is_newest(&mut self, thread: ThreadId, look: u64) -> bool {
+        let last = self.looked.entry(thread).or_default();
+        let newest = look > *last;
+        *last = look.max(*last);
+        newest
     }
 
     /// The threads in this folder, or below it.
@@ -208,10 +225,7 @@ impl Run {
         if self.row.worktree.is_some()
             && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
         {
-            c.out.push(Out::Git(Job::Head {
-                thread: self.row.id,
-                worktree,
-            }));
+            c.look_at(self.row.id, worktree);
         }
         Ok(())
     }

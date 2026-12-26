@@ -278,6 +278,7 @@ fn the_branch_is_the_one_that_the_agent_left_behind() {
     let out = c.ev(end());
     let look = Job::Head {
         thread: T,
+        look: 1,
         worktree: worktree(),
     };
     assert_eq!(jobs(&out), [&look]);
@@ -305,6 +306,25 @@ fn the_branch_is_the_one_that_the_agent_left_behind() {
     c.call_as(1, send(2, A));
     c.ev(begin());
     assert_eq!(jobs(&c.ev(end())), [] as [&Job; 0]);
+}
+
+#[test]
+fn an_older_look_does_not_replace_a_newer_one() {
+    let mut c = rested();
+    let mut look = || {
+        let out = c.call_as(1, Call::Changes { thread: T });
+        match jobs(&out)[..] {
+            [Job::Head { look, .. }, _] => *look,
+            ref other => panic!("{other:?}"),
+        }
+    };
+    let (first, second, third) = (look(), look(), look());
+    let saw = |look, name: &str| Input::Looked(T, look, Head::Branch(name.into()), true);
+    c.apply(saw(second, "newer"));
+    assert!(c.apply(saw(first, "older")).is_empty());
+    assert_eq!(c.row().worktree, shown("newer", false));
+    c.apply(saw(third, "newest"));
+    assert_eq!(c.row().worktree, shown("newest", false));
 }
 
 /// It would take a thread in a worktree for one in the project itself.
@@ -470,6 +490,7 @@ fn changes_are_looked_up_where_the_thread_works() {
         // With all of it, what is checked out is looked at too.
         let head = worktree.clone().map(|worktree| Job::Head {
             thread: T,
+            look: c.looks,
             worktree,
         });
         assert_eq!(jobs(&out), Vec::from_iter(head.iter().chain([&changes])));

@@ -36,6 +36,8 @@ pub enum Input {
     Made(RequestId, Result<(String, Worktree), CallError>),
     /// What is checked out in the worktree of a thread, or comes back with it, and whether its folder is there.
     Head(ThreadId, Head, bool),
+    /// The same, seen by the look with this number.
+    Looked(ThreadId, u64, Head, bool),
     /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
     Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
@@ -131,6 +133,9 @@ pub struct Core {
     stopping: bool,
     /// Stops only to make way for this program. These agents are ready for that.
     next_program: Option<PathBuf>,
+    looks: u64,
+    /// The newest look at each worktree that was answered.
+    looked: HashMap<ThreadId, u64>,
     left: HashMap<ThreadId, agent::Left>,
     deadline: bool,
     page_size: usize,
@@ -201,6 +206,8 @@ impl Core {
             out,
             stopping: false,
             next_program: None,
+            looks: 0,
+            looked: HashMap::new(),
             left: HashMap::new(),
             deadline: false,
             page_size: 200,
@@ -242,9 +249,11 @@ impl Core {
 
     fn guarded(&mut self, input: Input) -> Sql<()> {
         let target = match &input {
-            Input::Agent(t, _) | Input::Exit(t, _) | Input::Head(t, ..) | Input::Removed(t, ..) => {
-                Some(*t)
-            }
+            Input::Agent(t, _)
+            | Input::Exit(t, _)
+            | Input::Head(t, ..)
+            | Input::Looked(t, ..)
+            | Input::Removed(t, ..) => Some(*t),
             Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
                 self.next.checked_add(1).map(ThreadId)
             }
@@ -352,6 +361,11 @@ impl Core {
             }
             Input::Made(request, made) => self.made(request, made)?,
             Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
+            Input::Looked(id, look, head, there) => {
+                if self.is_newest(id, look) {
+                    self.edit(id, |r, c| r.checked_out(c, head, there))?
+                }
+            }
             Input::Removed(id, head, result) => {
                 self.edit(id, |r, c| r.worktree_removed(c, head, result))?
             }

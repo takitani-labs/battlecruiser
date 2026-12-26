@@ -86,6 +86,8 @@ pub enum Job {
     },
     Head {
         thread: ThreadId,
+        /// Goes up with every look.
+        look: u64,
         worktree: Worktree,
     },
     Find {
@@ -131,14 +133,18 @@ impl Job {
                 });
                 Input::Removed(thread, head, result)
             }
-            Self::Head { thread, worktree } => {
+            Self::Head {
+                thread,
+                look,
+                worktree,
+            } => {
                 let there = worktree.is_there();
                 let head = match there {
                     true => make::head(&git, Path::new(&worktree.path)),
                     false if worktree.removed => make::last(&git, &worktree).map(|(head, _)| head),
                     false => return None,
                 };
-                Input::Head(thread, head.ok()?, there)
+                Input::Looked(thread, look, head.ok()?, there)
             }
             Self::Find { token, folder } => {
                 let root = git.root(Path::new(&folder));
