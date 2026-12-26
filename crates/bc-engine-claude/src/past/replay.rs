@@ -277,7 +277,7 @@ impl Replay {
             | "model_refusal_no_fallback" => {
                 self.compacted(at);
                 // Of a swapped model the stream says no level.
-                let level = Some(&row["level"]).filter(|_| row["subtype"] == "informational");
+                let level = (row["subtype"] == "informational").then_some(&row["level"]);
                 let frame = json!({
                     "type": "system",
                     "subtype": row["subtype"],
@@ -443,7 +443,7 @@ impl Replay {
                     ..
                 } if tool.kind == ToolKind::Agent && *status != Status::Running => {
                     let ran = !matches!(tool.note.as_str(), "not run" | "denied");
-                    Some(*key).filter(|_| ran)
+                    ran.then_some(*key)
                 }
                 _ => None,
             };

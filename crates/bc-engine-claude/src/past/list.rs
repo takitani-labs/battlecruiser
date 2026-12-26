@@ -147,19 +147,20 @@ fn running(person: &Path) -> HashSet<String> {
         let Some(start) = start(pid) else { continue };
         let read = fs::read(&path).ok();
         let read = read.and_then(|bytes| serde_json::from_slice::<Open>(&bytes).ok());
-        if let Some(session) = read
-            && (session.proc_start == *start || session.proc_start.to_string() == start)
-        {
+        let Some(session) = read else { continue };
+        let began = &session.proc_start;
+        let began = began.as_u64().or_else(|| began.as_str()?.parse().ok());
+        if began == Some(start) {
             open.insert(session.session_id);
         }
     }
     open
 }
 
-fn start(pid: u32) -> Option<String> {
+fn start(pid: u32) -> Option<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let (_, after) = stat.rsplit_once(')')?;
-    after.split_whitespace().nth(19).map(str::to_owned)
+    after.split_whitespace().nth(19)?.parse().ok()
 }
 
 #[derive(Default, Deserialize)]

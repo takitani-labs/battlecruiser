@@ -50,8 +50,8 @@ impl Engine for Old {
     }
 }
 
-/// How many events and bytes came at once, while somebody had room for `room` more.
-fn parts(room: usize) -> (Vec<(usize, usize)>, Option<Result<(), CallError>>) {
+/// How many events and bytes came at once, while somebody had room for `room` more, and whether that was all.
+fn parts(room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
     let folder = tempfile::tempdir().unwrap();
     let engines: Engines = Arc::new(vec![Box::new(Old(folder.path().into()))]);
     let parts = RefCell::new(vec![]);
@@ -64,13 +64,13 @@ fn parts(room: usize) -> (Vec<(usize, usize)>, Option<Result<(), CallError>>) {
             }
         }
     });
-    (parts.into_inner(), over)
+    (parts.into_inner(), over.map(|over| over.is_ok()))
 }
 
 #[test]
 fn a_long_conversation_comes_in_small_parts() {
     let (parts, over) = parts(usize::MAX);
-    assert_eq!(over, Some(Ok(())));
+    assert_eq!(over, Some(true));
     let events: usize = parts.iter().map(|part| part.0).sum();
     let bytes: usize = parts.iter().map(|part| part.1).sum();
     assert_eq!((events, bytes), (5010, 5000 + 10 * LONG));

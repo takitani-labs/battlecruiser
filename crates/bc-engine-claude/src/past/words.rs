@@ -119,11 +119,11 @@ fn unwrap_pasted(text: &str) -> String {
             Some(name) => (true, name),
             None => (false, tag),
         };
+        let id = |c: char| c.is_ascii_alphanumeric() || c == '-';
         let after = name
             .strip_prefix("pasted_content id=\"")
-            .and_then(|s| s.split_once("\">"))
-            .filter(|(id, _)| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
-        let Some((_, after)) = after else {
+            .and_then(|s| s.trim_start_matches(id).strip_prefix("\">"));
+        let Some(after) = after else {
             out.push_str(before);
             out.push('<');
             rest = tag;

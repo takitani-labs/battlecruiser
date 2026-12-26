@@ -374,6 +374,20 @@ fn a_message_holds_the_words_that_the_person_typed() {
 }
 
 #[test]
+fn a_long_message_of_nothing_but_marks_is_read_at_once() {
+    for mark in [
+        "<pasted_content id=\"",
+        "<system-reminder>",
+        "</system-reminder>\n",
+    ] {
+        let many = mark.repeat(1 << 19);
+        let mut rows = Rows::default();
+        rows.user("u1", "", many.as_str());
+        assert!(rows.said() == format!("> {many} !"), "{mark}");
+    }
+}
+
+#[test]
 fn a_command_prints_its_notice_and_ends_its_turn() {
     let mut rows = Rows::default();
     rows.user("u1", "", "<command-name>/cost</command-name>");
