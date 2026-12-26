@@ -53,7 +53,8 @@ impl Grid {
             Err(why) => words(why.clone(), cx),
         };
         let own = place.call.is_none();
-        let who = own.then(|| icon("icons/circle-user.svg", 14., p.text));
+        let who = own
+            .then(|| icon("icons/circle-user.svg", 14., p.text).debug_selector(|| "yours".into()));
         let line = || div().h(px(16.)).flex().items_center().gap(px(4.)).t12();
         let whose = place.subagent.as_ref().map(|(_, title)| title.clone());
         let sign = whose

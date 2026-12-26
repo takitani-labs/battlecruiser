@@ -357,6 +357,17 @@ fn the_field_filters_by_file_call_and_whose_it_is(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_the_person_sent_has_a_sign(cx: &mut TestAppContext) {
+    let mut own = album(1, 0, vec![photo(1).into()]);
+    (own.call, own.tool) = (None, None);
+    let agents = album(1, 1, vec![photo(2).into()]);
+    let (_, cx) = open(cx, WIDE, thread_of(vec![own, agents]));
+    let sign = place(cx, "yours").unwrap();
+    let [own, agents] = [1, 2].map(|n| place(cx, format!("tile {} 0", STEP + n)).unwrap());
+    assert!(own.contains(&sign.center()) && !agents.contains(&sign.center()));
+}
+
+#[gpui::test]
 fn everything_can_be_reached_with_keys(cx: &mut TestAppContext) {
     let (app, cx) = open(cx, WIDE, many(12, 4));
     let id = |turn: i64, call: i64| Some(turn * STEP + 1 + call);
