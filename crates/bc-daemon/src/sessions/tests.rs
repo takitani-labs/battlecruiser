@@ -8,7 +8,7 @@ use std::sync::Arc;
 const LONG: usize = 700 * 1024;
 
 /// Has two sessions of 5,000 short pieces of text and then ten long ones. The second one breaks off. Another account has
-/// the third one.
+/// the third one, and one more has two: the fourth is larger than any disk, and in the fifth nobody said anything.
 struct Old(PathBuf);
 
 fn account(name: &str, present: bool) -> Account {
@@ -46,14 +46,22 @@ impl Engine for Old {
     }
 
     fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
-        let past = ["1", "2", "3"].map(|id| Past {
+        let past = ["1", "2", "3", "4", "5"].map(|id| Past {
             id: id.into(),
             title: String::new(),
             folder: Some(self.0.clone()),
             last: 0,
+            bytes: if id == "4" { u64::MAX } else { 5 << 20 },
             person: true,
             running: false,
-            homes: vec![if id == "3" { "/two" } else { "/one" }.into()],
+            homes: vec![
+                match id {
+                    "1" | "2" => "/one",
+                    "3" => "/two",
+                    _ => "/three",
+                }
+                .into(),
+            ],
         });
         let there = |past: &Past| homes.contains(&past.homes[0]);
         past.into_iter().filter(there).collect()
@@ -69,6 +77,7 @@ impl Engine for Old {
             return Ok(None);
         };
         let sizes = std::iter::repeat_n(1, 5000).chain([LONG; 10]);
+        let sizes = sizes.filter(|_| id != "5").collect::<Vec<_>>();
         let text = |(at, size)| {
             let text = "x".repeat(size);
             (at, Event::Append { key: Key(1), text })
@@ -98,15 +107,23 @@ fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
     let pictures = Pictures::new(folder.path().join("pictures"));
     let accounts = [account("one", true)];
     let parts = RefCell::new(vec![]);
-    let over = read(&engines, &pictures, &accounts, None, id, |news| {
-        if let News::Told(part, more) = news {
-            let bytes = part.iter().map(|(_, event)| size(event)).sum();
-            parts.borrow_mut().push((part.len(), bytes));
-            if parts.borrow().len() <= room {
-                more.send(()).unwrap();
+    let over = read(
+        &engines,
+        &pictures,
+        &accounts,
+        None,
+        id,
+        folder.path(),
+        |news| {
+            if let News::Told(part, more) = news {
+                let bytes = part.iter().map(|(_, event)| size(event)).sum();
+                parts.borrow_mut().push((part.len(), bytes));
+                if parts.borrow().len() <= room {
+                    more.send(()).unwrap();
+                }
             }
-        }
-    });
+        },
+    );
     (parts.into_inner(), over.map(|over| over.is_ok()))
 }
 
@@ -129,8 +146,76 @@ fn no_part_comes_before_there_is_room_and_none_when_nobody_wants_more() {
 }
 
 #[test]
+fn what_was_stored_is_in_the_database_and_not_only_in_its_log() {
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("state.db");
+    let db = db::open(&database).unwrap();
+    db.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    db.execute_batch("CREATE TABLE parts(bytes BLOB)").unwrap();
+    let engines = engines(folder.path());
+    let pictures = Pictures::new(folder.path().join("pictures"));
+    let accounts = [account("one", true)];
+    let sizes = RefCell::new(vec![]);
+    let over = read(
+        &engines,
+        &pictures,
+        &accounts,
+        None,
+        "1",
+        &database,
+        |news| {
+            if let News::Told(part, more) = news {
+                sizes.borrow_mut().push(database.metadata().unwrap().len());
+                let bytes: usize = part.iter().map(|(_, event)| size(event)).sum();
+                db.execute("INSERT INTO parts VALUES(zeroblob(?))", [bytes as i64])
+                    .unwrap();
+                more.send(()).unwrap();
+            }
+        },
+    );
+    assert_eq!(over, Some(Ok(())));
+    let sizes = sizes.into_inner();
+    assert!(
+        sizes.first() < sizes.last(),
+        "it does not all wait for the end"
+    );
+    // Without the log.
+    let copy = folder.path().join("copy.db");
+    std::fs::copy(&database, &copy).unwrap();
+    let copy = rusqlite::Connection::open(copy).unwrap();
+    let parts: u32 = copy
+        .query_row("SELECT count(*) FROM parts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(parts as usize, sizes.len());
+}
+
+#[test]
 fn a_conversation_that_breaks_off_is_an_error() {
     assert_eq!(parts("2", usize::MAX).1, Some(false));
+}
+
+#[test]
+fn what_does_not_fit_on_the_disk_or_says_nothing_is_refused_before_anything_is_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let engines = engines(folder.path());
+    let pictures = Pictures::new(folder.path().join("pictures"));
+    let accounts = [account("three", true)];
+    for (id, why) in [
+        ("4", "The disk is almost full."),
+        ("5", "Nobody said anything in this session."),
+    ] {
+        let over = read(
+            &engines,
+            &pictures,
+            &accounts,
+            None,
+            id,
+            folder.path(),
+            |_| panic!(),
+        );
+        let error = over.unwrap().unwrap_err();
+        assert!(error.message.starts_with(why), "{}", error.message);
+    }
 }
 
 #[test]
@@ -161,8 +246,16 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     );
     // Who picks it all the same hears the same as for one that nobody has.
     let pictures = Pictures::new(folder.path().join("pictures"));
-    let one = [account("one", true)];
-    let error = read(&engines, &pictures, &one, None, "3", |_| panic!());
+    let accounts = [account("one", true)];
+    let error = read(
+        &engines,
+        &pictures,
+        &accounts,
+        None,
+        "3",
+        folder.path(),
+        |_| panic!(),
+    );
     let error = error.unwrap().unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
     folder.close().unwrap();

@@ -1,9 +1,9 @@
 //! The conversations that agents have on disk. The engines read them, and a thread can go on with one.
 
 use crate::core::past::{Found, News};
-use crate::folders;
 use crate::hub::Engines;
 use crate::pictures::{Pictures, looks};
+use crate::{db, folders};
 use bc_engine::{Engine, Event, NewPart, Told};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
 use std::collections::HashSet;
@@ -12,8 +12,13 @@ use std::path::{Path, PathBuf};
 use tokio::sync::oneshot;
 
 /// So much comes at once: others wait for the daemon meanwhile.
-const EVENTS: usize = 256;
-const BYTES: usize = 1024 * 1024;
+const EVENTS: usize = 64;
+const BYTES: usize = 256 * 1024;
+/// So much goes into the log of the database before it is brought in, with what the row of an event takes at least.
+const LOG: usize = 4 * 1024 * 1024;
+const ROW: usize = 256;
+/// So much has to stay free besides: the daemon writes for other threads meanwhile, and everything twice for a while.
+const SPARE: u64 = 16 * 1024 * 1024;
 
 fn homes(accounts: &[Account], engine: &dyn Engine) -> Vec<PathBuf> {
     let accounts = accounts.iter().filter(|a| a.engine == engine.name());
@@ -56,17 +61,18 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
         .collect()
 }
 
-/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. What its
-/// agent looked at is kept, as while one runs.
+/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. The thread
+/// goes into `database`. What its agent looked at is kept, as while one runs.
 pub fn read(
     engines: &Engines,
     pictures: &Pictures,
     accounts: &[Account],
     person: Option<&Path>,
     id: &str,
+    database: &Path,
     tell: impl Fn(News),
 ) -> Option<Result<(), CallError>> {
-    let (found, told) = match find(engines, accounts, person, id) {
+    let (found, bytes, told) = match find(engines, accounts, person, id) {
         Ok(found) => found,
         Err(error) => return Some(Err(error)),
     };
@@ -76,10 +82,21 @@ pub fn read(
         let code = ErrorCode::Internal;
         return Some(Err(CallError { code, message }));
     }
+    // A thread takes less than the file that it is made of. The daemon ends when the disk is full.
+    let need = bytes.saturating_add(SPARE);
+    if free(database).is_some_and(|free| free < need) {
+        let message = format!(
+            "The disk is almost full. To continue this session, {} MB have to be free.",
+            need.div_ceil(1_000_000)
+        );
+        let code = ErrorCode::Internal;
+        return Some(Err(CallError { code, message }));
+    }
     tell(News::Found(found));
     let pictures = pictures.for_many();
     let mut any = false;
     let mut room = None::<oneshot::Receiver<()>>;
+    let mut log = 0_usize;
     loop {
         let (mut part, mut bytes) = (vec![], 0);
         while part.len() < EVENTS
@@ -98,11 +115,17 @@ pub fn read(
         if let Some(room) = room {
             room.blocking_recv().ok()?;
         }
+        if part.is_empty() || log >= LOG {
+            // The core does it itself when this fails.
+            let _ = db::settle(database);
+            log = 0;
+        }
         if part.is_empty() {
             // Its end waits for the disk, and so for all of it.
             let kept = if any { pictures.settle() } else { Ok(()) };
             return Some(kept.map_err(|why| unreadable(&why)));
         }
+        log = log.saturating_add(bytes + part.len() * ROW);
         let (more, next) = oneshot::channel();
         tell(News::Told(part, more));
         room = Some(next);
@@ -114,12 +137,12 @@ fn find(
     accounts: &[Account],
     person: Option<&Path>,
     id: &str,
-) -> Result<(Found, Told), CallError> {
+) -> Result<(Found, u64, Told), CallError> {
     let found = engines.iter().find_map(|engine| {
         let told = engine.tell(&homes(accounts, &**engine), person, id);
-        Some((engine.name(), told.transpose()?))
+        told.transpose()
     });
-    let Some((engine, found)) = found else {
+    let Some(found) = found else {
         return Err(CallError {
             code: ErrorCode::NotFound,
             message: "This session is not there any more.".into(),
@@ -135,12 +158,16 @@ fn find(
         ..why
     })?;
     let found = Found {
-        engine,
         folder,
         title: past.title,
         homes: past.homes,
     };
-    Ok((found, told))
+    Ok((found, past.bytes, told))
+}
+
+fn free(file: &Path) -> Option<u64> {
+    let disk = rustix::fs::statvfs(file).ok()?;
+    Some(disk.f_bavail.saturating_mul(disk.f_frsize))
 }
 
 fn unreadable(why: &io::Error) -> CallError {

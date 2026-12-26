@@ -111,6 +111,7 @@ pub async fn serve(
         engines,
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
         scratch: dir.join(SCRATCH),
+        database: dir.join(crate::DATABASE),
         exe,
         build,
         peers: HashMap::new(),
@@ -125,11 +126,10 @@ pub async fn serve(
     };
     let (ready, init) = oneshot::channel();
     let (done, finished) = oneshot::channel();
-    let database = dir.join(crate::DATABASE);
     let thread = std::thread::Builder::new()
         .name("hub".into())
         .spawn(move || {
-            let result = hub.run(database, kept, rx, ready);
+            let result = hub.run(kept, rx, ready);
             let _ = done.send(());
             result
         })?;
@@ -196,6 +196,7 @@ struct Hub {
     engines: Engines,
     pictures: Arc<Pictures>,
     scratch: PathBuf,
+    database: PathBuf,
     exe: PathBuf,
     build: String,
     peers: HashMap<Client, Peer>,
@@ -220,12 +221,12 @@ impl Drop for Hub {
 impl Hub {
     fn run(
         mut self,
-        path: PathBuf,
         kept: Kept,
         mut rx: mpsc::Receiver<Incoming>,
         ready: oneshot::Sender<()>,
     ) -> Result<Option<(PathBuf, Kept, Vec<Left>)>> {
-        let db = db::open(&path).map_err(|error| crate::cannot_open(&path, &error))?;
+        let db = db::open(&self.database);
+        let db = db.map_err(|error| crate::cannot_open(&self.database, &error))?;
         let mut core = Core::take_over(db, self.build.clone(), now(), kept)?;
         let found = accounts(&self.engines, &core.homes()?);
         for action in core.batch(now(), vec![Input::Accounts(found)])? {
@@ -371,6 +372,7 @@ impl Hub {
             Out::Continue(id, accounts) => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 let pictures = self.pictures.clone();
+                let database = self.database.clone();
                 self.rt.spawn(async move {
                     let (hub, session) = (tx.clone(), id.clone());
                     let read = tokio::task::spawn_blocking(move || {
@@ -384,6 +386,7 @@ impl Hub {
                             &accounts,
                             person.as_deref(),
                             &session,
+                            &database,
                             tell,
                         )
                     });

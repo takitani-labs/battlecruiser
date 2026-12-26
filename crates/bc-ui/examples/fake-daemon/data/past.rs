@@ -225,7 +225,8 @@ fn write(world: &mut World, thread: ThreadId, account: AccountId, last: Millis) 
         message: "API Error: 529 Overloaded. Try again in a moment.".into(),
     }));
     pen.at = now();
-    let notice = "Continued here from a session of Claude Code. That session is left as it was.";
+    let notice = "Continued here from a session of Claude Code. That session is left as it was. \
+        If it goes on there before your first message, the agent knows that too, but it is not shown here.";
     pen.item(said(notice), Status::Done, 0);
 
     for turn in &mut pen.page.turns {

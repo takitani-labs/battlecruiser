@@ -2,6 +2,7 @@ use super::{ID, Rows};
 use bc_engine::{Engine, Past};
 use bc_engine_claude::Claude;
 use serde_json::json;
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -117,6 +118,39 @@ fn every_session_is_there_once_and_its_accounts_are_known() {
 }
 
 #[test]
+fn a_folder_that_two_accounts_share_is_there_once_and_both_have_it() {
+    let person = Person::new();
+    person.write(DEMO, 1, &talk().bytes());
+    let other = person.path(".claude-profiles/work/projects");
+    fs::create_dir_all(&other).unwrap();
+    symlink(person.path(DEMO), other.join("-home-dev-demo")).unwrap();
+    let list = person.list();
+    assert_eq!(list.len(), 1);
+    let homes: HashSet<_> = list[0].homes.iter().cloned().collect();
+    assert_eq!(homes, person.homes().into_iter().collect());
+}
+
+#[test]
+fn of_two_files_with_one_id_the_newest_is_the_session() {
+    let person = Person::new();
+    let folders = [DEMO, ".claude/projects/-moved"];
+    for newest in 0..2 {
+        for (n, folder) in folders.iter().enumerate() {
+            let title = json!({"type": "custom-title", "customTitle": folder});
+            let path = person.write(folder, 1, &talk().line(title).bytes());
+            let file = fs::File::options().write(true).open(path).unwrap();
+            let at = UNIX_EPOCH + Duration::from_secs(if n == newest { 9 } else { 5 });
+            file.set_modified(at).unwrap();
+        }
+        let list = person.list();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].title, folders[newest]);
+        let told = Claude.tell(&person.homes(), None, &id(1)).unwrap();
+        assert_eq!(told.unwrap().0, list[0]);
+    }
+}
+
+#[test]
 fn only_the_homes_that_were_named_are_read() {
     let person = Person::new();
     person.write(".claude-profiles/work/projects/-p", 1, &talk().bytes());
@@ -157,6 +191,19 @@ fn a_title_is_the_best_that_the_file_has() {
         person.write(DEMO, n, &rows.bytes());
         titles.push(title);
     }
+    // The beginning is read as well, to see whether a person wrote there.
+    let mut program = talk();
+    for row in &mut program.0 {
+        row["entrypoint"] = json!("sdk-cli");
+    }
+    person.write(DEMO, titles.len(), &program.line(last).bytes());
+    titles.push("last words");
+    // Another session began this one.
+    let mut other = Rows::default();
+    let asked = "Another Claude session sent a message:\nhello";
+    other.user("u0", "", asked).user("u1", "u0", "mine");
+    person.write(DEMO, titles.len(), &other.bytes());
+    titles.push("mine");
     let list = person.list();
     assert_eq!(
         list.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(),
@@ -169,8 +216,9 @@ fn the_folder_is_the_one_of_the_session_and_not_where_the_agent_went() {
     let person = Person::new();
     let mut went = talk();
     went.user("u2", "a1", "two").agent("a2", "u2", "TWO");
-    went.0[2]["cwd"] = json!("/home/dev/demo/deeper");
-    went.0[3]["cwd"] = json!("/home/dev/demo/deeper");
+    for row in &mut went.0[1..] {
+        row["cwd"] = json!("/home/dev/demo/deeper");
+    }
     person.write(DEMO, 1, &went.bytes());
     let moved = json!({"type": "relocated", "relocatedCwd": "/home/dev/moved"});
     person.write(DEMO, 2, &talk().line(moved).bytes());
@@ -185,6 +233,9 @@ fn the_folder_is_the_one_of_the_session_and_not_where_the_agent_went() {
         row["cwd"] = json!(null);
     }
     person.write(DEMO, 4, &nowhere.bytes());
+    // With a title nobody looks at the beginning.
+    let title = json!({"type": "custom-title", "customTitle": "From me"});
+    person.write(DEMO, 5, &went.line(title).bytes());
     let folders: Vec<_> = person.list().into_iter().map(|p| p.folder).collect();
     let folder = |path| Some(PathBuf::from(path));
     assert_eq!(
@@ -193,7 +244,8 @@ fn the_folder_is_the_one_of_the_session_and_not_where_the_agent_went() {
             folder("/home/dev/demo"),
             folder("/home/dev/moved"),
             folder("/home/dev/demo"),
-            None
+            None,
+            folder("/home/dev/demo"),
         ]
     );
 }

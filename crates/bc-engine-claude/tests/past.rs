@@ -71,10 +71,15 @@ impl Rows {
     }
 
     fn result(&mut self, id: &str, parent: &str, call: &str) -> &mut Self {
-        self.user(
+        let content = format!("from {call}");
+        self.row(
             id,
             parent,
-            json!([{"type": "tool_result", "tool_use_id": call, "content": format!("from {call}")}]),
+            json!({
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": content}]},
+                "toolUseResult": content,
+            }),
         )
     }
 
@@ -151,6 +156,7 @@ fn before_the_end(mut told: Vec<(Millis, Event)>) -> Vec<(Millis, Event)> {
             panic!("{last:?}");
         };
         assert!(text.starts_with("Continued here"), "{text}");
+        assert!(text.contains("before your first message"), "{text}");
     }
     told
 }
@@ -203,19 +209,65 @@ fn of_two_lines_the_one_goes_on_that_was_written_last() {
 }
 
 #[test]
-fn the_line_that_claude_code_names_goes_on_if_nothing_follows_there() {
+fn the_line_that_claude_code_names_goes_on_unless_the_last_one_goes_on_from_there() {
     assert_eq!(two_lines().leaf("a2").said(), TWO);
     assert_eq!(two_lines().leaf("a3").leaf("a2").said(), TWO);
-    // Something follows, or there is no such row.
-    for id in ["a1", "u2", "gone"] {
-        assert_eq!(two_lines().leaf(id).said(), THREE);
+    assert_eq!(two_lines().leaf("u2").said(), "> one ONE . > two !");
+    // The last line goes on from it, or there is no such row.
+    for id in [json!("u1"), json!("a1"), json!("gone"), Value::Null] {
+        assert_eq!(two_lines().leaf(id.clone()).said(), THREE, "{id}");
     }
+}
+
+#[test]
+fn what_was_written_after_the_name_of_a_line_is_not_lost() {
+    // Claude Code names a result while other calls of the message still run, and was killed later.
+    let calls = || {
+        let mut rows = Rows::default();
+        rows.user("u1", "", "go");
+        rows.call("c1", "u1", "m").call("c2", "c1", "m");
+        rows
+    };
+    let mut rows = calls();
+    rows.result("r1", "c1", "c1").leaf("r1");
+    assert_eq!(rows.said(), "> go [c1] [c2] !");
+    rows.result("r2", "c2", "c2");
+    assert_eq!(rows.said(), "> go [c1] [c2] !");
+    rows.agent("a1", "r2", "both are done");
+    assert_eq!(rows.said(), "> go [c1] [c2] both are done .");
+
+    // The last row can hang behind the call that was named.
+    let mut rows = calls();
+    rows.leaf("c2").result("r1", "c1", "c1");
+    rows.agent("a1", "r1", "one is done");
+    assert_eq!(rows.said(), "> go [c1] one is done [c2] .");
+}
+
+#[test]
+fn a_message_that_was_kept_and_goes_on_is_not_where_the_session_goes_on() {
+    let mut rows = Rows::default();
+    rows.user("u1", "", "one").agent("a1", "u1", "ONE");
+    rows.boundary("b1", "a1", "a1");
+    rows.user("u2", "a1", "two").agent("a2", "u2", "TWO");
+    rows.user("u3", "a2", "three").leaf("u2");
+    rows.user("u4", "a1", "four");
+    assert_eq!(rows.said(), "> one ONE . (compacted) > four !");
+    rows.leaf("u3");
+    let three = "> one ONE . (compacted) > two TWO . > three !";
+    assert_eq!(rows.said(), three);
 }
 
 #[test]
 fn a_person_who_went_back_goes_on_from_there_until_something_new_is_written() {
     assert_eq!(two_lines().rewind("a1").said(), "> one ONE .");
-    assert_eq!(two_lines().rewind("a1").leaf("u2").said(), "> one ONE .");
+    // The same place again, or none, does not undo it.
+    for id in [json!("a1"), Value::Null] {
+        assert_eq!(two_lines().rewind("a1").leaf(id).said(), "> one ONE .");
+    }
+    assert_eq!(two_lines().rewind("gone").said(), THREE);
+    let two = "> one ONE . > two !";
+    assert_eq!(two_lines().rewind("a1").leaf("u2").said(), two);
+    assert_eq!(two_lines().rewind("a1").leaf("a3").said(), THREE);
     assert_eq!(two_lines().rewind("a1").leaf("a2").said(), TWO);
     assert_eq!(two_lines().rewind(Value::Null).said(), "");
     let mut rows = two_lines();
@@ -305,7 +357,23 @@ fn a_compaction_stands_where_it_happened_when_messages_were_kept() {
     rows.user("u2", "a1", "two");
     rows.0[2]["timestamp"] = json!("2026-12-01T09:00:00.000Z");
     rows.0[3]["timestamp"] = json!("2026-12-01T09:00:01.000Z");
-    assert_eq!(rows.said(), "> one ONE . (compacted) > two !");
+    let all = format!("{ELSEWHERE} > one ONE . (compacted) > two !");
+    assert_eq!(rows.said(), all);
+}
+
+const ELSEWHERE: &str =
+    "(This conversation began in another session. What was said there is not shown here.)";
+
+#[test]
+fn a_session_that_begins_at_a_compaction_says_that_there_was_more() {
+    let mut rows = Rows::default();
+    rows.boundary("b1", "gone", "");
+    rows.user("u1", "b1-summary", "one")
+        .agent("a1", "u1", "ONE");
+    // Only the first compaction is where it began.
+    rows.boundary("b2", "a1", "");
+    let all = format!("{ELSEWHERE} (compacted) > one ONE . (compacted)");
+    assert_eq!(rows.said(), all);
 }
 
 #[test]
@@ -437,6 +505,16 @@ fn a_command_prints_its_notice_and_ends_its_turn() {
 }
 
 #[test]
+fn an_answer_that_claude_code_made_up_is_not_told() {
+    let mut rows = Rows::default();
+    let words = "No response requested.";
+    rows.user("u1", "", "one").agent("a1", "u1", words);
+    assert_eq!(rows.said(), format!("> one {words} ."));
+    rows.0[1]["message"]["model"] = json!("<synthetic>");
+    assert_eq!(rows.said(), "> one !");
+}
+
+#[test]
 fn a_turn_ends_the_way_it_ended() {
     let mut rows = Rows::default();
     // Never answered, stopped by the person, ended by an error, ended by Claude Code, and cut off.
@@ -480,6 +558,18 @@ fn a_turn_ends_the_way_it_ended() {
 }
 
 #[test]
+fn what_is_said_between_two_turns_has_its_own_time() {
+    let mut rows = Rows::default();
+    rows.user("u1", "", "one").agent("a1", "u1", "ONE");
+    let end = json!({"type": "system", "subtype": "turn_duration"});
+    let words = json!({"type": "system", "subtype": "informational", "content": "careful"});
+    rows.row("t1", "a1", end).row("i1", "t1", words);
+    assert_eq!(rows.said(), "> one ONE . (careful)");
+    let (at, _) = rows.told().pop().unwrap();
+    assert_eq!(at % 60_000 / 1000, 3);
+}
+
+#[test]
 fn a_line_can_be_large_or_broken_and_the_others_still_count() {
     let mut rows = Rows::default();
     let large = "word ".repeat(10 << 20);
@@ -512,4 +602,47 @@ fn a_file_without_a_conversation_tells_nothing() {
     assert_eq!(rows.told(), []);
     assert_eq!(told(b""), []);
     assert_eq!(told(&[0; 5000]), []);
+}
+
+#[test]
+fn what_nobody_typed_is_not_a_message_of_the_person() {
+    let old =
+        "Another Claude session sent a message:\n<teammate-message>\nhello\n</teammate-message>";
+    let with = |kind: &str, text: &str| {
+        let picture = json!({"type": "image", "source": {}});
+        json!({
+            "type": "user",
+            "origin": {"kind": kind},
+            "message": {"content": [{"type": "text", "text": text}, picture]},
+        })
+    };
+    let queued = |origin: Value| {
+        let queued = json!({"type": "queued_command", "origin": origin, "prompt": "look again"});
+        json!({"type": "attachment", "attachment": queued})
+    };
+    let mut rows = Rows::default();
+    rows.user("u1", "", "go").call("c1", "u1", "m");
+    rows.result("r1", "c1", "c1");
+    // It comes into the turn that runs.
+    rows.row("q1", "r1", queued(json!({"kind": "auto-continuation"})));
+    rows.agent("a1", "q1", "done");
+    // It begins a turn of the agent.
+    rows.user("u2", "a1", old).agent("a2", "u2", "hello back");
+    rows.row("u3", "a2", with("task-notification", "it is over"));
+    rows.agent("a3", "u3", "good");
+    let all = "> go [c1] done . hello back . good .";
+    assert_eq!(rows.said(), all);
+
+    rows.row("u4", "a3", with("human", old));
+    rows.row("q4", "u4", queued(json!({"kind": "human"})));
+    rows.row("q5", "q4", queued(Value::Null));
+    let picture = "(This message had 1 picture. It is not shown here.)";
+    let all = format!("{all} > {old} {picture} > look again > look again !");
+    assert_eq!(rows.said(), all);
+
+    // Messages that waited together are one row.
+    let mut rows = Rows::default();
+    let both = [old, "and mine"].map(|text| json!({"type": "text", "text": text}));
+    rows.user("u1", "", both.to_vec()).agent("a1", "u1", "yes");
+    assert_eq!(rows.said(), "> and mine yes .");
 }
