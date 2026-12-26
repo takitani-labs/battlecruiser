@@ -156,6 +156,7 @@ fn before_the_end(mut told: Vec<(Millis, Event)>) -> Vec<(Millis, Event)> {
             panic!("{last:?}");
         };
         assert!(text.starts_with("Continued here"), "{text}");
+        assert!(text.contains("before your first message"), "{text}");
     }
     told
 }

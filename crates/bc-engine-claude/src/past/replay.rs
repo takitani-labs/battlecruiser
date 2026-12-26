@@ -77,8 +77,8 @@ impl Replay {
         self.wire.calls.background(&nothing, &mut self.cx);
         self.flush(self.at);
         if self.told {
-            let here =
-                "Continued here from a session of Claude Code. That session is left as it was.";
+            let here = "Continued here from a session of Claude Code. That session is left as it was. \
+                If it goes on there before your first message, the agent knows that too, but it is not shown here.";
             self.said(here.into());
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
             self.flush(now.map_or(0, |now| now.as_millis() as Millis));
