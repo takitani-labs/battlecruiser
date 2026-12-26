@@ -357,6 +357,29 @@ fn one_that_cannot_be_shown_says_so_and_disturbs_no_other(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn place_and_zoom_end_with_a_picture_that_is_taken_back(cx: &mut TestAppContext) {
+    for (next, stays) in [((4000, 2400), true), ((2400, 4000), false)] {
+        let all = [(1, 4000, 2400), (2, next.0, next.1)];
+        let albums = all.map(|(n, w, h)| album(n, 1, vec![shot(n, w, h).into()]));
+        let (app, cx) = open(cx, thread_of(albums.into()));
+        show(cx, 10_002, 0);
+        key(cx, "space");
+        give(&app, &page(4000, 2400).1, cx);
+        key(cx, "home");
+        let moved = offset(&app, cx);
+        assert_ne!(moved, Point::default());
+        app.albums(vec![], vec![ItemId(10_002)], cx);
+        number(cx, 1, 1);
+        let now = (offset(&app, cx), viewer(&app, cx, |v| v.zoom));
+        let expected = match stays {
+            true => (moved, Some(Zoom::Real)),
+            false => (Point::default(), None),
+        };
+        assert_eq!(now, expected);
+    }
+}
+
+#[gpui::test]
 fn pictures_that_come_and_go_leave_the_one_in_sight(cx: &mut TestAppContext) {
     let (app, cx) = open(cx, thread_of(thread()));
     show(cx, 10_002, 1);

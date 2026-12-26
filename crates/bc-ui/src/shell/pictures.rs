@@ -130,10 +130,8 @@ impl Viewer {
         sharp.is_some() && sharp == self.shown(space)
     }
 
-    /// To another picture. Between two of the same size the eye stays where it is.
-    fn go(&mut self, at: usize) {
-        let before = self.size();
-        self.at = at;
+    /// At another picture than the one that was `before`. Between two of the same size the eye stays where it is.
+    fn arrive(&mut self, before: Option<(u32, u32)>) {
         self.loading = None;
         self.trouble = None;
         self.drag = None;
@@ -309,10 +307,11 @@ impl Shell {
         let was = viewer.shot().clone();
         let place = was.place.as_ref().map(|place| (place.item, place.index));
         let now = place.and_then(|(item, index)| shots.iter().position(|s| s.is(item, index)));
+        let before = viewer.size();
         viewer.shots = shots;
         viewer.at = now.unwrap_or(viewer.at.min(last));
         if viewer.shot().look != was.look {
-            viewer.go(viewer.at);
+            viewer.arrive(before);
         }
         cx.notify();
     }
@@ -334,7 +333,9 @@ impl Shell {
         };
         let next = viewer.at.saturating_add_signed(by);
         if next < viewer.shots.len() && next != viewer.at {
-            viewer.go(next);
+            let before = viewer.size();
+            viewer.at = next;
+            viewer.arrive(before);
             cx.notify();
         }
     }
