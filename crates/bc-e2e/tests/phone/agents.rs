@@ -115,6 +115,11 @@ fn a_phone_answers_codex_and_stops_it_and_writes_to_it() {
     assert_eq!(phone.call(stop(second)), Reply::Done);
     let mut seen = phone.open(second);
     phone.fold(&mut seen, stopped);
+    // The recording has the end of the command before the next message.
+    until(WAIT, || {
+        let told = home.read(".codex-profiles/client-2/told.ndjson");
+        told.contains("backgroundTerminals/terminate").then_some(())
+    });
     let send = Call::Send {
         request: RequestId::from_u128(99),
         thread: second,
@@ -140,8 +145,10 @@ fn a_phone_answers_claude_and_stops_a_subagent_that_it_cannot_look_into() {
     let mut phone = site.talk(&pass);
     let mut there = window.open(T);
     window.fold(&mut there, calls);
-    // The list is a message of its own. It comes after what it is about.
-    let agent = until(WAIT, || window.open(T).subagents.pop());
+    // The list is a message of its own. It comes after what it is about, and the title comes in pieces.
+    let agent = until(WAIT, || {
+        window.open(T).subagents.pop().filter(|a| a.title == "A")
+    });
     let mut seen = phone.open(T);
     phone.fold(&mut seen, calls);
     let row = seen.page.items.last().unwrap();
