@@ -107,7 +107,8 @@ async fn a_guest_that_falls_silent_is_noticed() {
     for (level, name, value) in [
         (libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, 30_000),
         (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
-        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 900),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 30),
     ] {
         assert_eq!(crate::phone::read(&stream, level, name), value);
     }

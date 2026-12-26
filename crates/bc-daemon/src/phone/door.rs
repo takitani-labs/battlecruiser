@@ -498,14 +498,16 @@ fn called(agent: &str) -> &'static str {
         .unwrap_or("Another device")
 }
 
-/// The kernel ends a connection whose other side is silent although something was sent to it, and looks after a quarter
-/// of an hour whether one that nobody uses is still there.
+/// The kernel ends a connection whose other side does not acknowledge what was sent to it within `SILENCE`. One that
+/// nobody uses is asked after a minute whether it is still there, and has the same time to answer.
 fn set_up(stream: &TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
     let silence = SILENCE.as_millis() as i32;
     set(stream, libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, silence)?;
     set(stream, libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1)?;
-    set(stream, libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 900)
+    set(stream, libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60)?;
+    let seconds = SILENCE.as_secs() as i32;
+    set(stream, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, seconds)
 }
 
 #[cfg(test)]
