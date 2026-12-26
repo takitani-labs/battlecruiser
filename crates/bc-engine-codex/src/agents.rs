@@ -192,6 +192,7 @@ impl Items {
             parent: agent.parent,
             tool: agent.tool(),
             phase: self.phase(&agent.of),
+            left: false,
             turn: agent.turn,
         };
         cx.events.push(Event::Item {

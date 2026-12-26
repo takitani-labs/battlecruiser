@@ -13,6 +13,7 @@ Read(00000000-0000-4000-8000-000000000001)
 Read(00000000-0000-4000-8000-000000000002)
 #2 Running Text("I am here.")
 #2 Done Text("I am here.")
+LeftRunning { key: Key(1), sort: Other("MCP call") }
 Background(["tickets: search slow"])
 TurnEnded(Completed)
 #1 Done mcp__tickets__search Other ("tickets: search", "slow", "") | Plain "{\n  \"query\": \"slow\"\n}" Plain "TIC-1 Retry the import\nTIC-2 Export"

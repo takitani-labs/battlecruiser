@@ -2,7 +2,9 @@ use crate::{
     blocks::Blocks,
     calls::Calls,
     control::{Control, uuid},
-    nonempty, string, texts,
+    nonempty, string,
+    tasks::Tasks,
+    texts,
 };
 use bc_engine::{Command, Cx, Event, Protocol, frame, rows::Paths};
 use bc_proto::{Failure, Notice, Outcome};
@@ -29,7 +31,7 @@ pub(crate) struct Wire {
 }
 
 impl Wire {
-    pub fn new(paths: Paths, login: String) -> Self {
+    pub fn new(paths: Paths, tasks: Tasks, login: String) -> Self {
         Self {
             paths,
             login,
@@ -40,7 +42,7 @@ impl Wire {
             dropped_picture: false,
             error: ErrorHint::default(),
             blocks: Blocks::default(),
-            calls: Calls::default(),
+            calls: Calls::new(tasks),
         }
     }
 
@@ -57,6 +59,7 @@ impl Wire {
                 let Some(id) = nonempty(&frame["session_id"]) else {
                     return;
                 };
+                self.calls.files.works_in(string(frame, "cwd"));
                 if self.session.as_deref() != Some(id) {
                     self.session = Some(id.into());
                     cx.events.push(Event::Session(id.into()));

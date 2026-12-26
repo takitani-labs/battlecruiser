@@ -69,6 +69,17 @@ pub fn plain_output(text: &str) -> String {
     out
 }
 
+/// What a program printed, without the line that an agent itself writes below it when the program is over.
+pub fn without_end(text: &str) -> &str {
+    let end = |text: &str| {
+        let (before, last) = text.strip_suffix("]\n")?.rsplit_once("\n[")?;
+        let code = last.strip_prefix("exited with code ");
+        let is_code = code.is_some_and(|code| code.parse::<i64>().is_ok());
+        (last == "killed" || is_code).then_some(before.len())
+    };
+    end(text).map_or(text, |at| &text[..at])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +99,22 @@ mod tests {
         assert_eq!(plain_output("olá\rX\r\nabc\r1234\n"), "Xlá\n1234\n");
         assert_eq!(plain_output("progress\r10%\r\x1b[2Kdone\r"), "done");
         assert_eq!(plain_output("long\rOK\x1b[K\nab\x08c"), "OK\nac");
+    }
+
+    #[test]
+    fn the_last_word_of_the_agent_is_no_output() {
+        for (text, printed) in [
+            ("ok\n\n[exited with code 0]\n", "ok\n"),
+            ("no newline\n[exited with code 4]\n", "no newline"),
+            ("\n[exited with code 5]\n", ""),
+            ("up\n\n[killed]\n", "up\n"),
+            ("[killed]\n", "[killed]\n"),
+            ("a\n[exited with code x]\n", "a\n[exited with code x]\n"),
+            ("a\n[done]\n", "a\n[done]\n"),
+            ("a\n]\n", "a\n]\n"),
+            ("", ""),
+        ] {
+            assert_eq!(without_end(text), printed, "{text:?}");
+        }
     }
 }

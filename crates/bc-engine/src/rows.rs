@@ -1,7 +1,7 @@
 //! The words of the rows. Every engine takes them from here, so that the same thing is called the same everywhere.
 
 use crate::NewPart;
-use bc_proto::Format;
+use bc_proto::{Format, Sort, Tool, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -61,6 +61,15 @@ pub fn agent_label(title: &str) -> String {
 /// The title in it. A subagent that has none is an "Agent".
 pub fn agent_title(label: &str) -> &str {
     label.strip_prefix("Agent: ").unwrap_or(label)
+}
+
+/// What a call is when it runs on without its agent, as far as its tool tells.
+pub fn sort(tool: &Tool) -> Sort {
+    match tool.kind {
+        ToolKind::Command => Sort::Command,
+        _ if tool.name.starts_with("mcp__") => Sort::Other("MCP call".into()),
+        _ => Sort::Other(line(&tool.name)),
+    }
 }
 
 pub fn line_count(n: usize) -> String {

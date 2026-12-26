@@ -8,7 +8,8 @@ Session("00000000-0000-4000-8000-000000000001")
 #1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look"
 #2 in #1 Running Bash Command "Wait behind" "sleep 1; echo late" "" | Command "sleep 1; echo late"
 Background(["Wait behind"])
-#2 in #1 Running Bash Command "Wait behind" "sleep 1; echo late" "background" | Command "sleep 1; echo late" Output "Command running in background with ID: bq8liviok. Output is being written to: /tmp/claude-1000/-home-dev-demo/00000000-0000-4000-8000-000000000001/tasks/bq8liviok.output. If it exits while you are still working you will be notified, but it is terminated when you give your final response and no notification can follow that — so do not end your turn to wait for it; if you need its result, wait for it before giving your final response. To check interim output, use Read on that file path."
+#2 in #1 Running Bash Command "Wait behind" "sleep 1; echo late" "background" | Command "sleep 1; echo late" Output "" file="/tmp/claude-1000/-home-dev-demo/00000000-0000-4000-8000-000000000001/tasks/bq8liviok.output"
+LeftRunning { key: Key(2), sort: Command }
 #3 in #1 Done Text("REPORT")
 #2 in #1 Stopped Bash Command "Wait behind" "sleep 1; echo late" ""
 Background([])

@@ -5,7 +5,7 @@ mod common;
 mod talk;
 
 use bc_engine::{Command, Event, Image, Key};
-use bc_proto::{Answer, Ask, Content, Failure, Model, Notice, Outcome, RequestId, Status};
+use bc_proto::{Answer, Ask, Content, Failure, Model, Notice, Outcome, RequestId, Sort, Status};
 use serde_json::{Value, json};
 use talk::Talk;
 

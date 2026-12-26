@@ -10,6 +10,7 @@ Session("774e3c34-da21-446f-a1ea-3c4ffbc45ee6")
 #2 Running Bash Command "fg" "sleep 2.5; echo fg" "" | Command "sleep 2.5; echo fg"
 Background(["bg"])
 #1 Running Bash Command "bg" "sleep 1" "background" | Command "sleep 1" Output "" file="/tmp/claude-1000/-home-dev-demo/774e3c34-da21-446f-a1ea-3c4ffbc45ee6/tasks/bl5s6j8qm.output"
+LeftRunning { key: Key(1), sort: Command }
 #1 Done Bash Command "bg" "sleep 1" ""
 Background([])
 #2 Done Bash Command "fg" "sleep 2.5; echo fg" "" | Command "sleep 2.5; echo fg" Output "fg"

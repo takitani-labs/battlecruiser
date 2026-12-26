@@ -9,6 +9,7 @@ TurnStarted { by_agent: false }
 Read(b8ee997a-cc05-4599-86ab-0e2bd09d5ef9)
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Wait a bit" "sleep 3; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 3; echo finished > /home/me/project/late.txt; echo finished"
+LeftRunning { key: Key(1), sort: Command }
 Background(["Wait a bit"])
 #2 Running Text("It ")
 +2 "runs in the background."

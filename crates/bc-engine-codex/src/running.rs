@@ -5,7 +5,10 @@ use crate::{
     string,
     tools::Shown,
 };
-use bc_engine::{Cx, Event, Key, rows::agent_title};
+use bc_engine::{
+    Cx, Event, Key,
+    rows::{agent_title, sort},
+};
 use bc_proto::{Content, Status, Tool, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,6 +22,8 @@ pub(crate) struct Row {
     pub parent: Option<Key>,
     pub tool: Tool,
     pub phase: Phase,
+    /// `Event::LeftRunning` has been sent.
+    pub left: bool,
     /// Its origin: the turn in the person's thread that led to it, also through agents.
     pub turn: u64,
 }
@@ -106,6 +111,13 @@ impl Items {
     }
 
     pub fn tell_background(&mut self, cx: &mut Cx) {
+        for (&key, row) in &mut self.rows {
+            if row.phase == Phase::After && row.tool.kind != ToolKind::Agent && !row.left {
+                row.left = true;
+                let sort = sort(&row.tool);
+                cx.events.push(Event::LeftRunning { key, sort });
+            }
+        }
         let after = self.rows.values().filter(|row| row.phase == Phase::After);
         let words: Vec<_> = after.map(Row::words).collect();
         if words != self.background {

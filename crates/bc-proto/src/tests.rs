@@ -130,6 +130,7 @@ fn removed_items_go() {
 fn subagent(id: i64, calls: u32) -> Subagent {
     Subagent {
         id: ItemId(id),
+        work: None,
         parent: (id > 5).then_some(ItemId(5)),
         title: "check the links".into(),
         sort: "Explore".into(),

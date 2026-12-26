@@ -1,4 +1,4 @@
-use crate::{Claude, protocol::Wire};
+use crate::{Claude, protocol::Wire, tasks::Tasks};
 use bc_engine::{
     Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
 };
@@ -68,6 +68,7 @@ impl Engine for Claude {
                 cwd: spec.cwd.clone(),
                 person: person.map(Path::to_owned),
             },
+            Tasks::new(&spec.env),
             if default {
                 "env -u CLAUDE_CONFIG_DIR claude auth login".into()
             } else {

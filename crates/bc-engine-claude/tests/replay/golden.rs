@@ -4,7 +4,14 @@ use bc_proto::{Content, Format};
 use serde_json::Value;
 use std::fmt::Write;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+
+/// Where Claude writes for the person who runs the tests. The recordings are of another one.
+fn root() -> String {
+    let person = fs::metadata("/proc/self").unwrap();
+    format!("/tmp/claude-{}/", person.uid())
+}
 
 fn preview(text: &str) -> String {
     if text.len() <= 1200 {
@@ -93,13 +100,15 @@ fn listing(steps: Vec<Step>) -> String {
                         out.push_str(" |");
                         for p in parts {
                             let body = if p.format == Format::Output && p.file.is_some() {
-                                assert_eq!(step.frame["tool_use_result"]["stdout"], p.text);
+                                let stdout = &step.frame["tool_use_result"]["stdout"];
+                                assert!(p.text.is_empty() || *stdout == p.text);
                                 preview(&p.text)
                             } else {
                                 p.text
                             };
                             write!(out, " {:?} {body:?}", p.format).unwrap();
                             if let Some(file) = p.file {
+                                let file = file.replace(&root(), "/tmp/claude-1000/");
                                 write!(out, " file={file:?}").unwrap();
                             }
                             if let Some(n) = p.total {

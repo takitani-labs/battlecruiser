@@ -7,7 +7,8 @@ Session("612b0917-5068-49ee-b076-669fd51f82bf")
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "slow" "echo start; sleep 20" "" | Command "echo start; sleep 20"
 Background(["slow"])
-#1 Running Bash Command "slow" "echo start; sleep 20" "background" | Command "echo start; sleep 20" Output "start" file="/tmp/claude-1000/-home-dev-demo/612b0917-5068-49ee-b076-669fd51f82bf/tasks/buliltpcr.output"
+#1 Running Bash Command "slow" "echo start; sleep 20" "background" | Command "echo start; sleep 20" Output "" file="/tmp/claude-1000/-home-dev-demo/612b0917-5068-49ee-b076-669fd51f82bf/tasks/buliltpcr.output"
+LeftRunning { key: Key(1), sort: Command }
 #2 Running Text("end")
 #2 Done Text("end")
 TurnEnded(Completed)

@@ -1,0 +1,36 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"45459b7c-1aa9-4d75-b8d9-693690bf46d8","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(45459b7c-1aa9-4d75-b8d9-693690bf46d8)
+Session("d8dc7454-f32d-4eaf-adbf-d1c358d739f0")
+#1 Running Monitor Other "Monitor" "" ""
+#1 Running Monitor Command "Watch the count" "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "" | Command "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3"
+Background(["Watch the count"])
+#1 Running Monitor Command "Watch the count" "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "background" | Command "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" Output "" file="/tmp/claude-1000/-home-dev-demo/d8dc7454-f32d-4eaf-adbf-d1c358d739f0/tasks/bm6euv1dl.output"
+LeftRunning { key: Key(1), sort: Monitor }
+#2 Running Text("done")
+#2 Done Text("done")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Text("done")
+#3 Done Text("done")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#4 Running Text("done")
+#4 Done Text("done")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#5 Running Text("done")
+#5 Done Text("done")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#6 Running Text("done")
+#6 Done Text("done")
+TurnEnded(Completed)
+#1 Failed Monitor Command "Watch the count" "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "exit 3"
+Background([])
+TurnStarted { by_agent: true }
+#7 Running Text("done")
+#7 Done Text("done")
+TurnEnded(Completed)

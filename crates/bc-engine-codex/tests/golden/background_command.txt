@@ -11,6 +11,7 @@ Read(00000000-0000-4000-8000-000000000001)
 #2 Running Text("It runs on.")
 #2 Done Text("It runs on.")
 > {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2e-7e54-7d21-80a2-318c58e26417"}}
+LeftRunning { key: Key(1), sort: Command }
 Background(["echo up; sleep 3; echo down"])
 TurnEnded(Completed)
 #1 Done commandExecution Command ("Run", "echo up; sleep 3; echo down", "") | Command "echo up; sleep 3; echo down" Output "up\ndown\n"
@@ -22,6 +23,7 @@ Read(00000000-0000-4000-8000-000000000002)
 #4 Running Text("Another one.")
 #4 Done Text("Another one.")
 > {"id":7,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2e-7e54-7d21-80a2-318c58e26417"}}
+LeftRunning { key: Key(3), sort: Command }
 Background(["echo mine; sleep 30"])
 TurnEnded(Completed)
 > {"id":8,"method":"turn/start","params":{"threadId":"01a2ab2e-7e54-7d21-80a2-318c58e26417","input":[{"type":"text","text":"A third"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000003"}}

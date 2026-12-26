@@ -8,6 +8,7 @@ Session("5dbb8de9-0c48-4e54-9c9c-2a14de1e6730")
 #1 Running Bash Command "wait" "sleep 1; echo finished" "" | Command "sleep 1; echo finished"
 Background(["wait"])
 #1 Running Bash Command "wait" "sleep 1; echo finished" "background" | Command "sleep 1; echo finished" Output "" file="/tmp/claude-1000/-home-dev-demo/5dbb8de9-0c48-4e54-9c9c-2a14de1e6730/tasks/bbi6vxoln.output"
+LeftRunning { key: Key(1), sort: Command }
 #2 Running Text("reply ")
 +2 "2"
 #2 Done Text("reply 2")

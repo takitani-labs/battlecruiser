@@ -9,6 +9,7 @@ TurnStarted { by_agent: false }
 Read(f8b1490c-86b3-4e58-bc7d-7ed28037b980)
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Wait a bit" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished"
+LeftRunning { key: Key(1), sort: Command }
 Background(["Wait a bit"])
 #2 Running Bash Command "Run" "" ""
 < {"message":"817ae2a1-66bf-4e8f-b560-38ddaedaccef","text":"SCENE HELLO queued","pictures":[]}

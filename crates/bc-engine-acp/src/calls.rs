@@ -2,7 +2,10 @@ use crate::{
     agents::{self, Agent, Mark},
     list, nonempty, tools,
 };
-use bc_engine::{Cx, Event, Key, NewPart, rows::Paths};
+use bc_engine::{
+    Cx, Event, Key, NewPart,
+    rows::{Paths, sort},
+};
 use bc_proto::{Ask, Content, Status, Tool, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -100,6 +103,7 @@ impl Calls {
             call.state["exit"] = code.into();
         }
         let runs_on = marked(word, self.agent.runs_on);
+        let left = runs_on && call.background.is_none();
         if runs_on {
             // Some say that the call is completed then.
             call.state["status"] = "in_progress".into();
@@ -126,7 +130,10 @@ impl Calls {
             None => Key::after(last),
         };
         call.shown = Some((key, tool.clone(), parts.clone()));
+        let sort = (left && tool.kind != ToolKind::Agent).then(|| sort(&tool));
         show(key, Status::Running, tool, Some(parts), cx);
+        cx.events
+            .extend(sort.map(|sort| Event::LeftRunning { key, sort }));
         if runs_on {
             self.tell(cx);
         }

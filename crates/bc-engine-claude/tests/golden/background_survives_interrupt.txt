@@ -9,6 +9,7 @@ Session("cf27e675-22f3-450a-a673-c1a777408f7f")
 #2 Running Bash Command "Run" "" ""
 Background(["server"])
 #1 Running Bash Command "server" "sleep 300" "background" | Command "sleep 300" Output "" file="/tmp/claude-1000/-home-dev-demo/cf27e675-22f3-450a-a673-c1a777408f7f/tasks/b3lfhd7p4.output"
+LeftRunning { key: Key(1), sort: Command }
 #2 Running Bash Command "fg" "sleep 20; echo fg" "" | Command "sleep 20; echo fg"
 > {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
 #2 Stopped Bash Command "fg" "sleep 20; echo fg" "" | Command "sleep 20; echo fg"

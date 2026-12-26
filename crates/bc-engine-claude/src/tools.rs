@@ -18,6 +18,11 @@ pub(crate) fn row(name: &str, input: &Value, paths: &Paths) -> Tool {
             nonempty(&input["description"]).unwrap_or("Run").into(),
             get("command").into(),
         ),
+        "Monitor" if !get("command").is_empty() => (
+            Command,
+            nonempty(&input["description"]).unwrap_or("Monitor").into(),
+            get("command").into(),
+        ),
         "Read" | "Edit" | "Write" | "NotebookEdit" => {
             let path = file_path(input);
             let folder = Path::new(path)

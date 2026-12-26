@@ -18,7 +18,7 @@ fn fixtures() -> Vec<String> {
         .map(|p| p.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 92);
+    assert!(files.len() >= 96);
     files
 }
 
@@ -139,7 +139,7 @@ fn command(input: &Value) -> Option<Command> {
         "control_request" => match input["request"]["subtype"].as_str().unwrap() {
             "interrupt" => Command::Interrupt,
             "cancel_async_message" => Command::TakeBack(request(&input["request"]["message_uuid"])),
-            "set_model" | "apply_flag_settings" => return None,
+            "set_model" | "apply_flag_settings" | "stop_task" => return None,
             other => panic!("unmapped request {other}"),
         },
         "control_response" => {

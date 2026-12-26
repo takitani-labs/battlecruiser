@@ -27,6 +27,11 @@ pub enum Call {
     /// `Body`: all that the daemon keeps of it. `part` is the index in `Item::parts`. An item inside a subagent has
     /// them as well, so this reads from any item of any thread, whatever the client has open.
     Body { item: ItemId, part: u32 },
+    /// `Done`, then `Printed` whenever the program of a running call printed more, until `Unfollow` or its end. `Body`
+    /// has what the daemon keeps after that. While the call names no file, nothing comes. Not for a phone.
+    Follow(Follow),
+    /// `Done`
+    Unfollow(Follow),
 
     /// `Thread`: creates one and sends its first message. The draft goes if it is still `was`.
     Start {

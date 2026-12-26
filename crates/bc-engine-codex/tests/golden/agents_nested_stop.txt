@@ -15,6 +15,7 @@ Read(00000000-0000-4000-8000-000000000001)
 +5 "."
 #5 in #1 Done Text("They work on.")
 > {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2f-daa0-7eb0-bb7b-a5da192f0131"}}
+LeftRunning { key: Key(3), sort: Command }
 Background(["inner", "echo outer; sleep 60"])
 #1 Done spawn_agent Agent ("Agent: outer", "", "") |
 #6 Running Text("I go on by m")

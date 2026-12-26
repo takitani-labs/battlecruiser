@@ -1,9 +1,9 @@
-use crate::{list, nonempty, result, string, tools, workflow::Workflow};
+use crate::{list, nonempty, result, string, tasks::Tasks, tools, workflow::Workflow};
 use bc_engine::{
     Cx, Event, Key, NewPart,
     rows::{self, Paths},
 };
-use bc_proto::{Content, Format, Status, Tool, ToolKind};
+use bc_proto::{Content, Format, Sort, Status, Tool, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -15,8 +15,10 @@ pub(crate) struct Calls {
     calls: BTreeMap<Key, Call>,
     /// Subagents that came back, by task: a message can wake them.
     resting: HashMap<String, (Key, Call)>,
-    tasks: HashSet<String>,
+    /// Those that run on without the agent, and what Claude calls their sort.
+    tasks: HashMap<String, String>,
     descriptions: Vec<String>,
+    pub files: Tasks,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -24,9 +26,13 @@ struct Call {
     parent: Option<Key>,
     tool: Tool,
     parts: Vec<NewPart>,
+    /// Where it writes while it runs.
+    file: Option<String>,
     task: Option<String>,
     /// Claude has sent only that it started. The call comes later, or never.
     announced: bool,
+    /// It is work that the agent left running, and no message to a subagent.
+    left: bool,
     phase: Phase,
     /// What it says to a subagent.
     message: String,
@@ -42,6 +48,13 @@ enum Phase {
 }
 
 impl Calls {
+    pub fn new(files: Tasks) -> Self {
+        Self {
+            files,
+            ..Self::default()
+        }
+    }
+
     pub fn key(&self, id: &Value) -> Option<Key> {
         self.ids.get(id.as_str()?).copied()
     }
@@ -78,13 +91,16 @@ impl Calls {
         for block in results {
             let id = &block["tool_use_id"];
             let Some(key) = self.key(id) else { continue };
-            let Some(call) = self
-                .calls
-                .get_mut(&key)
-                .filter(|c| c.phase == Phase::Foreground)
-            else {
+            let Some(call) = self.calls.get_mut(&key) else {
                 continue;
             };
+            if call.phase != Phase::Foreground {
+                let file = nonempty(&data["backgroundOutputPath"]);
+                if call.phase == Phase::Background && call.writes(file) {
+                    call.show(key, Status::Running, Some(call.running()), cx);
+                }
+                continue;
+            }
             let meta = list(&frame["tool_result_meta"])
                 .iter()
                 .find(|m| m["id"] == *id)
@@ -93,7 +109,10 @@ impl Calls {
             let status = result::finish(&mut call.tool, &mut call.parts, block, data, meta);
             let message = std::mem::take(&mut call.message);
             if status == Status::Done
-                && call.task.as_ref().is_some_and(|id| self.tasks.contains(id))
+                && call
+                    .task
+                    .as_ref()
+                    .is_some_and(|id| self.tasks.contains_key(id))
             {
                 call.phase = Phase::Background;
                 let parts = if call.tool.kind == ToolKind::Agent {
@@ -175,13 +194,13 @@ impl Calls {
         let Some(tasks) = tasks.as_array() else {
             return;
         };
-        let mut ids = HashSet::new();
+        let mut ids = HashMap::new();
         let mut descriptions = Vec::new();
         for task in tasks {
             let Some(id) = nonempty(&task["task_id"]) else {
                 return;
             };
-            ids.insert(id.to_owned());
+            ids.insert(id.to_owned(), string(task, "task_type").to_owned());
             if task["ambient"] != true {
                 let Some(description) = task["description"].as_str() else {
                     return;
@@ -196,7 +215,7 @@ impl Calls {
                 && call
                     .task
                     .as_ref()
-                    .is_some_and(|id| !self.tasks.contains(id))
+                    .is_some_and(|id| !self.tasks.contains_key(id))
             {
                 call.phase = Phase::Missing;
                 call.stop(key, cx);
@@ -209,6 +228,32 @@ impl Calls {
         if descriptions != self.descriptions {
             self.descriptions.clone_from(&descriptions);
             cx.events.push(Event::Background(descriptions));
+        }
+        self.leave(cx);
+    }
+
+    /// Shows which calls the agent does not wait for any more.
+    fn leave(&mut self, cx: &mut Cx) {
+        let agents: HashSet<_> = (self
+            .calls
+            .values()
+            .chain(self.resting.values().map(|r| &r.1)))
+        .filter(|call| call.tool.kind == ToolKind::Agent)
+        .filter_map(|call| call.task.clone())
+        .collect();
+        for (&key, call) in &mut self.calls {
+            // A message to a subagent has the same task.
+            if call.phase == Phase::Foreground
+                && let Some(task) = call.task.as_ref().filter(|task| !agents.contains(*task))
+                && let Some(kind) = self.tasks.get(task)
+            {
+                let sort = call.sort(kind);
+                call.phase = Phase::Background;
+                call.left = true;
+                call.tool.note = "background".into();
+                call.show(key, Status::Running, Some(call.running()), cx);
+                cx.events.push(Event::LeftRunning { key, sort });
+            }
         }
     }
 
@@ -276,9 +321,16 @@ impl Calls {
             self.calls.insert(key, call);
             return;
         }
+        let file = (frame["task_type"] == "local_bash").then(|| self.files.file(frame));
+        let runs_on = self.tasks.contains_key(task);
+        let is_housekeeping = frame["ambient"] == true || frame["skip_transcript"] == true;
         let Some((key, call)) = self.of_task(task, frame) else {
-            // It had come back, and goes on with a message that was waiting for it.
-            self.wake(task, cx);
+            if self.agent(task).is_some() {
+                // It had come back, and goes on with a message that was waiting for it.
+                self.wake(task, cx);
+            } else if runs_on && !is_housekeeping {
+                self.begun_without_call(task, file.flatten(), frame, next, cx);
+            }
             return;
         };
         if call.tool.kind != ToolKind::Agent {
@@ -287,7 +339,11 @@ impl Calls {
                 call.become_agent(key, task, frame, cx);
             } else {
                 call.task = Some(task.into());
+                if call.writes(file.flatten().as_deref()) && !runs_on {
+                    call.show(key, Status::Running, Some(call.running()), cx);
+                }
                 self.wake(task, cx);
+                self.leave(cx);
             }
             return;
         }
@@ -302,6 +358,37 @@ impl Calls {
         if call.tool != old {
             call.show(key, Status::Running, None, cx);
         }
+    }
+
+    fn begun_without_call(
+        &mut self,
+        task: &str,
+        file: Option<String>,
+        frame: &Value,
+        next: &mut u64,
+        cx: &mut Cx,
+    ) {
+        let name = string(frame, "task_type");
+        let words = nonempty(&frame["description"]).unwrap_or(name);
+        let tool = Tool {
+            name: name.into(),
+            kind: match name {
+                "local_bash" => ToolKind::Command,
+                _ => ToolKind::Other,
+            },
+            label: rows::line(words),
+            detail: String::new(),
+            note: String::new(),
+            changed: None,
+        };
+        let parent = self.agent(string(frame, "parent_task_id"));
+        let (key, mut call) = (Key::after(next), Call::new(parent, tool));
+        call.task = Some(task.into());
+        call.file = file;
+        let id = nonempty(&frame["tool_use_id"]);
+        self.ids.extend(id.map(|id| (id.into(), key)));
+        self.calls.insert(key, call);
+        self.leave(cx);
     }
 
     /// The call that a frame about this task means.
@@ -347,8 +434,10 @@ impl Call {
             parent,
             tool,
             parts: vec![],
+            file: None,
             task: None,
             announced: false,
+            left: false,
             phase: Phase::Foreground,
             message: String::new(),
             workflow: Workflow::default(),
@@ -365,6 +454,37 @@ impl Call {
         let prompt = string(frame, "prompt").into();
         rows::add(&mut self.parts, Format::Markdown, prompt);
         self.show(key, Status::Running, Some(self.parts.clone()), cx);
+    }
+
+    /// Whether that is news.
+    fn writes(&mut self, file: Option<&str>) -> bool {
+        let news = file.is_some() && self.file.as_deref() != file;
+        if news {
+            self.file = file.map(str::to_owned);
+        }
+        news
+    }
+
+    /// Its parts before its end.
+    fn running(&self) -> Vec<NewPart> {
+        let mut parts = self.parts.clone();
+        parts.extend(self.file.clone().map(|file| NewPart {
+            format: Format::Output,
+            text: String::new(),
+            total: None,
+            file: Some(file),
+        }));
+        parts
+    }
+
+    /// `kind` is Claude's word for it.
+    fn sort(&self, kind: &str) -> Sort {
+        match kind {
+            _ if self.tool.name == "Monitor" => Sort::Monitor,
+            "local_bash" => Sort::Command,
+            "" => rows::sort(&self.tool),
+            _ => Sort::Other(rows::line(kind)),
+        }
     }
 
     fn is_agent(&self, task: &str) -> bool {
@@ -404,9 +524,9 @@ impl Call {
             true => "",
             false => string(frame, "summary"),
         };
-        let exit = summary
-            .rsplit_once("exit code ")
-            .and_then(|(_, s)| result::exit_code(s));
+        let exit = (status == Status::Failed)
+            .then(|| result::exit_in(summary))
+            .flatten();
         self.tool.note = if let Some(code) = exit.filter(|c| *c != 0) {
             format!("exit {code}")
         } else if status == Status::Failed {
@@ -416,7 +536,8 @@ impl Call {
         };
         let agent = self.tool.kind == ToolKind::Agent;
         let report = frame["summary_is_report"] == true;
-        let mut parts = None;
+        let named = self.left && self.writes(nonempty(&frame["output_file"]));
+        let mut parts = named.then(|| self.running());
         if agent && self.parts.is_empty() {
             // Nobody knows what it was asked, and the first part has to say that.
             if status == Status::Failed {

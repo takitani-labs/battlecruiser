@@ -11,6 +11,7 @@ Read(00000000-0000-4000-8000-000000000001)
 #2 Running spawn_agent Agent ("Agent: Take long", "", "") | Markdown "Take long"
 #3 in #2 Running commandExecution Command ("Run", "echo sub; sleep 40", "") | Command "echo sub; sleep 40"
 > {"id":5,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2f-ec1c-70a0-a32e-bc341c20d88a"}}
+LeftRunning { key: Key(3), sort: Command }
 Background(["echo sub; sleep 40"])
 #2 Stopped spawn_agent Agent ("Agent: Take long", "", "") | Markdown "Take long"
 #3 in #2 Stopped commandExecution Command ("Run", "echo sub; sleep 40", "")

@@ -9,9 +9,11 @@ TurnStarted { by_agent: false }
 Read(c626dbe9-6db6-46ff-914d-5a796391a841)
 #1 Running bash Command "Wait a bit" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished"
 #1 Running bash Command "Wait a bit" "sleep 2; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 2; echo finished > /home/me/project/late.txt; echo finished"
+LeftRunning { key: Key(1), sort: Command }
 Background(["Wait a bit"])
 #2 Running bash Command "Wait a bit" "sleep 7; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 7; echo finished > /home/me/project/late.txt; echo finished"
 #2 Running bash Command "Wait a bit" "sleep 7; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 7; echo finished > /home/me/project/late.txt; echo finished"
+LeftRunning { key: Key(2), sort: Command }
 Background(["Wait a bit", "Wait a bit"])
 #3 Running Text("Both ")
 +3 "run in the background."

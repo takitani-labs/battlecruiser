@@ -7,6 +7,7 @@ mod launch;
 mod protocol;
 mod questions;
 mod result;
+mod tasks;
 mod tools;
 mod workflow;
 

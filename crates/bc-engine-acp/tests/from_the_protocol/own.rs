@@ -516,12 +516,18 @@ fn what_the_agent_does_by_itself_can_fail() {
 fn a_command_that_runs_on_keeps_its_row() {
     for agent in EVERY {
         let mut talk = Talk::first(agent);
-        for (id, calls) in [("a", &["make a"][..]), ("b", &["make a", "make b"])] {
+        for (key, id, calls) in [
+            (Key(1), "a", &["make a"][..]),
+            (Key(2), "b", &["make a", "make b"]),
+        ] {
             let events = talk.runs_on(agent, id);
             let words = format!("Run | make {id} | background");
             assert_eq!(rows(&events).pop().unwrap().1, Status::Running, "{agent}");
             assert_eq!(rows(&events).pop().unwrap().2, words, "{agent}");
-            assert_eq!(turns(events), [background(calls)]);
+            let sort = Sort::Command;
+            let left = Event::LeftRunning { key, sort };
+            assert_eq!(turns(events), [left, background(calls)]);
+            assert_eq!(turns(talk.runs_on(agent, id)), []);
         }
         assert_eq!(talk.completed(), [over(Outcome::Completed)]);
         // What it prints meanwhile is for the end.

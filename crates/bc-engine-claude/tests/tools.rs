@@ -3,7 +3,7 @@
 mod common;
 
 use bc_engine::{Cx, Event, Key, NewPart, Protocol};
-use bc_proto::{Changed, Content, Format, Status, Tool};
+use bc_proto::{Changed, Content, Format, Sort, Status, Tool};
 use serde_json::{Value, json};
 
 fn feed(wire: &mut dyn Protocol, frame: Value) -> Vec<Event> {
@@ -255,13 +255,26 @@ fn a_background_task_can_disappear_before_its_notification() {
                 matches!(&start[0],Event::Item{content:Content::Tool(t),..} if t.label=="Agent: pipeline")
             );
         }
-        let events = feed(w, result(json!(""), Value::Null));
         let agent = matches!(name, "Agent" | "Workflow");
-        let note = if agent { "" } else { "background" };
+        let events = feed(w, result(json!(""), Value::Null));
+        // An agent is only known to run on when Claude goes on without its report.
+        let (events, note) = match agent {
+            true => (events, ""),
+            false => (start, "background"),
+        };
         assert!(
             matches!(&events[0], Event::Item { status: Status::Running, content: Content::Tool(t), parts, .. }
                 if t.note == note && parts.is_none() == agent)
         );
+        let left = match name {
+            "Bash" => vec![Sort::Command],
+            "Monitor" => vec![Sort::Monitor],
+            "mcp__server__run" => vec![Sort::Other("MCP call".into())],
+            _ => vec![],
+        };
+        let left = left.into_iter();
+        let left = left.map(|sort| Event::LeftRunning { key: Key(1), sort });
+        assert_eq!(events[1..], left.collect::<Vec<_>>());
         assert!(feed(w,json!({"type":"system","subtype":"task_updated","task_id":"job","patch":{"status":"completed"}})).is_empty());
         let events = feed(
             w,
@@ -538,4 +551,167 @@ fn the_question_body_keeps_own_words_and_checked_labels() {
         parts[0].text,
         "Which?\n\n- [x] A\n- [x] B\n\nWhy?\n\n- [ ] Always\n\nMy own words,\nin full.\n"
     );
+}
+
+fn started(task: &str, id: &str, kind: &str) -> Value {
+    let words = "the words";
+    system(
+        "task_started",
+        json!({"task_id":task,"tool_use_id":id,"task_type":kind,"description":words,"session_id":"5dbb"}),
+    )
+}
+
+fn list(task: &str, kind: &str) -> Value {
+    let task = json!({"task_id":task,"task_type":kind,"description":"the words"});
+    system("background_tasks_changed", json!({"tasks":[task]}))
+}
+
+fn begin(w: &mut dyn Protocol) {
+    let init = json!({"session_id":"5dbb","cwd":"/home/me/a.b"});
+    feed(w, system("init", init));
+}
+
+fn file(event: &Event) -> Option<&str> {
+    let Event::Item { parts, .. } = event else {
+        panic!("{event:?}")
+    };
+    parts.as_ref()?.last()?.file.as_deref()
+}
+
+#[test]
+fn work_of_any_sort_is_named_and_none_is_dropped() {
+    for (name, kind, sort) in [
+        ("Bash", "local_bash", Sort::Command),
+        ("Monitor", "local_bash", Sort::Monitor),
+        ("Monitor", "monitor_ws", Sort::Monitor),
+        ("Bash", "dream", Sort::Other("dream".into())),
+        ("mcp__a__b", "mcp_task", Sort::Other("mcp_task".into())),
+    ] {
+        let mut wire = common::wire();
+        let w = wire.as_mut();
+        begin(w);
+        feed(w, call(name, "t", json!({"command":"go"})));
+        feed(w, list("b1", kind));
+        let events = feed(w, started("b1", "t", kind));
+        assert_eq!(events[1..], [Event::LeftRunning { key: Key(1), sort }]);
+        assert_eq!(row(&events[0]).2, "background");
+        let is_known = kind == "local_bash";
+        let file = file(&events[0]);
+        assert_eq!(
+            file.is_some_and(|f| f.ends_with("/-home-me-a-b/5dbb/tasks/b1.output")),
+            is_known
+        );
+    }
+}
+
+#[test]
+fn work_that_no_call_started_has_a_row_too() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    begin(w);
+    let quiet = |field: &str| {
+        let mut frame = started("b0", "none", "dream");
+        frame[field] = json!(true);
+        frame
+    };
+    feed(w, list("b0", "dream"));
+    assert_eq!(feed(w, quiet("ambient")), []);
+    assert_eq!(feed(w, quiet("skip_transcript")), []);
+    feed(w, list("b1", "dream"));
+    let events = feed(w, started("b1", "none", "dream"));
+    let Event::Item {
+        content: Content::Tool(tool),
+        parent: None,
+        ..
+    } = &events[0]
+    else {
+        panic!("{events:?}")
+    };
+    assert_eq!((&*tool.name, &*tool.label), ("dream", "the words"));
+    assert!(
+        matches!(&events[1], Event::LeftRunning { sort: Sort::Other(name), .. } if name == "dream")
+    );
+    let end =
+        json!({"task_id":"b1","status":"completed","output_file":"/tmp/x.output","summary":"over"});
+    let events = feed(w, system("task_notification", end));
+    assert_eq!(row(&events[0]).1, Status::Done);
+    assert_eq!(file(&events[0]), Some("/tmp/x.output"));
+}
+
+#[test]
+fn a_command_that_the_agent_waits_for_names_its_file_and_then_its_output() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    begin(w);
+    feed(w, call("Bash", "t", json!({"command":"go"})));
+    let events = feed(w, started("b1", "t", "local_bash"));
+    assert_eq!(events.len(), 1, "it is not left running");
+    assert_eq!(
+        row(&events[0]),
+        (1, Status::Running, "", Some(vec!["go", ""]))
+    );
+    assert!(file(&events[0]).unwrap().ends_with("/5dbb/tasks/b1.output"));
+    let events = feed(w, result(json!("ok"), json!({"stdout":"ok","stderr":""})));
+    assert_eq!(
+        row(&events[0]),
+        (1, Status::Done, "", Some(vec!["go", "ok"]))
+    );
+    assert_eq!(file(&events[0]), None);
+}
+
+#[test]
+fn a_command_can_run_on_after_the_agent_waited_for_it() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    begin(w);
+    feed(w, call("Bash", "t", json!({"command":"go"})));
+    feed(w, started("b1", "t", "local_bash"));
+    let events = feed(w, list("b1", "local_bash"));
+    assert_eq!(events[0], Event::Background(vec!["the words".into()]));
+    assert_eq!(row(&events[1]).2, "background");
+    assert!(matches!(
+        events[2],
+        Event::LeftRunning {
+            sort: Sort::Command,
+            ..
+        }
+    ));
+    // Claude's own word for the file counts.
+    let moved = json!({"stdout":"ok so far","backgroundOutputPath":"/elsewhere/b1.output"});
+    let events = feed(w, result(json!("ok"), moved.clone()));
+    assert_eq!(file(&events[0]), Some("/elsewhere/b1.output"));
+    assert_eq!(feed(w, result(json!("ok"), moved)), []);
+}
+
+#[test]
+fn only_a_failure_has_an_exit_code() {
+    for (status, summary, note) in [
+        (
+            "failed",
+            "Background command \"Bad\" failed with exit code 3",
+            "exit 3",
+        ),
+        (
+            "failed",
+            "Monitor \"Watch\" script failed (exit 6)",
+            "exit 6",
+        ),
+        ("failed", "Monitor \"exit 5\" failed", "failed"),
+        ("failed", "it broke", "failed"),
+        (
+            "completed",
+            "Background command \"Fine\" completed (exit code 0)",
+            "",
+        ),
+        ("stopped", "Check exit 7", ""),
+    ] {
+        let mut wire = common::wire();
+        let w = wire.as_mut();
+        feed(w, call("Bash", "t", json!({"command":"go"})));
+        feed(w, list("b1", "local_bash"));
+        feed(w, started("b1", "t", "local_bash"));
+        let end = json!({"task_id":"b1","status":status,"summary":summary});
+        let events = feed(w, system("task_notification", end));
+        assert_eq!(row(&events[0]).2, note, "{summary}");
+    }
 }

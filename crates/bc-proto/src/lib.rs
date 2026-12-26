@@ -5,6 +5,7 @@
 mod call;
 pub mod home;
 mod model;
+mod output;
 mod phone;
 mod prompt;
 mod subagent;
@@ -14,6 +15,7 @@ mod worktree;
 
 pub use call::*;
 pub use model::*;
+pub use output::*;
 pub use phone::*;
 pub use prompt::*;
 pub use subagent::*;
@@ -95,6 +97,9 @@ pub enum ServerMsg {
     Change(Change),
     Append(Append),
     Subagents(Subagents),
+
+    /// After `Call::Follow`.
+    Printed(Printed),
 }
 
 /// One line of the socket, newline included.

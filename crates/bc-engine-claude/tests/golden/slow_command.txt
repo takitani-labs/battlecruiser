@@ -6,6 +6,7 @@ Read(71d7893d-34b0-4593-99e7-7af20a38a571)
 Session("81d359e6-df61-4cd5-ab13-4d2fc8c3519b")
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "long" "sleep 45; echo ok" "" | Command "sleep 45; echo ok"
+#1 Running Bash Command "long" "sleep 45; echo ok" "" | Command "sleep 45; echo ok" Output "" file="/tmp/claude-1000/-home-dev-demo/81d359e6-df61-4cd5-ab13-4d2fc8c3519b/tasks/b1v4nonhv.output"
 #1 Done Bash Command "long" "sleep 45; echo ok" "" | Command "sleep 45; echo ok" Output "ok"
 #2 Running Text("end")
 #2 Done Text("end")

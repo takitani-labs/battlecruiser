@@ -13,6 +13,15 @@ pub(crate) fn exit_code(text: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Such as "failed with exit code 3" and "script failed (exit 3)".
+pub(crate) fn exit_in(summary: &str) -> Option<u32> {
+    let summary = summary.strip_suffix(')').unwrap_or(summary);
+    let (_, code) = summary.rsplit_once("exit ")?;
+    let code = code.strip_prefix("code ").unwrap_or(code);
+    let only = code.bytes().all(|b| b.is_ascii_digit());
+    only.then(|| exit_code(code)).flatten()
+}
+
 pub(crate) fn finish(
     tool: &mut Tool,
     parts: &mut Vec<NewPart>,

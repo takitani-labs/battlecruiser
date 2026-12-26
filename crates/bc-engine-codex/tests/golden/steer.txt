@@ -23,6 +23,7 @@ Read(00000000-0000-4000-8000-000000000004)
 #4 Running Text("I heard you.")
 #4 Done Text("I heard you.")
 > {"id":8,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2e-4eb9-7e30-a8ee-c2db0ec51b37"}}
+LeftRunning { key: Key(3), sort: Command }
 Background(["echo begin; sleep 3; echo end"])
 TurnEnded(Completed)
 #3 Done commandExecution Command ("Run", "echo begin; sleep 3; echo end", "") | Command "echo begin; sleep 3; echo end" Output "begin\nend\n"

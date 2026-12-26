@@ -1,0 +1,20 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium high xhigh max] sonnet "Sonnet 5.6" [low medium high xhigh max] haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"ea687931-f0aa-422c-9493-828818f42544","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"go"}]}}
+TurnStarted { by_agent: false }
+Read(ea687931-f0aa-422c-9493-828818f42544)
+Session("1c567a35-c28e-4f42-96b4-bda18eac8902")
+#1 Running Monitor Other "Monitor" "" ""
+#1 Running Monitor Command "Watch the server" "echo up; sleep 60" "" | Command "echo up; sleep 60"
+Background(["Watch the server"])
+#1 Running Monitor Command "Watch the server" "echo up; sleep 60" "background" | Command "echo up; sleep 60" Output "" file="/tmp/claude-1000/-home-dev-demo/1c567a35-c28e-4f42-96b4-bda18eac8902/tasks/bafwxx54m.output"
+LeftRunning { key: Key(1), sort: Monitor }
+#2 Running Text("done")
+#2 Done Text("done")
+TurnEnded(Completed)
+TurnStarted { by_agent: true }
+#3 Running Text("done")
+#3 Done Text("done")
+TurnEnded(Completed)
+#1 Stopped Monitor Command "Watch the server" "echo up; sleep 60" ""
+Background([])

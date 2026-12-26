@@ -10,9 +10,9 @@ pub mod rows;
 pub use json::*;
 pub use launch::*;
 pub use line::frame;
-pub use output::plain_output;
+pub use output::{plain_output, without_end};
 
-use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Status};
+use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Sort, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
@@ -195,6 +195,11 @@ pub enum Event {
     },
     AskWithdrawn(String),
 
+    /// The agent goes on without waiting for this call. It is no subagent, and its end comes as an `Item`.
+    LeftRunning {
+        key: Key,
+        sort: Sort,
+    },
     /// Everything that runs on after the turn, in the agent's own words. The process must not be stopped for being
     /// idle while there is any.
     Background(Vec<String>),
@@ -215,6 +220,7 @@ pub struct NewPart {
     pub text: String,
     /// How long it was before the agent itself cut it.
     pub total: Option<u64>,
-    /// Where the agent left the whole of it.
+    /// Where the agent left the whole of it. An `Output` without a text is still in there: whoever looks at it while the
+    /// call runs reads it from there, and at the end the daemon does, to keep it.
     pub file: Option<String>,
 }

@@ -255,11 +255,15 @@ pub struct Changed {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Part {
     pub format: Format,
-    /// How much the daemon keeps, always from the start.
+    /// How much there was before what the daemon keeps. Of an output that it read from `file` it keeps the end, and of
+    /// anything else the start.
+    #[serde(default)]
+    pub before: u64,
+    /// How much the daemon keeps.
     pub bytes: u64,
-    /// How much there was. More than `bytes`: the rest was cut, and the client says so.
+    /// How much there was. More than `before` and `bytes`: the rest was cut, and the client says so.
     pub total: u64,
-    /// Where the agent left the whole of it.
+    /// Where the agent left the whole of it, or still writes it.
     pub file: Option<String>,
 }
 

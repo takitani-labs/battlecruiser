@@ -8,6 +8,7 @@ Session("0c74718b-fa39-4714-801a-06c1efbbd4b3")
 #1 Running Bash Command "Run delayed echo in background" "sleep 6; echo background-finished" "" | Command "sleep 6; echo background-finished"
 Background(["Run delayed echo in background"])
 #1 Running Bash Command "Run delayed echo in background" "sleep 6; echo background-finished" "background" | Command "sleep 6; echo background-finished" Output "" file="/tmp/claude-1000/-home-dev-demo/0c74718b-fa39-4714-801a-06c1efbbd4b3/tasks/bwy935nr9.output"
+LeftRunning { key: Key(1), sort: Command }
 #2 Running Text("started")
 #2 Done Text("started")
 TurnEnded(Completed)

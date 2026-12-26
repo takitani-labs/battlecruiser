@@ -249,6 +249,7 @@ impl Items {
                 parent,
                 tool,
                 phase: self.phase(thread),
+                left: false,
                 turn: self.origin(thread),
             };
             self.rows.insert(key, row);

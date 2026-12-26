@@ -4,7 +4,7 @@ mod common;
 
 use bc_engine::{Command, Cx, Event, Image, Key, NewPart, Protocol};
 use bc_proto::{
-    Answer, Ask, Choice, Content, Failure, Notice, Outcome, Question, RequestId, Status,
+    Answer, Ask, Choice, Content, Failure, Notice, Outcome, Question, RequestId, Sort, Status,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -872,9 +872,15 @@ fn unrecorded_a_command_that_codex_lost_does_not_stay_in_the_background() {
     hear(w, command("a", false));
     hear(w, command("b", false));
     let (events, lines) = line(w, ended("one", "completed"));
+    let left = |key| Event::LeftRunning {
+        key: Key(key),
+        sort: Sort::Command,
+    };
     assert_eq!(
         events,
         [
+            left(1),
+            left(2),
             Event::Background(vec!["work a".into(), "work b".into()]),
             Event::TurnEnded(Outcome::Completed)
         ]
