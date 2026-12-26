@@ -1,20 +1,35 @@
 use super::page::decode;
 use super::*;
 use bc_engine::rows;
+use rusqlite::types::ValueRef;
 use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
 
-const ENTRY: &str = "SELECT id,parent,at,ended,status,content,calls,line FROM items";
+const ENTRY: &str = "SELECT id,parent,at,ended,status,content,calls,line,work FROM items";
 
 fn entry(r: &Row<'_>) -> Result<Subagent> {
-    let (title, sort) = match read(r, 5)? {
-        Content::Tool(tool) => (rows::agent_title(&tool.label).into(), tool.detail),
+    let sort: Option<Sort> = match r.get_ref(8)? {
+        ValueRef::Null => None,
+        _ => Some(read(r, 8)?),
+    };
+    let (title, sort, work) = match (read(r, 5)?, sort) {
+        (Content::Tool(tool), None) => (rows::agent_title(&tool.label).into(), tool.detail, None),
+        (Content::Tool(tool), Some(sort)) => {
+            let is_over = r.get_ref(3)? != ValueRef::Null;
+            let work = Work {
+                command: tool.detail,
+                note: is_over.then_some(tool.note).unwrap_or_default(),
+                sort,
+            };
+            (tool.label, work.sort.name().into(), Some(work))
+        }
         _ => Default::default(),
     };
     Ok(Subagent {
         id: ItemId(r.get(0)?),
+        work,
         parent: r.get::<_, Option<i64>>(1)?.map(ItemId),
         title,
         sort,
@@ -33,8 +48,11 @@ pub fn subagents(db: &Connection, thread: ThreadId) -> Result<Vec<Subagent>> {
         .collect()
 }
 
+/// Without other work that runs on.
 pub fn working_subagents(db: &Connection, thread: ThreadId) -> Result<Vec<Subagent>> {
-    let sql = format!("{ENTRY} WHERE thread=? AND calls IS NOT NULL AND ended IS NULL ORDER BY id");
+    let sql = format!(
+        "{ENTRY} WHERE thread=? AND calls IS NOT NULL AND work IS NULL AND ended IS NULL ORDER BY id"
+    );
     db.prepare_cached(&sql)?
         .query_map([thread.0], entry)?
         .collect()

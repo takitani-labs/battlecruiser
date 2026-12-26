@@ -54,6 +54,7 @@ impl Run {
             keys: HashMap::new(),
             streaming: BTreeMap::new(),
             hidden: HashMap::new(),
+            left: HashSet::new(),
             change: change(id),
             inside: BTreeMap::new(),
         }))
@@ -296,6 +297,7 @@ impl Run {
         self.stop_items(c)?;
         self.keys.clear();
         self.hidden.clear();
+        self.left.clear();
         self.asks.clear();
         if !self.live.asks.is_empty() || !self.background.is_empty() {
             self.live.asks.clear();
@@ -479,6 +481,7 @@ impl Run {
                 }
             }
             Event::AskWithdrawn(key) => self.withdraw(&key),
+            Event::LeftRunning { key, sort } => self.left_running(c, key, &sort)?,
             Event::Background(work) => {
                 self.background = work;
             }

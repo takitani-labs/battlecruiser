@@ -25,7 +25,7 @@ hyper.workspace = true
 hyper-util.workspace = true
 libc.workspace = true
 rusqlite.workspace = true
-rustix = { workspace = true, features = ["process", "pty", "termios"] }
+rustix = { workspace = true, features = ["fs", "process", "pty", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

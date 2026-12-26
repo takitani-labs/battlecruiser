@@ -63,6 +63,8 @@ impl Core {
             | Call::InRepository { .. }
             | Call::Changes { .. }
             | Call::Diff { .. }
+            | Call::Follow(_)
+            | Call::Unfollow(_)
             | Call::KeepPicture { .. }
             | Call::ListFolder { .. }
             | Call::Choose { .. }
@@ -83,6 +85,16 @@ impl Core {
         let Some((thread, call)) = self.subagent(id)? else {
             return Ok(None);
         };
+        if db::is_work(&self.db, call.id)? {
+            let live = live(&call);
+            let mut page = Page::default();
+            page.items.push(alone(call));
+            return Ok(Some(Transcript {
+                page,
+                live,
+                subagents: vec![],
+            }));
+        }
         let mut page = self.page_inside(thread, &call, i64::MAX)?;
         page.turns.push(db::turn_inside(&self.db, thread, &call)?);
         Ok(Some(Transcript {
@@ -122,6 +134,11 @@ impl Core {
     }
 }
 
+/// As the only thing in a transcript.
+fn alone(call: Item) -> Item {
+    Item { turn: None, ..call }
+}
+
 fn live(call: &Item) -> Live {
     Live {
         activity: if call.status == Status::Running {
@@ -155,11 +172,16 @@ impl Run {
             c.touched_subagents.insert((self.row.id, item.id), true);
             let thread = self.row.id;
             if let Some(change) = self.inside(c, item.id) {
-                change.turns.push(db::turn_inside(&c.db, thread, &item)?);
-                change.items.extend(db::asked(&c.db, &item)?);
                 change.live = Some(live(&item));
+                if db::is_work(&c.db, item.id)? {
+                    change.items.push(alone(item.clone()));
+                } else {
+                    change.turns.push(db::turn_inside(&c.db, thread, &item)?);
+                    change.items.extend(db::asked(&c.db, &item)?);
+                }
             }
         }
+        self.look_at_output(c, &item)?;
         match parent {
             None => self.change.items.push(item),
             Some(call) => {
@@ -172,13 +194,13 @@ impl Run {
         Ok(())
     }
 
-    /// A new item in `call`. That makes it a subagent, whatever kind of call it is.
+    /// A new item in `call`. That makes it a subagent, whatever it was.
     pub(super) fn count(&self, c: &mut Core, call: ItemId, content: &Content) -> Sql<()> {
         let calls = i64::from(matches!(content, Content::Tool(_)));
         let changed =
             c.db.prepare_cached(
-                "UPDATE items SET calls=min(coalesce(calls,0)+?2,4294967295),line=coalesce(line,'')
-                 WHERE id=?1 AND (?2>0 OR calls IS NULL) AND content LIKE '{\"tool\":%'",
+                "UPDATE items SET calls=min(coalesce(calls,0)+?2,4294967295),line=coalesce(line,''),work=NULL
+                 WHERE id=?1 AND (?2>0 OR calls IS NULL OR work IS NOT NULL) AND content LIKE '{\"tool\":%'",
             )?
             .execute([call.0, calls])?;
         if changed > 0 {
@@ -250,6 +272,7 @@ impl Run {
             self.keys.retain(|_, item| !gone.contains(item));
         }
         for &item in &gone {
+            c.stop_following(item);
             self.streaming.remove(&item);
             self.hidden.remove(&item);
             let row =

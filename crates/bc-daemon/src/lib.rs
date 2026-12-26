@@ -12,6 +12,7 @@ mod db;
 mod folders;
 mod handover;
 mod hub;
+mod output;
 pub mod phone;
 mod pictures;
 mod process;

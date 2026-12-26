@@ -126,6 +126,7 @@ fn version_two_gets_the_list_of_its_subagents() {
     for (id, parent, status, content, bodies) in &items {
         let part = |format| Part {
             format,
+            before: 0,
             bytes: 1,
             total: 1,
             file: None,

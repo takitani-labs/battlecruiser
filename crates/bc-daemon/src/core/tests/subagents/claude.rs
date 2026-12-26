@@ -38,15 +38,13 @@ fn command(input: &Value) -> Option<Command> {
 fn entry(all: &[Subagent], one: &Subagent) -> String {
     let of = |id| all.iter().find(|s| s.id == id);
     let depth = std::iter::successors(Some(one), |s| of(s.parent?)).count();
-    format!(
-        "{}{:?} {:?} {:?} {} {:?}",
-        "  ".repeat(depth),
-        one.title,
-        one.sort,
-        one.status,
-        one.calls,
-        one.line
-    )
+    let indent = "  ".repeat(depth);
+    let (title, sort) = (&one.title, &one.sort);
+    let what = format!("{indent}{title:?} {sort:?} {:?}", one.status);
+    match &one.work {
+        None => format!("{what} {} {:?}", one.calls, one.line),
+        Some(work) => format!("{what} {:?} {:?} {:?}", work.command, work.note, one.line),
+    }
 }
 
 /// Each entry as it was pushed, and what the list and the subagents are in the end.
@@ -65,7 +63,17 @@ fn listing(recording: &str) -> String {
             wire.line(record["out"].to_string().as_bytes(), &mut cx);
         }
         let events = cx.events.drain(..).map(|e| Input::Agent(T, e)).collect();
-        for msg in pushes(&c.batch(c.now + 1, events).unwrap()) {
+        let mut sent = c.batch(c.now + 1, events).unwrap();
+        let read = sent.iter().filter_map(|o| match o {
+            Out::Read(item, path) => Some((*item, path.clone())),
+            _ => None,
+        });
+        for (item, path) in read.collect::<Vec<_>>() {
+            writeln!(out, "Reads {:?}", path.rsplit('/').next().unwrap()).unwrap();
+            let text = "one\ntwo\n".into();
+            sent.extend(c.apply(Input::Kept(item, Some(Tail { before: 0, text }))));
+        }
+        for msg in pushes(&sent) {
             match msg {
                 ServerMsg::Change(change) => t.apply(change.clone()),
                 ServerMsg::Append(append) => t.append(append).unwrap(),
@@ -90,7 +98,7 @@ fn listing(recording: &str) -> String {
         if let Some(End {
             outcome: Outcome::Failed(why),
             ..
-        }) = &inside.page.turns[0].end
+        }) = inside.page.turns.first().and_then(|turn| turn.end.as_ref())
         {
             writeln!(out, "    {why:?}").unwrap();
         }

@@ -1,0 +1,521 @@
+use super::subagents::{agent, markdown};
+use super::*;
+
+const FILE: &str = "/tmp/tasks/b1.output";
+
+fn output(text: &str, file: Option<&str>) -> NewPart {
+    NewPart {
+        format: Format::Output,
+        text: text.into(),
+        total: None,
+        file: file.map(str::to_owned),
+    }
+}
+
+/// A call of a command, with what its engine says of its output.
+fn command(key: u64, parent: Option<u64>, status: Status, output: Option<NewPart>) -> Event {
+    let typed = NewPart {
+        format: Format::Command,
+        ..self::output("make all", None)
+    };
+    Event::Item {
+        key: Key(key),
+        parent: parent.map(Key),
+        status,
+        content: Content::Tool(Tool {
+            name: "test".into(),
+            kind: ToolKind::Command,
+            label: format!("Build {key}"),
+            detail: "make all".into(),
+            note: match status {
+                Status::Running => "background",
+                Status::Failed => "exit 3",
+                _ => "",
+            }
+            .into(),
+            changed: None,
+        }),
+        parts: Some([typed].into_iter().chain(output).collect()),
+    }
+}
+
+fn in_file(key: u64) -> Event {
+    command(key, None, Status::Running, Some(output("", Some(FILE))))
+}
+
+fn left(key: u64) -> Event {
+    Event::LeftRunning {
+        key: Key(key),
+        sort: Sort::Command,
+    }
+}
+
+fn over(key: u64, status: Status) -> Event {
+    let Event::Item {
+        key,
+        parent,
+        content,
+        ..
+    } = command(key, None, status, None)
+    else {
+        unreachable!()
+    };
+    Event::Item {
+        key,
+        parent,
+        status,
+        content,
+        parts: None,
+    }
+}
+
+/// A turn whose agent left a command (1) running.
+fn one() -> Core {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(in_file(1));
+    c.ev(left(1));
+    c
+}
+
+fn restarted(c: Core) -> Core {
+    let mut c = Core::new(c.db, "again".into(), c.now + 1).unwrap();
+    c.apply(Input::Hello(1, PROTO));
+    c.ok(Call::Open { thread: T });
+    c
+}
+
+fn call(c: &Core) -> Item {
+    let mut items = c.current().page.items.into_iter();
+    items
+        .find(|i| matches!(i.content, Content::Tool(_)))
+        .unwrap()
+}
+
+fn entry(c: &Core) -> Subagent {
+    c.current().subagents.remove(0)
+}
+
+fn reads(out: &[Out]) -> Vec<(ItemId, &str)> {
+    out.iter()
+        .filter_map(|o| match o {
+            Out::Read(item, path) => Some((*item, &**path)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn follows(out: &[Out]) -> Vec<(Client, Follow, Option<&str>)> {
+    out.iter()
+        .filter_map(|o| match o {
+            Out::Follow(client, of, path) => Some((*client, *of, Some(&**path))),
+            Out::Unfollow(client, of) => Some((*client, *of, None)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn printed(out: &[Out]) -> Vec<(&[Client], &Printed)> {
+    out.iter()
+        .filter_map(|o| match o {
+            Out::Send(to, msg) => match &**msg {
+                ServerMsg::Printed(news) => Some((&**to, news)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+fn tail(before: u64, text: &str) -> Option<Tail> {
+    let text = text.into();
+    Some(Tail { before, text })
+}
+
+fn whole(item: ItemId) -> Follow {
+    Follow { item, whole: true }
+}
+
+fn news(of: Follow, text: &str) -> Printed {
+    Printed {
+        of,
+        before: 0,
+        keep: 0,
+        text: text.into(),
+    }
+}
+
+fn said(c: &mut Core, item: ItemId, part: u32) -> String {
+    let body = Call::Body { item, part };
+    match reply(c.call_as(1, body), 1) {
+        Ok(Reply::Body(text)) => text,
+        Err(error) => error.message,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn it_is_an_entry_from_the_moment_it_runs_on_and_stays_one() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(agent(2, None, "outer"));
+    c.ev(in_file(1));
+    assert_eq!(c.current().subagents.len(), 1, "the agent waits for it");
+    c.ev(left(1));
+    c.ev(command(3, Some(2), Status::Running, None));
+    c.ev(Event::LeftRunning {
+        key: Key(3),
+        sort: Sort::Other("dream".into()),
+    });
+    c.ev(agent(4, None, "later"));
+    let all = c.current().subagents;
+    let titles: Vec<_> = all.iter().map(|s| &*s.title).collect();
+    assert_eq!(titles, ["outer", "Build 1", "Build 3", "later"]);
+    let expected = Subagent {
+        id: all[1].id,
+        work: Some(Work {
+            sort: Sort::Command,
+            command: "make all".into(),
+            note: String::new(),
+        }),
+        parent: None,
+        title: "Build 1".into(),
+        sort: "Command".into(),
+        status: Status::Running,
+        at: all[1].at,
+        ended: None,
+        calls: 0,
+        line: String::new(),
+    };
+    assert_eq!(all[1], expected);
+    assert_eq!((all[2].parent, &*all[2].sort), (Some(all[0].id), "dream"));
+
+    c.ev(over(1, Status::Failed));
+    c.apply(Input::Kept(all[1].id, tail(0, "one\n  two\n\n")));
+    let failed = c.current().subagents.remove(1);
+    assert_eq!(failed.status, Status::Failed);
+    assert_eq!(failed.work.as_ref().unwrap().note, "exit 3");
+    assert_eq!(failed.line, "two");
+    assert!(failed.ended.is_some());
+
+    let c = restarted(c);
+    let after = c.current().subagents;
+    assert_eq!(after.len(), 4);
+    assert_eq!(after[1], failed);
+    assert_eq!(after[2].status, Status::Stopped);
+}
+
+#[test]
+fn what_it_printed_is_kept_when_it_ends() {
+    for status in [Status::Done, Status::Failed, Status::Stopped] {
+        let mut c = one();
+        let id = call(&c).id;
+        assert_eq!(said(&mut c, id, 0), "make all");
+        assert_eq!(
+            said(&mut c, id, 1),
+            format!("The output is still only in {FILE}")
+        );
+        let out = c.ev(over(1, status));
+        assert_eq!(reads(&out), [(id, FILE)]);
+        // Another word about it does not read it again.
+        assert_eq!(reads(&c.ev(over(1, status))), []);
+        assert_eq!(
+            said(&mut c, id, 1),
+            format!("The output is still only in {FILE}")
+        );
+        let out = c.apply(Input::Kept(id, tail(1000, "the end")));
+        let part = Part {
+            format: Format::Output,
+            before: 1000,
+            bytes: 7,
+            total: 1007,
+            file: Some(FILE.into()),
+        };
+        assert_eq!(change(&out).items[0].parts[1], part);
+        assert_eq!(said(&mut c, id, 1), "the end");
+        // Not a second time, and nobody can take it away.
+        assert_eq!(reads(&c.ev(over(1, status))), []);
+        c.apply(Input::Kept(id, None));
+        c.apply(Input::Kept(id, tail(0, "other")));
+        let mut c = restarted(c);
+        assert_eq!(reads(&c.apply(Input::Tick)), []);
+        assert_eq!(call(&c).parts[1], part);
+        assert_eq!(
+            (call(&c).status, &*said(&mut c, id, 1)),
+            (status, "the end")
+        );
+    }
+}
+
+#[test]
+fn output_that_was_gone_or_never_there_says_so() {
+    let mut c = one();
+    let id = call(&c).id;
+    c.ev(over(1, Status::Done));
+    c.apply(Input::Kept(id, None));
+    let lost = format!("The output is lost. It was in {FILE}");
+    assert_eq!(said(&mut c, id, 1), lost);
+    assert_eq!(call(&c).parts.len(), 2);
+    let mut c = restarted(c);
+    assert_eq!(reads(&c.apply(Input::Tick)), []);
+    assert_eq!(said(&mut c, id, 1), lost);
+
+    // Some agents name no file. They give the output with the end, or not at all.
+    for (given, words) in [
+        (None, "The agent gave no output."),
+        (Some(output("one\ntwo", None)), "one\ntwo"),
+    ] {
+        let mut c = started();
+        c.ev(begin());
+        c.ev(command(1, None, Status::Running, None));
+        c.ev(left(1));
+        let id = call(&c).id;
+        assert_eq!(
+            said(&mut c, id, 1),
+            "The agent gives no output while this runs."
+        );
+        let is_given = given.is_some();
+        assert_eq!(reads(&c.ev(command(1, None, Status::Done, given))), []);
+        assert_eq!(said(&mut c, id, 1), words);
+        assert_eq!(entry(&c).line, if is_given { "two" } else { "" });
+    }
+    let nobody = Call::Body {
+        item: ItemId(9999),
+        part: 0,
+    };
+    assert_eq!(c.err(nobody), ErrorCode::NotFound);
+    assert_eq!(said(&mut c, id, 2), "Not found.");
+}
+
+#[test]
+fn a_command_that_the_agent_waits_for_is_followed_and_then_has_its_result() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(in_file(1));
+    let id = call(&c).id;
+    assert_eq!(c.current().subagents, []);
+    let out = c.call_as(1, Call::Follow(whole(id)));
+    assert_eq!(follows(&out), [(1, whole(id), Some(FILE))]);
+    let out = c.ev(command(1, None, Status::Done, Some(output("ok", None))));
+    assert_eq!(follows(&out), [(1, whole(id), None)]);
+    assert_eq!(reads(&out), []);
+    assert_eq!(said(&mut c, id, 1), "ok");
+    assert_eq!(db::unkept(&c.db).unwrap(), []);
+    // When its process is gone, nobody gives its result.
+    c.ev(in_file(2));
+    assert_eq!(reads(&c.exit()).len(), 1);
+}
+
+#[test]
+fn only_what_runs_is_followed_and_only_by_who_asked() {
+    let mut c = one();
+    let id = call(&c).id;
+    let last = Follow {
+        item: id,
+        whole: false,
+    };
+    assert_eq!(follows(&c.ev(in_file(1))), [], "nobody looks");
+    for (client, of) in [(1, whole(id)), (1, last), (2, whole(id))] {
+        let out = c.apply(Input::Call(Token(client, 5), Call::Follow(of)));
+        assert_eq!(follows(&out), [(client, of, Some(FILE))]);
+        assert_eq!(reply(out, 5), Ok(Reply::Done));
+    }
+    // Asking again brings all of it again.
+    let out = c.call_as(1, Call::Follow(last));
+    assert_eq!(follows(&out), [(1, last, Some(FILE))]);
+    assert_eq!(follows(&c.ev(in_file(1))), [], "the same file");
+    let out = c.apply(Input::Printed(2, news(whole(id), "one")));
+    assert_eq!(printed(&out), [(&[2][..], &news(whole(id), "one"))]);
+    assert_eq!(printed(&c.apply(Input::Printed(2, news(last, "one")))), []);
+
+    let out = c.call_as(1, Call::Unfollow(last));
+    assert_eq!(follows(&out), [(1, last, None)]);
+    assert_eq!(follows(&c.call_as(1, Call::Unfollow(last))), []);
+    assert_eq!(printed(&c.apply(Input::Printed(1, news(last, "late")))), []);
+    c.apply(Input::Gone(2));
+    assert_eq!(
+        printed(&c.apply(Input::Printed(2, news(whole(id), "late")))),
+        []
+    );
+
+    // Another file.
+    let moved = Some(output("", Some("/tmp/other")));
+    let out = c.ev(command(1, None, Status::Running, moved));
+    assert_eq!(follows(&out), [(1, whole(id), Some("/tmp/other"))]);
+    let out = c.ev(over(1, Status::Done));
+    assert_eq!(follows(&out), [(1, whole(id), None)]);
+    assert_eq!(reads(&out), [(id, "/tmp/other")]);
+    assert_eq!(
+        printed(&c.apply(Input::Printed(1, news(whole(id), "late")))),
+        []
+    );
+    // It is over, or no call at all, or in nobody's file.
+    let text = c.ev(text(5, "words", Status::Done));
+    let text = change(&text).items[0].id;
+    for item in [id, text, ItemId(9999)] {
+        let out = c.call_as(1, Call::Follow(whole(item)));
+        assert_eq!(follows(&out), []);
+        assert_eq!(reply(out, 1), Ok(Reply::Done));
+    }
+}
+
+#[test]
+fn the_file_can_become_known_later_and_the_call_can_go() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(command(1, None, Status::Running, None));
+    let id = call(&c).id;
+    assert_eq!(follows(&c.call_as(1, Call::Follow(whole(id)))), []);
+    assert_eq!(follows(&c.ev(in_file(1))), [(1, whole(id), Some(FILE))]);
+    let out = c.ev(Event::Removed(Key(1)));
+    assert_eq!(follows(&out), [(1, whole(id), None)]);
+    assert_eq!(db::unkept(&c.db).unwrap(), []);
+}
+
+#[test]
+fn an_opened_entry_is_only_the_call() {
+    let mut c = one();
+    let id = call(&c).id;
+    let thread = entry(&c).thread();
+    let Reply::Opened(mut t) = c.ok(Call::Open { thread }) else {
+        panic!()
+    };
+    let alone = Item {
+        turn: None,
+        ..call(&c)
+    };
+    assert_eq!(t.page.items, [alone]);
+    assert!(t.page.turns.is_empty() && t.page.more.is_none());
+    assert_eq!(t.live.activity, Activity::Working);
+    let mut sent = c.ev(over(1, Status::Done));
+    sent.extend(c.apply(Input::Kept(id, tail(0, "ok\n"))));
+    for out in sent {
+        if let Out::Send(_, msg) = out
+            && let ServerMsg::Change(change) = *msg
+            && change.thread == thread
+        {
+            t.apply(change);
+        }
+    }
+    assert_eq!(t.page.items[0].status, Status::Done);
+    assert_eq!(t.page.items[0].parts[1].bytes, 3);
+    assert_eq!(c.ok(Call::Open { thread }), Reply::Opened(t));
+    let older = c.ok(Call::Older {
+        thread,
+        before: id.0,
+    });
+    assert_eq!(older, Reply::Older(Page::default()));
+}
+
+#[test]
+fn a_call_with_something_in_it_is_a_subagent_after_all() {
+    let mut c = one();
+    assert!(entry(&c).work.is_some());
+    c.ev(command(2, Some(1), Status::Running, None));
+    let entry = entry(&c);
+    assert_eq!(
+        (entry.work, entry.calls, &*entry.line),
+        (None, 1, "Build 2")
+    );
+}
+
+#[test]
+fn work_that_the_agent_names_is_counted_once() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(agent(1, None, "outer"));
+    for key in 2..5 {
+        c.ev(command(key, Some(1), Status::Running, None));
+        c.ev(left(key));
+    }
+    // Claude names them in its own words.
+    let names: Vec<String> = ["outer", "a", "b", "c"].map(Into::into).into();
+    c.ev(Event::Background(names.clone()));
+    c.ev(end());
+    assert_eq!(c.current().live.background, names);
+    assert_eq!(c.current().subagents.len(), 4);
+}
+
+#[test]
+fn a_restart_keeps_what_the_files_still_have() {
+    let mut c = started();
+    c.ev(begin());
+    for key in 0..3000 {
+        let file = format!("/tmp/{key}.output");
+        let part = Some(output("", Some(&file)));
+        c.ev(command(key, None, Status::Running, part));
+        if key % 2 == 0 {
+            c.ev(left(key));
+        }
+    }
+    let mut c = Core::new(c.db, "again".into(), 9).unwrap();
+    let out = c.apply(Input::Hello(1, PROTO));
+    let asked = reads(&out);
+    assert_eq!(asked.len(), 3000);
+    let mut answers: Vec<_> = (asked.into_iter())
+        .map(|(id, file)| Input::Kept(id, tail(0, file)))
+        .collect();
+    let late = answers.split_off(2990);
+    c.batch(c.now, answers).unwrap();
+    // The daemon can end again before the rest is read.
+    let mut c = restarted(c);
+    c.batch(c.now, late).unwrap();
+    let all = c.current().subagents;
+    assert_eq!(all.len(), 1500);
+    for (n, entry) in all.iter().enumerate() {
+        assert_eq!(entry.status, Status::Stopped);
+        assert_eq!(entry.line, format!("/tmp/{}.output", n * 2));
+    }
+    assert_eq!(db::unkept(&c.db).unwrap(), []);
+}
+
+#[test]
+fn a_stop_waits_for_the_output_but_not_for_ever() {
+    for hangs in [false, true] {
+        let mut c = one();
+        let id = call(&c).id;
+        let out = c.apply(Input::Stop(None, false));
+        assert_eq!(reads(&out), [(id, FILE)]);
+        c.exit();
+        assert!(!c.finished());
+        c.apply(match hangs {
+            true => Input::Deadline,
+            false => Input::Kept(id, tail(0, "ok")),
+        });
+        assert!(c.finished());
+        let mut c = restarted(c);
+        let expected = if hangs {
+            "The output is still only in /tmp/tasks/b1.output"
+        } else {
+            "ok"
+        };
+        assert_eq!(said(&mut c, id, 1), expected);
+    }
+}
+
+#[test]
+fn a_call_that_cannot_be_read_does_not_keep_the_daemon_from_starting() {
+    for table in [
+        "items SET content='{\"new_kind\":1}'",
+        "threads SET outcome_state='\"new\"'",
+    ] {
+        let mut c = one();
+        c.ev(in_file(2));
+        let id = call(&c).id;
+        c.db.execute(&format!("UPDATE {table}"), []).unwrap();
+        let mut c = Core::new(c.db, "again".into(), 9).unwrap();
+        for id in [id, ItemId(9999)] {
+            c.apply(Input::Kept(id, tail(0, "ok")));
+        }
+    }
+}
+
+#[test]
+fn a_report_is_no_output() {
+    let mut c = started();
+    c.ev(begin());
+    c.ev(agent(1, None, "outer"));
+    let done = super::subagents::ended(1, Status::Done, vec![markdown("look"), markdown("ok")]);
+    assert_eq!(reads(&c.ev(done)), []);
+    assert_eq!(entry(&c).line, "ok");
+}

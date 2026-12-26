@@ -1,0 +1,308 @@
+use super::*;
+use crate::core::{Client, Input};
+use crate::hub::Incoming;
+use crate::output::Outputs;
+use crate::output::follow::{BLIND, GAP};
+use bc_proto::{Follow, ItemId, Printed};
+use rustix::fs::inotify::{self, WatchFlags};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep, timeout};
+
+const ME: Client = 1;
+
+fn whole(item: i64) -> Follow {
+    Follow {
+        item: ItemId(item),
+        whole: true,
+    }
+}
+
+fn last(item: i64) -> Follow {
+    Follow {
+        whole: false,
+        ..whole(item)
+    }
+}
+
+/// The clock of these tests stands still while anything is left to do, and then jumps to the next thing.
+struct Trial {
+    outputs: Outputs,
+    news: mpsc::Receiver<Incoming>,
+    queued: Arc<AtomicUsize>,
+    /// What a client has.
+    text: String,
+}
+
+impl Trial {
+    fn new() -> Self {
+        let (hub, news) = mpsc::channel(1024);
+        Self {
+            outputs: Outputs::new(hub, Handle::current()),
+            news,
+            queued: Arc::default(),
+            text: String::new(),
+        }
+    }
+
+    fn follow(&mut self, client: Client, of: Follow, path: &Path) {
+        let path = path.to_str().unwrap().into();
+        self.outputs.follow(client, of, path, self.queued.clone());
+    }
+
+    async fn next(&mut self) -> (Client, Printed) {
+        match self.news.recv().await.unwrap().input {
+            Input::Printed(client, news) => (client, news),
+            _ => panic!("no output"),
+        }
+    }
+
+    /// The text once the next news is in it, and what is above it.
+    async fn text(&mut self) -> (u64, &str) {
+        let (_, news) = self.next().await;
+        self.text.truncate(news.keep as usize);
+        self.text.push_str(&news.text);
+        assert!(self.text.len() <= PART);
+        (news.before, &self.text)
+    }
+
+    async fn until(&mut self, end: &str) {
+        while !self.text.ends_with(end) {
+            self.text().await;
+        }
+    }
+
+    /// Nothing comes for a long time.
+    async fn is_quiet(&mut self) -> bool {
+        timeout(100 * BLIND, self.next()).await.is_err()
+    }
+}
+
+fn append(path: &Path, text: &str) {
+    let mut file = File::options().append(true).open(path).unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
+/// How often a file was opened or read.
+struct Reads(rustix::fd::OwnedFd);
+
+impl Reads {
+    fn of(path: &Path) -> Self {
+        let fd = inotify::init(inotify::CreateFlags::NONBLOCK).unwrap();
+        inotify::add_watch(&fd, path, WatchFlags::OPEN | WatchFlags::ACCESS).unwrap();
+        Self(fd)
+    }
+
+    /// Since the last time.
+    fn any(&self) -> bool {
+        rustix::io::read(&self.0, &mut [0; 65536]).is_ok()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_brings_what_is_there_and_then_what_is_new() {
+    let (_dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    trial.follow(ME, whole(7), &path);
+    assert_eq!(trial.text().await, (0, "one\n"));
+    append(&path, "tw");
+    let (client, news) = trial.next().await;
+    let what = (client, news.of, news.keep, &*news.text);
+    assert_eq!(what, (ME, whole(7), 4, "tw"));
+    trial.text.push_str("tw");
+    append(&path, "o\n10%\r");
+    trial.until("two\n10%").await;
+    append(&path, "\x1b[2Kdone\n");
+    trial.until("two\ndone\n").await;
+    assert_eq!(trial.text, "one\ntwo\ndone\n");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_line_comes_only_when_it_is_another_one() {
+    let (_dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    trial.follow(ME, last(7), &path);
+    assert_eq!(trial.text().await, (0, "one"));
+    append(&path, "\n\none\n");
+    assert!(trial.is_quiet().await);
+    append(&path, "two\n");
+    assert_eq!(trial.text().await, (0, "two"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_reads_when_nothing_changes_or_nobody_looks() {
+    let (_dir, path) = file("one\n");
+    let reads = Reads::of(&path);
+    let mut trial = Trial::new();
+    append(&path, "two\n");
+    assert!(reads.any(), "the test itself");
+    assert!(trial.is_quiet().await);
+    assert!(!reads.any());
+
+    trial.follow(ME, whole(7), &path);
+    trial.until("two\n").await;
+    sleep(2 * GAP).await;
+    assert!(reads.any());
+    assert!(trial.is_quiet().await);
+    assert!(!reads.any());
+
+    append(&path, "three\n");
+    trial.until("three\n").await;
+    trial.outputs.unfollow(ME, whole(7));
+    trial.follow(ME, last(7), &path);
+    trial.follow(2, whole(7), &path);
+    trial.outputs.gone(ME);
+    trial.outputs.gone(2);
+    sleep(2 * GAP).await;
+    append(&path, "four\n");
+    reads.any();
+    while trial.news.try_recv().is_ok() {}
+    assert!(trial.is_quiet().await);
+    assert!(!reads.any());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fast_writer_is_collected() {
+    let (_dir, path) = file("");
+    let mut trial = Trial::new();
+    trial.follow(ME, whole(7), &path);
+    trial.next().await;
+    let line = format!("{}\n", "x".repeat(99));
+    let writer = tokio::spawn(async move {
+        for _ in 0..10_000 {
+            append(&path, &line.repeat(10));
+            sleep(std::time::Duration::from_millis(1)).await;
+        }
+        append(&path, "over\n");
+    });
+    let began = Instant::now();
+    let (mut updates, mut sent) = (0, 0);
+    while !trial.text.ends_with("over\n") {
+        let (_, news) = trial.next().await;
+        updates += 1;
+        sent += news.text.len();
+        trial.text.truncate(news.keep as usize);
+        trial.text.push_str(&news.text);
+        assert!(trial.text.len() <= PART);
+    }
+    writer.await.unwrap();
+    let seconds = began.elapsed().as_secs() as usize;
+    assert!((10..20).contains(&seconds));
+    assert!(updates <= 5 * (seconds + 1), "{updates}");
+    // 10 MB were written, and the start of the text moved now and then.
+    assert!(sent < 45_000_000, "{sent}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_waits_for_a_window_that_does_not_read() {
+    let (_dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    trial.follow(ME, whole(7), &path);
+    trial.until("one\n").await;
+    trial.queued.store(PART, Relaxed);
+    append(&path, "two\n");
+    assert!(trial.is_quiet().await);
+    append(&path, "three\n");
+    trial.queued.store(0, Relaxed);
+    assert_eq!(trial.text().await, (0, "one\ntwo\nthree\n"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_file_can_come_later_and_be_another_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b1.output");
+    let mut trial = Trial::new();
+    trial.follow(ME, whole(7), &path);
+    assert_eq!(trial.text().await, (0, ""));
+    fs::write(&path, "one\n").unwrap();
+    trial.until("one\n").await;
+    // Emptied, and longer than before by the next look.
+    fs::write(&path, "another one\n").unwrap();
+    trial.until("another one\n").await;
+    assert_eq!(trial.text, "another one\n");
+    let other = dir.path().join("other");
+    fs::write(&other, "a third\n").unwrap();
+    fs::rename(&other, &path).unwrap();
+    trial.until("third\n").await;
+    append(&path, "goes on\n");
+    trial.until("goes on\n").await;
+    assert_eq!(trial.text, "a third\ngoes on\n");
+    fs::remove_file(&path).unwrap();
+    while !trial.text().await.1.is_empty() {}
+    assert!(trial.is_quiet().await);
+    fs::write(&path, "back\n").unwrap();
+    trial.until("back\n").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_word_from_the_kernel_it_looks_once_a_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("tasks");
+    let path = folder.join("b1.output");
+    let mut trial = Trial::new();
+    trial.follow(ME, whole(7), &path);
+    assert_eq!(trial.text().await, (0, ""));
+    assert!(trial.is_quiet().await);
+    // Nobody can watch a folder that is not there.
+    fs::create_dir(&folder).unwrap();
+    fs::write(&path, "one\n").unwrap();
+    let began = Instant::now();
+    trial.until("one\n").await;
+    assert!(began.elapsed() <= BLIND + GAP);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_cannot_be_read_holds_up_nobody_else() {
+    let (_dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    // A look at this one does not come back.
+    let hangs = trial.outputs.look_at(ItemId(7)).lock_owned().await;
+    for _ in 0..1000 {
+        trial.follow(ME, whole(7), &path);
+        trial.follow(2, last(7), &path);
+    }
+    assert!(trial.is_quiet().await);
+    trial.follow(ME, whole(8), &path);
+    assert_eq!(trial.text().await, (0, "one\n"));
+    drop(hangs);
+    trial.next().await;
+    trial.next().await;
+    assert!(trial.is_quiet().await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_windows_have_the_same() {
+    let (_dir, path) = file("one\n");
+    let mut trial = Trial::new();
+    trial.follow(ME, whole(7), &path);
+    trial.follow(2, whole(7), &path);
+    let mut texts = [String::new(), String::new()];
+    append(&path, "two\n");
+    while texts.iter().any(|text| text != "one\ntwo\n") {
+        let (client, news) = trial.next().await;
+        let text = &mut texts[client as usize - 1];
+        text.truncate(news.keep as usize);
+        text.push_str(&news.text);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_over_is_read_once_for_the_daemon() {
+    let (dir, path) = file("one\ntwo\n\n[exited with code 0]\n");
+    let mut trial = Trial::new();
+    trial.outputs.keep(ItemId(7), path.to_str().unwrap().into());
+    let gone = dir.path().join("gone");
+    trial.outputs.keep(ItemId(8), gone.to_str().unwrap().into());
+    let mut found = vec![];
+    for _ in 0..2 {
+        match trial.news.recv().await.unwrap().input {
+            Input::Kept(item, tail) => found.push((item, tail.map(|t| t.text))),
+            _ => panic!("no output"),
+        }
+    }
+    found.sort_by_key(|(item, _)| *item);
+    let expected = [(ItemId(7), Some("one\ntwo\n".into())), (ItemId(8), None)];
+    assert_eq!(found, expected);
+}

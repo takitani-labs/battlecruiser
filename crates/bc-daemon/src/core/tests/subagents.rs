@@ -136,6 +136,7 @@ fn an_entry_says_who_started_it_and_how_far_it_is() {
         *outer,
         Subagent {
             id: outer.id,
+            work: None,
             parent: None,
             title: "outer".into(),
             sort: "Explore".into(),

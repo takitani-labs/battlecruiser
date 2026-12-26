@@ -244,9 +244,18 @@ impl Core {
                     .remove(&thread);
                 Ok(Reply::Done)
             }
-            Call::Body { item, part } => db::body(&self.db, item, part)?
-                .map(Reply::Body)
-                .ok_or_else(|| error(ErrorCode::NotFound)),
+            Call::Body { item, part } => match db::body(&self.db, item, part)? {
+                Some(text) => Ok(Reply::Body(text)),
+                None => Err(self.no_body(item, part)?),
+            },
+            Call::Follow(of) => {
+                self.follow(token.0, of)?;
+                Ok(Reply::Done)
+            }
+            Call::Unfollow(of) => {
+                self.unfollow(token.0, of);
+                Ok(Reply::Done)
+            }
             Call::Start {
                 request,
                 project,

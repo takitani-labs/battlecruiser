@@ -1,19 +1,23 @@
 use super::*;
+use crate::output::{PART, last_line};
 use bc_engine::NewPart;
 
-fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<String>) {
+/// An output without a text is in its file.
+fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<Option<String>>) {
     new.into_iter()
         .map(|mut p| {
+            let is_in_file = p.format == Format::Output && p.text.is_empty() && p.file.is_some();
             let total = p.total.unwrap_or_default().max(p.text.len() as u64);
-            p.text.truncate(p.text.floor_char_boundary(256 * 1024));
+            p.text.truncate(p.text.floor_char_boundary(PART));
             (
                 Part {
                     format: p.format,
+                    before: 0,
                     bytes: p.text.len() as u64,
-                    total,
+                    total: if is_in_file { 0 } else { total },
                     file: p.file,
                 },
-                p.text,
+                (!is_in_file).then_some(p.text),
             )
         })
         .unzip()
@@ -100,6 +104,9 @@ impl Run {
             let bodies = new.map(|new| {
                 let (meta, bodies) = parts(new);
                 item.parts = meta;
+                if self.left.contains(&id) {
+                    outputs::with_output(&mut item.parts);
+                }
                 bodies
             });
             self.persist(c, item, bodies)?;
@@ -110,15 +117,19 @@ impl Run {
         Ok(())
     }
 
-    fn persist(&mut self, c: &mut Core, item: Item, bodies: Option<Vec<String>>) -> Sql<()> {
+    pub(super) fn persist(
+        &mut self,
+        c: &mut Core,
+        item: Item,
+        bodies: Option<Vec<Option<String>>>,
+    ) -> Sql<()> {
         let parent = self.hidden.get(&item.id).copied();
         db::save_item(&c.db, self.row.id, parent, None, &item)?;
         if let Some(bodies) = bodies {
-            c.db.prepare_cached("DELETE FROM bodies WHERE item=?")?
-                .execute([item.id.0])?;
-            let mut add = c.db.prepare_cached("INSERT INTO bodies VALUES(?,?,?)")?;
-            for (index, text) in bodies.iter().enumerate() {
-                add.execute(params![item.id.0, index as i64, text])?;
+            db::save_bodies(&c.db, item.id, &bodies)?;
+            let mut parts = item.parts.iter().zip(&bodies);
+            if let Some((_, Some(text))) = parts.find(|(p, _)| p.format == Format::Output) {
+                db::set_line(&c.db, item.id, &last_line(text))?;
             }
         }
         self.show(c, parent, item)

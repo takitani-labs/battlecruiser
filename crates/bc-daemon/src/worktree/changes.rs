@@ -322,6 +322,7 @@ impl Hunks {
         }
         let part = Part {
             format: Format::Diff,
+            before: 0,
             bytes: self.kept.len() as u64,
             total: self.total,
             file: None,

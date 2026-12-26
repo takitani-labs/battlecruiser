@@ -1,0 +1,77 @@
+use super::*;
+
+#[cfg(test)]
+mod tests;
+
+/// The thread of an item, and the call that it is inside.
+pub fn place_of(db: &Connection, id: ItemId) -> Result<Option<(ThreadId, Option<ItemId>)>> {
+    db.prepare_cached("SELECT thread,parent FROM items WHERE id=?")?
+        .query_row([id.0], |r| {
+            let parent = r.get::<_, Option<i64>>(1)?;
+            Ok((ThreadId(r.get(0)?), parent.map(ItemId)))
+        })
+        .optional()
+}
+
+pub fn set_work(db: &Connection, id: ItemId, sort: &Sort) -> Result<()> {
+    db.prepare_cached(
+        "UPDATE items SET work=?,calls=coalesce(calls,0),line=coalesce(line,'') WHERE id=?",
+    )?
+    .execute(params![json(sort)?, id.0])?;
+    Ok(())
+}
+
+/// The last line that it printed. Only work has one.
+pub fn set_line(db: &Connection, id: ItemId, line: &str) -> Result<()> {
+    db.prepare_cached("UPDATE items SET line=? WHERE id=? AND work IS NOT NULL")?
+        .execute(params![line, id.0])?;
+    Ok(())
+}
+
+pub fn is_work(db: &Connection, id: ItemId) -> Result<bool> {
+    db.prepare_cached("SELECT 1 FROM items WHERE id=? AND work IS NOT NULL")?
+        .exists([id.0])
+}
+
+/// `None`: it is only in its file.
+pub fn save_bodies(db: &Connection, id: ItemId, bodies: &[Option<String>]) -> Result<()> {
+    db.prepare_cached("DELETE FROM bodies WHERE item=?")?
+        .execute([id.0])?;
+    for (part, text) in (0..).zip(bodies) {
+        if let Some(text) = text {
+            save_body(db, id, part, text)?;
+        }
+    }
+    if bodies.iter().any(Option::is_none) {
+        db.prepare_cached("INSERT OR IGNORE INTO unkept VALUES(?)")?
+            .execute([id.0])?;
+    } else {
+        found(db, id)?;
+    }
+    Ok(())
+}
+
+pub fn save_body(db: &Connection, id: ItemId, part: u32, text: &str) -> Result<()> {
+    db.prepare_cached("INSERT OR REPLACE INTO bodies VALUES(?,?,?)")?
+        .execute(params![id.0, part, text])?;
+    Ok(())
+}
+
+pub fn unkept(db: &Connection) -> Result<Vec<ItemId>> {
+    db.prepare_cached("SELECT item FROM unkept ORDER BY item")?
+        .query_map([], |r| r.get(0).map(ItemId))?
+        .collect()
+}
+
+pub fn is_unkept(db: &Connection, id: ItemId) -> Result<bool> {
+    db.prepare_cached("SELECT 1 FROM unkept WHERE item=?")?
+        .exists([id.0])
+}
+
+/// It is not only in its file any more. False when it was not before.
+pub fn found(db: &Connection, id: ItemId) -> Result<bool> {
+    let gone = db
+        .prepare_cached("DELETE FROM unkept WHERE item=?")?
+        .execute([id.0])?;
+    Ok(gone > 0)
+}

@@ -2,6 +2,7 @@ use crate::SCRATCH;
 use crate::agent::End;
 use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token};
 use crate::handover::{Fd, HandOver};
+use crate::output::Outputs;
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
@@ -119,6 +120,7 @@ pub async fn serve(
         peers: HashMap::new(),
         agents: HashMap::new(),
         terminals: terminals.clone(),
+        outputs: Outputs::new(tx.clone(), Handle::current()),
         scanning: Arc::default(),
         homes: Arc::default(),
         tick: false,
@@ -201,6 +203,7 @@ struct Hub {
     peers: HashMap<Client, Peer>,
     agents: HashMap<ThreadId, mpsc::UnboundedSender<Control>>,
     terminals: Arc<Terminals>,
+    outputs: Outputs,
     scanning: Arc<Mutex<()>>,
     homes: Arc<Homes>,
     tick: bool,
@@ -256,6 +259,7 @@ impl Hub {
             }
             for id in gone {
                 self.peers.remove(&id);
+                self.outputs.gone(id);
             }
             self.agents.retain(|_, tx| !tx.is_closed());
             if core.phones_due() {
@@ -373,6 +377,13 @@ impl Hub {
                 let (scratch, terminals) = (self.scratch.clone(), self.terminals.clone());
                 self.blocking(move || job.run(scratch, |threads| terminals.clear(threads)))
             }
+            Out::Follow(client, of, path) => {
+                if let Some(Peer::Window { queued, .. }) = self.peers.get(&client) {
+                    self.outputs.follow(client, of, path, queued.clone());
+                }
+            }
+            Out::Unfollow(client, of) => self.outputs.unfollow(client, of),
+            Out::Read(item, path) => self.outputs.keep(item, path),
             Out::Phones(on) => {
                 let before = self.phones.take();
                 if let Some(before) = &before {

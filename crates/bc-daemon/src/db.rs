@@ -1,8 +1,10 @@
+mod outputs;
 mod page;
 mod subagents;
 mod worktree;
 
 use bc_proto::*;
+pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -20,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/worktree.sql"),
     include_str!("db/drafts.sql"),
     include_str!("db/setup.sql"),
+    include_str!("db/outputs.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 

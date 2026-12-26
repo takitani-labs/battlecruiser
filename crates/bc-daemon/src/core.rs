@@ -2,6 +2,7 @@ mod calls;
 mod handover;
 mod items;
 mod messages;
+mod outputs;
 pub mod phones;
 mod run;
 mod subagents;
@@ -9,6 +10,7 @@ mod subagents;
 mod tests;
 mod worktree;
 
+use crate::output::Tail;
 use crate::worktree::{Head, Job, Worktree};
 use crate::{agent, db};
 use bc_engine::{Command, Event, Key};
@@ -47,6 +49,9 @@ pub enum Input {
     /// The shell of the thread has started one, or has the terminal for itself again.
     Program(ThreadId, bool),
     Phone(phones::AtDoor),
+    Printed(Client, Printed),
+    /// The answer to `Out::Read`.
+    Kept(ItemId, Option<Tail>),
     Tick,
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
@@ -100,6 +105,11 @@ pub enum Out {
     },
     Fetch(Token, PictureId, bool),
     Git(Job),
+    /// Brings what the file has and gets to a client. Another file takes the place of the first one.
+    Follow(Client, Follow, String),
+    Unfollow(Client, Follow),
+    /// The end of this file, for the output of an item.
+    Read(ItemId, String),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
     Known(
@@ -117,6 +127,8 @@ pub enum Out {
 struct ClientState {
     watching: bool,
     open: HashSet<ThreadId>,
+    /// With the file that it comes from.
+    follows: HashMap<Follow, Option<String>>,
     phone: Option<PhoneId>,
 }
 
@@ -147,6 +159,8 @@ pub struct Core {
     pub shells: HashSet<ThreadId>,
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
+    /// Calls that are over and whose output is on its way here.
+    reading: HashSet<ItemId>,
     door: phones::Door,
 }
 
@@ -179,6 +193,8 @@ struct Run {
     keys: HashMap<Key, ItemId>,
     streaming: BTreeMap<ItemId, Item>,
     hidden: HashMap<ItemId, ItemId>,
+    /// Calls that the agent does not wait for.
+    left: HashSet<ItemId>,
     change: Change,
     /// Of its subagents that somebody has open.
     inside: BTreeMap<ThreadId, Change>,
@@ -215,9 +231,11 @@ impl Core {
             touched_subagents: BTreeMap::new(),
             shells: HashSet::new(),
             programs: HashSet::new(),
+            reading: HashSet::new(),
             door,
         };
         core.restore(kept)?;
+        core.keep_what_is_left()?;
         Ok(core)
     }
 
@@ -359,6 +377,8 @@ impl Core {
                 }
                 self.send(self.windows(), ServerMsg::Program { thread, runs });
             }
+            Input::Printed(client, news) => self.printed(client, news),
+            Input::Kept(item, tail) => self.kept(item, tail)?,
             Input::Made(request, made) => self.made(request, made)?,
             Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
             Input::Looked(id, look, head, there) => {
@@ -466,6 +486,8 @@ impl Core {
     pub fn finished(&self) -> bool {
         let mut agents = self.active.keys();
         let ended = self.starting.is_empty() && agents.all(|id| self.left.contains_key(id));
+        // The next program reads what this one did not.
+        let ended = ended && (self.reading.is_empty() || self.next_program.is_some());
         self.stopping && (ended || self.deadline)
     }
 
