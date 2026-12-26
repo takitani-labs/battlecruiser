@@ -486,7 +486,9 @@ impl Render for Grid {
             .update(cx, |cache, cx| cache.begin(View::Transcript, window, cx));
         let end = self.end();
         let at = -self.scroll.offset().y;
-        if at != self.top {
+        // GPUI rounds the end, so the last frame can have stopped a little before it.
+        let left = self.top.min(self.scroll.max_offset().y);
+        if at != self.top && at != left {
             self.following = at >= end - px(1.);
         }
         self.scroll_to(if self.following { end } else { at });

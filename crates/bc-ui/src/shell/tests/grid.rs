@@ -296,6 +296,23 @@ fn new_ones_push_it_along_unless_somebody_scrolled_away(cx: &mut TestAppContext)
     assert!(place(cx, format!("tile {newest} 0")).is_none());
 }
 
+/// The rows have a height with a fraction, and GPUI rounds the end that comes of it.
+#[gpui::test]
+fn it_stays_at_the_end_in_a_panel_of_any_width(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, many(40, 9));
+    let mut n = 0;
+    for width in (1200..1240).step_by(3) {
+        resize(cx, width as f32);
+        for _ in 0..5 {
+            n += 1;
+            let looks = vec![distinct(1000 + n).into()];
+            app.albums(vec![album(50 + n, 1, looks)], vec![], cx);
+            let (at, end) = app.scrolled(cx);
+            assert_eq!(at, end, "{n} at {width}");
+        }
+    }
+}
+
 #[gpui::test]
 fn the_field_filters_by_file_call_and_whose_it_is(cx: &mut TestAppContext) {
     let mut t = many(20, 4);
