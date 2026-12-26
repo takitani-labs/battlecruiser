@@ -27,6 +27,11 @@ pub(super) struct Arriving {
     run: Option<Run>,
 }
 
+/// Until its first message a thread has the session itself. Then it has a copy, or went to another agent, and somebody can
+/// continue the session again.
+const TAKEN: &str = "FROM sessions s WHERE NOT (session IS copy_of AND EXISTS(
+    SELECT 1 FROM turns t JOIN accounts a ON a.id=t.account WHERE t.thread=s.thread AND a.engine<>s.engine))";
+
 impl Core {
     /// Nothing is read of the others. One that is not there any more was chosen all the same.
     fn chosen(&self) -> Sql<Vec<Account>> {
@@ -36,18 +41,17 @@ impl Core {
     }
 
     pub(super) fn sessions(&mut self, token: Token) -> Sql<()> {
-        let mut taken = self.db.prepare_cached("SELECT session FROM sessions")?;
+        let taken = format!("SELECT session {TAKEN}");
+        let mut taken = self.db.prepare_cached(&taken)?;
         let taken = taken.query_map([], |r| r.get(0))?.collect::<Sql<_>>()?;
         self.out.push(Out::Sessions(token, self.chosen()?, taken));
         Ok(())
     }
 
-    /// Until its first message a thread has the session itself. Then it has a copy, and somebody can continue the session
-    /// again.
     pub(super) fn continue_session(&mut self, token: Token, session: String) -> Sql<()> {
         let thread = self
             .db
-            .prepare_cached("SELECT thread FROM sessions WHERE session=?")?
+            .prepare_cached(&format!("SELECT thread {TAKEN} AND session=?"))?
             .query_row([&session], |r| r.get(0).map(ThreadId))
             .optional()?;
         if let Some(thread) = thread {
@@ -168,6 +172,14 @@ impl Core {
         run.row.unseen = false;
         db::save_thread(&self.db, &run.row, run.rest)?;
         let id = run.row.id;
+        let before = self
+            .db
+            .prepare_cached("SELECT thread FROM sessions WHERE session=?")?
+            .query_row([&session], |r| r.get(0).map(ThreadId))
+            .optional()?;
+        if let Some(before) = before {
+            self.edit(before, |run, c| run.gives_up(c, &session))?;
+        }
         self.db.execute(
             "INSERT INTO sessions(thread,engine,session,account,copy_of)
              SELECT ?1,engine,?2,id,?2 FROM accounts WHERE id=?3",
@@ -182,6 +194,13 @@ impl Core {
 }
 
 impl Run {
+    fn gives_up(&mut self, c: &Core, session: &str) -> Sql<()> {
+        c.db.execute("DELETE FROM sessions WHERE session=?", [session])?;
+        self.live.sessions = db::sessions(&c.db, self.row.id)?;
+        self.changed();
+        Ok(())
+    }
+
     fn told(&mut self, c: &mut Core, event: Event) -> Sql<()> {
         match event {
             Event::TurnStarted { by_agent } => {

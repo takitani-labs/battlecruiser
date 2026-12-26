@@ -91,6 +91,13 @@ impl Core {
         thread
     }
 
+    fn taken(&mut self) -> Vec<String> {
+        match &self.call_as(1, Call::Sessions)[..] {
+            [Out::Sessions(_, _, taken)] => taken.iter().cloned().collect(),
+            _ => panic!(),
+        }
+    }
+
     fn agent(&mut self, thread: ThreadId, event: Event) -> Vec<Out> {
         self.apply(Input::Agent(thread, event))
     }
@@ -223,15 +230,11 @@ fn a_session_goes_into_one_thread_until_that_has_its_own_copy() {
     let session = || Call::Continue {
         session: "old".into(),
     };
-    let taken = |out: Vec<Out>| match &out[..] {
-        [Out::Sessions(_, _, taken)] => taken.iter().cloned().collect::<Vec<_>>(),
-        _ => panic!(),
-    };
     assert_eq!(c.call_as(1, session()).len(), 1);
     c.hear("old", found(&["/one"]));
     // Somebody else picks it while it is read.
     assert!(c.call_as(2, session()).is_empty());
-    assert!(taken(c.call_as(1, Call::Sessions)).is_empty());
+    assert!(c.taken().is_empty());
     c.hear("old", told(conversation()));
     let out = c.hear("old", News::Over(Ok(())));
     for out in out {
@@ -243,14 +246,75 @@ fn a_session_goes_into_one_thread_until_that_has_its_own_copy() {
         assert_eq!(*result, Ok(Reply::Thread(THREAD)));
     }
     assert_eq!(c.ok(session()), Reply::Thread(THREAD));
-    assert_eq!(taken(c.call_as(1, Call::Sessions)), ["old"]);
+    assert_eq!(c.taken(), ["old"]);
     c.ok(message(THREAD, 1, A));
+    assert_eq!(c.taken(), ["old"]);
     c.agent(THREAD, Event::Session("new".into()));
-    assert_eq!(taken(c.call_as(1, Call::Sessions)), ["new"]);
+    assert_eq!(c.taken(), ["new"]);
     let second = c.continues("old");
     assert_ne!(second, THREAD);
     assert_eq!(c.ok(session()), Reply::Thread(second));
     assert_eq!(c.shell().threads.len(), 2);
+}
+
+#[test]
+fn a_session_can_be_continued_again_when_its_thread_went_to_another_agent() {
+    let mut c = empty();
+    let other = Account {
+        engine: "other".into(),
+        ..account("three")
+    };
+    let accounts = vec![account("one"), account("two"), other];
+    c.apply(Input::Accounts(accounts));
+    let other = AccountId(3);
+    c.ok(Call::Choose {
+        accounts: vec![(A, true), (B, true), (other, true)],
+        search: true,
+    });
+    let thread = c.continues("old");
+    c.ok(Call::Open { thread });
+    c.ok(Call::Configure {
+        thread,
+        config: config(other),
+    });
+    assert_eq!(c.taken(), ["old"]);
+    let out = c.call_as(1, message(thread, 1, other));
+    assert_eq!(resumes(&out), (None, None));
+    c.agent(thread, Event::Session("elsewhere".into()));
+    c.agent(thread, begin());
+    c.agent(thread, end());
+    assert_eq!(c.taken(), ["elsewhere"]);
+    assert_eq!(c.current().live.sessions, [other, A]);
+
+    let session = || Call::Continue {
+        session: "old".into(),
+    };
+    c.call_as(1, session());
+    let out = c.all_of("old", &["/one"], conversation());
+    assert_eq!(change(&out).live.as_ref().unwrap().sessions, [other]);
+    let Ok(Reply::Thread(second)) = reply(out, 1) else {
+        panic!();
+    };
+    assert_ne!(second, thread);
+    assert_eq!(c.ok(session()), Reply::Thread(second));
+    assert_eq!(c.current().live.sessions, [other]);
+    let out = c.call_as(1, message(second, 2, A));
+    assert_eq!(resumes(&out), (Some("old"), Some("old")));
+
+    // Its own copy stays with a thread, wherever that goes.
+    c.agent(second, Event::Session("copy".into()));
+    c.agent(second, begin());
+    c.agent(second, end());
+    c.apply(Input::Exit(second, crashed()));
+    c.ok(Call::Configure {
+        thread: second,
+        config: config(other),
+    });
+    c.ok(message(second, 3, other));
+    c.agent(second, begin());
+    let mut taken = c.taken();
+    taken.sort();
+    assert_eq!(taken, ["copy", "elsewhere"]);
 }
 
 #[test]
