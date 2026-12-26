@@ -1,19 +1,24 @@
 use crate::picture;
 use crate::store::{CallFailed, Link, Store, StoreEvent};
 use crate::theme::{CONTROL, Themed as _};
-use crate::widgets::icon;
+use crate::widgets::Type as _;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{Call, ErrorCode, Picture, PictureId, Reply};
 use gpui::{
-    App, AppContext as _, Context, Div, Entity, ObjectFit, ParentElement as _, RenderImage,
-    Styled as _, StyledImage as _, Task, Window, canvas, div, img, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, Div, Entity, InteractiveElement as _, ObjectFit,
+    ParentElement as _, RenderImage, SharedString, Styled as _, StyledImage as _, Task, Window,
+    canvas, div, img, prelude::FluentBuilder as _, px,
 };
+use smol::lock::Semaphore;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-const LIMIT: usize = 16;
+/// How many a conversation keeps decoded. More only while more are in sight.
+pub const FEW: usize = 16;
+/// How many are read and decoded at the same time.
+const AT_ONCE: usize = 4;
 
 #[derive(Clone)]
 pub struct Photo {
@@ -41,9 +46,13 @@ type Drawn = Rc<RefCell<Vec<Photo>>>;
 
 pub struct Previews {
     store: Entity<Store>,
+    limit: usize,
+    turns: Arc<Semaphore>,
     entries: HashMap<PictureId, Entry>,
     drawn: [Drawn; 3],
     clock: u64,
+    #[cfg(test)]
+    pub decoded: usize,
 }
 
 struct Entry {
@@ -54,7 +63,8 @@ struct Entry {
 enum State {
     Loading(Task<()>),
     Offline,
-    Missing,
+    /// Why, in words.
+    Missing(SharedString),
     Ready(Arc<RenderImage>),
 }
 
@@ -84,11 +94,39 @@ pub fn file(
     })
 }
 
-pub fn unreadable() -> CallFailed {
+fn unreadable() -> CallFailed {
+    refused("The picture could not be read.".into())
+}
+
+/// The file is here and cannot be shown.
+pub fn refused(message: String) -> CallFailed {
     CallFailed::Refused(bc_proto::CallError {
         code: ErrorCode::NotAPicture,
-        message: "The picture could not be read.".into(),
+        message,
     })
+}
+
+/// In the place of a picture that does not show.
+pub fn words(why: impl Into<SharedString>, cx: &App) -> Div {
+    let p = cx.palette();
+    let why = why.into();
+    let name = why.clone();
+    div()
+        .size_full()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(8.))
+        .bg(p.well)
+        .t12()
+        .text_color(p.text_2)
+        .child(
+            div()
+                .debug_selector(move || format!("words {name}"))
+                .text_center()
+                .child(why),
+        )
 }
 
 pub fn retry(error: &CallFailed) -> bool {
@@ -101,7 +139,12 @@ impl Previews {
         self.entries.len()
     }
 
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<Store>,
+        limit: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.subscribe_in(&store, window, |this, store, event, window, cx| {
             if *event == StoreEvent::Link && *store.read(cx).link() == Link::Online {
                 this.entries
@@ -112,9 +155,13 @@ impl Previews {
         .detach();
         Self {
             store,
+            limit,
+            turns: Arc::new(Semaphore::new(AT_ONCE)),
             entries: HashMap::new(),
             drawn: Default::default(),
             clock: 0,
+            #[cfg(test)]
+            decoded: 0,
         }
     }
 
@@ -131,6 +178,18 @@ impl Previews {
                 },
             );
             cx.notify();
+        }
+    }
+
+    /// Nobody sees them any more.
+    pub fn forget(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for frame in &self.drawn {
+            frame.borrow_mut().clear();
+        }
+        for (_, entry) in self.entries.drain() {
+            if let State::Ready(image) = entry.state {
+                cx.drop_image(image, Some(window));
+            }
         }
     }
 
@@ -164,12 +223,7 @@ impl Previews {
                     .object_fit(fit)
                     .when(!matches!(view, View::Dialog), |i| i.rounded(px(CONTROL))),
             ),
-            Some(State::Missing) => area
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(p.text_3)
-                .child(icon("icons/circle-x.svg", 16., p.text_3)),
+            Some(State::Missing(why)) => area.child(words(why.clone(), cx)),
             _ => area,
         }
     }
@@ -177,6 +231,13 @@ impl Previews {
     fn finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clock += 1;
         let now = self.clock;
+        let drawn = |id| (self.drawn.iter()).any(|f| f.borrow().iter().any(|p| p.picture.id == id));
+        let loading = |entry: &Entry| matches!(entry.state, State::Loading(_));
+        // Whoever scrolls past many of them waits only for those in sight.
+        if self.entries.values().filter(|entry| loading(entry)).count() > FEW {
+            self.entries
+                .retain(|id, entry| !loading(entry) || drawn(*id));
+        }
         for frame in &self.drawn {
             for photo in frame.borrow().iter() {
                 let id = photo.picture.id;
@@ -186,17 +247,41 @@ impl Previews {
                 }
                 let state = if photo.file.is_some() || *self.store.read(cx).link() == Link::Online {
                     let file = file(&self.store, photo.clone(), true, cx);
+                    let turns = self.turns.clone();
+                    let store = self.store.clone();
+                    let original = photo.picture.bytes;
+                    let sent = photo.file.is_none();
                     let result = cx.background_spawn(async move {
-                        picture::small(&file.await?).ok_or_else(unreadable)
+                        let file = file.await?;
+                        let _turn = turns.acquire().await;
+                        // Without a version for lists the daemon gives the picture itself.
+                        let original = sent && file.len() as u64 == original;
+                        let small = picture::small(&file, original);
+                        let small = small.map_err(|fault| refused(fault.says()))?;
+                        let call = small.file.map(|small| Call::KeepSmall {
+                            id,
+                            small: BASE64_STANDARD.encode(small),
+                        });
+                        Ok((small.image, call))
                     });
                     State::Loading(cx.spawn_in(window, async move |this, cx| {
                         let result = result.await;
                         let _ = this.update_in(cx, |this, window, cx| {
+                            #[cfg(test)]
+                            {
+                                this.decoded += usize::from(result.is_ok());
+                            }
                             if let Some(entry) = this.entries.get_mut(&id) {
                                 entry.state = match result {
-                                    Ok(image) => State::Ready(image),
+                                    Ok((image, call)) => {
+                                        if let Some(call) = call {
+                                            // The next look has it from the daemon, in any window.
+                                            store.update(cx, |store, _| drop(store.call(call)));
+                                        }
+                                        State::Ready(image)
+                                    }
                                     Err(error) if retry(&error) => State::Offline,
-                                    Err(_) => State::Missing,
+                                    Err(error) => State::Missing(error.to_string().into()),
                                 };
                                 if entry.last == this.clock {
                                     cx.notify();
@@ -215,7 +300,7 @@ impl Previews {
     }
 
     fn trim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        while self.entries.len() > LIMIT {
+        while self.entries.len() > self.limit {
             let Some((&id, _)) = self
                 .entries
                 .iter()

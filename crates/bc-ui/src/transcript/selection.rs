@@ -1,10 +1,11 @@
 use super::Transcript;
 use super::rows::{Key, Kind, Row};
 use gpui::{
-    Bounds, Context, DispatchPhase, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Styled as _, Task, TextLayout, Window, canvas, px,
+    Bounds, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement, MouseButton,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Styled as _, Task,
+    TextLayout, Window, canvas, px,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -13,6 +14,8 @@ use std::time::Duration;
 pub(super) struct Frame {
     blocks: RefCell<Vec<(Key, Bounds<Pixels>)>>,
     hits: RefCell<Vec<Hit>>,
+    /// Where nothing lies over the conversation.
+    clear: Cell<Option<HitboxId>>,
 }
 
 struct Hit {
@@ -85,6 +88,10 @@ impl Selection {
         self.scroll = None;
     }
 
+    pub fn is_dragged(&self) -> bool {
+        self.dragging.is_some()
+    }
+
     pub fn clear(&mut self) -> bool {
         let had = self.range.as_ref().is_some_and(|r| !r.is_empty());
         *self = Self::default();
@@ -146,7 +153,11 @@ impl Selection {
         {
             if matches!(
                 row.kind,
-                Kind::Fold { .. } | Kind::Footer { .. } | Kind::Call { .. } | Kind::More(_)
+                Kind::Fold { .. }
+                    | Kind::Footer { .. }
+                    | Kind::Call { .. }
+                    | Kind::More(_)
+                    | Kind::Pictures(..)
             ) {
                 continue;
             }
@@ -233,6 +244,7 @@ impl Transcript {
     ) {
         self.focus.focus(window, cx);
         window.prevent_default();
+        self.seeking = None;
         self.selection.clear();
         let hit = self.frame.hit(event.position, false);
         if let Some(Anchor(key, offset)) = hit
@@ -289,14 +301,27 @@ impl Transcript {
     }
 
     pub(super) fn drag_listener(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.weak_entity();
+        let (view, frame) = (cx.weak_entity(), self.frame.clone());
+        let gone = view.clone();
         canvas(
-            |_, _, _| {},
+            move |bounds, window, _| {
+                let clear = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+                frame.clear.set(Some(clear.id));
+            },
             move |_, _, window, _| {
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                window.on_mouse_event(move |_: &MouseExitEvent, _, window, cx| {
+                    let _ = gone.update(cx, |this, cx| {
+                        this.away = true;
+                        this.hover(window.mouse_position(), window, cx);
+                        this.peek(window, cx);
+                    });
+                });
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture {
                         let _ = view.update(cx, |this, cx| {
-                            this.hover(e.position, cx);
+                            this.away = false;
+                            this.hover(e.position, window, cx);
+                            this.peek(window, cx);
                             if e.pressed_button == Some(MouseButton::Left) {
                                 this.drag(e.position, cx);
                             }
@@ -309,13 +334,18 @@ impl Transcript {
         .inset_0()
     }
 
-    pub(super) fn hover(&mut self, point: Point<Pixels>, cx: &mut Context<Self>) {
-        let key = self
-            .frame
-            .blocks
-            .borrow()
-            .iter()
-            .find_map(|(key, b)| b.contains(&point).then_some(*key));
+    pub(super) fn hover(&mut self, point: Point<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        // While somebody types, GPUI says that the pointer is on nothing.
+        let clear = self.frame.clear.get();
+        let covered = clear.is_some_and(|clear| !clear.is_hovered(window));
+        let key = if self.away || (covered && !window.last_input_was_keyboard()) {
+            None
+        } else {
+            let blocks = self.frame.blocks.borrow();
+            blocks
+                .iter()
+                .find_map(|(key, b)| b.contains(&point).then_some(*key))
+        };
         if self.hovered != key {
             self.hovered = key;
             cx.notify();

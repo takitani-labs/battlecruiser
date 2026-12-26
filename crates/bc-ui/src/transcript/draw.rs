@@ -1,16 +1,17 @@
 mod blocks;
 mod call;
+mod pictures;
 mod subagent;
 mod text;
 
 pub(crate) use blocks::{NUMBER, SIGN, colours, visible_line};
+pub(super) use pictures::room;
 
 use super::body::Content;
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count};
 use crate::marks::Mark;
-use crate::previews::View;
 use crate::theme::{CARD, COLUMN, CONTROL, Palette, Themed as _};
 use crate::widgets::{self, Type as _, icon};
 use bc_proto::PendingState;
@@ -137,6 +138,7 @@ impl Draw<'_, '_> {
                         .on_click(cx.listener(move |this, _, _, cx| this.activate(key, cx))),
                 )
             }
+            Kind::Pictures(pictures, _) => self.seen(pictures),
             Kind::Hint(_) => div()
                 .pl(px(8.))
                 .py(px(4.))
@@ -335,39 +337,13 @@ impl Draw<'_, '_> {
             .when(last, |d| d.pb(px(12.)))
             .prose()
             .when(!pictures.is_empty(), |d| {
-                let photos = pictures.iter().enumerate().map(|(index, picture)| {
-                    let (width, height) = crate::picture::small_size(picture.width, picture.height);
-                    div()
-                        .id(("picture", index))
-                        .debug_selector(move || format!("picture-{index}"))
-                        .w(px(width as f32 * 0.8))
-                        .h(px(height as f32 * 0.8))
-                        .max_w_full()
-                        .flex_none()
-                        .rounded(px(CONTROL))
-                        .overflow_hidden()
-                        .cursor_pointer()
-                        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        })
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.open_picture(key, index, cx)),
-                        )
-                        .child(self.view.previews.read(cx).show(
-                            View::Transcript,
-                            (*picture).into(),
-                            gpui::ObjectFit::Contain,
-                            cx,
-                        ))
-                });
                 d.child(
                     div()
                         .w_full()
                         .flex()
                         .flex_wrap()
                         .gap(px(8.))
-                        .children(photos)
+                        .children(self.sent(key, pictures))
                         .when(!self.row.text().is_empty(), |d| d.pb(px(6.))),
                 )
             })

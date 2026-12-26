@@ -36,9 +36,9 @@ fn a_picture_only_message_has_its_final_height_before_it_loads(cx: &mut TestAppC
     }
     assert_eq!(cx.debug_bounds("picture-1"), Some(bounds));
     cx.simulate_click(bounds.center(), Modifiers::none());
-    assert_eq!(f.events.try_recv().unwrap(), "photo 1/2");
+    assert_eq!(f.events.try_recv().unwrap(), "photo 1 of 11");
     cx.simulate_keystrokes("enter");
-    assert_eq!(f.events.try_recv().unwrap(), "photo 0/2");
+    assert_eq!(f.events.try_recv().unwrap(), "photo 0 of 11");
     assert!(f.sent.is_empty());
 }
 
@@ -172,4 +172,239 @@ fn a_picture_leaves_room_for_the_label_beside_it(cx: &mut TestAppContext) {
         assert!(picture.right() <= label.left(), "{width}");
         assert!(width < 700. || picture.size.width == px(320.), "{width}");
     }
+}
+
+fn seen(kept: Result<Picture, &str>) -> Part {
+    let look = Look {
+        kept: kept.map_err(Into::into),
+        file: Some("/tmp/shots/m1.png".into()),
+        original: None,
+    };
+    Part {
+        picture: Some(look),
+        ..part(Format::Plain, "")
+    }
+}
+
+/// Calls that ended, each with these parts, below a message.
+fn looking(calls: Vec<Vec<Part>>) -> proto::Transcript {
+    let mut t = data("");
+    t.page.items = vec![item(Content::User(message("look", &[])))];
+    for (n, parts) in calls.into_iter().enumerate() {
+        let id = ItemId(12 + n as i64);
+        let status = Status::Failed;
+        // A failed one stands alone.
+        t.page.items.push(Item {
+            id,
+            status,
+            parts,
+            ..call()
+        });
+    }
+    t
+}
+
+fn wide(n: u8) -> Picture {
+    Picture {
+        width: 1131,
+        height: 658,
+        ..photo(n)
+    }
+}
+
+/// Answers all that asks for a picture, and says how many did.
+fn serve(f: &Fixture, cx: &mut VisualTestContext) -> usize {
+    let mut served = 0;
+    while !f.sent.is_empty() {
+        let (id, call) = next_call(&f.sent);
+        assert!(
+            matches!(call, Call::Picture { small: true, .. }),
+            "{call:?}"
+        );
+        let result = Ok(Reply::Data(BASE64_STANDARD.encode(png(1))));
+        f.push(ServerMsg::Reply { id, result }, cx);
+        served += 1;
+    }
+    served
+}
+
+/// Where the row of this call is.
+fn row(f: &Fixture, cx: &VisualTestContext, item: i64) -> gpui::Bounds<Pixels> {
+    f.view.read_with(cx, |v, _| {
+        let ix = v.index(Key::Call(ItemId(item))).unwrap();
+        v.list.bounds_for_item(ix).unwrap()
+    })
+}
+
+fn rest_on(cx: &mut VisualTestContext, f: &Fixture, item: i64) {
+    let at = row(f, cx, item).origin + point(px(200.), px(12.));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_rows_around_the_pictures_of_a_call_do_not_move_when_these_arrive(cx: &mut TestAppContext) {
+    let t = looking(vec![
+        vec![
+            seen(Ok(wide(1))),
+            seen(Ok(photo(2))),
+            seen(Err("The picture is empty.")),
+        ],
+        vec![],
+    ]);
+    let (f, cx) = setup(cx, t);
+    assert!(f.sent.is_empty(), "nobody saw them yet");
+    f.view
+        .update(cx, |v, cx| v.activate(Key::Call(ItemId(12)), cx));
+    cx.run_until_parked();
+    let names = ["picture-0", "picture-1", "sign Some(Failed)", "hint"];
+    let before = names.map(|name| cx.debug_bounds(name));
+    // It fits between the rows, and a small one has room for words.
+    assert_eq!(before[0].unwrap().size, size(px(320.), px(186.5)));
+    assert_eq!(before[1].unwrap().size, size(px(160.), px(64.)));
+    assert_eq!(serve(&f, cx), 2);
+    assert_eq!(names.map(|name| cx.debug_bounds(name)), before);
+    cx.simulate_click(before[1].unwrap().center(), Modifiers::none());
+    assert_eq!(f.events.try_recv().unwrap(), "photo 1 of 12");
+    f.view
+        .update(cx, |v, cx| v.activate(Key::Pictures((ItemId(12), 0)), cx));
+    assert_eq!(f.events.try_recv().unwrap(), "photo 0 of 12");
+    assert!(f.sent.is_empty());
+}
+
+#[gpui::test]
+fn a_closed_row_shows_its_picture_to_the_pointer_that_rests_on_it(cx: &mut TestAppContext) {
+    let t = looking(vec![
+        vec![seen(Ok(wide(1))), seen(Ok(photo(2))), seen(Ok(photo(3)))],
+        vec![seen(Ok(photo(2)))],
+        vec![seen(Err("The picture is empty."))],
+        vec![],
+    ]);
+    let (f, cx) = setup(cx, t);
+    cx.update(|window, _| window.activate_window());
+    assert!(cx.debug_bounds("has pictures").is_some());
+    rest_on(cx, &f, 12);
+    assert!(cx.debug_bounds("peek").is_none());
+    assert!(f.sent.is_empty(), "it only passes by");
+    advance(150, cx);
+    let peek = cx.debug_bounds("peek").unwrap();
+    // With a line that says how many more there are.
+    assert_eq!(peek.size, size(px(320.), px(210.5)));
+    assert!(peek.left() > px(200.), "{peek:?}");
+    assert_eq!(serve(&f, cx), 1, "only the first of them shows");
+    // From there on it comes at once.
+    rest_on(cx, &f, 13);
+    assert_eq!(
+        cx.debug_bounds("peek").unwrap().size,
+        size(px(160.), px(64.))
+    );
+    assert_eq!(serve(&f, cx), 1);
+    rest_on(cx, &f, 14);
+    assert!(cx.debug_bounds("words The picture is empty.").is_some());
+    rest_on(cx, &f, 15);
+    assert!(cx.debug_bounds("peek").is_none());
+    // An open row has them below it.
+    rest_on(cx, &f, 12);
+    advance(150, cx);
+    assert!(cx.debug_bounds("peek").is_some());
+    f.view
+        .update(cx, |v, cx| v.activate(Key::Call(ItemId(12)), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("peek").is_none());
+}
+
+#[gpui::test]
+fn the_pointer_that_leaves_takes_the_picture_along(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, looking(vec![vec![seen(Ok(photo(1)))]]));
+    cx.update(|window, _| window.activate_window());
+    rest_on(cx, &f, 12);
+    advance(149, cx);
+    cx.simulate_mouse_move(point(px(5.), px(390.)), None, Modifiers::none());
+    advance(1000, cx);
+    assert!(cx.debug_bounds("peek").is_none());
+    assert!(f.sent.is_empty());
+    rest_on(cx, &f, 12);
+    advance(150, cx);
+    assert!(cx.debug_bounds("peek").is_some());
+    cx.simulate_event(gpui::MouseExitEvent::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("peek").is_none());
+}
+
+#[gpui::test]
+fn the_keyboard_sees_the_picture_of_the_row_that_it_is_on(cx: &mut TestAppContext) {
+    let t = looking(vec![
+        vec![seen(Ok(wide(1)))],
+        vec![],
+        vec![seen(Ok(photo(2)))],
+    ]);
+    let (f, cx) = setup(cx, t);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_keystrokes("home down");
+    advance(150, cx);
+    let (peek, below) = (cx.debug_bounds("peek").unwrap(), row(&f, cx, 12));
+    assert!(peek.top() >= below.bottom(), "{peek:?} {below:?}");
+    cx.simulate_keystrokes("down");
+    assert!(cx.debug_bounds("peek").is_none());
+    cx.simulate_keystrokes("down");
+    advance(150, cx);
+    assert!(cx.debug_bounds("peek").is_some());
+    // Enter opens the row, and once more the first of its pictures.
+    cx.simulate_keystrokes("enter");
+    assert!(cx.debug_bounds("peek").is_none());
+    assert!(cx.debug_bounds("picture-0").is_some());
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(f.events.try_recv().unwrap(), "photo 0 of 14");
+}
+
+#[gpui::test]
+fn a_thousand_rows_with_pictures_ask_for_none(cx: &mut TestAppContext) {
+    let calls = (0..1000).map(|n| vec![seen(Ok(photo(n as u8)))]).collect();
+    let (f, cx) = setup(cx, looking(calls));
+    for _ in 0..20 {
+        cx.simulate_keystrokes("pageup");
+    }
+    assert!(f.sent.is_empty());
+}
+
+#[gpui::test]
+fn a_row_is_found_in_older_pages_and_opened(cx: &mut TestAppContext) {
+    let mut t = looking(vec![vec![]]);
+    t.page.more = Some(TURN.0);
+    let (f, cx) = setup(cx, t);
+    f.view.update(cx, |v, cx| v.reveal(ItemId(5), cx));
+    let older = |first: i64, more| {
+        let turn = TurnId(first);
+        let mut page = looking(vec![vec![], vec![seen(Ok(photo(1)))], vec![]]).page;
+        page.turns[0].id = turn;
+        page.turns[0].end = Some(End {
+            at: 5,
+            outcome: Outcome::Completed,
+        });
+        for (n, item) in page.items.iter_mut().enumerate() {
+            (item.id, item.turn) = (ItemId(first + n as i64), Some(turn));
+            item.status = Status::Done;
+        }
+        page.more = more;
+        page
+    };
+    for (before, first, more) in [(10, 7, Some(7)), (7, 3, None)] {
+        let (id, call) = next_call(&f.sent);
+        let thread = THREAD;
+        assert_eq!(call, Call::Older { thread, before });
+        let mut page = older(first, more);
+        if first == 7 {
+            page.items.truncate(2);
+        }
+        let result = Ok(Reply::Older(page));
+        f.push(ServerMsg::Reply { id, result }, cx);
+    }
+    let there = Key::Call(ItemId(5));
+    assert_eq!(f.view.read_with(cx, |v, _| v.cursor), Some(there));
+    let row = row(&f, cx, 5);
+    assert!(row.top() >= px(0.) && row.bottom() <= px(400.), "{row:?}");
+    assert!(cx.debug_bounds("picture-0").is_some());
+    // One that is nowhere is given up, and somebody who goes elsewhere is not pulled back.
+    f.view.update(cx, |v, cx| v.reveal(ItemId(2), cx));
+    assert_eq!(f.view.read_with(cx, |v, _| v.seeking), None);
 }

@@ -3,9 +3,9 @@
 use crate::link::{self, Daemon, Down, Event};
 use crate::names;
 use bc_proto::{
-    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Draft, Page, PhoneCall, Phones,
-    Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread,
-    ThreadId, Transcript, encode,
+    Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Draft, Page, PhoneCall,
+    Phones, Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents,
+    Thread, ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -505,6 +505,10 @@ impl Store {
                 self.with_open(news.thread, cx, |open, cx| open.subagents(news, cx));
                 None
             }
+            ServerMsg::Albums(news) => {
+                self.with_open(news.thread, cx, |open, cx| open.albums(news, cx));
+                None
+            }
             ServerMsg::Reply { id, result } => {
                 match (self.waiting.remove(&id)?, result) {
                     (Waiting::Watch, Ok(Reply::Shell(shell))) => {
@@ -624,6 +628,8 @@ pub(crate) enum ConversationEvent {
     Appended(Append),
     /// What became different in the list of subagents.
     Subagents(Subagents),
+    /// What became different in the list of pictures, which is in the conversation already.
+    Albums,
     /// Older turns came in front of the ones that were there.
     Prepended { turns: usize, items: usize },
 }
@@ -712,6 +718,13 @@ impl Conversation {
         // Many at work change their lines all the time. Only who shows them draws that, and hears it as an event.
         if counts {
             cx.notify();
+        }
+    }
+
+    fn albums(&mut self, news: Albums, cx: &mut Context<Self>) {
+        if let Loaded::Ready(transcript) = &mut self.loaded {
+            news.apply(&mut transcript.albums);
+            self.tell(ConversationEvent::Albums, cx);
         }
     }
 

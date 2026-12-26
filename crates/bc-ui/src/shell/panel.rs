@@ -103,6 +103,21 @@ impl Shell {
         open(self, window, cx);
     }
 
+    /// This call in the conversation of a subagent.
+    pub(super) fn reveal_inside(
+        &mut self,
+        subagent: ItemId,
+        item: ItemId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_subagent(subagent, window, cx);
+        let made = self.panel.made_for(Tab::Subagents);
+        if let Some(Ok(view)) = made.map(|made| made.view().downcast()) {
+            view.update(cx, |view: &mut Subagents, cx| view.reveal(item, cx));
+        }
+    }
+
     /// Opens the tab, goes to it, or closes it from inside.
     pub(super) fn tab_key(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         if self.panel.tab() == Some(tab) && in_part(window, context::PANEL) {
@@ -211,7 +226,7 @@ impl Shell {
 
     pub(super) fn tab_buttons(&self, cx: &Context<Self>) -> impl Iterator<Item = Stateful<Div>> {
         let some = |(about, says): &(&About, Option<SharedString>)| {
-            about.tab != Tab::Subagents || says.is_some()
+            !matches!(about.tab, Tab::Subagents | Tab::Pictures) || says.is_some()
         };
         self.panel.tabs().filter(some).map(move |(about, says)| {
             self.tab_button("show", about, says, false, cx)

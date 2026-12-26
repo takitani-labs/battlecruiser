@@ -51,7 +51,8 @@ impl Transcript {
 
     fn heard(&mut self, event: &ConversationEvent, cx: &mut Context<Self>) {
         if !self.returning {
-            return self.changed(event, cx);
+            self.changed(event, cx);
+            return self.seek(cx);
         }
         if self.behind(cx) {
             if let Some(open) = self.conversation() {
@@ -60,6 +61,7 @@ impl Transcript {
         } else {
             self.returning = false;
             self.changed(&ConversationEvent::Reset, cx);
+            self.seek(cx);
         }
     }
 

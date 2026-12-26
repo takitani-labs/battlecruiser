@@ -8,7 +8,7 @@ use gpui::{AppContext as _, Context, ListOffset};
 use std::collections::HashMap;
 use std::ops::Range;
 
-fn item(page: &Page, id: ItemId) -> Option<&Item> {
+pub(super) fn item(page: &Page, id: ItemId) -> Option<&Item> {
     let i = page.items.binary_search_by_key(&id, |i| i.id).ok()?;
     page.items.get(i)
 }
@@ -36,6 +36,7 @@ impl Transcript {
                 return;
             }
             ConversationEvent::Subagents(news) => return self.subagents_changed(news, cx),
+            ConversationEvent::Albums => return,
             // A subagent is one turn, whose rows belong together over all of its pages.
             ConversationEvent::Prepended { turns: 0, items }
                 if page.items.first().is_some_and(|i| i.turn.is_some()) =>
@@ -386,6 +387,7 @@ impl Transcript {
             .parts
             .iter()
             .enumerate()
+            .filter(|(_, part)| part.picture.is_none())
             .filter_map(|(i, part)| {
                 let key = (id, i as u32);
                 self.model

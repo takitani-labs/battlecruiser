@@ -32,6 +32,7 @@ impl Transcript {
     }
 
     pub(super) fn home(&mut self, cx: &mut Context<Self>) {
+        self.seeking = None;
         self.list.scroll_to(ListOffset {
             item_ix: 0,
             offset_in_item: px(0.),
@@ -41,6 +42,7 @@ impl Transcript {
     }
 
     pub(super) fn arrow(&mut self, down: bool, cx: &mut Context<Self>) {
+        self.seeking = None;
         let current = self.cursor.and_then(|key| self.index(key));
         let Some(at) = current else {
             self.cursor = self.visible_cursor(!down);
@@ -92,11 +94,18 @@ impl Transcript {
         }
     }
 
+    /// One of those that this row shows.
     pub(super) fn open_picture(&self, key: Key, index: usize, cx: &mut Context<Self>) {
-        if let Some(Kind::Message { pictures, .. }) = self.index(key).map(|ix| &self.rows[ix].kind)
-            && index < pictures.len()
-        {
-            cx.emit(TranscriptEvent::Pictures(pictures.to_vec(), index));
+        let row = self.index(key).map(|ix| &self.rows[ix].kind);
+        match (key, row) {
+            (Key::Message(id, _), _) => cx.emit(TranscriptEvent::Picture(id, index)),
+            (Key::Pictures((id, _)), Some(Kind::Pictures(_, first))) => {
+                cx.emit(TranscriptEvent::Picture(id, first + index));
+            }
+            (_, Some(Kind::Message { pictures, .. })) => {
+                cx.emit(TranscriptEvent::Pending(pictures.to_vec(), index));
+            }
+            _ => {}
         }
     }
 
@@ -122,6 +131,7 @@ impl Transcript {
             (Kind::Message { pictures, .. }, Key::Message(..)) if !pictures.is_empty() => {
                 return self.open_picture(key, 0, cx);
             }
+            (Kind::Pictures(..), _) => return self.open_picture(key, 0, cx),
             (Kind::Message { lines, .. }, Key::Message(id, _)) if *lines > 8 => Key::Message(id, 0),
             (Kind::More(_), Key::More(id, _)) => Key::More(id, false),
             (
@@ -178,7 +188,7 @@ impl Transcript {
         let shown = |row: &&Row| match (key, row.key) {
             (Message(a, _), Message(b, _)) => a == b,
             (Pending(a, _), Pending(b, _)) => a == b,
-            (Group(_) | Work(_), Call(_) | Body(..) | More(..) | Hint(_)) => true,
+            (Group(_) | Work(_), Call(_) | Body(..) | More(..) | Hint(_) | Pictures(_)) => true,
             (Work(_), Message(..)) => true,
             _ => false,
         };

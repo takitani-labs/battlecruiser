@@ -8,7 +8,7 @@ use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, AnyElement, App, AvailableSpace, Bounds, BoxShadow, Context, Div, ElementId, Entity,
     Focusable as _, Global, Hsla, InteractiveElement, IntoElement, ParentElement as _, Pixels,
-    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task,
+    Point, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task,
     UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, point,
     prelude::FluentBuilder as _, px, size, svg,
 };
@@ -389,6 +389,12 @@ pub fn popover(corner: Anchor, content: impl IntoElement, cx: &App) -> impl Into
     let surface = surface(cx).occlude().p(px(4.)).child(content);
     let place = anchored().anchor(corner).snap_to_window_with_margin(px(8.));
     deferred(place.child(surface)).with_priority(1)
+}
+
+/// The surface of what shows for as long as the pointer or the keyboard is on something. It takes no click.
+pub fn floating(at: Point<Pixels>, content: impl IntoElement, cx: &App) -> impl IntoElement {
+    let surface = surface(cx).p(px(4.)).child(content);
+    deferred(anchored().position(at).child(surface)).with_priority(1)
 }
 
 /// The surface of a dialog over the whole window. The caller traps focus and closes it on Escape. One whose height changes

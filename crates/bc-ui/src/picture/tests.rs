@@ -62,7 +62,7 @@ fn a_picture_that_the_agent_can_read_is_passed_on_as_it_is() {
         let [blue, _, red, alpha] = drawn(&checked.image, 5, 5);
         assert!(red > 240 && blue < 15 && alpha == 255, "{format:?}");
         if let Some(file) = checked.small {
-            let again = super::small(&file).unwrap();
+            let again = super::small(&file, false).unwrap().image;
             assert_eq!(again.as_bytes(0), checked.image.as_bytes(0));
         }
     }
@@ -137,7 +137,7 @@ fn half_a_picture_is_refused() {
         assert!(check(file.clone()).is_ok(), "{format:?}");
         for part in [file.len() / 2, file.len() * 9 / 10] {
             let error = check(file[..part].to_vec()).err();
-            assert_eq!(error.as_deref(), Some(BROKEN), "{format:?} {part}");
+            assert_eq!(error, Some(Fault::Broken.advises()), "{format:?} {part}");
         }
     }
 }
@@ -191,9 +191,9 @@ fn a_file_that_makes_the_decoder_panic_is_damaged() {
              TkSuQmCC",
         )
         .unwrap();
-    assert_eq!(check(file.clone()).err().unwrap(), BROKEN);
-    assert!(small(&file).is_none());
-    assert!(large(&file, 100, 100).is_none());
+    assert_eq!(check(file.clone()).err().unwrap(), Fault::Broken.advises());
+    assert_eq!(small(&file, true).err(), Some(Fault::Broken));
+    assert_eq!(large(&file, None).err(), Some(Fault::Broken));
 }
 
 /// A fax in a TIFF, one pixel large.
@@ -217,7 +217,7 @@ fn a_kind_that_cannot_be_read_is_not_called_damaged() {
         file.extend(value.to_le_bytes());
     }
     file.extend([0; 4]);
-    assert_eq!(check(file).err().unwrap(), UNSUPPORTED);
+    assert_eq!(check(file).err().unwrap(), Fault::Unsupported.advises());
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn the_end_of_a_photo_is_not_that_of_its_preview() {
     let file = [&photo[..2], b"\xff\xe1", &length, &preview, &photo[2..]].concat();
     assert!(check(file.clone()).is_ok());
     let cut = file[..file.len() - 40].to_vec();
-    assert_eq!(check(cut).err().as_deref(), Some(BROKEN));
+    assert_eq!(check(cut).err(), Some(Fault::Broken.advises()));
     // A phone puts a video behind the photo.
     let video = [&file[..], &[0; 100_000]].concat();
     assert!(check(video).is_ok());
@@ -243,7 +243,7 @@ fn anything_else_is_refused_with_a_sentence() {
         b"\0\0\0\x1cftypavif",
         b"P6 1 1 255 abc",
     ] {
-        assert_eq!(check(file.to_vec()).err().as_deref(), Some(UNKNOWN));
+        assert_eq!(check(file.to_vec()).err(), Some(Fault::Unknown.advises()));
     }
     // It says 100,000 x 100,000 and has no more than that.
     let mut huge = encoded(&flag(1, 1), ImageFormat::Bmp);
@@ -252,7 +252,7 @@ fn anything_else_is_refused_with_a_sentence() {
     assert!(check(huge).is_err());
     let grey = image::GrayImage::new(8001, 8001);
     let file = encoded(&grey.into(), ImageFormat::Png);
-    assert_eq!(check(file).err(), Some(too_large()));
+    assert_eq!(check(file).err(), Some(Fault::TooLarge.advises()));
 }
 
 #[test]
@@ -329,13 +329,117 @@ fn sizes_in_a_window() {
     ] {
         assert_eq!(large_size(picture.0, picture.1, 2000, 1200), shown);
     }
-    let long = large(&png(&RgbImage::new(20, 10_000)).unwrap(), 500, 500).unwrap();
+    let window = Some((500, 500));
+    let long = large(&png(&RgbImage::new(20, 10_000)).unwrap(), window).unwrap();
     assert_eq!((long.width, long.height), (20, 10_000));
-    let slices: Vec<_> = long.slices.iter().map(|s| size(s)).collect();
-    assert_eq!(slices, [(20, 4096), (20, 4096), (20, 1808)]);
-    let wide = large(&png(&flag(1000, 500).to_rgb8()).unwrap(), 500, 500).unwrap();
+    let slices: Vec<_> = long.slices.iter().map(|s| (s.y, size(&s.image))).collect();
+    assert_eq!(
+        slices,
+        [(0, (20, 4096)), (4096, (20, 4096)), (8192, (20, 1808))]
+    );
+    let file = png(&flag(1000, 500).to_rgb8()).unwrap();
+    let wide = large(&file, window).unwrap();
     assert_eq!((wide.width, wide.height, wide.slices.len()), (500, 250, 1));
-    assert_eq!(drawn(&wide.slices[0], 5, 5), [0, 0, 255, 255]);
+    assert_eq!(wide.real, (1000, 500));
+    assert_eq!(drawn(&wide.slices[0].image, 5, 5), [0, 0, 255, 255]);
+    let real = large(&file, None).unwrap();
+    assert_eq!((real.width, real.height), (1000, 500));
+}
+
+/// The graphics card takes no side of more than 16,384 pixels, whichever side it is.
+#[test]
+fn every_real_pixel_is_in_one_slice() {
+    let picture = RgbImage::from_fn(9000, 4200, |x, y| Rgb([(x / 40) as u8, (y / 20) as u8, 7]));
+    let real = large(&png(&picture).unwrap(), None).unwrap();
+    let mut pixels = 0;
+    for slice in &real.slices {
+        let (width, height) = size(&slice.image);
+        assert!(width <= SLICE && height <= SLICE);
+        pixels += width * height;
+        for (x, y) in [(0, 0), (width - 1, height - 1)] {
+            let [red, green, _] = picture.get_pixel(slice.x + x, slice.y + y).0;
+            assert_eq!(drawn(&slice.image, x, y), [7, green, red, 255]);
+        }
+    }
+    assert_eq!(pixels, 9000 * 4200);
+}
+
+#[test]
+fn an_original_gets_a_small_version_once() {
+    let noise = RgbImage::from_fn(390, 240, |x, y| {
+        Rgb([(x * 7 + y * 13) as u8, (x * y) as u8, (x ^ y) as u8])
+    });
+    let heavy = png(&noise).unwrap();
+    assert!(heavy.len() > LIGHT);
+    let large = encoded(&flag(1131, 658), ImageFormat::Jpeg);
+    for (file, of) in [(large, (400, 233)), (heavy, (390, 240))] {
+        let made = small(&file, true).unwrap();
+        assert_eq!(size(&made.image), of);
+        let again = small(&made.file.unwrap(), false).unwrap();
+        assert_eq!(again.image.as_bytes(0), made.image.as_bytes(0));
+        assert!(again.file.is_none());
+    }
+    let light = encoded(&flag(64, 32), ImageFormat::Png);
+    assert!(small(&light, true).unwrap().file.is_none());
+}
+
+#[test]
+fn others_can_paste_a_png() {
+    let png = encoded(&flag(64, 32), ImageFormat::Png);
+    assert!(for_others(png.clone()).unwrap() == png);
+    for format in [ImageFormat::Jpeg, ImageFormat::WebP, ImageFormat::Gif] {
+        let file = for_others(encoded(&flag(64, 32), format)).unwrap();
+        let again = image::load_from_memory_with_format(&file, ImageFormat::Png).unwrap();
+        assert_eq!((again.width(), again.height()), (64, 32), "{format:?}");
+    }
+    assert_eq!(for_others(vec![]).err(), Some(Fault::Unknown));
+}
+
+/// What an agent's tool may hand over. None of them may take the window with it, or its memory.
+#[test]
+fn a_strange_file_says_what_is_wrong_with_it() {
+    let side = encoded(&image::GrayImage::new(30_000, 1).into(), ImageFormat::Png);
+    let sides = [large(&side, None), large(&side, Some((900, 700)))];
+    assert_eq!(sides.map(|l| l.unwrap().real), [(30_000, 1); 2]);
+    let lies = |width: u32, height: u32| {
+        let mut file = encoded(&flag(10, 10), ImageFormat::Png);
+        file[16..20].copy_from_slice(&width.to_be_bytes());
+        file[20..24].copy_from_slice(&height.to_be_bytes());
+        let sum = crc(&file[12..29]);
+        file[29..33].copy_from_slice(&sum.to_be_bytes());
+        file
+    };
+    for (file, fault) in [
+        (lies(32_000, 32_000), Fault::TooLarge),
+        (lies(40_000, 10), Fault::TooLarge),
+        (lies(u32::MAX, u32::MAX), Fault::TooLarge),
+        (lies(3000, 3000), Fault::Broken),
+        (lies(0, 10), Fault::Broken),
+        (vec![], Fault::Unknown),
+        (b"\x89PNG\r\n\x1a\n".to_vec(), Fault::Broken),
+        (b"\xff\xd8\xff".to_vec(), Fault::Broken),
+        (b"GIF89a".to_vec(), Fault::Broken),
+        (b"RIFF\x04\0\0\0WEBP".to_vec(), Fault::Broken),
+        (
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
+            Fault::Unknown,
+        ),
+    ] {
+        let start = String::from_utf8_lossy(&file[..file.len().min(12)]).into_owned();
+        assert_eq!(small(&file, true).err(), Some(fault), "{start}");
+        assert_eq!(large(&file, None).err(), Some(fault), "{start}");
+    }
+}
+
+fn crc(data: &[u8]) -> u32 {
+    let mut sum = u32::MAX;
+    for byte in data {
+        sum ^= u32::from(*byte);
+        for _ in 0..8 {
+            sum = (sum >> 1) ^ (0xedb8_8320 & (sum & 1).wrapping_neg());
+        }
+    }
+    !sum
 }
 
 #[test]

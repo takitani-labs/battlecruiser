@@ -1,3 +1,4 @@
+use super::super::pictures::{Viewer, space};
 use super::*;
 use crate::previews::tests::{photo, png};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -96,7 +97,8 @@ fn click_or_keys_open_one_message_and_restore_focus_on_every_exit(cx: &mut TestA
     );
     f.reply(first, Reply::Data(BASE64_STANDARD.encode(png(1))), cx);
     f.reply(second, Reply::Data(BASE64_STANDARD.encode(png(2))), cx);
-    assert!(f.shell.read_with(cx,|s,_| matches!(&s.layer.as_ref().unwrap().content,Dialog::Pictures(v) if v.index==1 && v.sharp.is_some())));
+    assert_eq!(viewer(&f, cx, |v| v.at), 1);
+    assert!(sharp(&f, cx));
     key(cx, "left escape");
     focused(cx, context::COMPOSER);
     let field = cx.update(|w, cx| w.focused_input(cx).unwrap());
@@ -114,7 +116,7 @@ fn click_or_keys_open_one_message_and_restore_focus_on_every_exit(cx: &mut TestA
 }
 
 /// A page of `width` x `height` pixels.
-fn page(width: u32, height: u32) -> (Picture, Reply) {
+pub fn page(width: u32, height: u32) -> (Picture, Reply) {
     let mut file = Vec::new();
     image::GrayImage::new(width, height)
         .write_with_encoder(image::codecs::png::PngEncoder::new(&mut file))
@@ -127,16 +129,22 @@ fn page(width: u32, height: u32) -> (Picture, Reply) {
     (picture, Reply::Data(BASE64_STANDARD.encode(file)))
 }
 
-fn viewer<R>(
-    f: &Fixture,
-    cx: &VisualTestContext,
-    read: impl FnOnce(&super::super::pictures::Viewer) -> R,
-) -> R {
+pub fn viewer<R>(f: &Fixture, cx: &VisualTestContext, read: impl FnOnce(&Viewer) -> R) -> R {
     f.shell
         .read_with(cx, |s, _| match &s.layer.as_ref().unwrap().content {
             Dialog::Pictures(viewer) => read(viewer),
             _ => panic!("another dialog"),
         })
+}
+
+/// The width of what it draws, once that is decoded.
+pub fn drawn(f: &Fixture, cx: &mut VisualTestContext) -> Option<u32> {
+    let space = cx.update(|window, _| space(window));
+    viewer(f, cx, |v| v.sharp(space).map(|large| large.width))
+}
+
+fn sharp(f: &Fixture, cx: &mut VisualTestContext) -> bool {
+    drawn(f, cx).is_some()
 }
 
 fn resize(cx: &mut VisualTestContext, width: f32, height: f32) {
@@ -151,7 +159,7 @@ fn a_long_page_scrolls_and_draws_only_what_is_in_sight(cx: &mut TestAppContext) 
     let (picture, file) = page(1000, 10_000);
     draft(&f, vec![picture], cx);
     key(cx, "up enter");
-    resize(cx, 600., 624.);
+    resize(cx, 600., 688.);
     let photo = |cx: &mut VisualTestContext| cx.debug_bounds("photo").unwrap().size;
     assert_eq!(photo(cx), size(px(500.), px(600.)));
     let (id, _) = f.call();
@@ -171,7 +179,7 @@ fn a_long_page_scrolls_and_draws_only_what_is_in_sight(cx: &mut TestAppContext) 
     assert_eq!(y(cx), px(-4400.));
     assert_eq!(seen(cx), [false, false, true]);
     // A lower window can show less, and still the end of the page.
-    resize(cx, 600., 324.);
+    resize(cx, 600., 388.);
     key(cx, "pagedown");
     assert_eq!(y(cx), px(-4700.));
     key(cx, "pageup pageup pageup up");
@@ -194,11 +202,12 @@ fn a_window_that_changes_its_size_reads_the_file_once(cx: &mut TestAppContext) {
         );
     }
     f.reply(id, file, cx);
-    let made = |cx: &VisualTestContext| viewer(&f, cx, |v| v.sharp.as_ref().unwrap().width);
+    let made = |cx: &mut VisualTestContext| drawn(&f, cx).unwrap();
     assert_eq!(made(cx), 952);
-    let slice = |cx: &VisualTestContext| {
+    let slice = |cx: &mut VisualTestContext| {
+        let space = cx.update(|window, _| space(window));
         viewer(&f, cx, |v| {
-            Arc::downgrade(&v.sharp.as_ref().unwrap().slices[0])
+            Arc::downgrade(&v.sharp(space).unwrap().slices[0].image)
         })
     };
     let first = slice(cx);
@@ -231,8 +240,7 @@ fn the_original_comes_with_the_next_connection_or_is_gone(cx: &mut TestAppContex
     let (id, call) = f.call();
     assert_eq!(call, of(picture));
     f.reply(id, file, cx);
-    let sharp = |cx: &VisualTestContext| viewer(&f, cx, |v| v.sharp.is_some());
-    assert!(sharp(cx));
+    assert!(sharp(&f, cx));
     key(cx, "right");
     let (id, call) = f.call();
     assert_eq!(call, of(photo(2)));
@@ -242,10 +250,10 @@ fn the_original_comes_with_the_next_connection_or_is_gone(cx: &mut TestAppContex
     };
     f.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
     cx.run_until_parked();
-    assert!(!sharp(cx));
+    assert!(!sharp(&f, cx));
     // It was read before.
     key(cx, "left");
-    assert!(sharp(cx));
+    assert!(sharp(&f, cx));
     assert!(f.sent.is_empty());
 }
 
@@ -266,9 +274,7 @@ fn the_composer_can_show_the_original_before_the_daemon_has_it(cx: &mut TestAppC
     cx.simulate_click(tile, Modifiers::none());
     cx.run_until_parked();
     focused(cx, context::PHOTO);
-    assert!(f.shell.read_with(cx, |s, _| {
-        matches!(&s.layer.as_ref().unwrap().content, Dialog::Pictures(v) if v.sharp.is_some())
-    }));
+    assert!(sharp(&f, cx));
     assert!(f.sent.is_empty());
     key(cx, "escape");
     focused(cx, context::COMPOSER);
@@ -346,6 +352,14 @@ fn a_long_press_of_escape_closes_the_view_and_does_not_stop_the_turn(cx: &mut Te
             activity: Activity::Working,
             ..Default::default()
         },
+        albums: vec![bc_proto::Album {
+            item: ItemId(1),
+            subagent: None,
+            at: 0,
+            call: None,
+            turn: None,
+            looks: vec![photo(1).into()],
+        }],
         ..Default::default()
     };
     f.reply(open, Reply::Opened(transcript), cx);
@@ -398,7 +412,7 @@ fn tab_stays_in_the_view(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, snapshot(2));
     draft(&f, vec![photo(1), photo(2), photo(3)], cx);
     key(cx, "up enter");
-    let index = |cx: &VisualTestContext| viewer(&f, cx, |v| v.index);
+    let index = |cx: &VisualTestContext| viewer(&f, cx, |v| v.at);
     for tab in ["tab", "shift-tab"] {
         for _ in 0..8 {
             key(cx, tab);
@@ -449,21 +463,14 @@ fn whoever_steps_past_a_picture_does_not_wait_for_it(cx: &mut TestAppContext) {
     draft(&f, vec![photo(1), photo(2), photo(3)], cx);
     key(cx, "up left left enter");
     let busy = viewer(&f, cx, |v| v.decoding.try_lock_arc().unwrap());
-    let sharp = |cx: &VisualTestContext| viewer(&f, cx, |v| v.sharp.is_some());
     for n in 1..=3 {
         let (id, _) = f.call();
         f.reply(id, Reply::Data(BASE64_STANDARD.encode(png(n))), cx);
-        assert!(!sharp(cx));
+        assert!(!sharp(&f, cx));
         key(cx, "right");
     }
     drop(busy);
     cx.run_until_parked();
-    assert!(sharp(cx));
-    let read = viewer(&f, cx, |v| {
-        v.photos
-            .iter()
-            .map(|p| p.file.is_some())
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(read, [false, false, true]);
+    assert!(sharp(&f, cx));
+    assert_eq!(viewer(&f, cx, Viewer::held), [photo(3).id]);
 }

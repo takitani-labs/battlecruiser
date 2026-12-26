@@ -1,12 +1,13 @@
-//! What a paste takes from the clipboard.
+//! What a paste takes from the clipboard, and a picture that goes there.
 //!
 //! GPUI asks for text first and never mentions the picture beside it, and it waits for the other program for as long as
 //! that likes. So the types are listed, and all of them are read, over a connection of our own.
 
+mod give;
 mod offer;
 
 use bc_proto::MAX_PICTURES;
-use gpui::{App, ClipboardEntry, Global};
+use gpui::{App, ClipboardEntry, ClipboardItem, Global, Image, ImageFormat};
 use offer::{Offer, drain};
 use std::fs::File;
 use std::io::{self, PipeReader, Read as _};
@@ -97,6 +98,16 @@ pub(crate) fn paste(cx: &App) -> Pasted {
         Some(offer) => pick(&offer.types, |kind| offer.ask(kind)),
         None => own(cx),
     }
+}
+
+/// `false` when the compositor keeps the clipboard to itself.
+pub(crate) fn copy_picture(png: Vec<u8>, cx: &App) -> bool {
+    if cx.has_global::<Direct>() {
+        return give::picture(png).is_some();
+    }
+    let image = Image::from_bytes(ImageFormat::Png, png);
+    cx.write_to_clipboard(ClipboardItem::new_image(&image));
+    true
 }
 
 /// For a field that takes nothing else.

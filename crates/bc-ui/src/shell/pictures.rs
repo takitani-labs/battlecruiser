@@ -1,87 +1,284 @@
+//! One picture as large as the window allows. It goes through those of the thread, or through those that lie in the
+//! composer.
+
+mod view;
+
 use super::dialog::Dialog;
 use super::*;
-use crate::picture::{self, Large};
-use crate::previews::{self, Photo, View};
-use crate::store::CallFailed;
-use crate::theme::CARD;
-use bc_proto::Picture;
-use gpui::{
-    AnyElement, MouseDownEvent, ObjectFit, Pixels, ScrollHandle, deferred, img, point, relative,
-};
-use gpui_component::FocusTrapElement as _;
+use crate::clipboard;
+use crate::picture::{self, Large, large_size};
+use crate::previews::{self, Photo, View, refused};
+use crate::shots::{Shot, of_thread};
+use crate::store::{CallFailed, Conversation, ConversationEvent};
+use bc_proto::{ItemId, PictureId};
+use gpui::{Pixels, Point, ScrollHandle, Size, point};
 use std::sync::Arc;
 
 /// Around the picture, in the pixels of the screen.
 const MARGIN: f32 = 24.;
+/// Below it, for what there is to say and to do.
+const CAPTION: f32 = 64.;
+/// How far a key moves it.
+const STEP: Pixels = px(64.);
+/// Of all that is held decoded, so that going back and forth between two screenshots shows no other thing in between.
+const HELD: u64 = 24_000_000;
 
 pub(super) struct Viewer {
-    pub photos: Vec<Photo>,
-    pub index: usize,
+    pub shots: Vec<Shot>,
+    pub at: usize,
+    /// Of the thread that they are from.
+    _news: Option<Subscription>,
+    /// Every pixel of the picture, where that is more than the window has.
+    pub real: bool,
     pub scroll: ScrollHandle,
-    pub sharp: Option<Large>,
-    /// The space that it was made for.
-    space: (u32, u32),
+    /// What it showed last, the newest first.
+    made: Vec<Made>,
     loading: Option<Task<()>>,
     /// Whoever goes through many of them quickly waits for one, and does not have all of them in memory.
     pub decoding: Arc<smol::lock::Mutex<()>>,
     trouble: Option<CallFailed>,
+    drag: Option<Drag>,
+    copying: Option<Task<()>>,
+    /// What became of the last copy.
+    copied: Option<&'static str>,
+}
+
+struct Made {
+    id: PictureId,
+    file: Arc<Vec<u8>>,
+    size: (u32, u32),
+    /// With the space that it was made for.
+    whole: Option<((u32, u32), Large)>,
+    real: Option<Large>,
+}
+
+struct Drag {
+    from: Point<Pixels>,
+    offset: Point<Pixels>,
+    /// Or it is a click.
+    moved: bool,
+}
+
+impl Made {
+    fn pixels(&self) -> u64 {
+        let whole = self.whole.as_ref().map(|(_, large)| large);
+        let all = whole.into_iter().chain(&self.real);
+        all.map(|l| u64::from(l.width) * u64::from(l.height)).sum()
+    }
 }
 
 impl Viewer {
-    fn picture(&self) -> Picture {
-        self.photos[self.index].picture
+    pub fn shot(&self) -> &Shot {
+        &self.shots[self.at]
+    }
+
+    fn id(&self) -> Option<PictureId> {
+        self.shot().look.kept.as_ref().ok().map(|p| p.id)
+    }
+
+    fn made(&self) -> Option<&Made> {
+        let id = self.id()?;
+        self.made.iter().find(|made| made.id == id)
+    }
+
+    /// As the decoder found it, or before that as the start of the file says it.
+    fn size(&self) -> Option<(u32, u32)> {
+        let said = self.shot().look.kept.as_ref().ok();
+        let said = said.map(|p| (p.width, p.height));
+        let size = self.made().map(|made| made.size).or(said);
+        size.filter(|(width, height)| *width > 0 && *height > 0)
+    }
+
+    fn whole(&self, space: (u32, u32)) -> Option<(u32, u32)> {
+        let (width, height) = self.size()?;
+        Some(large_size(width, height, space.0, space.1))
+    }
+
+    fn can_zoom(&self, space: (u32, u32)) -> bool {
+        self.whole(space) != self.size()
+    }
+
+    fn is_real(&self, space: (u32, u32)) -> bool {
+        self.real && self.can_zoom(space)
+    }
+
+    /// The size on the screen, in its pixels.
+    fn shown(&self, space: (u32, u32)) -> Option<(u32, u32)> {
+        match self.is_real(space) {
+            true => self.size(),
+            false => self.whole(space),
+        }
+    }
+
+    /// What there is to draw. While the window changes its size, that is the last one, stretched.
+    pub fn sharp(&self, space: (u32, u32)) -> Option<&Large> {
+        let made = self.made()?;
+        match self.is_real(space) {
+            true => made.real.as_ref(),
+            false => made.whole.as_ref().map(|(_, large)| large),
+        }
+    }
+
+    fn is_ready(&self, space: (u32, u32)) -> bool {
+        self.made().is_some_and(|made| match self.is_real(space) {
+            true => made.real.is_some(),
+            false => made.whole.as_ref().is_some_and(|(of, _)| *of == space),
+        })
+    }
+
+    /// To another picture. Between two of the same size the eye stays where it is.
+    fn go(&mut self, at: usize) {
+        let before = self.size();
+        self.at = at;
+        self.loading = None;
+        self.trouble = None;
+        self.drag = None;
+        self.copying = None;
+        self.copied = None;
+        if before.is_none() || self.size() != before {
+            self.real = false;
+            self.scroll.set_offset(Point::default());
+        }
+        let id = self.id();
+        if let Some(at) = self.made.iter().position(|made| Some(made.id) == id) {
+            self.made[..=at].rotate_right(1);
+        }
+    }
+
+    fn keep(
+        &mut self,
+        id: PictureId,
+        file: Arc<Vec<u8>>,
+        space: Option<(u32, u32)>,
+        large: Large,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let at = self.made.iter().position(|made| made.id == id);
+        let mut made = at.map(|at| self.made.remove(at)).unwrap_or(Made {
+            id,
+            file,
+            size: large.real,
+            whole: None,
+            real: None,
+        });
+        let before = match space {
+            Some(space) => (made.whole.replace((space, large))).map(|(_, large)| large),
+            None => made.real.replace(large),
+        };
+        forget(before, window, cx);
+        self.made.insert(0, made);
+        let mut held = 0;
+        let few = self.made.iter().take_while(|made| {
+            held += made.pixels();
+            held <= HELD
+        });
+        let few = few.count().max(1);
+        for made in self.made.split_off(few) {
+            forget(made.whole.map(|(_, large)| large), window, cx);
+            forget(made.real, window, cx);
+        }
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut App) {
         self.loading = None;
-        self.trouble = None;
-        self.replace(None, window, cx);
-    }
-
-    fn replace(&mut self, sharp: Option<Large>, window: &mut Window, cx: &mut App) {
-        for slice in std::mem::replace(&mut self.sharp, sharp)
-            .into_iter()
-            .flat_map(|large| large.slices)
-        {
-            cx.drop_image(slice, Some(window));
+        for made in self.made.drain(..) {
+            forget(made.whole.map(|(_, large)| large), window, cx);
+            forget(made.real, window, cx);
         }
     }
 
-    fn scroll(&self, by: Pixels, cx: &mut Context<Shell>) {
-        let y = (self.scroll.offset().y - by).clamp(-self.scroll.max_offset().y, px(0.));
-        self.scroll.set_offset(point(px(0.), y));
+    fn scroll(&self, by: Point<Pixels>, cx: &mut Context<Shell>) {
+        self.scroll_to(self.scroll.offset() - by, cx);
+    }
+
+    fn scroll_to(&self, offset: Point<Pixels>, cx: &mut Context<Shell>) {
+        let max = self.scroll.max_offset();
+        self.scroll.set_offset(point(
+            offset.x.clamp(-max.x, px(0.)),
+            offset.y.clamp(-max.y, px(0.)),
+        ));
         cx.notify();
+    }
+
+    fn photo(&self) -> Option<Photo> {
+        let picture = *self.shot().look.kept.as_ref().ok()?;
+        let file = self.made().map(|made| made.file.clone());
+        let file = file.or_else(|| self.shot().file.clone());
+        Some(Photo { picture, file })
     }
 }
 
-fn space(window: &Window) -> (u32, u32) {
+#[cfg(test)]
+impl Viewer {
+    /// What it keeps decoded, the last one first.
+    pub fn held(&self) -> Vec<PictureId> {
+        self.made.iter().map(|made| made.id).collect()
+    }
+}
+
+fn forget(large: Option<Large>, window: &mut Window, cx: &mut App) {
+    for slice in large.into_iter().flat_map(|large| large.slices) {
+        cx.drop_image(slice.image, Some(window));
+    }
+}
+
+pub(super) fn space(window: &Window) -> (u32, u32) {
     let scale = window.scale_factor();
-    let space = window
-        .viewport_size()
-        .map(|side| (f32::from(side) * scale - 2. * MARGIN).max(1.) as u32);
-    (space.width, space.height)
+    let Size { width, height } = window.viewport_size();
+    let room = |side: Pixels| (f32::from(side) * scale - 2. * MARGIN).max(1.) as u32;
+    (room(width), room(height - px(CAPTION)))
 }
 
 impl Shell {
-    pub(super) fn pictures(
+    /// One of the thread that is open.
+    pub(super) fn show_picture(
         &mut self,
-        photos: Vec<Photo>,
+        item: ItemId,
         index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index >= photos.len() {
+        let Some(thread) = self.pane.read(cx).thread() else {
+            return;
+        };
+        let shots = thread.read(cx).transcript().map(of_thread);
+        let shots = shots.unwrap_or_default();
+        let Some(at) = shots.iter().position(|shot| shot.is(item, index)) else {
+            return;
+        };
+        let news = cx.subscribe_in(&thread, window, |s, thread, event, window, cx| {
+            if matches!(event, ConversationEvent::Albums | ConversationEvent::Reset) {
+                s.more_pictures(thread.clone(), window, cx);
+            }
+        });
+        self.pictures(shots, at, Some(news), window, cx);
+    }
+
+    pub(super) fn pictures(
+        &mut self,
+        shots: Vec<Shot>,
+        at: usize,
+        news: Option<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if at >= shots.len() {
             return;
         }
         let viewer = Viewer {
-            photos,
-            index,
+            shots,
+            at,
+            _news: news,
+            real: false,
             scroll: ScrollHandle::new(),
-            sharp: None,
-            space: (0, 0),
+            made: vec![],
             loading: None,
             decoding: Default::default(),
             trouble: None,
+            drag: None,
+            copying: None,
+            copied: None,
         };
         self.present(Dialog::Pictures(Box::new(viewer)), window, cx);
     }
@@ -91,6 +288,36 @@ impl Shell {
             Dialog::Pictures(viewer) => Some(viewer),
             _ => None,
         }
+    }
+
+    /// The thread has others now. The one that shows stays.
+    fn more_pictures(
+        &mut self,
+        thread: Entity<Conversation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shots) = thread.read(cx).transcript().map(of_thread) else {
+            return;
+        };
+        let Some(viewer) = self.viewer() else {
+            return;
+        };
+        if viewer.shots == shots {
+            return;
+        }
+        let Some(last) = shots.len().checked_sub(1) else {
+            return self.dismiss(window, cx);
+        };
+        let was = viewer.shot().clone();
+        let place = was.place.as_ref().map(|place| (place.item, place.index));
+        let now = place.and_then(|(item, index)| shots.iter().position(|s| s.is(item, index)));
+        viewer.shots = shots;
+        viewer.at = now.unwrap_or(viewer.at.min(last));
+        if viewer.shot().look != was.look {
+            viewer.go(viewer.at);
+        }
+        cx.notify();
     }
 
     pub(super) fn clear_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -104,21 +331,53 @@ impl Shell {
         }
     }
 
-    fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Dialog::Pictures(viewer)) = self.layer.as_mut().map(|layer| &mut layer.content)
-        else {
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(viewer) = self.viewer() else {
             return;
         };
-        let next = viewer.index.saturating_add_signed(by);
-        if next < viewer.photos.len() && next != viewer.index {
-            viewer.clear(window, cx);
-            viewer.scroll = ScrollHandle::new();
-            viewer.index = next;
+        let next = viewer.at.saturating_add_signed(by);
+        if next < viewer.shots.len() && next != viewer.at {
+            viewer.go(next);
             cx.notify();
         }
     }
 
-    /// One at a time. While the window changes its size, the last one is stretched.
+    /// Between all of it and its real pixels. What is at this place stays there.
+    fn zoom(&mut self, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let space = space(window);
+        let scale = window.scale_factor();
+        let middle = window.viewport_size() - gpui::size(px(0.), px(CAPTION));
+        let middle = point(middle.width / 2., middle.height / 2.);
+        let Some(viewer) = self.viewer().filter(|viewer| viewer.can_zoom(space)) else {
+            return;
+        };
+        let at = at.unwrap_or(middle);
+        // The surface is as large as there is room for and stands in the middle.
+        let place = |shown: Option<(u32, u32)>| {
+            let (width, height) = shown.unwrap_or(space);
+            let start =
+                |all: u32, room: u32, middle| middle - px(all.min(room) as f32 / scale / 2.);
+            let corner = point(
+                start(width, space.0, middle.x),
+                start(height, space.1, middle.y),
+            );
+            (corner, width as f32 / scale, height as f32 / scale)
+        };
+        let (corner, width, height) = place(viewer.shown(space));
+        let inside = at - corner - viewer.scroll.offset();
+        let part = (f32::from(inside.x) / width, f32::from(inside.y) / height);
+        viewer.real = !viewer.real;
+        let (corner, width, height) = place(viewer.shown(space));
+        // Drawing it moves it to where it can be.
+        viewer.scroll.set_offset(point(
+            at.x - corner.x - px(part.0 * width),
+            at.y - corner.y - px(part.1 * height),
+        ));
+        viewer.loading = None;
+        cx.notify();
+    }
+
+    /// One at a time.
     pub(super) fn load_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Pictures(viewer)) = self.layer.as_mut().map(|layer| &mut layer.content)
         else {
@@ -130,18 +389,21 @@ impl Shell {
             .clone()
             .update(cx, |cache, cx| cache.begin(View::Dialog, window, cx));
         let space = space(window);
-        let ready = viewer.sharp.is_some() && viewer.space == space;
-        if ready || viewer.loading.is_some() || viewer.trouble.is_some() {
+        if viewer.is_ready(space) || viewer.loading.is_some() || viewer.trouble.is_some() {
             return;
         }
-        let photo = viewer.photos[viewer.index].clone();
+        let Some(photo) = viewer.photo() else {
+            return;
+        };
+        let id = photo.picture.id;
+        let to = (!viewer.is_real(space)).then_some(space);
         let file = previews::file(&self.store, photo, false, cx);
         let decoding = viewer.decoding.clone();
         let task = cx.background_spawn(async move {
             let file = file.await?;
             let _turn = decoding.lock().await;
-            let large = picture::large(&file, space.0, space.1);
-            Ok((large.ok_or_else(previews::unreadable)?, file))
+            let large = picture::large(&file, to);
+            Ok((large.map_err(|fault| refused(fault.says()))?, file))
         });
         viewer.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -149,11 +411,7 @@ impl Shell {
                 if let Some(viewer) = this.viewer() {
                     viewer.loading = None;
                     match result {
-                        Ok((large, file)) => {
-                            viewer.space = space;
-                            viewer.replace(Some(large), window, cx);
-                            viewer.photos[viewer.index].file = Some(file);
-                        }
+                        Ok((large, file)) => viewer.keep(id, file, to, large, window, cx),
                         Err(error) => viewer.trouble = Some(error),
                     }
                     cx.notify();
@@ -171,116 +429,55 @@ impl Shell {
         }
     }
 
-    pub(super) fn picture_dialog(
-        &self,
-        viewer: &Viewer,
-        focus: &FocusHandle,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let scale = window.scale_factor();
-        let space = space(window);
-        let picture = viewer.picture();
-        let (width, height) = match &viewer.sharp {
-            Some(large) if viewer.space == space => (large.width, large.height),
-            _ => picture::large_size(picture.width, picture.height, space.0, space.1),
+    fn copy_picture(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Pictures(viewer)) = self.layer.as_mut().map(|layer| &mut layer.content)
+        else {
+            return;
         };
-        let (width, height) = (px(width as f32 / scale), px(height as f32 / scale));
-        let page = height.min(px(space.1 as f32 / scale));
-        let content = div().w(width).h(height).flex_none().overflow_hidden();
-        let content = if let Some(large) = &viewer.sharp {
-            let top = (-viewer.scroll.offset().y).clamp(px(0.), height - page);
-            let mut y = px(0.);
-            content.children(large.slices.iter().enumerate().map(|(i, slice)| {
-                let part = height * (i32::from(slice.size(0).height) as f32 / large.height as f32);
-                let start = y;
-                y += part;
-                // The others would go to the graphics card too.
-                let seen = start < top + page && y > top;
-                let area = div().w(width).h(part);
-                area.when(seen, |d| {
-                    d.debug_selector(move || format!("slice-{i}"))
-                        .child(img(slice.clone()).size_full())
-                })
-            }))
-        } else {
-            let part = picture::small_part(picture.width, picture.height);
-            let photo = viewer.photos[viewer.index].clone();
-            let previews = self.pane.read(cx).previews.read(cx);
-            let small = previews.show(View::Dialog, photo, ObjectFit::Fill, cx);
-            let area = div().w(relative(part.0)).h(relative(part.1));
-            content.bg(cx.palette().well).child(area.child(small))
+        let Some(photo) = viewer.photo() else {
+            return;
         };
-        let missing = viewer.trouble.as_ref().is_some_and(|e| !previews::retry(e));
-        let surface = div()
-            .id("photo")
-            .debug_selector(|| "photo".into())
-            .w(width)
-            .h(page)
-            .overflow_y_scroll()
-            .track_scroll(&viewer.scroll)
-            .child(content)
-            .when(missing, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .bg(cx.palette().raised)
-                        .px(px(8.))
-                        .child("The original picture is unavailable."),
-                )
+        let path = viewer.shot().look.file.clone();
+        let file = previews::file(&self.store, photo, false, cx);
+        let file = cx.background_spawn(async move {
+            let file = Arc::unwrap_or_clone(file.await.ok()?);
+            picture::for_others(file).ok()
+        });
+        viewer.copying = Some(cx.spawn(async move |this, cx| {
+            let file = file.await;
+            let _ = this.update(cx, |this, cx| {
+                let copied = file.is_some_and(|file| clipboard::copy_picture(file, cx));
+                let copied = match path {
+                    _ if copied => "Copied",
+                    // A compositor can keep the clipboard to itself.
+                    Some(path) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+                        "Path copied"
+                    }
+                    None => "Not copied",
+                };
+                if let Some(viewer) = this.viewer() {
+                    viewer.copied = Some(copied);
+                    cx.notify();
+                }
             });
-        let area = div()
-            .p(px(8.))
-            .rounded(px(CARD))
-            .border_1()
-            .border_color(cx.palette().line)
-            .bg(cx.palette().raised)
-            .key_context(context::PHOTO)
-            .on_action(cx.listener(|s, _: &keys::Left, w, cx| s.step(-1, w, cx)))
-            .on_action(cx.listener(|s, _: &keys::Right, w, cx| s.step(1, w, cx)))
-            .on_action(cx.listener(|s, _: &keys::Up, _, cx| {
-                if let Some(v) = s.viewer() {
-                    v.scroll(px(-64.), cx);
-                }
-            }))
-            .on_action(cx.listener(|s, _: &keys::Down, _, cx| {
-                if let Some(v) = s.viewer() {
-                    v.scroll(px(64.), cx);
-                }
-            }))
-            .on_action(cx.listener(move |s, _: &keys::PageUp, _, cx| {
-                if let Some(v) = s.viewer() {
-                    v.scroll(-page, cx);
-                }
-            }))
-            .on_action(cx.listener(move |s, _: &keys::PageDown, _, cx| {
-                if let Some(v) = s.viewer() {
-                    v.scroll(page, cx);
-                }
-            }))
-            .focus_trap("gallery", focus)
-            .on_any_mouse_down(|_, window, _| window.prevent_default())
-            .on_mouse_down_out(cx.listener(|s, event: &MouseDownEvent, w, cx| {
-                // The first click of two has just opened it.
-                if event.click_count == 1 {
-                    s.dismiss(w, cx)
-                }
-            }))
-            .child(surface);
-        deferred(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(cx.palette().scrim)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(area),
-        )
-        .with_priority(2)
-        .into_any_element()
+        }));
+    }
+
+    /// The row that it belongs to, in the conversation or in the one of the subagent.
+    fn show_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let place = self.viewer().and_then(|viewer| viewer.shot().place.clone());
+        let Some(place) = place else {
+            return;
+        };
+        self.dismiss(window, cx);
+        if let Some((subagent, _)) = place.subagent {
+            return self.reveal_inside(subagent, place.item, window, cx);
+        }
+        self.uncover(window, cx);
+        self.pane.update(cx, |pane, cx| {
+            pane.focus_transcript(window, cx);
+            pane.reveal(place.item, cx);
+        });
     }
 }

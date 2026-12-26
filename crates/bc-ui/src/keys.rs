@@ -1,6 +1,7 @@
 //! Every key of the window. A key goes to the deepest context that has it, and to the last binding within one context.
 
 use crate::panel::{TABS, Tab};
+use bc_proto::ItemId;
 use gpui::{Action, App, Global, KeyBinding, NoAction, WeakFocusHandle, Window, actions};
 use gpui_component::input;
 use std::time::{Duration, Instant};
@@ -76,6 +77,11 @@ pub struct Choose(pub usize);
 #[action(namespace = bc, no_json)]
 pub struct OpenTab(pub Tab);
 
+/// A picture of the thread to open large: the item that has it, and which of its pictures.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct ShowPicture(pub ItemId, pub usize);
+
 /// To the right, or to the left, in lines that are longer than there is room.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -96,6 +102,8 @@ pub(crate) mod context {
     /// A terminal too, but also when no shell runs in it.
     pub const SCREEN: &str = "Screen";
     pub const CHANGES: &str = "Changes";
+    /// All those of a thread.
+    pub const PICTURES: &str = "Pictures";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -279,6 +287,17 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-right", Aside(true), changes),
     ]);
 
+    // Its field is never far from the pictures that it filters.
+    for grid in [
+        context::PICTURES.to_owned(),
+        format!("{} > Input", context::PICTURES),
+    ] {
+        cx.bind_keys([
+            KeyBinding::new("left", Left, Some(&grid)),
+            KeyBinding::new("right", Right, Some(&grid)),
+        ]);
+    }
+
     // The card has a text field too, where these are letters.
     let card = format!("{} && !Input", context::CARD);
     let row = format!("{card} && !{}", context::BUTTON);
@@ -313,7 +332,15 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("down", Down, photo),
         KeyBinding::new("pageup", PageUp, photo),
         KeyBinding::new("pagedown", PageDown, photo),
+        KeyBinding::new("shift-left", Aside(false), photo),
+        KeyBinding::new("shift-right", Aside(true), photo),
+        KeyBinding::new("ctrl-c", CopyRow, photo),
         KeyBinding::new("ctrl-w", Back, photo),
+    ]);
+    let photo = format!("{} && !{}", context::PHOTO, context::BUTTON);
+    cx.bind_keys([
+        KeyBinding::new("space", Toggle, Some(&photo)),
+        KeyBinding::new("enter", Pick, Some(&photo)),
     ]);
 
     // The component library binds these for macOS only.
@@ -442,8 +469,12 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Enter, Space", "Open a picture"),
             ("Down, Esc", "Return to the composer"),
             ("Esc", "Cancel a send waiting for pictures"),
-            ("Up, Down", "Scroll a long picture"),
-            ("PageUp, PageDown", "Scroll a page"),
+            ("Space", "Whole picture or its real pixels"),
+            ("Up, Down", "Move a picture that is larger"),
+            ("PageUp, PageDown", "Move it by a page"),
+            ("Shift+Left, Shift+Right", "Move it sideways"),
+            ("Enter", "Show the row of an open picture"),
+            ("Ctrl+C", "Copy an open picture"),
             ("Esc, Ctrl+W", "Close a picture"),
         ],
     ),
@@ -476,6 +507,16 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Shift+PageUp", "Scroll up a page"),
             ("Shift+PageDown", "Scroll down a page"),
             ("Ctrl+Shift+Q", "End the shell"),
+        ],
+    ),
+    (
+        "All pictures",
+        &[
+            ("Arrows", "Move by picture"),
+            ("PageUp, PageDown", "Move by page"),
+            ("Home, End", "First or last picture"),
+            ("Enter", "Open"),
+            ("Esc", "Clear the filter, or return"),
         ],
     ),
     (

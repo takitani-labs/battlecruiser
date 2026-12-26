@@ -6,6 +6,8 @@ mod draw;
 mod failure;
 mod interaction;
 mod markdown;
+mod peek;
+mod reveal;
 mod rows;
 mod selection;
 mod subagents;
@@ -57,6 +59,11 @@ pub struct Transcript {
     selection: Selection,
     frame: Rc<Frame>,
     hovered: Option<Key>,
+    /// The pointer left the window.
+    away: bool,
+    peek: Option<peek::Peek>,
+    /// Somebody wants to see this one, and it is not here yet.
+    seeking: Option<ItemId>,
     refresh: Option<(i64, Task<()>)>,
     horizontal: HashMap<Key, Pixels>,
     parsing: HashMap<ItemId, Task<()>>,
@@ -81,7 +88,10 @@ pub enum TranscriptEvent {
     PickAccount,
     /// The message goes back into the composer.
     TakeBack(RequestId),
-    Pictures(Vec<bc_proto::Picture>, usize),
+    /// One of those that this item has.
+    Picture(ItemId, usize),
+    /// One of a message that is not in the thread yet.
+    Pending(Vec<bc_proto::Picture>, usize),
     Subagent(ItemId),
     /// Escape: back to the composer.
     Leave,
@@ -145,6 +155,9 @@ impl Transcript {
             selection: Selection::default(),
             frame: Rc::default(),
             hovered: None,
+            away: false,
+            peek: None,
+            seeking: None,
             refresh: None,
             horizontal: HashMap::new(),
             parsing: HashMap::new(),
@@ -169,6 +182,7 @@ impl Transcript {
         self.list.splice(0..self.rows.len(), 0);
         self.rows.clear();
         self.hovered = None;
+        self.peek = None;
         self.refresh = None;
         self.horizontal.clear();
         self.cursor = None;
@@ -200,6 +214,7 @@ impl Transcript {
     /// Nobody looks at it.
     pub fn rest(&mut self, cx: &mut Context<Self>) {
         self.seeing = None;
+        self.peek = None;
         self.selection.release();
         self.clock.set(None, cx);
     }
@@ -239,6 +254,7 @@ impl Transcript {
     }
 
     pub fn page(&mut self, down: bool, cx: &mut Context<Self>) {
+        self.seeking = None;
         let distance = (self.list.viewport_bounds().size.height - px(42.)).max(px(1.));
         self.list.scroll_by(if down { distance } else { -distance });
         self.cursor = None;
@@ -246,6 +262,7 @@ impl Transcript {
     }
 
     pub fn go_to_end(&mut self, cx: &mut Context<Self>) {
+        self.seeking = None;
         self.list.set_follow_mode(FollowMode::Tail);
         self.cursor = None;
         cx.notify();
@@ -283,7 +300,8 @@ impl Transcript {
             });
         self.clock
             .set(counting.then_some(Duration::from_secs(1)), cx);
-        self.hover(window.mouse_position(), cx);
+        self.hover(window.mouse_position(), window, cx);
+        self.peek(window, cx);
         let changes = self.visible().filter_map(|(row, _)| match row.kind {
             Kind::Failure { refresh, .. } => refresh,
             _ => None,
@@ -458,6 +476,7 @@ impl Render for Transcript {
                 d.child(label.absolute().top(px(16.)).left(px(16.)).child(text))
             })
             .when(!self.following, |d| d.child(self.jump(cx)))
+            .children(self.peeked(window, cx))
     }
 }
 

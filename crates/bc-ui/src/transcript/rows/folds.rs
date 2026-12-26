@@ -74,11 +74,14 @@ impl Model {
             let key = Key::Work(id);
             let duration = || format!("{label} {}", took(end.at.saturating_sub(turn.at))).into();
             if work {
-                let detail = if calls > 0 {
-                    counted(calls as u64, "call").into()
-                } else {
-                    SharedString::default()
-                };
+                let pictures = items.iter().map(|i| looks(i).count()).sum::<usize>();
+                let detail = [(calls, "call"), (pictures, "picture")]
+                    .into_iter()
+                    .filter(|(n, _)| *n > 0)
+                    .map(|(n, one)| counted(n as u64, one))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into();
                 rows.push(Row {
                     key,
                     kind: Kind::Fold {
@@ -233,10 +236,14 @@ fn agent(item: &Item) -> bool {
 }
 
 fn summary(group: &[&Item]) -> Kind {
-    let mut counts = [0u64; 7];
+    let mut counts = [0u64; 8];
     for item in group {
+        let pictures = looks(item).count();
+        counts[7] += pictures as u64;
         if let Content::Tool(tool) = &item.content {
             counts[match tool.kind {
+                // It is one of the pictures.
+                ToolKind::Read if pictures > 0 => continue,
                 ToolKind::Command => 0,
                 ToolKind::Read => 1,
                 ToolKind::Edit => 2,
@@ -256,6 +263,7 @@ fn summary(group: &[&Item]) -> Kind {
         "page",
         "agent",
         "other call",
+        "picture",
     ]) {
         if n == 0 {
             continue;
@@ -274,6 +282,23 @@ fn summary(group: &[&Item]) -> Kind {
 }
 
 impl Model {
+    /// Opens a call or a message, and all that it is folded into.
+    pub fn unfold(&mut self, page: &Page, item: &Item) {
+        if matches!(item.content, Content::Tool(_)) {
+            self.open.insert(Key::Call(item.id));
+        }
+        let Some(turn) = item.turn else {
+            return;
+        };
+        self.open.insert(Key::Work(turn));
+        let items = page.items.iter().filter(|i| i.turn == Some(turn));
+        let items: Vec<_> = items.filter(|i| !empty(i)).collect();
+        let mut groups = items.split(|i| !regular_call(i));
+        if let Some(group) = groups.find(|calls| calls.iter().any(|i| i.id == item.id)) {
+            self.open.insert(Key::Group(group[0].id));
+        }
+    }
+
     pub fn protect(&mut self, page: &Page, previous: &[Row], following: bool) {
         if following && !self.open.iter().any(|key| matches!(key, Key::Call(_))) {
             return;

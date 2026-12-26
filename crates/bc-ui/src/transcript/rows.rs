@@ -28,6 +28,7 @@ pub enum Key {
     Body(PartId, usize),
     More(PartId, bool),
     Hint(PartId),
+    Pictures(PartId),
 }
 
 #[derive(Debug, PartialEq)]
@@ -60,6 +61,7 @@ pub enum Kind {
         tool: Box<Tool>,
         /// When it is a subagent.
         inside: Option<Box<Subagent>>,
+        looks: Box<[Look]>,
         status: Status,
         at: Millis,
         ended: Option<Millis>,
@@ -72,6 +74,8 @@ pub enum Kind {
         numbers: bool,
     },
     More(usize),
+    /// Of the result of a call. The first of them is this one of all that the result has.
+    Pictures(Box<[Picture]>, usize),
     Hint(SharedString),
     Footer {
         at: Millis,
@@ -113,6 +117,7 @@ impl Row {
             | Key::Notice(i, _)
             | Key::Body((i, _), _)
             | Key::More((i, _), _)
+            | Key::Pictures((i, _))
             | Key::Hint((i, _)) => i.0 < id,
             Key::Work(t) | Key::Agent(t) | Key::Footer(t) | Key::Failure(t, _) => t.0 < id,
         }
@@ -273,15 +278,14 @@ impl Model {
                     kind: Kind::Call {
                         tool: Box::new(tool.clone()),
                         inside: None,
+                        looks: looks(item).cloned().collect(),
                         status: item.status,
                         at: item.at,
                         ended: item.ended,
                     },
                 });
                 if self.open.contains(&key) {
-                    for (index, part) in item.parts.iter().enumerate() {
-                        self.part((id, index as u32), part, rows);
-                    }
+                    self.parts(item, rows);
                 }
             }
             Content::Notice(notice) => {
@@ -364,6 +368,45 @@ impl Model {
         }
     }
 
+    fn parts(&self, item: &Item, rows: &mut Vec<Row>) {
+        let mut rest = item.parts.as_slice();
+        let mut before = 0;
+        while let Some((part, tail)) = rest.split_first() {
+            let id = (item.id, (item.parts.len() - rest.len()) as u32);
+            rest = tail;
+            let Some(look) = &part.picture else {
+                self.part(id, part, rows);
+                continue;
+            };
+            let first = before;
+            before += 1;
+            let mut pictures = match &look.kept {
+                Ok(picture) => vec![*picture],
+                Err(why) => {
+                    rows.push(Row {
+                        key: Key::Hint(id),
+                        kind: Kind::Hint(why.clone().into()),
+                    });
+                    continue;
+                }
+            };
+            // Those that follow each other stand side by side.
+            while let Some((next, tail)) = rest.split_first()
+                && let Some(Look {
+                    kept: Ok(picture), ..
+                }) = &next.picture
+            {
+                pictures.push(*picture);
+                before += 1;
+                rest = tail;
+            }
+            rows.push(Row {
+                key: Key::Pictures(id),
+                kind: Kind::Pictures(pictures.into(), first),
+            });
+        }
+    }
+
     fn part(&self, id: PartId, part: &Part, rows: &mut Vec<Row>) {
         let mut hint = body::hint(part);
         if let Some((stored, Some(result))) = self.bodies.get(&id)
@@ -415,6 +458,11 @@ impl Model {
             });
         }
     }
+}
+
+/// The pictures that came with the result of a call.
+pub fn looks(item: &Item) -> impl Iterator<Item = &Look> {
+    item.parts.iter().filter_map(|part| part.picture.as_ref())
 }
 
 /// Stands before every other row.
