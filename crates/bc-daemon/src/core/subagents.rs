@@ -1,8 +1,14 @@
 use super::*;
 
 impl Core {
-    fn is_open(&self, id: ThreadId) -> bool {
+    pub(super) fn is_open(&self, id: ThreadId) -> bool {
         self.clients.values().any(|s| s.open.contains(&id))
+    }
+
+    pub(super) fn windows_on(&self, thread: ThreadId) -> Vec<Client> {
+        let windows = self.clients.iter();
+        let windows = windows.filter(|(_, c)| c.phone.is_none() && c.open.contains(&thread));
+        windows.map(|(id, _)| *id).collect()
     }
 
     /// Brings what became different in the lists of subagents to who has the thread open.
@@ -31,10 +37,7 @@ impl Core {
             }
         }
         for (thread, news) in news {
-            let windows = self.clients.iter();
-            let windows = windows.filter(|(_, c)| c.phone.is_none() && c.open.contains(&thread));
-            let windows = windows.map(|(id, _)| *id).collect();
-            self.send(windows, ServerMsg::Subagents(news));
+            self.send(self.windows_on(thread), ServerMsg::Subagents(news));
         }
         Ok(())
     }
@@ -55,6 +58,7 @@ impl Core {
             | Call::Seen { .. }
             | Call::Draft { .. }
             | Call::SaveDraft { .. }
+            // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
             Call::Start { .. }
             | Call::Configure { .. }
@@ -64,6 +68,7 @@ impl Core {
             | Call::Changes { .. }
             | Call::Diff { .. }
             | Call::KeepPicture { .. }
+            | Call::KeepSmall { .. }
             | Call::ListFolder { .. }
             | Call::Choose { .. }
             | Call::LookForAccounts
@@ -89,6 +94,7 @@ impl Core {
             page,
             live: live(&call),
             subagents: vec![],
+            albums: vec![],
         }))
     }
 
@@ -254,11 +260,15 @@ impl Run {
             self.hidden.remove(&item);
             let row =
                 c.db.prepare_cached(
-                    "DELETE FROM items WHERE id=? RETURNING calls IS NOT NULL,content LIKE '{\"tool\":%'",
+                    "DELETE FROM items WHERE id=?
+                     RETURNING calls IS NOT NULL,content LIKE '{\"tool\":%',album IS NOT NULL",
                 )?
-                .query_row([item.0], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)))
+                .query_row([item.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .optional()?;
-            let (agent, call) = row.unwrap_or_default();
+            let (agent, call, album): (bool, bool, bool) = row.unwrap_or_default();
+            if album {
+                c.touched_albums.insert((thread, item));
+            }
             if agent {
                 c.touched_subagents.insert((thread, item), true);
             }

@@ -3,7 +3,7 @@ mod lines;
 use crate::core::{Control, Input, Start};
 use crate::handover::{Fd, base64};
 use crate::hub::{Engines, Sender};
-use crate::pictures::Pictures;
+use crate::pictures::{Pictures, looks};
 use crate::process::Process;
 use crate::worktree;
 use anyhow::{Context as _, Result as Checked};
@@ -229,6 +229,42 @@ async fn tell(
         Control::Retire { .. } | Control::Force | Control::Leave => {}
     }
     (protocol, cx)
+}
+
+/// A line that is longer goes through the protocol on a thread of its own.
+const LONG_LINE: usize = 256 * 1024;
+
+/// What an agent says. A result with pictures has megabytes, and the agents share the thread that this is called on.
+async fn hear(
+    mut protocol: Box<dyn Protocol>,
+    line: &mut Vec<u8>,
+    mut cx: Cx,
+) -> (Box<dyn Protocol>, Cx) {
+    if line.len() <= LONG_LINE {
+        protocol.line(line, &mut cx);
+        return (protocol, cx);
+    }
+    let line = std::mem::take(line);
+    let hear = move || {
+        protocol.line(&line, &mut cx);
+        (protocol, cx)
+    };
+    let heard = tokio::task::spawn_blocking(hear).await;
+    heard.unwrap_or_else(|error| resume_unwind(error.into_panic()))
+}
+
+/// Every picture is on disk before anybody hears of it.
+async fn keep(pictures: &Arc<Pictures>, mut cx: Cx) -> Cx {
+    if !looks::any(&cx.events) {
+        return cx;
+    }
+    let pictures = pictures.clone();
+    let keep = move || {
+        pictures.take_in(&mut cx.events);
+        cx
+    };
+    let kept = tokio::task::spawn_blocking(keep).await;
+    kept.unwrap_or_else(|error| resume_unwind(error.into_panic()))
 }
 
 pub async fn run(
@@ -536,6 +572,7 @@ async fn supervise(
                 let _ = tx.send(line);
             }
         }
+        cx = keep(pictures, cx).await;
         for event in cx.events.drain(..) {
             if stage == Stage::Interrupt && matches!(event, Event::TurnEnded(_)) {
                 agent.iter_mut().for_each(Agent::find_commands);
@@ -550,7 +587,7 @@ async fn supervise(
         }
         tokio::select! {
             line = lines.next(), if out_open => match line {
-                Ok(Line::Text) => protocol.line(&lines.buf, &mut cx),
+                Ok(Line::Text) => (protocol, cx) = hear(protocol, &mut lines.buf, cx).await,
                 Ok(Line::Oversize(n)) => log!("Agent sent oversized line ({n} bytes)"),
                 _ => out_open = false,
             },

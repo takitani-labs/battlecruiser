@@ -89,6 +89,7 @@ fn names_the_file_and_how_much_was_cut() {
         bytes: 262144,
         total: 1_258_291,
         file: Some("log".into()),
+        picture: None,
     };
     assert_eq!(
         hint(&part).unwrap(),

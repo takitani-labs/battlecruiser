@@ -57,6 +57,9 @@ impl Walk {
                             ServerMsg::Append(a) => {
                                 self.windows.get_mut(&id).unwrap().append(&a).unwrap()
                             }
+                            ServerMsg::Albums(news) => {
+                                news.apply(&mut self.windows.get_mut(&id).unwrap().albums)
+                            }
                             _ => {}
                         }
                     }

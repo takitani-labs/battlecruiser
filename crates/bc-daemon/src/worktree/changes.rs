@@ -325,6 +325,7 @@ impl Hunks {
             bytes: self.kept.len() as u64,
             total: self.total,
             file: None,
+            picture: None,
         };
         (part, String::from_utf8_lossy(&self.kept).into_owned())
     }

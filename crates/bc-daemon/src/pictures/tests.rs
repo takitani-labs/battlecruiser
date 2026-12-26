@@ -35,8 +35,8 @@ fn headers_determine_the_type_and_the_original_bytes_go_to_the_agent() {
                 bytes: bytes.len() as u64,
             }
         );
-        assert_eq!(store.data(picture.id, false).unwrap(), base64);
-        assert_eq!(store.data(picture.id, true).unwrap(), base64);
+        assert_eq!(store.data(picture.id, false, false).unwrap(), base64);
+        assert_eq!(store.data(picture.id, true, false).unwrap(), base64);
         kept.push(picture);
         expected.push(Image { media_type, base64 });
     }
@@ -86,8 +86,8 @@ fn a_crash_left_a_partial_file() {
     fs::write(&part, b"incomplete").unwrap();
     fs::set_permissions(&part, fs::Permissions::from_mode(0o666)).unwrap();
     assert_eq!(store.keep(&data, Some(&small), 2, 3).unwrap().id, id);
-    assert_eq!(store.data(id, false).unwrap(), data);
-    assert_eq!(store.data(id, true).unwrap(), small);
+    assert_eq!(store.data(id, false, false).unwrap(), data);
+    assert_eq!(store.data(id, true, false).unwrap(), small);
     assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 2);
     for path in [original, preview] {
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
@@ -137,15 +137,24 @@ fn only_a_missing_preview_falls_back_to_the_original() {
     let id = store.keep(&data, None, 1, 2).unwrap().id;
     let preview = store.path(id, true);
     fs::create_dir(&preview).unwrap();
-    assert_eq!(store.data(id, true).unwrap_err().code, ErrorCode::Internal);
+    assert_eq!(
+        store.data(id, true, false).unwrap_err().code,
+        ErrorCode::Internal
+    );
     fs::remove_dir(preview).unwrap();
     let original = store.path(id, false);
     fs::remove_file(&original).unwrap();
     for small in [false, true] {
-        assert_eq!(store.data(id, small).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(
+            store.data(id, small, false).unwrap_err().code,
+            ErrorCode::NotFound
+        );
     }
     fs::create_dir(original).unwrap();
-    assert_eq!(store.data(id, false).unwrap_err().code, ErrorCode::Internal);
+    assert_eq!(
+        store.data(id, false, false).unwrap_err().code,
+        ErrorCode::Internal
+    );
     assert_eq!(
         store.keep(&data, None, 1, 2).unwrap_err().code,
         ErrorCode::Internal
@@ -173,8 +182,8 @@ fn adding_a_preview_later_preserves_the_original() {
         original.metadata().unwrap().ino(),
         path.metadata().unwrap().ino()
     );
-    assert_eq!(store.data(first.id, true).unwrap(), small);
-    assert_eq!(store.data(first.id, false).unwrap(), data);
+    assert_eq!(store.data(first.id, true, false).unwrap(), small);
+    assert_eq!(store.data(first.id, false, false).unwrap(), data);
 }
 
 #[test]

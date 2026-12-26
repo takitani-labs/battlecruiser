@@ -129,6 +129,7 @@ fn version_two_gets_the_list_of_its_subagents() {
             bytes: 1,
             total: 1,
             file: None,
+            picture: None,
         };
         let format = if content.contains("\"kind\":\"other\"") {
             Format::Plain

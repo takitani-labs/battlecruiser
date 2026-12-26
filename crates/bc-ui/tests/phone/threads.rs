@@ -503,6 +503,7 @@ pub fn hints() -> Value {
                     bytes,
                     total,
                     file: file.clone(),
+                    picture: None,
                 };
                 all.push(json!({ "part": part, "hint": transcript::body::hint(&part) }));
             }

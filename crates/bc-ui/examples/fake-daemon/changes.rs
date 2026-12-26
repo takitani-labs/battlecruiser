@@ -233,6 +233,7 @@ pub fn diff(thread: &Thread, turns: usize, path: &FilePath) -> Result<Reply, Cal
             bytes,
             total: total.unwrap_or(bytes),
             file: None,
+            picture: None,
         },
         text,
     })

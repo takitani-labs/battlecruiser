@@ -12,6 +12,7 @@ fn parts(new: Vec<NewPart>) -> (Vec<Part>, Vec<String>) {
                     bytes: p.text.len() as u64,
                     total,
                     file: p.file,
+                    picture: p.picture.map(albums::look),
                 },
                 p.text,
             )
@@ -52,6 +53,7 @@ impl Run {
     ) -> Sql<()> {
         let item = self.new_item(c, Status::Done, content)?;
         db::save_item(&c.db, self.row.id, None, request, &item)?;
+        c.list_pictures(self.row.id, None, &item)?;
         self.change.items.push(item);
         Ok(())
     }
@@ -114,6 +116,7 @@ impl Run {
         let parent = self.hidden.get(&item.id).copied();
         db::save_item(&c.db, self.row.id, parent, None, &item)?;
         if let Some(bodies) = bodies {
+            c.list_pictures(self.row.id, parent, &item)?;
             c.db.prepare_cached("DELETE FROM bodies WHERE item=?")?
                 .execute([item.id.0])?;
             let mut add = c.db.prepare_cached("INSERT INTO bodies VALUES(?,?,?)")?;

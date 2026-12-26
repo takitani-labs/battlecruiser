@@ -150,6 +150,7 @@ pub fn parts(all: &[(Format, String)]) -> Vec<Part> {
             bytes,
             total: bytes,
             file: None,
+            picture: None,
         }
     };
     all.iter().map(part).collect()

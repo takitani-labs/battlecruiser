@@ -118,6 +118,7 @@ fn part(format: Format, text: &str) -> Part {
         bytes: text.len() as u64,
         total: text.len() as u64,
         file: None,
+        picture: None,
     }
 }
 
