@@ -372,7 +372,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
                 .iter()
                 .map(|turn| turn.account)
                 .collect::<Vec<_>>(),
-            [AccountId(1), AccountId(2)]
+            [1, 2].map(|id| Some(AccountId(id)))
         );
         assert!(t.page.items.iter().any(|item| item.content
             == Content::Notice(Notice::Switched {
@@ -390,6 +390,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
     }
 }
 
+mod past;
 mod store;
 mod subagents;
 

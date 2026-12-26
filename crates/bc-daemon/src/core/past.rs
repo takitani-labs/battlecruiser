@@ -116,6 +116,10 @@ impl Core {
         let Some(account) = account.or(accounts.first()) else {
             return Ok(None);
         };
+        let title = match found.title.trim() {
+            "" => "Continued session".into(),
+            title => calls::title(&title.into()),
+        };
         let id = ThreadId(self.id()?);
         self.db
             .prepare_cached(
@@ -127,7 +131,7 @@ impl Core {
                 id.0,
                 project.0,
                 cwd,
-                calls::title(&found.title.into()),
+                title,
                 account.id.0,
                 db::json(&State::Idle)?,
                 self.now

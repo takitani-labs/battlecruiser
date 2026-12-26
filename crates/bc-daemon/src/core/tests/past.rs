@@ -317,6 +317,21 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
 }
 
 #[test]
+fn a_thread_has_a_title_also_when_its_session_has_none() {
+    let mut c = empty();
+    let session = "old".to_owned();
+    c.call_as(1, Call::Continue { session });
+    let News::Found(found) = found(&["/one"]) else {
+        panic!()
+    };
+    let title = "\n ".into();
+    c.hear("old", News::Found(Found { title, ..found }));
+    c.hear("old", told(conversation()));
+    c.hear("old", News::Over(Ok(())));
+    assert_eq!(c.shell().threads[0].title, "Continued session");
+}
+
+#[test]
 fn whatever_was_running_or_open_is_not_any_more() {
     let mut c = empty();
     let session = "old".to_owned();

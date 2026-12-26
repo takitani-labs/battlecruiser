@@ -106,7 +106,7 @@ fn configure_waits_for_the_previous_exit_and_resumes() {
     home.gate("leave");
     let t = w.ended();
     assert_eq!(t.page.turns.len(), 2);
-    assert_eq!(t.page.turns[1].account, AccountId(2));
+    assert_eq!(t.page.turns[1].account, Some(AccountId(2)));
     assert_eq!(
         home.read("project/order"),
         "start a\ninput\neof\nend a\nstart b\ninput\n"

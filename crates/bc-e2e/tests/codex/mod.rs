@@ -98,8 +98,9 @@ fn a_conversation_goes_on_in_a_new_process_and_with_another_account() {
         ["m1", "One.", "m2", "I remember.", "m3", "Here too."]
     );
     assert_eq!(outcome(&t), &Outcome::Completed);
-    let accounts = t.page.turns.iter().map(|t| t.account.0);
-    assert_eq!(accounts.collect::<Vec<_>>(), [1, 1, 2]);
+    let accounts = t.page.turns.iter().map(|t| t.account);
+    let expected = [1, 1, 2].map(|id| Some(AccountId(id)));
+    assert_eq!(accounts.collect::<Vec<_>>(), expected);
     let resumed = told(&home, CLIENT, "thread/resume").remove(0);
     assert_eq!(resumed["threadId"], SESSION);
     let path = resumed["path"].as_str().unwrap();

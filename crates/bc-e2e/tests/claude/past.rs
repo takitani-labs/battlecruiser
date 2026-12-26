@@ -1,0 +1,297 @@
+use super::*;
+use std::path::PathBuf;
+
+const ID: &str = "00000000-0000-4000-8000-000000000001";
+const RECORDED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../bc-engine-claude/tests/fixtures/past/tools.jsonl"
+);
+
+/// Where Claude Code keeps the sessions that ran in this folder.
+fn sessions(home: &Home, account: &str, folder: &str) -> PathBuf {
+    let folder = home.path(folder).display().to_string();
+    let name = folder.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    home.path(account).join("projects").join(name)
+}
+
+/// The recorded session, as if it had run in `folder`.
+fn put(home: &Home, account: &str, folder: &str, id: &str) -> PathBuf {
+    let recorded = fs::read_to_string(RECORDED).unwrap();
+    let folder_name = home.path(folder).display().to_string();
+    let file = recorded.replace("/home/dev/demo", &folder_name);
+    let dir = sessions(home, account, folder);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{id}.jsonl"));
+    fs::write(&path, file).unwrap();
+    path
+}
+
+fn list(w: &mut Window) -> Vec<Session> {
+    let Reply::Sessions(sessions) = w.call(Call::Sessions) else {
+        panic!()
+    };
+    sessions
+}
+
+fn continues(w: &mut Window, id: &str) -> ThreadId {
+    let session = id.into();
+    let Reply::Thread(thread) = w.call(Call::Continue { session }) else {
+        panic!()
+    };
+    thread
+}
+
+fn message(thread: ThreadId, n: u128) -> Call {
+    let Call::Send {
+        request,
+        account,
+        was,
+        prompt,
+        ..
+    } = send(n, 1)
+    else {
+        panic!()
+    };
+    Call::Send {
+        request,
+        thread,
+        account,
+        was,
+        prompt,
+    }
+}
+
+fn arguments(home: &Home) -> Vec<String> {
+    let launch: Value = serde_json::from_str(&home.read(&format!("{WORK}/launch.json"))).unwrap();
+    let args = launch["args"].as_array().unwrap().iter();
+    let args = args.map(|arg| arg.as_str().unwrap().to_owned());
+    let is_about = |arg: &String| !arg.starts_with("--resume") && !arg.starts_with("--fork");
+    let from = args.clone().take_while(is_about).count();
+    args.skip(from).collect()
+}
+
+#[test]
+fn a_session_goes_on_in_a_thread_and_stays_as_it_was() {
+    let mut home = accounts("resume_other_account", "resume_other_account");
+    let file = put(&home, WORK, "project", ID);
+    let before = (
+        fs::read(&file).unwrap(),
+        file.metadata().unwrap().modified(),
+    );
+    let mut w = launch(&mut home);
+    let mut other = home.window();
+    shell(&mut other);
+    let found = list(&mut w);
+    let [session] = &found[..] else {
+        panic!("{found:?}")
+    };
+    assert_eq!(session.id, ID);
+    assert_eq!(session.folder, home.path("project").display().to_string());
+    assert!(session.person && !session.running && session.blocked.is_none());
+    assert!(!session.title.is_empty());
+
+    let thread = continues(&mut w, ID);
+    // Everybody else hears of it as well.
+    let news = until(WAIT, || match other.message() {
+        ServerMsg::Thread(news) => Some(news),
+        _ => None,
+    });
+    assert_eq!((news.id, news.title), (thread, session.title.clone()));
+    assert_eq!(list(&mut w), []);
+    let t = w.open(thread);
+    let turns = t.page.turns.len();
+    assert!(turns > 1 && t.page.turns.iter().all(|turn| turn.account.is_none()));
+    let first = Content::User("Remember the word KIWI and reply with exactly: ok".into());
+    assert_eq!(t.page.items[0].content, first);
+    let calls = t.page.items.iter().filter(|i| !i.parts.is_empty());
+    for call in calls {
+        for part in 0..call.parts.len() as u32 {
+            let item = call.id;
+            assert!(matches!(w.call(Call::Body { item, part }), Reply::Body(_)));
+        }
+    }
+
+    // Nothing of it is lost between two daemons.
+    home.stop(true);
+    let mut w = launch(&mut home);
+    assert_eq!(continues(&mut w, ID), thread);
+    let mut now = w.open(thread);
+    assert_eq!(now, t);
+    for (n, resumes) in [
+        (
+            1,
+            vec!["--resume", ID, "--allow-account-switch", "--fork-session"],
+        ),
+        (
+            2,
+            vec![
+                "--resume",
+                "12a530d5-0056-4587-adad-c716ae14d3e9",
+                "--allow-account-switch",
+            ],
+        ),
+    ] {
+        w.call(message(thread, n));
+        w.fold(&mut now, |t| {
+            t.page.turns.len() == turns + n as usize && t.page.turns.last().unwrap().end.is_some()
+        });
+        assert_eq!(outcome(&now), &Outcome::Completed);
+        assert_eq!(arguments(&home), resumes);
+        let force = true;
+        w.call(Call::Stop { thread, force });
+    }
+    assert_eq!(now.page.turns.last().unwrap().account, Some(AccountId(1)));
+    let after = (
+        fs::read(&file).unwrap(),
+        file.metadata().unwrap().modified(),
+    );
+    assert!(after.0 == before.0 && after.1.unwrap() == before.1.unwrap());
+    assert_eq!(list(&mut w), found);
+    let again = continues(&mut w, ID);
+    assert_ne!(again, thread);
+    assert_eq!(w.open(again).page.turns.len(), turns);
+    home.stop(true);
+}
+
+#[test]
+fn a_session_that_cannot_be_continued_says_why() {
+    let mut home = accounts("tools", "tools");
+    let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+    fs::create_dir(home.path("gone")).unwrap();
+    put(&home, WORK, "gone", &id(1));
+    fs::remove_dir(home.path("gone")).unwrap();
+    // Nobody can sign in there any more.
+    put(&home, ".claude-profiles/old", "project", &id(2));
+    fs::create_dir(home.path("app")).unwrap();
+    let file = put(&home, WORK, "app", &id(3));
+    fs::write(
+        file,
+        r#"{"type":"last-prompt","leafUuid":null,"lastPrompt":"look"}"#,
+    )
+    .unwrap();
+    let mut w = launch(&mut home);
+    let mut found = list(&mut w);
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    let blocked: Vec<_> = found.iter().map(|s| (s.id.clone(), s.blocked)).collect();
+    let expected = [
+        (id(1), Some(Blocked::NoFolder)),
+        (id(2), Some(Blocked::NoAccount)),
+    ];
+    assert_eq!(blocked, expected);
+    let gone = home.path("gone").display().to_string();
+    let not_there = "This session is not there any more.";
+    let file = sessions(&home, WORK, "gone").join(id(1));
+    for (session, why) in [
+        (id(1), format!("The folder of this session is gone: {gone}")),
+        (id(2), "None of your accounts can open this session.".into()),
+        (id(3), not_there.into()),
+        (id(4), not_there.into()),
+        (String::new(), not_there.into()),
+        ("../../x".into(), not_there.into()),
+        (file.display().to_string(), not_there.into()),
+    ] {
+        let error = w.result(Call::Continue { session }).unwrap_err();
+        assert_eq!((error.code, error.message), (ErrorCode::NotFound, why));
+    }
+    let shell = shell(&mut w);
+    assert!(shell.threads.is_empty());
+    assert!(!home.path("gone").exists());
+    home.stop(true);
+}
+
+/// `turns` turns with a call and an answer of some length.
+fn long(home: &Home, id: &str, turns: usize) -> PathBuf {
+    let cwd = home.path("project").display().to_string();
+    let mut parent = Value::Null;
+    let mut n = 0;
+    let mut file = String::new();
+    let mut row = |kind: &str, message: Value| {
+        n += 1;
+        let uuid = format!("00000000-0000-4000-9000-{n:012}");
+        let row = json!({"type": kind, "uuid": uuid, "parentUuid": parent, "isSidechain": false,
+            "timestamp": "2026-12-26T13:41:02.628Z", "sessionId": id, "cwd": cwd,
+            "entrypoint": "cli", "message": message});
+        parent = uuid.into();
+        file += &row.to_string();
+        file.push('\n');
+    };
+    for turn in 0..turns {
+        let call = format!("toolu_{turn}");
+        row(
+            "user",
+            json!({"role": "user", "content": format!("question {turn}")}),
+        );
+        row(
+            "assistant",
+            json!({"id": format!("a{turn}"), "role": "assistant", "model": "claude-x",
+            "stop_reason": "tool_use", "content": [{"type": "tool_use", "id": call, "name": "Bash",
+            "input": {"command": "cat log", "description": "Read the log"}}]}),
+        );
+        row(
+            "user",
+            json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": call,
+            "content": "a line of the log\n".repeat(400)}]}),
+        );
+        row(
+            "assistant",
+            json!({"id": format!("b{turn}"), "role": "assistant", "model": "claude-x",
+            "stop_reason": "end_turn", "content": [{"type": "text",
+            "text": format!("answer {turn} {}", "word ".repeat(200))}]}),
+        );
+    }
+    let dir = sessions(home, WORK, "project");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{id}.jsonl"));
+    fs::write(&path, file).unwrap();
+    path
+}
+
+fn count(home: &Home, table: &str) -> i64 {
+    let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
+    let count = format!("SELECT count(*) FROM {table}");
+    db.query_row(&count, [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_daemon_that_is_killed_while_it_reads_leaves_no_half_thread() {
+    const TURNS: usize = 4000;
+    let session = || Call::Continue { session: ID.into() };
+    let killed = || {
+        let mut home = accounts("tools", "tools");
+        long(&home, ID, TURNS);
+        let mut w = launch(&mut home);
+        let mut other = home.window();
+        shell(&mut other);
+        w.request(session());
+        until(WAIT, || {
+            matches!(other.message(), ServerMsg::Project(_)).then_some(())
+        });
+        home.kill();
+        // A machine that holds this test up for long lets the daemon come to the end.
+        (count(&home, "sessions") == 0).then_some(home)
+    };
+    let mut home = (0..9).find_map(|_| killed()).unwrap();
+    assert_eq!(count(&home, "threads"), 1);
+
+    let mut w = launch(&mut home);
+    assert!(shell(&mut w).threads.is_empty());
+    for table in ["threads", "turns", "items", "bodies"] {
+        assert_eq!(count(&home, table), 0, "{table}");
+    }
+    assert_eq!(list(&mut w).len(), 1);
+    // Now it can finish, also if who asked has gone.
+    let mut other = home.window();
+    shell(&mut other);
+    w.request(session());
+    drop(w);
+    let news = until(WAIT, || match other.message() {
+        ServerMsg::Thread(news) => Some(news),
+        _ => None,
+    });
+    assert_eq!(count(&home, "turns"), TURNS as i64);
+    assert_eq!(count(&home, "items"), 3 * TURNS as i64 + 1);
+    let t = other.open(news.id);
+    let last = format!("question {}", TURNS - 1);
+    assert_eq!(users(&t).last(), Some(&last.as_str()));
+    home.stop(true);
+}
