@@ -6,6 +6,7 @@ use super::pictures::{drawn, page, viewer};
 use super::shortcuts::ONE;
 use super::*;
 use crate::panel::Tab;
+use crate::picture::Zoom;
 use crate::previews::tests::{photo, png};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{Album, CallError, ErrorCode, ItemId, Look, Original, Picture, Status, Transcript};
@@ -134,7 +135,7 @@ fn zoom_and_place_stay_between_pictures_of_the_same_size(cx: &mut TestAppContext
     }
     key(cx, "right");
     assert_eq!(offset(&app, cx), Point::default());
-    assert!(!viewer(&app, cx, |v| v.real));
+    assert_eq!(viewer(&app, cx, |v| v.zoom), None);
     key(cx, "left");
     assert_eq!(offset(&app, cx), Point::default());
 }
@@ -161,7 +162,8 @@ fn real_pixels_move_with_the_wheel_the_keys_and_by_dragging(cx: &mut TestAppCont
     cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     assert_eq!(offset(&app, cx), was + point(px(-30.), px(-20.)));
-    assert!(viewer(&app, cx, |v| v.real), "that was no click");
+    let zoom = viewer(&app, cx, |v| v.zoom);
+    assert_eq!(zoom, Some(Zoom::Real), "that was no click");
     let was = offset(&app, cx);
     for (x, y) in [(-15., 0.), (0., -25.)] {
         cx.simulate_event(ScrollWheelEvent {
@@ -180,14 +182,32 @@ fn real_pixels_move_with_the_wheel_the_keys_and_by_dragging(cx: &mut TestAppCont
     let end = point(after.size.width - px(2000.), after.size.height - px(1200.));
     assert_eq!(offset(&app, cx), end);
     cx.simulate_click(at, Modifiers::none());
-    assert!(!viewer(&app, cx, |v| v.real));
+    assert_eq!(viewer(&app, cx, |v| v.zoom), Some(Zoom::Whole));
     // One that has room has nothing to zoom.
     key(cx, "escape");
     app.albums(vec![album(2, 1, vec![photo(1).into()])], vec![], cx);
     show(cx, 20_002, 0);
     assert!(place(cx, "zoom").is_none());
     key(cx, "space");
-    assert!(!viewer(&app, cx, |v| v.real));
+    assert_eq!(viewer(&app, cx, |v| v.zoom), None);
+}
+
+#[gpui::test]
+fn a_tall_page_fills_the_width_first_and_can_be_seen_whole(cx: &mut TestAppContext) {
+    let albums = vec![album(1, 1, vec![shot(1, 4000, 12_000).into()])];
+    let (app, cx) = open(cx, thread_of(albums));
+    show(cx, 10_002, 0);
+    // On the screen of the tests a point has two pixels.
+    let (wide, high) = (3152, 1250);
+    let whole = high / 3 + 1;
+    for width in [wide, 4000, whole, wide] {
+        give(&app, &page(4000, 12_000).1, cx);
+        assert_eq!(drawn(&app, cx), Some(width));
+        let shown = place(cx, "photo").unwrap().size;
+        let most = size(px(width.min(wide) as f32 / 2.), px(high as f32 / 2.));
+        assert_eq!(shown, most);
+        key(cx, "space");
+    }
 }
 
 #[gpui::test]

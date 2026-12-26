@@ -146,11 +146,11 @@ fn light(reduced: Option<&DynamicImage>, picture: &DynamicImage, bytes: usize) -
     }
 }
 
-/// For a window of this size, or with every pixel of it.
-pub fn large(file: &[u8], window: Option<(u32, u32)>) -> Result<Large, Fault> {
+/// For a window with this much room.
+pub fn large(file: &[u8], zoom: Zoom, room: (u32, u32)) -> Result<Large, Fault> {
     let mut picture = decode(file)?.picture;
     let real = (picture.width(), picture.height());
-    let (width, height) = window.map_or(real, |(w, h)| large_size(real.0, real.1, w, h));
+    let (width, height) = zoom.size(real, room);
     if (width, height) != real {
         picture = picture.resize_exact(width, height, FilterType::Triangle);
     }
@@ -196,13 +196,38 @@ pub fn small_part(width: u32, height: u32) -> (f32, f32) {
     (part(width, SMALL.0), part(height, SMALL.1))
 }
 
-/// The size in a window: all of it, never enlarged. Only the page that would become a thin strip fills the width and is
-/// higher than the window.
-pub fn large_size(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
-    let wide = fit(width, max_width).min(1.);
-    let all = wide.min(fit(height, max_height));
-    let scale = if all * 2.5 < wide { wide } else { all };
-    (scaled(width, scale), scaled(height, scale))
+/// How a window shows a picture. None of them enlarges it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zoom {
+    /// All of it at once.
+    Whole,
+    /// It can be higher than the window.
+    Width,
+    /// Every pixel of it.
+    Real,
+}
+
+impl Zoom {
+    pub fn size(self, (width, height): (u32, u32), room: (u32, u32)) -> (u32, u32) {
+        let wide = fit(width, room.0).min(1.);
+        let scale = match self {
+            Self::Whole => wide.min(fit(height, room.1)),
+            Self::Width => wide,
+            Self::Real => 1.,
+        };
+        (scaled(width, scale), scaled(height, scale))
+    }
+}
+
+/// Those that differ, and the one to begin with. A page that all at once would be a thin strip fills the width at first.
+pub fn zooms(picture: (u32, u32), room: (u32, u32)) -> Vec<Zoom> {
+    let width = |zoom: Zoom| zoom.size(picture, room).0;
+    let mut zooms = match width(Zoom::Whole) * 5 < width(Zoom::Width) * 2 {
+        true => vec![Zoom::Width, Zoom::Real, Zoom::Whole],
+        false => vec![Zoom::Whole, Zoom::Real],
+    };
+    zooms.dedup_by_key(|zoom| zoom.size(picture, room));
+    zooms
 }
 
 fn small_scale(width: u32, height: u32) -> f64 {

@@ -141,8 +141,8 @@ impl Shell {
         };
         let cursor = match &viewer.drag {
             Some(drag) if drag.moved => CursorStyle::ClosedHand,
-            _ if viewer.is_real(space) => CursorStyle::OpenHand,
-            _ if viewer.can_zoom(space) => CursorStyle::PointingHand,
+            _ if width > wide || height > high => CursorStyle::OpenHand,
+            _ if viewer.next_zoom(space).is_some() => CursorStyle::PointingHand,
             _ => CursorStyle::Arrow,
         };
         surface
@@ -212,10 +212,12 @@ impl Shell {
             .figures()
             .text_color(p.text_2)
             .child(number.clone());
-        let zoom = viewer.can_zoom(space).then(|| {
-            let label = match viewer.is_real(space) {
-                true => "Whole picture",
-                false => "Real pixels",
+        let zoom = viewer.next_zoom(space).map(|next| {
+            let real = viewer.size().map(|size| next.size(size, space)) == viewer.size();
+            let label = match next {
+                _ if real => "Real pixels",
+                Zoom::Width => "Whole width",
+                _ => "Whole picture",
             };
             button("zoom", label.into(), "Space")
                 .on_click(cx.listener(|s, _, window, cx| s.zoom(None, window, cx)))

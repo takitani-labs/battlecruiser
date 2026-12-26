@@ -6,7 +6,7 @@ mod view;
 use super::dialog::Dialog;
 use super::*;
 use crate::clipboard;
-use crate::picture::{self, Large, large_size};
+use crate::picture::{self, Large, Zoom, zooms};
 use crate::previews::{self, Photo, View, refused};
 use crate::shots::{Shot, of_thread};
 use crate::store::{CallFailed, Conversation, ConversationEvent};
@@ -28,8 +28,8 @@ pub(super) struct Viewer {
     pub at: usize,
     /// Of the thread that they are from.
     _news: Option<Subscription>,
-    /// Every pixel of the picture, where that is more than the window has.
-    pub real: bool,
+    /// What somebody chose. Without that, or where it makes no difference, it is the first of `zooms`.
+    pub zoom: Option<Zoom>,
     pub scroll: ScrollHandle,
     /// What it showed last, the newest first.
     made: Vec<Made>,
@@ -47,9 +47,8 @@ struct Made {
     id: PictureId,
     file: Arc<Vec<u8>>,
     size: (u32, u32),
-    /// With the space that it was made for.
-    whole: Option<((u32, u32), Large)>,
-    real: Option<Large>,
+    /// One of each at the most.
+    larges: Vec<(Zoom, Large)>,
 }
 
 struct Drag {
@@ -61,9 +60,14 @@ struct Drag {
 
 impl Made {
     fn pixels(&self) -> u64 {
-        let whole = self.whole.as_ref().map(|(_, large)| large);
-        let all = whole.into_iter().chain(&self.real);
-        all.map(|l| u64::from(l.width) * u64::from(l.height)).sum()
+        let all = self.larges.iter();
+        all.map(|(_, l)| u64::from(l.width) * u64::from(l.height))
+            .sum()
+    }
+
+    fn large(&self, zoom: Zoom) -> Option<&Large> {
+        let large = self.larges.iter().find(|(of, _)| *of == zoom);
+        large.map(|(_, large)| large)
     }
 }
 
@@ -89,46 +93,42 @@ impl Viewer {
         size.filter(|(width, height)| *width > 0 && *height > 0)
     }
 
-    fn whole(&self, space: (u32, u32)) -> Option<(u32, u32)> {
-        let (width, height) = self.size()?;
-        Some(large_size(width, height, space.0, space.1))
-    }
-
     /// Also while it is on its way.
     fn has_picture(&self) -> bool {
         self.shot().look.kept.is_ok() && self.trouble.is_none()
     }
 
-    fn can_zoom(&self, space: (u32, u32)) -> bool {
-        self.has_picture() && self.whole(space) != self.size()
+    fn zooms(&self, space: (u32, u32)) -> Vec<Zoom> {
+        self.size().map_or(vec![], |size| zooms(size, space))
     }
 
-    fn is_real(&self, space: (u32, u32)) -> bool {
-        self.real && self.can_zoom(space)
+    fn zoom(&self, space: (u32, u32)) -> Zoom {
+        let zooms = self.zooms(space);
+        let chosen = self.zoom.filter(|zoom| zooms.contains(zoom));
+        chosen.or(zooms.first().copied()).unwrap_or(Zoom::Whole)
+    }
+
+    /// What a key and a click change to.
+    fn next_zoom(&self, space: (u32, u32)) -> Option<Zoom> {
+        let (now, zooms) = (self.zoom(space), self.zooms(space));
+        let at = zooms.iter().position(|zoom| *zoom == now)?;
+        let next = zooms.get(at + 1).or(zooms.first()).copied();
+        next.filter(|next| *next != now && self.has_picture())
     }
 
     /// The size on the screen, in its pixels.
     fn shown(&self, space: (u32, u32)) -> Option<(u32, u32)> {
-        match self.is_real(space) {
-            true => self.size(),
-            false => self.whole(space),
-        }
+        Some(self.zoom(space).size(self.size()?, space))
     }
 
     /// What there is to draw. While the window changes its size, that is the last one, stretched.
     pub fn sharp(&self, space: (u32, u32)) -> Option<&Large> {
-        let made = self.made()?;
-        match self.is_real(space) {
-            true => made.real.as_ref(),
-            false => made.whole.as_ref().map(|(_, large)| large),
-        }
+        self.made()?.large(self.zoom(space))
     }
 
     fn is_ready(&self, space: (u32, u32)) -> bool {
-        self.made().is_some_and(|made| match self.is_real(space) {
-            true => made.real.is_some(),
-            false => made.whole.as_ref().is_some_and(|(of, _)| *of == space),
-        })
+        let sharp = self.sharp(space).map(|large| (large.width, large.height));
+        sharp.is_some() && sharp == self.shown(space)
     }
 
     /// To another picture. Between two of the same size the eye stays where it is.
@@ -141,7 +141,7 @@ impl Viewer {
         self.copying = None;
         self.copied = None;
         if before.is_none() || self.size() != before {
-            self.real = false;
+            self.zoom = None;
             self.scroll.set_offset(Point::default());
         }
         let id = self.id();
@@ -154,7 +154,7 @@ impl Viewer {
         &mut self,
         id: PictureId,
         file: Arc<Vec<u8>>,
-        space: Option<(u32, u32)>,
+        zoom: Zoom,
         large: Large,
         window: &mut Window,
         cx: &mut App,
@@ -164,14 +164,11 @@ impl Viewer {
             id,
             file,
             size: large.real,
-            whole: None,
-            real: None,
+            larges: vec![],
         });
-        let before = match space {
-            Some(space) => (made.whole.replace((space, large))).map(|(_, large)| large),
-            None => made.real.replace(large),
-        };
-        forget(before, window, cx);
+        let same = made.larges.iter().position(|(of, _)| *of == zoom);
+        forget(same.map(|at| made.larges.swap_remove(at)), window, cx);
+        made.larges.push((zoom, large));
         self.made.insert(0, made);
         let mut held = 0;
         let few = self.made.iter().take_while(|made| {
@@ -180,16 +177,14 @@ impl Viewer {
         });
         let few = few.count().max(1);
         for made in self.made.split_off(few) {
-            forget(made.whole.map(|(_, large)| large), window, cx);
-            forget(made.real, window, cx);
+            forget(made.larges, window, cx);
         }
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut App) {
         self.loading = None;
         for made in self.made.drain(..) {
-            forget(made.whole.map(|(_, large)| large), window, cx);
-            forget(made.real, window, cx);
+            forget(made.larges, window, cx);
         }
     }
 
@@ -222,8 +217,8 @@ impl Viewer {
     }
 }
 
-fn forget(large: Option<Large>, window: &mut Window, cx: &mut App) {
-    for slice in large.into_iter().flat_map(|large| large.slices) {
+fn forget(larges: impl IntoIterator<Item = (Zoom, Large)>, window: &mut Window, cx: &mut App) {
+    for slice in larges.into_iter().flat_map(|(_, large)| large.slices) {
         cx.drop_image(slice.image, Some(window));
     }
 }
@@ -275,7 +270,7 @@ impl Shell {
             shots,
             at,
             _news: news,
-            real: false,
+            zoom: None,
             scroll: ScrollHandle::new(),
             made: vec![],
             loading: None,
@@ -347,13 +342,16 @@ impl Shell {
         }
     }
 
-    /// Between all of it and its real pixels. What is at this place stays there.
+    /// To the next way of showing it. What is at this place stays there.
     fn zoom(&mut self, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         let space = space(window);
         let scale = window.scale_factor();
         let middle = window.viewport_size() - gpui::size(px(0.), px(CAPTION));
         let middle = point(middle.width / 2., middle.height / 2.);
-        let Some(viewer) = self.viewer().filter(|viewer| viewer.can_zoom(space)) else {
+        let Some(viewer) = self.viewer() else {
+            return;
+        };
+        let Some(next) = viewer.next_zoom(space) else {
             return;
         };
         let at = at.unwrap_or(middle);
@@ -371,7 +369,7 @@ impl Shell {
         let (corner, width, height) = place(viewer.shown(space));
         let inside = at - corner - viewer.scroll.offset();
         let part = (f32::from(inside.x) / width, f32::from(inside.y) / height);
-        viewer.real = !viewer.real;
+        viewer.zoom = Some(next);
         let (corner, width, height) = place(viewer.shown(space));
         // Drawing it moves it to where it can be.
         viewer.scroll.set_offset(point(
@@ -401,13 +399,13 @@ impl Shell {
             return;
         };
         let id = photo.picture.id;
-        let to = (!viewer.is_real(space)).then_some(space);
+        let zoom = viewer.zoom(space);
         let file = previews::file(&self.store, photo, false, cx);
         let decoding = viewer.decoding.clone();
         let task = cx.background_spawn(async move {
             let file = file.await?;
             let _turn = decoding.lock().await;
-            let large = picture::large(&file, to);
+            let large = picture::large(&file, zoom, space);
             Ok((large.map_err(|fault| refused(fault.says()))?, file))
         });
         viewer.loading = Some(cx.spawn_in(window, async move |this, cx| {
@@ -416,7 +414,7 @@ impl Shell {
                 if let Some(viewer) = this.viewer() {
                     viewer.loading = None;
                     match result {
-                        Ok((large, file)) => viewer.keep(id, file, to, large, window, cx),
+                        Ok((large, file)) => viewer.keep(id, file, zoom, large, window, cx),
                         Err(error) => viewer.trouble = Some(error),
                     }
                     cx.notify();

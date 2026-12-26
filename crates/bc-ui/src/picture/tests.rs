@@ -193,7 +193,7 @@ fn a_file_that_makes_the_decoder_panic_is_damaged() {
         .unwrap();
     assert_eq!(check(file.clone()).err().unwrap(), Fault::Broken.advises());
     assert_eq!(small(&file, true).err(), Some(Fault::Broken));
-    assert_eq!(large(&file, None).err(), Some(Fault::Broken));
+    assert_eq!(large(&file, Zoom::Real, (1, 1)).err(), Some(Fault::Broken));
 }
 
 /// A fax in a TIFF, one pixel large.
@@ -327,10 +327,12 @@ fn sizes_in_a_window() {
         ((10_000, 20), (2000, 4)),
         ((0, 0), (1, 1)),
     ] {
-        assert_eq!(large_size(picture.0, picture.1, 2000, 1200), shown);
+        let room = (2000, 1200);
+        assert_eq!(zooms(picture, room)[0].size(picture, room), shown);
     }
-    let window = Some((500, 500));
-    let long = large(&png(&RgbImage::new(20, 10_000)).unwrap(), window).unwrap();
+    let room = (500, 500);
+    let long = png(&RgbImage::new(20, 10_000)).unwrap();
+    let long = large(&long, Zoom::Width, room).unwrap();
     assert_eq!((long.width, long.height), (20, 10_000));
     let slices: Vec<_> = long.slices.iter().map(|s| (s.y, size(&s.image))).collect();
     assert_eq!(
@@ -338,19 +340,38 @@ fn sizes_in_a_window() {
         [(0, (20, 4096)), (4096, (20, 4096)), (8192, (20, 1808))]
     );
     let file = png(&flag(1000, 500).to_rgb8()).unwrap();
-    let wide = large(&file, window).unwrap();
+    let wide = large(&file, Zoom::Whole, room).unwrap();
     assert_eq!((wide.width, wide.height, wide.slices.len()), (500, 250, 1));
     assert_eq!(wide.real, (1000, 500));
     assert_eq!(drawn(&wide.slices[0].image, 5, 5), [0, 0, 255, 255]);
-    let real = large(&file, None).unwrap();
+    let real = large(&file, Zoom::Real, (1, 1)).unwrap();
     assert_eq!((real.width, real.height), (1000, 500));
+}
+
+#[test]
+fn whatever_a_window_cuts_off_can_be_seen_whole() {
+    use Zoom::{Real, Whole, Width};
+    let room = (881, 601);
+    for (picture, ways) in [
+        ((800, 600), &[Whole][..]),
+        ((1600, 1000), &[Whole, Real]),
+        // The screen of a phone, and one with more pixels.
+        ((780, 1688), &[Width, Whole]),
+        ((1170, 2532), &[Width, Real, Whole]),
+        ((10_000, 20), &[Whole, Real]),
+    ] {
+        assert_eq!(zooms(picture, room), ways, "{picture:?}");
+    }
+    assert_eq!(Whole.size((780, 1688), room), (278, 601));
+    assert_eq!(Width.size((1170, 2532), room), (881, 1907));
+    assert_eq!(Real.size((1170, 2532), room), (1170, 2532));
 }
 
 /// The graphics card takes no side of more than 16,384 pixels, whichever side it is.
 #[test]
 fn every_real_pixel_is_in_one_slice() {
     let picture = RgbImage::from_fn(9000, 4200, |x, y| Rgb([(x / 40) as u8, (y / 20) as u8, 7]));
-    let real = large(&png(&picture).unwrap(), None).unwrap();
+    let real = large(&png(&picture).unwrap(), Zoom::Real, (1, 1)).unwrap();
     let mut pixels = 0;
     for slice in &real.slices {
         let (width, height) = size(&slice.image);
@@ -399,7 +420,7 @@ fn others_can_paste_a_png() {
 #[test]
 fn a_strange_file_says_what_is_wrong_with_it() {
     let side = encoded(&image::GrayImage::new(30_000, 1).into(), ImageFormat::Png);
-    let sides = [large(&side, None), large(&side, Some((900, 700)))];
+    let sides = [Zoom::Real, Zoom::Whole].map(|zoom| large(&side, zoom, (900, 700)));
     assert_eq!(sides.map(|l| l.unwrap().real), [(30_000, 1); 2]);
     let lies = |width: u32, height: u32| {
         let mut file = encoded(&flag(10, 10), ImageFormat::Png);
@@ -427,7 +448,11 @@ fn a_strange_file_says_what_is_wrong_with_it() {
     ] {
         let start = String::from_utf8_lossy(&file[..file.len().min(12)]).into_owned();
         assert_eq!(small(&file, true).err(), Some(fault), "{start}");
-        assert_eq!(large(&file, None).err(), Some(fault), "{start}");
+        assert_eq!(
+            large(&file, Zoom::Real, (1, 1)).err(),
+            Some(fault),
+            "{start}"
+        );
     }
 }
 
