@@ -34,6 +34,10 @@ pub const PROTO: u32 = 10;
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
 
+/// A window that does not read this much stands still, and the daemon ends the connection with the next message. One
+/// picture must not fill it, and whoever wants several asks for no more at once than fit.
+pub const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
+
 /// The largest picture that the daemon keeps.
 pub const MAX_PICTURE_BYTES: usize = 20 * 1000 * 1000;
 

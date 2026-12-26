@@ -10,9 +10,11 @@ use bc_proto::{
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::time::Duration;
+
+mod pictures;
 
 /// While messages keep coming they are applied together this often. The first one after a pause is applied at once.
 const BEAT: Duration = Duration::from_millis(8);
@@ -43,6 +45,8 @@ pub struct Store {
 
     send: Option<Sender<Vec<u8>>>,
     waiting: BTreeMap<u64, Waiting>,
+    /// They are asked for as soon as there is room.
+    wanted: VecDeque<pictures::Wanted>,
     last_call: u64,
     restart: Sender<()>,
     _link: Task<()>,
@@ -92,6 +96,8 @@ enum Waiting {
     Older(ThreadId),
     Draft(Place, fn(Answered) -> DraftNews),
     Caller(Sender<Answered>),
+    /// How many bytes the answer has at most.
+    Picture(u64, Sender<Answered>),
 }
 
 pub type Answered = Result<Reply, CallFailed>;
@@ -168,6 +174,7 @@ impl Store {
             log: None,
             send: None,
             waiting: BTreeMap::new(),
+            wanted: VecDeque::new(),
             last_call: 0,
             restart,
             _link: link,
@@ -414,6 +421,7 @@ impl Store {
                 }
                 Event::Down(down) => {
                     self.send = None;
+                    self.wanted.clear();
                     self.link = Link::Down(down);
                     // A new connection asks for the rest again.
                     for waiting in std::mem::take(&mut self.waiting).into_values() {
@@ -422,7 +430,7 @@ impl Store {
                                 let news = news(Err(CallFailed::Unanswered));
                                 cx.emit(StoreEvent::Draft(place, Box::new(news)));
                             }
-                            Waiting::Caller(tell) => {
+                            Waiting::Caller(tell) | Waiting::Picture(_, tell) => {
                                 let _ = tell.try_send(Err(CallFailed::Unanswered));
                             }
                             Waiting::Watch
@@ -573,6 +581,10 @@ impl Store {
                     }
                     (Waiting::Caller(tell), result) => {
                         let _ = tell.try_send(result.map_err(CallFailed::Refused));
+                    }
+                    (Waiting::Picture(_, tell), result) => {
+                        let _ = tell.try_send(result.map_err(CallFailed::Refused));
+                        self.ask_for_pictures();
                     }
                     (
                         Waiting::Watch

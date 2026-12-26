@@ -10,8 +10,8 @@ use crate::{agent, db, folders, phone, recent, sessions, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, CallError, ErrorCode, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply,
-    ServerMsg, ThreadId, encode, home,
+    Account, AccountId, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, Reply, ServerMsg,
+    ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -25,10 +25,6 @@ use tokio::runtime::Handle;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
-
-/// A window that does not read this much stands still. One picture must not fill it: the next message would end the
-/// connection.
-pub const MAX_QUEUED: usize = 2 * MAX_CALL_BYTES;
 
 pub type Sender = mpsc::Sender<Incoming>;
 pub type Engines = Arc<Vec<Box<dyn Engine>>>;
