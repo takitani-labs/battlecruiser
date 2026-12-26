@@ -305,6 +305,7 @@ fn past(session: &Session, running: &HashSet<String>) -> Option<Past> {
             .unwrap_or_default(),
         folder: read.moved.or(read.folder).or(read.around),
         last: session.last,
+        bytes: session.size,
         person: read.person || !read.program,
         running: running.contains(&session.id),
         homes: session.homes.clone(),

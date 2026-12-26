@@ -8,7 +8,7 @@ use std::sync::Arc;
 const LONG: usize = 700 * 1024;
 
 /// Has two sessions of 5,000 short pieces of text and then ten long ones. The second one breaks off. Another account has
-/// the third one.
+/// the third one. The fourth one is larger than any disk.
 struct Old(PathBuf);
 
 fn account(name: &str, present: bool) -> Account {
@@ -46,11 +46,12 @@ impl Engine for Old {
     }
 
     fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
-        let past = ["1", "2", "3"].map(|id| Past {
+        let past = ["1", "2", "3", "4"].map(|id| Past {
             id: id.into(),
             title: String::new(),
             folder: Some(self.0.clone()),
             last: 0,
+            bytes: if id == "4" { u64::MAX } else { 5 << 20 },
             person: true,
             running: false,
             homes: vec![if id == "3" { "/two" } else { "/one" }.into()],
@@ -96,7 +97,8 @@ fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
     let folder = tempfile::tempdir().unwrap();
     let engines = engines(folder.path());
     let parts = RefCell::new(vec![]);
-    let over = read(&engines, &[account("one", true)], None, id, |news| {
+    let accounts = [account("one", true)];
+    let over = read(&engines, &accounts, None, id, folder.path(), |news| {
         if let News::Told(part, more) = news {
             let bytes = part.iter().map(|(_, event)| size(event)).sum();
             parts.borrow_mut().push((part.len(), bytes));
@@ -132,6 +134,20 @@ fn a_conversation_that_breaks_off_is_an_error() {
 }
 
 #[test]
+fn a_session_that_does_not_fit_on_the_disk_is_refused_before_anything_is_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let engines = engines(folder.path());
+    let accounts = [account("one", true)];
+    let over = read(&engines, &accounts, None, "4", folder.path(), |_| panic!());
+    let error = over.unwrap().unwrap_err();
+    assert!(
+        error.message.starts_with("The disk is almost full."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
 fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     let folder = tempfile::tempdir().unwrap();
     let engines = engines(folder.path());
@@ -146,19 +162,20 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     assert_eq!(listed(&[], &[]), []);
     assert_eq!(
         listed(std::slice::from_ref(&one), &["1"]),
-        [found("2", None)]
+        [found("2", None), found("4", None)]
     );
     let other = Account {
         engine: "new".into(),
         ..account("two", true)
     };
-    assert_eq!(listed(&[one.clone(), other], &["1", "2"]), []);
+    assert_eq!(listed(&[one.clone(), other], &["1", "2", "4"]), []);
     assert_eq!(
-        listed(&[one, two], &["1"]),
+        listed(&[one, two], &["1", "4"]),
         [found("2", None), found("3", gone)]
     );
     // Who picks it all the same hears the same as for one that nobody has.
-    let error = read(&engines, &[account("one", true)], None, "3", |_| panic!());
+    let accounts = [account("one", true)];
+    let error = read(&engines, &accounts, None, "3", folder.path(), |_| panic!());
     let error = error.unwrap().unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
     folder.close().unwrap();

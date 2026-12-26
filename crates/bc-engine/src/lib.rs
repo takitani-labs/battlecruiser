@@ -81,6 +81,8 @@ pub struct Past {
     pub folder: Option<PathBuf>,
     /// When it was last written to.
     pub last: Millis,
+    /// On the disk.
+    pub bytes: u64,
     /// Somebody wrote in it, and not only a program.
     pub person: bool,
     /// An agent has it open now.

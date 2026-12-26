@@ -371,12 +371,15 @@ impl Hub {
             }
             Out::Continue(id, accounts) => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
+                let dir = self.scratch.clone();
                 self.rt.spawn(async move {
                     let (hub, session) = (tx.clone(), id.clone());
                     let read = tokio::task::spawn_blocking(move || {
-                        sessions::read(&engines, &accounts, person().as_deref(), &session, |news| {
+                        let tell = |news| {
                             let _ = hub.blocking_send(Input::Past(session.clone(), news).into());
-                        })
+                        };
+                        let person = person();
+                        sessions::read(&engines, &accounts, person.as_deref(), &session, &dir, tell)
                     });
                     // What an engine makes of a file can panic.
                     let over = read.await.unwrap_or(Some(Err(error(ErrorCode::Internal))));

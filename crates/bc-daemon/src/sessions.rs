@@ -13,6 +13,8 @@ use tokio::sync::oneshot;
 /// So much comes at once: others wait for the daemon meanwhile.
 const EVENTS: usize = 256;
 const BYTES: usize = 1024 * 1024;
+/// So much has to stay free besides: the daemon writes for other threads meanwhile, and everything twice for a while.
+const SPARE: u64 = 16 * 1024 * 1024;
 
 fn homes(accounts: &[Account], engine: &dyn Engine) -> Vec<PathBuf> {
     let accounts = accounts.iter().filter(|a| a.engine == engine.name());
@@ -55,21 +57,33 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
         .collect()
 }
 
-/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more.
+/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. The thread
+/// goes to the disk of `dir`.
 pub fn read(
     engines: &Engines,
     accounts: &[Account],
     person: Option<&Path>,
     id: &str,
+    dir: &Path,
     tell: impl Fn(News),
 ) -> Option<Result<(), CallError>> {
-    let (found, told) = match find(engines, accounts, person, id) {
+    let (found, bytes, told) = match find(engines, accounts, person, id) {
         Ok(found) => found,
         Err(error) => return Some(Err(error)),
     };
     let mut told = told.peekable();
     if told.peek().is_none() {
         let message = "Nobody said anything in this session.".into();
+        let code = ErrorCode::Internal;
+        return Some(Err(CallError { code, message }));
+    }
+    // A thread takes less than the file that it is made of. The daemon ends when the disk is full.
+    let need = bytes.saturating_add(SPARE);
+    if free(dir).is_some_and(|free| free < need) {
+        let message = format!(
+            "The disk is almost full. To continue this session, {} MB have to be free.",
+            need.div_ceil(1_000_000)
+        );
         let code = ErrorCode::Internal;
         return Some(Err(CallError { code, message }));
     }
@@ -105,7 +119,7 @@ fn find(
     accounts: &[Account],
     person: Option<&Path>,
     id: &str,
-) -> Result<(Found, Told), CallError> {
+) -> Result<(Found, u64, Told), CallError> {
     let found = engines.iter().find_map(|engine| {
         let told = engine.tell(&homes(accounts, &**engine), person, id);
         Some((engine.name(), told.transpose()?))
@@ -131,7 +145,12 @@ fn find(
         title: past.title,
         homes: past.homes,
     };
-    Ok((found, told))
+    Ok((found, past.bytes, told))
+}
+
+fn free(dir: &Path) -> Option<u64> {
+    let disk = rustix::fs::statvfs(dir).ok()?;
+    Some(disk.f_bavail.saturating_mul(disk.f_frsize))
 }
 
 fn unreadable(why: &io::Error) -> CallError {
