@@ -2,7 +2,7 @@ use super::accounts::Accounts;
 use super::add_project::AddProject;
 use super::folders::Finder;
 use super::phone::PhoneView;
-use super::sessions::{self, Sessions};
+use super::sessions::{self, Next, Sessions};
 use super::*;
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
@@ -255,12 +255,19 @@ impl Shell {
         self.present(Dialog::Add(add, sub), window, cx);
     }
 
-    /// To go on with one that an agent has on disk.
+    /// To go on with one that an agent has on disk. Nobody reads them before the person chose an account.
     pub(super) fn sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        if store.accounts().any(|a| a.present) && !store.accounts().any(|a| a.in_use()) {
+            return self.choose_accounts(window, cx);
+        }
         let sessions = cx.new(|cx| Sessions::new(self.store.clone(), window, cx));
-        let sub = cx.subscribe_in(&sessions, window, |this, _, id: &ThreadId, window, cx| {
-            this.layer = None;
-            this.open(Showing::Thread(*id), window, cx);
+        let sub = cx.subscribe_in(&sessions, window, |this, _, next, window, cx| match next {
+            Next::Thread(id) => {
+                this.layer = None;
+                this.open(Showing::Thread(*id), window, cx);
+            }
+            Next::Accounts => this.choose_accounts(window, cx),
         });
         self.present(Dialog::Sessions(sessions, sub), window, cx);
     }

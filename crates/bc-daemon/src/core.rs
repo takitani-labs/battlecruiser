@@ -94,9 +94,9 @@ pub enum Out {
     Control(ThreadId, Control),
     List(Token, String),
     Recent(Token, Homes),
-    /// Those that threads have, and the homes of the accounts.
-    Sessions(Token, HashSet<String>, HashSet<PathBuf>),
-    Continue(String),
+    /// Of these accounts, without those that threads have.
+    Sessions(Token, Vec<Account>, HashSet<String>),
+    Continue(String, Vec<Account>),
     /// For the next part of a session. Whoever waited while this one was stored comes first.
     Room(oneshot::Sender<()>),
     Add(Token, String),
@@ -409,7 +409,7 @@ impl Core {
             Input::Stop(client, false) if self.next_program.is_some() => {
                 self.send(client.into_iter().collect(), ServerMsg::Stopping);
                 self.next_program = None;
-                self.deadline = true;
+                self.end_now();
             }
             Input::Stop(client, if_idle) => {
                 if if_idle && self.interrupted() > 0 {
@@ -431,7 +431,7 @@ impl Core {
                     }
                 }
             }
-            Input::Deadline => self.deadline = true,
+            Input::Deadline => self.end_now(),
             _ => {}
         }
         Ok(())
@@ -485,7 +485,8 @@ impl Core {
     }
     pub fn finished(&self) -> bool {
         let mut agents = self.active.keys();
-        let ended = self.starting.is_empty() && agents.all(|id| self.left.contains_key(id));
+        let begun = self.starting.is_empty() && self.arriving.is_empty();
+        let ended = begun && agents.all(|id| self.left.contains_key(id));
         self.stopping && (ended || self.deadline)
     }
 

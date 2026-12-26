@@ -134,7 +134,8 @@ fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     let folder = person.path().join(".claude/projects/-home-dev-demo");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{ID}.jsonl")), file).unwrap();
-    let told = Claude.tell(person.path(), ID).unwrap();
+    let homes = [person.path().join(".claude")];
+    let told = Claude.tell(&homes, None, ID).unwrap();
     before_the_end(told.map_or(vec![], |(_, told)| told.map(Result::unwrap).collect()))
 }
 
@@ -400,7 +401,8 @@ fn a_file_that_gets_shorter_while_it_is_read_is_an_error_and_not_the_end() {
     fs::create_dir_all(&folder).unwrap();
     let path = folder.join(format!("{ID}.jsonl"));
     fs::write(&path, rows.bytes()).unwrap();
-    let (_, told) = Claude.tell(person.path(), ID).unwrap().unwrap();
+    let homes = [person.path().join(".claude")];
+    let (_, told) = Claude.tell(&homes, None, ID).unwrap().unwrap();
     let file = fs::File::options().write(true).open(&path).unwrap();
     file.set_len(rows.bytes().len() as u64 - 1).unwrap();
     let told: Vec<_> = told.collect();

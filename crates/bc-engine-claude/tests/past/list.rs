@@ -31,8 +31,16 @@ impl Person {
         path
     }
 
+    fn homes(&self) -> Vec<PathBuf> {
+        let mut homes = vec![self.path(".claude")];
+        if let Ok(profiles) = fs::read_dir(self.path(".claude-profiles")) {
+            homes.extend(profiles.map(|entry| entry.unwrap().path()));
+        }
+        homes
+    }
+
     fn list(&self) -> Vec<Past> {
-        Claude.past(self.0.path())
+        Claude.past(&self.homes())
     }
 }
 
@@ -106,6 +114,22 @@ fn every_session_is_there_once_and_its_accounts_are_known() {
         (&id(2), vec!["alone".into()])
     );
     assert_eq!(list[0].last, 1_699_999_999_000);
+}
+
+#[test]
+fn only_the_homes_that_were_named_are_read() {
+    let person = Person::new();
+    person.write(".claude-profiles/work/projects/-p", 1, &talk().bytes());
+    person.write(".claude-profiles/other/projects/-p", 2, &talk().bytes());
+    let work = [person.path(".claude-profiles/work")];
+    let ids = |homes: &[PathBuf]| -> Vec<_> {
+        let past = Claude.past(homes).into_iter();
+        past.map(|p| (p.id, p.homes)).collect()
+    };
+    assert_eq!(ids(&work), [(id(1), work.to_vec())]);
+    assert_eq!(ids(&[]), []);
+    let tell = |n| Claude.tell(&work, None, &id(n)).unwrap();
+    assert!(tell(1).is_some() && tell(2).is_none());
 }
 
 #[test]
@@ -282,7 +306,7 @@ fn a_session_is_found_by_its_id_and_nothing_else_is() {
     let person = Person::new();
     person.write(DEMO, 1, &talk().bytes());
     person.write(".claude/projects", 2, &talk().bytes());
-    let tell = |id: &str| Claude.tell(person.0.path(), id).unwrap();
+    let tell = |id: &str| Claude.tell(&person.homes(), None, id).unwrap();
     let (past, told) = tell(&id(1)).unwrap();
     assert_eq!(past, person.list()[0]);
     assert_eq!(told.count(), 5);

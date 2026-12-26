@@ -26,9 +26,9 @@ pub(crate) struct Session {
 }
 
 /// Every session file, each once: profiles share them by links. What a subagent or a workflow did lies deeper.
-fn sessions(person: &Path, only: Option<&str>) -> Vec<Session> {
+fn sessions(homes: &[PathBuf], only: Option<&str>) -> Vec<Session> {
     let mut found: HashMap<(u64, u64), Session> = HashMap::new();
-    for (projects, homes) in projects(person) {
+    for (projects, homes) in projects(homes) {
         for folder in entries(&projects) {
             let files = match only {
                 Some(id) => vec![folder.join(format!("{id}.jsonl"))],
@@ -65,17 +65,11 @@ fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     entries.map(|entry| entry.path())
 }
 
-fn homes(person: &Path) -> Vec<PathBuf> {
-    let mut homes: Vec<_> = entries(&person.join(".claude-profiles")).collect();
-    homes.push(person.join(".claude"));
-    homes
-}
-
-fn projects(person: &Path) -> HashMap<PathBuf, Vec<PathBuf>> {
+fn projects(homes: &[PathBuf]) -> HashMap<PathBuf, Vec<PathBuf>> {
     let mut projects: HashMap<_, Vec<_>> = HashMap::new();
-    for home in homes(person) {
+    for home in homes {
         if let Ok(path) = home.join("projects").canonicalize() {
-            projects.entry(path).or_default().push(home);
+            projects.entry(path).or_default().push(home.clone());
         }
     }
     projects
@@ -101,9 +95,9 @@ fn written(file: &Metadata) -> Millis {
     file.mtime().saturating_mul(1000).saturating_add(nanos)
 }
 
-pub(crate) fn list(person: &Path) -> Vec<Past> {
-    let sessions = sessions(person, None);
-    let running = running(person);
+pub(crate) fn list(homes: &[PathBuf]) -> Vec<Past> {
+    let sessions = sessions(homes, None);
+    let running = running(homes);
     let workers = thread::available_parallelism().map_or(1, |n| n.get().min(8));
     let part = sessions.len().div_ceil(workers).max(1);
     let read = |session: &Session| past(session, &running);
@@ -119,17 +113,17 @@ pub(crate) fn list(person: &Path) -> Vec<Past> {
     })
 }
 
-pub(crate) fn find(person: &Path, id: &str) -> Option<(PathBuf, Past)> {
+pub(crate) fn find(homes: &[PathBuf], id: &str) -> Option<(PathBuf, Past)> {
     if !is_id(id) {
         return None;
     }
-    let session = sessions(person, Some(id)).pop()?;
-    let past = past(&session, &running(person))?;
+    let session = sessions(homes, Some(id)).pop()?;
+    let past = past(&session, &running(homes))?;
     Some((session.path, past))
 }
 
 /// The sessions that a process has open.
-fn running(person: &Path) -> HashSet<String> {
+fn running(homes: &[PathBuf]) -> HashSet<String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Open {
@@ -137,10 +131,7 @@ fn running(person: &Path) -> HashSet<String> {
         proc_start: Value,
     }
     let mut open = HashSet::new();
-    for path in homes(person)
-        .iter()
-        .flat_map(|h| entries(&h.join("sessions")))
-    {
+    for path in homes.iter().flat_map(|h| entries(&h.join("sessions"))) {
         let name = path.file_name().and_then(|s| s.to_str());
         let pid = name.and_then(|s| s.strip_suffix(".json"));
         let Some(pid) = pid.and_then(|s| s.parse::<u32>().ok()) else {

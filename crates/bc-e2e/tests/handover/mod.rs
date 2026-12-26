@@ -4,6 +4,8 @@ use bc_proto::*;
 use std::fs;
 use std::path::Path;
 
+mod past;
+
 fn daemon() -> &'static Path {
     Path::new(DAEMON)
 }

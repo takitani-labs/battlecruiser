@@ -83,7 +83,7 @@ impl Core {
                 session: session.clone(),
             },
         );
-        assert!(matches!(&out[..], [Out::Continue(asked)] if *asked == session));
+        assert!(matches!(&out[..], [Out::Continue(asked, _)] if *asked == session));
         let out = self.all_of(&session, &["/one", "/two"], conversation());
         let Reply::Thread(thread) = reply(out, 1).unwrap() else {
             panic!();
@@ -224,10 +224,7 @@ fn a_session_goes_into_one_thread_until_that_has_its_own_copy() {
         session: "old".into(),
     };
     let taken = |out: Vec<Out>| match &out[..] {
-        [Out::Sessions(_, taken, homes)] => {
-            assert_eq!(*homes, ["/one", "/two"].map(PathBuf::from).into());
-            taken.iter().cloned().collect::<Vec<_>>()
-        }
+        [Out::Sessions(_, _, taken)] => taken.iter().cloned().collect::<Vec<_>>(),
         _ => panic!(),
     };
     assert_eq!(c.call_as(1, session()).len(), 1);
@@ -519,19 +516,119 @@ fn a_session_that_cannot_be_read_leaves_no_thread() {
     assert_eq!(c.rows(), [0; 5]);
     c.continues("old");
     assert_eq!(c.shell().threads.len(), 1);
+}
 
-    let (more, mut room) = oneshot::channel();
-    c.call_as(
-        1,
-        Call::Continue {
-            session: "x".into(),
-        },
-    );
-    c.hear("x", found(&["/one"]));
-    c.apply(Input::Stop(None, false));
-    let out = c.hear("x", News::Told(conversation(), more));
-    assert_eq!(reply(out, 1).unwrap_err().code, ErrorCode::Stopping);
+#[test]
+fn only_accounts_that_were_chosen_are_read_and_only_one_in_use_goes_on() {
+    let names = |accounts: &[Account]| -> Vec<_> {
+        let accounts = accounts.iter().map(|a| (a.name.clone(), a.present));
+        accounts.collect()
+    };
+    let read = |c: &mut Core| {
+        let session = "old".to_owned();
+        let sessions = c.call_as(1, Call::Sessions);
+        let pick = c.call_as(1, Call::Continue { session });
+        let ([Out::Sessions(_, listed, _)], [Out::Continue(_, read)]) = (&sessions[..], &pick[..])
+        else {
+            panic!();
+        };
+        assert_eq!(names(listed), names(read));
+        names(read)
+    };
+    let one = |present| ("one".to_owned(), present);
+    let refused = |c: &mut Core, homes: &[&str]| {
+        let out = c.all_of("old", homes, conversation());
+        let error = reply(out, 1).unwrap_err();
+        let why = "None of your accounts can open this session.";
+        assert_eq!((error.code, &*error.message), (ErrorCode::NotFound, why));
+        assert_eq!(c.rows(), [0; 5]);
+    };
+    // Nobody chose yet.
+    let mut c = fresh();
+    assert_eq!(read(&mut c), []);
+    refused(&mut c, &["/one", "/two"]);
+    c.ok(Call::Choose {
+        accounts: vec![(A, true), (B, false)],
+        search: false,
+    });
+    assert_eq!(read(&mut c), [one(true)]);
+    refused(&mut c, &["/two"]);
+    // Somebody signed out there. What it has can still be seen.
+    c.apply(Input::Accounts(vec![account("two")]));
+    assert_eq!(read(&mut c), [one(false)]);
+    refused(&mut c, &["/one", "/two"]);
+}
+
+/// Another daemon starts with what this one leaves.
+fn next(mut c: Core) -> Core {
+    let kept = c.kept().map(|(_, kept)| kept).unwrap_or_default();
+    let kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
+    let mut c = Core::take_over(c.db, "next".into(), c.now, kept).unwrap();
+    c.apply(Input::Hello(1, PROTO));
+    c
+}
+
+#[test]
+fn a_session_that_is_read_comes_to_its_end_before_the_daemon_does() {
+    let mut c = empty();
+    let session = || Call::Continue {
+        session: "old".into(),
+    };
+    c.call_as(1, session());
+    c.hear("old", found(&["/one"]));
+    c.apply(Input::HandOver(3, "/next".into()));
+    assert!(!c.finished());
+    let refused = reply(c.call_as(2, session()), 2).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Stopping);
+    c.hear("old", told(conversation()));
+    assert!(!c.finished());
+    let out = c.hear("old", News::Over(Ok(())));
+    assert_eq!(reply(out, 1), Ok(Reply::Thread(THREAD)));
     assert!(c.finished());
-    let gone = oneshot::error::TryRecvError::Closed;
-    assert_eq!(room.try_recv(), Err(gone));
+    let rows = c.rows();
+    let mut c = next(c);
+    assert_eq!(c.rows(), rows);
+    assert_eq!(c.ok(session()), Reply::Thread(THREAD));
+    let out = c.call_as(1, message(THREAD, 1, A));
+    assert_eq!(resumes(&out), (Some("old"), Some("old")));
+}
+
+#[test]
+fn a_daemon_that_waited_long_enough_says_so_and_the_next_one_has_no_half() {
+    type End = fn() -> Input;
+    let ends: [End; 2] = [|| Input::Deadline, || Input::Stop(Some(4), false)];
+    for end in ends {
+        let mut c = empty();
+        let session = || Call::Continue {
+            session: "old".into(),
+        };
+        c.call_as(1, session());
+        c.call_as(2, session());
+        c.hear("old", found(&["/one"]));
+        c.apply(Input::HandOver(3, "/next".into()));
+        let (more, mut room) = oneshot::channel();
+        c.hear("old", News::Told(conversation(), more));
+        let out = c.apply(end());
+        let answers: Vec<_> = (out.iter())
+            .filter_map(|out| match out {
+                Out::Send(_, message) => match &**message {
+                    ServerMsg::Reply { id, result } => {
+                        Some((*id, result.as_ref().unwrap_err().code))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let stopping = ErrorCode::Stopping;
+        assert_eq!(answers, [(1, stopping), (2, stopping)]);
+        assert!(c.finished());
+        // The reader may still have said something.
+        assert!(c.hear("old", told(conversation())).is_empty());
+        assert!(room.try_recv().is_err());
+        assert_ne!(c.rows(), [0; 5]);
+        let mut c = next(c);
+        assert_eq!(c.rows(), [0; 5]);
+        c.continues("old");
+    }
 }

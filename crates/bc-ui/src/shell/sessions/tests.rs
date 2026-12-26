@@ -1,7 +1,7 @@
 use super::*;
 use crate::shell::dialog::Dialog;
 use crate::shell::tests::{Fixture, click, focused, key, project, setup, snapshot, thread};
-use bc_proto::{CallError, ErrorCode, ServerMsg};
+use bc_proto::{AccountId, CallError, ErrorCode, ServerMsg};
 use gpui::{TestAppContext, VisualTestContext};
 
 fn session(i: usize) -> Session {
@@ -256,4 +256,77 @@ fn the_button_beside_new_thread_opens_it(cx: &mut TestAppContext) {
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     focused(cx, context::SESSIONS);
     assert_eq!(app.call().1, Call::Sessions);
+}
+
+#[gpui::test]
+fn before_an_account_is_in_use_it_asks_for_one(cx: &mut TestAppContext) {
+    let mut data = snapshot(0);
+    data.search = None;
+    data.accounts[0].used = None;
+    let (app, cx) = setup(cx, data);
+    let asks = |app: &Fixture, cx: &mut VisualTestContext| {
+        focused(cx, context::ACCOUNTS);
+        app.shell
+            .read_with(cx, |s, _| match &s.layer.as_ref().unwrap().content {
+                Dialog::Accounts(view, _) => view.entity_id(),
+                _ => panic!(),
+            })
+    };
+    // The first window asks on its own.
+    let first = asks(&app, cx);
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    key(cx, "ctrl-shift-o");
+    assert_eq!(asks(&app, cx), first);
+    assert!(app.sent.is_empty());
+    key(cx, "escape");
+    let button = cx.debug_bounds("continue").unwrap().center();
+    cx.simulate_click(button, gpui::Modifiers::none());
+    assert_ne!(asks(&app, cx), first);
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    key(cx, "escape");
+    assert!(app.sent.is_empty());
+}
+
+#[gpui::test]
+fn accounts_whose_sessions_nobody_read_are_named(cx: &mut TestAppContext) {
+    let mut data = snapshot(1);
+    let mine = data.accounts[0].clone();
+    let account = |id, engine: &str, used, present| Account {
+        id: AccountId(id),
+        engine: engine.into(),
+        used,
+        present,
+        ..mine.clone()
+    };
+    let without: Vec<_> = vec![
+        account(1, "claude", Some(true), true),
+        account(2, "codex", None, true),
+        account(3, "claude", Some(false), false),
+    ];
+    data.accounts.clone_from(&without);
+    let (app, cx) = setup(cx, data.clone());
+    let unused = |app: &Fixture, cx: &mut VisualTestContext| {
+        let (view, id) = open(app, cx);
+        app.reply(id, Reply::Sessions(vec![session(1)]), cx);
+        let unused = view.read_with(cx, |s, _| s.unused);
+        assert_eq!(unused > 0, cx.debug_bounds("choose accounts").is_some());
+        unused
+    };
+    assert_eq!(unused(&app, cx), 0);
+    key(cx, "escape");
+    for new in [
+        account(4, "claude", None, true),
+        account(5, "claude", Some(false), true),
+    ] {
+        app.push(ServerMsg::Account(new), cx);
+    }
+    assert_eq!(unused(&app, cx), 2);
+    let choose = cx.debug_bounds("choose accounts").unwrap().center();
+    cx.simulate_click(choose, gpui::Modifiers::none());
+    focused(cx, context::ACCOUNTS);
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    key(cx, "escape");
+    assert_eq!(unused(&app, cx), 2);
+    key(cx, "ctrl-,");
+    focused(cx, context::ACCOUNTS);
 }

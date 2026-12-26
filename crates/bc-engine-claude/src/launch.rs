@@ -59,17 +59,22 @@ impl Engine for Claude {
         )
     }
 
-    fn past(&self, person: &Path) -> Vec<Past> {
-        past::list(person)
+    fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
+        past::list(homes)
     }
 
-    fn tell(&self, person: &Path, id: &str) -> io::Result<Option<(Past, Told)>> {
-        let Some((path, past)) = past::find(person, id) else {
+    fn tell(
+        &self,
+        homes: &[PathBuf],
+        person: Option<&Path>,
+        id: &str,
+    ) -> io::Result<Option<(Past, Told)>> {
+        let Some((path, past)) = past::find(homes, id) else {
             return Ok(None);
         };
         let paths = Paths {
             cwd: past.folder.clone().unwrap_or_default(),
-            person: Some(person.to_owned()),
+            person: person.map(Path::to_owned),
         };
         Ok(Some((past, Box::new(Conversation::open(&path, paths)?))))
     }

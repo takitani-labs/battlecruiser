@@ -28,12 +28,17 @@ pub(super) struct Arriving {
 }
 
 impl Core {
+    /// Nothing is read of the others. One that is not there any more was chosen all the same.
+    fn chosen(&self) -> Sql<Vec<Account>> {
+        let mut accounts = db::accounts(&self.db)?;
+        accounts.retain(|a| a.used == Some(true));
+        Ok(accounts)
+    }
+
     pub(super) fn sessions(&mut self, token: Token) -> Sql<()> {
         let mut taken = self.db.prepare_cached("SELECT session FROM sessions")?;
         let taken = taken.query_map([], |r| r.get(0))?.collect::<Sql<_>>()?;
-        let accounts = db::accounts(&self.db)?.into_iter().filter(|a| a.present);
-        let homes = accounts.map(|a| a.home.into()).collect();
-        self.out.push(Out::Sessions(token, taken, homes));
+        self.out.push(Out::Sessions(token, self.chosen()?, taken));
         Ok(())
     }
 
@@ -49,10 +54,11 @@ impl Core {
             self.reply(token, Ok(Reply::Thread(thread)));
             return Ok(());
         }
+        let accounts = self.chosen()?;
         let arriving = self.arriving.entry(session.clone()).or_default();
         arriving.tokens.push(token);
         if arriving.tokens.len() == 1 {
-            self.out.push(Out::Continue(session));
+            self.out.push(Out::Continue(session, accounts));
         }
         Ok(())
     }
@@ -62,7 +68,6 @@ impl Core {
             return Ok(());
         };
         let over = match (news, &mut arriving.run) {
-            _ if self.stopping => Err(error(ErrorCode::Stopping)),
             (News::Found(found), run @ None) => match self.arrives(found)? {
                 Some(thread) => {
                     *run = Some(thread);
@@ -103,12 +108,22 @@ impl Core {
         Ok(())
     }
 
+    /// Whoever still waits for a session hears that it was not read. The next daemon deletes what is there of it.
+    pub(super) fn end_now(&mut self) {
+        self.deadline = true;
+        for (_, arriving) in std::mem::take(&mut self.arriving) {
+            for token in arriving.tokens {
+                self.reply(token, Err(error(ErrorCode::Stopping)));
+            }
+        }
+    }
+
     /// Nothing without an account that can go on with it.
     fn arrives(&mut self, found: Found) -> Sql<Option<Run>> {
         let mut accounts = db::accounts(&self.db)?;
         accounts.retain(|account| {
             let can = |home: &PathBuf| home == Path::new(&account.home);
-            account.present && account.engine == found.engine && found.homes.iter().any(can)
+            account.in_use() && account.engine == found.engine && found.homes.iter().any(can)
         });
         if accounts.is_empty() {
             return Ok(None);

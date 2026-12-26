@@ -3,8 +3,8 @@
 use crate::core::past::{Found, News};
 use crate::folders;
 use crate::hub::Engines;
-use bc_engine::{Event, NewPart, Told};
-use bc_proto::{Blocked, CallError, Content, ErrorCode, Session};
+use bc_engine::{Engine, Event, NewPart, Told};
+use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,13 +14,13 @@ use tokio::sync::oneshot;
 const EVENTS: usize = 256;
 const BYTES: usize = 1024 * 1024;
 
-/// Without those that a thread has. `homes` are those of the accounts.
-pub fn list(
-    engines: &Engines,
-    person: &Path,
-    taken: &HashSet<String>,
-    homes: &HashSet<PathBuf>,
-) -> Vec<Session> {
+fn homes(accounts: &[Account], engine: &dyn Engine) -> Vec<PathBuf> {
+    let accounts = accounts.iter().filter(|a| a.engine == engine.name());
+    accounts.map(|a| a.home.clone().into()).collect()
+}
+
+/// All that `accounts` have, without those that a thread has.
+pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) -> Vec<Session> {
     let far = folders::mounts().into_iter().filter(|m| m.far);
     let far: Vec<_> = far.map(|m| m.path).collect();
     let is_there = |folder: &Path| {
@@ -28,13 +28,16 @@ pub fn list(
         let far = far.iter().any(|mount| folder.starts_with(mount));
         folder.is_absolute() && (far || folder.is_dir())
     };
-    let past = engines.iter().flat_map(|engine| engine.past(person));
+    let can = |home: &PathBuf| (accounts.iter()).any(|a| a.present && home == Path::new(&a.home));
+    let past = engines
+        .iter()
+        .flat_map(|engine| engine.past(&homes(accounts, &**engine)));
     past.filter(|past| !taken.contains(&past.id))
         .map(|past| {
             let folder = past.folder.unwrap_or_default();
             let blocked = if !is_there(&folder) {
                 Some(Blocked::NoFolder)
-            } else if !past.homes.iter().any(|home| homes.contains(home)) {
+            } else if !past.homes.iter().any(can) {
                 Some(Blocked::NoAccount)
             } else {
                 None
@@ -52,14 +55,15 @@ pub fn list(
         .collect()
 }
 
-/// Reads one from its beginning and says how that ended, unless nobody wants to know any more.
+/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more.
 pub fn read(
     engines: &Engines,
-    person: &Path,
+    accounts: &[Account],
+    person: Option<&Path>,
     id: &str,
     tell: impl Fn(News),
 ) -> Option<Result<(), CallError>> {
-    let (found, told) = match find(engines, person, id) {
+    let (found, told) = match find(engines, accounts, person, id) {
         Ok(found) => found,
         Err(error) => return Some(Err(error)),
     };
@@ -96,9 +100,16 @@ pub fn read(
     }
 }
 
-fn find(engines: &Engines, person: &Path, id: &str) -> Result<(Found, Told), CallError> {
-    let mut all = engines.iter();
-    let found = all.find_map(|engine| Some((engine.name(), engine.tell(person, id).transpose()?)));
+fn find(
+    engines: &Engines,
+    accounts: &[Account],
+    person: Option<&Path>,
+    id: &str,
+) -> Result<(Found, Told), CallError> {
+    let found = engines.iter().find_map(|engine| {
+        let told = engine.tell(&homes(accounts, &**engine), person, id);
+        Some((engine.name(), told.transpose()?))
+    });
     let Some((engine, found)) = found else {
         return Err(CallError {
             code: ErrorCode::NotFound,

@@ -138,7 +138,8 @@ fn person(file: &[u8]) -> (TempDir, String) {
 
 fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     let (person, id) = person(file);
-    let told = Claude.tell(person.path(), &id).unwrap();
+    let homes = [person.path().join(".claude")];
+    let told = Claude.tell(&homes, None, &id).unwrap();
     before_the_end(told.map_or(vec![], |(_, told)| told.map(Result::unwrap).collect()))
 }
 

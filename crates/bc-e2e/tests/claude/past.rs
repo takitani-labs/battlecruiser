@@ -1,7 +1,7 @@
 use super::*;
 use std::path::PathBuf;
 
-const ID: &str = "00000000-0000-4000-8000-000000000001";
+pub const ID: &str = "00000000-0000-4000-8000-000000000001";
 const RECORDED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../bc-engine-claude/tests/fixtures/past/tools.jsonl"
@@ -15,7 +15,7 @@ fn sessions(home: &Home, account: &str, folder: &str) -> PathBuf {
 }
 
 /// The recorded session, as if it had run in `folder`.
-fn put(home: &Home, account: &str, folder: &str, id: &str) -> PathBuf {
+pub fn put(home: &Home, account: &str, folder: &str, id: &str) -> PathBuf {
     let recorded = fs::read_to_string(RECORDED).unwrap();
     let folder_name = home.path(folder).display().to_string();
     let file = recorded.replace("/home/dev/demo", &folder_name);
@@ -33,7 +33,7 @@ fn list(w: &mut Window) -> Vec<Session> {
     sessions
 }
 
-fn continues(w: &mut Window, id: &str) -> ThreadId {
+pub fn continues(w: &mut Window, id: &str) -> ThreadId {
     let session = id.into();
     let Reply::Thread(thread) = w.call(Call::Continue { session }) else {
         panic!()
@@ -41,7 +41,7 @@ fn continues(w: &mut Window, id: &str) -> ThreadId {
     thread
 }
 
-fn message(thread: ThreadId, n: u128) -> Call {
+pub fn message(thread: ThreadId, n: u128) -> Call {
     let Call::Send {
         request,
         account,
@@ -61,7 +61,7 @@ fn message(thread: ThreadId, n: u128) -> Call {
     }
 }
 
-fn arguments(home: &Home) -> Vec<String> {
+pub fn arguments(home: &Home) -> Vec<String> {
     let launch: Value = serde_json::from_str(&home.read(&format!("{WORK}/launch.json"))).unwrap();
     let args = launch["args"].as_array().unwrap().iter();
     let args = args.map(|arg| arg.as_str().unwrap().to_owned());
@@ -160,8 +160,7 @@ fn a_session_that_cannot_be_continued_says_why() {
     fs::create_dir(home.path("gone")).unwrap();
     put(&home, WORK, "gone", &id(1));
     fs::remove_dir(home.path("gone")).unwrap();
-    // Nobody can sign in there any more.
-    put(&home, ".claude-profiles/old", "project", &id(2));
+    put(&home, SECOND, "project", &id(2));
     fs::create_dir(home.path("app")).unwrap();
     let file = put(&home, WORK, "app", &id(3));
     fs::write(
@@ -170,6 +169,21 @@ fn a_session_that_cannot_be_continued_says_why() {
     )
     .unwrap();
     let mut w = launch(&mut home);
+    let accounts = shell(&mut w).accounts;
+    // One is new and nobody chose it, and in one nobody is signed in any more.
+    let new = ".claude-profiles/new";
+    put(&home, new, "project", &id(5));
+    home.write(&format!("{new}/settings.json"), "{}");
+    fs::remove_file(home.path(SECOND).join("settings.json")).unwrap();
+    w.call(Call::LookForAccounts);
+    until(WAIT, || match w.message() {
+        ServerMsg::Account(account) if account.id == accounts[1].id => {
+            assert!(!account.present);
+            Some(())
+        }
+        _ => None,
+    });
+    assert_eq!(shell(&mut w).accounts.len(), 3);
     let mut found = list(&mut w);
     found.sort_by(|a, b| a.id.cmp(&b.id));
     let blocked: Vec<_> = found.iter().map(|s| (s.id.clone(), s.blocked)).collect();
@@ -186,6 +200,7 @@ fn a_session_that_cannot_be_continued_says_why() {
         (id(2), "None of your accounts can open this session.".into()),
         (id(3), not_there.into()),
         (id(4), not_there.into()),
+        (id(5), not_there.into()),
         (String::new(), not_there.into()),
         ("../../x".into(), not_there.into()),
         (file.display().to_string(), not_there.into()),
@@ -193,14 +208,22 @@ fn a_session_that_cannot_be_continued_says_why() {
         let error = w.result(Call::Continue { session }).unwrap_err();
         assert_eq!((error.code, error.message), (ErrorCode::NotFound, why));
     }
-    let shell = shell(&mut w);
-    assert!(shell.threads.is_empty());
+    let now = shell(&mut w);
+    assert!(now.threads.is_empty());
     assert!(!home.path("gone").exists());
+    // From here on it is in use.
+    let new = now.accounts.iter().find(|a| a.used.is_none()).unwrap();
+    w.call(Call::Choose {
+        accounts: vec![(new.id, true)],
+        search: true,
+    });
+    let found = list(&mut w).into_iter().find(|s| s.id == id(5));
+    assert_eq!(found.unwrap().blocked, None);
     home.stop(true);
 }
 
 /// `turns` turns with a call and an answer of some length.
-fn long(home: &Home, id: &str, turns: usize) -> PathBuf {
+pub fn long(home: &Home, id: &str, turns: usize) -> PathBuf {
     let cwd = home.path("project").display().to_string();
     let mut parent = Value::Null;
     let mut n = 0;
@@ -246,7 +269,7 @@ fn long(home: &Home, id: &str, turns: usize) -> PathBuf {
     path
 }
 
-fn count(home: &Home, table: &str) -> i64 {
+pub fn count(home: &Home, table: &str) -> i64 {
     let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
     let count = format!("SELECT count(*) FROM {table}");
     db.query_row(&count, [], |r| r.get(0)).unwrap()

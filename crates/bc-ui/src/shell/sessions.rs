@@ -6,13 +6,14 @@ use crate::rank::{fold, has_words};
 use crate::store::{CallFailed, Link, StoreEvent};
 use crate::theme::{AGE, GUTTER};
 use crate::widgets::{ROW, button, input, keycap, list_row};
-use bc_proto::{Blocked, Call, Reply, Session};
+use bc_proto::{Account, Blocked, Call, Reply, Session};
 use gpui::{EventEmitter, ScrollStrategy, UniformListScrollHandle, uniform_list};
 use gpui_component::scroll::Scrollbar;
 use std::cmp::Reverse;
 
 pub(super) const WIDTH: f32 = 760.;
 const FOLDER: f32 = 224.;
+const OTHERS: f32 = 40.;
 
 /// All of them: those in which somebody wrote, the latest first, and then the others.
 #[derive(Default)]
@@ -82,6 +83,8 @@ pub(super) struct Sessions {
     store: Entity<Store>,
     field: Entity<InputState>,
     read: Read,
+    /// The accounts whose sessions nobody read, because the person did not choose them.
+    unused: usize,
     found: Found,
     lines: Vec<Line>,
     /// Among the lines.
@@ -93,7 +96,13 @@ pub(super) struct Sessions {
     _subscriptions: [Subscription; 2],
 }
 
-impl EventEmitter<ThreadId> for Sessions {}
+/// What the person goes on with.
+pub(super) enum Next {
+    Thread(ThreadId),
+    Accounts,
+}
+
+impl EventEmitter<Next> for Sessions {}
 
 impl Sessions {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -116,6 +125,7 @@ impl Sessions {
             store,
             field,
             read: Read::Ready,
+            unused: 0,
             found: Found::default(),
             lines: vec![],
             cursor: 0,
@@ -133,6 +143,8 @@ impl Sessions {
     }
 
     fn request(&mut self, cx: &mut Context<Self>) {
+        let unused = |a: &&Account| a.engine == "claude" && a.present && !a.in_use();
+        self.unused = self.store.read(cx).accounts().filter(unused).count();
         let reply = (self.store).update(cx, |store, _| store.call(Call::Sessions));
         let delay = cx.spawn(async |this, cx| {
             cx.background_executor()
@@ -230,7 +242,7 @@ impl Sessions {
             let _ = this.update(cx, |this, cx| {
                 this.picked = None;
                 this.error = Some(match result {
-                    Ok(Reply::Thread(id)) => return cx.emit(id),
+                    Ok(Reply::Thread(id)) => return cx.emit(Next::Thread(id)),
                     Ok(_) => "The daemon didn't send a thread.".into(),
                     Err(error) => failure(error),
                 });
@@ -304,6 +316,31 @@ impl Sessions {
                 .child(keycap("Enter", cx))
                 .child(div().cut().child(format!("continues a copy in {folder}"))),
         }
+    }
+
+    fn others(&self, cx: &Context<Self>) -> Option<Div> {
+        let p = cx.palette();
+        let text = match self.unused {
+            0 => return None,
+            1 => "1 account is not in use. Sessions that only it has are not here.".into(),
+            n => format!(
+                "{} are not in use. Sessions that only they have are not here.",
+                counted(n as u64, "account")
+            ),
+        };
+        let choose = button("choose-accounts", "Choose accounts", Look::Ghost, cx)
+            .debug_selector(|| "choose accounts".into())
+            .child(keycap("Ctrl+,", cx))
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Next::Accounts)));
+        let line = div()
+            .h(px(OTHERS))
+            .pl(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_1().cut().t12().text_color(p.text_2).child(text))
+            .child(choose);
+        Some(line)
     }
 
     fn row(&self, row: usize, cx: &Context<Self>) -> Option<gpui::AnyElement> {
@@ -381,7 +418,8 @@ fn failure(error: CallFailed) -> String {
 impl Render for Sessions {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
-        let height = window.viewport_size().height - px(260.);
+        let others = if self.unused > 0 { OTHERS } else { 0. };
+        let height = window.viewport_size().height - px(260. + others);
         let page = ((height / px(ROW)) as usize).clamp(1, 16);
         let rows = uniform_list(
             "sessions",
@@ -405,6 +443,7 @@ impl Render for Sessions {
                 cx.listener(move |s, _: &keys::PageDown, _, cx| s.choose(s.cursor + page, cx)),
             )
             .on_action(cx.listener(|s, _: &keys::Pick, _, cx| s.pick(cx)))
+            .on_action(cx.listener(|_, _: &keys::ChooseAccounts, _, cx| cx.emit(Next::Accounts)))
             .child(
                 div()
                     .h(px(44.))
@@ -454,6 +493,7 @@ impl Render for Sessions {
                     .border_color(p.line)
                     .child(self.footer(cx)),
             )
+            .children(self.others(cx))
     }
 }
 

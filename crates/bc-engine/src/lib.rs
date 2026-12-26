@@ -38,14 +38,19 @@ pub trait Engine: Send + Sync {
         (None, None)
     }
 
-    /// The conversations on this person's disk that a thread can go on with. Only reads.
-    fn past(&self, _person: &Path) -> Vec<Past> {
+    /// The conversations in these homes that a thread can go on with. Only reads.
+    fn past(&self, _homes: &[PathBuf]) -> Vec<Past> {
         vec![]
     }
 
     /// One of those from its beginning, as the agent would have told it, and that it goes on somewhere else now. In the end
     /// nothing runs or is open. Nothing at all if nobody said anything.
-    fn tell(&self, _person: &Path, _id: &str) -> io::Result<Option<(Past, Told)>> {
+    fn tell(
+        &self,
+        _homes: &[PathBuf],
+        _person: Option<&Path>,
+        _id: &str,
+    ) -> io::Result<Option<(Past, Told)>> {
         Ok(None)
     }
 

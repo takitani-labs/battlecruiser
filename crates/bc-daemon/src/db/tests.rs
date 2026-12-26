@@ -82,6 +82,44 @@ fn an_upgraded_database_is_like_a_new_one() {
     }
 }
 
+#[test]
+fn turns_are_as_before_but_need_no_account() {
+    let new = |sql: &&str| sql.contains("all_turns");
+    let before = MIGRATIONS.iter().position(new).unwrap();
+    let folder = Folder::since(before);
+    let mut db = Connection::open(folder.path()).unwrap();
+    let old = shape(&db);
+    migrate(&mut db, before, before + 1).unwrap();
+    let new = shape(&db);
+    let of = |all: &[String], than: &[String]| -> Vec<String> {
+        let only = all.iter().filter(|line| !than.contains(line));
+        // How it was written says nothing.
+        let plain = |line: &String| line.split_whitespace().collect::<Vec<_>>().join(" ");
+        only.map(|line| {
+            plain(line)
+                .replace('"', "")
+                .replace("( ", "(")
+                .replace(" )", ")")
+        })
+        .collect()
+    };
+    let [gone, came] = [of(&old, &new), of(&new, &old)];
+    let turns = |all: &[String]| -> Vec<String> {
+        let all = all.iter().filter(|line| line.contains("turns"));
+        all.cloned().collect()
+    };
+    let without = |line: String| {
+        let line = line.replace("|account|INTEGER|1|", "|account|INTEGER|0|");
+        line.replace("account INTEGER NOT NULL", "account INTEGER")
+    };
+    let [was, is] = [turns(&gone), turns(&came)];
+    assert_eq!(was.len(), 2, "{was:#?}");
+    assert_eq!(was.into_iter().map(without).collect::<Vec<_>>(), is);
+    let others = |all: &[String]| all.len() - 2;
+    // Two tables have one column more.
+    assert_eq!((others(&gone), others(&came)), (2, 4), "{came:#?}");
+}
+
 /// What was in every table before an upgrade from `version`, and the database after it.
 fn upgraded(version: usize) -> Connection {
     let old = Folder::since(version);

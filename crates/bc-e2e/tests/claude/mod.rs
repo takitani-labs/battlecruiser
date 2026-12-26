@@ -4,10 +4,10 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 
 const CLAUDE: &str = env!("CARGO_BIN_EXE_fake-claude");
-const WORK: &str = ".claude-profiles/work";
+pub const WORK: &str = ".claude-profiles/work";
 const SECOND: &str = ".claude-profiles/zebra";
 
-fn accounts(first: &str, second: &str) -> Home {
+pub fn accounts(first: &str, second: &str) -> Home {
     let home = Home::new("");
     for (path, fixture) in [(WORK, first), (SECOND, second)] {
         fs::create_dir_all(home.path(path)).unwrap();
@@ -17,7 +17,7 @@ fn accounts(first: &str, second: &str) -> Home {
     home
 }
 
-fn launch(home: &mut Home) -> Window {
+pub fn launch(home: &mut Home) -> Window {
     let mut cmd = home.command();
     cmd.env("BATTLECRUISER_CLAUDE", CLAUDE);
     home.spawn(cmd)
@@ -30,7 +30,7 @@ fn start(fixture: &str) -> (Home, Window) {
     (home, w)
 }
 
-fn outcome(t: &Transcript) -> &Outcome {
+pub fn outcome(t: &Transcript) -> &Outcome {
     &t.page.turns.last().unwrap().end.as_ref().unwrap().outcome
 }
 
@@ -69,7 +69,7 @@ fn tool_started(w: &mut Window) {
     });
 }
 
-fn shell(w: &mut Window) -> Shell {
+pub fn shell(w: &mut Window) -> Shell {
     let Reply::Shell(shell) = w.call(Call::Watch) else {
         panic!()
     };
@@ -390,7 +390,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
     }
 }
 
-mod past;
+pub mod past;
 mod store;
 mod subagents;
 

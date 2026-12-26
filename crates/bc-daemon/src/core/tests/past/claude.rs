@@ -119,7 +119,8 @@ fn old(file: &[u8]) -> Seen {
     fs::create_dir_all(&folder).unwrap();
     let id = RequestId::nil().to_string();
     fs::write(folder.join(format!("{id}.jsonl")), file).unwrap();
-    let (_, told) = Claude.tell(person.path(), &id).unwrap().unwrap();
+    let homes = [person.path().join(".claude")];
+    let (_, told) = Claude.tell(&homes, None, &id).unwrap().unwrap();
     let mut c = empty();
     c.call_as(
         1,

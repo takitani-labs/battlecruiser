@@ -167,6 +167,8 @@ pub async fn serve(
         });
     }
     let _ = finished.await;
+    // Every client gets its last lines.
+    tokio::task::yield_now().await;
     thread
         .join()
         .map_err(|_| anyhow::anyhow!("The hub failed"))?
@@ -357,20 +359,18 @@ impl Hub {
                 let found = person().map(|person| recent::recent(&person, &homes));
                 Ok(Reply::Recent(found.unwrap_or_default()))
             }),
-            Out::Sessions(token, taken, homes) => {
+            Out::Sessions(token, accounts, taken) => {
                 let engines = self.engines.clone();
                 self.answer(token, move || {
-                    let found = person().map(|p| sessions::list(&engines, &p, &taken, &homes));
-                    Ok(Reply::Sessions(found.unwrap_or_default()))
+                    Ok(Reply::Sessions(sessions::list(&engines, &accounts, &taken)))
                 })
             }
-            Out::Continue(id) => {
+            Out::Continue(id, accounts) => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 self.rt.spawn(async move {
                     let (hub, session) = (tx.clone(), id.clone());
                     let read = tokio::task::spawn_blocking(move || {
-                        let person = person().unwrap_or_else(|| "/".into());
-                        sessions::read(&engines, &person, &session, |news| {
+                        sessions::read(&engines, &accounts, person().as_deref(), &session, |news| {
                             let _ = hub.blocking_send(Input::Past(session.clone(), news).into());
                         })
                     });
