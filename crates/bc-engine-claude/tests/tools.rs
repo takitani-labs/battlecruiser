@@ -720,6 +720,62 @@ fn only_a_failure_has_an_exit_code() {
     }
 }
 
+/// Claude is in `now`, and began in `folder`.
+fn init(session: &str, now: &str, folder: &str) -> Value {
+    let folders = json!({"session_id":session,"cwd":now,"original_cwd":folder});
+    system("init", folders)
+}
+
+#[test]
+fn the_file_is_where_claude_first_needed_one() {
+    let first = || init("s1", "/w", "/w");
+    let below = || init("s1", "/w/sub", "/w");
+    let cleared = || init("s2", "/w", "/w");
+    let inside = || init("s1", "/w/tree", "/w/tree");
+    let search = || call("ToolSearch", "s", json!({"query":"select:EnterWorktree"}));
+    let enter = || call("EnterWorktree", "t", json!({"name":"tree"}));
+    let entered = || result(json!("ok"), json!({"worktreePath":"/w/tree"}));
+    for (name, before, place) in [
+        ("nothing yet", vec![first()], "-w/s1"),
+        ("cd", vec![first(), run("one"), below()], "-w/s1"),
+        ("cd at once", vec![below()], "-w/s1"),
+        ("clear", vec![first(), run("one"), cleared()], "-w/s1"),
+        ("clear before", vec![first(), search(), cleared()], "-w/s2"),
+        (
+            "tree",
+            vec![first(), search(), enter(), entered()],
+            "-w-tree/s1",
+        ),
+        (
+            "tree, then a turn",
+            vec![first(), enter(), entered(), run("one"), inside()],
+            "-w-tree/s1",
+        ),
+        (
+            "tree too late",
+            vec![first(), run("one"), enter(), entered(), inside()],
+            "-w/s1",
+        ),
+    ] {
+        let mut wire = common::wire();
+        let w = wire.as_mut();
+        for frame in before {
+            feed(w, frame);
+        }
+        feed(w, run("two"));
+        let mut start = started("b1", "two", "local_bash");
+        start["session_id"] = "s2".into();
+        let events = feed(w, start);
+        let end = format!("/{place}/tasks/b1.output");
+        let file = file(&events[0]).unwrap();
+        assert!(file.ends_with(&end), "{name}: {file}");
+    }
+}
+
+fn run(id: &str) -> Value {
+    call("Bash", id, json!({"command":"go"}))
+}
+
 /// What the build before `Event::LeftRunning` handed over while a command ran on.
 const OLDER: &str = include_str!("saved/background_command.json");
 
@@ -743,4 +799,30 @@ fn a_session_of_an_older_build_goes_on() {
         assert_eq!(row(&events[0]), (1, Status::Done, "", Some(parts)));
         assert_eq!(self::file(&events[0]), Some(file));
     }
+}
+
+#[test]
+fn a_session_of_an_older_build_finds_its_files_again_with_the_next_turn() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    feed(w, init("s1", "/w", "/w"));
+    feed(w, run("one"));
+    let mut older = w.save().unwrap();
+    let files = older["calls"]["files"].as_object_mut().unwrap();
+    files["project"] = "-w-sub".into();
+    files.remove("session").unwrap();
+    files.remove("used").unwrap();
+    let mut wire = Claude.restore(older).unwrap();
+    let w = wire.as_mut();
+    let named = |w: &mut dyn Protocol, id: &str, end: &str| {
+        feed(w, run(id));
+        let mut start = started(id, id, "local_bash");
+        start["session_id"] = "s1".into();
+        let events = feed(w, start);
+        let file = file(&events[0]).unwrap();
+        assert!(file.ends_with(end), "{file}");
+    };
+    named(w, "two", "/-w-sub/s1/tasks/two.output");
+    feed(w, init("s1", "/w/sub", "/w"));
+    named(w, "three", "/-w/s1/tasks/three.output");
 }

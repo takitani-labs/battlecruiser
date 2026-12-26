@@ -11,6 +11,11 @@ pub(crate) struct Tasks {
     /// Claude's folder for everything that is temporary.
     root: Option<PathBuf>,
     project: Option<String>,
+    #[serde(default)]
+    session: Option<String>,
+    /// It keeps the project and the session that it had when it first needed a file in there.
+    #[serde(default)]
+    pub used: bool,
 }
 
 impl Tasks {
@@ -23,15 +28,22 @@ impl Tasks {
         Self {
             root: root.filter(|root| root.is_absolute()),
             project: None,
+            session: None,
+            used: false,
         }
     }
 
-    pub fn works_in(&mut self, cwd: &str) {
-        self.project = project(cwd);
+    pub fn works_in(&mut self, folder: &str, session: Option<&str>) {
+        if !self.used || self.session.is_none() {
+            self.project = project(folder);
+            self.session = session.map(str::to_owned).or(self.session.take());
+        }
     }
 
     pub fn file(&self, frame: &Value) -> Option<String> {
-        let (session, task) = (string(frame, "session_id"), string(frame, "task_id"));
+        let session = self.session.as_deref();
+        let session = session.unwrap_or(string(frame, "session_id"));
+        let task = string(frame, "task_id");
         if !is_name(session) || !is_name(task) {
             return None;
         }
@@ -67,7 +79,7 @@ mod tests {
     fn tasks(env: &[(&str, &str)], cwd: &str) -> Tasks {
         let env = env.iter().map(|(k, v)| (k.into(), v.into())).collect();
         let mut tasks = Tasks::new(&env);
-        tasks.works_in(cwd);
+        tasks.works_in(cwd, None);
         tasks
     }
 

@@ -59,7 +59,10 @@ impl Wire {
                 let Some(id) = nonempty(&frame["session_id"]) else {
                     return;
                 };
-                self.calls.files.works_in(string(frame, "cwd"));
+                // Where the agent is by now can be a folder below.
+                let folder = nonempty(&frame["original_cwd"]);
+                let folder = folder.unwrap_or(string(frame, "cwd"));
+                self.calls.files.works_in(folder, Some(id));
                 if self.session.as_deref() != Some(id) {
                     self.session = Some(id.into());
                     cx.events.push(Event::Session(id.into()));

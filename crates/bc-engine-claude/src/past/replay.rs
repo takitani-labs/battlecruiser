@@ -39,7 +39,7 @@ impl Replay {
     pub fn new(paths: Paths) -> Self {
         // Where the session wrote what its commands printed, if that is still where this program would write it.
         let mut tasks = Tasks::new(&vec![]);
-        tasks.works_in(&paths.cwd.to_string_lossy());
+        tasks.works_in(&paths.cwd.to_string_lossy(), None);
         Self {
             wire: Wire::new(paths, tasks, String::new()),
             cx: Cx::default(),

@@ -85,6 +85,7 @@ impl Calls {
             call.reads = tools::file_path(input).into();
         }
         call.show(key, Status::Running, Some(call.parts.clone()), cx);
+        self.files.used |= matches!(&*call.tool.name, "Bash" | "Read" | "Edit");
         self.ids.insert(id, key);
         self.calls.insert(key, call);
     }
@@ -115,6 +116,11 @@ impl Calls {
                 .iter()
                 .find(|m| m["id"] == *id)
                 .unwrap_or(&Value::Null);
+            if call.tool.name == "EnterWorktree"
+                && let Some(folder) = nonempty(&data["worktreePath"])
+            {
+                self.files.works_in(folder, None);
+            }
             let input = call.parts.len();
             let (tool, parts, file) = (&mut call.tool, &mut call.parts, &call.reads);
             let status = result::finish(tool, parts, block, data, meta, file);
@@ -271,7 +277,10 @@ impl Calls {
             return;
         };
         match string(frame, "subtype") {
-            "task_started" => self.started(task, frame, next, cx),
+            "task_started" => {
+                self.files.used = true;
+                self.started(task, frame, next, cx);
+            }
             "task_progress" => {
                 if let Some((key, call)) = self.of_task(task, frame)
                     && call.phase != Phase::Missing
