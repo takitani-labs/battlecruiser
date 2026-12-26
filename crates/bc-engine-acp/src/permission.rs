@@ -1,9 +1,11 @@
 use crate::{list, nonempty, string};
 use bc_engine::Cx;
 use bc_proto::Answer;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// A request that waits for the person's answer.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Permission {
     id: Value,
     /// The kind and the id of each.

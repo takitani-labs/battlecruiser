@@ -172,6 +172,49 @@ impl Walk {
         c.page_size = 8;
         assert_eq!(full(c, c.current()), old);
         self.agent = Agent::default();
+        self.come_back(c);
+    }
+
+    /// Another daemon goes on, and nobody sees a difference.
+    fn hand_over(&mut self, c: &mut Core) {
+        let out = c.apply(Input::HandOver(9, "/next".into()));
+        self.leave(out);
+        if self.agent.leaving {
+            assert!(!c.finished());
+            self.agent = Agent::default();
+            let out = c.exit();
+            self.leave(out);
+        }
+        if self.agent.up {
+            assert!(!c.finished());
+            let agent = serde_json::json!({
+                "engine": "test", "pid": 0, "stdin": 0, "stdout": 0, "stderr": 0,
+                "protocol": null, "read": "", "unsent": "", "tail": "",
+            });
+            c.apply(Input::Left(T, serde_json::from_value(agent).unwrap()));
+        }
+        assert!(c.finished());
+        let old = full(c, c.current());
+        let (program, kept) = c.kept().unwrap();
+        assert_eq!(program, std::path::Path::new("/next"));
+        let kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
+        let db = std::mem::replace(&mut c.db, Connection::open_in_memory().unwrap());
+        *c = Core::take_over(db, "/next".into(), c.now, kept).unwrap();
+        c.page_size = 8;
+        let taken = c.out.drain(..).filter(|out| matches!(out, Out::Take(T, _)));
+        assert_eq!(taken.count(), usize::from(self.agent.up));
+        assert_eq!(full(c, c.current()), old);
+        self.come_back(c);
+    }
+
+    fn leave(&mut self, out: Vec<Out>) {
+        let leave = |out: &&Out| matches!(out, Out::Control(T, Control::Leave));
+        let told = out.iter().filter(leave).count();
+        self.receive(out);
+        assert_eq!(told, usize::from(self.agent.up && !self.agent.leaving));
+    }
+
+    fn come_back(&mut self, c: &mut Core) {
         self.outstanding.clear();
         for client in 1..=2 {
             c.apply(Input::Hello(client, PROTO));
@@ -319,7 +362,8 @@ impl Walk {
         let account = c.row().config.account;
         let a = &self.agent;
         match x % 32 {
-            0 => self.restart(c),
+            0 if x & 1024 == 0 => self.restart(c),
+            0 => self.hand_over(c),
             1 => self.call(c, client, Call::Open { thread: T }),
             2 | 3 => self.call(c, client, stop(x % 32 == 2)),
             4 => self.call(c, client, configure(if account == A { B } else { A })),

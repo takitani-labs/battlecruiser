@@ -35,7 +35,7 @@ pub const MAX_PICTURE_BYTES: usize = 20 * 1000 * 1000;
 pub const MAX_PICTURES: usize = 20;
 pub const MAX_PICTURES_BYTES: u64 = 100 * 1000 * 1000;
 
-/// `Hello` and `Stop` are what two different versions say to each other, so they never change shape. `build` comes from
+/// `Hello`, `Stop` and `HandOver` are what two different versions say to each other, so they never change shape. `build` comes from
 /// `home::build_of`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +44,10 @@ pub enum ClientMsg {
     Hello { proto: u32, build: String },
     /// Instead of `Hello`. Answered with `Stopping`, or with `Refused` when `if_idle` and something runs.
     Stop { if_idle: bool },
+    /// Instead of `Hello`. Answered with `Stopping`. The daemon makes way for `program`, a newer one, which goes on with
+    /// the agents and the shells. If it can't, the old one is there again. `Refused` when `program` is no absolute path,
+    /// which is how somebody finds out whether this daemon knows the message: an older one hangs up.
+    HandOver { program: String },
     /// Only after `Welcome`. `id` comes back in the `Reply`.
     Call { id: u64, call: Call },
 }

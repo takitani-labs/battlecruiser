@@ -6,12 +6,14 @@ use crate::{
 };
 use bc_engine::{Command, Cx, Event, Protocol, frame, rows::Paths};
 use bc_proto::{Failure, Notice, Outcome};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
 /// The turn goes on without it, and Claude's own words are about files.
 const DROPPED: &str = "Claude could not use a picture in this conversation and dropped it. It may no longer see the other pictures that came with it.";
 
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Wire {
     paths: Paths,
     login: String,
@@ -217,6 +219,10 @@ impl Protocol for Wire {
         self.control.command(command, cx);
     }
 
+    fn save(&self) -> serde_json::Result<Value> {
+        serde_json::to_value(self)
+    }
+
     fn line(&mut self, line: &[u8], cx: &mut Cx) {
         let Some(frame) = frame(line) else {
             return;
@@ -275,7 +281,7 @@ fn retry(frame: &Value) -> Option<Event> {
     })
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct ErrorHint {
     startup: String,
     api: String,

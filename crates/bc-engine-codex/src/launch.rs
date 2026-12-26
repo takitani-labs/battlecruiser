@@ -3,7 +3,7 @@ use crate::{
     protocol::{Start, Wire},
 };
 use bc_engine::{
-    Engine, Found, Launch, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
+    Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::Failure;
 use serde::Deserialize;
@@ -48,6 +48,10 @@ impl Engine for Codex {
     fn settings(&self, home: &Path) -> (Option<String>, Option<String>) {
         let settings = settings(home);
         (text(settings.model), text(settings.model_reasoning_effort))
+    }
+
+    fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
+        Ok(Box::new(serde_json::from_value::<Wire>(saved)?))
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {

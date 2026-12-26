@@ -4,10 +4,11 @@ use bc_engine::{
     rows::{Paths, file_label, pretty},
 };
 use bc_proto::{Answer, Ask, Model, RequestId, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Control {
     next: u64,
     pending: HashSet<RequestId>,
@@ -15,6 +16,7 @@ pub(crate) struct Control {
     pub external_login: bool,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Open {
     questions: bool,
     input: Value,

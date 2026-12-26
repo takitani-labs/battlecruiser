@@ -1,9 +1,10 @@
 use crate::{
-    agents::{Agent, Mark},
+    agents::{self, Agent, Mark},
     list, nonempty, tools,
 };
 use bc_engine::{Cx, Event, Key, NewPart, rows::Paths};
 use bc_proto::{Ask, Content, Status, Tool, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -18,7 +19,9 @@ const FIELDS: [&str; 7] = [
 ];
 
 /// The calls that have not ended, by the agent's ids. An update about any other one comes too late.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Calls {
+    #[serde(with = "agents::by_name")]
     agent: &'static Agent,
     open: HashMap<String, Call>,
     /// What runs on, as it was last sent.
@@ -27,7 +30,7 @@ pub(crate) struct Calls {
     pub told: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Call {
     /// All that the agent said about it so far, in the fields of the protocol, and the exit code as `exit`.
     state: Value,

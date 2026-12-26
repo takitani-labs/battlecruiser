@@ -1,8 +1,9 @@
-use std::io;
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use std::io::{self, Cursor};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader, Chain};
 
 pub struct Lines<R> {
-    reader: BufReader<R>,
+    /// What another daemon read of it comes first.
+    reader: BufReader<Chain<Cursor<Vec<u8>>, R>>,
     pub buf: Vec<u8>,
     size: usize,
     limit: usize,
@@ -15,13 +16,23 @@ pub enum Line {
 }
 
 impl<R: AsyncRead + Unpin> Lines<R> {
-    pub fn new(reader: R, limit: usize) -> Self {
+    pub fn new(read: Vec<u8>, reader: R, limit: usize) -> Self {
+        let reader = Cursor::new(read).chain(reader);
         Self {
             reader: BufReader::with_capacity(64 * 1024, reader),
             buf: vec![],
             size: 0,
             limit,
         }
+    }
+
+    /// With what was read and is not in a line yet. Of a line that is too long only the end is left, which means as little.
+    pub fn leave(self) -> (Vec<u8>, R) {
+        let mut read = if self.size > 0 { self.buf } else { vec![] };
+        read.extend(self.reader.buffer());
+        let (before, reader) = self.reader.into_inner().into_inner();
+        read.extend(&before.get_ref()[before.position() as usize..]);
+        (read, reader)
     }
 
     pub async fn next(&mut self) -> io::Result<Line> {
@@ -70,7 +81,7 @@ impl<R: AsyncRead + Unpin> Lines<R> {
 async fn interrupted_read_skips_only_the_oversized_line() {
     use tokio::io::AsyncWriteExt;
     let (mut writer, reader) = tokio::io::duplex(32);
-    let mut lines = Lines::new(reader, 6);
+    let mut lines = Lines::new(vec![], reader, 6);
     for start in ["abc", "def"] {
         writer.write_all(start.as_bytes()).await.unwrap();
         tokio::select! {
@@ -90,4 +101,29 @@ async fn interrupted_read_skips_only_the_oversized_line() {
         assert_eq!(lines.buf, text.as_bytes());
     }
     assert!(matches!(lines.next().await.unwrap(), Line::Eof));
+}
+
+#[tokio::test]
+async fn another_daemon_goes_on_in_the_middle_of_a_line() {
+    use tokio::io::AsyncWriteExt;
+    let (mut writer, reader) = tokio::io::duplex(32);
+    writer.write_all(b"one\ntwo\nthr").await.unwrap();
+    let mut lines = Lines::new(vec![], reader, 100);
+    assert!(matches!(lines.next().await.unwrap(), Line::Text));
+    let (read, reader) = lines.leave();
+    assert_eq!(read, b"two\nthr");
+    let mut lines = Lines::new(read, reader, 100);
+    assert!(matches!(lines.next().await.unwrap(), Line::Text));
+    assert_eq!(lines.buf, b"two");
+    tokio::select! {
+        biased;
+        _ = lines.next() => panic!("Line ended early"),
+        _ = std::future::ready(()) => {}
+    }
+    let (read, reader) = lines.leave();
+    assert_eq!(read, b"thr");
+    let mut lines = Lines::new(read, reader, 100);
+    writer.write_all(b"ee\n").await.unwrap();
+    assert!(matches!(lines.next().await.unwrap(), Line::Text));
+    assert_eq!(lines.buf, b"three");
 }

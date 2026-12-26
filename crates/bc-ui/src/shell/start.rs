@@ -55,8 +55,20 @@ fn screen(store: &Store, accounts: usize) -> Start<'_> {
 }
 
 impl Shell {
+    fn failure<'a>(&'a self, cx: &'a App) -> Option<(&'static str, &'a str, Option<&'a str>)> {
+        if let Step::Failed(why) = &self.reload.at {
+            return Some(("Could not reload", why, None));
+        }
+        let store = self.store.read(cx);
+        let stayed = store.why_it_stayed().map(|log| {
+            let what = "What runs goes on in the one before. Reload to try again.";
+            ("The new daemon could not take over", what, Some(log))
+        });
+        warning(store).or(stayed)
+    }
+
     pub(super) fn banner(&self, cx: &App) -> Option<Div> {
-        let (title, reason, log) = warning(self.store.read(cx))?;
+        let (title, reason, log) = self.failure(cx)?;
         let p = cx.palette();
         Some(
             div()

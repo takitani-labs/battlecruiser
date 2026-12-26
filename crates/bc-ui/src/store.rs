@@ -32,6 +32,11 @@ pub struct Store {
     recent: Option<Vec<Recent>>,
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
 
+    /// Of the daemon that was there last.
+    build: String,
+    /// It stayed when ours was to take over from it, and this is where it says why.
+    log: Option<String>,
+
     send: Option<Sender<Vec<u8>>>,
     waiting: BTreeMap<u64, Waiting>,
     last_call: u64,
@@ -151,6 +156,8 @@ impl Store {
             recent: None,
             search: None,
             open: HashMap::new(),
+            build: String::new(),
+            log: None,
             send: None,
             waiting: BTreeMap::new(),
             last_call: 0,
@@ -162,6 +169,15 @@ impl Store {
 
     pub fn link(&self) -> &Link {
         &self.link
+    }
+
+    pub(crate) fn daemon_build(&self) -> &str {
+        &self.build
+    }
+
+    /// Where the daemon wrote why ours could not take over from it.
+    pub(crate) fn why_it_stayed(&self) -> Option<&str> {
+        self.log.as_deref()
     }
 
     /// `false` until the first snapshot: an empty list means nothing before it.
@@ -332,6 +348,10 @@ impl Store {
         let mut changed = Vec::new();
         for event in batch {
             let what = match event {
+                Event::Met { build, log } => {
+                    (self.build, self.log) = (build, log);
+                    None
+                }
                 Event::Up { send } => {
                     self.send = Some(send);
                     self.link = Link::Online;

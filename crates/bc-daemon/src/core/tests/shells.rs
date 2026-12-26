@@ -37,6 +37,22 @@ fn a_shell_that_runs_something_is_not_interrupted() {
     assert!(c.stopping);
 }
 
+#[test]
+fn a_daemon_that_makes_way_can_still_be_stopped() {
+    let mut c = started();
+    // A window asks like this whether the daemon knows how to.
+    let out = c.apply(Input::HandOver(3, "next".into()));
+    assert_eq!(refused(&out), Some(1));
+    assert!(!c.stopping);
+    c.apply(Input::HandOver(3, "/next".into()));
+    assert!(c.stopping && !c.finished());
+    // Another window saw a new build.
+    c.apply(Input::Stop(None, true));
+    assert!(!c.finished());
+    c.apply(Input::Stop(Some(4), false));
+    assert!(c.finished() && c.kept().is_none());
+}
+
 /// Nobody answers when the daemon stops.
 pub fn folder(c: &mut Core, thread: ThreadId) -> Option<Result<String, CallError>> {
     let (answer, mut asked) = oneshot::channel();

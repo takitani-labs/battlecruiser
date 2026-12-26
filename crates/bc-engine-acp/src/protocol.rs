@@ -1,5 +1,5 @@
 use crate::{
-    agents::Agent,
+    agents::{self, Agent},
     calls::Calls,
     failure::{self, failure},
     list, nonempty,
@@ -10,6 +10,7 @@ use crate::{
 };
 use bc_engine::{Command, Cx, Event, Image, Protocol, frame, rows::Paths};
 use bc_proto::{Answer, Failure, Outcome, RequestId};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -20,7 +21,9 @@ const VERSION: u64 = 1;
 /// The number of the request that follows an empty prompt.
 const AFTER: &str = "after";
 
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Wire {
+    #[serde(with = "agents::by_name")]
     agent: &'static Agent,
     paths: Paths,
     login: String,
@@ -51,6 +54,7 @@ pub(crate) struct Wire {
 }
 
 /// What the last request was for.
+#[derive(Serialize, Deserialize)]
 enum Step {
     Hello,
     Open,
@@ -67,6 +71,7 @@ enum Step {
     Over(Failure),
 }
 
+#[derive(Serialize, Deserialize)]
 struct Message {
     request: RequestId,
     pictures: bool,
@@ -74,12 +79,13 @@ struct Message {
     prompt: Value,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Held {
     message: Message,
     stage: Stage,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum Stage {
     /// The agent does something by itself first.
     Behind,
@@ -388,6 +394,10 @@ impl Protocol for Wire {
                 }
             }
         }
+    }
+
+    fn save(&self) -> serde_json::Result<Value> {
+        serde_json::to_value(self)
     }
 
     fn line(&mut self, line: &[u8], cx: &mut Cx) {

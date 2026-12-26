@@ -1,12 +1,13 @@
 use crate::{nonempty, string};
 use bc_engine::{Event, rows::line};
 use bc_proto::Failure;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The windows of each limit, as last reported. A report leaves out what it does not know.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Limits {
     all: BTreeMap<String, [Value; 2]>,
     /// The one that was reported last. A refusal comes with a report of its own limit.

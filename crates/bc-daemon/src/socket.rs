@@ -81,6 +81,7 @@ async fn client(
     let mut buf = vec![];
     let input = match message(&mut reader, &mut buf, true).await? {
         ClientMsg::Stop { if_idle } => Input::Stop(Some(id), if_idle),
+        ClientMsg::HandOver { program } => Input::HandOver(id, program.into()),
         ClientMsg::Hello { proto, .. } => Input::Hello(id, proto),
         _ => return Ok(()),
     };

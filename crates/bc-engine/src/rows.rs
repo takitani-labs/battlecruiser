@@ -2,6 +2,7 @@
 
 use crate::NewPart;
 use bc_proto::Format;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -120,6 +121,7 @@ pub fn add(parts: &mut Vec<NewPart>, format: Format, text: String) {
 }
 
 /// Writes a folder as short as it can be: from the thread's folder, else from the person's.
+#[derive(Serialize, Deserialize)]
 pub struct Paths {
     pub cwd: PathBuf,
     pub person: Option<PathBuf>,

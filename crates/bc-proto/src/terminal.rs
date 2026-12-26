@@ -14,7 +14,8 @@ pub enum Call {
     /// `Terminal`, about an empty `Screen`. Starts the person's shell in the folder of the thread, unless it runs
     /// already: then that one takes the size.
     Open(Size),
-    /// The same, but starts nothing: `Gone` when no shell runs.
+    /// The same, but `Gone` when no shell runs. If one did when the daemon stopped, a new one starts under what that one
+    /// showed.
     Show(Size),
     /// `Terminal`: what is different from what the client has, once something is. While output floods, that is every
     /// 8 ms. The client asks again when it has dealt with that. It gets the newest state then, not all in between.

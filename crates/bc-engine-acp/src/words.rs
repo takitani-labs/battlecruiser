@@ -1,6 +1,7 @@
 use crate::{list, nonempty};
 use bc_engine::{Cx, Event, Key, NewPart};
 use bc_proto::{Content, Format, Notice, Status, Tool, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A row that ended is written again for each piece that still comes, so a longer text goes on in another at the next
@@ -8,12 +9,13 @@ use serde_json::Value;
 const LATE: usize = 4000;
 
 /// What the agent writes. It comes in pieces, and nothing says which is the last.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Words {
     open: Option<Open>,
     plan: Option<(Key, String)>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Open {
     kind: Kind,
     message: String,
@@ -23,7 +25,7 @@ struct Open {
     ended: Option<Status>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Kind {
     Text,
     Thinking,

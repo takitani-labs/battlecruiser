@@ -13,6 +13,7 @@ This is a new codebase. The previous Battlecruiser (Next.js, Go agent, Postgres,
 - A daemon in Rust (`battlecruiserd`) drives the agents and keeps all state in SQLite.
 - A native window in Rust and GPUI (`battlecruiser`) talks to the daemon over a Unix socket. No webview.
 - Agents are driven through their structured protocols. A PTY is used only for the terminal tab.
+- A new build is loaded from inside the app, with one button. Agents and shells go on. After the computer was off, the window shows what it did before, and the agents wait for the next message.
 
 Cargo workspace:
 
@@ -87,6 +88,9 @@ Importing old sessions, scheduled tasks, workflows, issue trackers, in-app pull 
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Linux and Wayland first. Other platforms only after milestone 6.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
+- A reload keeps the process of the daemon. It hands its children, their pipes and what it knows of them to the new program and becomes that program, so an agent never notices. The new program says first whether it can do that. If it cannot, the old one goes on.
+- On a reload the new window opens first, and the old one closes when the new one shows the same. A build that does not work costs nobody their window.
+- What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.
 - The phone uses a web page that the daemon serves over Tailscale. There is no second native client.
 - Code and docs are in English.
 

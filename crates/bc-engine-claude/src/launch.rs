@@ -1,6 +1,6 @@
 use crate::{Claude, protocol::Wire};
 use bc_engine::{
-    Engine, Found, Launch, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
+    Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::{Failure, Model};
 use serde::Deserialize;
@@ -52,6 +52,10 @@ impl Engine for Claude {
             settings.model.as_str().map(str::to_owned),
             settings.effort_level.as_str().map(str::to_owned),
         )
+    }
+
+    fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
+        Ok(Box::new(serde_json::from_value::<Wire>(saved)?))
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {

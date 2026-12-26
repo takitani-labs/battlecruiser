@@ -62,7 +62,8 @@ fn home_with(shell: &str, more: &[(&str, &str)]) -> Home {
     let env = env.iter().chain(more);
     let env = env.map(|(name, value)| (name.into(), value.into()));
     let (tell, hub) = mpsc::channel(1000);
-    let terminals = Arc::new(Terminals::new(env.collect(), tell));
+    let screens = folder.path().join("screens");
+    let terminals = Arc::new(Terminals::new(env.collect(), tell, screens));
     Home {
         folder,
         terminals,
@@ -90,6 +91,28 @@ impl Home {
             rx,
             screen: Screen::default(),
         }
+    }
+
+    /// What goes to the next daemon, which takes it from there.
+    fn next_daemon(&mut self) {
+        self.terminals.hand_over();
+        let left = serde_json::to_vec(&self.terminals.left()).unwrap();
+        self.start();
+        self.terminals.take(serde_json::from_slice(&left).unwrap());
+    }
+
+    /// The computer was off in between.
+    fn restart(&mut self) {
+        self.terminals.stop();
+        self.terminals.wait();
+        self.start();
+    }
+
+    fn start(&mut self) {
+        let (tell, hub) = mpsc::channel(1000);
+        let (env, screens) = (self.terminals.env.clone(), self.terminals.screens.clone());
+        self.terminals = Arc::new(Terminals::new(env, tell, screens));
+        self.hub = hub.into();
     }
 
     /// What runs in the place of systemd.
@@ -135,7 +158,11 @@ impl Window<'_> {
     fn send(&mut self, call: Call) {
         self.last += 1;
         let caller = Caller::new(Token(self.client, self.last), self.way.clone());
-        let asks = matches!(call, Call::Open(_));
+        let asks = match call {
+            Call::Open(_) => true,
+            Call::Show(_) => self.home.terminals.comes_back(self.thread),
+            _ => false,
+        };
         let call = self.home.terminals.call(caller, self.thread, call);
         // The hub knows the folder of each thread.
         let mut hub = self.home.hub.borrow_mut();
@@ -548,7 +575,8 @@ fn an_emulator_that_fails_ends_its_shell_only() {
     };
     home.terminals.lock().all.insert(T, up);
     let cwd = home.folder.path().join("here");
-    session::run(&home.terminals, T, &cwd, (pty, inside), size, commands);
+    let begin = Begin::New(inside, size);
+    session::run(&home.terminals, T, &cwd, pty, begin, commands);
     let mut w = home.window(1);
     w.open(SIZE);
     assert_eq!(w.number("echo =1"), 1);
@@ -724,6 +752,152 @@ fn the_hub_hears_of_a_program_that_ends_while_nobody_looks() {
 }
 
 #[test]
+fn a_shell_goes_on_in_the_next_daemon_with_what_runs_in_it() {
+    let mut home = home_with_folder("/bin/sh");
+    let mut a = home.window(1);
+    a.open(SIZE);
+    a.run("seq 3000; kept=yes");
+    a.until_line("3000");
+    let shell = a.number("echo =$$");
+    let front = a.number("sh -c 'echo =$$; exec cat'");
+    assert_eq!(home.program(), (T, true));
+    a.input(Did::Text("half".into()));
+    a.until_line("half");
+    let (seen, lines) = (a.screen.clone(), a.scrollback(0));
+
+    for _ in 0..3 {
+        home.next_daemon();
+        assert_eq!(home.program(), (T, true));
+        assert_eq!(home.busy(), [T]);
+    }
+    let mut b = home.window(2);
+    b.open(SIZE);
+    assert_eq!(b.screen, seen);
+    assert_eq!(b.scrollback(0), lines);
+    b.run(" a line");
+    b.until(|screen| {
+        let rows = texts(&screen.rows);
+        rows.iter().filter(|row| *row == "half a line").count() == 2
+    });
+    b.control('d');
+    assert_eq!(home.program(), (T, false));
+    wait_for(|| gone(front));
+    assert_eq!(b.number("echo =$$"), shell);
+    b.run("echo $kept, it is");
+    b.until_line("yes, it is");
+    b.control('d');
+    b.until(|screen| screen.frame.ended);
+    wait_for(|| gone(shell));
+}
+
+const NEW_SHELL: &str = "This is a new shell. Above is what the one before it showed.";
+
+#[test]
+fn a_new_shell_starts_under_what_the_one_before_the_restart_showed() {
+    let mut home = home_with_folder("/bin/sh");
+    let mut a = home.window(1);
+    a.open(SIZE);
+    a.run("seq 3000; kept=yes");
+    a.until_line("3000");
+    let long = "0123456789".repeat(10);
+    a.run(&format!("printf '\\033[31m%s\\033[m\\n' {long}"));
+    a.until_line(&long[80..]);
+    a.until_prompt();
+    let seen = a.scrollback(0).rows;
+    let shell = a.number("echo =$$");
+    a.run("printf '\\033[?1049h\\033[2;5rfull'; cat");
+    a.until(|screen| texts(&screen.rows).iter().any(|row| row.ends_with("full")));
+
+    let wide = Size {
+        columns: 120,
+        ..SIZE
+    };
+    // Nobody does anything in the second one.
+    for _ in 0..3 {
+        home.restart();
+        assert!(gone(shell));
+        // The tab was open.
+        let mut b = home.window(2);
+        let shown = b.update(Call::Show(wide));
+        b.screen.apply(shown);
+        b.until_prompt();
+        let all = b.scrollback(0).rows;
+        assert_eq!(all[..2900], seen[..2900]);
+        let rows = [texts(&all), texts(&b.screen.rows)].concat();
+        let count = |text: &str| rows.iter().filter(|row| *row == text).count();
+        assert_eq!((count("3000"), count(NEW_SHELL), count("full")), (1, 1, 0));
+        // In the wider window it is one row.
+        assert_eq!(count(&long), 1);
+        assert!(!b.screen.frame.ended);
+    }
+    let mut b = home.window(2);
+    b.open(wide);
+    b.run("echo .$kept.");
+    b.until_line("..");
+    let screens = home.folder.path().join("screens");
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&screens), 0o700);
+    assert_eq!(mode(&screens.join("1")), 0o600);
+
+    // It was used, so the next one has both.
+    home.restart();
+    let mut b = home.window(2);
+    b.open(wide);
+    b.until_prompt();
+    let rows = texts(&b.screen.rows);
+    assert_eq!(rows.iter().filter(|row| *row == NEW_SHELL).count(), 2);
+    assert_eq!(std::fs::read_dir(&screens).unwrap().count(), 1);
+
+    // Whoever ends it is done with it.
+    b.run("exit");
+    b.until(|screen| screen.frame.ended);
+    wait_for(|| !screens.join("1").exists());
+    assert_eq!(b.code(Call::Show(wide)), ErrorCode::Gone);
+    b.open(wide);
+    b.until_prompt();
+    assert_eq!(texts(&b.screen.rows).concat(), ">");
+}
+
+#[test]
+fn a_screen_that_cannot_be_read_is_as_if_there_was_none() {
+    let home = home_with_folder("/bin/sh");
+    let screens = home.folder.path().join("screens");
+    std::fs::create_dir(&screens).unwrap();
+    std::fs::write(screens.join("1"), "{\"size\":").unwrap();
+    let mut a = home.window(1);
+    a.open(SIZE);
+    a.until_prompt();
+    assert_eq!(texts(&a.screen.rows).concat(), ">");
+    // Its folder goes.
+    assert!(home.terminals.clear(&[T]));
+    assert!(!screens.join("1").exists());
+}
+
+#[test]
+fn a_shell_that_ends_while_no_daemon_looks_has_ended_in_the_next() {
+    let mut home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    w.open(SIZE);
+    let shell = w.number("echo =$$");
+    home.terminals.hand_over();
+    let left = home.terminals.left();
+    assert_eq!(unsafe { libc::kill(shell, libc::SIGKILL) }, 0);
+    home.start();
+    home.terminals.take(left);
+    let mut w = home.window(1);
+    wait_for(|| {
+        home.terminals
+            .lock()
+            .running
+            .iter()
+            .all(|(_, thread)| thread.is_finished())
+    });
+    assert!(gone(shell));
+    w.open(SIZE);
+    assert_ne!(w.number("echo =$$"), shell);
+}
+
+#[test]
 fn to_show_a_shell_starts_none() {
     let home = home_with_folder("/bin/sh");
     let mut a = home.window(1);
@@ -830,7 +1004,7 @@ fn under_systemd_a_shell_gets_a_unit_of_its_own_if_it_can() {
     shell(3);
     assert_eq!(
         std::fs::read_to_string(path("here/asked")).unwrap(),
-        "--user --scope --quiet --collect --property=OOMPolicy=continue -- /bin/sh -c echo >&2; exec \"$0\" 2>&1 /bin/sh\n"
+        "--user --scope --quiet --collect --property=OOMPolicy=continue --property=Before=battlecruiserd.service -- /bin/sh -c echo >&2; exec \"$0\" 2>&1 /bin/sh\n"
     );
 }
 

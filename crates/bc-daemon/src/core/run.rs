@@ -63,7 +63,7 @@ impl Run {
         self.turn.is_some() || !self.live.asks.is_empty() || !self.background.is_empty()
     }
 
-    fn state(&self) -> State {
+    pub(super) fn state(&self) -> State {
         if self
             .live
             .asks
@@ -84,7 +84,7 @@ impl Run {
 
     /// After a turn an agent names what it started itself, but not always what that started. The list of subagents counts
     /// all of them.
-    fn in_background(&self, c: &Core) -> Sql<Vec<String>> {
+    pub(super) fn in_background(&self, c: &Core) -> Sql<Vec<String>> {
         let mut all = self.background.clone();
         if all.is_empty() || self.turn.is_some() {
             return Ok(all);

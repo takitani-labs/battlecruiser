@@ -10,6 +10,7 @@ use crate::{
 };
 use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
 use bc_proto::{Failure, Model, Notice, Outcome, RequestId};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -22,6 +23,7 @@ const UNHEARD: [&str; 4] = [
 ];
 
 /// What the conversation is opened with.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Start {
     pub resume: Option<String>,
     /// Of the conversation, when it is not in the home that Codex runs with.
@@ -32,6 +34,7 @@ pub(crate) struct Start {
     pub config: Value,
 }
 
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Wire {
     cwd: String,
     start: Start,
@@ -431,6 +434,10 @@ impl Protocol for Wire {
                 }
             }
         }
+    }
+
+    fn save(&self) -> serde_json::Result<Value> {
+        serde_json::to_value(self)
     }
 
     fn line(&mut self, line: &[u8], cx: &mut Cx) {

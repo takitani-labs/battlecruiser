@@ -1,0 +1,311 @@
+use super::panel::{WIDE, press, resize};
+use super::*;
+use crate::builds::Builds;
+use crate::panel::Tab;
+use crate::shell::reload::Step;
+use crate::shell::view::View;
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+const RELOAD: &str = "ctrl-shift-r";
+
+impl Fixture {
+    fn comes_from(&self, exe: &Path, cx: &mut VisualTestContext) {
+        // What happens to files comes from outside.
+        cx.executor().allow_parking();
+        let builds = Builds::new(exe.into());
+        cx.update(|w, cx| self.shell.update(cx, |s, cx| s.watch_builds(builds, w, cx)));
+        cx.run_until_parked();
+    }
+
+    /// Whatever tells that somebody did something.
+    fn something_happens(&self, cx: &mut VisualTestContext) {
+        self.push(ServerMsg::Thread(thread(2)), cx);
+    }
+
+    fn rests(&self, cx: &VisualTestContext) -> bool {
+        self.shell
+            .read_with(cx, |s, _| matches!(s.reload.at, Step::Rest))
+    }
+
+    fn go_on(&self, at: &Path, cx: &mut VisualTestContext) {
+        let (view, at) = (View::read(at), at.to_owned());
+        cx.update(|w, cx| self.shell.update(cx, |s, cx| s.go_on(view, at, w, cx)));
+        cx.run_until_parked();
+    }
+}
+
+/// Another process does it, on a clock of its own.
+fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+    let late = Instant::now() + Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        assert!(Instant::now() < late, "it never came");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn shows(cx: &mut VisualTestContext, name: &'static str) -> bool {
+    cx.debug_bounds(name).is_some()
+}
+
+/// The next look is a second later at most.
+fn row_comes(cx: &mut VisualTestContext, comes: bool) {
+    wait(cx, |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        shows(cx, "reload row") == comes
+    });
+}
+
+#[gpui::test]
+fn another_build_shows_its_button_for_as_long_as_it_lies_there(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("battlecruiser");
+    fs::write(&exe, "1").unwrap();
+    let (app, cx) = setup(cx, snapshot(5));
+    app.comes_from(&exe, cx);
+    assert!(!shows(cx, "reload row"));
+    // Nobody touches the window, and no thread says anything.
+    for _ in 0..3 {
+        fs::write(dir.path().join("next"), "22").unwrap();
+        fs::rename(dir.path().join("next"), &exe).unwrap();
+        row_comes(cx, true);
+        fs::remove_file(&exe).unwrap();
+        row_comes(cx, false);
+    }
+}
+
+#[gpui::test]
+fn somebody_who_comes_back_to_the_window_sees_the_button(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("release");
+    let exe = folder.join("battlecruiser");
+    fs::create_dir(&folder).unwrap();
+    fs::write(&exe, "1").unwrap();
+    let (app, cx) = setup(cx, snapshot(5));
+    app.comes_from(&exe, cx);
+    // Another folder, which nobody watches.
+    fs::rename(&folder, dir.path().join("old")).unwrap();
+    fs::create_dir(&folder).unwrap();
+    fs::write(&exe, "22").unwrap();
+    cx.deactivate_window();
+    cx.update(|w, _| w.activate_window());
+    row_comes(cx, true);
+}
+
+#[gpui::test]
+fn this_window_goes_when_the_other_one_is_there(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    // It says something, which is all that is asked of it.
+    app.comes_from(Path::new("/bin/echo"), cx);
+    hold(cx, Keystroke::parse(RELOAD).unwrap());
+    wait(cx, |cx| cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn this_window_stays_when_the_other_one_does_not_open(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    let ended = "ended (exit status: 1)";
+    for (exe, says) in [
+        ("/bin/false", ended),
+        ("/no/such/program", "/no/such/program: No such file"),
+        ("/bin/false", ended),
+    ] {
+        app.comes_from(Path::new(exe), cx);
+        key(cx, RELOAD);
+        let shell = app.shell.clone();
+        wait(cx, |cx| {
+            shell.read_with(
+                cx,
+                |s, _| matches!(&s.reload.at, Step::Failed(why) if why.contains(says)),
+            )
+        });
+        assert!(app.shell.read_with(cx, |s, cx| s.banner(cx).is_some()));
+    }
+    // What works still does.
+    key(cx, "ctrl-2");
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2))));
+}
+
+#[gpui::test]
+fn the_button_is_beside_the_threads_and_where_the_window_is_too_old(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("battlecruiser");
+    fs::write(&exe, "1").unwrap();
+    let (app, cx) = setup(cx, snapshot(5));
+    app.comes_from(&exe, cx);
+    fs::write(&exe, "22").unwrap();
+    row_comes(cx, true);
+    let failed = |app: &Fixture, cx: &mut VisualTestContext| {
+        let shell = app.shell.clone();
+        wait(cx, |cx| {
+            shell.read_with(cx, |s, _| matches!(s.reload.at, Step::Failed(_)))
+        });
+        shell.update(cx, |s, _| s.reload.at = Step::Rest);
+    };
+    // Nobody may run it.
+    press(cx, "reload");
+    failed(&app, cx);
+
+    fs::remove_file(&exe).unwrap();
+    row_comes(cx, false);
+    let old = vec![Event::Down(Down::OldWindow)];
+    app.store.update(cx, |s, cx| s.receive(old, cx));
+    cx.run_until_parked();
+    press(cx, "reload");
+    failed(&app, cx);
+}
+
+#[gpui::test]
+fn the_other_window_opens_when_what_was_typed_is_saved(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    app.comes_from(Path::new("/bin/false"), cx);
+    let draft = |app: &Fixture| loop {
+        if let (id, Call::SaveDraft { .. }) = next_call(&app.sent) {
+            break id;
+        }
+    };
+    app.opened(ThreadId(1), Default::default(), cx);
+    key(cx, "h i");
+    key(cx, RELOAD);
+    let at = |app: &Fixture, cx: &VisualTestContext| {
+        app.shell
+            .read_with(cx, |s, _| matches!(s.reload.at, Step::Saving))
+    };
+    assert!(at(&app, cx));
+    // Nobody answers, and it says so in the composer.
+    let late = draft(&app);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(app.rests(cx));
+    let why = |cx: &VisualTestContext| app.shell.read_with(cx, |s, cx| s.pane.read(cx).refusal(cx));
+    assert!(why(cx).is_some());
+    app.reply(late, Reply::Done, cx);
+    assert_eq!(why(cx), None);
+    assert_eq!(cx.windows().len(), 1);
+
+    key(cx, "space");
+    key(cx, RELOAD);
+    assert!(at(&app, cx));
+    let id = draft(&app);
+    app.reply(id, Reply::Done, cx);
+    wait(cx, |cx| !at(&app, cx));
+    assert!(!app.rests(cx));
+}
+
+#[gpui::test]
+fn the_next_window_shows_what_this_one_did(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("view");
+    let settle = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    let first = {
+        let (app, cx) = setup(cx, snapshot(2000));
+        resize(cx, WIDE);
+        app.go_on(&at, cx);
+        assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(1))));
+        key(cx, "f6 end enter");
+        assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2000))));
+        key(cx, "ctrl-b ctrl-shift-d");
+        app.shell.update(cx, |s, _| s.panel.width = px(601.));
+        settle(cx);
+        app.shell
+            .read_with(cx, |s, _| (s.panel.tab().unwrap(), s.hidden))
+    };
+    assert_eq!(first, (Tab::Changes, true));
+    let kept = fs::read_to_string(&at).unwrap();
+
+    // As in the real one, the daemon answers after the window opened.
+    let store = cx.new(|_| Store::fake_connecting().0);
+    let (shell, cx) = mount(cx, store.clone());
+    resize(cx, WIDE);
+    let (view, path) = (View::read(&at), at.clone());
+    cx.update(|w, cx| shell.update(cx, |s, cx| s.go_on(view, path, w, cx)));
+    settle(cx);
+    assert_eq!(fs::read_to_string(&at).unwrap(), kept);
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |s, cx| s.receive(vec![Event::Up { send }], cx));
+    let (id, _) = next_call(&sent);
+    store.update(cx, |s, cx| {
+        s.reply(id, Ok(Reply::Shell(snapshot(2000))), cx)
+    });
+    settle(cx);
+    shell.read_with(cx, |s, cx| {
+        let showing = s.pane.read(cx).showing();
+        assert_eq!(showing, Some(Showing::Thread(ThreadId(2000))));
+        assert_eq!((s.panel.tab().unwrap(), s.hidden), first);
+        assert!(s.panel.made().is_some());
+        assert_eq!(s.panel.width, px(601.));
+    });
+    focused(cx, context::COMPOSER);
+    assert_eq!(fs::read_to_string(&at).unwrap(), kept);
+    // Its row is in sight.
+    key(cx, "ctrl-b");
+    let threads = shell.read_with(cx, |s, _| s.threads.clone());
+    let scroll = threads.read_with(cx, |t, _| t.scroll.0.borrow().base_handle.offset().y);
+    assert!(scroll < px(-90_000.), "{scroll}");
+}
+
+#[gpui::test]
+fn what_is_gone_or_cannot_be_read_shows_the_first_thread(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("view");
+    for (text, shown) in [
+        ("", Showing::Thread(ThreadId(1))),
+        ("{\"panel\":", Showing::Thread(ThreadId(1))),
+        ("{\"thread\":99}", Showing::Thread(ThreadId(1))),
+        ("{\"project\":99}", Showing::Thread(ThreadId(1))),
+        ("{\"thread\":3,\"other\":1}", Showing::Thread(ThreadId(3))),
+        ("{\"project\":3}", Showing::New(ProjectId(3))),
+        (
+            "{\"panel\":\"none\",\"size\":[1,2]}",
+            Showing::Thread(ThreadId(1)),
+        ),
+    ] {
+        fs::write(&at, text).unwrap();
+        let (app, cx) = setup(cx, snapshot(5));
+        app.go_on(&at, cx);
+        assert_eq!(app.showing(cx), Some(shown), "{text}");
+        assert_eq!(app.shell.read_with(cx, |s, _| s.panel.tab()), None);
+    }
+}
+
+#[gpui::test]
+fn a_new_thread_comes_back_where_there_is_none_yet(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("view");
+    fs::write(&at, "{\"project\":2}").unwrap();
+    let (app, cx) = setup(cx, snapshot(0));
+    app.go_on(&at, cx);
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
+}
+
+#[gpui::test]
+fn a_window_that_nobody_uses_writes_nothing(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("view");
+    let (app, cx) = setup(cx, snapshot(5));
+    app.go_on(&at, cx);
+    let settle = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    settle(cx);
+    fs::remove_file(&at).unwrap();
+    app.something_happens(cx);
+    settle(cx);
+    assert!(!at.exists());
+    key(cx, "ctrl-2");
+    // The next one that asks gets the last of them.
+    key(cx, "ctrl-3");
+    settle(cx);
+    let text = fs::read_to_string(&at).unwrap();
+    assert!(text.contains("\"thread\":3"), "{text}");
+}

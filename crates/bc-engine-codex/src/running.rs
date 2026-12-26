@@ -7,10 +7,12 @@ use crate::{
 };
 use bc_engine::{Cx, Event, Key, rows::agent_title};
 use bc_proto::{Content, Status, Tool, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// A row whose call has not ended.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Row {
     pub thread: String,
     pub id: String,
@@ -21,7 +23,7 @@ pub(crate) struct Row {
     pub turn: u64,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Phase {
     /// In the turn that began it.
     Turn,

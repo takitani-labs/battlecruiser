@@ -332,3 +332,19 @@ pub(crate) static ALL: [Agent; 6] = [
         meanwhile: Meanwhile::Queues,
     },
 ];
+
+/// An agent in what is saved of a session.
+pub(crate) mod by_name {
+    use super::{ALL, Agent};
+    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
+
+    pub fn serialize<S: Serializer>(agent: &&'static Agent, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(agent.name)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<&'static Agent, D::Error> {
+        let name = String::deserialize(from)?;
+        let agent = ALL.iter().find(|agent| agent.name == name);
+        agent.ok_or_else(|| D::Error::custom(format!("there is no agent called {name}")))
+    }
+}

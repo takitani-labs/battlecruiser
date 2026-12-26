@@ -645,3 +645,95 @@ fn any_size_can_be_asked_for() {
         }
     }
 }
+
+/// To another process and back.
+fn handed(emulator: Emulator) -> Emulator {
+    let kept = serde_json::to_vec(&emulator.leave()).unwrap();
+    Emulator::take(serde_json::from_slice(&kept).unwrap())
+}
+
+#[test]
+fn another_process_goes_on_with_the_same_screen() {
+    for seed in 1..=400_u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let size = fit(Size {
+            columns: 2 + dice.below(40) as u16,
+            rows: 1 + dice.below(12) as u16,
+        });
+        let [mut stays, mut goes] = [(); 2].map(|()| Emulator::new(size));
+        for _ in 0..30 {
+            let mut output = vec![];
+            for _ in 0..dice.below(12) {
+                let next = piece(&mut dice);
+                // What only the next characters show does not go along: a saved cursor, where the origin is, a place
+                // that a wide character left free and that others are pushed into.
+                let hidden =
+                    ["\x1b7", "\x1b8", "\x1b[?6h", "\x1b[?6l", "\x1b[4h"].map(str::as_bytes);
+                let below = |region: &str| {
+                    let first = region.trim_start_matches("\x1b[").split(';').next();
+                    first.and_then(|first| first.parse().ok()) > Some(size.rows)
+                };
+                let next = match std::str::from_utf8(&next) {
+                    Ok(text) if text.ends_with('r') && below(text) => vec![],
+                    Ok(_) => next,
+                    Err(_) => vec![],
+                };
+                if !hidden.contains(&&next[..]) {
+                    output.extend(next);
+                }
+            }
+            for emulator in [&mut stays, &mut goes] {
+                emulator.feed(&output);
+                emulator.release();
+            }
+            let all = |emulator: &Emulator| {
+                let (mut screen, lines) = (emulator.screen(), scrollback(emulator));
+                // Blanks count when the line goes on, and below the last row nothing says that.
+                screen.rows.iter_mut().for_each(|row| trim(&mut row.runs));
+                (screen, lines)
+            };
+            let was = all(&goes);
+            goes = handed(goes);
+            let mut now = all(&goes);
+            if now.0.frame.alternate {
+                assert!(now.0.frame.top >= was.0.frame.top);
+                (now.0.frame.top, now.0.frame.oldest) = (was.0.frame.top, was.0.frame.oldest);
+                now.1.from = was.1.from;
+            }
+            assert_eq!(now, was, "seed {seed}");
+            // Lines can get new numbers. Of some blanks nobody could see what they are until something else changes.
+            let looks = |emulator: &Emulator| {
+                let mut screen = emulator.screen();
+                screen.frame.top -= std::mem::take(&mut screen.frame.oldest);
+                for row in &mut screen.rows {
+                    row.continues = false;
+                    row.runs.retain(|run| !run.text.trim().is_empty());
+                    for run in &mut row.runs {
+                        run.text = run.text.replace('\t', " ").trim_end().into();
+                        run.columns = 0;
+                        // It can be set before there is a line.
+                        let line = run.style.underline.as_mut();
+                        line.into_iter().for_each(|line| line.color = None);
+                    }
+                }
+                screen
+            };
+            let (one, other) = (looks(&stays), looks(&goes));
+            assert_eq!(one.frame.cursor, other.frame.cursor, "seed {seed}");
+            assert_eq!(texts(&one.rows), texts(&other.rows), "seed {seed}");
+            assert_eq!(one, other, "seed {seed}");
+            assert_eq!(stays.mode(), goes.mode(), "seed {seed}");
+        }
+        // Whatever it was, a new shell can start under it.
+        let size = fit(Size {
+            columns: 2 + dice.below(40) as u16,
+            rows: 1 + dice.below(12) as u16,
+        });
+        let kept = serde_json::to_vec(&goes.leave()).unwrap();
+        let mut next = Emulator::under(serde_json::from_slice(&kept).unwrap(), size);
+        let new = Emulator::new(size);
+        assert_eq!((next.size(), next.mode()), (size, new.mode()));
+        next.feed(b"\x1b[Hne");
+        assert_eq!(texts(&next.screen().rows)[0].get(..2), Some("ne"));
+    }
+}

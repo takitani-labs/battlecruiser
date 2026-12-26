@@ -1,8 +1,9 @@
 use crate::{agents::Agent, options::Setting, protocol::Wire};
 use bc_engine::{
-    Engine, Found, Launch, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
+    Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::Failure;
+use serde_json::Value;
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -64,6 +65,10 @@ impl Engine for Acp {
             .collect()
     }
 
+    fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
+        Ok(Box::new(serde_json::from_value::<Wire>(saved)?))
+    }
+
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
         let agent = self.0;
         let person = var(&spec.env, "HOME").map(Path::new);
@@ -98,7 +103,7 @@ impl Engine for Acp {
             None => resumed.then_some(Setting::DefaultEffort),
             effort => effort.map(Setting::Effort),
         };
-        let mode = agent.mode.map(Setting::Mode);
+        let mode = agent.mode.map(|mode| Setting::Mode(mode.into()));
         let settings = mode.into_iter().chain(model).chain(effort).collect();
         let protocol = Wire::new(agent, paths, login, spec.resume, settings);
 

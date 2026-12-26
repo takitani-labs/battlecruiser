@@ -5,6 +5,7 @@ mod json;
 mod launch;
 mod line;
 mod output;
+pub mod pairs;
 pub mod rows;
 pub use json::*;
 pub use launch::*;
@@ -12,6 +13,8 @@ pub use line::frame;
 pub use output::plain_output;
 
 use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Status};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -36,6 +39,9 @@ pub trait Engine: Send + Sync {
 
     /// How to start or resume a session, and the translator for it.
     fn session(&self, spec: Spec) -> Result<Session, Failure>;
+
+    /// The translator that `Protocol::save` was called on, maybe in an older build.
+    fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>>;
 }
 
 pub struct Found {
@@ -81,6 +87,8 @@ pub trait Protocol: Send {
     /// One line of its stdout, without the line end. It can be anything.
     fn line(&mut self, line: &[u8], cx: &mut Cx);
     fn command(&mut self, command: Command, cx: &mut Cx);
+    /// All of its state, for `Engine::restore` in the daemon that takes over the process.
+    fn save(&self) -> serde_json::Result<Value>;
 }
 
 #[derive(Default)]
@@ -127,7 +135,7 @@ pub struct Image {
 }
 
 /// An item as the protocol numbers it. Good for the life of the process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Key(pub u64);
 
 impl Key {
@@ -201,7 +209,7 @@ pub enum Event {
     },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewPart {
     pub format: Format,
     pub text: String,

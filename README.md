@@ -27,7 +27,15 @@ Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecru
 
 The first window asks which accounts to use and whether to suggest projects from their sessions. Both choices start empty. Press `Ctrl+,` to open Accounts again. New accounts wait there until you choose them.
 
-Closing the window leaves the agents running. Close all windows before running `battlecruiserd stop` so they do not restart the daemon. Use `battlecruiserd stop --if-idle` to leave active work alone.
+Closing the window leaves the agents running. The next one shows the same thread and the same panel. After the computer was off, a terminal that somebody used shows what was in it, and a new shell starts below that. For this the last 5,000 lines of each terminal are kept in `screens` in the data directory, readable only by you. Ending a shell with `exit` deletes them.
+
+To stop the daemon, close all windows before running `battlecruiserd stop`, or they start it again. Use `battlecruiserd stop --if-idle` to leave active work alone.
+
+## Loading a new build
+
+Build again, or install again, while the window is open. "New build" then appears below the threads. Its Reload button (Ctrl+Shift+R) replaces the window and the daemon, and agents and shells go on where they are, also in the middle of a turn. If the new window does not open, the one you have stays and says why. If the new daemon cannot take over, the old one goes on.
+
+Daemons from before this was there cannot hand over. The window then waits until nothing runs, or asks before it interrupts something.
 
 ## Trying a build beside the installed one
 

@@ -1,12 +1,17 @@
 mod lines;
 
 use crate::core::{Control, Input, Start};
+use crate::handover::{Fd, base64};
 use crate::hub::{Engines, Sender};
 use crate::pictures::Pictures;
+use crate::process::Process;
 use crate::worktree;
-use bc_engine::{Command, Cx, Event, Key, Launch, Protocol, Session, Spec};
+use anyhow::{Context as _, Result as Checked};
+use bc_engine::{Command, Cx, Engine, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
@@ -16,9 +21,94 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command as Program};
-use tokio::sync::mpsc;
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command as Program};
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until};
+
+const MAX_LINE: usize = 80 * 1024 * 1024;
+
+/// A running agent as one daemon leaves it to the next. The process and its pipes stay what they are.
+#[derive(Serialize, Deserialize)]
+pub struct Left {
+    engine: String,
+    pid: i32,
+    stdin: Fd,
+    stdout: Fd,
+    stderr: Fd,
+    protocol: Value,
+    /// Read, but not a whole line yet.
+    #[serde(with = "base64")]
+    read: Vec<u8>,
+    /// For the agent, which has not taken it yet.
+    #[serde(with = "base64")]
+    unsent: Vec<u8>,
+    #[serde(with = "base64")]
+    tail: Vec<u8>,
+}
+
+impl Left {
+    pub fn fds(&self) -> [Fd; 3] {
+        [self.stdin, self.stdout, self.stderr]
+    }
+
+    pub fn protocol(&self, engines: &[Box<dyn Engine>]) -> Checked<Box<dyn Protocol>> {
+        let engine = engines.iter().find(|e| e.name() == self.engine);
+        let engine = engine.with_context(|| format!("There is no engine {}", self.engine))?;
+        engine
+            .restore(self.protocol.clone())
+            .with_context(|| format!("Can't go on with a session of {}", self.engine))
+    }
+}
+
+/// How the task of an agent ends.
+pub enum End {
+    Exit(Failure),
+    Left(Left),
+}
+
+/// An agent that is there, whichever daemon started it.
+struct Running {
+    engine: String,
+    process: Process,
+    stdin: ChildStdin,
+    stdout: ChildStdout,
+    stderr: ChildStderr,
+    protocol: Box<dyn Protocol>,
+    read: Vec<u8>,
+    unsent: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+impl Running {
+    /// `None` without a pipe.
+    fn new(engine: String, mut child: Child, protocol: Box<dyn Protocol>) -> Option<Self> {
+        Some(Self {
+            engine,
+            stdin: child.stdin.take()?,
+            stdout: child.stdout.take()?,
+            stderr: child.stderr.take()?,
+            process: Process::Started(child),
+            protocol,
+            read: vec![],
+            unsent: vec![],
+            tail: vec![],
+        })
+    }
+
+    fn take(left: Left, process: Process, protocol: Box<dyn Protocol>) -> io::Result<Self> {
+        Ok(Self {
+            engine: left.engine,
+            process,
+            stdin: ChildStdin::from_std(left.stdin.take().into())?,
+            stdout: ChildStdout::from_std(left.stdout.take().into())?,
+            stderr: ChildStderr::from_std(left.stderr.take().into())?,
+            protocol,
+            read: left.read,
+            unsent: left.unsent,
+            tail: left.tail,
+        })
+    }
+}
 
 fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result<Session, Failure> {
     if let Some(worktree) = &start.worktree {
@@ -136,7 +226,7 @@ async fn tell(
             let sent = tokio::task::spawn_blocking(send).await;
             return sent.unwrap_or_else(|error| resume_unwind(error.into_panic()));
         }
-        Control::Retire { .. } | Control::Force => {}
+        Control::Retire { .. } | Control::Force | Control::Leave => {}
     }
     (protocol, cx)
 }
@@ -148,51 +238,92 @@ pub async fn run(
     start: Start,
     mut commands: mpsc::UnboundedReceiver<Control>,
     hub: Sender,
-) -> Failure {
+) -> End {
     let engine = start.engine.clone();
-    let mut events = Events {
-        hub,
-        id,
-        append: None,
-        due: Instant::now(),
-    };
+    let mut events = Events::new(hub, id);
     let hub = events.hub.clone();
     let prepared = tokio::task::spawn_blocking(move || session(engines, id, start, &hub)).await;
     let mut pending = Vec::new();
     loop {
         match commands.try_recv() {
-            Ok(what @ (Control::Command(_) | Control::Message { .. })) => pending.push(what),
+            Ok(what @ (Control::Command(_) | Control::Message { .. } | Control::Leave)) => {
+                pending.push(what)
+            }
             Err(mpsc::error::TryRecvError::Empty) => break,
             _ => {
-                return Failure::Exited {
+                return End::Exit(Failure::Exited {
                     code: None,
                     signal: None,
                     error: String::new(),
-                };
+                });
             }
         }
     }
-    let exit = match prepared {
+    let end = match prepared {
         Ok(Ok(session)) => match spawn(&session.launch) {
-            Ok(child) => {
-                let agent = (child, session, pictures);
-                supervise(agent, pending, commands, &mut events, &engine).await
-            }
-            Err(error) => not_started(&session.launch.program, &error),
+            Ok(child) => match Running::new(engine, child, session.protocol) {
+                Some(mut agent) => {
+                    log!(
+                        "Starting agent on thread {}, engine {}, pid {}",
+                        id.0,
+                        agent.engine,
+                        agent.process.id()
+                    );
+                    let mut cx = Cx::default();
+                    agent.protocol.open(&mut cx);
+                    supervise(agent, cx, &pictures, pending, commands, &mut events).await
+                }
+                None => End::Exit(Failure::Exited {
+                    code: None,
+                    signal: None,
+                    error: "Missing process pipe.".into(),
+                }),
+            },
+            Err(error) => End::Exit(not_started(&session.launch.program, &error)),
         },
-        Ok(Err(failure)) => failure,
-        Err(_) => Failure::Agent {
+        Ok(Err(failure)) => End::Exit(failure),
+        Err(_) => End::Exit(Failure::Agent {
             message: "Could not prepare the session.".into(),
-        },
+        }),
     };
-    events.flush().await;
-    if let Failure::Exited { code, signal, .. } = &exit {
-        log!(
-            "Agent on thread {} exited with code {code:?}, signal {signal:?}",
-            id.0
-        );
-    }
-    exit
+    events.finish(end).await
+}
+
+/// Goes on with the agent of the daemon before this one.
+pub async fn take(
+    engines: Engines,
+    pictures: Arc<Pictures>,
+    id: ThreadId,
+    left: Left,
+    commands: mpsc::UnboundedReceiver<Control>,
+    hub: Sender,
+) -> End {
+    let mut events = Events::new(hub, id);
+    let pid = left.pid;
+    let agent = (left.protocol(&engines)).and_then(|protocol| {
+        let process = Process::take(pid)?;
+        Ok(Running::take(left, process, protocol)?)
+    });
+    let end = match agent {
+        Ok(agent) => {
+            log!("Going on with the agent on thread {}, pid {pid}", id.0);
+            supervise(
+                agent,
+                Cx::default(),
+                &pictures,
+                vec![],
+                commands,
+                &mut events,
+            )
+            .await
+        }
+        Err(error) => {
+            log!("Lost the agent on thread {}, pid {pid}: {error:#}", id.0);
+            drop(Agent::new(pid));
+            End::Exit(Failure::DaemonStopped)
+        }
+    };
+    events.finish(end).await
 }
 
 struct Events {
@@ -203,6 +334,25 @@ struct Events {
 }
 
 impl Events {
+    fn new(hub: Sender, id: ThreadId) -> Self {
+        Self {
+            hub,
+            id,
+            append: None,
+            due: Instant::now(),
+        }
+    }
+    /// All that it said goes before its end.
+    async fn finish(mut self, end: End) -> End {
+        self.flush().await;
+        if let End::Exit(Failure::Exited { code, signal, .. }) = &end {
+            log!(
+                "Agent on thread {} exited with code {code:?}, signal {signal:?}",
+                self.id.0
+            );
+        }
+        end
+    }
     async fn send(&self, event: Event) {
         let _ = self.hub.send(Input::Agent(self.id, event).into()).await;
     }
@@ -257,6 +407,13 @@ struct Agent {
 }
 
 impl Agent {
+    fn new(pid: i32) -> Self {
+        Self {
+            pid,
+            commands: vec![],
+        }
+    }
+
     /// Commands run in groups of their own, and only a living parent leads to them: the agent, or a command that is
     /// known already.
     fn find_commands(&mut self) {
@@ -301,56 +458,79 @@ fn kill(process: &OwnedFd, sig: i32) -> bool {
     unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, sig, info, 0) == 0 }
 }
 
+/// Writes until there are no more lines, or the agent does not read any more. When `stop` comes it returns what it has
+/// not written yet.
+async fn write(
+    mut stdin: ChildStdin,
+    mut unsent: Vec<u8>,
+    mut lines: mpsc::UnboundedReceiver<String>,
+    mut stop: oneshot::Receiver<()>,
+) -> Option<(ChildStdin, Vec<u8>)> {
+    let mut at = 0;
+    loop {
+        if at == unsent.len() {
+            // A picture should not keep its memory.
+            (unsent, at) = (vec![], 0);
+            tokio::select! {
+                biased;
+                line = lines.recv() => unsent = line?.into_bytes(),
+                Ok(()) = &mut stop => return Some((stdin, unsent)),
+            }
+            unsent.push(b'\n');
+        }
+        tokio::select! {
+            biased;
+            Ok(()) = &mut stop => {
+                unsent.drain(..at);
+                while let Ok(line) = lines.try_recv() {
+                    unsent.extend(line.into_bytes());
+                    unsent.push(b'\n');
+                }
+                return Some((stdin, unsent));
+            }
+            wrote = stdin.write(&unsent[at..]) => at += wrote.ok().filter(|n| *n > 0)?,
+        }
+    }
+}
+
 async fn supervise(
-    (mut child, session, pictures): (Child, Session, Arc<Pictures>),
+    running: Running,
+    mut cx: Cx,
+    pictures: &Arc<Pictures>,
     pending: Vec<Control>,
     mut commands: mpsc::UnboundedReceiver<Control>,
     events: &mut Events,
-    engine: &str,
-) -> Failure {
-    let pid = child.id().map_or(0, |p| p as i32);
-    let mut agent = Some(Agent {
-        pid,
-        commands: vec![],
-    });
-    log!(
-        "Starting agent on thread {}, engine {engine}, pid {pid}",
-        events.id.0
-    );
-    let (Some(mut stdin), Some(stdout), Some(mut stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        return Failure::Exited {
-            code: None,
-            signal: None,
-            error: "Missing process pipe.".into(),
-        };
-    };
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+) -> End {
+    let Running {
+        engine,
+        mut process,
+        stdin,
+        stdout,
+        mut stderr,
+        mut protocol,
+        read,
+        unsent,
+        mut tail,
+    } = running;
+    let pid = process.id();
+    let mut agent = Some(Agent::new(pid));
+    let (tx, rx) = mpsc::unbounded_channel::<String>();
     let mut write = Some(tx);
-    let writer = tokio::spawn(async move {
-        while let Some(mut line) = rx.recv().await {
-            line.push('\n');
-            if stdin.write_all(line.as_bytes()).await.is_err() {
-                break;
-            }
-        }
-    });
-    let mut lines = Lines::new(stdout, 80 * 1024 * 1024);
+    let (stop, stopped) = oneshot::channel();
+    let mut stop = Some(stop);
+    let mut writer = tokio::spawn(self::write(stdin, unsent, rx, stopped));
+    let mut lines = Lines::new(read, stdout, MAX_LINE);
     let mut buf = [0u8; 8192];
-    let mut tail = vec![];
     let mut err_open = true;
     let mut out_open = true;
     let mut status = None;
     let mut stage = Stage::Running;
     let mut deadline = Instant::now();
-    let mut cx = Cx::default();
-    let mut protocol = session.protocol;
-    protocol.open(&mut cx);
+    let mut leaves = pending.contains(&Control::Leave);
     for what in pending {
-        (protocol, cx) = tell(protocol, what, &pictures, cx).await;
+        (protocol, cx) = tell(protocol, what, pictures, cx).await;
     }
-    loop {
+    let left = loop {
         for line in cx.lines.drain(..) {
             if let Some(tx) = &write {
                 let _ = tx.send(line);
@@ -366,7 +546,7 @@ async fn supervise(
             events.push(event).await;
         }
         if stage == Stage::Draining && !out_open && !err_open {
-            break;
+            break None;
         }
         tokio::select! {
             line = lines.next(), if out_open => match line {
@@ -381,11 +561,28 @@ async fn supervise(
                 }
                 _ => err_open = false,
             },
-            cmd = commands.recv(), if !matches!(stage, Stage::Killed | Stage::Draining) => match cmd {
+            cmd = async {
+                if std::mem::take(&mut leaves) {
+                    return Some(Control::Leave);
+                }
+                commands.recv().await
+            }, if !matches!(stage, Stage::Killed | Stage::Draining) => match cmd {
                 Some(what @ (Control::Command(_) | Control::Message { .. }))
                     if stage == Stage::Running =>
                 {
-                    (protocol, cx) = tell(protocol, what, &pictures, cx).await;
+                    (protocol, cx) = tell(protocol, what, pictures, cx).await;
+                }
+                Some(Control::Leave) if stage == Stage::Running => {
+                    let saved = protocol.save();
+                    let _ = stop.take().map(|stop| stop.send(()));
+                    if let (Ok(protocol), Ok(Some(rest))) = (saved, (&mut writer).await) {
+                        break Some((protocol, rest));
+                    }
+                    // Nothing reaches it any more.
+                    agent.iter_mut().for_each(Agent::find_commands);
+                    write = None;
+                    stage = Stage::Closed;
+                    deadline = Instant::now() + Duration::from_secs(2);
                 }
                 Some(Control::Force) => {
                     agent.iter_mut().for_each(Agent::find_commands);
@@ -411,7 +608,7 @@ async fn supervise(
                 }
                 _ => {}
             },
-            result = child.wait(), if stage != Stage::Draining => {
+            result = process.wait(), if stage != Stage::Draining => {
                 status = result.ok();
                 drop(agent.take());
                 write = None;
@@ -437,17 +634,46 @@ async fn supervise(
                     drop(agent.take());
                     stage = Stage::Killed;
                 }
-                Stage::Draining => break,
+                Stage::Draining => break None,
                 _ => {}
             }
         }
-    }
+    };
     writer.abort();
-    Failure::Exited {
+    if let Some((protocol, (stdin, unsent))) = left {
+        let (read, stdout) = lines.leave();
+        let pipes = || {
+            Ok([
+                stdin.into_owned_fd()?,
+                stdout.into_owned_fd()?,
+                stderr.into_owned_fd()?,
+            ])
+        };
+        return match pipes() {
+            Ok(pipes) => {
+                let [stdin, stdout, stderr] = pipes.map(Fd::leave);
+                process.leave();
+                std::mem::forget(agent);
+                End::Left(Left {
+                    engine,
+                    pid,
+                    stdin,
+                    stdout,
+                    stderr,
+                    protocol,
+                    read,
+                    unsent,
+                    tail,
+                })
+            }
+            Err(error) => End::Exit(not_started("The pipes of the agent".as_ref(), &error)),
+        };
+    }
+    End::Exit(Failure::Exited {
         code: status.and_then(|s| s.code()),
         signal: status.and_then(|s| s.signal()),
         error: bc_engine::plain_output(&String::from_utf8_lossy(&tail)),
-    }
+    })
 }
 
 #[tokio::test]
@@ -459,6 +685,9 @@ async fn encoding_a_picture_line_runs_off_the_socket_thread() {
     impl Protocol for Check {
         fn open(&mut self, _: &mut Cx) {}
         fn line(&mut self, _: &[u8], _: &mut Cx) {}
+        fn save(&self) -> serde_json::Result<Value> {
+            unreachable!()
+        }
         fn command(&mut self, command: Command, cx: &mut Cx) {
             assert_ne!(thread::current().id(), self.0);
             assert!(matches!(command, Command::Message { pictures, .. } if pictures.len() == 1));
@@ -482,12 +711,7 @@ async fn encoding_a_picture_line_runs_off_the_socket_thread() {
 #[tokio::test]
 async fn first_append_goes_immediately_and_pending_text_cannot_be_overtaken() {
     let (hub, mut rx) = mpsc::channel(8);
-    let mut events = Events {
-        hub,
-        id: ThreadId(3),
-        append: None,
-        due: Instant::now(),
-    };
+    let mut events = Events::new(hub, ThreadId(3));
     let append = |s: &str| Event::Append {
         key: Key(1),
         text: s.into(),

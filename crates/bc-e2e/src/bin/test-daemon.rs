@@ -1,6 +1,7 @@
 use bc_daemon::phone::Place;
 use bc_engine::*;
 use bc_proto::{Ask, Choice, Content, Failure, Outcome, Question, RequestId, Status};
+use serde_json::Value;
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -60,6 +61,11 @@ impl Engine for Test {
             protocol: Box::<Script>::default(),
         })
     }
+
+    fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
+        let (waiting, key, text) = serde_json::from_value(saved)?;
+        Ok(Box::new(Script { waiting, key, text }))
+    }
 }
 
 #[derive(Default)]
@@ -71,6 +77,9 @@ struct Script {
 
 impl Protocol for Script {
     fn open(&mut self, _: &mut Cx) {}
+    fn save(&self) -> serde_json::Result<Value> {
+        serde_json::to_value((&self.waiting, self.key, &self.text))
+    }
     fn command(&mut self, command: Command, cx: &mut Cx) {
         cx.lines.push(match command {
             Command::Message {

@@ -1,14 +1,15 @@
 use crate::{list, nonempty};
 use bc_proto::Model;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// What some call the effort that nobody chose.
 const DEFAULT: &str = "default";
 
 /// What a session can be set to.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) enum Setting {
-    Mode(&'static str),
+    Mode(String),
     Model(String),
     Effort(String),
     /// Back to it. An agent can go on with what an old conversation was set to.
@@ -17,13 +18,13 @@ pub(crate) enum Setting {
 }
 
 /// What it offers. The efforts are those of the model that it runs on now.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Offer {
     models: Choice,
     efforts: Choice,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Choice {
     /// The option that sets it. Models without one have a method of their own.
     option: Option<String>,

@@ -144,7 +144,7 @@ impl Shell {
         }
     }
 
-    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self
             .pane
             .update(cx, |pane, cx| pane.should_close(window, cx))
@@ -425,6 +425,15 @@ impl Shell {
                                 .on_click(cx.listener(|s, _, _, cx| s.restart(cx)))
                         })
                     })
+                    .when(running.is_none(), |d| {
+                        d.child(if matches!(self.reload.at, Step::Rest | Step::Failed(_)) {
+                            button("reload", "Reload", Look::Secondary, cx)
+                                .debug_selector(|| "reload".into())
+                                .on_click(cx.listener(|s, _, window, cx| s.reload(window, cx)))
+                        } else {
+                            button("reload", "Reloading", Look::Off, cx)
+                        })
+                    })
                     .child(
                         button("quit", "Quit", Look::Primary, cx)
                             .debug_selector(|| "quit".into())
@@ -551,7 +560,7 @@ pub(super) fn version(running: Option<u32>, backup: Option<&Path>) -> (&'static 
     let Some(running) = running else {
         return (
             "This window is older than the daemon",
-            "Quit and open it again. What is running keeps running.".into(),
+            "Reload it, or quit and open it again. What is running keeps running.".into(),
         );
     };
     let threads = counted(running.into(), "thread");

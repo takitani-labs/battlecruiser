@@ -9,13 +9,20 @@ mod shell;
 mod tests;
 
 use crate::core::{Client, Input, Token, error};
+use crate::handover::{Fd, base64};
 use crate::hub::{MAX_QUEUED, Sender};
 use bc_engine::Env;
 use bc_proto::terminal::{Call, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ServerMsg, ThreadId, encode};
+use emulator::Kept;
+use serde::{Deserialize, Serialize};
+use session::Begin;
 use shell::Pty;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -73,6 +80,11 @@ impl Caller {
         self.send(result);
     }
 
+    /// Its connection is about to end, and that says all.
+    fn forget(mut self) {
+        self.replied = true;
+    }
+
     fn send(&mut self, result: Result<Reply, CallError>) {
         self.replied = true;
         let id = self.token.1;
@@ -100,12 +112,38 @@ enum Command {
     /// The client is gone.
     Leave(Client),
     End,
+    /// The daemon stops.
+    Stop,
+    HandOver,
+}
+
+/// A shell for the daemon that takes over. It stays, with what runs in it.
+#[derive(Serialize, Deserialize)]
+pub struct Left {
+    thread: ThreadId,
+    cwd: PathBuf,
+    pid: i32,
+    pty: Fd,
+    inside: Fd,
+    /// What the program has not read.
+    #[serde(with = "base64")]
+    input: Vec<u8>,
+    screen: Kept,
+    used: bool,
+}
+
+impl Left {
+    pub fn fds(&self) -> [Fd; 2] {
+        [self.pty, self.inside]
+    }
 }
 
 pub struct Terminals {
     /// Of every shell.
     env: Env,
     hub: Sender,
+    /// What the shells showed when the daemon stopped. The next ones start under that.
+    screens: PathBuf,
     /// Since when systemd does not answer.
     silent: Mutex<Option<tokio::time::Instant>>,
     inner: Mutex<Inner>,
@@ -117,6 +155,7 @@ struct Inner {
     all: HashMap<ThreadId, Terminal>,
     /// Also of shells that were told to end.
     running: Vec<(ThreadId, JoinHandle<()>)>,
+    left: Vec<Left>,
 }
 
 enum Terminal {
@@ -147,10 +186,10 @@ impl Inner {
         }
     }
 
-    fn end(&self, which: impl Fn(ThreadId) -> bool) {
+    fn end(&self, threads: &[ThreadId]) {
         for (thread, terminal) in &self.all {
             if let Terminal::Up { tell, .. } = terminal
-                && which(*thread)
+                && threads.contains(thread)
             {
                 let _ = tell.send(Command::End);
             }
@@ -172,10 +211,11 @@ impl Inner {
 }
 
 impl Terminals {
-    pub fn new(env: Env, hub: Sender) -> Self {
+    pub fn new(env: Env, hub: Sender, screens: PathBuf) -> Self {
         Self {
             env: bc_engine::clean(env, &OTHERS),
             hub,
+            screens,
             silent: Mutex::default(),
             inner: Mutex::default(),
         }
@@ -187,8 +227,10 @@ impl Terminals {
 
     /// For the clients of the socket only: nothing else may reach a shell.
     pub async fn call(self: &Arc<Self>, caller: Caller, thread: ThreadId, call: Call) {
-        let Call::Open(size) = call else {
-            return self.lock().tell(caller, thread, call);
+        let size = match call {
+            Call::Open(size) => size,
+            Call::Show(size) if self.comes_back(thread) => size,
+            _ => return self.lock().tell(caller, thread, call),
         };
         let (answer, cwd) = oneshot::channel();
         let _ = self.hub.send(Input::Folder(thread, answer).into()).await;
@@ -212,24 +254,61 @@ impl Terminals {
         }
         if !matches!(inner.all.get(&thread), Some(Terminal::Up { .. })) {
             let size = emulator::fit(size);
-            let (tell, commands) = unbounded_channel();
-            let (terminals, cwd) = (self.clone(), cwd.to_owned());
             let started = shell::open(size).and_then(|(pty, inside)| {
-                let ends = (pty.clone(), inside);
-                let run = move || session::run(&terminals, thread, &cwd, ends, size, commands);
-                let running = std::thread::Builder::new().name("terminal".into());
-                Ok((pty, running.spawn(run)?))
+                self.run(inner, thread, cwd, pty, Begin::New(inside, size))
             });
-            match started {
-                Ok((pty, running)) => {
-                    inner.running.retain(|(_, thread)| !thread.is_finished());
-                    inner.running.push((thread, running));
-                    inner.all.insert(thread, Terminal::Up { tell, pty });
-                }
-                Err(error) => return caller.reply(Err(session::failed(error))),
+            if let Err(error) = started {
+                return caller.reply(Err(session::failed(error)));
             }
         }
         inner.tell(caller, thread, Call::Open(size));
+    }
+
+    fn run(
+        self: &Arc<Self>,
+        inner: &mut Inner,
+        thread: ThreadId,
+        cwd: &Path,
+        pty: Pty,
+        begin: Begin,
+    ) -> io::Result<()> {
+        let (tell, commands) = unbounded_channel();
+        let (terminals, cwd, own) = (self.clone(), cwd.to_owned(), pty.clone());
+        let run = move || session::run(&terminals, thread, &cwd, own, begin, commands);
+        let running = std::thread::Builder::new().name("terminal".into());
+        let running = running.spawn(run)?;
+        inner.running.retain(|(_, thread)| !thread.is_finished());
+        inner.running.push((thread, running));
+        inner.all.insert(thread, Terminal::Up { tell, pty });
+        Ok(())
+    }
+
+    /// Goes on with the shells of the daemon before this one.
+    pub fn take(self: &Arc<Self>, shells: Vec<Left>) {
+        let mut inner = self.lock();
+        for left in shells {
+            let (thread, cwd) = (left.thread, left.cwd.clone());
+            let pty = Arc::new(left.pty.take().into());
+            let begin = Begin::Taken(Box::new(left));
+            if let Err(error) = self.run(&mut inner, thread, &cwd, pty, begin) {
+                log!("Lost the shell of thread {}: {error}", thread.0);
+            }
+        }
+    }
+
+    /// No new one starts.
+    pub fn hand_over(&self) {
+        self.tell_all(|| Command::HandOver);
+    }
+
+    fn leave_one(&self, left: Left) {
+        self.lock().left.push(left);
+    }
+
+    /// After `hand_over`, once all of them are ready for it.
+    pub fn left(&self) -> Vec<Left> {
+        self.wait();
+        std::mem::take(&mut self.lock().left)
     }
 
     /// The shell did not start.
@@ -263,7 +342,7 @@ impl Terminals {
                 }
                 Command::Call(caller, call) => inner.tell(caller, thread, call),
                 Command::Leave(client) => inner.leave(client),
-                Command::End => {}
+                Command::End | Command::Stop | Command::HandOver => {}
             }
         }
     }
@@ -289,9 +368,49 @@ impl Terminals {
 
     /// Ends all of them. No new one starts.
     pub fn stop(&self) {
+        self.tell_all(|| Command::Stop);
+    }
+
+    fn tell_all(&self, command: impl Fn() -> Command) {
         let mut inner = self.lock();
         inner.stopped = true;
-        inner.end(|_| true);
+        for terminal in inner.all.values() {
+            if let Terminal::Up { tell, .. } = terminal {
+                let _ = tell.send(command());
+            }
+        }
+    }
+
+    fn screen(&self, thread: ThreadId) -> PathBuf {
+        self.screens.join(thread.0.to_string())
+    }
+
+    fn keep(&self, thread: ThreadId, screen: &Kept) -> io::Result<()> {
+        let mut dir = fs::DirBuilder::new();
+        dir.recursive(true).mode(0o700).create(&self.screens)?;
+        let next = self.screens.join("next");
+        // Two shells can end at the same time.
+        let next = next.with_extension(thread.0.to_string());
+        let mut file = File::options();
+        let file = file.write(true).create(true).truncate(true).mode(0o600);
+        let mut file = BufWriter::new(file.open(&next)?);
+        serde_json::to_writer(&mut file, screen)?;
+        file.flush()?;
+        fs::rename(next, self.screen(thread))
+    }
+
+    /// It ran when the daemon stopped, and nobody has looked at it since.
+    fn comes_back(&self, thread: ThreadId) -> bool {
+        !self.lock().all.contains_key(&thread) && self.screen(thread).exists()
+    }
+
+    fn kept(&self, thread: ThreadId) -> Option<Kept> {
+        let screen = fs::read(self.screen(thread)).ok()?;
+        serde_json::from_slice(&screen).ok()
+    }
+
+    fn drop_kept(&self, thread: ThreadId) {
+        let _ = fs::remove_file(self.screen(thread));
     }
 
     /// Until nothing of them is left.
@@ -304,8 +423,11 @@ impl Terminals {
         if self.busy().iter().any(|thread| threads.contains(thread)) {
             return false;
         }
-        self.lock().end(|thread| threads.contains(&thread));
+        self.lock().end(threads);
         self.wait_for(|thread| threads.contains(&thread));
+        for thread in threads {
+            self.drop_kept(*thread);
+        }
         true
     }
 

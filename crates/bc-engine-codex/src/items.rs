@@ -7,11 +7,13 @@ use crate::{
 };
 use bc_engine::{Cx, Event, Key, NewPart, rows::Paths};
 use bc_proto::{Content, Format, Notice, Status, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 /// What the threads of Codex say and do. One is the thread that the person sees, the others are its agents.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Items {
     paths: Paths,
     pub main: String,
@@ -29,6 +31,7 @@ pub(crate) struct Items {
 }
 
 /// A message or a thought that is being written.
+#[derive(Serialize, Deserialize)]
 struct Text {
     thread: String,
     id: String,

@@ -10,9 +10,11 @@ mod agent;
 mod core;
 mod db;
 mod folders;
+mod handover;
 mod hub;
 pub mod phone;
 mod pictures;
+mod process;
 mod recent;
 mod socket;
 mod terminal;
@@ -21,6 +23,7 @@ mod worktree;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use bc_engine::Engine;
 use bc_proto::{ClientMsg, encode, home};
+use handover::{Fd, HandOver};
 use serde::Deserialize;
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -48,10 +51,16 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
     );
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
-        [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones),
+        [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones, None),
         [cmd] if cmd == "stop" => stop(&path, false),
         [cmd, option] if cmd == "stop" && option == "--if-idle" => stop(&path, true),
         [cmd] if cmd == "upgrades" => upgrades(&dir.join(DATABASE)),
+        // These two are for a daemon that makes way for this one.
+        [cmd] if cmd == "rehearse" => handover::rehearse(&dir, &engines),
+        [cmd, file] if cmd == "take-over" => {
+            let taken = HandOver::receive(&file.to_string_lossy())?;
+            serve(&dir, &path, engines, phones, Some(taken))
+        }
         _ => bail!("Usage: battlecruiserd serve | stop [--if-idle] | upgrades"),
     }
 }
@@ -99,17 +108,30 @@ fn serve(
     path: &Path,
     engines: Vec<Box<dyn Engine>>,
     phones: phone::Place,
+    taken: Option<HandOver>,
 ) -> Result<()> {
-    let guard = lock(dir).with_context(|| format!("Can't use {}", dir.display()))?;
-    let Some(guard) = guard else {
-        log!("A daemon is already running");
-        return Ok(());
+    let (guard, exe, build) = match &taken {
+        Some(taken) => (
+            taken.lock.take().into(),
+            taken.exe.clone(),
+            taken.build.clone(),
+        ),
+        None => {
+            let guard = lock(dir).with_context(|| format!("Can't use {}", dir.display()))?;
+            let Some(guard) = guard else {
+                log!("A daemon is already running");
+                return Ok(());
+            };
+            if let Err(e) = fs::remove_file(path)
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                return Err(e.into());
+            }
+            let exe = std::env::current_exe()?;
+            let build = home::build_of(&exe)?;
+            (guard, exe, build)
+        }
     };
-    if let Err(e) = fs::remove_file(path)
-        && e.kind() != io::ErrorKind::NotFound
-    {
-        return Err(e.into());
-    }
     let scratch = dir.join(SCRATCH);
     // A daemon that was killed left it.
     let _ = fs::remove_dir_all(&scratch);
@@ -117,10 +139,13 @@ fn serve(
         .recursive(true)
         .mode(0o700)
         .create(&scratch)?;
-    let exe = std::env::current_exe()?;
-    let build = home::build_of(&exe)?;
     log!(
-        "Starting battlecruiserd {} in {} with schema {}",
+        "{} battlecruiserd {} in {} with schema {}",
+        if taken.is_some() {
+            "Going on as"
+        } else {
+            "Starting"
+        },
         env!("CARGO_PKG_VERSION"),
         dir.display(),
         db::VERSION
@@ -128,9 +153,34 @@ fn serve(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let result = runtime.block_on(hub::serve(dir, path, Arc::new(engines), exe, build, phones));
+    let serving = hub::serve(
+        dir,
+        path,
+        Arc::new(engines),
+        exe.clone(),
+        build.clone(),
+        phones,
+        taken,
+    );
+    let result = runtime.block_on(serving);
     runtime.shutdown_timeout(Duration::from_millis(100));
     let _ = fs::remove_dir_all(&scratch);
+    let result = match result {
+        // From the main thread, or the agents would get the signal that the one who started them is gone.
+        Ok(Some(next)) => {
+            let this = HandOver {
+                exe,
+                build,
+                lock: Fd::leave(guard),
+                listener: next.listener,
+                core: next.core,
+                shells: next.shells,
+            };
+            return Err(this.send(&next.program));
+        }
+        Ok(None) => Ok(()),
+        Err(error) => Err(error),
+    };
     let _ = fs::remove_file(path);
     drop(guard);
     log!("Stopped battlecruiserd");

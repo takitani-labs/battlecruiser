@@ -48,6 +48,8 @@ pub enum PaneEvent {
     ChooseAccounts,
     /// The window did not close. The reason stands in the composer.
     Refused,
+    /// All of it, as `save_all` was to do.
+    Saved,
     Started(ThreadId),
     Pictures(Vec<Photo>, usize),
     Subagent(ItemId),
@@ -116,6 +118,8 @@ pub struct Pane {
     /// There is only room for the icon of the choice where a thread starts.
     start_is_cut: bool,
     close: Close,
+    /// Nothing closes when all is saved: another window goes on with it.
+    stays: bool,
     /// Calls whose answer can bring text back.
     returning: usize,
     asked_back: HashSet<RequestId>,
@@ -222,6 +226,7 @@ impl Pane {
             closing: None,
             start_is_cut: false,
             close: Close::Open,
+            stays: false,
             returning: 0,
             asked_back: HashSet::new(),
             debounce: None,
@@ -291,8 +296,20 @@ impl Pane {
         false
     }
 
+    /// `PaneEvent::Saved` or `PaneEvent::Refused` says how that went.
+    pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_refusal();
+        self.stays = true;
+        let waiting = matches!(self.close, Close::Waiting { .. });
+        if !waiting && self.should_close(window, cx) {
+            self.stays = false;
+            cx.emit(PaneEvent::Saved);
+        }
+    }
+
     fn refuse(&mut self, close: Close, cx: &mut Context<Self>) {
         self.close = close;
+        self.stays = false;
         cx.emit(PaneEvent::Refused);
         cx.notify();
     }
@@ -334,7 +351,9 @@ impl Pane {
         if self.saved() && (waiting || matches!(self.close, Close::Refused)) {
             self.close = Close::Open;
             cx.notify();
-            if waiting {
+            if waiting && std::mem::take(&mut self.stays) {
+                cx.emit(PaneEvent::Saved);
+            } else if waiting {
                 window.remove_window();
             }
         }

@@ -4,10 +4,11 @@ use bc_engine::{
     rows::{self, Paths},
 };
 use bc_proto::{Content, Format, Status, Tool, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Calls {
     // A child can arrive long after its parent's result.
     ids: HashMap<String, Key>,
@@ -18,6 +19,7 @@ pub(crate) struct Calls {
     descriptions: Vec<String>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Call {
     parent: Option<Key>,
     tool: Tool,
@@ -31,7 +33,7 @@ struct Call {
     workflow: Workflow,
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Serialize, Deserialize)]
 enum Phase {
     Foreground,
     Background,

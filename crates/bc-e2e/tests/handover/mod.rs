@@ -1,0 +1,145 @@
+use crate::support::*;
+use crate::{preparing, text};
+use bc_proto::*;
+use std::fs;
+use std::path::Path;
+
+fn daemon() -> &'static Path {
+    Path::new(DAEMON)
+}
+
+#[test]
+fn an_agent_goes_on_in_the_next_daemon_in_the_middle_of_a_turn() {
+    let mut home = Home::new(
+        "child own-group\nin m1\nout begin\nout read\nout text\nout olá\ngate next\nout  mundo\n\
+         in m2\nout read\nout finish\nout done\ngate again\nout wake\nout done\neof",
+    );
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| text(t) == "olá");
+    w.call(send(2, 1));
+    let before = w.open(T);
+    assert_eq!(before.live.pending.len(), 1);
+    let (agent, child) = (home.agent_pid("pid-a"), home.agent_pid("child"));
+
+    let next = home.path("next");
+    fs::copy(DAEMON, &next).unwrap();
+    for program in [&next, daemon(), &next] {
+        let mut w = home.hand_over(program, program);
+        assert_eq!(w.open(T), before);
+    }
+    let mut w = home.window_of(&next);
+    let mut t = w.open(T);
+    home.gate("next");
+    w.fold(&mut t, |t| t.live.activity == Activity::Resting);
+    let mut said = t.page.items.iter().filter_map(|item| match &item.content {
+        Content::Text(text) => Some(text.as_str()),
+        _ => None,
+    });
+    assert_eq!((said.next(), said.next()), (Some("olá mundo"), None));
+    assert_eq!((t.page.turns.len(), t.live.pending.len()), (1, 0));
+
+    // At rest it stays too.
+    let mut w = home.hand_over(daemon(), daemon());
+    assert_eq!(w.open(T), t);
+    home.gate("again");
+    w.fold(&mut t, |t| {
+        t.page
+            .turns
+            .iter()
+            .filter(|turn| turn.end.is_some())
+            .count()
+            == 2
+    });
+    assert!(!gone(agent) && !gone(child));
+    home.stop(true);
+    assert!(gone(agent) && gone(child));
+    let order = "start a\ninput\ninput\neof\nend a\n";
+    assert_eq!(home.read("project/order"), order);
+}
+
+#[test]
+fn what_an_agent_has_not_read_comes_from_the_next_daemon() {
+    let long = "x".repeat(1024 * 1024);
+    let mut home = Home::new(&format!(
+        "in m1\nout begin\nout read\ngate drain\nin {long}\nin m3\nout read\nout read\nout done\neof"
+    ));
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.pending.is_empty());
+    w.call(Call::Send {
+        request: RequestId::from_u128(2),
+        thread: T,
+        account: AccountId(1),
+        was: Prompt::default(),
+        prompt: long.into(),
+    });
+    w.call(send(3, 1));
+    home.hand_over(daemon(), daemon());
+    let mut w = home.hand_over(daemon(), daemon());
+    home.gate("drain");
+    assert_eq!(w.ended().page.items.len(), 3);
+    home.stop(true);
+}
+
+#[test]
+fn an_agent_that_only_starts_goes_on_too() {
+    let (mut home, mut w, gate) = preparing("in m1\nout begin\nout read\nout done\neof");
+    let program = DAEMON.to_owned();
+    let mut next = home.greet(ClientMsg::HandOver { program });
+    assert_eq!(next.message(), ServerMsg::Stopping);
+    assert_eq!(w.result(send(2, 1)).unwrap_err().code, ErrorCode::Stopping);
+    gate.unlock().unwrap();
+    next.eof();
+    let t = home.window().ended();
+    assert_eq!(
+        t.page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Completed
+    );
+    assert_eq!(home.read("log").matches("Starting agent").count(), 1);
+    home.stop(true);
+}
+
+#[test]
+fn the_daemon_goes_on_itself_when_the_next_one_cannot() {
+    let mut home = Home::new(
+        "in m1\nout begin\nout read\nout text\nout a\ngate go\nout b\nout finish\nout done\neof",
+    );
+    let program = home.path("daemon");
+    fs::copy(DAEMON, &program).unwrap();
+    let mut w = home.spawn(home.program(&program));
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| text(t) == "a");
+    for other in ["/bin/false", "/no/such/daemon", "/"] {
+        let mut w = home.hand_over(Path::new(other), &program);
+        assert_eq!(w.open(T), t);
+        let log = home.read("log");
+        assert!(log.contains(&format!("{other} can't take over: ")), "{log}");
+    }
+    home.gate("go");
+    let mut w = home.window_of(&program);
+    assert_eq!(text(&w.ended()), "ab");
+    home.stop(true);
+}
+
+#[test]
+fn an_agent_that_ends_in_between_has_ended_in_the_next_daemon() {
+    let mut home = Home::new("in m1\nout begin\nout read\nerr reason\ngate go\nexit 3");
+    let mut w = home.start();
+    w.start(&home);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.pending.is_empty());
+    let mut w = home.hand_over(daemon(), daemon());
+    home.gate("go");
+    let outcome = w.ended().page.turns.remove(0).end.unwrap().outcome;
+    let exited = Failure::Exited {
+        code: Some(3),
+        signal: None,
+        error: "reason\n".into(),
+    };
+    assert_eq!(outcome, Outcome::Failed(exited));
+    home.stop(true);
+}

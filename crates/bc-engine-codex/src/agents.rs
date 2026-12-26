@@ -8,9 +8,11 @@ use crate::{
 };
 use bc_engine::{Cx, Event, Key, NewPart, rows::*};
 use bc_proto::{Content, Format, Status, Tool, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// An agent of the agent. It has a thread of its own, and one row for all its turns in there.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Agent {
     name: String,
     task: String,

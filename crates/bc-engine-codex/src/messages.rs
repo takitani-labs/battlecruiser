@@ -1,15 +1,17 @@
 use bc_engine::{Cx, Event};
 use bc_proto::RequestId;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The messages that Codex has, or is about to have, but that are not yet in the conversation.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Messages {
     all: Vec<Message>,
     /// The turn that ended last. That it took a message can be said after its end.
     over: String,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Message {
     call: u64,
     /// `None` for the answer to a question, which goes in as a message too.

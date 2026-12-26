@@ -1,13 +1,15 @@
 use crate::{items::Items, list, nonempty, rpc, string, tools};
 use bc_engine::{Cx, Event, Key, rows::*};
 use bc_proto::{Answer, Ask, Choice, Content, Format, Question, Status, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Asks(BTreeMap<String, Open>);
 
+#[derive(Serialize, Deserialize)]
 struct Open {
     thread: String,
     /// `None` for a question that the agent does not wait for. Its answer is a message.
@@ -16,6 +18,7 @@ struct Open {
     row: Option<Row>,
 }
 
+#[derive(Serialize, Deserialize)]
 enum What {
     /// A server of the agent's that wants a yes or a no.
     Consent,
@@ -23,6 +26,7 @@ enum What {
     Questions(Vec<Value>),
 }
 
+#[derive(Serialize, Deserialize)]
 struct Row {
     key: Key,
     parent: Option<Key>,
@@ -329,12 +333,14 @@ fn question(q: &Value) -> Question {
 }
 
 /// One entry of the form that a server of the agent's wants filled in.
+#[derive(Serialize, Deserialize)]
 struct Field {
     name: String,
     kind: Kind,
     question: Question,
 }
 
+#[derive(Serialize, Deserialize)]
 enum Kind {
     Text,
     Number,

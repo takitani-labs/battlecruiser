@@ -81,6 +81,9 @@ impl Run {
                 },
             );
         }
+        if c.next_program.is_some() {
+            self.tell(c, Control::Leave);
+        }
         Ok(())
     }
 

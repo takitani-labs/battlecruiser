@@ -1,4 +1,5 @@
 mod calls;
+mod handover;
 mod items;
 mod messages;
 pub mod phones;
@@ -8,12 +9,14 @@ mod subagents;
 mod tests;
 mod worktree;
 
-use crate::db;
 use crate::worktree::{Head, Job, Worktree};
+use crate::{agent, db};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
+pub use handover::Kept;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use tokio::sync::oneshot;
 
 pub type Homes = HashSet<(String, String)>;
@@ -44,6 +47,9 @@ pub enum Input {
     Phone(phones::AtDoor),
     Tick,
     Stop(Option<Client>, bool),
+    /// This program takes over, with all that runs.
+    HandOver(Client, PathBuf),
+    Left(ThreadId, agent::Left),
     Deadline,
 }
 
@@ -69,12 +75,16 @@ pub enum Control {
         interrupt: bool,
     },
     Force,
+    /// Stay as it is for the daemon that takes over.
+    Leave,
 }
 
 pub enum Out {
     Send(Vec<Client>, Box<ServerMsg>),
     Drop(Client),
     Start(ThreadId, Start),
+    /// Go on with an agent of the daemon before this one.
+    Take(ThreadId, agent::Left),
     Control(ThreadId, Control),
     List(Token, String),
     Recent(Token, Homes),
@@ -98,6 +108,7 @@ pub enum Out {
     Scan(Homes),
     CheckBuild,
     Stopping,
+    HandingOver,
 }
 
 #[derive(Clone, Default)]
@@ -118,6 +129,9 @@ pub struct Core {
     now: Millis,
     out: Vec<Out>,
     stopping: bool,
+    /// Stops only to make way for this program. These agents are ready for that.
+    next_program: Option<PathBuf>,
+    left: HashMap<ThreadId, agent::Left>,
     deadline: bool,
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
@@ -166,11 +180,16 @@ struct Run {
 }
 
 impl Core {
-    pub fn new(mut db: Connection, build: String, now: Millis) -> Sql<Self> {
-        db::recover(&mut db, now)?;
+    #[cfg(test)]
+    pub fn new(db: Connection, build: String, now: Millis) -> Sql<Self> {
+        Self::take_over(db, build, now, Kept::default())
+    }
+
+    pub fn take_over(mut db: Connection, build: String, now: Millis, kept: Kept) -> Sql<Self> {
+        db::recover(&mut db, now, &kept.threads())?;
         let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
         let (door, out) = phones::Door::new(&db)?;
-        Ok(Self {
+        let mut core = Self {
             db,
             build,
             clients: HashMap::new(),
@@ -181,6 +200,8 @@ impl Core {
             now,
             out,
             stopping: false,
+            next_program: None,
+            left: HashMap::new(),
             deadline: false,
             page_size: 200,
             limited: HashMap::new(),
@@ -188,7 +209,9 @@ impl Core {
             shells: HashSet::new(),
             programs: HashSet::new(),
             door,
-        })
+        };
+        core.restore(kept)?;
+        Ok(core)
     }
 
     fn id(&mut self) -> Sql<i64> {
@@ -344,6 +367,16 @@ impl Core {
                     self.edit(id, |r, c| r.release(c, Outcome::Stopped, false))?;
                 }
             }
+            Input::HandOver(client, program) => self.hand_over(client, program),
+            Input::Left(id, left) => {
+                self.left.insert(id, left);
+            }
+            // Whoever wants an end does not want another daemon.
+            Input::Stop(client, false) if self.next_program.is_some() => {
+                self.send(client.into_iter().collect(), ServerMsg::Stopping);
+                self.next_program = None;
+                self.deadline = true;
+            }
             Input::Stop(client, if_idle) => {
                 if if_idle && self.interrupted() > 0 {
                     if let Some(id) = client {
@@ -417,7 +450,8 @@ impl Core {
         !self.stopping && self.active.values().any(|r| r.process == Process::Up)
     }
     pub fn finished(&self) -> bool {
-        let ended = self.active.is_empty() && self.starting.is_empty();
+        let mut agents = self.active.keys();
+        let ended = self.starting.is_empty() && agents.all(|id| self.left.contains_key(id));
         self.stopping && (ended || self.deadline)
     }
 

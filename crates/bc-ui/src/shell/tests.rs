@@ -482,6 +482,7 @@ mod changes;
 mod chords;
 mod panel;
 mod pictures;
+mod reload;
 mod shortcuts;
 mod subagents;
 mod terminal;

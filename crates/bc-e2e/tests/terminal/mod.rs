@@ -3,6 +3,7 @@ use bc_proto::terminal::{Call as Do, Input, Key, Lines, Row, Screen, Size};
 use bc_proto::*;
 use std::fs;
 use std::io::Read as _;
+use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
@@ -120,6 +121,37 @@ impl Terminal {
         self.until(|rows| found(rows).is_some());
         found(&texts(&self.screen.rows)).unwrap()
     }
+}
+
+#[test]
+fn a_shell_goes_on_in_the_next_daemon_and_what_it_showed_after_a_restart() {
+    let mut home = started();
+    let daemon = Path::new(DAEMON);
+    let mut a = Terminal::open(&home);
+    let shell = a.number("shell", "kept=7; echo shell=$$");
+    let front = a.number("front", "sh -c 'echo front=$$; exec head -n1'");
+    refused(&home, ClientMsg::Stop { if_idle: true });
+    for _ in 0..2 {
+        home.hand_over(daemon, daemon);
+        refused(&home, ClientMsg::Stop { if_idle: true });
+    }
+    let mut b = Terminal::open(&home);
+    b.run("a line");
+    assert_eq!(b.number("kept", "echo kept=$kept"), 7);
+    assert_eq!(b.number("again", "echo again=$$"), shell);
+    assert!(gone(front));
+
+    home.stop(false);
+    assert!(gone(shell));
+    home.spawn(with_shells(&home));
+    let mut c = Terminal::open(&home);
+    let below = "This is a new shell. Above is what the one before it showed.";
+    c.until(|rows| {
+        let mut rows = rows.iter().skip_while(|row| *row != "kept=7");
+        rows.any(|row| row == below) && rows.any(|row| row == ">")
+    });
+    assert_ne!(c.number("new", "echo new=$$"), shell);
+    home.stop(true);
 }
 
 #[test]

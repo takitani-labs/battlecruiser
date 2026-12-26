@@ -2,21 +2,34 @@ use super::*;
 use std::io::{BufRead as _, BufReader as StdReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream as StdStream};
 
-/// Plays the daemon: `serve` gets every connection with its first line already read.
+/// Plays a daemon that makes way for no other, as before it could: it hangs up when somebody asks for that. `serve` gets
+/// all other connections.
 fn daemon(
     serve: impl Fn(usize, ClientMsg, StdStream) + Send + 'static,
+) -> (tempfile::TempDir, PathBuf) {
+    let nth = std::cell::Cell::new(0);
+    newer_daemon(move |msg, stream| {
+        if !matches!(msg, ClientMsg::HandOver { .. }) {
+            serve(nth.replace(nth.get() + 1), msg, stream);
+        }
+    })
+}
+
+/// `serve` gets every connection with its first line already read.
+fn newer_daemon(
+    serve: impl Fn(ClientMsg, StdStream) + Send + 'static,
 ) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("socket");
     let listener = UnixListener::bind(&socket).unwrap();
     std::thread::spawn(move || {
-        for (nth, stream) in listener.incoming().enumerate() {
+        for stream in listener.incoming() {
             let stream = stream.unwrap();
             let mut line = String::new();
             StdReader::new(stream.try_clone().unwrap())
                 .read_line(&mut line)
                 .unwrap();
-            serve(nth, serde_json::from_str(&line).unwrap(), stream);
+            serve(serde_json::from_str(&line).unwrap(), stream);
         }
     });
     (dir, socket)
@@ -60,6 +73,8 @@ fn listen_to(daemon: Daemon, count: usize, restart: Receiver<()>) -> Vec<String>
     let hear = async {
         while out.len() < count {
             out.push(match heard.recv().await.unwrap() {
+                Event::Met { log: Some(_), .. } => "stayed".into(),
+                Event::Met { .. } => continue,
                 Event::Up { send } => {
                     held.push(send);
                     "up".into()
@@ -98,6 +113,72 @@ fn a_lost_connection_comes_back() {
             "ProjectGone(ProjectId(1))"
         ]
     );
+}
+
+/// A daemon that makes way for another one, which it names. It greets with `first` before that and with `then` after it.
+fn hands_over(
+    first: ServerMsg,
+    then: ServerMsg,
+) -> (
+    tempfile::TempDir,
+    PathBuf,
+    std::sync::mpsc::Receiver<String>,
+) {
+    let (tell, asked) = std::sync::mpsc::channel();
+    let over = std::cell::Cell::new(false);
+    let (dir, socket) = newer_daemon(move |msg, stream| match msg {
+        ClientMsg::HandOver { program } if program.is_empty() => put(&stream, refused(2)),
+        ClientMsg::HandOver { program } => {
+            put(&stream, ServerMsg::Stopping);
+            over.set(true);
+            tell.send(program).unwrap();
+        }
+        ClientMsg::Hello { .. } if over.get() => put(&stream, then.clone()),
+        ClientMsg::Hello { .. } => put(&stream, first.clone()),
+        ClientMsg::Stop { if_idle } => {
+            assert!(if_idle);
+            put(&stream, refused(2));
+        }
+        ClientMsg::Call { .. } => panic!("nobody calls"),
+    });
+    (dir, socket, asked)
+}
+
+#[test]
+fn ours_takes_over_from_a_busy_daemon_of_another_build_or_protocol() {
+    for first in [welcome("theirs"), refused(2)] {
+        let (_dir, socket, asked) = hands_over(first, welcome("ours"));
+        assert_eq!(listen(socket, "ours", 1, bounded(1).1), ["up"]);
+        let asked: Vec<_> = asked.try_iter().collect();
+        assert_eq!(asked, ["/nowhere/battlecruiserd"]);
+    }
+}
+
+#[test]
+fn a_daemon_from_which_ours_cannot_take_over_is_asked_once() {
+    let (_dir, socket, asked) = hands_over(welcome("theirs"), welcome("theirs"));
+    let heard = listen(socket, "ours", 5, bounded(1).1);
+    for up in [&heard[..2], &heard[3..]] {
+        assert_eq!(up, ["stayed", "up"]);
+    }
+    assert_eq!(asked.try_iter().count(), 1);
+
+    let (_dir, socket, asked) = hands_over(refused(2), refused(2));
+    let busy = "OtherVersion { running: 2, backup: None }";
+    assert_eq!(listen(socket, "ours", 1, bounded(1).1), [busy]);
+    assert_eq!(asked.try_iter().count(), 1);
+}
+
+#[test]
+fn an_upgrade_that_ours_takes_over_for_stops_nothing() {
+    for first in [welcome("theirs"), refused(2)] {
+        let (_dir, socket, asked) = hands_over(first, welcome("ours"));
+        let (tell, restart) = bounded(1);
+        tell.try_send(()).unwrap();
+        let heard = listen_to(beside(socket, "echo"), 2, restart);
+        assert_eq!(heard, [ASKED, "up"]);
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/bin/echo"]);
+    }
 }
 
 #[test]

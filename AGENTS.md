@@ -21,6 +21,7 @@ battlecruiser (GPUI window) ──Unix socket──> battlecruiserd (daemon) ─
 - The daemon owns all state and all child processes. The window holds no state that cannot be rebuilt from the daemon.
 - Every message between the two is defined in `bc-proto`. A second client (the phone, in milestone 6) must be able to use the same messages.
 - Each engine translates one vendor protocol into the events of `bc-engine`. It is a plain state machine: the daemon runs the process. Complexity belongs in the engine; the daemon core and the UI stay simple.
+- A reload hands the state of every running agent to the daemon of the next build. A new field in what `Protocol::save` writes, or in anything else that goes along, needs `#[serde(default)]` and a value that is right for a session that began without it.
 - An account is an engine plus a home directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `KIMI_CODE_HOME` and the like). Several accounts of one engine are normal. Their settings can hold tokens: never log them or send them to the window.
 
 The crate layout is in `PLAN.md`.

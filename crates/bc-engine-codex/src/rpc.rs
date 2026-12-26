@@ -1,8 +1,10 @@
 use bc_engine::Cx;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// What a request of ours is for. Only those whose answer matters are kept.
+#[derive(Serialize, Deserialize)]
 pub(crate) enum Sent {
     Initialize,
     Models,
@@ -12,7 +14,7 @@ pub(crate) enum Sent {
     Commands(String),
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Rpc {
     last: u64,
     sent: HashMap<u64, Sent>,

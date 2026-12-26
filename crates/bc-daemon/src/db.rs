@@ -126,24 +126,34 @@ pub fn migrate(db: &mut Connection, from: usize, to: usize) -> Result<()> {
     Ok(())
 }
 
-pub fn recover(db: &mut Connection, now: Millis) -> Result<()> {
+/// What a daemon left open that is gone. These threads go on.
+pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()> {
+    let but = json(&but)?;
     let tx = db.transaction()?;
     tx.execute(
-        "UPDATE items SET ended=?1,status=?2 WHERE ended IS NULL",
-        params![now, json(&Status::Stopped)?],
+        "UPDATE items SET ended=?1,status=?2 WHERE ended IS NULL
+                AND thread NOT IN (SELECT value FROM json_each(?3))",
+        params![now, json(&Status::Stopped)?, but],
     )?;
     tx.execute(
         "UPDATE threads SET outcome_state=?2, since=?1, returned=?1, unseen=1
-                WHERE id IN (SELECT thread FROM turns WHERE ended IS NULL)",
-        params![now, json(&State::Failed)?],
+                WHERE id IN (SELECT thread FROM turns WHERE ended IS NULL)
+                AND id NOT IN (SELECT value FROM json_each(?3))",
+        params![now, json(&State::Failed)?, but],
     )?;
     tx.execute(
-        "UPDATE turns SET ended=?1,outcome=?2 WHERE ended IS NULL",
-        params![now, json(&Outcome::Failed(Failure::DaemonStopped))?],
+        "UPDATE turns SET ended=?1,outcome=?2 WHERE ended IS NULL
+                AND thread NOT IN (SELECT value FROM json_each(?3))",
+        params![now, json(&Outcome::Failed(Failure::DaemonStopped))?, but],
     )?;
     tx.execute(
-        "UPDATE pending SET state=?1 WHERE state=?2",
-        params![json(&PendingState::Unsure)?, json(&PendingState::Waiting)?],
+        "UPDATE pending SET state=?1 WHERE state=?2
+                AND thread NOT IN (SELECT value FROM json_each(?3))",
+        params![
+            json(&PendingState::Unsure)?,
+            json(&PendingState::Waiting)?,
+            but
+        ],
     )?;
     tx.commit()
 }

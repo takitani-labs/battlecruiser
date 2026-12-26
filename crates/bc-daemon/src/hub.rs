@@ -1,8 +1,10 @@
 use crate::SCRATCH;
-use crate::core::{Client, Control, Core, Homes, Input, Out, Token};
+use crate::agent::End;
+use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token};
+use crate::handover::{Fd, HandOver};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
-use crate::terminal::Terminals;
+use crate::terminal::{Left, Terminals};
 use crate::{agent, db, folders, phone, recent, socket};
 use anyhow::Result;
 use bc_engine::Engine;
@@ -12,6 +14,7 @@ use bc_proto::{
 };
 use std::collections::HashMap;
 use std::fs;
+use std::os::fd::AsFd as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::Ordering::Relaxed};
@@ -91,11 +94,20 @@ pub async fn serve(
     exe: PathBuf,
     build: String,
     phones_at: phone::Place,
-) -> Result<()> {
+    taken: Option<HandOver>,
+) -> Result<Option<Next>> {
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (tx, rx) = mpsc::channel(1024);
-    let terminals = Arc::new(Terminals::new(std::env::vars_os().collect(), tx.clone()));
+    let env = std::env::vars_os().collect();
+    let terminals = Arc::new(Terminals::new(env, tx.clone(), dir.join("screens")));
+    let (kept, listener) = match taken {
+        Some(taken) => {
+            terminals.take(taken.shells);
+            (taken.core, Some(taken.listener.take()))
+        }
+        None => (Kept::default(), None),
+    };
     let hub = Hub {
         tx: tx.clone(),
         rt: Handle::current(),
@@ -119,13 +131,22 @@ pub async fn serve(
     let thread = std::thread::Builder::new()
         .name("hub".into())
         .spawn(move || {
-            let result = hub.run(database, rx, ready);
+            let result = hub.run(database, kept, rx, ready);
             let _ = done.send(());
             result
         })?;
+    let mut listens = None;
     if init.await.is_ok() {
-        let listener = UnixListener::bind(path).and_then(|listener| {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        let listener = match listener {
+            // Who came in the meantime waits in there.
+            Some(listener) => UnixListener::from_std(listener.into()),
+            None => UnixListener::bind(path).and_then(|listener| {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+                Ok(listener)
+            }),
+        };
+        let listener = listener.and_then(|listener| {
+            listens = Some(listener.as_fd().try_clone_to_owned()?);
             Ok(listener)
         });
         let listener = match listener {
@@ -149,6 +170,24 @@ pub async fn serve(
     thread
         .join()
         .map_err(|_| anyhow::anyhow!("The hub failed"))?
+        .map(|next| {
+            let (program, core, shells) = next?;
+            let listener = Fd::leave(listens?);
+            Some(Next {
+                program,
+                core,
+                shells,
+                listener,
+            })
+        })
+}
+
+/// What another program takes over.
+pub struct Next {
+    pub program: PathBuf,
+    pub core: Kept,
+    pub shells: Vec<Left>,
+    pub listener: Fd,
 }
 
 struct Hub {
@@ -181,11 +220,12 @@ impl Hub {
     fn run(
         mut self,
         path: PathBuf,
+        kept: Kept,
         mut rx: mpsc::Receiver<Incoming>,
         ready: oneshot::Sender<()>,
-    ) -> Result<()> {
+    ) -> Result<Option<(PathBuf, Kept, Vec<Left>)>> {
         let db = db::open(&path).map_err(|error| crate::cannot_open(&path, &error))?;
-        let mut core = Core::new(db, self.build.clone(), now())?;
+        let mut core = Core::take_over(db, self.build.clone(), now(), kept)?;
         let found = accounts(&self.engines, &core.homes()?);
         for action in core.batch(now(), vec![Input::Accounts(found)])? {
             self.perform(action);
@@ -235,7 +275,8 @@ impl Hub {
         core.note_phones();
         core.db
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
+        let kept = core.kept();
+        Ok(kept.map(|(program, kept)| (program, kept, self.terminals.left())))
     }
 
     fn timer(&self, secs: u64, input: Input) {
@@ -290,21 +331,12 @@ impl Hub {
                 }
             }
             Out::Drop(id) => self.disconnect(id),
-            Out::Start(id, start) => {
-                let (tx, commands) = mpsc::unbounded_channel();
-                self.agents.insert(id, tx);
-                let hub = self.tx.clone();
-                let (engines, pictures) = (self.engines.clone(), self.pictures.clone());
-                let agent = agent::run(engines, pictures, id, start, commands, hub.clone());
-                let agent = self.rt.spawn(agent);
-                self.rt.spawn(async move {
-                    // What an engine makes of its agent's output can panic.
-                    let exit = agent.await.unwrap_or_else(|_| Failure::Agent {
-                        message: "Battlecruiser failed on what the agent said.".into(),
-                    });
-                    let _ = hub.send(Input::Exit(id, exit).into()).await;
-                });
-            }
+            Out::Start(id, start) => self.agent(id, |engines, pictures, commands, hub| {
+                agent::run(engines, pictures, id, start, commands, hub)
+            }),
+            Out::Take(id, left) => self.agent(id, |engines, pictures, commands, hub| {
+                agent::take(engines, pictures, id, left, commands, hub)
+            }),
             Out::Control(id, cmd) => {
                 if let Some(tx) = self.agents.get(&id) {
                     let _ = tx.send(cmd);
@@ -391,7 +423,37 @@ impl Hub {
                 self.terminals.stop();
                 self.timer(12, Input::Deadline)
             }
+            Out::HandingOver => {
+                self.terminals.hand_over();
+                self.timer(12, Input::Deadline)
+            }
         }
+    }
+
+    fn agent<F: Future<Output = End> + Send + 'static>(
+        &mut self,
+        id: ThreadId,
+        run: impl FnOnce(Engines, Arc<Pictures>, mpsc::UnboundedReceiver<Control>, Sender) -> F,
+    ) {
+        let (tx, commands) = mpsc::unbounded_channel();
+        self.agents.insert(id, tx);
+        let hub = self.tx.clone();
+        let (engines, pictures) = (self.engines.clone(), self.pictures.clone());
+        let agent = run(engines, pictures, commands, hub.clone());
+        let agent = self.rt.spawn(agent);
+        self.rt.spawn(async move {
+            // What an engine makes of its agent's output can panic.
+            let end = agent.await.unwrap_or_else(|_| {
+                End::Exit(Failure::Agent {
+                    message: "Battlecruiser failed on what the agent said.".into(),
+                })
+            });
+            let end = match end {
+                End::Exit(why) => Input::Exit(id, why),
+                End::Left(left) => Input::Left(id, left),
+            };
+            let _ = hub.send(end.into()).await;
+        });
     }
 
     fn disconnect(&mut self, id: Client) {

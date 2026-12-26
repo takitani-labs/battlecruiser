@@ -1,5 +1,9 @@
+#[path = "../../../bc-engine/tests/common/handed.rs"]
+mod handed;
+
 use bc_engine::{Cx, Engine, Protocol, Spec};
 use bc_engine_codex::Codex;
+use handed::Handed;
 use std::path::Path;
 
 pub fn spec(person: &Path) -> Spec {
@@ -21,7 +25,7 @@ pub fn spec(person: &Path) -> Spec {
 }
 
 pub fn wire(spec: Spec) -> Box<dyn Protocol> {
-    Codex.session(spec).unwrap().protocol
+    Handed::each_step(Box::new(Codex), Codex.session(spec).unwrap().protocol)
 }
 
 /// A session with a conversation called "main" that has no turn.

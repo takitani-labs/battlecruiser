@@ -1,4 +1,8 @@
+#[path = "../../../bc-engine/tests/common/handed.rs"]
+mod handed;
+
 use bc_engine::{Protocol, Spec};
+use handed::Handed;
 use serde_json::Value;
 
 /// `open` is the first line of a recording: the agent, and what the session was opened with.
@@ -23,5 +27,5 @@ pub fn wire(open: &Value) -> Box<dyn Protocol> {
             ),
         ],
     });
-    session.ok().unwrap().protocol
+    Handed::each_step(engine, session.ok().unwrap().protocol)
 }

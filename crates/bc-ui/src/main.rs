@@ -1,9 +1,11 @@
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use bc_proto::home;
 use bc_ui::assets::{Assets, add_fonts};
+use bc_ui::builds::Builds;
 use bc_ui::clipboard::Direct;
 use bc_ui::link::Daemon;
-use bc_ui::shell::Shell;
+use bc_ui::shell::view::View;
+use bc_ui::shell::{Shell, reload};
 use bc_ui::store::Store;
 use bc_ui::{bench, bind_keys, theme};
 use gpui::{
@@ -26,6 +28,11 @@ fn main() -> ExitCode {
         eprintln!("battlecruiser: there is no home directory to work in");
         return ExitCode::FAILURE;
     };
+    // Another build can lie there soon.
+    let exe = std::env::current_exe();
+    let after_reload = std::env::args().any(|argument| argument == reload::ARGUMENT);
+    let view_at = home.join("view");
+    let view = View::read(&view_at);
     let path = home.join("appearance");
     let mode = last_mode(&path);
     gpui_platform::application()
@@ -38,9 +45,10 @@ fn main() -> ExitCode {
             theme::apply(mode, cx);
             bind_keys(cx);
             cx.set_global(Direct);
+            let own = exe.as_ref().ok().cloned();
             let store = cx.new(|cx| {
                 Store::new(
-                    move || match std::env::current_exe() {
+                    move || match exe {
                         Ok(exe) => Daemon::beside(&exe, &home),
                         Err(_) => Daemon {
                             socket: home::socket(&home),
@@ -60,6 +68,7 @@ fn main() -> ExitCode {
                 // Asking for client decorations makes the entire Wayland surface translucent.
                 window_decorations: Some(WindowDecorations::Server),
                 window_min_size: Some(size(px(640.), px(400.))),
+                window_bounds: view.bounds(cx),
                 ..WindowOptions::default()
             };
             let window = cx.open_window(options, |window, cx| {
@@ -71,7 +80,17 @@ fn main() -> ExitCode {
                         })
                         .detach();
                 });
-                let shell = cx.new(|cx| Shell::new(store, window, cx));
+                if after_reload {
+                    reload::say_when_there(&store, window, cx);
+                }
+                let shell = cx.new(|cx| {
+                    let mut shell = Shell::new(store, window, cx);
+                    shell.go_on(view, view_at, window, cx);
+                    if let Some(exe) = own {
+                        shell.watch_builds(Builds::new(exe), window, cx);
+                    }
+                    shell
+                });
                 bench::run_if_asked(&shell, window, cx);
                 cx.new(|cx| Root::new(shell, window, cx).bordered(false))
             });

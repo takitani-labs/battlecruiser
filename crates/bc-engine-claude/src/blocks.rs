@@ -1,21 +1,25 @@
 use crate::{calls::Calls, nonempty, string, tools};
 use bc_engine::{Cx, Event, Key, rows::Paths};
 use bc_proto::{Content, Notice, Status};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Blocks {
     pub next: u64,
+    #[serde(with = "bc_engine::pairs")]
     lanes: BTreeMap<Option<Key>, Lane>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Lane {
     message: String,
     open: Option<Block>,
     unconfirmed: Vec<Key>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Block {
     index: u64,
     kind: Kind,
@@ -23,7 +27,7 @@ struct Block {
     leading: String,
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Serialize, Deserialize)]
 enum Kind {
     Text,
     Thinking,

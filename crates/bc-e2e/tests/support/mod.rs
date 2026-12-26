@@ -95,7 +95,7 @@ impl Home {
     pub fn spawn(&mut self, cmd: Command) -> Window {
         let path = PathBuf::from(cmd.get_program());
         self.unconfigured(cmd).choose_all();
-        self.connect(&path)
+        self.window_of(&path)
     }
     pub fn unconfigured(&mut self, mut cmd: Command) -> Window {
         assert!(self.child.is_none());
@@ -117,7 +117,7 @@ impl Home {
             Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => None,
             Err(e) => panic!("Could not launch test daemon: {e}"),
         }));
-        self.connect(&path)
+        self.window_of(&path)
     }
     pub fn start(&mut self) -> Window {
         self.spawn(self.command())
@@ -137,9 +137,9 @@ impl Home {
         }
     }
     pub fn window(&self) -> Window {
-        self.connect(Path::new(DAEMON))
+        self.window_of(Path::new(DAEMON))
     }
-    fn connect(&self, path: &Path) -> Window {
+    pub fn window_of(&self, path: &Path) -> Window {
         let mut w = self.greet(ClientMsg::Hello {
             proto: PROTO,
             build: "test".into(),
@@ -152,6 +152,14 @@ impl Home {
             }
         );
         w
+    }
+    /// The daemon makes way for `program`, and one of the build of `goes_on` is there after that.
+    pub fn hand_over(&self, program: &Path, goes_on: &Path) -> Window {
+        let program = program.display().to_string();
+        let mut w = self.greet(ClientMsg::HandOver { program });
+        assert_eq!(w.message(), ServerMsg::Stopping);
+        w.eof();
+        self.window_of(goes_on)
     }
     pub fn pid(&self) -> u32 {
         self.child.as_ref().unwrap().id()

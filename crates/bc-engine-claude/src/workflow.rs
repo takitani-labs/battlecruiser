@@ -1,15 +1,17 @@
 use crate::{list, nonempty, string};
 use bc_engine::{Cx, Event, Key, NewPart, rows};
 use bc_proto::{Content, Format, Status, Tool, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The agents of a workflow. Claude says how far they are, and nothing of what they do.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Workflow {
     agents: BTreeMap<u64, Agent>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Agent {
     key: Key,
     status: Status,

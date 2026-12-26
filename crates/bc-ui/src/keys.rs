@@ -30,6 +30,8 @@ actions!(
         ShowPhone,
         ChooseAccounts,
         UseAccounts,
+        /// Another window takes the place of this one.
+        Reload,
         /// In a list: move, and act on the row.
         Up,
         Left,
@@ -218,6 +220,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-/", ShowKeys, global),
         KeyBinding::new("ctrl-,", ChooseAccounts, Some("!Terminal")),
         KeyBinding::new("ctrl-shift-p", ShowPhone, Some("!Picker")),
+        KeyBinding::new("ctrl-shift-r", Reload, always),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
     ]);
     cx.bind_keys(TABS.iter().map(|about| {
@@ -407,6 +410,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+/", "Show keys"),
             ("Ctrl+,", "Choose accounts"),
             ("Ctrl+Shift+P", "Phone"),
+            ("Ctrl+Shift+R", "Reload, and what runs goes on"),
             ("Delete", "Forget the chosen phone"),
             ("Esc", "Close or go back"),
         ],

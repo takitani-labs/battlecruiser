@@ -1,3 +1,5 @@
+mod kept;
+
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Line;
@@ -5,6 +7,8 @@ use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, CursorShape, NamedColor, Processor, Rgb};
 use bc_proto::terminal::*;
+pub use kept::Kept;
+use serde::{Deserialize, Serialize};
 use std::cell::{Cell as Shared, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
@@ -41,7 +45,7 @@ pub struct Emulator {
 }
 
 /// Where in the output we are.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 enum Reading {
     Text,
     /// Right after an escape.

@@ -226,6 +226,7 @@ impl Shell {
                         .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
                 )
             })
+            .children(self.reload_row(cx))
             .child(kept(&self.bars.footer, BAR, cx))
     }
 }

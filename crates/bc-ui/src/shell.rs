@@ -9,11 +9,13 @@ mod kept;
 mod panel;
 mod phone;
 mod pictures;
+pub mod reload;
 mod sidebar;
 mod start;
 #[cfg(test)]
 mod tests;
 mod threads;
+pub mod view;
 
 use crate::keys::{self, context, in_part};
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
@@ -32,8 +34,10 @@ use gpui::{
 use gpui_component::WindowExt as _;
 use gpui_component::input::{InputEvent, InputState, Paste};
 use kept::{Bars, kept};
+use reload::{Reload, Step};
 use std::time::Duration;
 use threads::Threads;
+use view::Saved;
 
 pub struct Shell {
     store: Entity<Store>,
@@ -53,6 +57,10 @@ pub struct Shell {
     starting: bool,
     delay: Option<Task<()>>,
     bars: Bars,
+    /// What to show before anybody chose something.
+    first: Option<Showing>,
+    saved: Option<Saved>,
+    reload: Reload,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,7 +101,13 @@ impl Shell {
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
                 PaneEvent::ChooseAccounts => this.choose_accounts(window, cx),
-                PaneEvent::Refused => this.uncover(window, cx),
+                PaneEvent::Refused => {
+                    if matches!(this.reload.at, Step::Saving) {
+                        this.reload.at = Step::Rest;
+                    }
+                    this.uncover(window, cx)
+                }
+                PaneEvent::Saved => this.all_saved(window, cx),
                 PaneEvent::Started(id) => {
                     this.threads
                         .update(cx, |list, cx| list.select(Some(*id), false, cx));
@@ -144,6 +158,9 @@ impl Shell {
             starting: false,
             delay: None,
             bars: Bars::new(cx),
+            first: None,
+            saved: None,
+            reload: Reload::default(),
             _subscriptions: subscriptions,
         };
         if !shell.store.read(cx).is_known() {
@@ -177,9 +194,15 @@ impl Shell {
                 Some(Showing::New(id)) => store.project(id).is_none(),
                 Some(Showing::Thread(id)) => store.thread(id).is_none(),
             };
-            if missing {
-                let first = self.threads.read(cx).order.first().copied();
-                self.show(first.map(Showing::Thread), false, window, cx);
+            let first = self.first.take().filter(|first| match first {
+                Showing::New(id) => store.project(*id).is_some(),
+                Showing::Thread(id) => store.thread(*id).is_some(),
+            });
+            if missing || first.is_some() {
+                let newest = self.threads.read(cx).order.first().copied();
+                let reveal = first.is_some();
+                let what = first.or(newest.map(Showing::Thread));
+                self.show(what, reveal, window, cx);
             }
             let store = self.store.read(cx);
             let bare = store.projects().next().is_none() && store.accounts().any(|a| a.in_use());
@@ -477,6 +500,7 @@ impl Shell {
         .on_action(cx.listener(|s, tab: &keys::OpenTab, w, cx| s.tab_key(tab.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ChooseAccounts, w, cx| s.choose_accounts(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {
@@ -491,6 +515,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.load_picture(window, cx);
+        self.save_view(window, cx);
         if std::mem::take(&mut self.pasted) {
             reveal_caret(window.focused_input(cx), window, cx);
         }

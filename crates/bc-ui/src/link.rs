@@ -1,6 +1,7 @@
-//! The connection to the daemon. It starts one when none runs, replaces one of another build, and reconnects for as
-//! long as the window lives.
+//! The connection to the daemon. It starts one when none runs, lets ours take over from one of another build, and
+//! reconnects for as long as the window lives.
 
+use crate::builds::daemon_beside;
 use bc_proto::{ClientMsg, PROTO, Reply, ServerMsg, encode, home};
 use smol::channel::{Receiver, Sender, bounded, unbounded};
 use smol::future;
@@ -22,6 +23,8 @@ const MAX_LINE: u64 = 256 * 1024 * 1024;
 /// How long a daemon that was started may take before the person is told.
 const PATIENCE: Duration = Duration::from_secs(5);
 const SLOWEST_RETRY: Duration = Duration::from_secs(2);
+/// Of a daemon without systemd, in its directory.
+const LOG: &str = "daemon.log";
 
 pub struct Daemon {
     pub socket: PathBuf,
@@ -34,12 +37,47 @@ pub struct Daemon {
 impl Daemon {
     /// The one that lies next to this executable.
     pub fn beside(own_exe: &Path, home_dir: &Path) -> Self {
-        let exe = own_exe.with_file_name("battlecruiserd");
+        let exe = daemon_beside(own_exe);
         let build = home::build_of(&exe);
         Self {
             socket: home::socket(home_dir),
             program: build.ok().map(|build| (exe, build)),
             asks: !is_apart(),
+        }
+    }
+
+    /// It takes the place of the one that runs, with all that this one has. Returns when that is over, however it went.
+    async fn take_over(&self) {
+        if let Some((exe, _)) = &self.program
+            && let Some(program) = exe.to_str()
+        {
+            let program = program.to_owned();
+            if let Ok((ServerMsg::Stopping, mut stream)) =
+                say(&self.socket, &ClientMsg::HandOver { program }).await
+            {
+                let _ = stream.read_to_end(&mut Vec::new()).await;
+            }
+        }
+    }
+
+    /// Whether the one that runs knows how to make way for another.
+    async fn can_take_over(&self) -> bool {
+        let nobody = ClientMsg::HandOver {
+            program: String::new(),
+        };
+        let absolute = |(exe, _): &(PathBuf, _)| exe.is_absolute() && exe.to_str().is_some();
+        self.program.as_ref().is_some_and(absolute)
+            && matches!(
+                say(&self.socket, &nobody).await,
+                Ok((ServerMsg::Refused { .. }, _))
+            )
+    }
+
+    /// Where a daemon writes that ran before this window.
+    fn log(&self) -> Log {
+        match is_apart() {
+            true => Log::File(self.socket.with_file_name(LOG)),
+            false => Log::Journal,
         }
     }
 
@@ -73,6 +111,11 @@ pub(crate) enum Event {
     Up {
         send: Sender<Vec<u8>>,
     },
+    /// Before `Up`: which daemon it is. If ours could not take over from it, `log` says where it wrote why.
+    Met {
+        build: String,
+        log: Option<String>,
+    },
     Message(Box<ServerMsg>),
     Down(Down),
 }
@@ -102,6 +145,8 @@ pub(crate) async fn run(
 ) {
     // Two windows of different builds would replace each other's daemon forever, so each does it once at most.
     let mut may_replace = true;
+    // Ours takes over from an older one, and what runs goes on. If it can't, it can't the next time either.
+    let mut tried = false;
     // Somebody said yes to what the next daemon does with the data.
     let mut agreed = false;
     let mut wait = Wait::new();
@@ -115,15 +160,21 @@ pub(crate) async fn run(
             Ok((ServerMsg::Welcome { build: theirs, .. }, stream)) => {
                 let other = daemon.program.is_some() && theirs != build;
                 if std::mem::take(&mut may_replace) && other {
+                    let goes_on = !tried && daemon.can_take_over().await;
                     // It works with this window too, so what speaks against another one only puts that off.
                     let replaced = match daemon.upgrades(agreed).await {
-                        Ok(Some(backup)) if is_idle(&daemon.socket).await => {
+                        Ok(Some(backup)) if goes_on || is_idle(&daemon.socket).await => {
                             may_replace = true;
                             match ask(&events, &restart, 0, Some(backup)).await {
                                 Some(yes) => agreed = yes,
                                 None => return,
                             }
                             continue;
+                        }
+                        Ok(None) if goes_on => {
+                            tried = true;
+                            daemon.take_over().await;
+                            true
                         }
                         Ok(None) => {
                             matches!(stop(&daemon.socket, true).await, Ok(Stopped::Yes))
@@ -137,7 +188,13 @@ pub(crate) async fn run(
                 agreed = false;
                 let (send, outgoing) = unbounded();
                 while restart.try_recv().is_ok() {}
-                if events.send(Event::Up { send }).await.is_err() {
+                tried &= other;
+                let met = Event::Met {
+                    build: theirs,
+                    log: tried.then(|| daemon.log().to_string()),
+                };
+                if events.send(met).await.is_err() || events.send(Event::Up { send }).await.is_err()
+                {
                     return;
                 }
                 let up = Instant::now();
@@ -155,8 +212,15 @@ pub(crate) async fn run(
                 return;
             }
             Ok((ServerMsg::Refused { running, .. }, _)) => {
+                let goes_on = !tried && daemon.can_take_over().await;
+                let running = if goes_on { 0 } else { running };
                 let in_the_way = match daemon.upgrades(agreed).await {
                     Ok(Some(backup)) => Ok((running, Some(backup))),
+                    Ok(None) if goes_on => {
+                        tried = true;
+                        daemon.take_over().await;
+                        continue;
+                    }
                     Ok(None) => match stop(&daemon.socket, true).await {
                         Ok(Stopped::Yes) => continue,
                         Ok(Stopped::Busy { running }) => Ok((running, None)),
@@ -170,7 +234,9 @@ pub(crate) async fn run(
                             // If it fails the daemon is still there, and the next round asks again.
                             Some(true) => {
                                 agreed = true;
-                                let _ = stop(&daemon.socket, running == 0).await;
+                                if !goes_on {
+                                    let _ = stop(&daemon.socket, running == 0).await;
+                                }
                                 while restart.try_recv().is_ok() {}
                             }
                             Some(false) => {}
@@ -377,7 +443,7 @@ fn start(exe: &Path, home_dir: &Path) -> io::Result<Log> {
         .recursive(true)
         .mode(0o700)
         .create(home_dir)?;
-    let path = home_dir.join("daemon.log");
+    let path = home_dir.join(LOG);
     let log = File::options().create(true).append(true).open(&path)?;
     let mut daemon = Command::new(exe)
         .arg("serve")

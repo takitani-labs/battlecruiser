@@ -175,6 +175,7 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 );
             }
             ClientMsg::Stop { .. } => std::process::exit(0),
+            ClientMsg::HandOver { .. } => return,
             ClientMsg::Call {
                 id,
                 call: Call::Terminal { thread, call },

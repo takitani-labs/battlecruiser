@@ -1,8 +1,12 @@
+#[path = "../../../bc-engine/tests/common/handed.rs"]
+mod handed;
+
 use bc_engine::{Engine, Protocol, Spec};
 use bc_engine_claude::Claude;
+use handed::Handed;
 
 pub fn wire() -> Box<dyn Protocol> {
-    Claude
+    let session = Claude
         .session(Spec {
             home: "/home/dev/.claude-profiles/work".into(),
             cwd: "/home/dev/demo".into(),
@@ -18,6 +22,6 @@ pub fn wire() -> Box<dyn Protocol> {
                 ),
             ],
         })
-        .unwrap()
-        .protocol
+        .unwrap();
+    Handed::each_step(Box::new(Claude), session.protocol)
 }

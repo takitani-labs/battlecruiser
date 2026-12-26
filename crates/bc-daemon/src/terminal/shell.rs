@@ -1,9 +1,10 @@
+use crate::process::Process;
 use bc_engine::Env;
 use bc_proto::terminal::Size;
 use bc_proto::{CallError, ErrorCode};
 use rustix::io::ioctl_fionbio;
 use rustix::process::test_kill_process_group;
-use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
+use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, ptsname, unlockpt};
 use rustix::termios::{
     InputModes, OptionalActions, Winsize, tcgetattr, tcgetpgrp, tcgetsid, tcsetattr, tcsetwinsize,
@@ -28,13 +29,15 @@ pub const GRACE: Duration = Duration::from_secs(2);
 
 /// Systemd ends all that is in the unit of the daemon together with it, also what closing a terminal leaves alone, like
 /// `tmux`. So a shell gets a unit of its own.
-const SCOPE: [&str; 6] = [
+const SCOPE: [&str; 7] = [
     "--user",
     "--scope",
     "--quiet",
     "--collect",
     // A program that runs out of memory would take all the others in there with it.
     "--property=OOMPolicy=continue",
+    // When the computer goes off, the daemon goes first and keeps what is on the screen.
+    "--property=Before=battlecruiserd.service",
     "--",
 ];
 /// How long systemd is not asked again when it did not answer. Each time costs `GRACE`.
@@ -49,9 +52,9 @@ pub type Pty = Arc<File>;
 type Place = (u64, u64);
 
 pub struct Shell {
-    pub child: Child,
+    pub process: Process,
     /// While this is open, `pty` waits for more to read also when no program has the terminal open.
-    inside: OwnedFd,
+    pub inside: OwnedFd,
 }
 
 /// Both sides of a new one. No other child of the daemon inherits them.
@@ -176,13 +179,21 @@ impl Shell {
             && let Ok(mut scope) = command(OsStr::new("systemd-run"))
         {
             match in_scope(scope.args(SCOPE).args(INSIDE).arg(program)).await {
-                Ok(Some(child)) => return Ok(Self { child, inside }),
+                Ok(Some(child)) => {
+                    return Ok(Self {
+                        process: Process::Started(child),
+                        inside,
+                    });
+                }
                 Ok(None) => {}
                 Err(_) => *silent() = Some(Instant::now()),
             }
         }
         match command(program).and_then(|mut command| command.spawn()) {
-            Ok(child) => Ok(Self { child, inside }),
+            Ok(child) => Ok(Self {
+                process: Process::Started(child),
+                inside,
+            }),
             Err(error) => Err(CallError {
                 code: ErrorCode::Internal,
                 message: format!("Could not start {}: {error}.", program.display()),
@@ -193,12 +204,15 @@ impl Shell {
     /// Hangs up, as closing the window of a terminal does. What the shell had in front and is still there after a
     /// moment is killed.
     pub async fn end(self, pty: Pty) {
-        let Self { mut child, inside } = self;
+        let Self {
+            mut process,
+            inside,
+        } = self;
         let mut front = tcgetpgrp(&pty).ok();
         drop((pty, inside));
         let until = Instant::now() + GRACE;
         loop {
-            let ended = !matches!(child.try_wait(), Ok(None));
+            let ended = !matches!(process.try_wait(), Ok(None));
             // Another program can get the number of one that is gone.
             front = front.filter(|front| test_kill_process_group(*front).is_ok());
             if ended && front.is_none() {
@@ -212,8 +226,10 @@ impl Shell {
         if let Some(front) = front {
             let _ = kill_process_group(front, Signal::KILL);
         }
-        let _ = child.start_kill();
-        let _ = timeout(GRACE, child.wait()).await;
+        if let Some(shell) = Pid::from_raw(process.id()) {
+            let _ = kill_process(shell, Signal::KILL);
+        }
+        let _ = timeout(GRACE, process.wait()).await;
     }
 }
 
