@@ -225,6 +225,26 @@ fn of_thousands_only_those_in_sight_are_followed(cx: &mut TestAppContext) {
     assert_eq!(app.followed(), (vec![], new));
 }
 
+/// Such as those of a window on another workspace. The next one follows again.
+#[gpui::test]
+fn the_list_lets_go_when_it_gets_no_frames(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[command(2000, RUNS)]);
+    app.asked();
+    key(cx, KEY);
+    assert_eq!(app.followed(), (vec![last(2000)], vec![]));
+    let output = app
+        .store
+        .update(cx, |s, cx| s.output(last(2000), cx).downgrade());
+    cx.update(|_, cx| {
+        let news = move |cx: &mut App| {
+            let _ = output.update(cx, |_, cx| cx.notify());
+        };
+        news(cx);
+        cx.defer(news);
+    });
+    assert_eq!(app.followed(), (vec![last(2000)], vec![last(2000)]));
+}
+
 #[gpui::test]
 fn nothing_is_drawn_while_nobody_looks_at_what_runs(cx: &mut TestAppContext) {
     // The agent is done, and what it started goes on.
@@ -332,4 +352,7 @@ fn in_the_conversation_it_unfolds_where_it_stands(cx: &mut TestAppContext) {
     };
     app.news(vec![more], vec![], cx);
     assert_eq!(app.followed(), (vec![], vec![]));
+    // There no conversation is drawn.
+    key(cx, "ctrl-n");
+    assert_eq!(app.followed(), (vec![], vec![whole(2000)]));
 }

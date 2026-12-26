@@ -114,17 +114,17 @@ async fn follow(
     }
 }
 
-struct Followed {
+pub(super) struct Followed {
     of: Follow,
     path: PathBuf,
-    watch: Option<Watch>,
+    pub(super) watch: Option<Watch>,
     /// What was sent last.
     last: Option<Tail>,
     gone: bool,
 }
 
 impl Followed {
-    fn new(of: Follow, path: PathBuf) -> Self {
+    pub(super) fn new(of: Follow, path: PathBuf) -> Self {
         Self {
             of,
             path,
@@ -135,7 +135,7 @@ impl Followed {
     }
 
     /// What is new since the last time.
-    fn look(&mut self) -> Option<Printed> {
+    pub(super) fn look(&mut self) -> Option<Printed> {
         // First, so that nothing is missed that is written after the look.
         if let Some(watch) = &mut self.watch {
             watch.set(&self.path);
@@ -173,7 +173,7 @@ impl Followed {
     }
 
     /// Waits until it is worth another look.
-    async fn changed(&self) {
+    pub(super) async fn changed(&self) {
         let blind = tokio::time::sleep(BLIND);
         match &self.watch {
             Some(watch) if watch.on.is_some() && watch.sees_all => watch.news().await,
@@ -186,12 +186,12 @@ impl Followed {
     }
 }
 
-struct Watch {
+pub(super) struct Watch {
     events: AsyncFd<OwnedFd>,
     /// The file, or its folder as long as there is no file.
     on: Option<i32>,
     /// Whether everybody who changes the file does that on this machine.
-    sees_all: bool,
+    pub(super) sees_all: bool,
 }
 
 impl Watch {

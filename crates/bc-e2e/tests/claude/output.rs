@@ -5,31 +5,38 @@ use std::fs::File;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::os::unix::ffi::OsStrExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Tells how often a file was opened.
+/// Tells how often a file was opened. The kernel makes one of two equal events that nobody read in between, so this counts
+/// each one that was closed before the next.
 pub struct Opened(File);
 
 impl Opened {
-    pub fn new(path: &std::path::Path) -> Self {
+    pub fn new(path: &Path) -> Self {
         let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
         let events = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
         assert!(events >= 0);
         let events = unsafe { File::from_raw_fd(events) };
-        let watch =
-            unsafe { libc::inotify_add_watch(events.as_raw_fd(), path.as_ptr(), libc::IN_OPEN) };
+        let what = libc::IN_OPEN | libc::IN_CLOSE;
+        let watch = unsafe { libc::inotify_add_watch(events.as_raw_fd(), path.as_ptr(), what) };
         assert!(watch >= 0);
         Self(events)
     }
 
     /// Since the last time.
     pub fn count(&mut self) -> usize {
-        let mut events = [0; 4096];
-        match self.0.read(&mut events) {
+        let mut opened = 0;
+        loop {
             // No event of a file itself has a name.
-            Ok(len) => len / size_of::<libc::inotify_event>(),
-            Err(error) if error.kind() == ErrorKind::WouldBlock => 0,
-            Err(error) => panic!("{error}"),
+            let mut event = [0; size_of::<libc::inotify_event>()];
+            match self.0.read(&mut event) {
+                Ok(_) => {
+                    let what = u32::from_ne_bytes(event[4..8].try_into().unwrap());
+                    opened += usize::from(what & libc::IN_OPEN != 0);
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return opened,
+                Err(error) => panic!("{error}"),
+            }
         }
     }
 }
@@ -62,7 +69,7 @@ pub fn work(w: &mut Window, ready: impl Fn(&Subagent) -> bool) -> Subagent {
 }
 
 /// Claude names the file of a program a moment after it says that the program runs.
-pub fn writes_into(w: &mut Window, entry: &Subagent, path: &std::path::Path) {
+pub fn writes_into(w: &mut Window, entry: &Subagent, path: &Path) {
     until(WAIT, || {
         let t = w.open(entry.thread());
         let named = t.page.items.first().and_then(Item::in_file);
@@ -87,6 +94,19 @@ pub fn launch_with_folder(home: &mut Home) -> Window {
     home.spawn(cmd)
 }
 
+/// How many files the daemon has open that are called this.
+fn open_files(home: &Home, name: &str) -> usize {
+    let all = fs::read_dir(format!("/proc/{}/fd", home.pid())).unwrap();
+    let all = all.filter_map(|fd| fs::read_link(fd.ok()?.path()).ok());
+    all.filter(|open| open.to_str() == Some(name)).count()
+}
+
+/// The daemon opens the file of a call a moment after it hears of it.
+pub fn is_open(home: &Home, path: &Path) {
+    let name = path.to_str().unwrap();
+    until(WAIT, || (open_files(home, name) == 1).then_some(()));
+}
+
 /// A command that Claude waits for in a folder below its own, and that prints. The daemon has the file.
 pub fn counting() -> (Home, Window, ItemId, PathBuf) {
     let mut home = accounts("command_stopped", "resume_other_account");
@@ -99,12 +119,7 @@ pub fn counting() -> (Home, Window, ItemId, PathBuf) {
     let mut t = w.open(T);
     let call = |t: &Transcript| t.page.items.iter().find(|i| i.prints().is_some()).cloned();
     w.fold(&mut t, |t| call(t).is_some());
-    let files = format!("/proc/{}/fd", home.pid());
-    until(WAIT, || {
-        let mut files = fs::read_dir(&files).unwrap().flatten();
-        let is_open = files.any(|fd| fs::read_link(fd.path()).is_ok_and(|open| open == path));
-        is_open.then_some(())
-    });
+    is_open(&home, &path);
     (home, w, call(&t).unwrap().id, path)
 }
 
@@ -147,6 +162,8 @@ fn what_a_command_prints_is_followed_and_kept_when_the_daemon_is_killed() {
     let sort = entry.work.as_ref().map(|work| &work.sort);
     assert_eq!(sort, Some(&Sort::Command));
     writes_into(&mut w, &entry, &path);
+    is_open(&home, &path);
+    assert_eq!(opened.count(), 1, "to have it at the end");
     let append = |text: &str| {
         let mut file = File::options().append(true).open(&path).unwrap();
         file.write_all(text.as_bytes()).unwrap();
@@ -194,6 +211,34 @@ fn what_a_command_prints_is_followed_and_kept_when_the_daemon_is_killed() {
     home.stop(false);
     let mut w = launch(&mut home);
     assert_eq!(output(&mut w, &entry), all);
+    home.stop(false);
+}
+
+#[test]
+fn the_daemon_looks_at_no_file_for_who_has_let_go() {
+    let mut home = accounts("background_survives_interrupt", "resume_other_account");
+    let path = printed(&home, "background_survives_interrupt", "one\n");
+    let mut w = launch(&mut home);
+    w.start(&home);
+    let entry = work(&mut w, |s| s.status == Status::Running);
+    writes_into(&mut w, &entry, &path);
+    let mut other = home.window();
+    let of = |whole| Follow {
+        item: entry.id,
+        whole,
+    };
+    let looks = |n| {
+        let watches = || open_files(&home, "anon_inode:inotify");
+        until(WAIT, || (watches() == n).then_some(()));
+    };
+    w.call(Call::Follow(of(true)));
+    looks(1);
+    other.call(Call::Follow(of(false)));
+    looks(2);
+    w.call(Call::Unfollow(of(true)));
+    looks(1);
+    drop(other);
+    looks(0);
     home.stop(false);
 }
 

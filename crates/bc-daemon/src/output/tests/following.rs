@@ -2,7 +2,7 @@ use super::*;
 use crate::core::{Client, Input};
 use crate::hub::Incoming;
 use crate::output::Outputs;
-use crate::output::follow::{BLIND, GAP, sees_all};
+use crate::output::follow::{BLIND, Followed, GAP, sees_all};
 use crate::output::held::MOST;
 use bc_proto::{Follow, ItemId, Printed};
 use rustix::fs::inotify::{self, WatchFlags};
@@ -166,19 +166,20 @@ async fn nobody_reads_when_nothing_changes_or_nobody_looks() {
     assert!(trial.is_quiet().await);
     assert!(!reads.any());
 
-    append(&path, "three\n");
-    trial.until("three\n").await;
-    trial.outputs.unfollow(ME, whole(7));
-    trial.follow(ME, last(7), &path);
-    trial.follow(2, whole(7), &path);
-    trial.outputs.gone(ME);
-    trial.outputs.gone(2);
-    sleep(2 * GAP).await;
-    append(&path, "four\n");
-    reads.any();
-    while trial.news.try_recv().is_ok() {}
-    assert!(trial.is_quiet().await);
-    assert!(!reads.any());
+    let ends: [fn(&mut Outputs); 2] = [|all| all.unfollow(ME, whole(7)), |all| all.gone(ME)];
+    for end in ends {
+        trial.text.clear();
+        trial.follow(ME, whole(7), &path);
+        append(&path, "three\n");
+        trial.until("three\n").await;
+        end(&mut trial.outputs);
+        sleep(2 * GAP).await;
+        while trial.news.try_recv().is_ok() {}
+        append(&path, "four\n");
+        assert!(reads.any(), "the test itself");
+        assert!(trial.is_quiet().await);
+        assert!(!reads.any());
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -190,7 +191,7 @@ async fn a_fast_writer_is_collected() {
     let line = format!("{}\n", "x".repeat(99));
     let writer = tokio::spawn(async move {
         for _ in 0..10_000 {
-            append(&path, &line.repeat(10));
+            append(&path, &line);
             sleep(std::time::Duration::from_millis(1)).await;
         }
         append(&path, "over\n");
@@ -209,8 +210,8 @@ async fn a_fast_writer_is_collected() {
     let seconds = began.elapsed().as_secs() as usize;
     assert!((10..20).contains(&seconds));
     assert!(updates <= 5 * (seconds + 1), "{updates}");
-    // 10 MB were written, and the start of the text moved now and then.
-    assert!(sent < 45_000_000, "{sent}");
+    // 1 MB was written, and the start of the text moved now and then.
+    assert!(sent < 4_000_000, "{sent}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -234,8 +235,10 @@ async fn the_file_can_come_later_and_be_another_one() {
     let mut trial = Trial::new();
     trial.follow(ME, whole(7), &path);
     assert_eq!(trial.text().await, (0, ""));
+    let began = Instant::now();
     fs::write(&path, "one\n").unwrap();
     trial.until("one\n").await;
+    assert!(began.elapsed() < BLIND, "the kernel tells of it");
     // Emptied, and longer than before by the next look.
     fs::write(&path, "another one\n").unwrap();
     trial.until("another one\n").await;
@@ -257,13 +260,22 @@ async fn the_file_can_come_later_and_be_another_one() {
     trial.until("back\n").await;
 }
 
-#[test]
-fn it_looks_again_by_itself_where_another_machine_can_write() {
+#[tokio::test(start_paused = true)]
+async fn it_looks_again_by_itself_where_another_machine_can_write() {
     let (ext4, tmpfs, btrfs, xfs, overlay) =
         (0xEF53, 0x0102_1994, 0x9123_683E, 0x5846_5342, 0x794C_7630);
     assert!([ext4, tmpfs, btrfs, xfs, overlay].into_iter().all(sees_all));
     let (nfs, cifs, fuse, nine_p) = (0x6969, 0xFF53_4D42, 0x6573_5546, 0x0102_1997);
     assert!(![nfs, cifs, fuse, nine_p].into_iter().any(sees_all));
+
+    let (_dir, path) = file("one\n");
+    let mut file = Followed::new(whole(7), path);
+    file.look();
+    assert!(timeout(100 * BLIND, file.changed()).await.is_err());
+    file.watch.as_mut().unwrap().sees_all = false;
+    let began = Instant::now();
+    timeout(2 * BLIND, file.changed()).await.unwrap();
+    assert_eq!(began.elapsed(), BLIND);
 }
 
 #[tokio::test(start_paused = true)]
@@ -365,10 +377,10 @@ async fn a_file_that_the_agent_deletes_is_read_all_the_same() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_end_waits_until_its_file_is_open() {
+async fn only_so_many_files_are_read_at_once() {
     let (_dir, path) = file("one\n");
     let mut trial = Trial::new();
-    // Nothing is opened or read as long as these hang.
+    // As long as these hang.
     let few = trial.outputs.keeping.clone();
     let hang = few.acquire_many(16).await.unwrap();
     trial.hold(7, &path);

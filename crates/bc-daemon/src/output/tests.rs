@@ -90,6 +90,13 @@ fn what_may_not_be_read_is_not_there() {
     assert_eq!(all(&path).is_some(), is_root);
 }
 
+/// Of these the kernel says that they are empty, and it writes them while they are read.
+#[test]
+fn it_reads_no_more_than_there_was_when_it_began() {
+    let empty = Tail::default();
+    assert_eq!(all(Path::new("/proc/self/status")), Some(empty));
+}
+
 #[test]
 fn of_gigabytes_only_the_end_is_read() {
     let (_dir, path) = file("start\n");

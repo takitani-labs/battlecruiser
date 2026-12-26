@@ -577,6 +577,7 @@ fn a_call_with_something_in_it_is_a_subagent_after_all() {
 fn work_that_the_agent_names_is_counted_once() {
     let mut c = started();
     c.ev(begin());
+    c.ev(Event::Read(req(1)));
     c.ev(agent(1, None, "outer"));
     for key in 2..5 {
         c.ev(command(key, Some(1), Status::Running, None));

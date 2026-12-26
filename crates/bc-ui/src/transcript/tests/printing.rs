@@ -300,6 +300,27 @@ fn the_end_stays_in_sight_however_much_comes(cx: &mut TestAppContext) {
     assert!(f.asked().is_empty());
 }
 
+/// It opens where its last line is just above the edge.
+#[gpui::test]
+fn the_end_stays_in_sight_when_little_comes(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened_above(cx);
+    let view = f.view.read_with(cx, |v, _| v.list.viewport_bounds());
+    let mut has = lines(0..20);
+    f.push(printed(0, 0, has.clone()), cx);
+    f.press(Key::More(TEXT, false), cx);
+    let mut lowest = view.top();
+    for n in 20..100 {
+        let line = format!("line {n}\n");
+        f.push(printed(0, has.len(), line.clone()), cx);
+        has += &line;
+        let (_, top) = f.line(line.trim_end(), cx);
+        assert!(top + px(18.) <= view.bottom(), "{n}");
+        lowest = lowest.max(top);
+    }
+    assert!(lowest + px(60.) > view.bottom());
+    assert!(!f.asked().contains(&Call::Unfollow(OF)));
+}
+
 #[gpui::test]
 fn after_the_end_it_shows_what_was_kept(cx: &mut TestAppContext) {
     let (f, cx) = Fixture::opened(cx, printing());

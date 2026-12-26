@@ -52,6 +52,7 @@ fn a_command_that_runs_on_does_so_in_the_next_daemon(cx: &mut TestAppContext) {
     w.start(&home);
     let before = work(&mut w, |s| s.status == Status::Running);
     w.ended();
+    is_open(&home, &path);
     let store = store(&home, cx);
     let whole = store.update(cx, |s, cx| s.output(follow(before.id, true), cx));
     let last = store.update(cx, |s, cx| s.output(follow(before.id, false), cx));
@@ -74,6 +75,7 @@ fn a_command_that_runs_on_does_so_in_the_next_daemon(cx: &mut TestAppContext) {
     let mut opened = Opened::new(&path);
     let mut w = home.hand_over(daemon(), daemon());
     assert_eq!(work(&mut w, |_| true), before);
+    assert_eq!(opened.count(), 0, "it still has it");
     fs::remove_file(home.path(&runs)).unwrap();
     let entry = work(&mut w, |s| !s.line.is_empty());
     assert_eq!((entry.status, &*entry.line), (Status::Done, "three"));
