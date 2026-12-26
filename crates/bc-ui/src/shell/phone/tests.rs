@@ -255,7 +255,7 @@ fn it_goes_on_when_the_connection_is_back(cx: &mut TestAppContext) {
         ui.cx.run_until_parked();
         ui.app.sent = sent;
         assert_eq!(ui.app.call().1, Call::Watch);
-        ui.watches(&with_code);
+        assert_eq!(next_watch(&ui.app.sent), None);
         assert_eq!(ui.stage(), Stage::Pairing);
         assert!(ui.ready());
     }

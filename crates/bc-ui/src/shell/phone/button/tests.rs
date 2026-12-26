@@ -174,7 +174,6 @@ fn the_dot_goes_with_the_connection_and_comes_back_without_the_dialog(cx: &mut T
         cx.run_until_parked();
     };
     say(&app, &phones(3, &[2]), cx);
-    let away = phones(3, &[]);
     for here in [&[2][..], &[], &[2, 3]] {
         receive(&app, vec![Event::Down(Down::Lost("".into()))], cx);
         assert!(!dot(cx));
@@ -183,15 +182,16 @@ fn the_dot_goes_with_the_connection_and_comes_back_without_the_dialog(cx: &mut T
         assert!(!dot(cx), "the daemon has not said anything yet");
         app.sent = sent;
         assert_eq!(app.call().1, Call::Watch);
-        assert_eq!(next_watch(&app.sent).as_ref(), Some(&away));
+        assert_eq!(next_watch(&app.sent), None);
         say(&app, &phones(3, here), cx);
         assert_eq!(dot(cx), !here.is_empty());
     }
 }
 
-/// The dialog keeps what it was told, and nobody tells it anything when the daemon comes back as it was.
+/// The daemon answers the watch of a new connection at once. Until then the dialog says what it knew: a phone that
+/// stayed has not left.
 #[gpui::test]
-fn an_open_dialog_does_not_say_that_a_phone_is_connected_after_it_left(cx: &mut TestAppContext) {
+fn an_open_dialog_keeps_what_it_knew_until_the_daemon_answers(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
     say(&app, &phones(3, &[2]), cx);
     key(cx, "ctrl-shift-p");
@@ -207,5 +207,5 @@ fn an_open_dialog_does_not_say_that_a_phone_is_connected_after_it_left(cx: &mut 
         let all = view.read(cx).phones.as_ref().unwrap();
         all.paired.iter().any(|phone| phone.here)
     });
-    assert!(!here && !dot(cx));
+    assert!(here && !dot(cx));
 }

@@ -404,11 +404,7 @@ impl Store {
                             | Waiting::Older(_) => {}
                         }
                     }
-                    for phone in self.phones.iter_mut().flat_map(|all| &mut all.paired) {
-                        if std::mem::take(&mut phone.here) {
-                            changed.push(StoreEvent::Phones);
-                        }
-                    }
+                    self.phones = None;
                     Some(StoreEvent::Link)
                 }
                 Event::Message(msg) => self.apply(*msg, &mut changed, cx),

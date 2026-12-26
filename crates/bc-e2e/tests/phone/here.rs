@@ -22,8 +22,8 @@ fn know(windows: &[Entity<Store>], here: usize, cx: &mut TestAppContext) {
         cx.run_until_parked();
         let knows = |store: &Entity<Store>| {
             store.read_with(cx, |store, _| {
-                let phones = store.phones();
-                phones.is_some_and(|all| all.paired.iter().filter(|p| p.here).count() == here)
+                let paired = store.phones().map_or(&[][..], |all| &all.paired);
+                paired.iter().filter(|p| p.here).count() == here
             })
         };
         windows.iter().all(knows).then_some(())

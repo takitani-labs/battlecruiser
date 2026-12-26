@@ -203,7 +203,7 @@ fn it_watches_phones_once_and_nobody_is_here_without_a_connection(cx: &mut TestA
         let mut batch = vec![down()];
         if apart {
             store.update(cx, |s, cx| s.receive(std::mem::take(&mut batch), cx));
-            assert_eq!(known(cx), Some(phones(false)));
+            assert_eq!(known(cx), None);
             // It is still away.
             store.update(cx, |s, cx| s.receive(vec![down()], cx));
         }
@@ -211,11 +211,11 @@ fn it_watches_phones_once_and_nobody_is_here_without_a_connection(cx: &mut TestA
         store.update(cx, |s, cx| s.receive(batch, cx));
         sent = now;
         assert_eq!(next_call(&sent).1, Call::Watch);
-        // The daemon answers this at once if the phone is still here.
-        assert_eq!(next_watch(&sent), Some(phones(false)));
+        // The daemon answers this at once.
+        assert_eq!(next_watch(&sent), None);
         assert!(sent.is_empty());
-        assert_eq!(known(cx), Some(phones(false)));
-        assert_eq!(heard.get(), before + 1);
+        assert_eq!(known(cx), None);
+        assert_eq!(heard.get(), before);
     }
 
     // On its way down the daemon refuses it. The next one is asked.
