@@ -80,7 +80,7 @@ fn only_a_plain_file_is_read() {
 #[test]
 fn what_may_not_be_read_is_not_there() {
     let (_dir, path) = file("secret");
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0);
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o0);
     fs::set_permissions(&path, mode).unwrap();
     let is_root = rustix::process::geteuid().is_root();
     assert_eq!(all(&path).is_some(), is_root);

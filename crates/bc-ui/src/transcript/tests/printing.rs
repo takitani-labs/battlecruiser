@@ -211,6 +211,19 @@ fn who_has_scrolled_up_stays_where_they_are(cx: &mut TestAppContext) {
     assert_eq!(f.shows(cx)[0], above);
 }
 
+/// Two bytes each.
+#[gpui::test]
+fn of_very_many_lines_it_shows_the_last_while_they_come(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(1024, 0, "y\n".repeat(98_304)), cx);
+    f.press(Key::More(TEXT, false), cx);
+    cx.simulate_keystrokes("end");
+    let above = "Cut here: 183 KB came before this. The whole text is in /tmp/tasks/b1.output.";
+    let shows = f.shows(cx);
+    assert_eq!((&*shows[0], &*shows[1]), (above, "all 5000"));
+    assert_eq!(shows.iter().filter(|line| *line == "y").count(), 5000);
+}
+
 #[gpui::test]
 fn what_stands_below_moves_only_until_the_box_is_full(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, around(printing()));

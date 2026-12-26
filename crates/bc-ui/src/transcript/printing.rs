@@ -8,6 +8,9 @@ use crate::output::Output;
 use bc_proto::{Follow, Item, ItemId, Status};
 use gpui::{AppContext as _, Context, Entity, Pixels, Subscription, Task, px};
 
+/// More than somebody reads while a program goes on. A quarter of a megabyte can hold a hundred times as many.
+const LINES: usize = 5000;
+
 pub(super) struct Printing {
     output: Entity<Output>,
     _news: Subscription,
@@ -16,6 +19,14 @@ pub(super) struct Printing {
     more: bool,
     /// What it had last was drawn.
     drawn: bool,
+}
+
+fn latest(mut text: String, before: u64) -> Body {
+    if let Some((end, _)) = text.trim_end().rmatch_indices('\n').nth(LINES - 1) {
+        text.drain(..=end);
+        return Body::tail(text, before.saturating_add(end as u64 + 1));
+    }
+    Body::tail(text, before)
 }
 
 impl Transcript {
@@ -136,7 +147,7 @@ impl Transcript {
         };
         let before = output.before;
         printing.more = false;
-        let parse = cx.background_spawn(async move { Body::tail(text, before) });
+        let parse = cx.background_spawn(async move { latest(text, before) });
         printing.parsing = Some(cx.spawn(async move |view, cx| {
             let body = parse.await;
             let _ = view.update(cx, |this, cx| {

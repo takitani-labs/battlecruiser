@@ -17,10 +17,12 @@ fn entry(r: &Row<'_>) -> Result<Subagent> {
     let (title, sort, work) = match (read(r, 5)?, sort) {
         (Content::Tool(tool), None) => (rows::agent_title(&tool.label).into(), tool.detail, None),
         (Content::Tool(tool), Some(sort)) => {
-            let is_over = r.get_ref(3)? != ValueRef::Null;
             let work = Work {
                 command: tool.detail,
-                note: is_over.then_some(tool.note).unwrap_or_default(),
+                note: match r.get_ref(3)? {
+                    ValueRef::Null => String::new(),
+                    _ => tool.note,
+                },
                 sort,
             };
             (tool.label, work.sort.name().into(), Some(work))
