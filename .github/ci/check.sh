@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Everything that CI checks. The three builds run side by side, each in a directory of its own, and a
-# check starts as soon as what it needs is built.
+# Everything that CI checks. The three builds run side by side, each in a directory of its own. The
+# checks run side by side too, once no compiler runs: some of them count time.
 set -euo pipefail
 
 logs=$(mktemp -d)
@@ -87,6 +87,10 @@ start window window
 start programs programs
 
 need programs
+need window
+need lint
+echo "built after $SECONDS s"
+
 mapfile -t tests < <(jq -r 'select(.profile.test and .executable)
     | [(.manifest_path | rtrimstr("/Cargo.toml")), .target.name, .executable] | @tsv' "$logs/programs.json")
 ((${#tests[@]}))
@@ -110,13 +114,9 @@ for test in "${tests[@]}"; do
     done
 done
 
-# The speed is measured while no compiler runs.
-need window
-need lint
 mkdir "$bin/examples"
 cp "$kept"/window/debug/{battlecruiser,battlecruiserd} "$bin"
 cp "$CARGO_TARGET_DIR/debug/examples/fake-daemon" "$bin/examples"
-echo "built after $SECONDS s"
 xtask=$CARGO_TARGET_DIR/debug/xtask
 start perf-real "$xtask" perf --quick --bin-dir "$bin" --out perf-real.json
 start perf-fake "$xtask" perf --quick --bin-dir "$bin" --out perf-fake.json --daemon fake
