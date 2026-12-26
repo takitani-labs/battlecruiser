@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Everything that CI checks. The three builds run side by side, each in a directory of its own. The
-# checks run side by side too, once no compiler runs: some of them count time.
+# Everything that CI checks. The three builds run side by side, each in a directory of its own. Then
+# the tests run side by side, and after them, with nothing beside them, the checks that measure time.
 set -euo pipefail
 
 logs=$(mktemp -d)
@@ -53,6 +53,7 @@ finish() {
     done < <(for name in "${!running[@]}"; do
         printf '%s\t%s\n' "$(cut -d' ' -f2 "$logs/$name.end" 2>/dev/null || echo 0)" "$name"
     done | sort -n)
+    running=()
     return $failed
 }
 
@@ -97,14 +98,23 @@ mapfile -t tests < <(jq -r 'select(.profile.test and .executable)
 start doc cargo test --workspace --locked --doc
 # cargo test would run the programs one after the other. And a program with many tests runs as several:
 # in one process its tests wait for each other, most of all those that start other programs.
+timed=()
 for test in "${tests[@]}"; do
     IFS=$'\t' read -r crate name program <<<"$test"
-    mapfile -t names < <("$program" --list --format terse | sed -n 's/: test$//p')
-    parts=$(((${#names[@]} + 39) / 40))
-    if ((parts < 2)); then
-        start "${crate##*/}:$name" env -C "$crate" "$program"
+    names=()
+    while read -r one; do
+        # A test in a module of this name has a limit in milliseconds.
+        if [[ $one == budgets::* ]]; then
+            timed+=("$crate"$'\t'"$program"$'\t'"$one")
+        else
+            names+=("$one")
+        fi
+    done < <("$program" --list --format terse | sed -n 's/: test$//p')
+    if ((${#names[@]} == 0)); then
+        start "${crate##*/}:$name" env -C "$crate" "$program" --skip budgets::
         continue
     fi
+    parts=$(((${#names[@]} + 39) / 40))
     for ((part = 0; part < parts; part++)); do
         mine=()
         for ((i = part; i < ${#names[@]}; i += parts)); do
@@ -113,7 +123,13 @@ for test in "${tests[@]}"; do
         start "${crate##*/}:$name.$part" env -C "$crate" "$program" --exact "${mine[@]}"
     done
 done
+finish
+echo "tested after $SECONDS s"
 
+for test in "${timed[@]}"; do
+    IFS=$'\t' read -r crate program one <<<"$test"
+    start "${crate##*/}:$one" env -C "$crate" "$program" --exact "$one"
+done
 mkdir "$bin/examples"
 cp "$kept"/window/debug/{battlecruiser,battlecruiserd} "$bin"
 cp "$CARGO_TARGET_DIR/debug/examples/fake-daemon" "$bin/examples"

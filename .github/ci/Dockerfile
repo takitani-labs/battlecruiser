@@ -1,6 +1,5 @@
 # Its sway is new enough for ext-data-control, which the window reads the clipboard with.
 FROM ubuntu:26.04
-LABEL battlecruiser-ci=
 
 # The last line is what it takes to show a window: a compositor, a software Vulkan driver, and one
 # of the fonts gpui falls back to. It panics when it finds none. wl-clipboard has the picture that is pasted.
