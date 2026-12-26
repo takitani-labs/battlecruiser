@@ -412,6 +412,7 @@ fn a_reconnect_refreshes_suggestions_only_when_the_choice_changed(cx: &mut TestA
             let (id, Call::Watch) = next_call(&sent) else {
                 panic!()
             };
+            next_watch(&sent);
             s.reply(id, Ok(Reply::Shell(shell.clone())), cx);
             if refresh {
                 assert!(s.recent().is_none());

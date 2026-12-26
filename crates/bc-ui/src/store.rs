@@ -765,6 +765,7 @@ impl Store {
         store.receive(vec![Event::Up { send }], cx);
         let (id, call) = next_call(&sent);
         assert_eq!(call, Call::Watch);
+        assert_eq!(next_watch(&sent), None);
         store.reply(id, Ok(Reply::Shell(shell)), cx);
         if store.search == Some(true) {
             let (id, call) = next_call(&sent);

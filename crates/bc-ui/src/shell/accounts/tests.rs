@@ -1,7 +1,7 @@
 use super::*;
 use crate::link::{Down, Event};
 use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
-use crate::store::next_call;
+use crate::store::{next_call, next_watch};
 use bc_proto::{CallError, ErrorCode, ServerMsg, Shell as Snapshot};
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, size};
 
@@ -275,6 +275,7 @@ fn saving_waits_for_the_new_snapshot_after_a_reconnect(cx: &mut TestAppContext) 
     key(cx, "ctrl-enter");
     let (id, call) = next_call(&sent);
     assert_eq!(call, Call::Watch);
+    next_watch(&sent);
     assert!(sent.is_empty());
     data.accounts[0].used = Some(false);
     data.search = Some(false);
