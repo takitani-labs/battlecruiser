@@ -34,11 +34,12 @@ impl Conversation {
         loop {
             line.clear();
             let read = file.read_until(b'\n', &mut line)?;
-            if read == 0 {
-                break;
-            }
             chain.line(at, &line);
             at += read as u64;
+            // The last one can still be on its way into the file.
+            if !line.ends_with(b"\n") {
+                break;
+            }
         }
         file.rewind()?;
         Ok(Self {

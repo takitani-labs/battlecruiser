@@ -646,3 +646,77 @@ fn what_nobody_typed_is_not_a_message_of_the_person() {
     rows.user("u1", "", both.to_vec()).agent("a1", "u1", "yes");
     assert_eq!(rows.said(), "> and mine yes .");
 }
+
+#[test]
+fn a_row_that_is_on_its_way_into_the_file_is_not_read_as_two_broken_halves() {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    use std::time::{Duration, Instant};
+
+    let person = tempfile::tempdir().unwrap();
+    let folder = person.path().join(".claude/projects/-home-dev-demo");
+    fs::create_dir_all(&folder).unwrap();
+    let homes = [person.path().join(".claude")];
+    let id = |round: u64| format!("00000000-0000-4000-8000-{round:012}");
+    let file = |round: u64| folder.join(format!("{}.jsonl", id(round)));
+
+    let (mut rows, mut last) = (Rows::default(), "u1".to_owned());
+    rows.user("u1", "", "first");
+    for n in 2..=40 {
+        let row = format!("r{n}");
+        match n % 2 {
+            0 => rows.agent(&row, &last, &"x".repeat(20_000)),
+            _ => rows.user(&row, &last, "later"),
+        };
+        last = row;
+    }
+    let lines: Vec<_> = rows.0.iter().map(|row| format!("{row}\n")).collect();
+
+    // One session after the other is written without a pause, in pieces, while others read the one that grows.
+    let end = Instant::now() + Duration::from_millis(150);
+    let (grows, reads, lost) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for round in 1.. {
+                if Instant::now() > end {
+                    break;
+                }
+                let mut session = fs::File::options()
+                    .append(true)
+                    .create(true)
+                    .open(file(round))
+                    .unwrap();
+                for (n, line) in lines.iter().enumerate() {
+                    for piece in line.as_bytes().chunks(512) {
+                        session.write_all(piece).unwrap();
+                    }
+                    if n == 1 {
+                        grows.store(round, SeqCst);
+                    }
+                }
+                let _ = fs::remove_file(file(round.saturating_sub(3)));
+            }
+        });
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while Instant::now() < end {
+                    // One that is gone by now, or was not there yet, is not what this is about.
+                    let Ok(Some((_, told))) = Claude.tell(&homes, None, &id(grows.load(SeqCst)))
+                    else {
+                        std::thread::yield_now();
+                        continue;
+                    };
+                    let Ok(told) = told.collect::<Result<Vec<_>, _>>() else {
+                        continue;
+                    };
+                    reads.fetch_add(1, SeqCst);
+                    if !said(&told).starts_with("> first ") {
+                        lost.fetch_add(1, SeqCst);
+                    }
+                }
+            });
+        }
+    });
+    assert!(reads.into_inner() > 0);
+    assert_eq!(lost.into_inner(), 0, "threads without their beginning");
+}
