@@ -40,6 +40,10 @@ pub fn heading(db: &Connection, thread: ThreadId, item: ItemId) -> Result<Option
     let Some((id, at, by_agent)) = turn else {
         return Ok(None);
     };
+    if by_agent {
+        let title = None;
+        return Ok(Some(Heading { id, at, title }));
+    }
     let message: Option<Content> = db
         .prepare_cached(
             "SELECT content FROM items WHERE thread=?1 AND parent IS NULL AND id>?2 AND turn=?2
@@ -54,6 +58,6 @@ pub fn heading(db: &Connection, thread: ThreadId, item: ItemId) -> Result<Option
     Ok(Some(Heading {
         id,
         at,
-        title: (!by_agent).then_some(title),
+        title: Some(title),
     }))
 }
