@@ -4,7 +4,7 @@ mod common;
 #[path = "common/talk.rs"]
 mod talk;
 
-use bc_engine::{Event, Key, NewPart};
+use bc_engine::{Event, Key, NewPart, NewPicture};
 use bc_proto::{Ask, Changed, Content, Format, Status, Tool, ToolKind};
 use serde_json::{Value, json};
 use talk::Talk;
@@ -333,6 +333,86 @@ mod from_the_protocol {
         let blocks = [file, link, text("two\n"), text("three")];
         let words = "one\nfile:///b\ntwo\nthree";
         assert_eq!(read(&blocks), [part(Format::Plain, words)]);
+    }
+
+    fn picture(picture: NewPicture) -> NewPart {
+        NewPart {
+            picture: Some(picture),
+            ..part(Format::Plain, "")
+        }
+    }
+
+    #[test]
+    fn the_pictures_and_the_texts_of_a_result_keep_their_order() {
+        let block = |content: Value| json!({"type":"content","content":content});
+        let image = block(
+            json!({"type":"image","data":"AAAA","mimeType":"image/png","uri":"file:///home/me/m1.png"}),
+        );
+        let shot = json!({"uri":"shot://1","blob":"BBBB","mimeType":"image/webp"});
+        let shot = block(json!({"type":"resource","resource":shot}));
+        let none = block(json!({"type":"image","mimeType":"image/png"}));
+        let blocks = [text("one"), text("two"), image, none, shot, text("three")];
+        let sent = |base64: &str, kind: &str, file: &str| {
+            picture(NewPicture::Sent {
+                base64: base64.into(),
+                media_type: kind.into(),
+                file: Some(file.into()),
+                original: None,
+            })
+        };
+        let (png, webp) = (
+            sent("AAAA", "image/png", "file:///home/me/m1.png"),
+            sent("BBBB", "image/webp", "shot://1"),
+        );
+        for (kind, format, status) in [
+            ("other", Format::Plain, Status::Done),
+            ("other", Format::Plain, Status::Failed),
+            ("execute", Format::Output, Status::Done),
+        ] {
+            let word = match status {
+                Status::Done => "completed",
+                _ => "failed",
+            };
+            let (is, _, parts) =
+                ended(json!({"kind":kind,"title":"look","status":word,"content":blocks}));
+            let all = [
+                part(format, "one\ntwo"),
+                png.clone(),
+                webp.clone(),
+                part(format, "three"),
+            ];
+            assert_eq!(is, status);
+            assert!(parts.ends_with(&all), "{parts:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_that_was_read_without_its_bytes_is_the_file_that_the_call_names() {
+        let read = |path: &str, status: &str, content: Value| {
+            let at = json!([{"path":path}]);
+            let (_, tool, parts) = ended(
+                json!({"kind":"read","title":"x","locations":at,"status":status,"content":content}),
+            );
+            let named = parts.into_iter().find_map(|part| part.picture);
+            (tool.note, named)
+        };
+        let done = |path| read(path, "completed", Value::Null);
+        for (path, whole) in [
+            ("/tmp/m1.png", "/tmp/m1.png"),
+            ("shots/M1.JPEG", "/home/me/project/shots/M1.JPEG"),
+        ] {
+            assert_eq!(
+                done(path),
+                ("image".into(), Some(NewPicture::Named(whole.into())))
+            );
+        }
+        for path in ["/tmp/m1.svg", "/tmp/png", "/tmp/.png", "/tmp/a.rs"] {
+            assert_eq!(done(path).1, None, "{path}");
+        }
+        assert_eq!(read("/tmp/m1.png", "failed", Value::Null).1, None);
+        let bytes = json!([{"type":"content","content":{"type":"image","data":"AAAA"}}]);
+        let (_, sent) = read("/tmp/m1.png", "completed", bytes);
+        assert!(matches!(sent, Some(NewPicture::Sent { .. })), "{sent:?}");
     }
 
     #[test]

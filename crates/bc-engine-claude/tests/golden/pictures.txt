@@ -1,0 +1,41 @@
+> {"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+Models haiku "Haiku 5.5" [low medium high xhigh max]
+> {"type":"user","uuid":"138afbac-b73b-49b0-840e-fd1513a57068","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Read the file m1.png with the Read tool, then m2.jpg, then large.png, one after the other. Then run the command 'cat shot.txt' with Bash. Then say done."}]}}
+TurnStarted { by_agent: false }
+Read(138afbac-b73b-49b0-840e-fd1513a57068)
+Session("25de5505-109d-4ddf-be36-e7a8e4f88e96")
+#1 Running Read Read "Read" "" ""
+#1 Running Read Read "Read m1.png" "" "" |
+#2 Running Read Read "Read" "" ""
+#1 Done Read Read "Read m1.png" "" "image" | Sent { base64: "… (128 bytes)", media_type: "image/png", file: Some("/home/dev/demo/m1.png"), original: None }
+#2 Running Read Read "Read m2.jpg" "" "" |
+#2 Done Read Read "Read m2.jpg" "" "image" | Sent { base64: "… (388 bytes)", media_type: "image/jpeg", file: Some("/home/dev/demo/m2.jpg"), original: None }
+#3 Running Read Read "Read" "" ""
+#3 Running Read Read "Read large.png" "" "" |
+#3 Done Read Read "Read large.png" "" "image" | Sent { base64: "… (2200 bytes)", media_type: "image/png", file: Some("/home/dev/demo/large.png"), original: Some(Original { width: 2600, height: 1400, bytes: 2697 }) }
+#4 Running Bash Command "Run" "" ""
+#4 Running Bash Command "Print contents of shot.txt" "cat shot.txt" "" | Command "cat shot.txt"
+#4 Done Bash Command "Print contents of shot.txt" "cat shot.txt" "" | Command "cat shot.txt" Sent { base64: "… (128 bytes)", media_type: "image/png", file: None, original: None }
+#5 Running Text("Done.\n\nThe")
++5 " `cat shot.txt` output came back as a small image (a blue bar on a white background), not text. I didn't check the file's contents beyond that, so it may not be the plain text you expected."
+#5 Done Text("Done.\n\nThe `cat shot.txt` output came back as a small image (a blue bar on a white background), not text. I didn't check the file's contents beyond that, so it may not be the plain text you expected.")
+TurnEnded(Completed)
+> {"type":"user","uuid":"5eb02bde-2c59-44d5-b989-a3d6a7820d4c","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Call the tool photograph of the server camera, then photograph_all, then photograph_only. Then say done."}]}}
+TurnStarted { by_agent: false }
+Read(5eb02bde-2c59-44d5-b989-a3d6a7820d4c)
+#6 Running ToolSearch Other "Load tools" "" ""
+#6 Running ToolSearch Other "Load tools" "select:mcp__camera__photograph,mcp__camera__photograph_all,mcp__camera__photograph_only" "" | Plain "{\n  \"query\": \"select:mcp__camera__photograph,mcp__camera__photograph_all,mcp__camera__photograph_only\"\n}"
+#6 Done ToolSearch Other "Load tools" "select:mcp__camera__photograph,mcp__camera__photograph_all,mcp__camera__photograph_only" "" | Plain "{\n  \"query\": \"select:mcp__camera__photograph,mcp__camera__photograph_all,mcp__camera__photograph_only\"\n}" Plain "mcp__camera__photograph\nmcp__camera__photograph_all\nmcp__camera__photograph_only"
+#7 Running mcp__camera__photograph Other "camera: photograph" "" ""
+#7 Running mcp__camera__photograph Other "camera: photograph" "" "" | Plain "{}"
+#8 Running mcp__camera__photograph_all Other "camera: photograph_all" "" ""
+#7 Done mcp__camera__photograph Other "camera: photograph" "" "" | Plain "{}" Plain "The page at 40 x 30." Sent { base64: "… (128 bytes)", media_type: "image/png", file: None, original: None }
+#8 Running mcp__camera__photograph_all Other "camera: photograph_all" "" "" | Plain "{}"
+#9 Running mcp__camera__photograph_only Other "camera: photograph_only" "" ""
+#8 Done mcp__camera__photograph_all Other "camera: photograph_all" "" "" | Plain "{}" Plain "First page" Sent { base64: "… (128 bytes)", media_type: "image/png", file: None, original: None } Plain "Second page" Sent { base64: "… (388 bytes)", media_type: "image/jpeg", file: None, original: None } Sent { base64: "… (112 bytes)", media_type: "image/png", file: None, original: None }
+#9 Running mcp__camera__photograph_only Other "camera: photograph_only" "" "" | Plain "{}"
+#9 Done mcp__camera__photograph_only Other "camera: photograph_only" "" "" | Plain "{}" Sent { base64: "… (112 bytes)", media_type: "image/png", file: None, original: None }
+#10 Running Text("Done. All three cam")
++10 "era calls ran:\n\n- **photograph:** \"The page at 40 x 30,\" with a small blue image.\n- **photograph_all:** \"First page\" (blue), \"Second page\" (orange), and one more image (green) with no label.\n- **photograph_only:** one green image, with no text."
+#10 Done Text("Done. All three camera calls ran:\n\n- **photograph:** \"The page at 40 x 30,\" with a small blue image.\n- **photograph_all:** \"First page\" (blue), \"Second page\" (orange), and one more image (green) with no label.\n- **photograph_only:** one green image, with no text.")
+TurnEnded(Completed)

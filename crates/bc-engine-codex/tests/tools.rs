@@ -2,7 +2,7 @@
 
 mod common;
 
-use bc_engine::{Cx, Event, NewPart};
+use bc_engine::{Cx, Event, NewPart, NewPicture};
 use bc_proto::{Changed, Content, Format, Status, Tool, ToolKind};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -171,7 +171,7 @@ fn unrecorded_edits_of_all_kinds_and_places() {
 }
 
 #[test]
-fn unrecorded_calls_keep_pictures_and_strange_input_out() {
+fn unrecorded_calls_keep_strange_input_out() {
     let data = "A".repeat(100_000);
     let (_, tool, parts) = show(json!({
         "type":"mcpToolCall","server":"shots","tool":"look","status":"completed",
@@ -184,7 +184,8 @@ fn unrecorded_calls_keep_pictures_and_strange_input_out() {
     );
     assert_eq!(tool.detail, "home");
     assert!(parts.iter().all(|p| p.text.len() < 1000), "{parts:?}");
-    assert_eq!(parts[1].text, "Seen");
+    assert_eq!(parts[1].picture, Some(sent(&data, "", None)));
+    assert_eq!(parts[2].text, "Seen");
     let (_, _, parts) = show(json!({
         "type":"mcpToolCall","server":"s","tool":"t","status":"completed","arguments":null,
         "result":{"content":[],"structuredContent":{"count":2}}
@@ -214,7 +215,55 @@ fn unrecorded_items_of_any_kind_get_a_row() {
         "type":"imageGeneration","status":"completed","revisedPrompt":"A cat","result":"AAAA","savedPath":"/tmp/a.png"
     }));
     assert_eq!((&*tool.label, &*tool.detail), ("Make a picture", "A cat"));
-    assert_eq!(texts(&parts), [(Format::Plain, "/tmp/a.png")]);
+    assert_eq!(parts[0].picture, Some(sent("AAAA", "", Some("/tmp/a.png"))));
+    assert_eq!(parts[1].text, "/tmp/a.png");
+}
+
+fn sent(base64: &str, media_type: &str, file: Option<&str>) -> NewPicture {
+    NewPicture::Sent {
+        base64: base64.into(),
+        media_type: media_type.into(),
+        file: file.map(str::to_owned),
+        original: None,
+    }
+}
+
+#[test]
+fn unrecorded_pictures_come_as_bytes_or_as_the_name_of_a_file() {
+    let image = |data: &str| json!({"type":"image","data":data,"mimeType":"image/png"});
+    let text = |text: &str| json!({"type":"text","text":text});
+    let (_, _, parts) = show(json!({
+        "type":"mcpToolCall","server":"shots","tool":"look","status":"completed","arguments":null,
+        "result":{"content":[text("a"), image("AAAA"), text("b"), image("BBBB"), {"type":"image"}]}
+    }));
+    let pictures: Vec<_> = parts.iter().map(|p| p.picture.clone()).collect();
+    let png = |data| Some(sent(data, "image/png", None));
+    assert_eq!(pictures, [None, png("AAAA"), None, png("BBBB")]);
+    assert_eq!((&*parts[0].text, &*parts[2].text), ("a", "b"));
+
+    let named = |path: &str| Some(NewPicture::Named(path.into()));
+    let look = |item: Value| {
+        let (_, _, parts) = show(item);
+        parts.into_iter().find_map(|part| part.picture)
+    };
+    for (path, picture) in [
+        ("/tmp/m1.png", named("/tmp/m1.png")),
+        ("shots/m1.png", named("/home/me/demo/shots/m1.png")),
+        ("", None),
+    ] {
+        assert_eq!(look(json!({"type":"imageView","path":path})), picture);
+    }
+    let made = |result: Value, file: Value| {
+        look(
+            json!({"type":"imageGeneration","status":"completed","result":result,"savedPath":file}),
+        )
+    };
+    assert_eq!(
+        made(json!("AAAA"), Value::Null),
+        Some(sent("AAAA", "", None))
+    );
+    assert_eq!(made(json!(""), json!("/tmp/a.png")), named("/tmp/a.png"));
+    assert_eq!(made(Value::Null, Value::Null), None);
 }
 
 #[test]

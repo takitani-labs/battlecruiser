@@ -259,15 +259,17 @@ pub(crate) fn end(
         let code = call["exit"].as_i64();
         let code = code.or_else(|| code_in(failed.then_some(&text)?));
         let code = code.filter(|code| *code != 0);
-        add(&mut parts, Format::Output, plain_output(&text));
-        add_pictures(&mut parts, blocks);
+        let printed = |blocks: &[Value]| plain_output(&words(blocks, &known));
+        add_blocks(&mut parts, Format::Output, blocks, printed, picture);
         if let Some(code) = code {
             tool.note = format!("exit {code}");
             return (Status::Failed, parts);
         }
     } else if tool.kind == ToolKind::Edit && !failed {
         edited(call, tool, agent, paths, &mut parts);
-        add_pictures(&mut parts, blocks);
+        for picture in blocks.iter().filter_map(picture) {
+            add_picture(&mut parts, picture);
+        }
     } else {
         let format = match tool.kind {
             ToolKind::Agent | ToolKind::Fetch if !failed => Format::Markdown,
@@ -348,12 +350,6 @@ fn looked_at<'a>(call: &'a Value, tool: &Tool) -> Option<&'a str> {
     ["png", "jpg", "jpeg", "gif", "webp"]
         .contains(&end.as_str())
         .then_some(*file)
-}
-
-fn add_pictures(parts: &mut Vec<NewPart>, blocks: &[Value]) {
-    for picture in blocks.iter().filter_map(picture) {
-        add_picture(parts, picture);
-    }
 }
 
 fn picture(block: &Value) -> Option<NewPicture> {

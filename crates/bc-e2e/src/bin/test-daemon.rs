@@ -1,6 +1,8 @@
 use bc_daemon::phone::Place;
 use bc_engine::*;
-use bc_proto::{Ask, Choice, Content, Failure, Outcome, Question, RequestId, Status};
+use bc_proto::{
+    Ask, Choice, Content, Failure, Format, Outcome, Question, RequestId, Status, Tool, ToolKind,
+};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::path::Path;
@@ -131,6 +133,10 @@ impl Protocol for Script {
                 None => return,
             },
             "done" => Event::TurnEnded(Outcome::Completed),
+            look if look.starts_with("look ") => {
+                self.key = self.key.saturating_add(1);
+                looked(Key(self.key), look)
+            }
             "text" | "finish" => {
                 let status = if s == "text" {
                     self.key = self.key.saturating_add(1);
@@ -156,6 +162,41 @@ impl Protocol for Script {
             }
         };
         cx.events.push(event);
+    }
+}
+
+/// A call with these in its result: "text:word", "named:/path" or the type of a picture and its bytes.
+fn looked(key: Key, line: &str) -> Event {
+    let mut parts = vec![];
+    for one in line.split(' ').skip(1) {
+        match one.split_once(':').unwrap_or_default() {
+            ("text", text) => rows::add(&mut parts, Format::Plain, text.into()),
+            ("named", path) => rows::add_picture(&mut parts, NewPicture::Named(path.into())),
+            (media_type, base64) => rows::add_picture(
+                &mut parts,
+                NewPicture::Sent {
+                    base64: base64.into(),
+                    media_type: media_type.into(),
+                    file: None,
+                    original: None,
+                },
+            ),
+        }
+    }
+    let call = Tool {
+        name: "Look".into(),
+        kind: ToolKind::Read,
+        label: "Look at it".into(),
+        detail: String::new(),
+        note: String::new(),
+        changed: None,
+    };
+    Event::Item {
+        key,
+        parent: None,
+        content: Content::Tool(call),
+        status: Status::Done,
+        parts: Some(parts),
     }
 }
 

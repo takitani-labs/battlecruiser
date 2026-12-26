@@ -297,7 +297,7 @@ fn a_phone_reads_what_a_person_sent_and_not_what_an_agent_looked_at() {
     for small in [false, true] {
         assert_eq!(store.pictures.data(id, small, false).unwrap(), base64);
         let refused = store.pictures.data(id, small, true).unwrap_err();
-        assert_eq!(refused.code, ErrorCode::Denied);
+        assert_eq!(refused.code, ErrorCode::NotFound);
     }
     store.pictures.keep(&base64, None, 3, 4).unwrap();
     for small in [false, true] {

@@ -342,6 +342,13 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
+        (
+            Call::KeepSmall {
+                id,
+                small: String::new(),
+            },
+            false,
+        ),
         (Call::ListFolder { path: path.clone() }, false),
         (Call::Recent, false),
         (
@@ -414,6 +421,47 @@ fn every_call_is_decided_for_a_phone() {
         assert_eq!(denied, !may, "{what}");
     }
     assert_eq!(window.open(T).page.turns.len(), 1);
+    home.stop(true);
+}
+
+#[test]
+fn a_phone_reads_the_pictures_that_people_sent_and_no_other() {
+    const PNG: &str = "iVBORw0KGgo=";
+    const JPEG: &str = "/9j/AA==";
+    let script = format!(
+        "in image/png {PNG}, m1\nout begin\nout read\nout look image/jpeg:{JPEG}\nout done\neof"
+    );
+    let mut home = Home::new(&script);
+    let mut window = home.start();
+    let sent = window.keep(PNG, None);
+    let project = window.project(&home);
+    window.call(Call::Start {
+        request: RequestId::from_u128(1),
+        project,
+        config: config(1),
+        was: Prompt::default(),
+        prompt: Prompt {
+            text: "m1".into(),
+            pictures: vec![sent],
+        },
+        worktree: false,
+    });
+    let t = window.listed(2);
+    let site = Site::open(&mut window);
+    let mut phone = site.talk(&site.pair(&mut window));
+    let Reply::Opened(seen) = phone.call(Call::Open { thread: T }) else {
+        panic!()
+    };
+    // It says in words what is there, and gets no list.
+    assert_eq!((&seen.page, seen.albums.len()), (&t.page, 0));
+    let looked = t.albums[1].looks[0].kept.clone().unwrap();
+    for small in [false, true] {
+        let read = |id| Call::Picture { id, small };
+        assert_eq!(phone.call(read(sent.id)), Reply::Data(PNG.into()));
+        let error = phone.result(read(looked.id)).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound);
+        assert_eq!(window.call(read(looked.id)), Reply::Data(JPEG.into()));
+    }
     home.stop(true);
 }
 

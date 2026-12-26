@@ -1,6 +1,8 @@
 #![cfg(test)]
 
 mod common;
+#[path = "tools/pictures.rs"]
+mod pictures;
 
 use bc_engine::{Cx, Event, Key, NewPart, Protocol};
 use bc_proto::{Changed, Content, Format, Status, Tool};
@@ -199,7 +201,8 @@ fn search_fetch_and_other_tools() {
     assert_eq!(row.label, "example: look_up");
     assert_eq!(row.detail, "target");
     assert!(!parts[0].text.contains("ignored"));
-    assert_eq!(parts[1].text, "hello");
+    assert!(parts[1].picture.is_some());
+    assert_eq!(parts[2].text, "hello");
 }
 
 #[test]

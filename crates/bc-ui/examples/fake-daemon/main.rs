@@ -2,7 +2,7 @@
 //! that answers with canned text. It keeps nothing.
 //!
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
-//!     [--folders N] [--subagents N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
+//!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
 //!     [--code-lasts SECONDS]
 //!
@@ -14,11 +14,13 @@
 //! "refuse" is refused. `--phones` are paired, and 12 seconds after a pairing code was asked for one more is, unless the
 //! code lasts less. With `--phone on` the first of them are connected, as many as `--here` says, and with `--visits` the
 //! last one comes and goes that often. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N
-//! undecided accounts across the agents.
+//! undecided accounts across the agents. Thread 8 has a picture of every kind, and all that can be wrong with one. The
+//! agent of thread 21 took 700, or as many as `--pictures` says, and with `--busy` one more every two seconds.
 //!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
 
+mod albums;
 mod busy;
 mod changes;
 mod data;
@@ -28,7 +30,6 @@ mod shells;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::*;
-use pictures::sample;
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -53,8 +54,12 @@ struct World {
     last_id: i64,
     /// What `ListFolder` pretends to find, besides what is there.
     folders: usize,
+    /// The versions for lists that a window handed over later.
+    small: HashMap<PictureId, String>,
     /// How many thread 13 has.
     subagents: usize,
+    /// How many thread 21 has.
+    shots: usize,
     hurry: bool,
     clients: HashMap<thread::ThreadId, Client>,
     door: phones::Door,
@@ -76,8 +81,7 @@ fn main() -> std::io::Result<()> {
         args.get(at + 1)?.parse().ok()
     };
     if let Some(at) = args.iter().position(|a| a == "--picture") {
-        let (Some(file), Some(png)) = (args.get(at + 1), pictures::draw(sample(1).id, false))
-        else {
+        let (Some(file), Some(png)) = (args.get(at + 1), pictures::draw(1, false)) else {
             eprintln!("--picture needs a file");
             std::process::exit(1);
         };
@@ -93,6 +97,7 @@ fn main() -> std::io::Result<()> {
         number("--rows").unwrap_or(400),
         number("--folders").unwrap_or(0),
         number("--subagents").unwrap_or(100),
+        number("--pictures").unwrap_or(700),
         has("--bare"),
         has("--agents"),
     );
@@ -302,6 +307,7 @@ impl World {
                         page,
                         live: all.live.clone(),
                         subagents: all.subagents.clone(),
+                        albums: all.albums.clone(),
                     }))
                 }
             },
@@ -486,13 +492,19 @@ impl World {
                 self.pictures.insert(picture.id, (data, small));
                 Ok(Reply::Picture(picture))
             }
-            Call::Picture { id, small } => match self.pictures.get(&id) {
-                Some((_, Some(data))) if small => Ok(Reply::Data(data.clone())),
-                Some((data, _)) => Ok(Reply::Data(data.clone())),
-                None => pictures::draw(id, small)
-                    .map(|png| Reply::Data(BASE64_STANDARD.encode(png)))
-                    .ok_or_else(|| not_found("picture")),
+            Call::Picture { id, small } => match (self.pictures.get(&id), self.small.get(&id)) {
+                (Some((_, Some(data))), _) | (_, Some(data)) if small => {
+                    Ok(Reply::Data(data.clone()))
+                }
+                (Some((data, _)), _) => Ok(Reply::Data(data.clone())),
+                _ => pictures::file(id, small)
+                    .map(Reply::Data)
+                    .ok_or_else(|| error(ErrorCode::NotFound, "This picture is no longer there.")),
             },
+            Call::KeepSmall { id, small } => {
+                self.small.entry(id).or_insert(small);
+                Ok(Reply::Done)
+            }
             Call::ListFolder { path } => list(&path, self.folders),
             Call::InRepository { project } => Ok(changes::in_repository(project)),
             Call::RemoveWorktree { thread } => match self.threads.get(&thread) {
@@ -582,6 +594,8 @@ impl World {
         let before = transcript.page.clone();
         act(transcript);
         let new = |i: &&Item| !before.items.contains(i);
+        let sent = |i: &Item| matches!(&i.content, Content::User(p) if !p.pictures.is_empty());
+        let pictures = transcript.page.items.iter().any(|i| sent(i) && new(&i));
         let change = Change {
             thread,
             turns: transcript
@@ -596,6 +610,9 @@ impl World {
             live: Some(transcript.live.clone()),
         };
         self.tell(ServerMsg::Change(change), Some(thread));
+        if pictures {
+            self.list_pictures(thread);
+        }
     }
 
     fn set_state(&mut self, thread: ThreadId, state: State) {
@@ -930,7 +947,7 @@ mod tests {
         for bare in [true, false] {
             for agents in [true, false] {
                 for first in [true, false] {
-                    let mut world = data::world(0, 0, 0, 0, bare, agents);
+                    let mut world = data::world(0, 0, 0, 0, 0, bare, agents);
                     let before = world.accounts.len();
                     assert!(world.accounts.iter().all(|a| a.used == Some(true)));
                     assert_eq!(
@@ -986,7 +1003,7 @@ mod tests {
     #[test]
     fn the_threads_of_every_agent_keep_their_numbers() {
         for agents in [false, true] {
-            let world = data::world(40, 400, 0, 3000, false, agents);
+            let world = data::world(40, 400, 0, 3000, 0, false, agents);
             let subagents = |id| world.transcripts[&ThreadId(id)].subagents.len();
             assert_eq!((subagents(12), subagents(13)), (10, 3000));
             let of = |id| {
@@ -1001,7 +1018,7 @@ mod tests {
 
     #[test]
     fn a_departing_client_closes_its_writer() {
-        let world = Arc::new(Mutex::new(data::world(0, 0, 0, 0, true, false)));
+        let world = Arc::new(Mutex::new(data::world(0, 0, 0, 0, 0, true, false)));
         let (socket, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let server = world.clone();

@@ -1,5 +1,14 @@
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{Picture, PictureId};
 use image::{Rgb, RgbImage, codecs::png::PngEncoder};
+use std::sync::LazyLock;
+
+/// The first number of those that an agent took. There are a few different ones, and nobody has made a small version yet.
+pub const SCREENS: u64 = 1_000_000;
+/// The first number of those whose file is not what it was.
+const BROKEN: u64 = 2_000_000;
+static FILES: LazyLock<Vec<Vec<u8>>> =
+    LazyLock::new(|| (0..8).filter_map(|n| draw(SCREENS + n, false)).collect());
 
 pub fn sample(number: u64) -> Picture {
     let mut id = [0; 32];
@@ -8,6 +17,8 @@ pub fn sample(number: u64) -> Picture {
     let (width, height) = match number {
         6 => (4000, 200),
         7 => (800, 10000),
+        SCREENS.. if number % 8 == 6 => (780, 1688),
+        SCREENS.. => (1858, 1426),
         _ => (1200, 750),
     };
     Picture {
@@ -18,13 +29,65 @@ pub fn sample(number: u64) -> Picture {
     }
 }
 
-/// The PNG file of a sample.
-pub fn draw(id: PictureId, small: bool) -> Option<Vec<u8>> {
+/// One that an agent took.
+pub fn screen(number: u64) -> Picture {
+    let file = &FILES[(number % 8) as usize];
+    Picture {
+        bytes: file.len() as u64,
+        ..sample(SCREENS + number)
+    }
+}
+
+/// Cut off, too large, or gone.
+pub fn broken(number: u64) -> Picture {
+    sample(BROKEN + number)
+}
+
+/// The file of a sample, in base64.
+pub fn file(id: PictureId, small: bool) -> Option<String> {
     let number = u64::from_le_bytes(id.0[8..16].try_into().ok()?);
-    let picture = sample(number);
-    if picture.id != id {
+    if sample(number).id != id {
         return None;
     }
+    let screen = |n: u64| FILES.get((n % 8) as usize);
+    let file = match number {
+        ..SCREENS => &draw(number, small)?,
+        SCREENS..BROKEN => screen(number)?,
+        _ => match number - BROKEN {
+            1 => screen(1)?.get(..9000)?,
+            2 => &vast(),
+            _ => return None,
+        },
+    };
+    Some(BASE64_STANDARD.encode(file))
+}
+
+/// Says that it has 30,000 pixels on each side.
+fn vast() -> Vec<u8> {
+    let mut file = b"BM".to_vec();
+    for number in [
+        54_u32,
+        0,
+        54,
+        40,
+        30_000,
+        30_000,
+        1 | 24 << 16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ] {
+        file.extend(number.to_le_bytes());
+    }
+    file
+}
+
+/// The PNG file of a sample.
+pub fn draw(number: u64, small: bool) -> Option<Vec<u8>> {
+    let picture = sample(number);
     let (width, height, scale) = match (small, number) {
         (true, 6) => (400, 100, 2),
         (true, 7) => (100, 250, 8),
@@ -68,7 +131,7 @@ mod tests {
 
     #[test]
     fn the_long_thread_keeps_only_a_number_for_every_fifth_message() {
-        let world = crate::data::world(11, 10000, 0, 0, false, false);
+        let world = crate::data::world(11, 10000, 0, 0, 0, false, false);
         let messages = world.transcripts[&ThreadId(10)]
             .page
             .items
@@ -89,7 +152,7 @@ mod tests {
             1
         );
         for n in [1, 6, 7, 199] {
-            let img = image::load_from_memory(&draw(sample(n).id, true).unwrap()).unwrap();
+            let img = image::load_from_memory(&draw(n, true).unwrap()).unwrap();
             assert!(img.width() <= 400 && img.height() <= 250);
         }
     }

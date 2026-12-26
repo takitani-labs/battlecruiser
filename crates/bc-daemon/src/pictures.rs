@@ -206,7 +206,7 @@ impl Pictures {
     /// `sent`: only if a person sent it.
     pub fn data(&self, id: PictureId, small: bool, sent: bool) -> Result<String, CallError> {
         if sent && !self.path(id, false).is_file() {
-            return Err(crate::core::error(ErrorCode::Denied));
+            return Err(gone());
         }
         match self.read(id, small) {
             Ok(file) if !small && digest(&file) != id => Err(gone()),

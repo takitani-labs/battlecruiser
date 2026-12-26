@@ -266,6 +266,12 @@ fn item(dice: &mut Dice, id: i64, turn: Option<i64>) -> Item {
     contents.retain(|content| {
         dice.roll(4) == 0 || matches!(content, Content::Text(_) | Content::Tool(_))
     });
+    let content = dice.pick(&contents).clone();
+    let pictures = match content {
+        Content::Tool(_) => dice.roll(6).saturating_sub(3),
+        _ => 0,
+    };
+    let parts = (0..pictures).map(|_| pictured(dice)).collect();
     Item {
         id: ItemId(id),
         turn: turn.map(TurnId),
@@ -275,8 +281,29 @@ fn item(dice: &mut Dice, id: i64, turn: Option<i64>) -> Item {
             0 => *dice.pick(&statuses()),
             _ => Status::Done,
         },
-        content: dice.pick(&contents).clone(),
-        parts: vec![],
+        content,
+        parts,
+    }
+}
+
+fn pictured(dice: &mut Dice) -> Part {
+    let picture = Picture {
+        id: PictureId([7; 32]),
+        width: 1131,
+        height: 658,
+        bytes: 114_688,
+    };
+    let kept = (dice.roll(3) > 0).then_some(picture);
+    Part {
+        format: Format::Plain,
+        bytes: 0,
+        total: 0,
+        file: None,
+        picture: Some(Look {
+            kept: kept.ok_or_else(|| "The picture is empty.".into()),
+            file: None,
+            original: None,
+        }),
     }
 }
 
@@ -320,6 +347,7 @@ fn transcript_of(dice: &mut Dice, from: i64, count: u64) -> Transcript {
         page: Page { turns, items, more },
         live: Live::default(),
         subagents: vec![],
+        albums: vec![],
     }
 }
 
@@ -397,7 +425,7 @@ fn key(row: &Row) -> Option<(String, usize)> {
         Key::Footer(id) => (format!("e{}", id.0), 0),
         Key::Failure(id, i) => (format!("f{}", id.0), i),
         Key::Notice(id, i) => (format!("n{}", id.0), i),
-        Key::Body(..) | Key::More(..) | Key::Hint(..) => return None,
+        Key::Body(..) | Key::More(..) | Key::Hint(..) | Key::Pictures(..) => return None,
     })
 }
 
@@ -426,7 +454,7 @@ fn plain(rows: &[Row], names: &Model) -> Vec<Value> {
             Kind::Divider { .. } => json!({ "key": key, "kind": "divider", "text": text }),
             Kind::Said { warning, .. } => json!({ "key": key, "kind": "said", "text": text, "warning": warning }),
             Kind::Failure { .. } => json!({ "key": key, "kind": "failure", "text": text }),
-            Kind::Part { .. } | Kind::More(_) | Kind::Hint(_) => continue,
+            Kind::Part { .. } | Kind::More(_) | Kind::Hint(_) | Kind::Pictures(..) => continue,
         });
     }
     out

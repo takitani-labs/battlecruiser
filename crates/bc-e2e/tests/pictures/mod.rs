@@ -1,3 +1,5 @@
+mod looked;
+
 use super::support::*;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::*;
@@ -58,7 +60,7 @@ fn pictures_survive_restart_and_a_missing_file_returns_the_whole_message() {
         }),
         Reply::Thread(T)
     );
-    let t = w.ended();
+    let t = w.listed(1);
     assert_eq!(t.page.items[0].content, Content::User(first));
     assert!(t.live.pending.is_empty());
     let place = Place::Thread(T);
