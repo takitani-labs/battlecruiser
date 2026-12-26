@@ -357,7 +357,23 @@ fn a_compaction_stands_where_it_happened_when_messages_were_kept() {
     rows.user("u2", "a1", "two");
     rows.0[2]["timestamp"] = json!("2026-12-01T09:00:00.000Z");
     rows.0[3]["timestamp"] = json!("2026-12-01T09:00:01.000Z");
-    assert_eq!(rows.said(), "> one ONE . (compacted) > two !");
+    let all = format!("{ELSEWHERE} > one ONE . (compacted) > two !");
+    assert_eq!(rows.said(), all);
+}
+
+const ELSEWHERE: &str =
+    "(This conversation began in another session. What was said there is not shown here.)";
+
+#[test]
+fn a_session_that_begins_at_a_compaction_says_that_there_was_more() {
+    let mut rows = Rows::default();
+    rows.boundary("b1", "gone", "");
+    rows.user("u1", "b1-summary", "one")
+        .agent("a1", "u1", "ONE");
+    // Only the first compaction is where it began.
+    rows.boundary("b2", "a1", "");
+    let all = format!("{ELSEWHERE} (compacted) > one ONE . (compacted)");
+    assert_eq!(rows.said(), all);
 }
 
 #[test]

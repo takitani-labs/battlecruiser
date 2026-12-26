@@ -245,6 +245,11 @@ impl Replay {
         match string(row, "subtype") {
             "compact_boundary" => {
                 self.compacted(Millis::MAX);
+                if !self.told {
+                    let before = "This conversation began in another session. What was said there is not shown here.";
+                    self.said(before.into());
+                    self.flush(at);
+                }
                 let meta = &row["compactMetadata"];
                 let frame = json!({
                     "type": "system",
