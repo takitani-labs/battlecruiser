@@ -74,7 +74,8 @@ impl Replay {
         self.close();
         self.compacted(Millis::MAX);
         let nothing = json!([]);
-        self.wire.calls.background(&nothing, &mut self.cx);
+        let next = &mut self.wire.blocks.next;
+        self.wire.calls.background(&nothing, next, &mut self.cx);
         self.flush(self.at);
         if self.told {
             let here =

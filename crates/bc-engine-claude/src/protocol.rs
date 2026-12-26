@@ -116,7 +116,10 @@ impl Wire {
                     );
                 }
             }
-            "background_tasks_changed" => self.calls.background(&frame["tasks"], cx),
+            "background_tasks_changed" => {
+                self.calls
+                    .background(&frame["tasks"], &mut self.blocks.next, cx)
+            }
             "task_started" | "task_progress" | "task_notification" => {
                 self.calls.task(frame, &mut self.blocks.next, cx)
             }

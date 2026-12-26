@@ -642,6 +642,31 @@ fn work_that_no_call_started_has_a_row_too() {
     assert_eq!(file(&events[0]), Some("/tmp/x.output"));
 }
 
+/// Claude lists it first as a rule, but nothing says so.
+#[test]
+fn work_that_no_call_started_has_a_row_in_either_order() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    begin(w);
+    for task in ["b1", "b2", "b3"] {
+        assert_eq!(feed(w, started(task, task, "dream")), []);
+    }
+    let end = json!({"task_id":"b2","status":"completed"});
+    feed(w, system("task_notification", end));
+    // A reload comes between the two.
+    let mut wire = Claude.restore(w.save().unwrap()).unwrap();
+    let w = wire.as_mut();
+    let tasks = ["b1", "b2", "b3"]
+        .map(|id| json!({"task_id":id,"task_type":"dream","description":"the words"}));
+    let all = system("background_tasks_changed", json!({"tasks":tasks}));
+    let rows = |events: Vec<Event>| {
+        let is_left = |e: &&Event| matches!(e, Event::LeftRunning { .. });
+        events.iter().filter(is_left).count()
+    };
+    assert_eq!(rows(feed(w, all.clone())), 2, "one was over before");
+    assert_eq!(rows(feed(w, all)), 0);
+}
+
 #[test]
 fn a_command_that_the_agent_waits_for_names_its_file_and_then_its_output() {
     let mut wire = common::wire();

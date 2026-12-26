@@ -16,6 +16,9 @@ pub(crate) struct Calls {
     /// Subagents that came back, by task: a message can wake them.
     resting: HashMap<String, (Key, Call)>,
     pub tasks: HashSet<String>,
+    /// What Claude said when a task began that no call started and that it does not list yet.
+    #[serde(default)]
+    begun: Vec<Value>,
     descriptions: Vec<String>,
     #[serde(default)]
     pub files: Tasks,
@@ -205,7 +208,7 @@ impl Calls {
         }
     }
 
-    pub fn background(&mut self, tasks: &Value, cx: &mut Cx) {
+    pub fn background(&mut self, tasks: &Value, next: &mut u64, cx: &mut Cx) {
         let Some(tasks) = tasks.as_array() else {
             return;
         };
@@ -243,6 +246,11 @@ impl Calls {
         if descriptions != self.descriptions {
             self.descriptions.clone_from(&descriptions);
             cx.events.push(Event::Background(descriptions));
+        }
+        let is_listed = |frame: &mut Value| self.tasks.contains(string(frame, "task_id"));
+        let listed: Vec<_> = self.begun.extract_if(.., is_listed).collect();
+        for frame in listed {
+            self.started(string(&frame, "task_id"), &frame, next, cx);
         }
         self.leave(cx);
     }
@@ -290,6 +298,7 @@ impl Calls {
                 }
             }
             "task_notification" => {
+                self.begun.retain(|frame| frame["task_id"] != task);
                 let status = match nonempty(&frame["status"]) {
                     None => return,
                     Some("completed") => Status::Done,
@@ -347,8 +356,10 @@ impl Calls {
             if self.agent(task).is_some() {
                 // It had come back, and goes on with a message that was waiting for it.
                 self.wake(task, cx);
-            } else if runs_on && !is_housekeeping {
+            } else if !is_housekeeping && runs_on {
                 self.begun_without_call(task, file.flatten(), frame, next, cx);
+            } else if !is_housekeeping {
+                self.begun.push(frame.clone());
             }
             return;
         };
