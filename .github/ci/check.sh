@@ -1,65 +1,123 @@
 #!/usr/bin/env bash
-# Everything that CI checks. It builds first, then runs the checks side by side.
+# Everything that CI checks. The three builds run side by side, each in a directory of its own, and a
+# check starts as soon as what it needs is built.
 set -euo pipefail
 
 logs=$(mktemp -d)
 bin=$(mktemp -d)
+# Beside the directory of the tests, so that they outlive the container too.
+kept=${CARGO_TARGET_DIR%/*}
 declare -A running
 
 start() {
     local name=$1
     shift
-    "$@" &>"$logs/$name" &
-    running[$!]=$name
+    {
+        code=0
+        "$@" &>"$logs/$name.log" || code=$?
+        echo "$code $SECONDS" >"$logs/$name.end"
+    } &
+    running[$name]=$!
 }
 
-# Prints each check when it ends, and fails if one of them failed.
+# Prints a check that ended, and says whether it passed.
+report() {
+    local name=$1 code seconds
+    if ! read -r code seconds <"$logs/$name.end"; then
+        echo "::error::$name did not end"
+        return 1
+    fi
+    if ((code)); then
+        cat "$logs/$name.log"
+        echo "::error::$name failed after $seconds s"
+        return 1
+    fi
+    echo "::group::$name passed after $seconds s"
+    cat "$logs/$name.log"
+    echo "::endgroup::"
+}
+
+# Waits for one of them. Nothing that comes after it makes sense if it failed.
+need() {
+    wait "${running[$1]}" || true
+    unset "running[$1]"
+    report "$1" || exit 1
+}
+
+# Waits for all that still run, prints them in the order in which they ended, and fails if one of them failed.
 finish() {
-    local failed=0 code pid name
-    while ((${#running[@]})); do
-        code=0
-        wait -n -p pid || code=$?
-        name=${running[$pid]}
-        unset "running[$pid]"
-        if ((code)); then
-            failed=1
-            cat "$logs/$name"
-            echo "::error::$name failed after $SECONDS s"
-        else
-            echo "::group::$name passed after $SECONDS s"
-            cat "$logs/$name"
-            echo "::endgroup::"
-        fi
-    done
+    local failed=0 name
+    wait
+    while IFS=$'\t' read -r _ name; do
+        report "$name" || failed=1
+    done < <(for name in "${!running[@]}"; do
+        printf '%s\t%s\n' "$(cut -d' ' -f2 "$logs/$name.end" 2>/dev/null || echo 0)" "$name"
+    done | sort -n)
     return $failed
 }
 
+lint() {
+    CARGO_TARGET_DIR=$kept/lint cargo clippy --workspace --all-targets --locked -- -D warnings
+}
+
+# The window on its own, because the tests turn on the test support of gpui.
+window() {
+    CARGO_TARGET_DIR=$kept/window cargo build --locked -p bc-daemon -p bc-ui
+}
+
+programs() {
+    cargo test --workspace --locked --no-run --message-format=json-render-diagnostics >"$logs/programs.json" \
+        && cargo build --workspace --locked --example fake-daemon \
+        && cargo build --locked -p xtask
+}
+
+echo "$(nproc) cores, load $(cut -d' ' -f1-3 /proc/loadavg)"
+
 # What older dependencies and compilers left behind is never cleaned up otherwise.
-mkdir -p "$CARGO_TARGET_DIR"
-if (($(du -sm "$CARGO_TARGET_DIR" | cut -f1) > 6000)); then
-    rm -rf "$CARGO_TARGET_DIR"
-fi
+for dir in "$CARGO_TARGET_DIR" "$kept/lint" "$kept/window"; do
+    mkdir -p "$dir"
+    if (($(du -sm "$dir" | cut -f1) > 6000)); then
+        rm -rf "$dir"
+    fi
+done
 
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked --no-run --message-format=json-render-diagnostics >"$logs/build"
-mapfile -t tests < <(jq -r 'select(.profile.test and .executable)
-    | [(.manifest_path | rtrimstr("/Cargo.toml")), .target.name, .executable] | @tsv' "$logs/build")
-((${#tests[@]}))
-cargo build --workspace --locked --example fake-daemon
-# The window on its own, because the tests turn on the test support of gpui.
-cargo build --locked -p bc-daemon -p bc-ui
-mkdir "$bin/examples"
-cp "$CARGO_TARGET_DIR"/debug/{battlecruiser,battlecruiserd} "$bin"
-cp "$CARGO_TARGET_DIR/debug/examples/fake-daemon" "$bin/examples"
-echo "built after $SECONDS s"
+start lint lint
+start window window
+start programs programs
 
-start perf-real cargo xtask perf --quick --bin-dir "$bin" --out perf-real.json
-start perf-fake cargo xtask perf --quick --bin-dir "$bin" --out perf-fake.json --daemon fake
+need programs
+mapfile -t tests < <(jq -r 'select(.profile.test and .executable)
+    | [(.manifest_path | rtrimstr("/Cargo.toml")), .target.name, .executable] | @tsv' "$logs/programs.json")
+((${#tests[@]}))
 start doc cargo test --workspace --locked --doc
-# cargo test would run them one after the other.
+# cargo test would run the programs one after the other. And a program with many tests runs as several:
+# in one process its tests wait for each other, most of all those that start other programs.
 for test in "${tests[@]}"; do
     IFS=$'\t' read -r crate name program <<<"$test"
-    start "${crate##*/}:$name" env -C "$crate" "$program"
+    mapfile -t names < <("$program" --list --format terse | sed -n 's/: test$//p')
+    parts=$(((${#names[@]} + 39) / 40))
+    if ((parts < 2)); then
+        start "${crate##*/}:$name" env -C "$crate" "$program"
+        continue
+    fi
+    for ((part = 0; part < parts; part++)); do
+        mine=()
+        for ((i = part; i < ${#names[@]}; i += parts)); do
+            mine+=("${names[i]}")
+        done
+        start "${crate##*/}:$name.$part" env -C "$crate" "$program" --exact "${mine[@]}"
+    done
 done
+
+# The speed is measured while no compiler runs.
+need window
+need lint
+mkdir "$bin/examples"
+cp "$kept"/window/debug/{battlecruiser,battlecruiserd} "$bin"
+cp "$CARGO_TARGET_DIR/debug/examples/fake-daemon" "$bin/examples"
+echo "built after $SECONDS s"
+xtask=$CARGO_TARGET_DIR/debug/xtask
+start perf-real "$xtask" perf --quick --bin-dir "$bin" --out perf-real.json
+start perf-fake "$xtask" perf --quick --bin-dir "$bin" --out perf-fake.json --daemon fake
 finish
