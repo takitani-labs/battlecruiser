@@ -1,0 +1,259 @@
+use super::*;
+use crate::shell::dialog::Dialog;
+use crate::shell::tests::{Fixture, click, focused, key, project, setup, snapshot, thread};
+use bc_proto::{CallError, ErrorCode, ServerMsg};
+use gpui::{TestAppContext, VisualTestContext};
+
+fn session(i: usize) -> Session {
+    Session {
+        id: format!("s{i}"),
+        title: format!("Session number {i}"),
+        folder: format!("/work/place{}", i % 7),
+        last: 1_000_000 - i as i64,
+        person: true,
+        running: false,
+        blocked: None,
+    }
+}
+
+fn open(app: &Fixture, cx: &mut VisualTestContext) -> (Entity<Sessions>, u64) {
+    key(cx, "ctrl-shift-o");
+    focused(cx, context::SESSIONS);
+    focused(cx, "Input");
+    let (id, call) = app.call();
+    assert_eq!(call, Call::Sessions);
+    let sessions = app
+        .shell
+        .read_with(cx, |s, _| match &s.layer.as_ref().unwrap().content {
+            Dialog::Sessions(sessions, _) => sessions.clone(),
+            _ => panic!(),
+        });
+    (sessions, id)
+}
+
+fn refuse(app: &Fixture, id: u64, message: &str, cx: &mut VisualTestContext) {
+    let error = CallError {
+        code: ErrorCode::Internal,
+        message: message.into(),
+    };
+    app.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
+    cx.run_until_parked();
+}
+
+fn continues(app: &Fixture, session: &str) -> u64 {
+    let (id, call) = app.call();
+    let session = session.into();
+    assert_eq!(call, Call::Continue { session });
+    id
+}
+
+#[test]
+fn those_without_a_person_come_last_and_a_filter_mixes_them() {
+    let title = |title: &str, person| Session {
+        title: title.into(),
+        person,
+        ..session(1)
+    };
+    let mut all = vec![
+        title("The retry of the night run", false),
+        title("Rétry the import", true),
+        title("Import what the retry left", true),
+        title("Something else", true),
+        title("", true),
+    ];
+    for (i, session) in all.iter_mut().enumerate() {
+        session.last = i as i64;
+    }
+    all[3].folder = "/work/retry/import".into();
+    let found = Found::new(all);
+    let order: Vec<_> = found.all.iter().map(|s| s.last).collect();
+    assert_eq!(order, [4, 3, 2, 1, 0]);
+    let all = [0, 1, 2, 3].map(Line::Session);
+    let all = [&all[..], &[Line::Alone(1), Line::Session(4)]].concat();
+    assert_eq!(found.lines("  "), all);
+    let last = |filter: &str| -> Vec<_> {
+        let lines = found.lines(filter).into_iter();
+        lines
+            .map(|line| match line {
+                Line::Session(i) => found.all[i].last,
+                Line::Alone(_) => panic!(),
+            })
+            .collect()
+    };
+    // As it was typed, then the words in the title, then the folder.
+    assert_eq!(last("retry the"), [1, 2, 0]);
+    assert_eq!(last("RETRY import"), [2, 1, 3]);
+    assert_eq!(last("work place1"), [4, 2, 1, 0]);
+    assert!(last("zebra").is_empty());
+    let none = Found::new(vec![]);
+    assert_eq!(none.lines(""), []);
+    let alone = Found::new(vec![title("x", false)]);
+    assert_eq!(alone.lines(""), [Line::Alone(1), Line::Session(0)]);
+}
+
+#[gpui::test]
+fn thousands_of_sessions_are_all_there_and_enter_opens_the_thread(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    let (view, id) = open(&app, cx);
+    let mut all: Vec<_> = (0..5000).map(session).collect();
+    for alone in &mut all[4000..] {
+        alone.person = false;
+    }
+    app.reply(id, Reply::Sessions(all), cx);
+    let count = |cx: &VisualTestContext| view.read_with(cx, |s, cx| s.count(cx));
+    let at = |cx: &VisualTestContext| {
+        view.read_with(cx, |s, _| s.session(s.cursor).map(|s| s.id.clone()))
+    };
+    assert_eq!(count(cx), "5,000 sessions");
+    assert_eq!(at(cx).as_deref(), Some("s0"));
+    key(cx, "down pagedown up pageup up");
+    assert_eq!(at(cx).as_deref(), Some("s0"));
+    // The cursor steps over the heading, both ways.
+    view.update(cx, |s, cx| s.choose(3999, cx));
+    key(cx, "down");
+    assert_eq!(at(cx).as_deref(), Some("s4000"));
+    key(cx, "up");
+    assert_eq!(at(cx).as_deref(), Some("s3999"));
+    view.update(cx, |s, cx| s.choose(usize::MAX, cx));
+    key(cx, "down");
+    assert_eq!(at(cx).as_deref(), Some("s4999"));
+    key(cx, "4 9 9 9");
+    assert_eq!(count(cx), "1 of 5,000 sessions");
+    key(cx, "enter enter");
+    let id = continues(&app, "s4999");
+    assert!(app.sent.is_empty(), "one at a time");
+    let mut new = thread(9);
+    new.title = "Session number 4999".into();
+    app.push(ServerMsg::Project(project(4, "place1")), cx);
+    app.push(ServerMsg::Thread(new), cx);
+    app.reply(id, Reply::Thread(ThreadId(9)), cx);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(9))));
+    focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn what_cannot_be_continued_says_why_and_is_not_picked(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let (view, id) = open(&app, cx);
+    let blocked = |i, blocked| Session {
+        blocked: Some(blocked),
+        ..session(i)
+    };
+    let all = vec![
+        blocked(0, Blocked::NoFolder),
+        blocked(1, Blocked::NoAccount),
+        session(2),
+    ];
+    app.reply(id, Reply::Sessions(all), cx);
+    key(cx, "enter down enter");
+    // The rows begin 160 below the top of the dialog.
+    let row = |n: f32| 60. + 40. + 44. + 28. + 8. + ROW * (n + 0.5);
+    click(cx, 460., row(0.));
+    assert_eq!(view.read_with(cx, |s, _| s.cursor), 0);
+    assert!(app.sent.is_empty());
+    click(cx, 460., row(2.));
+    let id = continues(&app, "s2");
+    // It takes no other while it reads this one, and it says so.
+    key(cx, "up enter x");
+    click(cx, 460., row(2.));
+    assert!(app.sent.is_empty());
+    view.read_with(cx, |s, _| assert!(s.picked.is_some() && s.cursor == 2));
+    refuse(&app, id, "This session is not there any more.", cx);
+    view.read_with(cx, |s, _| {
+        assert_eq!(
+            s.error.as_deref(),
+            Some("This session is not there any more.")
+        );
+    });
+    focused(cx, "Input");
+    key(cx, "enter");
+    let id = continues(&app, "s2");
+    // Whoever does not wait finds the thread in the sidebar.
+    key(cx, "escape");
+    focused(cx, context::COMPOSER);
+    app.push(ServerMsg::Thread(thread(9)), cx);
+    app.reply(id, Reply::Thread(ThreadId(9)), cx);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(1))));
+}
+
+#[gpui::test]
+fn a_list_that_takes_long_or_fails_says_so(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let (view, id) = open(&app, cx);
+    let count = |cx: &VisualTestContext| view.read_with(cx, |s, cx| s.count(cx));
+    let failed = |cx: &VisualTestContext| {
+        view.read_with(cx, |s, _| match &s.read {
+            Read::Failed(why) => Some(why.clone()),
+            _ => None,
+        })
+    };
+    cx.executor().advance_clock(Duration::from_millis(149));
+    cx.run_until_parked();
+    assert_eq!(count(cx), "");
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(count(cx), "Reading the sessions of Claude Code");
+    refuse(&app, id, "There is no room left.", cx);
+    assert_eq!(failed(cx).as_deref(), Some("There is no room left."));
+    assert_eq!(count(cx), "");
+    let again = cx.debug_bounds("again").unwrap().center();
+    cx.simulate_click(again, gpui::Modifiers::none());
+    let (id, call) = app.call();
+    assert_eq!(call, Call::Sessions);
+    app.reply(id, Reply::Sessions(vec![]), cx);
+    assert_eq!((count(cx), failed(cx)), (String::new(), None));
+}
+
+#[gpui::test]
+fn a_new_connection_reads_the_list_again_but_picks_nothing(cx: &mut TestAppContext) {
+    use crate::link::{Down, Event};
+    use crate::store::{next_call, next_watch};
+    let (app, cx) = setup(cx, snapshot(0));
+    let (view, _) = open(&app, cx);
+    let reconnect = |cx: &mut VisualTestContext, batched| {
+        let (send, sent) = smol::channel::unbounded();
+        let down = Event::Down(Down::Lost("closed".into()));
+        let up = Event::Up { send };
+        let batches = match batched {
+            true => vec![vec![down, up]],
+            false => vec![vec![down], vec![up]],
+        };
+        for events in batches {
+            app.store.update(cx, |s, cx| s.receive(events, cx));
+            cx.run_until_parked();
+        }
+        assert_eq!(next_call(&sent).1, Call::Watch);
+        sent
+    };
+    let sent = reconnect(cx, false);
+    assert_eq!(next_call(&sent).1, Call::Sessions);
+    let sent = reconnect(cx, true);
+    let (id, call) = next_call(&sent);
+    assert_eq!(call, Call::Sessions);
+    app.reply(id, Reply::Sessions(vec![session(1)]), cx);
+    key(cx, "enter");
+    let session = "s1".to_owned();
+    assert_eq!(next_call(&sent).1, Call::Continue { session });
+    let sent = reconnect(cx, true);
+    assert_eq!(next_watch(&sent), None);
+    assert!(sent.is_empty());
+    view.read_with(cx, |s, _| {
+        assert_eq!(
+            s.error.as_deref(),
+            Some("Can't reach the daemon. Try again.")
+        );
+        assert!(s.picked.is_none());
+    });
+}
+
+#[gpui::test]
+fn the_button_beside_new_thread_opens_it(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    let button = cx.debug_bounds("continue").unwrap();
+    let new = cx.debug_bounds("new thread").unwrap();
+    assert!(button.right() <= new.left() && button.top() == new.top());
+    assert!(new.right() < px(crate::theme::SIDEBAR));
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    focused(cx, context::SESSIONS);
+    assert_eq!(app.call().1, Call::Sessions);
+}

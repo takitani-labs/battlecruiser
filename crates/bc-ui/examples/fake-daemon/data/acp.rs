@@ -224,7 +224,7 @@ fn signed_out(pen: &mut Pen) {
     pen.world.last_id += 1;
     pen.page.turns.push(Turn {
         id: TurnId(pen.world.last_id),
-        account: pen.account,
+        account: Some(pen.account),
         by_agent: false,
         at: pen.at,
         end: None,

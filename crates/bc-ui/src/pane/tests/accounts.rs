@@ -30,7 +30,7 @@ fn world() -> Shell {
     shell
 }
 
-/// The accounts of its turns, and those that have the conversations.
+/// The accounts of its turns, 0 for one from before the thread, and those that have the conversations.
 fn thread_of(turns: &[i64], sessions: &[i64], outcome: Outcome) -> bc_proto::Transcript {
     let mut t = running(Live {
         sessions: sessions.iter().map(|id| AccountId(*id)).collect(),
@@ -41,7 +41,7 @@ fn thread_of(turns: &[i64], sessions: &[i64], outcome: Outcome) -> bc_proto::Tra
         .zip(turns)
         .map(|(id, account)| Turn {
             id: TurnId(10 * id),
-            account: AccountId(*account),
+            account: Some(AccountId(*account)).filter(|id| id.0 > 0),
             end: Some(End {
                 at: now(),
                 outcome: outcome.clone(),
@@ -130,8 +130,18 @@ fn a_change_of_account_says_what_the_next_agent_knows(cx: &mut TestAppContext) {
             3,
             "The next message runs on Kimi personal. The conversation goes with it.",
         ),
+        // A session that was continued is for one account, and nobody has written yet.
+        (&[0], &[1], 2, goes),
+        (&[0, 0], &[1], 4, kimi),
+        (&[0], &[3], 4, only),
+        (
+            &[0, 2],
+            &[2],
+            1,
+            "The next message runs on Claude personal. The conversation goes with it.",
+        ),
     ] {
-        let from = *turns.last().unwrap();
+        let from = *sessions.iter().chain(turns).rfind(|id| **id > 0).unwrap();
         let t = thread_of(turns, sessions, Outcome::Completed);
         let mut ui = choose(cx, world(), t, from, config(to));
         let next = ui.update(|p, _, cx| p.next_message(cx));
@@ -170,6 +180,24 @@ fn an_account_without_the_conversation_is_named_until_another_is_chosen(cx: &mut
         ..Default::default()
     });
     assert_eq!(ui.update(|p, _, cx| p.next_message(cx)), None);
+}
+
+#[gpui::test]
+fn the_account_that_a_session_is_for_goes_on_without_a_word(cx: &mut TestAppContext) {
+    for (chosen, says) in [(1, false), (2, true)] {
+        let mut world = world();
+        world.threads[0].config = config(chosen);
+        let mut ui = Ui::new(cx, world);
+        ui.show(Showing::Thread(ONE));
+        // How an old turn ended says nothing about an account.
+        let why = Failure::Agent {
+            message: "You've hit your limit".into(),
+        };
+        ui.opened(thread_of(&[0], &[1], Outcome::Failed(why)));
+        let next = ui.update(|p, _, cx| p.next_message(cx));
+        assert_eq!(next.is_some(), says, "{chosen}");
+        assert_eq!(ui.text(), "");
+    }
 }
 
 #[gpui::test]

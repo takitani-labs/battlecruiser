@@ -21,7 +21,7 @@ pub(super) enum Knows {
 impl Knows {
     pub fn of(t: &Transcript, account: &Account, store: &Store) -> Self {
         let same = |id: AccountId| store.account(id).filter(|a| a.engine == account.engine);
-        let last = t.page.turns.last().and_then(|turn| same(turn.account));
+        let last = last(t).and_then(same);
         match t.live.sessions.iter().find_map(|id| same(*id)) {
             Some(had) if had.id != account.id && !account.shares => {
                 Self::Elsewhere(store.label(had))
@@ -47,6 +47,13 @@ impl Knows {
     }
 }
 
+/// The account that had the conversation last. A turn from before the thread names none: until there is a newer one, it is
+/// the account that the session is for.
+fn last(t: &Transcript) -> Option<AccountId> {
+    let turn = t.page.turns.last()?;
+    turn.account.or_else(|| t.live.sessions.first().copied())
+}
+
 impl Pane {
     /// What to know before the next message is sent.
     pub(super) fn next_message(&self, cx: &App) -> Option<String> {
@@ -59,7 +66,7 @@ impl Pane {
             .filter(|(chosen, turn, _)| *chosen == config && *turn == last.map(|t| t.id))
             .map(|(.., text)| text.as_str());
         let knows = t.map_or(Knows::Nothing, |t| Knows::of(t, account, store));
-        let moved = last.is_some_and(|turn| turn.account != account.id);
+        let moved = t.and_then(self::last).is_some_and(|id| id != account.id);
         (moved || fallback.is_some() || matches!(knows, Knows::Elsewhere(_)))
             .then(|| knows.text(&account.agent, &store.label(account), fallback))
     }

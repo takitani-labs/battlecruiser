@@ -42,6 +42,7 @@ const PLACES: &[&[&str]] = &[
     &[SHELL, ADD_PROJECT, "Input"],
     &[SHELL, ACCOUNTS, "Input"],
     &[SHELL, ACCOUNTS, BUTTON],
+    &[SHELL, SESSIONS, "Input"],
     &[SHELL, KEYS],
     &[SHELL, PHONES],
     &[SHELL, PHONES, BUTTON],
@@ -116,12 +117,13 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             assert!(means(key, elsewhere).is_none(), "{key} in {elsewhere:?}");
         }
     }
-    let everywhere: [(&str, &dyn Action); 10] = [
+    let everywhere: [(&str, &dyn Action); 11] = [
         ("ctrl-shift-s", &keys::OpenTab(Tab::Subagents)),
         ("ctrl-shift-t", &keys::OpenTab(Tab::Terminal)),
         ("ctrl-shift-d", &keys::OpenTab(Tab::Changes)),
         ("ctrl-shift-p", &keys::ShowPhone),
         ("ctrl-shift-n", &keys::NewThreadIn),
+        ("ctrl-shift-o", &keys::ContinueSession),
         ("ctrl-shift-a", &keys::PickAccount),
         ("ctrl-shift-m", &keys::PickModel),
         ("ctrl-shift-e", &keys::PickEffort),

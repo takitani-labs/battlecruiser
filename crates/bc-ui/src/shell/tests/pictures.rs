@@ -319,7 +319,7 @@ fn a_long_press_of_escape_closes_the_view_and_does_not_stop_the_turn(cx: &mut Te
     let (open, _) = next_call(&f.sent);
     let turn = Turn {
         id: TurnId(1),
-        account: AccountId(1),
+        account: Some(AccountId(1)),
         by_agent: false,
         at: 0,
         end: None,

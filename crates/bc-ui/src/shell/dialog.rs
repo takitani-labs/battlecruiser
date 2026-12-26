@@ -2,6 +2,7 @@ use super::accounts::Accounts;
 use super::add_project::AddProject;
 use super::folders::Finder;
 use super::phone::PhoneView;
+use super::sessions::{self, Sessions};
 use super::*;
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
@@ -37,6 +38,7 @@ pub(super) enum Dialog {
     Projects(Entity<Picker<Target>>, Subscription),
     Add(Entity<AddProject>, Subscription),
     Accounts(Entity<Accounts>, Subscription),
+    Sessions(Entity<Sessions>, Subscription),
     Rename {
         thread: ThreadId,
         field: Entity<InputState>,
@@ -72,6 +74,9 @@ impl Shell {
             Dialog::Projects(picker, _) => picker.update(cx, |picker, cx| picker.focus(window, cx)),
             Dialog::Accounts(view, _) => view.update(cx, |v, cx| v.focus(window, cx)),
             Dialog::Add(add, _) => add.update(cx, |add, cx| add.focus(window, cx)),
+            Dialog::Sessions(sessions, _) => {
+                sessions.update(cx, |sessions, cx| sessions.focus(window, cx))
+            }
             Dialog::Rename { field, .. } => {
                 let handle = field.focus_handle(cx);
                 window.focus(&handle, cx);
@@ -250,6 +255,16 @@ impl Shell {
         self.present(Dialog::Add(add, sub), window, cx);
     }
 
+    /// To go on with one that an agent has on disk.
+    pub(super) fn sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sessions = cx.new(|cx| Sessions::new(self.store.clone(), window, cx));
+        let sub = cx.subscribe_in(&sessions, window, |this, _, id: &ThreadId, window, cx| {
+            this.layer = None;
+            this.open(Showing::Thread(*id), window, cx);
+        });
+        self.present(Dialog::Sessions(sessions, sub), window, cx);
+    }
+
     pub(super) fn keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.present(Dialog::Keys(ScrollHandle::new()), window, cx);
     }
@@ -341,19 +356,12 @@ impl Shell {
             Dialog::Accounts(view, _sub) => (640., div().child(view.clone())),
             Dialog::Add(add, _sub) => (
                 640.,
-                div()
-                    .p(px(8.))
-                    .child(
-                        div()
-                            .h(px(TITLE))
-                            .px(px(12.))
-                            .flex()
-                            .gap(px(8.))
-                            .items_center()
-                            .child(icon("bc/folder-plus.svg", 20., p.text_2))
-                            .child(div().t16().child("Add project")),
-                    )
-                    .child(add.clone()),
+                titled("bc/folder-plus.svg", "Add project", cx).child(add.clone()),
+            ),
+            Dialog::Sessions(sessions, _sub) => (
+                sessions::WIDTH,
+                titled("bc/continue.svg", "Continue a session of Claude Code", cx)
+                    .child(sessions.clone()),
             ),
             Dialog::Rename {
                 field: title,
@@ -467,7 +475,9 @@ impl Shell {
         let top = (window.viewport_size().height / 8.).min(px(160.));
         let top = match layer.content {
             Dialog::Projects(..) => Some(top),
-            Dialog::Add(..) | Dialog::Accounts(..) => Some((top - px(TITLE)).max(px(16.))),
+            Dialog::Add(..) | Dialog::Accounts(..) | Dialog::Sessions(..) => {
+                Some((top - px(TITLE)).max(px(16.)))
+            }
             Dialog::Phone(..) => Some(super::phone::top(window)),
             _ => None,
         };
@@ -554,6 +564,19 @@ impl Shell {
                     .vertical_scrollbar(scroll),
             )
     }
+}
+
+/// What stands over a search.
+fn titled(symbol: &'static str, title: &'static str, cx: &App) -> Div {
+    let line = div()
+        .h(px(TITLE))
+        .px(px(12.))
+        .flex()
+        .gap(px(8.))
+        .items_center()
+        .child(icon(symbol, 20., cx.palette().text_2))
+        .child(div().t16().child(title));
+    div().p(px(8.)).child(line)
 }
 
 pub(super) fn version(running: Option<u32>, backup: Option<&Path>) -> (&'static str, String) {

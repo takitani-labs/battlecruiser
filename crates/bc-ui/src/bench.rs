@@ -311,7 +311,7 @@ fn send_needs_streamed_text_and_a_completed_turn() {
             thread,
             turns: vec![Turn {
                 id: TurnId(1),
-                account: AccountId(1),
+                account: Some(AccountId(1)),
                 at: 0,
                 by_agent: false,
                 end: Some(End { at: 1, outcome }),

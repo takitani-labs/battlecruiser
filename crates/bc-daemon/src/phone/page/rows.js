@@ -66,7 +66,8 @@ const ENDED = { completed: "Worked for", stopped: "Stopped after", failed: "Fail
 
 function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessions) {
 	const outcome = end && kind(end.outcome);
-	const { name, agent } = view.account(account);
+	// A turn from before the thread names no account.
+	const { name, agent } = account === null ? { name: "The agent", agent: "The agent" } : view.account(account);
 	const items = all.filter((item) => !isEmpty(item));
 	if (outcome === "stopped" && !items.length) return;
 	if (by_agent) goesOn || add(`b${id}`, "divider", { text: `${agent} went on by itself` });
@@ -111,7 +112,7 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessi
 	}
 
 	if (!end) return;
-	if (answer || outcome !== "failed") add(`e${id}`, "footer", { at: end.at, account: name });
+	if (answer || outcome !== "failed") add(`e${id}`, "footer", { at: end.at, account: account === null ? null : name });
 	if (outcome !== "failed") return;
 	const { failed } = end.outcome;
 	const other = sessions.find((id) => id !== account && view.account(id).agent === agent);

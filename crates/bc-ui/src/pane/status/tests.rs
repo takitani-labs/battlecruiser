@@ -17,7 +17,7 @@ fn messages_and_priority() {
         id: TurnId(2),
         by_agent: false,
         at: 0,
-        account: AccountId(1),
+        account: Some(AccountId(1)),
         end: None,
     };
     let retry = Activity::Retrying {
