@@ -71,10 +71,15 @@ impl Rows {
     }
 
     fn result(&mut self, id: &str, parent: &str, call: &str) -> &mut Self {
-        self.user(
+        let content = format!("from {call}");
+        self.row(
             id,
             parent,
-            json!([{"type": "tool_result", "tool_use_id": call, "content": format!("from {call}")}]),
+            json!({
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": content}]},
+                "toolUseResult": content,
+            }),
         )
     }
 
@@ -203,19 +208,65 @@ fn of_two_lines_the_one_goes_on_that_was_written_last() {
 }
 
 #[test]
-fn the_line_that_claude_code_names_goes_on_if_nothing_follows_there() {
+fn the_line_that_claude_code_names_goes_on_unless_the_last_one_goes_on_from_there() {
     assert_eq!(two_lines().leaf("a2").said(), TWO);
     assert_eq!(two_lines().leaf("a3").leaf("a2").said(), TWO);
-    // Something follows, or there is no such row.
-    for id in ["a1", "u2", "gone"] {
-        assert_eq!(two_lines().leaf(id).said(), THREE);
+    assert_eq!(two_lines().leaf("u2").said(), "> one ONE . > two !");
+    // The last line goes on from it, or there is no such row.
+    for id in [json!("u1"), json!("a1"), json!("gone"), Value::Null] {
+        assert_eq!(two_lines().leaf(id.clone()).said(), THREE, "{id}");
     }
+}
+
+#[test]
+fn what_was_written_after_the_name_of_a_line_is_not_lost() {
+    // Claude Code names a result while other calls of the message still run, and was killed later.
+    let calls = || {
+        let mut rows = Rows::default();
+        rows.user("u1", "", "go");
+        rows.call("c1", "u1", "m").call("c2", "c1", "m");
+        rows
+    };
+    let mut rows = calls();
+    rows.result("r1", "c1", "c1").leaf("r1");
+    assert_eq!(rows.said(), "> go [c1] [c2] !");
+    rows.result("r2", "c2", "c2");
+    assert_eq!(rows.said(), "> go [c1] [c2] !");
+    rows.agent("a1", "r2", "both are done");
+    assert_eq!(rows.said(), "> go [c1] [c2] both are done .");
+
+    // The last row can hang behind the call that was named.
+    let mut rows = calls();
+    rows.leaf("c2").result("r1", "c1", "c1");
+    rows.agent("a1", "r1", "one is done");
+    assert_eq!(rows.said(), "> go [c1] one is done [c2] .");
+}
+
+#[test]
+fn a_message_that_was_kept_and_goes_on_is_not_where_the_session_goes_on() {
+    let mut rows = Rows::default();
+    rows.user("u1", "", "one").agent("a1", "u1", "ONE");
+    rows.boundary("b1", "a1", "a1");
+    rows.user("u2", "a1", "two").agent("a2", "u2", "TWO");
+    rows.user("u3", "a2", "three").leaf("u2");
+    rows.user("u4", "a1", "four");
+    assert_eq!(rows.said(), "> one ONE . (compacted) > four !");
+    rows.leaf("u3");
+    let three = "> one ONE . (compacted) > two TWO . > three !";
+    assert_eq!(rows.said(), three);
 }
 
 #[test]
 fn a_person_who_went_back_goes_on_from_there_until_something_new_is_written() {
     assert_eq!(two_lines().rewind("a1").said(), "> one ONE .");
-    assert_eq!(two_lines().rewind("a1").leaf("u2").said(), "> one ONE .");
+    // The same place again, or none, does not undo it.
+    for id in [json!("a1"), Value::Null] {
+        assert_eq!(two_lines().rewind("a1").leaf(id).said(), "> one ONE .");
+    }
+    assert_eq!(two_lines().rewind("gone").said(), THREE);
+    let two = "> one ONE . > two !";
+    assert_eq!(two_lines().rewind("a1").leaf("u2").said(), two);
+    assert_eq!(two_lines().rewind("a1").leaf("a3").said(), THREE);
     assert_eq!(two_lines().rewind("a1").leaf("a2").said(), TWO);
     assert_eq!(two_lines().rewind(Value::Null).said(), "");
     let mut rows = two_lines();
