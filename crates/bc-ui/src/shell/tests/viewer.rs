@@ -295,6 +295,32 @@ fn copy_puts_a_png_on_the_clipboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_copy_goes_on_when_the_person_does(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, thread_of(thread()));
+    let file = Reply::Data(BASE64_STANDARD.encode(png(2)));
+    for (keys, open) in [("escape", false), ("right", true), ("enter", false)] {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(keys.into()));
+        show(cx, 10_002, 0);
+        key(cx, "ctrl-c");
+        key(cx, keys);
+        assert_eq!(app.dialog(cx), open, "{keys}");
+        give(&app, &file, cx);
+        let entry = cx.read_from_clipboard().unwrap().into_entries().next();
+        assert!(
+            matches!(entry, Some(ClipboardEntry::Image(image)) if image.bytes == png(2)),
+            "{keys}"
+        );
+        if open {
+            assert_eq!(viewer(&app, cx, |v| v.copied), None, "it shows another one");
+            key(cx, "left ctrl-c");
+            give(&app, &file, cx);
+            assert_eq!(viewer(&app, cx, |v| v.copied), Some("Copied"));
+            key(cx, "escape");
+        }
+    }
+}
+
+#[gpui::test]
 fn one_that_cannot_be_shown_says_so_and_disturbs_no_other(cx: &mut TestAppContext) {
     let mut albums = thread();
     let refused = "A picture of a kind that cannot be shown (image/svg+xml, 12 KB).";
