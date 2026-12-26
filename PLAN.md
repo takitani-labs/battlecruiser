@@ -21,8 +21,8 @@ Cargo workspace:
 | `bc-proto` | Messages between daemon and clients |
 | `bc-engine` | What the daemon knows about a vendor: how to start a session, and what its lines mean |
 | `bc-engine-claude` | Claude Code over `stream-json` |
-| `bc-engine-codex` | Codex over `app-server` (milestone 2) |
-| `bc-engine-acp` | Any agent that speaks the Agent Client Protocol (milestone 2) |
+| `bc-engine-codex` | Codex over `app-server` |
+| `bc-engine-acp` | Any agent that speaks the Agent Client Protocol |
 | `bc-daemon` | Projects, threads, persistence, agent processes |
 | `bc-ui` | The GPUI client |
 | `bc-e2e` | Tests that run the real programs against a stand-in for the agent |
@@ -30,7 +30,7 @@ Cargo workspace:
 
 ## Milestones
 
-Each milestone ends with something usable. Do them in order. Milestones 0 and 1 have landed and are v0.
+Each milestone ends with something usable. All seven have landed.
 
 | # | Delivers | Done when |
 |---|---|---|
@@ -85,12 +85,9 @@ Importing old sessions, scheduled tasks, workflows, issue trackers, in-app pull 
 - Persistence is SQLite through `rusqlite`.
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Linux and Wayland first. Other platforms only after milestone 6.
+- OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
+- The phone uses a web page that the daemon serves over Tailscale. There is no second native client.
 - Code and docs are in English.
-
-## Open questions
-
-- OpenCode and Muse: do they speak ACP well enough for `bc-engine-acp`, or does each need its own engine? Decide during milestone 2.
-- Remote client for milestone 6: a small web client served by the daemon, or a second native client.
 
 ## Risks
 
