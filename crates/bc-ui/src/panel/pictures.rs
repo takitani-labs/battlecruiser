@@ -2,16 +2,15 @@
 
 mod grid;
 
+use super::listed::{Listed, There};
 use super::{About, Tab, View, make};
 use crate::format::count;
 use crate::keys::{self, context};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store};
-use crate::theme::{HEIGHT, Themed as _};
-use crate::widgets::{Type as _, field, icon, input};
 use gpui::{
-    AnyView, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StyleRefinement, Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    Task, Window, div,
 };
 use gpui_component::input::{InputEvent, InputState};
 pub use grid::Grid;
@@ -37,14 +36,6 @@ pub struct Pictures {
     grid: Entity<Grid>,
     filter: Entity<InputState>,
     _filtered: Subscription,
-}
-
-#[derive(Clone, PartialEq)]
-enum There {
-    Loading,
-    Failed(String),
-    Nothing,
-    Some,
 }
 
 fn says(thread: &Conversation, _: &Store) -> Option<SharedString> {
@@ -166,62 +157,17 @@ impl Pictures {
         cx.notify();
     }
 
-    /// The field and what it leaves, or why there is nothing.
     fn page(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let p = cx.palette();
-        let words = |text: SharedString| {
-            div()
-                .px(px(20.))
-                .pt(px(16.))
-                .t13()
-                .text_color(p.text_2)
-                .child(text)
+        let listed = Listed {
+            there: &self.there,
+            waits: self.wait.is_some(),
+            nothing: "This thread has no pictures. Those that its agent looks at and those that you send are shown here.",
+            no_one: "No picture",
+            filter: &self.filter,
+            count: self.grid.read(cx).count(),
+            list: self.grid.clone().into(),
         };
-        let page = div().flex_1().min_h_0().flex().flex_col();
-        match &self.there {
-            There::Loading if self.wait.is_some() => return page,
-            There::Loading => return page.child(words("Loading the conversation".into())),
-            There::Failed(why) => return page.child(words(why.clone().into())),
-            There::Nothing => {
-                let nothing = "This thread has no pictures. Those that its agent looks at and those that you send are shown here.";
-                return page.child(words(nothing.into()));
-            }
-            There::Some => {}
-        }
-        let query = self.filter.read(cx).value();
-        let (shown, all) = self.grid.read(cx).count();
-        let filter = field(self.filter.focus_handle(cx).is_focused(window), cx)
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .h(px(HEIGHT))
-            .px(px(8.))
-            .bg(p.display)
-            .child(icon("icons/search.svg", 16., p.text_3))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(input(&self.filter, false, cx).t13()),
-            )
-            .when(!query.is_empty(), |d| {
-                let of = format!("{} of {}", count(shown as u64), count(all as u64));
-                d.child(
-                    div()
-                        .flex_none()
-                        .t12()
-                        .figures()
-                        .text_color(p.text_2)
-                        .child(of),
-                )
-            });
-        page.child(div().flex_none().px(px(12.)).py(px(8.)).child(filter))
-            .map(|d| match shown {
-                0 => d.child(words(format!("No picture matches \"{query}\".").into())),
-                _ => d.child(div().flex_1().min_h_0().child(
-                    AnyView::from(self.grid.clone()).cached(StyleRefinement::default().size_full()),
-                )),
-            })
+        listed.draw(window, cx)
     }
 }
 
