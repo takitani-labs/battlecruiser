@@ -136,7 +136,13 @@ impl Transcript {
             // An answer marks a choice, and the text keeps its length.
             let question =
                 matches!(&item.content, Content::Tool(t) if t.kind == ToolKind::Question);
-            let failed = matches!(result, Some(Err(_)));
+            let is_lost =
+                |body: &Body| body.gone && body.lines == 0 && item.status != Status::Running;
+            let failed = match result {
+                Some(Ok(body)) => is_lost(body),
+                Some(Err(_)) => true,
+                None => false,
+            };
             let old = match event {
                 ConversationEvent::Reset => question || failed,
                 // The daemon may have kept it meanwhile.

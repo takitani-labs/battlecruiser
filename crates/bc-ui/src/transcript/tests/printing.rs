@@ -343,6 +343,44 @@ fn after_the_end_it_shows_what_was_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_output_that_nobody_could_read_is_lost_and_not_empty(cx: &mut TestAppContext) {
+    let gone = |text: String| {
+        ServerMsg::Printed(Printed {
+            of: OF,
+            before: 0,
+            keep: 0,
+            text,
+            gone: true,
+        })
+    };
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(gone(String::new()), cx);
+    assert_eq!(f.shows(cx), ["There is no output to read now."]);
+    f.asked();
+    // The daemon looks for it once more meanwhile.
+    for why in ["The output is still only in b1", "The output is lost."] {
+        f.push(change(vec![], vec![over(0, 0)], vec![]), cx);
+        let mut calls = std::iter::from_fn(|| (!f.sent.is_empty()).then(|| next_call(&f.sent)));
+        let (id, _) = calls.find(|(_, call)| *call == OUTPUT).unwrap();
+        let error = CallError {
+            code: ErrorCode::NotFound,
+            message: why.into(),
+        };
+        f.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
+        cx.run_until_parked();
+        assert_eq!(f.shows(cx), [why]);
+    }
+
+    // What somebody has read of it stays.
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(gone(lines(0..3)), cx);
+    f.asked();
+    f.push(change(vec![], vec![over(0, 0)], vec![]), cx);
+    assert_eq!(f.shows(cx).len(), 3);
+    assert_eq!(f.asked(), [Call::Unfollow(OF)]);
+}
+
+#[gpui::test]
 fn who_reads_above_the_end_keeps_that_text_when_it_is_over(cx: &mut TestAppContext) {
     let (f, cx) = Fixture::opened(cx, printing());
     f.push(printed(0, 0, lines(0..3000)), cx);
