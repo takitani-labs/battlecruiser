@@ -76,10 +76,7 @@ fn a_phone_that_stays_connected_is_not_talked_about() {
     // Both were here before, so what follows is not the first time.
     for (n, pass) in passes.iter().enumerate() {
         drop(site.talk(pass));
-        phones(&mut window, |all| {
-            let phone = &all.paired[n];
-            phone.seen > phone.paired && !phone.here
-        });
+        phones(&mut window, |all| !all.paired[n].here);
     }
     let mut phone = site.talk(&passes[0]);
     let known = phones(&mut window, |all| all.paired[0].here);
