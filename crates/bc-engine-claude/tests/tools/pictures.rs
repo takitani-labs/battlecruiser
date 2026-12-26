@@ -157,7 +157,7 @@ fn older(saved: &mut Value, gone: &mut usize) {
     match saved {
         Value::Object(fields) => {
             let is_call = fields.contains_key("parts");
-            for name in ["picture", "file"] {
+            for name in ["picture", "reads"] {
                 if (name == "picture" || is_call) && fields.remove(name).is_some() {
                     *gone += 1;
                 }
@@ -178,7 +178,7 @@ fn calls_that_began_in_a_build_without_pictures_end_with_theirs() {
     feed(wire.as_mut(), call("Bash", "bash", command));
     let (mut saved, mut gone) = (wire.save().unwrap(), 0);
     older(&mut saved, &mut gone);
-    assert_eq!(gone, 3, "the file of both calls, and the picture of a part");
+    assert_eq!(gone, 3, "what both calls read, and the picture of a part");
     let mut wire = Claude.restore(saved).unwrap();
     for (id, words) in [("read", vec!["AAAA"]), ("bash", vec!["cat shot", "AAAA"])] {
         let block =

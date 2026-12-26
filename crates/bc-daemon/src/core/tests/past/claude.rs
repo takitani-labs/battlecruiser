@@ -22,7 +22,8 @@ fn seen(c: &Core, thread: ThreadId) -> Seen {
     let turn = |id| page.turns.iter().position(|t| t.id == id).unwrap();
     let item = |i: &Item| {
         let bodies = (0..i.parts.len()).map(|n| {
-            let body = db::body(&c.db, i.id, n as u32).unwrap().unwrap();
+            // What a command wrote into a file is read later, and not here.
+            let body = db::body(&c.db, i.id, n as u32).unwrap().unwrap_or_default();
             format!("{:?} {body}", i.parts[n])
         });
         let mut content = i.content.clone();

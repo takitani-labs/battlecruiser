@@ -37,8 +37,11 @@ enum Last {
 
 impl Replay {
     pub fn new(paths: Paths) -> Self {
+        // Where the session wrote what its commands printed, if that is still where this program would write it.
+        let mut tasks = Tasks::new(&vec![]);
+        tasks.works_in(&paths.cwd.to_string_lossy());
         Self {
-            wire: Wire::new(paths, Tasks::default(), String::new()),
+            wire: Wire::new(paths, tasks, String::new()),
             cx: Cx::default(),
             out: VecDeque::new(),
             at: 0,
@@ -137,7 +140,7 @@ impl Replay {
             .iter()
             .find(|b| b["type"] == "tool_result")
             .map_or(&Value::Null, |block| &block["tool_use_id"]);
-        self.started(call, &data);
+        self.started(call, &data, &row["sessionId"]);
 
         let mut ended = take(&mut row, "toolCallEnded");
         let mut decision = take(&mut row, "permissionDecision");
@@ -169,7 +172,7 @@ impl Replay {
     }
 
     /// The stream says what a call started before it has a result, and the file says it only there.
-    fn started(&mut self, call: &Value, data: &Value) {
+    fn started(&mut self, call: &Value, data: &Value, session: &Value) {
         let launched = data["status"] == "async_launched" || data.get("persistent").is_some();
         let resumed = nonempty(&data["resumedAgentId"]);
         let task = nonempty(&data["backgroundTaskId"])
@@ -183,13 +186,15 @@ impl Replay {
             self.wire.calls.tasks.insert(task.into());
         }
         let skill = data["status"] == "forked";
+        let shell = !data["backgroundTaskId"].is_null() || data.get("persistent").is_some();
         let name = format!("/{}", string(data, "commandName"));
         let frame = json!({
             "type": "system",
             "subtype": "task_started",
             "task_id": task,
             "tool_use_id": call,
-            "task_type": if skill { "local_agent" } else { "" },
+            "task_type": if skill { "local_agent" } else if shell { "local_bash" } else { "" },
+            "session_id": session,
             "description": if skill { &name } else { "" },
             "prompt": if skill { &name } else { "" },
             "subagent_type": data["agentType"],

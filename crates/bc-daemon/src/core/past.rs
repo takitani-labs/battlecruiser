@@ -190,7 +190,7 @@ impl Run {
             }
             Event::TurnEnded(outcome) => self.end(c, outcome),
             Event::Item { .. } | Event::Append { .. } | Event::Removed(_) => self.event(c, event),
-            Event::Progress { .. } => self.event(c, event),
+            Event::Progress { .. } | Event::LeftRunning { .. } => self.event(c, event),
             // What else went on is long over.
             _ => Ok(()),
         }

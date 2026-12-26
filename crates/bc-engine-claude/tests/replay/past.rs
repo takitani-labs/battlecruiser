@@ -283,7 +283,9 @@ fn check(events: &[(Millis, Event)], what: &str) {
                 assert!(parent.is_none_or(|p| running.contains_key(&p)), "{what}");
                 running.insert(*key, *status == Status::Running);
             }
-            Event::Progress { key, .. } => assert!(running.contains_key(key), "{what}"),
+            Event::Progress { key, .. } | Event::LeftRunning { key, .. } => {
+                assert!(running.contains_key(key), "{what}")
+            }
             other => panic!("{what}: {other:?}"),
         }
     }

@@ -33,7 +33,11 @@ fn turn(db: &Connection, id: i64, by_agent: bool) {
 
 #[test]
 fn an_upgrade_lists_what_people_sent_before() {
-    for version in 7..VERSION {
+    let albums = crate::db::MIGRATIONS
+        .iter()
+        .position(|sql| sql.contains("ADD COLUMN album"))
+        .unwrap();
+    for version in 7..=albums {
         upgrade(version);
     }
 }
