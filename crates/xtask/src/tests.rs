@@ -27,6 +27,7 @@ fn the_defaults_are_those_of_the_budgets() {
         "scroll:120:300:300:-240",
         "scroll:120:300:300:240",
         "scroll:600:300:300:160",
+        "scroll:1300:300:300:160",
     ] {
         assert!(
             script.split(',').any(|s| s == step),

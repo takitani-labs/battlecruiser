@@ -3,8 +3,12 @@ use gpui::{TestAppContext, VisualTestContext};
 use sha2::{Digest as _, Sha256};
 
 pub(crate) fn png(n: u8) -> Vec<u8> {
+    png_of(80, 40, n)
+}
+
+pub(crate) fn png_of(width: u32, height: u32, n: u8) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let image = image::RgbImage::from_pixel(80, 40, image::Rgb([n, 40, 30]));
+    let image = image::RgbImage::from_pixel(width, height, image::Rgb([n, 40, 30]));
     image
         .write_with_encoder(image::codecs::png::PngEncoder::new(&mut bytes))
         .unwrap();

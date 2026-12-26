@@ -5,7 +5,7 @@ use super::shortcuts::ONE;
 use super::*;
 use crate::panel::Tab;
 use crate::panel::pictures::Pictures;
-use crate::previews::tests::{photo, png};
+use crate::previews::tests::{photo, png, png_of};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::{
     Album, Albums, Content, End, Heading, Item, ItemId, Look, Outcome, Part, Picture, PictureId,
@@ -214,6 +214,22 @@ fn it_has_a_group_for_each_message_and_opens_at_the_end(cx: &mut TestAppContext)
             assert!(tile.left() >= panel.left() && tile.right() <= panel.right());
         }
     }
+}
+
+#[gpui::test]
+fn a_picture_of_any_shape_is_whole_in_its_tile(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, many(1, 1));
+    let (id, _) = next_call(&app.sent);
+    let file = BASE64_STANDARD.encode(png_of(60, 90, 1));
+    app.reply(id, Reply::Data(file), cx);
+    let tile = place(cx, "tile 2 0").unwrap();
+    let image = place(cx, "image").unwrap();
+    assert_eq!(
+        (image.origin, image.size.width),
+        (tile.origin, tile.size.width)
+    );
+    // Its name and its time stand below.
+    assert!(image.bottom() <= tile.bottom() - px(32.));
 }
 
 #[gpui::test]
@@ -453,18 +469,21 @@ fn nothing_is_drawn_while_nothing_changes_and_nothing_is_read_unseen(cx: &mut Te
 
 #[gpui::test]
 fn a_tile_that_cannot_be_shown_says_why(cx: &mut TestAppContext) {
-    let gone = Look {
-        kept: Err("The file is no longer there.".into()),
-        file: Some("/tmp/gone.png".into()),
+    let large = "The picture has more than 20 MB, which is the most that is kept.";
+    let huge = Look {
+        kept: Err(large.into()),
+        file: Some("/tmp/huge.png".into()),
         original: None,
     };
     let t = thread_of(vec![album(
         1,
         1,
-        vec![gone, photo(1).into(), photo(2).into()],
+        vec![huge, photo(1).into(), photo(2).into()],
     )]);
     let (app, cx) = open(cx, WIDE, t);
-    assert!(place(cx, "words The file is no longer there.").is_some());
+    let tile = place(cx, format!("tile {} 0", STEP + 2)).unwrap();
+    let words = place(cx, format!("words {large}")).unwrap();
+    assert!(tile.left() < words.left() && words.right() < tile.right());
     let (id, _) = app.call();
     let error = bc_proto::CallError {
         code: bc_proto::ErrorCode::NotFound,
@@ -481,7 +500,7 @@ fn a_tile_that_cannot_be_shown_says_why(cx: &mut TestAppContext) {
         assert!(place(cx, format!("words {why}")).is_some(), "{why}");
     }
     key(cx, "home enter");
-    assert!(place(cx, "words The file is no longer there.").is_some());
+    assert!(place(cx, format!("words {large}")).is_some());
     assert!(app.sent.is_empty());
 }
 

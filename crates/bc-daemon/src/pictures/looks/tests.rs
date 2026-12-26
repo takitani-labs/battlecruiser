@@ -279,7 +279,7 @@ fn only_a_file_is_opened_whatever_an_agent_names() {
     assert!(words.starts_with("A picture of a kind"), "{words}");
     let secret = store.path("secret.png");
     fs::write(&secret, png(1, 1)).unwrap();
-    fs::set_permissions(&secret, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o0)).unwrap();
     if unsafe { libc::geteuid() } != 0 {
         let words = store.why(NewPicture::Named(secret));
         assert!(words.starts_with("The file can't be read: Permission denied"));

@@ -413,7 +413,9 @@ impl Grid {
             .cursor_pointer()
             .when(own, |d| d.bg(p.panel))
             .hover(|s| s.bg(p.fill))
-            .when(marked, |d| d.shadow(vec![ring(p.focus, 2., false)]))
+            .when(marked, |d| {
+                d.bg(p.selected).shadow(vec![ring(p.focus, 2., false)])
+            })
             .on_click(cx.listener(move |this, _, window, cx| this.open(Some(shown), window, cx)))
             .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
             .child(

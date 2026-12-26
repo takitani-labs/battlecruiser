@@ -613,7 +613,7 @@ pub struct Conversation {
 pub(crate) enum Loaded {
     /// Also after the connection is lost before the answer.
     Not,
-    Ready(Transcript),
+    Ready(Box<Transcript>),
     Failed(CallError),
 }
 
@@ -688,7 +688,7 @@ impl Conversation {
     }
 
     fn opened(&mut self, result: Result<Transcript, CallError>, cx: &mut Context<Self>) {
-        self.loaded = result.map_or_else(Loaded::Failed, Loaded::Ready);
+        self.loaded = result.map_or_else(Loaded::Failed, |t| Loaded::Ready(t.into()));
         self.asked_older = false;
         self.missing = None;
         self.tell(ConversationEvent::Reset, cx);

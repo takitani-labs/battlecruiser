@@ -224,7 +224,7 @@ impl Shell {
             button("show row", "Show row".into(), "Enter")
                 .on_click(cx.listener(|s, _, window, cx| s.show_row(window, cx)))
         });
-        let copy = shot.look.kept.is_ok().then(|| {
+        let copy = viewer.has_picture().then(|| {
             let label = viewer.copied.unwrap_or("Copy");
             button("copy picture", label.into(), "Ctrl+C")
                 .on_click(cx.listener(|s, _, _, cx| s.copy_picture(cx)))

@@ -11,8 +11,9 @@ const ROOM: f32 = 960.;
 /// What the conversation keeps, and the least and the first width of the panel.
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 360.;
-/// In a narrower one only the tab in sight has its name.
 pub(super) const FIRST: f32 = 540.;
+/// In a narrower one only the tab in sight has its name.
+const NAMES: f32 = 620.;
 /// The height of the row of tabs.
 const TABS: f32 = HEIGHT + 8.;
 
@@ -244,7 +245,7 @@ impl Shell {
     pub(super) fn tab_row(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let shown = self.panel.about()?;
         let room = self.beside(window).unwrap_or(window.viewport_size().width);
-        let names = room >= px(FIRST);
+        let names = room >= px(NAMES);
         let p = cx.palette();
         let tabs = self.panel.tabs().map(|(about, says)| {
             let named = names || about.tab == shown.tab;

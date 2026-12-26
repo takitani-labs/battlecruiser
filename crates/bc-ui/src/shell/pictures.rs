@@ -94,8 +94,13 @@ impl Viewer {
         Some(large_size(width, height, space.0, space.1))
     }
 
+    /// Also while it is on its way.
+    fn has_picture(&self) -> bool {
+        self.shot().look.kept.is_ok() && self.trouble.is_none()
+    }
+
     fn can_zoom(&self, space: (u32, u32)) -> bool {
-        self.whole(space) != self.size()
+        self.has_picture() && self.whole(space) != self.size()
     }
 
     fn is_real(&self, space: (u32, u32)) -> bool {
@@ -434,7 +439,7 @@ impl Shell {
         else {
             return;
         };
-        let Some(photo) = viewer.photo() else {
+        let Some(photo) = viewer.photo().filter(|_| viewer.has_picture()) else {
             return;
         };
         let path = viewer.shot().look.file.clone();

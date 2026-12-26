@@ -124,6 +124,7 @@ pub fn words(why: impl Into<SharedString>, cx: &App) -> Div {
         .child(
             div()
                 .debug_selector(move || format!("words {name}"))
+                .w_full()
                 .text_center()
                 .child(why),
         )
@@ -203,8 +204,10 @@ impl Previews {
         let id = photo.picture.id;
         let drawn = self.drawn[view as usize].clone();
         let p = cx.palette();
+        // In a box that is not flex, the height of an image follows from its width.
         let area = div()
             .relative()
+            .flex()
             .size_full()
             .overflow_hidden()
             .bg(p.well)
@@ -219,6 +222,7 @@ impl Previews {
         match self.entries.get(&id).map(|e| &e.state) {
             Some(State::Ready(image)) => area.child(
                 img(image.clone())
+                    .debug_selector(|| "image".into())
                     .size_full()
                     .object_fit(fit)
                     .when(!matches!(view, View::Dialog), |i| i.rounded(px(CONTROL))),

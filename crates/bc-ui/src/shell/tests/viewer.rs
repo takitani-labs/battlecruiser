@@ -302,6 +302,9 @@ fn one_that_cannot_be_shown_says_so_and_disturbs_no_other(cx: &mut TestAppContex
         cx.run_until_parked();
     }
     assert!(place(cx, format!("words {gone}")).is_some());
+    for name in ["zoom", "copy picture"] {
+        assert!(place(cx, name).is_none(), "{name}");
+    }
     key(cx, "left");
     give(&app, &Reply::Data(BASE64_STANDARD.encode(png(2))), cx);
     assert_eq!(drawn(&app, cx), Some(80));
