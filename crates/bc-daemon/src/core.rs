@@ -2,6 +2,7 @@ mod calls;
 mod handover;
 mod items;
 mod messages;
+pub mod past;
 pub mod phones;
 mod run;
 mod subagents;
@@ -47,6 +48,8 @@ pub enum Input {
     /// The shell of the thread has started one, or has the terminal for itself again.
     Program(ThreadId, bool),
     Phone(phones::AtDoor),
+    /// Of the session that somebody continues.
+    Past(String, past::News),
     Tick,
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
@@ -60,6 +63,7 @@ pub struct Start {
     pub home: String,
     pub cwd: String,
     pub resume: Option<String>,
+    pub copy_of: Option<String>,
     pub config: Config,
     pub first_model: Option<String>,
     pub worktree: Option<Worktree>,
@@ -90,6 +94,9 @@ pub enum Out {
     Control(ThreadId, Control),
     List(Token, String),
     Recent(Token, Homes),
+    /// Those that threads have, and the homes of the accounts.
+    Sessions(Token, HashSet<String>, HashSet<PathBuf>),
+    Continue(String),
     Add(Token, String),
     Keep {
         token: Token,
@@ -126,6 +133,7 @@ pub struct Core {
     clients: HashMap<Client, ClientState>,
     active: HashMap<ThreadId, Run>,
     starting: HashMap<RequestId, worktree::Starting>,
+    arriving: HashMap<String, past::Arriving>,
     next: i64,
     reserved: i64,
     now: Millis,
@@ -164,7 +172,7 @@ struct Run {
     rest: State,
     /// When something last happened here.
     touched: Millis,
-    last: Option<(TurnId, AccountId)>,
+    last: Option<(TurnId, Option<AccountId>)>,
     turn: Option<Turn>,
     begun: bool,
     process: Process,
@@ -200,6 +208,7 @@ impl Core {
             clients: HashMap::new(),
             active: HashMap::new(),
             starting: HashMap::new(),
+            arriving: HashMap::new(),
             next: reserved,
             reserved,
             now,
@@ -333,6 +342,7 @@ impl Core {
             Input::Hello(id, _) => self.refuse(id),
             Input::Gone(id) => self.gone(id)?,
             Input::Phone(news) => self.at_door(news)?,
+            Input::Past(session, news) => self.news(session, news)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
             Input::Project(token, result) if self.accept(token) => self.project(token, result)?,

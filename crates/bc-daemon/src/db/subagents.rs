@@ -123,11 +123,16 @@ pub fn turn_inside(db: &Connection, thread: ThreadId, call: &Item) -> Result<Tur
     };
     let account = db
         .prepare_cached(
-            "SELECT coalesce(
-                (SELECT account FROM turns WHERE thread=?1 AND id<?2 ORDER BY id DESC LIMIT 1),
-                (SELECT account FROM threads WHERE id=?1))",
+            "SELECT account FROM turns WHERE thread=? AND id<? ORDER BY id DESC LIMIT 1",
         )?
-        .query_row([thread.0, call.id.0], |r| r.get(0).map(AccountId))?;
+        .query_row([thread.0, call.id.0], |r| {
+            Ok(r.get::<_, Option<_>>(0)?.map(AccountId))
+        })
+        .optional()?;
+    let account = match account {
+        Some(account) => account,
+        None => super::thread(db, thread)?.map(|t| t.config.account),
+    };
     Ok(Turn {
         id: TurnId(call.id.0),
         account,

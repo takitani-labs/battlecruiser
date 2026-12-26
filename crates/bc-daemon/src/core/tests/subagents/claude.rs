@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::fmt::Write;
 use std::{fs, path::Path};
 
-fn wire() -> Box<dyn Protocol> {
+pub fn wire() -> Box<dyn Protocol> {
     let spec = Spec {
         home: "/home/dev/.claude-profiles/work".into(),
         cwd: "/home/dev/demo".into(),
@@ -25,7 +25,7 @@ fn wire() -> Box<dyn Protocol> {
     Claude.session(spec).unwrap().protocol
 }
 
-fn command(input: &Value) -> Option<Command> {
+pub fn command(input: &Value) -> Option<Command> {
     if input["request"]["subtype"] == "interrupt" {
         return Some(Command::Interrupt);
     }

@@ -9,6 +9,7 @@ use bc_engine::{Cx, Event, Key, list, nonempty, rows::Paths, string};
 use bc_proto::{Content, Millis, Notice, Status, ToolKind};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) struct Replay {
     wire: Wire,
@@ -21,9 +22,11 @@ pub(crate) struct Replay {
     compaction: Option<(Millis, Value)>,
     /// What runs in the background.
     tasks: BTreeSet<String>,
-    calls: HashMap<String, u32>,
+    /// How many calls a subagent made, if the file says it.
+    calls: HashMap<Key, u32>,
     /// The subagents that say already that nothing of their work is here.
     unread: HashSet<Key>,
+    told: bool,
 }
 
 /// What the running turn did last.
@@ -45,6 +48,7 @@ impl Replay {
             tasks: BTreeSet::new(),
             calls: HashMap::new(),
             unread: HashSet::new(),
+            told: false,
         }
     }
 
@@ -64,13 +68,20 @@ impl Replay {
         }
     }
 
-    /// Nothing runs any more.
+    /// Nothing runs any more, and what comes now is not in the file.
     pub fn end(&mut self) {
         self.close();
         self.compacted(Millis::MAX);
         self.tasks.clear();
         self.running();
         self.flush(self.at);
+        if self.told {
+            let here =
+                "Continued here from a session of Claude Code. That session is left as it was.";
+            self.said(here.into());
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            self.flush(now.map_or(0, |now| now.as_millis() as Millis));
+        }
     }
 
     fn agent(&mut self, mut row: Value, at: Millis) {
@@ -195,15 +206,19 @@ impl Replay {
         let Some(calls) = calls.and_then(|n| u32::try_from(n).ok()) else {
             return;
         };
-        let sum = self.calls.entry(task.into()).or_default();
-        *sum = sum.saturating_add(calls);
         if let Some(key) = self.wire.calls.agent(task) {
-            self.cx.events.push(Event::Progress {
-                key,
-                calls: *sum,
-                line: String::new(),
-            });
+            let sum = self.calls.entry(key).or_default();
+            *sum = sum.saturating_add(calls);
+            self.made(key);
         }
+    }
+
+    fn made(&mut self, key: Key) {
+        self.cx.events.push(Event::Progress {
+            key,
+            calls: self.calls.get(&key).copied().unwrap_or_default(),
+            line: "Its work was not read".into(),
+        });
     }
 
     fn running(&mut self) {
@@ -433,6 +448,7 @@ impl Replay {
                 _ => None,
             };
             self.out.push_back((at, event));
+            self.told = true;
             if let Some(key) = over
                 && self.unread.insert(key)
             {
@@ -441,6 +457,7 @@ impl Replay {
                     text: "What this subagent did is in the old session and was not read.".into(),
                 };
                 self.wire.blocks.notice(Some(key), notice, &mut self.cx);
+                self.made(key);
                 let own = std::mem::take(&mut self.cx.events);
                 self.out.extend(own.into_iter().map(|event| (at, event)));
             }

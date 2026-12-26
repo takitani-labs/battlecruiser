@@ -325,6 +325,8 @@ impl Core {
                 self.out.push(Out::Recent(token, self.homes()?));
                 return Ok(());
             }
+            Call::Sessions => return self.sessions(token),
+            Call::Continue { session } => return self.continue_session(token, session),
             Call::AddProject { path } => {
                 self.out.push(Out::Add(token, path));
                 return Ok(());
@@ -395,7 +397,10 @@ impl Core {
     pub(super) fn exists(&self, place: Place) -> Sql<bool> {
         let (sql, id) = match place {
             Place::Thread(t) if self.active.contains_key(&t) => return Ok(true),
-            Place::Thread(t) => ("SELECT EXISTS(SELECT 1 FROM threads WHERE id=?)", t.0),
+            Place::Thread(t) => (
+                "SELECT EXISTS(SELECT 1 FROM threads WHERE id=? AND NOT arriving)",
+                t.0,
+            ),
             Place::NewIn(p) => ("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)", p.0),
         };
         self.db.prepare_cached(sql)?.query_row([id], |r| r.get(0))
@@ -430,24 +435,29 @@ impl Core {
         result: Result<(String, String), CallError>,
     ) -> Sql<()> {
         match result {
-            Ok((path, name)) => {
-                let new = self.db.execute(
-                    "INSERT INTO projects(path,name) VALUES(?,?) ON CONFLICT(path) DO NOTHING",
-                    params![path, name],
-                )?;
-                let id = ProjectId(self.db.query_row(
-                    "SELECT id FROM projects WHERE path=?",
-                    [path],
-                    |r| r.get(0),
-                )?);
-                if new != 0 {
-                    self.push_project(id)?;
-                }
+            Ok(found) => {
+                let id = self.add_project(found)?;
                 self.reply(token, Ok(Reply::Project(id)));
             }
             Err(e) => self.reply(token, Err(e)),
         }
         Ok(())
+    }
+
+    pub(super) fn add_project(&mut self, (path, name): (String, String)) -> Sql<ProjectId> {
+        let new = self.db.execute(
+            "INSERT INTO projects(path,name) VALUES(?,?) ON CONFLICT(path) DO NOTHING",
+            params![path, name],
+        )?;
+        let id = self
+            .db
+            .query_row("SELECT id FROM projects WHERE path=?", [path], |r| {
+                r.get(0).map(ProjectId)
+            })?;
+        if new != 0 {
+            self.push_project(id)?;
+        }
+        Ok(id)
     }
 
     /// Replaces the draft that the client knew. One with another prompt stays and is returned.

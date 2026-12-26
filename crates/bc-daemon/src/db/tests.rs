@@ -291,8 +291,8 @@ fn an_upgrade_is_known_before_it_happens() {
 
 #[test]
 fn only_an_upgrade_with_accounts_enables_search() {
-    assert_eq!(VERSION, 8);
-    for version in 1..VERSION {
+    // The eighth asks for the choice.
+    for version in 1..8 {
         for used in [false, true] {
             let mut db = Connection::open_in_memory().unwrap();
             migrate(&mut db, 0, version).unwrap();

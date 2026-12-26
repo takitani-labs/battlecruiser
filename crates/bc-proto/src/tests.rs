@@ -79,7 +79,7 @@ fn a_change_to_a_turn_that_is_not_loaded_is_not_shown() {
 fn a_turn_that_is_there_changes_also_when_its_first_items_are_not_loaded() {
     let turn = |id, end| Turn {
         id: TurnId(id),
-        account: AccountId(1),
+        account: Some(AccountId(1)),
         by_agent: false,
         at: 0,
         end,
@@ -306,7 +306,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 7);
+    assert_eq!(PROTO, 8);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

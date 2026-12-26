@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/worktree.sql"),
     include_str!("db/drafts.sql"),
     include_str!("db/setup.sql"),
+    include_str!("db/continue.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -130,6 +131,14 @@ pub fn migrate(db: &mut Connection, from: usize, to: usize) -> Result<()> {
 pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()> {
     let but = json(&but)?;
     let tx = db.transaction()?;
+    for of in [
+        "items WHERE thread",
+        "turns WHERE thread",
+        "threads WHERE id",
+    ] {
+        let half = "SELECT id FROM threads WHERE arriving";
+        tx.execute(&format!("DELETE FROM {of} IN ({half})"), [])?;
+    }
     tx.execute(
         "UPDATE items SET ended=?1,status=?2 WHERE ended IS NULL
                 AND thread NOT IN (SELECT value FROM json_each(?3))",
@@ -202,7 +211,8 @@ pub fn store_account(db: &Connection, a: &Account) -> Result<()> {
 pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> {
     db.prepare_cached(
         "SELECT p.id,p.path,p.name,t.account,t.model,t.effort FROM projects p
-      LEFT JOIN threads t ON t.id=(SELECT max(id) FROM threads WHERE project=p.id)
+      LEFT JOIN threads t ON t.id=(
+        SELECT max(id) FROM threads WHERE project=p.id AND NOT arriving)
       WHERE ?1 IS NULL OR p.id=?1",
     )?
     .query_map([id.map(|i| i.0)], |r| {
@@ -245,7 +255,9 @@ fn row(r: &Row<'_>) -> Result<Thread> {
 const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
-    db.prepare_cached(ROWS)?.query_map([], row)?.collect()
+    db.prepare_cached(&format!("{ROWS} WHERE NOT arriving"))?
+        .query_map([], row)?
+        .collect()
 }
 
 pub fn thread(db: &Connection, id: ThreadId) -> Result<Option<Thread>> {

@@ -16,6 +16,7 @@ pub mod phone;
 mod pictures;
 mod process;
 mod recent;
+mod sessions;
 mod socket;
 mod terminal;
 mod worktree;

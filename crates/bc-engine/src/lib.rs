@@ -43,7 +43,8 @@ pub trait Engine: Send + Sync {
         vec![]
     }
 
-    /// One of those from its beginning, as the agent would have told it. In the end nothing runs or is open.
+    /// One of those from its beginning, as the agent would have told it, and that it goes on somewhere else now. In the end
+    /// nothing runs or is open. Nothing at all if nobody said anything.
     fn tell(&self, _person: &Path, _id: &str) -> io::Result<Option<(Past, Told)>> {
         Ok(None)
     }

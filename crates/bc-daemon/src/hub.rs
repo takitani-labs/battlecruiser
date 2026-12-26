@@ -1,16 +1,16 @@
 use crate::SCRATCH;
 use crate::agent::End;
-use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token};
+use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token, error, past::News};
 use crate::handover::{Fd, HandOver};
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
-use crate::{agent, db, folders, phone, recent, socket};
+use crate::{agent, db, folders, phone, recent, sessions, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, CallError, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply, ServerMsg,
-    ThreadId, encode, home,
+    Account, AccountId, CallError, ErrorCode, Failure, MAX_CALL_BYTES, Millis, PROTO, Reply,
+    ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -352,6 +352,30 @@ impl Hub {
                 let found = person().map(|person| recent::recent(&person, &homes));
                 Ok(Reply::Recent(found.unwrap_or_default()))
             }),
+            Out::Sessions(token, taken, homes) => {
+                let engines = self.engines.clone();
+                self.answer(token, move || {
+                    let found = person().map(|p| sessions::list(&engines, &p, &taken, &homes));
+                    Ok(Reply::Sessions(found.unwrap_or_default()))
+                })
+            }
+            Out::Continue(id) => {
+                let (engines, tx) = (self.engines.clone(), self.tx.clone());
+                self.rt.spawn(async move {
+                    let (hub, session) = (tx.clone(), id.clone());
+                    let read = tokio::task::spawn_blocking(move || {
+                        let person = person().unwrap_or_else(|| "/".into());
+                        sessions::read(&engines, &person, &session, |news| {
+                            let _ = hub.blocking_send(Input::Past(session.clone(), news).into());
+                        })
+                    });
+                    // What an engine makes of a file can panic.
+                    let over = read.await.unwrap_or(Some(Err(error(ErrorCode::Internal))));
+                    if let Some(over) = over {
+                        let _ = tx.send(Input::Past(id, News::Over(over)).into()).await;
+                    }
+                });
+            }
             Out::Keep {
                 token,
                 data,

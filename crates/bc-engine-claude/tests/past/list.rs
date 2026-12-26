@@ -279,7 +279,7 @@ fn a_session_is_found_by_its_id_and_nothing_else_is() {
     let tell = |id: &str| Claude.tell(person.0.path(), id).unwrap();
     let (past, told) = tell(&id(1)).unwrap();
     assert_eq!(past, person.list()[0]);
-    assert_eq!(told.count(), 4);
+    assert_eq!(told.count(), 5);
     let path = format!("../-home-dev-demo/{}", id(1));
     for id in [
         &id(2),

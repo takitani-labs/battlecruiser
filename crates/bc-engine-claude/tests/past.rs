@@ -135,7 +135,23 @@ fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{ID}.jsonl")), file).unwrap();
     let told = Claude.tell(person.path(), ID).unwrap();
-    told.map_or(vec![], |(_, told)| told.collect())
+    before_the_end(told.map_or(vec![], |(_, told)| told.collect()))
+}
+
+/// What is told of the file, without the last words, which say that it goes on somewhere else.
+fn before_the_end(mut told: Vec<(Millis, Event)>) -> Vec<(Millis, Event)> {
+    if let Some((_, last)) = told.pop() {
+        let Event::Item {
+            parent: None,
+            content: Content::Notice(Notice::Said { text, .. }),
+            ..
+        } = last
+        else {
+            panic!("{last:?}");
+        };
+        assert!(text.starts_with("Continued here"), "{text}");
+    }
+    told
 }
 
 fn said(events: &[(Millis, Event)]) -> String {
