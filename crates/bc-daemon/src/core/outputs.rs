@@ -85,8 +85,7 @@ impl Core {
     }
 
     pub(super) fn follow(&mut self, client: Client, of: Follow) -> Sql<()> {
-        let item = db::item(&self.db, of.item)?;
-        if let Some(item) = item.filter(|item| item.status == Status::Running) {
+        if let Some(item) = db::item(&self.db, of.item)? {
             let follows = &mut self.clients.entry(client).or_default().follows;
             follows.insert(of, None);
             self.show_output(&item);
