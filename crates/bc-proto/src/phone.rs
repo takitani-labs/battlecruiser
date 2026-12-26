@@ -58,7 +58,7 @@ pub struct Phone {
     /// What it said it is, as in "iPhone".
     pub name: String,
     pub paired: Millis,
-    /// When it was last connected. The same as `paired`: never, so it may not know that it is paired.
+    /// When it was last connected, or since when it is. The same as `paired`: never, so it may not know that it is paired.
     pub seen: Millis,
     /// It is connected now.
     pub here: bool,

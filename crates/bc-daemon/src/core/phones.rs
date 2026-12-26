@@ -62,7 +62,7 @@ pub(super) struct Door {
     code: Option<Code>,
     /// Windows that want to hear of the next change.
     waiting: HashMap<Client, (Token, Phones)>,
-    /// When a phone was last here, if that is not in the database yet.
+    /// When a phone was last here, or since when it is, if the database does not have that yet.
     seen: HashMap<PhoneId, Millis>,
     due: bool,
 }
@@ -268,10 +268,14 @@ impl Core {
             .query_row([phone.0, self.now.saturating_sub(DAY)], |r| r.get(0))
             .optional()?;
         self.door.due |= old == Some(true);
-        if old.is_some() {
+        if old.is_some() && !self.is_here(phone) {
             self.door.seen.insert(phone, self.now);
         }
         Ok(old.is_some())
+    }
+
+    fn is_here(&self, phone: PhoneId) -> bool {
+        self.clients.values().any(|c| c.phone == Some(phone))
     }
 
     /// A phone came for the first time, or for the first time in a day.
@@ -281,20 +285,20 @@ impl Core {
 
     /// Writes down when each phone was last here, outside of any batch: a phone that only looks must not end the daemon
     /// because the disk is full, nor make every window wait for the disk.
-    pub fn note_phones(&mut self) {
-        for phone in self.clients.values().filter_map(|c| c.phone) {
-            self.door.seen.insert(phone, self.now);
-        }
+    pub fn note_phones(&self) {
         for (phone, at) in &self.door.seen {
+            let at = if self.is_here(*phone) { self.now } else { *at };
             let _ = self
                 .db
-                .execute("UPDATE phones SET seen=? WHERE id=?", [*at, phone.0]);
+                .execute("UPDATE phones SET seen=? WHERE id=?", [at, phone.0]);
         }
     }
 
     pub(super) fn gone(&mut self, client: Client) -> Sql<()> {
         self.door.waiting.remove(&client);
-        if let Some(phone) = self.clients.remove(&client).and_then(|c| c.phone) {
+        if let Some(phone) = self.clients.remove(&client).and_then(|c| c.phone)
+            && !self.is_here(phone)
+        {
             self.door.seen.insert(phone, self.now);
             self.tell_of_phones()?;
         }

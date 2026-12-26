@@ -86,6 +86,21 @@ fn dropped(out: &[Out]) -> Vec<Client> {
     dropped.collect()
 }
 
+/// Who is told of phones, for which call, and what.
+fn replies(out: &[Out]) -> Vec<(Vec<Client>, u64, Phones)> {
+    let all = out.iter().filter_map(|o| match o {
+        Out::Send(to, m) => match m.as_ref() {
+            ServerMsg::Reply {
+                id,
+                result: Ok(Reply::Phones(phones)),
+            } => Some((to.clone(), *id, phones.clone())),
+            _ => None,
+        },
+        _ => None,
+    });
+    all.collect()
+}
+
 #[test]
 fn a_code_ends_after_five_minutes_or_five_guesses() {
     let mut c = on();
@@ -182,19 +197,6 @@ fn a_window_hears_of_phones_when_something_is_different() {
         known: Some(known.clone()),
     };
     assert!(c.ask(watch(&known)).is_empty(), "nothing is different yet");
-    let replies = |out: &[Out]| {
-        let all = out.iter().filter_map(|o| match o {
-            Out::Send(to, m) => match m.as_ref() {
-                ServerMsg::Reply {
-                    id,
-                    result: Ok(Reply::Phones(phones)),
-                } => Some((to.clone(), *id, phones.clone())),
-                _ => None,
-            },
-            _ => None,
-        });
-        all.collect::<Vec<_>>()
-    };
     let out = c.ev(Event::Background(vec!["work".into()]));
     assert!(replies(&out).is_empty(), "this is not about phones");
     // Another window asks for a code.
@@ -222,6 +224,84 @@ fn a_window_hears_of_phones_when_something_is_different() {
         },
     ));
     assert!(replies(&out).is_empty());
+}
+
+#[test]
+fn a_phone_that_stays_is_no_news() {
+    let mut c = on();
+    c.paired();
+    c.paired();
+    let watch = |known: &Phones| PhoneCall::Watch {
+        known: Some(known.clone()),
+    };
+    assert!(c.hello(100, 1) && c.phones_due());
+    c.note_phones();
+    let known = c.state();
+    assert!(known.paired[0].here);
+    assert!(c.ask(watch(&known)).is_empty());
+    let told = |c: &mut Core, minutes, input| {
+        let out = c.batch(c.now + minutes * MINUTE, vec![input]).unwrap();
+        if c.phones_due() {
+            c.note_phones();
+        }
+        replies(&out)
+    };
+    let seen = |client| Input::Call(Token(client, 1), Call::Open { thread: T });
+    for hour in 0..48 {
+        // Its page is open twice for a while, and the older one goes first.
+        let (old, new) = (100 + hour, 101 + hour);
+        assert_eq!(told(&mut c, 20, seen(old)), []);
+        let hello = Input::Phone(AtDoor::Hello(new, PhoneId(1)));
+        assert_eq!(told(&mut c, 20, hello), [], "hour {hour}");
+        assert_eq!(told(&mut c, 20, Input::Gone(old)), [], "hour {hour}");
+    }
+    assert_eq!(c.state(), known);
+
+    // Another one comes for the first time, and all that are here are written down.
+    let hello = Input::Phone(AtDoor::Hello(200, PhoneId(2)));
+    assert!(c.ask(watch(&known)).is_empty());
+    let [(to, _, now)] = &told(&mut c, 1, hello)[..] else {
+        panic!()
+    };
+    assert_eq!(to, &[1]);
+    assert_eq!(now.paired[0], known.paired[0]);
+    assert!(now.paired[1].here);
+    assert!(c.ask(watch(now)).is_empty(), "there is nothing to add");
+
+    let [(_, _, now)] = &told(&mut c, 1, Input::Gone(148))[..] else {
+        panic!()
+    };
+    assert!(!now.paired[0].here);
+    assert_eq!(now.paired[0].seen, c.now);
+}
+
+#[test]
+fn nobody_is_here_unless_the_door_is_open() {
+    let blocked = Access::Blocked { why: "why".into() };
+    let phone = |access| Input::Phone(AtDoor::Access(access));
+    let allow = |on| {
+        let call = PhoneCall::Allow { on };
+        Input::Call(Token(1, 1), Call::Phone { call })
+    };
+    for (closes, access) in [
+        (vec![phone(blocked.clone())], blocked.clone()),
+        (vec![allow(false)], Access::Off),
+        (vec![allow(false), allow(true)], Access::Opening),
+        (vec![phone(url())], url()),
+    ] {
+        let mut c = on();
+        c.paired();
+        assert!(c.hello(100, 1) && c.state().paired[0].here);
+        for input in closes {
+            c.apply(input);
+        }
+        if access != url() {
+            assert!(!c.hello(101, 1), "{access:?}");
+        }
+        let state = c.state();
+        assert_eq!(state.access, access);
+        assert!(!state.paired[0].here, "{access:?}");
+    }
 }
 
 #[test]
