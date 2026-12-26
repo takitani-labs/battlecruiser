@@ -2,10 +2,11 @@
 
 use crate::link::{self, Daemon, Down, Event};
 use crate::names;
+use crate::output::Output;
 use bc_proto::{
-    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Draft, Page, PhoneCall, Phones,
-    Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents, Thread,
-    ThreadId, Transcript, encode,
+    Account, AccountId, Append, Call, CallError, Change, ClientMsg, Draft, Follow, Page, PhoneCall,
+    Phones, Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell, Subagent, Subagents,
+    Thread, ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -33,6 +34,7 @@ pub struct Store {
     /// Without a connection nobody is here.
     phones: Option<Phones>,
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
+    outputs: HashMap<Follow, WeakEntity<Output>>,
 
     /// Of the daemon that was there last.
     build: String,
@@ -161,6 +163,7 @@ impl Store {
             search: None,
             phones: None,
             open: HashMap::new(),
+            outputs: HashMap::new(),
             build: String::new(),
             log: None,
             send: None,
@@ -346,6 +349,27 @@ impl Store {
         conversation
     }
 
+    /// What the program of a call that runs prints, for as long as somebody holds it.
+    pub(crate) fn output(&mut self, of: Follow, cx: &mut Context<Self>) -> Entity<Output> {
+        if let Some(output) = self.outputs.get(&of).and_then(WeakEntity::upgrade) {
+            return output;
+        }
+        let store = cx.weak_entity();
+        let output = cx.new(|cx| Output::new(of, store, cx));
+        self.outputs.insert(of, output.downgrade());
+        drop(self.call(Call::Follow(of)));
+        output
+    }
+
+    /// Nobody holds it any more.
+    pub(crate) fn unfollow(&mut self, of: Follow) {
+        let output = self.outputs.get(&of);
+        if output.is_some_and(|output| output.upgrade().is_none()) {
+            self.outputs.remove(&of);
+            drop(self.call(Call::Unfollow(of)));
+        }
+    }
+
     fn ask(&mut self, call: Call, waiting: Waiting) -> bool {
         let Some(send) = &self.send else {
             return false;
@@ -381,6 +405,10 @@ impl Store {
                         self.ask(Call::Open { thread }, Waiting::Open(thread));
                         // What comes before the old snapshot may not come before the new one.
                         self.with_open(thread, cx, |open, _| open.asked_older = true);
+                    }
+                    let outputs: Vec<Follow> = self.outputs.keys().copied().collect();
+                    for of in outputs {
+                        drop(self.call(Call::Follow(of)));
                     }
                     Some(StoreEvent::Link)
                 }
@@ -499,6 +527,12 @@ impl Store {
             }
             ServerMsg::Subagents(news) => {
                 self.with_open(news.thread, cx, |open, cx| open.subagents(news, cx));
+                None
+            }
+            ServerMsg::Printed(news) => {
+                if let Some(output) = self.outputs.get(&news.of) {
+                    let _ = output.update(cx, |output, cx| output.printed(&news, cx));
+                }
                 None
             }
             ServerMsg::Reply { id, result } => {

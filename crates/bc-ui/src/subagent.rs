@@ -1,10 +1,10 @@
-//! How a subagent shows, in the conversation and in the panel.
+//! How an entry of a thread's list shows, in the conversation and in the panel.
 
 use crate::format::{counted, running, took};
 use crate::marks::{Mark, mark};
 use crate::theme::{AGE, Themed as _};
 use crate::widgets::Type as _;
-use bc_proto::{Millis, Status, Subagent};
+use bc_proto::{Millis, Sort, Status, Subagent};
 use gpui::{
     App, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
@@ -18,8 +18,8 @@ pub fn time(s: &Subagent, now: Millis) -> Option<String> {
 }
 
 /// Tests find it by its words.
-fn text(s: &Subagent, words: impl Into<SharedString>) -> Div {
-    let words = words.into();
+fn text(s: &Subagent, words: impl Into<String>) -> Div {
+    let words = SharedString::from(words.into());
     div()
         .debug_selector(|| format!("{} says {words}", s.id.0))
         .child(words)
@@ -30,16 +30,31 @@ pub fn is_bare(s: &Subagent) -> bool {
     s.sort.is_empty() && s.line.is_empty()
 }
 
-/// What sort it is, and what it does now or did last. For a line of 12 px.
+pub fn picture(s: &Subagent) -> &'static str {
+    match s.work.as_ref().map(|work| &work.sort) {
+        None => "bc/branches.svg",
+        Some(Sort::Command) => "icons/square-terminal.svg",
+        Some(Sort::Monitor) => "icons/eye.svg",
+        Some(Sort::Other(_)) => "icons/settings-2.svg",
+    }
+}
+
+/// The command, unless the title says it already.
+pub fn typed(s: &Subagent) -> Option<&str> {
+    let command = s.work.as_ref().map(|work| work.command.as_str());
+    command.filter(|command| *command != s.title && !command.is_empty())
+}
+
+/// What sort it is, and in `line` what it does now or did last. For a line of 12 px.
 ///
 /// The parts stand side by side in the row itself. A box around them would have their text measured once more.
-pub fn doing(s: &Subagent, cx: &App) -> impl Iterator<Item = Div> + use<> {
+pub fn doing(s: &Subagent, line: &str, cx: &App) -> impl Iterator<Item = Div> + use<> {
     let p = cx.palette();
     let sort = (!s.sort.is_empty()).then(|| {
         let sort = text(s, &s.sort).cut().flex_none().max_w(px(160.));
         sort.mr(px(8.)).text_color(p.text_2)
     });
-    let line = text(s, &s.line).cut().flex_1().text_color(p.text_3);
+    let line = text(s, line).cut().flex_1().text_color(p.text_3);
     sort.into_iter().chain([line])
 }
 
@@ -47,11 +62,13 @@ pub fn doing(s: &Subagent, cx: &App) -> impl Iterator<Item = Div> + use<> {
 pub fn state(s: &Subagent, now: Millis, cx: &App) -> impl Iterator<Item = Div> + use<> {
     let p = cx.palette();
     let sign = Mark::of(s.status);
-    let word = match s.status {
-        Status::Running => "Working",
-        Status::Done => "Done",
-        Status::Failed => "Failed",
-        Status::Stopped => "Stopped",
+    let word = match (s.status, &s.work) {
+        (Status::Running, None) => "Working".into(),
+        (Status::Running, Some(_)) => "Running".into(),
+        (Status::Done, _) => "Done".into(),
+        (Status::Failed, Some(work)) if !work.note.is_empty() => format!("Failed, {}", work.note),
+        (Status::Failed, _) => "Failed".into(),
+        (Status::Stopped, _) => "Stopped".into(),
     };
     let word = text(s, word)
         .flex_none()

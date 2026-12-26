@@ -9,6 +9,7 @@ mod keys;
 pub mod link;
 mod marks;
 mod names;
+mod output;
 mod pane;
 mod panel;
 mod picker;

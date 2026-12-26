@@ -118,6 +118,7 @@ fn what_is_cut_or_empty_is_said(cx: &mut gpui::TestAppContext) {
     let mut notes = |kind, bytes, total| {
         let part = Part {
             format: Format::Diff,
+            before: 0,
             bytes,
             total,
             file: None,

@@ -1,5 +1,5 @@
 # background_command
-  "wait" "Command" Running "sleep 1; echo finished" "background" ""
+  "wait" "Command" Running "sleep 1; echo finished" "" ""
 Reads "bbi6vxoln.output"
   "wait" "Command" Done "sleep 1; echo finished" "" ""
   "wait" "Command" Done "sleep 1; echo finished" "" "two"
@@ -8,7 +8,7 @@ In the end
     - "wait"
 
 # background_command_fails
-  "Count" "Command" Running "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "background" ""
+  "Count" "Command" Running "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "" ""
 Reads "b9k0gznnr.output"
   "Count" "Command" Failed "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "exit 3" ""
   "Count" "Command" Failed "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "exit 3" "two"
@@ -17,7 +17,7 @@ In the end
     - "Count"
 
 # background_command_wakes
-  "Run delayed echo in background" "Command" Running "sleep 6; echo background-finished" "background" ""
+  "Run delayed echo in background" "Command" Running "sleep 6; echo background-finished" "" ""
 Reads "bwy935nr9.output"
   "Run delayed echo in background" "Command" Done "sleep 6; echo background-finished" "" ""
   "Run delayed echo in background" "Command" Done "sleep 6; echo background-finished" "" "two"
@@ -26,28 +26,28 @@ In the end
     - "Run delayed echo in background"
 
 # background_commands_end_at_once
-  "Fine" "Command" Running "echo ok" "background" ""
+  "Fine" "Command" Running "echo ok" "" ""
 Reads "bm3ozn0qd.output"
   "Fine" "Command" Done "echo ok" "" ""
   "Fine" "Command" Done "echo ok" "" "two"
-  "Bad" "Command" Running "echo bad; exit 3" "background" ""
+  "Bad" "Command" Running "echo bad; exit 3" "" ""
 Reads "bjt6neg39.output"
   "Bad" "Command" Failed "echo bad; exit 3" "exit 3" ""
   "Bad" "Command" Failed "echo bad; exit 3" "exit 3" "two"
-  "Cut" "Command" Running "printf 'no newline'; exit 4" "background" ""
+  "Cut" "Command" Running "printf 'no newline'; exit 4" "" ""
 Reads "b05aa2yfd.output"
   "Cut" "Command" Failed "printf 'no newline'; exit 4" "exit 4" ""
   "Cut" "Command" Failed "printf 'no newline'; exit 4" "exit 4" "two"
-  "Silent" "Command" Running "exit 5" "background" ""
+  "Silent" "Command" Running "exit 5" "" ""
 Reads "bgcucg9il.output"
   "Silent" "Command" Failed "exit 5" "exit 5" ""
   "Silent" "Command" Failed "exit 5" "exit 5" "two"
-  "Killed" "Command" Running "echo up; sleep 60" "background" ""
-  "Watched" "Monitor" Running "echo seen; exit 6" "background" ""
+  "Killed" "Command" Running "echo up; sleep 60" "" ""
+  "Watched" "Monitor" Running "echo seen; exit 6" "" ""
 Reads "b84n2iku6.output"
   "Watched" "Monitor" Failed "echo seen; exit 6" "exit 6" ""
   "Watched" "Monitor" Failed "echo seen; exit 6" "exit 6" "two"
-  "Slow" "Monitor" Running "echo m; sleep 60" "background" ""
+  "Slow" "Monitor" Running "echo m; sleep 60" "" ""
 Reads "birgl3uvs.output"
   "Slow" "Monitor" Stopped "echo m; sleep 60" "" ""
   "Slow" "Monitor" Stopped "echo m; sleep 60" "" "two"
@@ -64,7 +64,7 @@ In the end
   "Silent" "Command" Failed "exit 5" "exit 5" "two"
     - "Silent"
 In the end
-  "Killed" "Command" Running "echo up; sleep 60" "background" ""
+  "Killed" "Command" Running "echo up; sleep 60" "" ""
     - "Killed"
 In the end
   "Watched" "Monitor" Failed "echo seen; exit 6" "exit 6" "two"
@@ -74,7 +74,7 @@ In the end
     - "Slow"
 
 # background_ends_midturn
-  "bg" "Command" Running "sleep 1" "background" ""
+  "bg" "Command" Running "sleep 1" "" ""
 Reads "bl5s6j8qm.output"
   "bg" "Command" Done "sleep 1" "" ""
   "bg" "Command" Done "sleep 1" "" "two"
@@ -83,7 +83,7 @@ In the end
     - "bg"
 
 # background_survives_interrupt
-  "server" "Command" Running "sleep 300" "background" ""
+  "server" "Command" Running "sleep 300" "" ""
 Reads "b3lfhd7p4.output"
   "server" "Command" Stopped "sleep 300" "" ""
   "server" "Command" Stopped "sleep 300" "" "two"
@@ -92,9 +92,9 @@ In the end
     - "server"
 
 # command_timeout
-  "slow" "Command" Running "echo start; sleep 20" "background" ""
+  "slow" "Command" Running "echo start; sleep 20" "" ""
 In the end
-  "slow" "Command" Running "echo start; sleep 20" "background" ""
+  "slow" "Command" Running "echo start; sleep 20" "" ""
     - "slow"
 
 # interrupt_own_turn
@@ -113,7 +113,7 @@ In the end
     - "SUB REPORT: all fine"
 
 # monitor
-  "Watch the count" "Monitor" Running "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "background" ""
+  "Watch the count" "Monitor" Running "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "" ""
 Reads "bm6euv1dl.output"
   "Watch the count" "Monitor" Failed "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "exit 3" ""
   "Watch the count" "Monitor" Failed "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "exit 3" "two"
@@ -122,7 +122,7 @@ In the end
     - "Watch the count"
 
 # monitor_stopped
-  "Watch the server" "Monitor" Running "echo up; sleep 60" "background" ""
+  "Watch the server" "Monitor" Running "echo up; sleep 60" "" ""
 Reads "bafwxx54m.output"
   "Watch the server" "Monitor" Stopped "echo up; sleep 60" "" ""
   "Watch the server" "Monitor" Stopped "echo up; sleep 60" "" "two"
@@ -207,7 +207,7 @@ In the end
   "Agent" "" Running 0 ""
   "Look around" "general-purpose" Running 0 ""
   "Look around" "general-purpose" Running 1 "Wait behind"
-    "Wait behind" "Command" Running "sleep 1; echo late" "background" ""
+    "Wait behind" "Command" Running "sleep 1; echo late" "" ""
   "Look around" "general-purpose" Running 1 "REPORT"
 Reads "bq8liviok.output"
     "Wait behind" "Command" Stopped "sleep 1; echo late" "" ""

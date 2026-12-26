@@ -390,6 +390,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
     }
 }
 
+mod output;
 mod store;
 mod subagents;
 

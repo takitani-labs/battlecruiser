@@ -138,8 +138,8 @@ fn version_seven_gets_the_commands_that_ran_on() {
         ]
     );
     assert_eq!(all[0].title, "Call 3");
-    // Their files can still be there. What was kept stays.
-    assert_eq!(unkept(&db).unwrap(), [3, 4, 6].map(ItemId));
+    // Their files can still be there. What was kept stays until then.
+    assert_eq!(unkept(&db).unwrap(), [3, 4, 5, 6].map(ItemId));
     let output = |id| body(&db, ItemId(id), 1).unwrap();
     assert_eq!([3, 4, 6].map(output), [None, None, None]);
     assert_eq!(output(5).as_deref(), Some("so far"));

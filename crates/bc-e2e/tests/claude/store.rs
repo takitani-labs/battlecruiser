@@ -173,7 +173,9 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
     wait(cx, |cx| {
         open[1].read_with(cx, |c, _| {
             c.transcript().is_some_and(|t| {
-                t.page.turns.len() == 3 && t.page.turns[2].by_agent && t.page.turns[2].end.is_some()
+                let work = t.subagents.first().is_some_and(|work| work.ended.is_some());
+                let turns = &t.page.turns;
+                work && turns.len() == 3 && turns[2].by_agent && turns[2].end.is_some()
             })
         })
     });

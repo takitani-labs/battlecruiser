@@ -235,6 +235,10 @@ fn calls() -> Vec<(Call, bool)> {
     let new = Place::NewIn(project);
     let id = PictureId([7; 32]);
     let known = None;
+    let output = Follow {
+        item: ItemId(1),
+        whole: true,
+    };
     let path = String::from("/");
     let shell = |call| Call::Terminal { thread, call };
     let size = Size {
@@ -342,6 +346,8 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
+        (Call::Follow(output), false),
+        (Call::Unfollow(output), false),
         (Call::ListFolder { path: path.clone() }, false),
         (Call::Recent, false),
         (

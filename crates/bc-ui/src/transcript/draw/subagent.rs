@@ -20,7 +20,13 @@ impl Draw<'_, '_> {
             .min_w_0()
             .child(title.child(s.title.clone()))
             .when(!is_bare(s), |d| {
-                d.child(div().h(px(16.)).flex().t12().children(doing(s, self.cx)))
+                d.child(
+                    div()
+                        .h(px(16.))
+                        .flex()
+                        .t12()
+                        .children(doing(s, &s.line, self.cx)),
+                )
             });
         let row = div()
             .id("subagent")

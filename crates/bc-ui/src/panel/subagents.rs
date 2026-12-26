@@ -1,4 +1,4 @@
-//! What the agent of the thread handed to others: all of them, and one at a time.
+//! What works for the thread besides its agent, or did: all of it, and one at a time.
 
 mod list;
 mod tree;
@@ -8,7 +8,7 @@ use crate::format::{count, now};
 use crate::keys;
 use crate::previews::Previews;
 use crate::store::{Conversation, ConversationEvent, Loaded, Store};
-use crate::subagent::state;
+use crate::subagent::{state, typed};
 use crate::theme::{HEIGHT, Themed as _};
 use crate::transcript::{Transcript, TranscriptEvent};
 use crate::widgets::{Clock, Look, Move, Type as _, action, field, icon, input};
@@ -85,9 +85,9 @@ impl View for Subagents {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter subagents"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
         let field = filter.focus_handle(cx);
-        let list = cx.new(|_| List::new(thread.clone(), focus.clone(), field));
+        let list = cx.new(|_| List::new(thread.clone(), store.clone(), focus.clone(), field));
         let subscriptions = [
             cx.subscribe_in(&list, window, |this, _, id, window, cx| {
                 this.step_into(*id, window, cx);
@@ -299,6 +299,7 @@ impl Subagents {
                 back(i + 1, name).into_any_element(),
             ]
         });
+        let command = typed(&step.entry);
         // A letter of each step and a word of the last one. Without room for that beside it, the state goes below.
         let least = px(96. + 62. * self.steps.len() as f32);
         let path = div()
@@ -313,13 +314,17 @@ impl Subagents {
             .child(
                 div()
                     .debug_selector(|| "here".into())
-                    .flex_auto()
+                    .when(command.is_none(), |d| d.flex_auto())
                     .cut()
                     .px(px(8.))
                     .t13()
                     .bold()
                     .child(step.entry.title.clone()),
-            );
+            )
+            .children(command.map(|command| {
+                let line = div().flex_1().cut().mono().text_color(p.text_3);
+                line.child(command.to_owned())
+            }));
         let state = (!step.gone).then(|| state(&step.entry, now(), cx));
         div()
             .flex_none()
@@ -340,7 +345,9 @@ impl Subagents {
     fn all(&self, window: &Window, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let words = |text: SharedString| {
+            let name = text.clone();
             div()
+                .debug_selector(move || name.to_string())
                 .px(px(20.))
                 .pt(px(16.))
                 .t13()
@@ -354,7 +361,7 @@ impl Subagents {
             There::Failed(why) => return page.child(words(why.clone().into())),
             There::Nothing => {
                 return page.child(words(
-                    "This thread has no subagents. When its agent starts one, you can follow it here."
+                    "The agent works alone so far. When it starts a subagent, or leaves a command running, you can follow that here."
                         .into(),
                 ));
             }
@@ -389,7 +396,7 @@ impl Subagents {
             });
         page.child(div().flex_none().px(px(12.)).py(px(8.)).child(filter))
             .map(|d| match shown {
-                0 => d.child(words(format!("No subagent matches \"{query}\".").into())),
+                0 => d.child(words(format!("Nothing matches \"{query}\".").into())),
                 _ => d.child(div().flex_1().min_h_0().child(
                     AnyView::from(self.list.clone()).cached(StyleRefinement::default().size_full()),
                 )),
@@ -408,7 +415,7 @@ impl Subagents {
                     .pt(px(16.))
                     .t13()
                     .text_color(p.text_2)
-                    .child("The agent took this subagent back, so nothing is left of it."),
+                    .child("The agent took this back, so nothing is left of it."),
             );
         }
         page.child(div().flex_1().min_h_0().child(

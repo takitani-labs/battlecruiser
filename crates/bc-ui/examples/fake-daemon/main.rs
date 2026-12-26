@@ -10,7 +10,8 @@
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
 //! in a worktree. With `--hurry` the agent answers in a second. Thread 12 has a subagent in each state. Thread 13 has a
 //! hundred, or as many as `--subagents` says, of which 50 run. With `--busy` those that run go on: one of thread 12 is
-//! taken back after 10 seconds, and one ends after 20. `--picture` only writes a screenshot to paste. The message
+//! taken back after 10 seconds, and one ends after 20. Thread 4 has work that runs on, in every state, and with
+//! `--busy` its last command ends after 40. `--picture` only writes a screenshot to paste. The message
 //! "refuse" is refused. `--phones` are paired, and 12 seconds after a pairing code was asked for one more is, unless the
 //! code lasts less. With `--phone on` the first of them are connected, as many as `--here` says, and with `--visits` the
 //! last one comes and goes that often. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N
@@ -46,6 +47,8 @@ struct World {
     transcripts: HashMap<ThreadId, Transcript>,
     /// The text behind `Item::parts`, by item.
     bodies: HashMap<ItemId, Vec<String>>,
+    /// What still runs and prints.
+    programs: HashMap<ItemId, data::work::Program>,
     drafts: HashMap<Place, Draft>,
     shells: HashMap<ThreadId, shells::Shell>,
     /// The file and its version for lists, in base64.
@@ -64,6 +67,8 @@ struct Client {
     send: Sender<Vec<u8>>,
     watches: bool,
     open: BTreeSet<ThreadId>,
+    /// With what it was sent last.
+    follows: HashMap<Follow, Option<(u64, String)>>,
 }
 
 /// Turns in one page.
@@ -129,6 +134,11 @@ fn main() -> std::io::Result<()> {
         let world = world.clone();
         move || data::acp::last_words(&world)
     });
+    let ends = has("--busy");
+    thread::spawn({
+        let world = world.clone();
+        move || data::work::go_on(&world, ends)
+    });
     let socket = home::socket(&home);
     std::fs::create_dir_all(&home)?;
     let _ = std::fs::remove_file(&socket);
@@ -179,6 +189,7 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                         send: send.clone(),
                         watches,
                         open,
+                        follows: HashMap::new(),
                     },
                 );
             }
@@ -323,7 +334,17 @@ impl World {
                 .and_then(|parts| parts.get(part as usize))
                 .cloned()
                 .map(Reply::Body)
-                .ok_or_else(|| not_found("part")),
+                .ok_or_else(|| {
+                    data::work::no_body(self, item).unwrap_or_else(|| not_found("part"))
+                }),
+            Call::Follow(of) => {
+                self.follow(thread::current().id(), of);
+                Ok(Reply::Done)
+            }
+            Call::Unfollow(of) => {
+                client.follows.remove(&of);
+                Ok(Reply::Done)
+            }
             Call::Start {
                 request,
                 project,

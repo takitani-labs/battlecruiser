@@ -1,0 +1,308 @@
+//! What is in the list besides subagents.
+
+use super::*;
+use bc_proto::{End, Follow, Format, Outcome, Part, Printed, Sort, Work};
+
+fn work(id: i64, sort: Sort, status: Status) -> Subagent {
+    Subagent {
+        title: format!("Job {id}"),
+        sort: sort.name().into(),
+        work: Some(Work {
+            sort,
+            command: format!("./job.sh {id}"),
+            note: String::new(),
+        }),
+        calls: 0,
+        line: String::new(),
+        ..agent(id, 0, status)
+    }
+}
+
+fn command(id: i64, status: Status) -> Subagent {
+    work(id, Sort::Command, status)
+}
+
+fn item(turn: Option<TurnId>, s: &Subagent) -> Item {
+    let part = |format, file| Part {
+        format,
+        before: 0,
+        bytes: 0,
+        total: 0,
+        file,
+    };
+    let file = format!("/tmp/{}.output", s.id.0);
+    let mut item = call(TurnId(1), s);
+    item.turn = turn;
+    item.parts = vec![
+        part(Format::Command, None),
+        part(Format::Output, Some(file)),
+    ];
+    item
+}
+
+/// All there is in the entry of some work.
+fn alone(s: &Subagent) -> Transcript {
+    let mut t = Transcript::default();
+    t.page.items.push(item(None, s));
+    t
+}
+
+const fn last(id: i64) -> Follow {
+    Follow {
+        item: ItemId(id),
+        whole: false,
+    }
+}
+
+const fn whole(id: i64) -> Follow {
+    Follow {
+        item: ItemId(id),
+        whole: true,
+    }
+}
+
+fn lines(n: usize) -> String {
+    (0..n).map(|n| format!("line {n}\n")).collect()
+}
+
+impl Fixture {
+    fn printed(&self, of: Follow, text: &str, cx: &mut VisualTestContext) {
+        let news = Printed {
+            of,
+            before: 0,
+            keep: 0,
+            text: text.into(),
+        };
+        self.push(ServerMsg::Printed(news), cx);
+    }
+
+    /// Which outputs the window began to follow and which it let go of.
+    fn followed(&self) -> (Vec<Follow>, Vec<Follow>) {
+        let (mut new, mut gone) = (vec![], vec![]);
+        for call in self.asked() {
+            match call {
+                Call::Follow(of) => new.push(of),
+                Call::Unfollow(of) => gone.push(of),
+                _ => {}
+            }
+        }
+        new.sort_by_key(|of| of.item);
+        gone.sort_by_key(|of| of.item);
+        (new, gone)
+    }
+
+    fn says(&self, cx: &VisualTestContext) -> Option<String> {
+        let thread = self.shell.read_with(cx, |s, cx| s.pane.read(cx).thread());
+        let store = self.store.clone();
+        let says = thread
+            .unwrap()
+            .read_with(cx, |t, cx| (subagents::ABOUT.says)(t, store.read(cx)));
+        says.map(|says| says.to_string())
+    }
+}
+
+#[gpui::test]
+fn everything_that_works_for_the_thread_is_listed_and_counted(cx: &mut TestAppContext) {
+    const NOTHING: &str = "The agent works alone so far. When it starts a subagent, or leaves a command running, you can follow that here.";
+    let other = Sort::Other("dream".into());
+    let jobs = [
+        command(2002, DONE),
+        work(2003, Sort::Monitor, RUNS),
+        work(2004, other, RUNS),
+    ];
+    let agents = [agent(2000, 0, DONE), agent(2001, 0, RUNS)];
+    let both = [&agents[..], &jobs[..]].concat();
+    for (all, says, rows) in [
+        (&agents[..], Some("1 running"), &[2001, 2000][..]),
+        (&jobs[..], Some("2 running"), &[2003, 2004, 2002]),
+        (
+            &both[..],
+            Some("3 running"),
+            &[2001, 2003, 2004, 2002, 2000],
+        ),
+        (&jobs[..1], Some("1"), &[2002]),
+        (&[], None, &[]),
+    ] {
+        let (app, cx) = open(cx, WIDE, all);
+        assert_eq!(app.says(cx).as_deref(), says);
+        key(cx, KEY);
+        let ids: Vec<_> = app.rows(cx).iter().map(|row| row.0).collect();
+        assert_eq!(ids, rows);
+        assert_eq!(place(cx, NOTHING).is_some(), rows.is_empty());
+    }
+}
+
+#[gpui::test]
+fn a_row_says_what_sort_of_work_it_is_and_how_it_ended(cx: &mut TestAppContext) {
+    let mut failed = command(2001, Status::Failed);
+    failed.work.as_mut().unwrap().note = "exit 2".into();
+    failed.line = "No such page".into();
+    let all = [
+        command(2000, RUNS),
+        failed,
+        work(2002, Sort::Monitor, Status::Stopped),
+        work(2003, Sort::Other("dream".into()), DONE),
+        command(2004, Status::Failed),
+    ];
+    let (app, cx) = open(cx, TILED, &all);
+    key(cx, KEY);
+    for says in [
+        "2000 says Command",
+        "2000 says Running",
+        "2001 says Failed, exit 2",
+        "2001 says No such page",
+        "2002 says Monitor",
+        "2002 says Stopped",
+        "2003 says dream",
+        "2003 says Done",
+        "2004 says Failed",
+    ] {
+        assert!(place(cx, says).is_some(), "{says}");
+    }
+    let pictures: std::collections::HashSet<_> = (all[1..4].iter())
+        .chain([&agent(1, 0, DONE)])
+        .map(crate::subagent::picture)
+        .collect();
+    assert_eq!(pictures.len(), 4);
+    // What was typed finds it too.
+    key(cx, "j o b . s h space 2 0 0 3");
+    assert_eq!(app.rows(cx), [(2003, 0)]);
+    key(cx, "x");
+    assert!(place(cx, "Nothing matches \"job.sh 2003x\".").is_some());
+}
+
+#[gpui::test]
+fn a_row_shows_the_line_that_its_program_printed_last(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS), command(2001, RUNS)]);
+    app.asked();
+    key(cx, KEY);
+    assert_eq!(app.followed(), (vec![last(2001)], vec![]));
+    for line in ["page 1", "page 2"] {
+        app.printed(last(2001), line, cx);
+        let says = Box::leak(format!("2001 says {line}").into_boxed_str());
+        assert!(place(cx, says).is_some(), "{line}");
+    }
+    // The daemon reads the file once more after the end, and says then what the last line was.
+    app.news(vec![command(2001, DONE)], vec![], cx);
+    assert!(place(cx, "2001 says page 2").is_some());
+    let line = "page 3".into();
+    let entry = Subagent {
+        line,
+        ..command(2001, DONE)
+    };
+    app.news(vec![entry], vec![], cx);
+    assert!(place(cx, "2001 says page 3").is_some());
+    assert_eq!(app.followed(), (vec![], vec![last(2001)]));
+}
+
+#[gpui::test]
+fn of_thousands_only_those_in_sight_are_followed(cx: &mut TestAppContext) {
+    let all: Vec<_> = (2000..5000).map(|id| command(id, RUNS)).collect();
+    let (app, cx) = open(cx, TILED, &all);
+    app.asked();
+    // Closed it costs nothing.
+    app.news(vec![command(4000, RUNS)], vec![], cx);
+    assert_eq!(app.followed(), (vec![], vec![]));
+    key(cx, KEY);
+    let (first, gone) = app.followed();
+    assert!(first.len() < 30 && gone.is_empty(), "{}", first.len());
+    assert_eq!(first[0], last(2000));
+    key(cx, "end");
+    let (new, gone) = app.followed();
+    assert_eq!(gone, first);
+    assert!(new.len() < 30 && new.contains(&last(4999)));
+    // Nothing is drawn for one that is on its way from before.
+    let before = FRAMES.get();
+    app.printed(last(2000), "late", cx);
+    assert_eq!(FRAMES.get(), before);
+    key(cx, KEY);
+    assert_eq!(app.followed(), (vec![], new.clone()));
+    key(cx, KEY);
+    assert_eq!(app.followed(), (new.clone(), vec![]));
+    key(cx, "x x x");
+    assert_eq!(app.followed(), (vec![], new));
+}
+
+#[gpui::test]
+fn nothing_is_drawn_while_nobody_looks_at_what_runs(cx: &mut TestAppContext) {
+    // The agent is done, and what it started goes on.
+    let mut t = having(&[command(2000, RUNS)]);
+    t.page.turns[0].end = Some(End {
+        at: 0,
+        outcome: Outcome::Completed,
+    });
+    t.live.background = vec!["./job.sh 2000".into()];
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, t, cx);
+    // A caret would blink.
+    key(cx, "shift-f6 end");
+    app.asked();
+    let before = FRAMES.get();
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(FRAMES.get(), before);
+    assert!(app.asked().is_empty());
+}
+
+#[gpui::test]
+fn an_entry_shows_all_that_its_program_printed(cx: &mut TestAppContext) {
+    let all = [command(2000, RUNS)];
+    for width in [WIDE, TILED] {
+        let (app, cx) = open(cx, width, &all);
+        key(cx, &format!("{KEY} enter"));
+        app.give(2000, alone(&all[0]), cx);
+        let command = Call::Body {
+            item: ItemId(2000),
+            part: 0,
+        };
+        app.answer(command, Reply::Body("./job.sh 2000".into()), cx);
+        assert_eq!(app.followed().0, [whole(2000)]);
+        app.printed(whole(2000), &lines(3000), cx);
+        let view = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
+        // The command, and every line.
+        let len = |cx: &VisualTestContext| view.read_with(cx, |t, _| t.len());
+        assert_eq!(len(cx), 3001);
+        let bottom = app.place(cx);
+        assert!(bottom.0 > 2900);
+        app.printed(whole(2000), &lines(3001), cx);
+        assert_eq!(app.place(cx).0, bottom.0 + 1);
+        key(cx, "pageup pageup");
+        assert_eq!(app.followed(), (vec![], vec![whole(2000)]));
+        let place = app.place(cx);
+        app.printed(whole(2000), &lines(3400), cx);
+        assert_eq!((len(cx), app.place(cx)), (3002, place));
+        key(cx, "end");
+        assert_eq!(app.followed(), (vec![whole(2000)], vec![]));
+        key(cx, KEY);
+        assert_eq!(app.followed(), (vec![], vec![whole(2000)]));
+        key(cx, KEY);
+        app.give(2000, alone(&all[0]), cx);
+        assert_eq!(app.followed().0, [whole(2000)]);
+        // Another thread lets go of it too.
+        key(cx, "ctrl-2");
+        assert_eq!(app.followed().1, [whole(2000)]);
+    }
+}
+
+#[gpui::test]
+fn in_the_conversation_it_unfolds_where_it_stands(cx: &mut TestAppContext) {
+    let entry = command(2000, RUNS);
+    let mut t = having(&[]);
+    t.page.items.push(item(Some(TurnId(1)), &entry));
+    t.subagents = vec![entry.clone()];
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, t, cx);
+    app.asked();
+    key(cx, "shift-f6 end enter");
+    assert_eq!(app.tab(cx), None);
+    assert_eq!(app.followed(), (vec![whole(2000)], vec![]));
+    // Its entry says more about it, and it stays open.
+    let more = Subagent {
+        line: "page 1".into(),
+        ..entry
+    };
+    app.news(vec![more], vec![], cx);
+    assert_eq!(app.followed(), (vec![], vec![]));
+}

@@ -1,5 +1,6 @@
 mod opening;
 mod pictures;
+mod printing;
 mod selection;
 mod subagents;
 mod updates;
@@ -115,6 +116,7 @@ fn call() -> Item {
 fn part(format: Format, text: &str) -> Part {
     Part {
         format,
+        before: 0,
         bytes: text.len() as u64,
         total: text.len() as u64,
         file: None,
@@ -694,6 +696,15 @@ fn a_call_works_only_as_long_as_its_turn(cx: &mut TestAppContext) {
     });
     f.reset(t, cx);
     assert!(cx.debug_bounds("sign Some(Background)").is_some());
+    // From then on it counts minutes.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let frame = |cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.last_frame());
+    let before = frame(cx);
+    advance(30_000, cx);
+    assert!(Rc::ptr_eq(&before, &frame(cx)));
+    advance(31_000, cx);
+    assert!(!Rc::ptr_eq(&before, &frame(cx)));
 }
 
 /// A question and an answer each, from this turn on.

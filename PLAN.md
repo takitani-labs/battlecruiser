@@ -38,7 +38,7 @@ Each milestone ends with something usable. All seven have landed.
 | 0 | Workspace, CI that runs tests and the performance checks, a GPUI window connected to the daemon | The window opens and shows what the daemon knows |
 | 1 | A first screen that asks which accounts to use and whether to look for projects in their sessions; threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; adding any folder as a project, with the folders where agents worked lately suggested first | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
 | 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
-| 3 | Subagent panel per thread | The subagent tree updates live |
+| 3 | A panel per thread with its subagents and the other work that its agent left running | The tree updates live, and what a command prints can be followed there and read after its end |
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
 | 5 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
@@ -91,6 +91,7 @@ Importing old sessions, scheduled tasks, workflows, issue trackers, in-app pull 
 - A reload keeps the process of the daemon. It hands its children, their pipes and what it knows of them to the new program and becomes that program, so an agent never notices. The new program says first whether it can do that. If it cannot, the old one goes on.
 - On a reload the new window opens first, and the old one closes when the new one shows the same. A build that does not work costs nobody their window.
 - What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.
+- What a command prints that runs on is in a file, whose path only the engine gives. The daemon reads it while somebody looks at it, when the kernel tells of a change, and keeps its end like any other part once the command is over.
 - The phone uses a web page that the daemon serves over Tailscale. There is no second native client.
 - Code and docs are in English.
 

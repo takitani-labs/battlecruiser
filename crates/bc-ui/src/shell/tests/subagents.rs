@@ -1,3 +1,5 @@
+mod work;
+
 use super::panel::{TILED, WIDE, long, resize, text};
 use super::shortcuts::{ONE, TWO};
 use super::*;
@@ -18,6 +20,7 @@ const KEY: &str = "ctrl-shift-s";
 pub fn agent(id: i64, parent: i64, status: Status) -> Subagent {
     Subagent {
         id: ItemId(id),
+        work: None,
         parent: (parent > 0).then_some(ItemId(parent)),
         title: format!("Letter {id}"),
         sort: if id % 2 == 0 { "Explore" } else { "writer" }.into(),
@@ -349,7 +352,7 @@ fn a_row_says_what_it_does(cx: &mut TestAppContext) {
     assert!(line(cx, "subagent 2000", "2000 says Read main.rs") > px(12.));
     // Without a sort it begins where the title does.
     let bare = line(cx, "subagent 2001", "2001 says Read main.rs");
-    assert_eq!(bare, px(12.));
+    assert_eq!(bare, px(36.));
 }
 
 #[gpui::test]

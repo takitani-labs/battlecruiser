@@ -1,0 +1,385 @@
+use super::updates::change;
+use super::*;
+
+const FILE: &str = "/tmp/tasks/b1.output";
+const OF: Follow = Follow {
+    item: ITEM,
+    whole: true,
+};
+const TEXT: PartId = (ITEM, 1);
+
+/// A command that runs, and where its output goes.
+fn printing() -> Item {
+    let mut call = call();
+    let output = Part {
+        file: Some(FILE.into()),
+        ..part(Format::Output, "")
+    };
+    call.parts.push(output);
+    call
+}
+
+fn over(before: u64, bytes: u64) -> Item {
+    let mut call = printing();
+    (call.status, call.ended) = (Status::Done, Some(9));
+    let part = &mut call.parts[1];
+    (part.before, part.bytes, part.total) = (before, bytes, before + bytes);
+    call
+}
+
+/// A long answer, the call, and a longer answer.
+fn around(call: Item) -> proto::Transcript {
+    let text = |id, n| Item {
+        id: ItemId(id),
+        status: Status::Done,
+        ..item(Content::Text("paragraph\n\n".repeat(n)))
+    };
+    let mut t = data("");
+    t.page.items = vec![
+        Item {
+            id: ItemId(10),
+            ..text(10, 30)
+        },
+        call,
+        text(12, 60),
+    ];
+    t.page.turns[0].id = TurnId(9);
+    t.page
+        .items
+        .iter_mut()
+        .for_each(|i| i.turn = Some(TurnId(9)));
+    t
+}
+
+fn lines(range: std::ops::Range<usize>) -> String {
+    range.map(|n| format!("line {n}\n")).collect()
+}
+
+fn printed(before: u64, keep: usize, text: String) -> ServerMsg {
+    ServerMsg::Printed(Printed {
+        of: OF,
+        before,
+        keep: keep as u64,
+        text,
+    })
+}
+
+impl Fixture {
+    fn asked(&self) -> Vec<Call> {
+        std::iter::from_fn(|| (!self.sent.is_empty()).then(|| next_call(&self.sent).1)).collect()
+    }
+
+    /// What the call shows of its output, and what stands around that.
+    fn shows(&self, cx: &VisualTestContext) -> Vec<String> {
+        self.view.read_with(cx, |v, _| {
+            let ours = v.rows.iter().filter(|row| match row.key {
+                Key::Body(id, _) | Key::More(id, _) | Key::Hint(id) => id == TEXT,
+                _ => false,
+            });
+            let text = |row: &Row| match &row.kind {
+                Kind::More(lines) => format!("all {lines}"),
+                _ => row.text().to_owned(),
+            };
+            ours.map(text).collect()
+        })
+    }
+
+    /// Where a line of the output stands on the screen, and what number it has.
+    fn line(&self, text: &str, cx: &VisualTestContext) -> (Key, Pixels) {
+        self.view.read_with(cx, |v, _| {
+            let ix = v.rows.iter().position(|row| row.text() == text).unwrap();
+            let bounds = v.list.bounds_for_item(ix);
+            (v.rows[ix].key, bounds.unwrap().top())
+        })
+    }
+
+    fn press(&self, key: Key, cx: &mut VisualTestContext) {
+        self.view.update(cx, |v, cx| v.activate(key, cx));
+        cx.run_until_parked();
+    }
+
+    /// The call is open, at the end of the conversation.
+    fn opened(cx: &mut TestAppContext, call: Item) -> (Self, &mut VisualTestContext) {
+        let mut t = data(&"paragraph\n\n".repeat(60));
+        t.page.items[0].id = ItemId(10);
+        t.page.turns[0].id = TurnId(9);
+        t.page.items[0].status = Status::Done;
+        t.page.items.push(call);
+        t.page
+            .items
+            .iter_mut()
+            .for_each(|i| i.turn = Some(TurnId(9)));
+        let (f, cx) = setup(cx, t);
+        f.press(Key::Call(ITEM), cx);
+        (f, cx)
+    }
+}
+
+const COMMAND: Call = Call::Body {
+    item: ITEM,
+    part: 0,
+};
+const OUTPUT: Call = Call::Body {
+    item: ITEM,
+    part: 1,
+};
+
+#[gpui::test]
+fn an_open_call_shows_the_end_of_what_it_prints(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    assert_eq!(f.asked(), [COMMAND, Call::Follow(OF)]);
+    assert!(f.shows(cx).is_empty());
+    f.push(printed(0, 0, String::new()), cx);
+    assert_eq!(f.shows(cx), ["It has printed nothing so far."]);
+    f.push(printed(0, 0, lines(0..3)), cx);
+    assert_eq!(f.shows(cx), ["line 0", "line 1", "line 2"]);
+    let mut has = lines(0..3).len();
+    for end in (10..=300).step_by(10) {
+        let from = if end == 10 { 3 } else { end - 10 };
+        f.push(printed(0, has, lines(from..end)), cx);
+        has = lines(0..end).len();
+        // Nobody went away from the end, so it stays in sight.
+        let (_, top) = f.line(&format!("line {}", end - 1), cx);
+        let view = f.view.read_with(cx, |v, _| v.list.viewport_bounds());
+        assert!(top > view.top() && top + px(18.) <= view.bottom(), "{end}");
+    }
+    let last = (288..300).map(|n| format!("line {n}"));
+    let expected: Vec<_> = ["all 300".to_owned()].into_iter().chain(last).collect();
+    assert_eq!(f.shows(cx), expected);
+    // It asks for nothing while that comes.
+    assert!(f.asked().is_empty());
+    // Its rows are those that a whole build makes.
+    let rows = |v: &Transcript| format!("{:?}", v.rows);
+    f.view.update(cx, |v, cx| {
+        let before = rows(v);
+        v.rebuild(cx);
+        assert_eq!(rows(v), before);
+    });
+}
+
+#[gpui::test]
+fn what_is_out_of_sight_is_not_followed(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..12)), cx);
+    let before = f.shows(cx);
+    f.asked();
+    f.wheel(4000., cx);
+    assert_eq!(f.asked(), [Call::Unfollow(OF)]);
+    // One that was on its way.
+    f.push(printed(0, 0, lines(0..20)), cx);
+    assert_eq!(f.shows(cx), before);
+    f.push(change(vec![], vec![printing()], vec![]), cx);
+    assert!(f.asked().is_empty());
+    cx.simulate_keystrokes("end");
+    assert_eq!(f.asked(), [Call::Follow(OF)]);
+    assert_eq!(f.shows(cx), before);
+    f.push(printed(0, 0, lines(0..20)), cx);
+    assert_eq!(f.shows(cx).last().unwrap(), "line 19");
+    f.press(Key::Call(ITEM), cx);
+    assert_eq!(f.asked(), [Call::Unfollow(OF)]);
+    f.press(Key::Call(ITEM), cx);
+    assert_eq!(f.asked(), [Call::Follow(OF)]);
+    // It does not show how far it was before.
+    assert!(f.shows(cx).is_empty());
+    f.view.update(cx, |v, cx| v.show(None, cx));
+    cx.run_until_parked();
+    assert!(f.asked().contains(&Call::Unfollow(OF)));
+}
+
+/// Three thousand lines are open, and somebody reads one of them.
+#[gpui::test]
+fn who_has_scrolled_up_stays_where_they_are(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..3000)), cx);
+    f.press(Key::More(TEXT, false), cx);
+    cx.simulate_keystrokes("end");
+    assert_eq!(f.shows(cx).len(), 3002);
+    f.asked();
+    f.wheel(900., cx);
+    let place = f.line("line 2945", cx);
+    assert_eq!(f.asked(), [Call::Unfollow(OF)]);
+    let gone = lines(0..500).len() as u64;
+    f.push(printed(gone, 0, lines(500..3400)), cx);
+    assert_eq!(f.line("line 2945", cx), place);
+    // At the end of what is there it goes on, and no line jumps.
+    f.wheel(-900., cx);
+    let place = f.line("line 2999", cx);
+    assert_eq!(f.asked(), [Call::Follow(OF)]);
+    f.push(printed(gone, 0, lines(500..3002)), cx);
+    assert_eq!(f.line("line 2999", cx).0, place.0);
+    let above = "Cut here: 4 KB came before this. The whole text is in /tmp/tasks/b1.output.";
+    assert_eq!(f.shows(cx)[0], above);
+}
+
+#[gpui::test]
+fn what_stands_below_moves_only_until_the_box_is_full(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, around(printing()));
+    f.view.update(cx, |v, cx| {
+        let item_ix = v.index(Key::Call(ITEM)).unwrap();
+        v.list.scroll_to(gpui::ListOffset {
+            item_ix,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    f.press(Key::Call(ITEM), cx);
+    let call = f.view.read_with(cx, |v, _| v.index(Key::Call(ITEM)));
+    f.push(printed(0, 0, lines(0..100)), cx);
+    let below = |cx: &VisualTestContext| {
+        f.view.read_with(cx, |v, _| {
+            let ix = v.index(Key::Answer(ItemId(12), 0)).unwrap();
+            v.list.bounds_for_item(ix).unwrap().top()
+        })
+    };
+    let place = below(cx);
+    f.push(printed(0, lines(0..100).len(), lines(100..200)), cx);
+    f.push(printed(90, 0, lines(90..300)), cx);
+    assert_eq!(f.shows(cx).last().unwrap(), "line 299");
+    assert_eq!(below(cx) - place, px(24.));
+    assert_eq!(f.view.read_with(cx, |v, _| v.index(Key::Call(ITEM))), call);
+}
+
+#[gpui::test]
+fn after_the_end_it_shows_what_was_kept(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..3)), cx);
+    f.asked();
+    // The daemon has not read the file for the last time yet.
+    f.push(change(vec![], vec![over(0, 0)], vec![]), cx);
+    assert_eq!(f.shows(cx).len(), 3);
+    assert_eq!(f.asked(), [Call::Unfollow(OF)]);
+    f.push(change(vec![], vec![over(700, 28)], vec![]), cx);
+    assert_eq!(f.shows(cx), ["line 0", "line 1", "line 2"]);
+    let (id, call) = next_call(&f.sent);
+    assert_eq!(call, OUTPUT);
+    let body = Ok(Reply::Body(lines(1..5)));
+    f.store.update(cx, |s, cx| s.reply(id, body, cx));
+    cx.run_until_parked();
+    let above = "Cut here: 700 bytes came before this. The whole text is in /tmp/tasks/b1.output.";
+    assert_eq!(f.shows(cx), [above, "line 1", "line 2", "line 3", "line 4"]);
+    assert!(f.asked().is_empty());
+}
+
+#[gpui::test]
+fn who_reads_above_the_end_keeps_that_text_when_it_is_over(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..3000)), cx);
+    f.press(Key::More(TEXT, false), cx);
+    cx.simulate_keystrokes("end");
+    f.wheel(900., cx);
+    let place = f.line("line 2945", cx);
+    f.asked();
+    f.push(change(vec![], vec![over(1 << 30, 9000)], vec![]), cx);
+    assert_eq!(f.line("line 2945", cx), place);
+    assert!(f.asked().is_empty());
+    cx.simulate_keystrokes("end");
+    assert_eq!(f.asked(), [OUTPUT]);
+}
+
+#[gpui::test]
+fn an_output_that_is_not_there_says_why(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, over(0, 0));
+    let answer = |why: &str, cx: &mut VisualTestContext| {
+        let (id, call) = next_call(&f.sent);
+        if call == COMMAND {
+            return;
+        }
+        assert_eq!(call, OUTPUT);
+        let why = CallError {
+            code: ErrorCode::NotFound,
+            message: why.into(),
+        };
+        f.store.update(cx, |s, cx| s.reply(id, Err(why), cx));
+        cx.run_until_parked();
+    };
+    answer("", cx);
+    answer("The output is still only in /tmp/tasks/b1.output", cx);
+    assert_eq!(
+        f.shows(cx),
+        ["The output is still only in /tmp/tasks/b1.output"]
+    );
+    // The daemon has tried, and there was no file.
+    f.push(change(vec![], vec![over(0, 0)], vec![]), cx);
+    answer("The output is lost. It was in /tmp/tasks/b1.output", cx);
+    assert_eq!(
+        f.shows(cx),
+        ["The output is lost. It was in /tmp/tasks/b1.output"]
+    );
+    f.push(change(vec![], vec![over(0, 0)], vec![]), cx);
+    let (id, _) = next_call(&f.sent);
+    let empty = Ok(Reply::Body(String::new()));
+    f.store.update(cx, |s, cx| s.reply(id, empty, cx));
+    cx.run_until_parked();
+    assert_eq!(f.shows(cx), ["It printed nothing."]);
+}
+
+/// The result of a command in the foreground does not name the file that it was in meanwhile.
+#[gpui::test]
+fn the_text_stays_until_the_result_is_here(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, call());
+    f.push(change(vec![], vec![printing()], vec![]), cx);
+    assert!(f.asked().ends_with(&[Call::Follow(OF)]));
+    f.push(printed(0, 0, lines(0..30)), cx);
+    let mut done = over(0, 0);
+    done.parts[1] = part(Format::Output, &lines(0..31));
+    f.push(change(vec![], vec![done], vec![]), cx);
+    assert_eq!(f.shows(cx).len(), 13);
+    let mut calls = [next_call(&f.sent), next_call(&f.sent)];
+    calls.sort_by_key(|(_, call)| *call != OUTPUT);
+    let [(id, output), (_, last)] = calls;
+    assert_eq!((output, last), (OUTPUT, Call::Unfollow(OF)));
+    let body = Ok(Reply::Body(lines(0..31)));
+    f.store.update(cx, |s, cx| s.reply(id, body, cx));
+    cx.run_until_parked();
+    assert_eq!(f.shows(cx).len(), 31);
+    assert!(f.asked().is_empty());
+}
+
+/// Such as one on another workspace.
+#[gpui::test]
+fn a_window_that_does_not_draw_lets_go(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    let hidden = cx.update(|window, cx| {
+        let previews = f.view.read(cx).previews.clone();
+        let hidden = cx.new(|cx| Transcript::new(f.store.clone(), previews, window, cx));
+        hidden.update(cx, |hidden, cx| {
+            hidden.show(f.view.read(cx).conversation().cloned(), cx);
+            hidden.model.open.insert(Key::Call(ITEM));
+            hidden.rebuild(cx);
+        });
+        hidden
+    });
+    f.view.update(cx, |v, cx| v.show(None, cx));
+    cx.run_until_parked();
+    f.asked();
+    hidden.update(cx, |hidden, cx| hidden.follow(TEXT, cx));
+    assert_eq!(f.asked(), [Call::Follow(OF)]);
+    f.push(printed(0, 0, lines(0..3)), cx);
+    assert!(f.asked().is_empty());
+    f.push(printed(0, 0, lines(0..4)), cx);
+    assert_eq!(f.asked(), [Call::Unfollow(OF)]);
+    let lines = hidden.read_with(cx, |hidden, _| {
+        hidden.model.bodies[&TEXT]
+            .1
+            .as_ref()
+            .map(|b| b.as_ref().unwrap().lines)
+    });
+    assert_eq!(lines, Some(3));
+}
+
+#[gpui::test]
+fn no_frame_is_drawn_while_nothing_comes(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened(cx, printing());
+    f.push(printed(0, 0, lines(0..3)), cx);
+    // A call that runs counts its seconds as long as it is in sight.
+    cx.update(|window, _| window.activate_window());
+    f.wheel(4000., cx);
+    let frame = f.view.read_with(cx, |v, _| v.last_frame());
+    advance(10_000, cx);
+    f.push(printed(0, 0, lines(0..4)), cx);
+    let same = f
+        .view
+        .read_with(cx, |v, _| Rc::ptr_eq(&frame, &v.last_frame()));
+    assert!(same);
+}

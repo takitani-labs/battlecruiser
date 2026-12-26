@@ -4,6 +4,7 @@ use bc_proto::ItemId;
 fn one(id: i64, parent: i64, status: Status) -> Subagent {
     Subagent {
         id: ItemId(id),
+        work: None,
         parent: (parent > 0).then_some(ItemId(parent)),
         title: format!("Number {id}"),
         sort: "Explore".into(),

@@ -5,6 +5,7 @@ use bc_proto::*;
 use std::collections::HashMap;
 
 pub mod acp;
+pub mod work;
 
 const SECOND: Millis = 1000;
 const MINUTE: Millis = 60 * SECOND;
@@ -147,6 +148,7 @@ pub fn parts(all: &[(Format, String)]) -> Vec<Part> {
         let bytes = text.len() as u64;
         Part {
             format: *format,
+            before: 0,
             bytes,
             total: bytes,
             file: None,
@@ -351,6 +353,7 @@ impl Pen<'_> {
         let subagents = std::mem::take(&mut pen.subagents);
         let mut entry = Subagent {
             id,
+            work: None,
             parent: None,
             title: title.into(),
             sort: sort.into(),
@@ -483,6 +486,7 @@ pub fn world(
         threads: HashMap::new(),
         transcripts: HashMap::new(),
         bodies: HashMap::new(),
+        programs: HashMap::new(),
         drafts: HashMap::new(),
         shells: crate::shells::some(),
         pictures: HashMap::new(),
@@ -819,30 +823,7 @@ fn write(
                 state,
             });
         }
-        4 => {
-            pen.turn("Rebuild the pages of 2024 and tell me when it is done.");
-            let call = tool(
-                "Bash",
-                ToolKind::Command,
-                "Rebuild the 2024 pages",
-                "make pages YEAR=2024",
-                "background",
-            );
-            pen.call(
-                call,
-                Status::Running,
-                0,
-                &[(Format::Command, "make pages YEAR=2024".into())],
-            );
-            pen.agent("Check the links", "Explore", Status::Running, |pen| {
-                for n in 1..=41 {
-                    pen.read(&format!("page_{n}.html"), 60);
-                }
-            });
-            pen.text("The build runs in the background. It takes about 15 minutes.");
-            pen.end(Outcome::Completed);
-            pen.live.background = vec!["make pages YEAR=2024".into(), "Check the links".into()];
-        }
+        4 => work::write(&mut pen),
         5 => {
             pen.turn("Accents disappear from company names.");
             pen.read("parser.py", 340);

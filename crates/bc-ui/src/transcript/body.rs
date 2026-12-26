@@ -5,6 +5,8 @@ use gpui::SharedString;
 use std::{ops::Range, sync::Arc};
 
 pub const PREVIEW: usize = 40;
+/// Of the end of a file. With the call above it this has room in a small window, so that its last line is in sight.
+const LATEST: usize = 12;
 /// Stands for a carriage return, which nobody sees.
 pub const RETURN: &str = "\u{240d}";
 
@@ -30,6 +32,12 @@ pub struct Line {
 pub struct Body {
     pub source: String,
     pub lines: usize,
+    /// How many of them show before somebody asks for all.
+    pub shown: usize,
+    /// How much there was before the first one.
+    pub before: u64,
+    /// The number of the first one. A line keeps its number when others above it go.
+    pub first: usize,
     pub rows: Vec<Arc<Content>>,
     pub preview: Option<Vec<Arc<Content>>>,
     pub columns: usize,
@@ -75,6 +83,9 @@ impl Body {
         Self {
             source,
             lines,
+            shown: PREVIEW,
+            before: 0,
+            first: 0,
             rows,
             preview,
             columns: width,
@@ -82,15 +93,34 @@ impl Body {
         }
     }
 
+    /// The end of what a program printed into a file.
+    pub fn tail(source: String, before: u64) -> Self {
+        Self {
+            shown: LATEST,
+            before,
+            ..Self::new(Format::Output, source)
+        }
+    }
+
+    /// Counts its lines from where `old` did.
+    pub fn go_on_from(&mut self, old: &Self) {
+        self.first = old.first;
+        if self.before != old.before {
+            let start = &self.source[..self.source.floor_char_boundary(1024)];
+            let gone = old.source.find(start).unwrap_or(old.source.len());
+            self.first += old.source[..gone].matches('\n').count();
+        }
+    }
+
     pub fn visible(&self, kind: Format, all: bool) -> (usize, &[Arc<Content>]) {
-        if all || self.lines <= PREVIEW {
+        if all || self.lines <= self.shown {
             return (0, &self.rows);
         }
         if let Some(rows) = &self.preview {
             return (0, rows);
         }
         if kind == Format::Output {
-            let at = self.rows.len().saturating_sub(PREVIEW);
+            let at = self.rows.len().saturating_sub(self.shown);
             return (at, &self.rows[at..]);
         }
         let end = self
@@ -104,24 +134,34 @@ impl Body {
     }
 }
 
-pub fn hint(part: &Part) -> Option<String> {
-    if part.total > part.bytes {
-        let mut text = format!(
-            "Cut here: {} of {} are kept.",
-            format::bytes(part.bytes),
-            format::bytes(part.total)
-        );
-        if let Some(file) = &part.file {
-            text.push_str(&format!(" The whole text is in {file}."));
-        }
-        Some(text)
-    } else if part.format == Format::Output {
-        part.file
-            .as_ref()
-            .map(|path| format!("Its output is in {path}."))
-    } else {
-        None
+/// Whether it is the end of a file, as far as there is something of it.
+pub fn is_tail(part: &Part) -> bool {
+    part.format == Format::Output && part.file.is_some() && !is_cut(part)
+}
+
+fn is_cut(part: &Part) -> bool {
+    part.total > part.before.saturating_add(part.bytes)
+}
+
+/// What stands above the text when it is not the start.
+pub fn above(part: &Part, before: u64) -> Option<String> {
+    let text = format!("Cut here: {} came before this.", format::bytes(before));
+    (before > 0).then(|| with_file(text, part))
+}
+
+/// What stands below the text when it is not the end.
+pub fn below(part: &Part) -> Option<String> {
+    is_cut(part).then(|| {
+        let (kept, all) = (format::bytes(part.bytes), format::bytes(part.total));
+        with_file(format!("Cut here: {kept} of {all} are kept."), part)
+    })
+}
+
+fn with_file(mut text: String, part: &Part) -> String {
+    if let Some(file) = &part.file {
+        text.push_str(&format!(" The whole text is in {file}."));
     }
+    text
 }
 
 fn text_rows(kind: Format, source: &str) -> Vec<Line> {

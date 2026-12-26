@@ -94,6 +94,7 @@ fn a_thread_works_in_a_worktree_that_goes_and_comes_back() {
     let expected = Reply::Diff {
         part: Part {
             format: Format::Diff,
+            before: 0,
             bytes: hunk.len() as u64,
             total: hunk.len() as u64,
             file: None,

@@ -86,18 +86,51 @@ fn a_change_without_a_place_has_signs_and_no_numbers() {
 fn names_the_file_and_how_much_was_cut() {
     let mut part = Part {
         format: Format::Output,
+        before: 0,
         bytes: 262144,
         total: 1_258_291,
         file: Some("log".into()),
     };
     assert_eq!(
-        hint(&part).unwrap(),
+        below(&part).unwrap(),
         "Cut here: 256 KB of 1.2 MB are kept. The whole text is in log."
     );
-    part.total = part.bytes;
-    assert_eq!(hint(&part).unwrap(), "Its output is in log.");
-    part.format = Format::Diff;
-    assert!(hint(&part).is_none());
+    assert!(above(&part, 0).is_none() && !is_tail(&part));
+    part.before = part.total - part.bytes;
+    assert!(below(&part).is_none() && is_tail(&part));
+    assert_eq!(
+        above(&part, part.before).unwrap(),
+        "Cut here: 973 KB came before this. The whole text is in log."
+    );
+    part.total = u64::MAX;
+    part.before = u64::MAX;
+    assert!(below(&part).is_none());
+}
+
+#[test]
+fn a_line_keeps_its_number_when_others_above_it_go() {
+    let source = |lines: Range<usize>| lines.map(|n| format!("line {n}\n")).collect::<String>();
+    let numbers = |body: &Body| (body.first, body.first + body.lines);
+    let first = Body::tail(source(0..3000), 0);
+    let after = |old: &Body, lines: Range<usize>, before: u64| {
+        let mut new = Body::tail(source(lines), before);
+        new.go_on_from(old);
+        new
+    };
+    let grown = after(&first, 0..3100, 0);
+    assert_eq!(numbers(&grown), (0, 3100));
+    let cut = after(&grown, 700..3400, 5593);
+    assert_eq!(numbers(&cut), (700, 3400));
+    // Its end is far from what was there, so nothing of that is left.
+    let far = after(&cut, 90_000..90_010, 900_000);
+    assert_eq!(numbers(&far), (3400, 3410));
+    // The program wrote its file anew.
+    let mut new = Body::tail("\u{e4}".repeat(2000), 0);
+    new.go_on_from(&far);
+    assert_eq!(numbers(&new), (3410, 3411));
+    let mut none = Body::tail(String::new(), 7);
+    none.go_on_from(&new);
+    assert_eq!(none.lines, 0);
 }
 
 #[test]

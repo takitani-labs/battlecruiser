@@ -1,5 +1,5 @@
 use super::{Draw, Key, Kind, now};
-use crate::format::{count, running, took};
+use crate::format::{age, count, running, took};
 use crate::marks::{Mark, mark};
 use crate::theme::{CONTROL, Type as _};
 use crate::widgets::icon;
@@ -10,17 +10,6 @@ use gpui::{
 };
 
 impl Draw<'_, '_> {
-    /// Its turn is over.
-    fn left_running(&self) -> bool {
-        let Key::Call(id) = self.row.key else {
-            return false;
-        };
-        let open = self.view.conversation().map(|open| open.read(self.cx));
-        let turns = open.and_then(|open| Some(&open.transcript()?.page.turns));
-        let turn = turns.and_then(|turns| turns.iter().rfind(|t| t.id.0 < id.0));
-        turn.is_some_and(|turn| turn.end.is_some())
-    }
-
     pub(super) fn call(&self) -> Div {
         let p = self.p;
         let key = self.row.key;
@@ -66,9 +55,10 @@ impl Draw<'_, '_> {
                 };
                 let failed = *status == Status::Failed;
                 let running_call = *status == Status::Running;
+                let left = running_call && self.view.left_running(key, self.cx);
                 sign = match status {
                     Status::Failed => Some(Mark::Failed),
-                    Status::Running if self.left_running() => Some(Mark::Background),
+                    Status::Running if left => Some(Mark::Background),
                     Status::Running if tool.kind == ToolKind::Question => Some(Mark::Question),
                     Status::Running => Some(Mark::Working),
                     _ => None,
@@ -90,7 +80,10 @@ impl Draw<'_, '_> {
                         .child(div().text_color(p.add).child(format!("+{}", diff.added)))
                         .child(div().text_color(p.del).child(format!("-{}", diff.removed)));
                 }
-                if running_call {
+                if left {
+                    let minutes = Some(now().saturating_sub(*at)).filter(|ms| *ms >= 60_000);
+                    right = right.children(minutes.map(age));
+                } else if running_call {
                     right = right.child(running(now().saturating_sub(*at)));
                 } else if let Some(end) = ended
                     && end.saturating_sub(*at) >= 1000

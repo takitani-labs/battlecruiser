@@ -7,8 +7,13 @@ use bc_proto::{ItemId, Subagent, Subagents, ThreadId};
 use gpui::{App, Context, Entity, FocusHandle, Focusable};
 use std::collections::HashSet;
 
+/// The call when it is a subagent. Other work unfolds where it stands.
+pub(super) fn agent(all: &[Subagent], id: ItemId) -> Option<&Subagent> {
+    Subagent::find(all, id).filter(|s| s.work.is_none())
+}
+
 impl Transcript {
-    /// What a subagent of `thread` does. After `let_go` it comes back to the same place.
+    /// What a subagent of `thread` does, or what other work of it prints. After `let_go` it comes back to the same place.
     pub fn show_inside(
         &mut self,
         id: ItemId,
@@ -39,6 +44,7 @@ impl Transcript {
         self.rest(cx);
         self.open = None;
         self.within = None;
+        self.printing.clear();
         self.parsing.clear();
         self.loading = None;
         self.refresh = None;
@@ -93,14 +99,15 @@ impl Transcript {
         let all = self.subagents(cx);
         for row in &mut rows {
             if let (Key::Call(id), Kind::Call { inside, .. }) = (row.key, &mut row.kind) {
-                *inside = Subagent::find(all, id).cloned().map(Box::new);
+                *inside = agent(all, id).cloned().map(Box::new);
             }
         }
         rows
     }
 
     pub(super) fn subagents_changed(&mut self, news: &Subagents, cx: &mut Context<Self>) {
-        let changed = news.changed.iter().map(|s| s.id);
+        let changed = news.changed.iter().filter(|s| s.work.is_none());
+        let changed = changed.map(|s| s.id);
         let ids: HashSet<_> = changed.chain(news.removed.iter().copied()).collect();
         let ours = |row: &Row| matches!(row.key, Key::Call(id) if ids.contains(&id));
         let mut unfolded = false;
@@ -117,7 +124,7 @@ impl Transcript {
             if let (Key::Call(id), Kind::Call { inside, .. }) = (row.key, &mut row.kind)
                 && ids.contains(&id)
             {
-                let now = Subagent::find(all, id).cloned().map(Box::new);
+                let now = agent(all, id).cloned().map(Box::new);
                 if inside.is_some() != now.is_some() {
                     self.list.remeasure_items(ix..ix + 1);
                 }

@@ -230,6 +230,7 @@ pub fn diff(thread: &Thread, turns: usize, path: &FilePath) -> Result<Reply, Cal
     Ok(Reply::Diff {
         part: Part {
             format: Format::Diff,
+            before: 0,
             bytes,
             total: total.unwrap_or(bytes),
             file: None,

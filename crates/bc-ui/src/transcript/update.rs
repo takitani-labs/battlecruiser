@@ -1,14 +1,15 @@
-use super::body::Body;
+use super::body::{Body, is_tail};
 use super::document::{Checkpoint, Document};
 use super::rows::{Key, Kind, PartId, Row, markdown_rows, missing, thinking_detail};
+use super::subagents::agent;
 use super::{Transcript, now};
 use crate::store::{CallFailed, ConversationEvent};
-use bc_proto::{Call, Content, Item, ItemId, Page, Part, Reply, Subagent, ToolKind};
+use bc_proto::{Call, Content, Format, Item, ItemId, Page, Part, Reply, ToolKind};
 use gpui::{AppContext as _, Context, ListOffset};
 use std::collections::HashMap;
 use std::ops::Range;
 
-fn item(page: &Page, id: ItemId) -> Option<&Item> {
+pub(super) fn item(page: &Page, id: ItemId) -> Option<&Item> {
     let i = page.items.binary_search_by_key(&id, |i| i.id).ok()?;
     page.items.get(i)
 }
@@ -79,12 +80,11 @@ impl Transcript {
                 self.model
                     .documents
                     .retain(|id, _| item(page, *id).is_some());
+                self.model.alone = self.within.is_some() && page.turns.is_empty();
                 let agents = self.subagents(cx);
                 self.model.open.retain(|key| match *key {
                     Key::Work(id) => page.turns.iter().any(|t| t.id == id),
-                    Key::Call(id) => {
-                        item(page, id).is_some() && Subagent::find(agents, id).is_none()
-                    }
+                    Key::Call(id) => item(page, id).is_some() && agent(agents, id).is_none(),
                     Key::Group(id) | Key::Thinking(id) | Key::Message(id, _) => {
                         item(page, id).is_some()
                     }
@@ -94,6 +94,10 @@ impl Transcript {
                         .is_some(),
                     _ => false,
                 });
+                if self.model.alone {
+                    let calls = page.items.iter().map(|item| Key::Call(item.id));
+                    self.model.open.extend(calls);
+                }
                 for item in &page.items {
                     self.parse(item, false, cx);
                 }
@@ -119,23 +123,30 @@ impl Transcript {
         self.model.accounts(page);
         let mut again = vec![];
         self.model.bodies.retain(|&(id, n), (part, result)| {
-            let Some(item) = item(page, id).filter(|i| i.parts.get(n as usize) == Some(part))
-            else {
+            let Some(item) = item(page, id) else {
                 return false;
+            };
+            let Some(now) = item.parts.get(n as usize).filter(|now| *now == part) else {
+                // What it printed so far stays until its end is in sight again.
+                let output = |part: &Part| part.format == Format::Output;
+                return is_tail(part) && item.parts.get(n as usize).is_some_and(output);
             };
             // An answer marks a choice, and the text keeps its length.
             let question =
                 matches!(&item.content, Content::Tool(t) if t.kind == ToolKind::Question);
+            let failed = matches!(result, Some(Err(_)));
             let old = match event {
-                ConversationEvent::Reset => question || matches!(result, Some(Err(_))),
+                ConversationEvent::Reset => question || failed,
+                // The daemon may have kept it meanwhile.
                 ConversationEvent::Changed(change) => {
-                    question && change.items.iter().any(|i| i.id == id)
+                    (question || failed && now.bytes == 0)
+                        && change.items.iter().any(|i| i.id == id)
                 }
                 _ => false,
             };
             let open = self.model.open.contains(&Key::Call(id));
             if old && open {
-                again.push(((id, n), part.clone()));
+                again.push(((id, n), now.clone()));
             }
             !old || open
         });
@@ -283,7 +294,7 @@ impl Transcript {
         }
     }
 
-    fn build(&mut self, from: Option<bc_proto::TurnId>, cx: &Context<Self>) {
+    pub(super) fn build(&mut self, from: Option<bc_proto::TurnId>, cx: &Context<Self>) {
         let Some(open) = self.conversation().map(|open| open.read(cx)) else {
             return;
         };
@@ -317,7 +328,7 @@ impl Transcript {
         cx.notify();
     }
 
-    fn replace(&mut self, range: Range<usize>, next: Vec<Row>) {
+    pub(super) fn replace(&mut self, range: Range<usize>, next: Vec<Row>) {
         let old = &self.rows[range.clone()];
         let pre = old.iter().zip(&next).take_while(|(a, b)| a == b).count();
         let post = old[pre..]
@@ -382,12 +393,12 @@ impl Transcript {
         let Some(call) = item(&data.page, id) else {
             return;
         };
-        let parts: Vec<_> = call
-            .parts
-            .iter()
-            .enumerate()
+        let prints = call.prints().map(|(i, _)| i);
+        let parts: Vec<_> = (0..)
+            .zip(&call.parts)
+            .filter(|(i, _)| Some(*i) != prints)
             .filter_map(|(i, part)| {
-                let key = (id, i as u32);
+                let key = (id, i);
                 self.model
                     .bodies
                     .get(&key)
@@ -400,25 +411,31 @@ impl Transcript {
         }
     }
 
-    fn request_part(&mut self, id: PartId, part: Part, cx: &mut Context<Self>) {
+    pub(super) fn request_part(&mut self, id: PartId, part: Part, cx: &mut Context<Self>) {
         let call = Call::Body {
             item: id.0,
             part: id.1,
         };
         let reply = self.store.update(cx, |store, _| store.call(call));
-        let (_, text) = (self.model.bodies.entry(id)).or_insert_with(|| (part.clone(), None));
+        let (stored, text) = (self.model.bodies.entry(id)).or_insert_with(|| (part.clone(), None));
+        stored.clone_from(&part);
         // An old text stays until the new one is here, so that nothing on the screen moves.
         if matches!(text, Some(Err(_))) {
             *text = None;
         }
         let opened = self.opened.filter(|o| o.line == Key::Call(id.0));
         cx.spawn(async move |view, cx| {
-            let result = match reply.await {
+            let mut result = match reply.await {
                 Ok(Reply::Body(text)) => {
-                    let format = part.format;
-                    Ok(cx
-                        .background_spawn(async move { Body::new(format, text) })
-                        .await)
+                    let (format, before) = (part.format, part.before);
+                    let tail = is_tail(&part);
+                    let body = cx.background_spawn(async move {
+                        match tail {
+                            true => Body::tail(text, before),
+                            false => Body::new(format, text),
+                        }
+                    });
+                    Ok(body.await)
                 }
                 Err(CallFailed::Refused(error)) => Err(error.message),
                 _ => Err("This output is not available.".into()),
@@ -427,6 +444,9 @@ impl Transcript {
                 if let Some((stored, slot)) = this.model.bodies.get_mut(&id)
                     && *stored == part
                 {
+                    if let (Ok(new), Some(Ok(old))) = (&mut result, &*slot) {
+                        new.go_on_from(old);
+                    }
                     *slot = Some(result);
                     if this.model.open.contains(&Key::Call(id.0)) {
                         if opened.is_some() {

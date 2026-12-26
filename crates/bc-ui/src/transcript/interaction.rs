@@ -1,4 +1,3 @@
-use super::body::PREVIEW;
 use super::document::Shape;
 use super::rows::{Key, Kind, Row};
 use super::{Opened, Transcript, TranscriptEvent};
@@ -158,6 +157,7 @@ impl Transcript {
             self.list.scroll_to(self.list.logical_scroll_top());
             self.opened = self.closed(key);
             if let Key::Call(id) = key {
+                self.forget_printed(id, cx);
                 self.fetch(id, true, cx);
             }
         }
@@ -231,7 +231,7 @@ impl Transcript {
         if part.format != Format::Output {
             return None;
         }
-        let extra = body.lines.saturating_sub(PREVIEW);
+        let extra = body.lines.saturating_sub(body.shown);
         let first = self.index(key)? + 1;
         let tail = if opening { first } else { first + extra };
         let bounds = self.list.bounds_for_item(tail)?;

@@ -17,7 +17,7 @@ UPDATE items SET work='"monitor"', calls=0, line='' WHERE content LIKE '{"tool":
     AND calls IS NULL;
 
 -- The files can still be there.
-INSERT OR IGNORE INTO unkept SELECT id FROM outputs WHERE in_file AND bytes=0;
+INSERT OR IGNORE INTO unkept SELECT id FROM outputs WHERE in_file;
 DELETE FROM bodies WHERE EXISTS (SELECT 1 FROM outputs o
     WHERE o.id=bodies.item AND o.part=bodies.part AND o.in_file AND o.bytes=0);
 DROP TABLE commands;

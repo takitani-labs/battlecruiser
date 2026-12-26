@@ -500,11 +500,16 @@ pub fn hints() -> Value {
             for format in formats() {
                 let part = Part {
                     format,
+                    before: 0,
                     bytes,
                     total,
                     file: file.clone(),
                 };
-                all.push(json!({ "part": part, "hint": transcript::body::hint(&part) }));
+                // The window shows what is in the file instead.
+                let path = file.as_ref().filter(|_| format == Format::Output);
+                let path = path.map(|file| format!("Its output is in {file}."));
+                let hint = transcript::body::below(&part).or(path);
+                all.push(json!({ "part": part, "hint": hint }));
             }
         }
     }

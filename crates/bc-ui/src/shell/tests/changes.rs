@@ -45,6 +45,7 @@ pub fn diff(text: &str) -> Reply {
     let bytes = text.len() as u64;
     let part = Part {
         format: Format::Diff,
+        before: 0,
         bytes,
         total: bytes,
         file: None,

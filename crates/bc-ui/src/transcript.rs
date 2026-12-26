@@ -6,6 +6,7 @@ mod draw;
 mod failure;
 mod interaction;
 mod markdown;
+mod printing;
 mod rows;
 mod selection;
 mod subagents;
@@ -30,7 +31,8 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::{scroll::ScrollableElement as _, tooltip::Tooltip};
-use rows::{Key, Kind, Model, Row};
+use printing::Printing;
+use rows::{Key, Kind, Model, PartId, Row};
 use selection::{Frame, Selection};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -60,6 +62,8 @@ pub struct Transcript {
     refresh: Option<(i64, Task<()>)>,
     horizontal: HashMap<Key, Pixels>,
     parsing: HashMap<ItemId, Task<()>>,
+    /// The output that is in sight while its program goes on.
+    printing: HashMap<PartId, Printing>,
     loading: Option<Task<()>>,
     unseen: bool,
     seeing: Option<(TurnId, Task<()>)>,
@@ -148,6 +152,7 @@ impl Transcript {
             refresh: None,
             horizontal: HashMap::new(),
             parsing: HashMap::new(),
+            printing: HashMap::new(),
             loading: None,
             unseen: false,
             seeing: None,
@@ -177,6 +182,7 @@ impl Transcript {
         self.seeing = None;
         self.loading = None;
         self.parsing.clear();
+        self.printing.clear();
         self.account_info(cx);
         self.thread_info(cx);
         self.go_to_end(cx);
@@ -251,6 +257,17 @@ impl Transcript {
         cx.notify();
     }
 
+    /// The turn of this call is over. It may go on for hours, so it counts minutes.
+    fn left_running(&self, call: Key, cx: &App) -> bool {
+        let Key::Call(id) = call else {
+            return false;
+        };
+        let open = self.conversation().map(|open| open.read(cx));
+        let turns = open.and_then(|open| Some(&open.transcript()?.page.turns));
+        let turn = turns.and_then(|turns| turns.iter().rfind(|t| t.id.0 < id.0));
+        turn.is_some_and(|turn| turn.end.is_some())
+    }
+
     fn after_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let following = self.list.is_following_tail();
         if self.following != following {
@@ -258,6 +275,7 @@ impl Transcript {
             cx.notify();
         }
         self.reveal_opened(cx);
+        self.look_at_output(cx);
         if self.cursor.is_none()
             && self.focus.is_focused(window)
             && let Some(key) = self.visible_cursor(true)
@@ -271,18 +289,19 @@ impl Transcript {
             open.update(cx, |open, cx| open.load_older(cx));
         }
         let active = window.is_window_active();
-        let counting = active
-            && self.visible().any(|(row, _)| {
-                matches!(
-                    row.kind,
-                    Kind::Call {
-                        status: Status::Running,
-                        ..
-                    }
-                )
-            });
-        self.clock
-            .set(counting.then_some(Duration::from_secs(1)), cx);
+        let seconds = self.visible().filter_map(|(row, _)| match &row.kind {
+            Kind::Call {
+                status: Status::Running,
+                inside,
+                ..
+            } => {
+                let minutes = inside.is_none() && self.left_running(row.key, cx);
+                Some(if minutes { 60 } else { 1 })
+            }
+            _ => None,
+        });
+        let counting = seconds.min().filter(|_| active);
+        self.clock.set(counting.map(Duration::from_secs), cx);
         self.hover(window.mouse_position(), cx);
         let changes = self.visible().filter_map(|(row, _)| match row.kind {
             Kind::Failure { refresh, .. } => refresh,

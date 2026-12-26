@@ -4,6 +4,7 @@ use bc_proto::{Subagent, Subagents};
 fn entry(line: &str) -> Subagent {
     Subagent {
         id: ITEM,
+        work: None,
         parent: None,
         title: "Fill the forms".into(),
         sort: "skill".into(),

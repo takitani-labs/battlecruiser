@@ -1,6 +1,6 @@
 mod folds;
 
-use super::body::{self, Body, PREVIEW};
+use super::body::{self, Body};
 use super::document::{Document, Segment, chunks};
 use super::failure::explain;
 use crate::format::{count, counted, tokens, took};
@@ -102,6 +102,16 @@ pub enum Kind {
 }
 
 impl Row {
+    /// The call that it shows or that it is about.
+    pub fn call(&self) -> Option<ItemId> {
+        match self.key {
+            Key::Call(id) | Key::Body((id, _), _) | Key::More((id, _), _) | Key::Hint((id, _)) => {
+                Some(id)
+            }
+            _ => None,
+        }
+    }
+
     pub fn before(&self, id: i64) -> bool {
         match self.key {
             Key::Pending(..) => false,
@@ -170,6 +180,8 @@ impl Row {
 #[derive(Default)]
 pub struct Model {
     pub open: HashSet<Key>,
+    /// It is one call and nothing else, whose line stands above all of this.
+    pub alone: bool,
     pub documents: HashMap<ItemId, Document>,
     pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
     /// What each account is called, and its agent.
@@ -268,19 +280,21 @@ impl Model {
             }
             Content::Tool(tool) => {
                 let key = Key::Call(id);
-                rows.push(Row {
-                    key,
-                    kind: Kind::Call {
-                        tool: Box::new(tool.clone()),
-                        inside: None,
-                        status: item.status,
-                        at: item.at,
-                        ended: item.ended,
-                    },
-                });
+                if !self.alone {
+                    rows.push(Row {
+                        key,
+                        kind: Kind::Call {
+                            tool: Box::new(tool.clone()),
+                            inside: None,
+                            status: item.status,
+                            at: item.at,
+                            ended: item.ended,
+                        },
+                    });
+                }
                 if self.open.contains(&key) {
-                    for (index, part) in item.parts.iter().enumerate() {
-                        self.part((id, index as u32), part, rows);
+                    for index in 0..item.parts.len() as u32 {
+                        self.part(item, index, rows);
                     }
                 }
             }
@@ -364,15 +378,29 @@ impl Model {
         }
     }
 
-    fn part(&self, id: PartId, part: &Part, rows: &mut Vec<Row>) {
-        let mut hint = body::hint(part);
-        if let Some((stored, Some(result))) = self.bodies.get(&id)
-            && stored == part
-        {
+    /// What shows of one part of a call that is open.
+    pub fn part(&self, item: &Item, index: u32, rows: &mut Vec<Row>) {
+        let Some(part) = item.parts.get(index as usize) else {
+            return;
+        };
+        let id = (item.id, index);
+        let hint = |text: String| Row {
+            key: Key::Hint(id),
+            kind: Kind::Hint(text.into()),
+        };
+        let mut below = body::below(part);
+        if let Some((_, Some(result))) = self.bodies.get(&id) {
             match result {
                 Ok(body) => {
-                    let long = body.lines > PREVIEW;
-                    let all = self.open.contains(&Key::More(id, false));
+                    rows.extend(body::above(part, body.before).map(hint));
+                    if part.format == Format::Output && body.lines == 0 {
+                        below = Some(match item.status {
+                            Status::Running => "It has printed nothing so far.".into(),
+                            _ => "It printed nothing.".into(),
+                        });
+                    }
+                    let long = body.lines > body.shown && !self.alone;
+                    let all = self.alone || self.open.contains(&Key::More(id, false));
                     let tail = part.format == Format::Output;
                     if long && (all || tail) {
                         rows.push(Row {
@@ -383,7 +411,7 @@ impl Model {
                     let (start, lines) = body.visible(part.format, all);
                     for (i, content) in lines.iter().enumerate() {
                         rows.push(Row {
-                            key: Key::Body(id, start + i),
+                            key: Key::Body(id, body.first + start + i),
                             kind: Kind::Part {
                                 content: content.clone(),
                                 first: i == 0,
@@ -401,19 +429,14 @@ impl Model {
                     }
                 }
                 Err(error) => {
-                    hint = Some(match hint {
+                    below = Some(match below {
                         Some(text) => format!("{error} {text}"),
                         None => error.clone(),
                     });
                 }
             }
         }
-        if let Some(text) = hint {
-            rows.push(Row {
-                key: Key::Hint(id),
-                kind: Kind::Hint(text.into()),
-            });
-        }
+        rows.extend(below.map(hint));
     }
 }
 

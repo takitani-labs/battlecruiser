@@ -1,11 +1,12 @@
 use super::tree::{Line, lines};
 use crate::format::now;
+use crate::output::Output;
 use crate::rank;
-use crate::store::{Conversation, ConversationEvent};
-use crate::subagent::{calls, doing, is_bare, state};
+use crate::store::{Conversation, ConversationEvent, Store};
+use crate::subagent::{calls, doing, is_bare, picture, state, typed};
 use crate::theme::{CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, ring};
-use bc_proto::{ItemId, Millis, Status, Subagent, Subagents};
+use crate::widgets::{Clock, Move, Type as _, icon, ring};
+use bc_proto::{Follow, ItemId, Millis, Status, Subagent, Subagents};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
@@ -25,6 +26,7 @@ const DEEPEST: usize = 8;
 /// The rows. They draw apart from the field above them.
 pub struct List {
     thread: Entity<Conversation>,
+    store: Entity<Store>,
     /// The keyboard is somewhere in the tab.
     focus: FocusHandle,
     /// The field above the rows, which gets the keyboard first.
@@ -39,6 +41,7 @@ pub struct List {
     cursor: Option<ItemId>,
     scroll: UniformListScrollHandle,
     drawn: Range<usize>,
+    printing: HashMap<ItemId, Printing>,
     clock: Clock,
     #[cfg(test)]
     pub drawings: usize,
@@ -46,13 +49,26 @@ pub struct List {
     pub ringed: Option<ItemId>,
 }
 
+/// The last line that some work in sight has printed.
+struct Printing {
+    output: Entity<Output>,
+    drawn: bool,
+    _news: Subscription,
+}
+
 /// Open this one.
 impl EventEmitter<ItemId> for List {}
 
 impl List {
-    pub fn new(thread: Entity<Conversation>, focus: FocusHandle, field: FocusHandle) -> Self {
+    pub fn new(
+        thread: Entity<Conversation>,
+        store: Entity<Store>,
+        focus: FocusHandle,
+        field: FocusHandle,
+    ) -> Self {
         Self {
             thread,
+            store,
             focus,
             field,
             listening: None,
@@ -63,6 +79,7 @@ impl List {
             cursor: None,
             scroll: UniformListScrollHandle::new(),
             drawn: 0..0,
+            printing: HashMap::new(),
             clock: Clock::default(),
             #[cfg(test)]
             drawings: 0,
@@ -74,6 +91,7 @@ impl List {
     pub fn shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.listening = None;
         if !shown {
+            self.printing.clear();
             return self.clock.set(None, cx);
         }
         self.listening = Some(
@@ -138,9 +156,10 @@ impl List {
             self.lines = lines(&self.all, |_| true);
         } else {
             for s in &self.all {
-                self.names
-                    .entry(s.id)
-                    .or_insert_with(|| rank::fold(&format!("{} {}", s.title, s.sort)));
+                self.names.entry(s.id).or_insert_with(|| {
+                    let command = s.work.as_ref().map_or("", |work| &work.command);
+                    rank::fold(&format!("{} {} {command}", s.title, s.sort))
+                });
             }
             let query = rank::fold(&self.query);
             let words: Vec<_> = query.split_whitespace().collect();
@@ -153,6 +172,7 @@ impl List {
         if self.lines.is_empty() {
             // Then it is not drawn.
             self.clock.set(None, cx);
+            self.printing.clear();
         }
         cx.notify();
     }
@@ -202,6 +222,41 @@ impl List {
         cx.notify();
     }
 
+    /// Follows the last lines of the rows that are drawn, and lets go of any other.
+    fn look_at_output(&mut self, cx: &mut Context<Self>) {
+        let lines = self.lines.get(self.drawn.clone()).unwrap_or_default();
+        let work = lines.iter().map(|line| &self.all[line.at]);
+        // One that has ended says what it printed last until its entry does.
+        let work = work.filter(|s| s.work.is_some() && s.line.is_empty());
+        let work: HashMap<_, _> = work.map(|s| (s.id, s.status)).collect();
+        self.printing.retain(|id, _| work.contains_key(id));
+        for (item, status) in work {
+            if let Some(printing) = self.printing.get_mut(&item) {
+                printing.drawn = true;
+            } else if status == Status::Running {
+                let of = Follow { item, whole: false };
+                let output = self.store.update(cx, |store, cx| store.output(of, cx));
+                let news = cx.observe(&output, move |this, _, cx| this.printed(item, cx));
+                let new = Printing {
+                    output,
+                    drawn: true,
+                    _news: news,
+                };
+                self.printing.insert(item, new);
+            }
+        }
+    }
+
+    fn printed(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        let printing = self.printing.get_mut(&item);
+        if printing.is_some_and(|printing| std::mem::take(&mut printing.drawn)) {
+            cx.notify();
+        } else {
+            // Nobody sees a window that does not draw. The next frame follows it again.
+            self.printing.remove(&item);
+        }
+    }
+
     fn row(
         &self,
         row: usize,
@@ -214,6 +269,10 @@ impl List {
         let s = self.all.get(line.at)?;
         let id = s.id;
         let depth = line.depth.min(DEEPEST);
+        let printed = self.printing.get(&id).map(|p| p.output.read(cx));
+        let printed = printed.and_then(|output| output.printed.as_deref());
+        let line = printed.unwrap_or(&s.line);
+        let command = div().ml(px(8.)).children(typed(s).map(str::to_owned));
         let card = div()
             .id(("subagent", id.0 as u64))
             .debug_selector(|| format!("subagent {}", id.0))
@@ -235,12 +294,14 @@ impl List {
                     .h(px(20.))
                     .flex()
                     .items_center()
-                    .child(div().flex_1().cut().t13().medium().child(s.title.clone()))
+                    .child(icon(picture(s), 16., p.text_3).mr(px(8.)))
+                    .child(div().cut().t13().medium().child(s.title.clone()))
+                    .child(command.flex_1().cut().mono().text_color(p.text_3))
                     .children(state(s, now, cx)),
             )
             .when(!is_bare(s) || s.calls > 0, |d| {
-                let below = div().h(px(16.)).flex().t12();
-                d.child(below.children(doing(s, cx)).children(calls(s, cx)))
+                let below = div().h(px(16.)).pl(px(24.)).flex().t12();
+                d.child(below.children(doing(s, line, cx)).children(calls(s, cx)))
             })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         // A line for each one around it, down to its last row.
@@ -287,6 +348,7 @@ impl Render for List {
                     let mut drawn = this.lines.get(range.clone()).into_iter().flatten();
                     let runs = drawn.any(|line| this.all[line.at].status == Status::Running);
                     this.clock.set(runs.then_some(Duration::from_secs(1)), cx);
+                    this.look_at_output(cx);
                 }
                 range
                     .filter_map(|row| this.row(row, mark, now, cx))

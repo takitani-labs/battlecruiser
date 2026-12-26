@@ -1,0 +1,190 @@
+//! What a command prints that Claude left running.
+
+use super::*;
+use std::fs::File;
+use std::io::{ErrorKind, Read as _, Write as _};
+use std::os::fd::{AsRawFd as _, FromRawFd as _};
+use std::os::unix::ffi::OsStrExt as _;
+
+/// Tells how often a file was opened.
+struct Opened(File);
+
+impl Opened {
+    fn new(path: &std::path::Path) -> Self {
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        let events = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        assert!(events >= 0);
+        let events = unsafe { File::from_raw_fd(events) };
+        let watch =
+            unsafe { libc::inotify_add_watch(events.as_raw_fd(), path.as_ptr(), libc::IN_OPEN) };
+        assert!(watch >= 0);
+        Self(events)
+    }
+
+    /// Since the last time.
+    fn count(&mut self) -> usize {
+        let mut events = [0; 4096];
+        match self.0.read(&mut events) {
+            // No event of a file itself has a name.
+            Ok(len) => len / size_of::<libc::inotify_event>(),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => 0,
+            Err(error) => panic!("{error}"),
+        }
+    }
+}
+
+/// The path of the only output that a recording names, somewhere under `home`, with this in it.
+fn printed(home: &Home, fixture: &str, text: &str) -> std::path::PathBuf {
+    let fixtures = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../bc-engine-claude/tests/fixtures"
+    );
+    let recording = fs::read_to_string(format!("{fixtures}/{fixture}.ndjson")).unwrap();
+    let named = recording.split('"').find(|word| word.ends_with(".output"));
+    let place = named
+        .unwrap()
+        .strip_prefix("/tmp/claude-1000/-home-dev-demo/");
+    let path = home.path("tasks").join(place.unwrap());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    home.write(
+        &format!("{WORK}/tasks"),
+        &home.path("tasks").display().to_string(),
+    );
+    path
+}
+
+fn work(w: &mut Window, ready: impl Fn(&Subagent) -> bool) -> Subagent {
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.subagents.iter().any(&ready));
+    t.subagents.into_iter().find(ready).unwrap()
+}
+
+fn news(w: &mut Window) -> Printed {
+    loop {
+        if let ServerMsg::Printed(news) = w.message() {
+            return news;
+        }
+    }
+}
+
+fn output(w: &mut Window, entry: &Subagent) -> Result<Reply, CallError> {
+    let t = w.open(entry.thread());
+    let (part, _) = t.page.items[0].in_file().unwrap();
+    let item = entry.id;
+    w.result(Call::Body { item, part })
+}
+
+#[test]
+fn what_a_command_prints_is_followed_and_kept_when_the_daemon_is_killed() {
+    let mut home = accounts("background_survives_interrupt", "resume_other_account");
+    let path = printed(&home, "background_survives_interrupt", "one\n");
+    let mut opened = Opened::new(&path);
+    let mut w = launch(&mut home);
+    w.start(&home);
+    let entry = work(&mut w, |s| s.status == Status::Running);
+    let sort = entry.work.as_ref().map(|work| &work.sort);
+    assert_eq!(sort, Some(&Sort::Command));
+    let append = |text: &str| {
+        let mut file = File::options().append(true).open(&path).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+    };
+    append("two\n");
+    assert_eq!(opened.count(), 1, "the one of this test");
+
+    let whole = Follow {
+        item: entry.id,
+        whole: true,
+    };
+    let last = Follow {
+        whole: false,
+        ..whole
+    };
+    assert_eq!(w.call(Call::Follow(whole)), Reply::Done);
+    let first = news(&mut w);
+    assert_eq!(
+        (&*first.text, first.keep, first.before),
+        ("one\ntwo\n", 0, 0)
+    );
+    let mut other = home.window();
+    assert_eq!(other.call(Call::Follow(last)), Reply::Done);
+    assert_eq!(news(&mut other).text, "two");
+    append("three\n");
+    let next = news(&mut w);
+    assert_eq!((&*next.text, next.keep), ("three\n", 8));
+    let mut line = "two".to_owned();
+    assert!(news(&mut other).apply(&mut line));
+    assert_eq!(line, "three");
+    // No path that a client names is read, and this has none.
+    let nothing = Follow {
+        item: ItemId(entry.id.0 + 1000),
+        whole: true,
+    };
+    assert_eq!(w.call(Call::Follow(nothing)), Reply::Done);
+
+    home.kill();
+    let mut w = launch(&mut home);
+    let entry = work(&mut w, |s| !s.line.is_empty());
+    assert_eq!((entry.status, &*entry.line), (Status::Stopped, "three"));
+    let all = Ok(Reply::Body("one\ntwo\nthree\n".into()));
+    assert_eq!(output(&mut w, &entry), all);
+    fs::remove_file(&path).unwrap();
+    home.stop(false);
+    let mut w = launch(&mut home);
+    assert_eq!(output(&mut w, &entry), all);
+    home.stop(false);
+}
+
+#[test]
+fn the_end_of_a_command_says_how_it_went_and_what_was_last() {
+    for (fixture, text, status, note) in [
+        (
+            "background_command",
+            "a\nb\n\n[exited with code 0]\n",
+            Status::Done,
+            "",
+        ),
+        (
+            "background_command_fails",
+            "a\nb\n\n[exited with code 3]\n",
+            Status::Failed,
+            "exit 3",
+        ),
+    ] {
+        let mut home = accounts(fixture, "resume_other_account");
+        printed(&home, fixture, text);
+        let mut w = launch(&mut home);
+        w.start(&home);
+        let entry = work(&mut w, |s| !s.line.is_empty());
+        let work = entry.work.as_ref().unwrap();
+        assert_eq!(
+            (entry.status, &*work.note, &*entry.line),
+            (status, note, "b"),
+            "{fixture}"
+        );
+        let Ok(Reply::Body(kept)) = output(&mut w, &entry) else {
+            panic!()
+        };
+        assert_eq!(kept.trim_end(), "a\nb");
+        home.stop(false);
+    }
+}
+
+#[test]
+fn a_command_whose_file_is_gone_says_so() {
+    let mut home = accounts("background_command", "resume_other_account");
+    let path = printed(&home, "background_command", "");
+    fs::remove_file(&path).unwrap();
+    let mut w = launch(&mut home);
+    w.start(&home);
+    let entry = work(&mut w, |s| s.status == Status::Done);
+    let said = until(WAIT, || {
+        let said = output(&mut w, &entry).unwrap_err().message;
+        said.starts_with("The output is lost").then_some(said)
+    });
+    assert_eq!(
+        said,
+        format!("The output is lost. It was in {}", path.display())
+    );
+    home.stop(false);
+}

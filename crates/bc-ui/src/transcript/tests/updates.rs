@@ -319,6 +319,7 @@ fn reopening_retries_a_failed_body_and_preserves_its_hint(cx: &mut TestAppContex
         file: Some("log".into()),
         ..part(Format::Output, "ok")
     }];
+    tool.status = Status::Done;
     t.page.items[0] = tool.clone();
     let (f, cx) = setup(cx, t);
     cx.simulate_keystrokes("home enter");

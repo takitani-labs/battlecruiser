@@ -1,5 +1,5 @@
 use super::*;
-use bc_proto::{Access, Content, ErrorCode, Item, ItemId, Phone, PhoneId, Status};
+use bc_proto::{Access, Content, ErrorCode, Item, ItemId, Phone, PhoneId, Printed, Status};
 use gpui::TestAppContext;
 use smol::channel::Receiver;
 use std::cell::Cell;
@@ -322,6 +322,7 @@ fn a_subagent_that_goes_on_is_an_event_and_only_the_counts_wake_all(cx: &mut Tes
     });
     let one = |line: &str, status| Subagent {
         id: ItemId(5),
+        work: None,
         parent: None,
         title: String::new(),
         sort: String::new(),
@@ -433,4 +434,55 @@ fn a_reconnect_refreshes_suggestions_only_when_the_choice_changed(cx: &mut TestA
     reconnect(&shell, true, cx);
     shell.search = Some(false);
     reconnect(&shell, false, cx);
+}
+
+#[gpui::test]
+fn an_output_is_followed_once_for_as_long_as_somebody_holds_it(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let of = Follow {
+        item: ItemId(5),
+        whole: true,
+    };
+    let last = Follow { whole: false, ..of };
+    let output = |of, cx: &mut TestAppContext| store.update(cx, |store, cx| store.output(of, cx));
+    let news = |keep, text: &str| {
+        Event::Message(Box::new(ServerMsg::Printed(Printed {
+            of,
+            before: 7,
+            keep,
+            text: text.into(),
+        })))
+    };
+    let one = output(of, cx);
+    let other = output(of, cx);
+    let line = output(last, cx);
+    assert_eq!(next_call(&sent).1, Call::Follow(of));
+    assert_eq!(next_call(&sent).1, Call::Follow(last));
+    let events = vec![news(0, "one\n"), news(4, "two"), news(90, "lost")];
+    store.update(cx, |store, cx| store.receive(events, cx));
+    let has = |cx: &TestAppContext| other.read_with(cx, |o, _| (o.printed.clone(), o.before));
+    assert_eq!(has(cx), (Some("one\ntwo".into()), 7));
+    assert_eq!(line.read_with(cx, |o, _| o.printed.clone()), None);
+    cx.update(|_| drop((one, line)));
+    assert_eq!(next_call(&sent).1, Call::Unfollow(last));
+    assert!(sent.is_empty());
+    // A new connection has all of it again.
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |store, cx| {
+        let down = Event::Down(Down::Lost("gone".into()));
+        store.receive(vec![down, Event::Up { send }], cx);
+    });
+    assert_eq!(next_call(&sent).1, Call::Watch);
+    assert_eq!(next_call(&sent).1, Call::Follow(of));
+    store.update(cx, |store, cx| store.receive(vec![news(0, "three")], cx));
+    assert_eq!(has(cx), (Some("three".into()), 7));
+    // It goes and comes back in one step.
+    let again = store.update(cx, |store, cx| {
+        drop(other);
+        store.output(of, cx)
+    });
+    assert_eq!(next_call(&sent).1, Call::Follow(of));
+    cx.update(|_| drop(again));
+    assert_eq!(next_call(&sent).1, Call::Unfollow(of));
+    assert!(sent.is_empty());
 }

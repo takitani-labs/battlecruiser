@@ -1,5 +1,6 @@
 //! Replays the recording that the account's file "fixture" names. Writes how it was started to "launch.json" and
-//! every line it was told to "told.ndjson".
+//! every line it was told to "told.ndjson". Output that the recording has in files is in the folder that the account's
+//! file "tasks" names.
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json, value::RawValue};
 use std::collections::HashMap;
@@ -42,6 +43,7 @@ fn main() -> Result<ExitCode> {
         .open(account.join("told.ndjson"))?;
     let mut input = io::stdin().lock().lines();
     let mut output = io::stdout().lock();
+    let tasks = fs::read_to_string(account.join("tasks")).ok();
     let mut ids = HashMap::new();
     for line in recording.lines() {
         let line = line?;
@@ -59,6 +61,9 @@ fn main() -> Result<ExitCode> {
             let mut frame = raw.get().to_owned();
             for (old, new) in &ids {
                 frame = frame.replace(&serde_json::to_string(old)?, &serde_json::to_string(new)?);
+            }
+            if let Some(tasks) = &tasks {
+                frame = frame.replace("/tmp/claude-1000/-home-dev-demo", tasks);
             }
             writeln!(output, "{frame}")?;
         } else if let Some(error) = record.get("err") {
