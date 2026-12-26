@@ -19,7 +19,7 @@ pub type RequestId = uuid::Uuid;
 /// Milliseconds since the Unix epoch.
 pub type Millis = i64;
 
-/// An engine plus a home directory. Accounts are never deleted, so a turn can always name its own.
+/// An engine plus a home directory. Accounts are never deleted, so a turn can always name the one that ran it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Account {
     /// Counts from 1 and is never reused: clients draw the account's mark from it.

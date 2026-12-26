@@ -8,7 +8,7 @@ use crate::{
 use bc_engine::{Cx, Event, Key, list, nonempty, rows::Paths, string};
 use bc_proto::{Content, Millis, Notice, Status, ToolKind};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) struct Replay {
@@ -20,8 +20,6 @@ pub(crate) struct Replay {
     turn: Option<Last>,
     /// A compaction that is not told yet: what it kept, and the command that asked for it, can stand after it.
     compaction: Option<(Millis, Value)>,
-    /// What runs in the background.
-    tasks: BTreeSet<String>,
     /// How many calls a subagent made, if the file says it.
     calls: HashMap<Key, u32>,
     /// The subagents that say already that nothing of their work is here.
@@ -45,7 +43,6 @@ impl Replay {
             at: 0,
             turn: None,
             compaction: None,
-            tasks: BTreeSet::new(),
             calls: HashMap::new(),
             unread: HashSet::new(),
             told: false,
@@ -72,8 +69,8 @@ impl Replay {
     pub fn end(&mut self) {
         self.close();
         self.compacted(Millis::MAX);
-        self.tasks.clear();
-        self.running();
+        let nothing = json!([]);
+        self.wire.calls.background(&nothing, &mut self.cx);
         self.flush(self.at);
         if self.told {
             let here =
@@ -182,8 +179,7 @@ impl Replay {
             return;
         };
         if launched || resumed.is_some() || !data["backgroundTaskId"].is_null() {
-            self.tasks.insert(task.into());
-            self.running();
+            self.wire.calls.tasks.insert(task.into());
         }
         let skill = data["status"] == "forked";
         let name = format!("/{}", string(data, "commandName"));
@@ -221,17 +217,6 @@ impl Replay {
         });
     }
 
-    fn running(&mut self) {
-        let tasks: Vec<_> = self
-            .tasks
-            .iter()
-            .map(|id| json!({"task_id": id, "ambient": true}))
-            .collect();
-        let frame =
-            json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks});
-        self.wire.frame(&frame, &mut self.cx);
-    }
-
     fn news(&mut self, text: &str) {
         let Some((frame, calls)) = words::news(text) else {
             return;
@@ -247,8 +232,7 @@ impl Replay {
         self.wire.frame(&goes_on, &mut self.cx);
         self.counted(task, calls.map(u64::from));
         self.wire.frame(&frame, &mut self.cx);
-        self.tasks.remove(task);
-        self.running();
+        self.wire.calls.tasks.remove(task);
     }
 
     fn system(&mut self, row: &Value, at: Millis) {

@@ -6,7 +6,7 @@ use bc_engine::{Engine, Event};
 use bc_engine_claude::Claude;
 use bc_proto::{Content, Failure, Millis, Notice, Outcome, Status};
 use serde_json::{Value, json};
-use std::fs;
+use std::{fs, io};
 
 #[path = "past/list.rs"]
 mod list;
@@ -135,7 +135,7 @@ fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{ID}.jsonl")), file).unwrap();
     let told = Claude.tell(person.path(), ID).unwrap();
-    before_the_end(told.map_or(vec![], |(_, told)| told.collect()))
+    before_the_end(told.map_or(vec![], |(_, told)| told.map(Result::unwrap).collect()))
 }
 
 /// What is told of the file, without the last words, which say that it goes on somewhere else.
@@ -237,8 +237,8 @@ fn a_row_whose_parent_is_gone_begins_the_conversation_and_a_circle_ends_it() {
 fn of_two_rows_with_one_id_the_later_counts() {
     let mut rows = Rows::default();
     rows.user("u1", "", "one").user("u1", "", "better");
-    rows.agent("a1", "u1", "ONE");
-    assert_eq!(rows.said(), "> better ONE .");
+    rows.agent("a1", "u1", "ONE").agent("a1", "u1", "TWO");
+    assert_eq!(rows.said(), "> better TWO .");
 }
 
 #[test]
@@ -385,6 +385,32 @@ fn a_long_message_of_nothing_but_marks_is_read_at_once() {
         rows.user("u1", "", many.as_str());
         assert!(rows.said() == format!("> {many} !"), "{mark}");
     }
+    let added = "\n<ide_selection></ide_selection>".repeat(1 << 18);
+    let mut rows = Rows::default();
+    rows.user("u1", "", format!("<system-reminder>{added}"));
+    assert_eq!(rows.said(), "> <system-reminder>\n !");
+}
+
+#[test]
+fn a_file_that_gets_shorter_while_it_is_read_is_an_error_and_not_the_end() {
+    let mut rows = Rows::default();
+    rows.user("u1", "", "one").agent("a1", "u1", "ONE");
+    let person = tempfile::tempdir().unwrap();
+    let folder = person.path().join(".claude/projects/-home-dev-demo");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{ID}.jsonl"));
+    fs::write(&path, rows.bytes()).unwrap();
+    let (_, told) = Claude.tell(person.path(), ID).unwrap().unwrap();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(rows.bytes().len() as u64 - 1).unwrap();
+    let told: Vec<_> = told.collect();
+    let (error, before) = told.split_last().unwrap();
+    assert_eq!(
+        error.as_ref().unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    let before = before.iter().map(|told| told.as_ref().unwrap().clone());
+    assert_eq!(said(&before.collect::<Vec<_>>()), "> one");
 }
 
 #[test]

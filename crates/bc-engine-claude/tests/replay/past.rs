@@ -139,7 +139,7 @@ fn person(file: &[u8]) -> (TempDir, String) {
 fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     let (person, id) = person(file);
     let told = Claude.tell(person.path(), &id).unwrap();
-    before_the_end(told.map_or(vec![], |(_, told)| told.collect()))
+    before_the_end(told.map_or(vec![], |(_, told)| told.map(Result::unwrap).collect()))
 }
 
 /// What is told of the file, without the last words, which say that it goes on somewhere else.

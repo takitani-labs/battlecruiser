@@ -183,9 +183,14 @@ fn a_session_says_whether_a_person_wrote_and_whether_it_runs() {
     }
     let mut both = talk();
     both.0[0]["entrypoint"] = json!("sdk-cli");
+    let mut old = talk();
+    for row in &mut old.0 {
+        row.as_object_mut().unwrap().remove("entrypoint");
+    }
     person.write(DEMO, 1, &talk().bytes());
     person.write(DEMO, 2, &program.bytes());
     person.write(DEMO, 3, &both.bytes());
+    person.write(DEMO, 4, &old.bytes());
 
     let pid = std::process::id();
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
@@ -210,7 +215,8 @@ fn a_session_says_whether_a_person_wrote_and_whether_it_runs() {
         .iter()
         .map(|p| (p.person, p.running))
         .collect();
-    assert_eq!(found, [(true, false), (false, false), (true, true)]);
+    let expected = [(true, false), (false, false), (true, true), (true, false)];
+    assert_eq!(found, expected);
 }
 
 #[test]

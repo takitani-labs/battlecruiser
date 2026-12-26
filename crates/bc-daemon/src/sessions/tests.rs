@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 const LONG: usize = 700 * 1024;
 
-/// Has one session: 5,000 short pieces of text, then ten long ones.
+/// Has two sessions of 5,000 short pieces of text and then ten long ones. The second one breaks off.
 struct Old(PathBuf);
 
 impl Engine for Old {
@@ -42,7 +42,9 @@ impl Engine for Old {
             let text = "x".repeat(size);
             (at, Event::Append { key: Key(1), text })
         };
-        Ok(Some((past, Box::new((0..).zip(sizes).map(text)))))
+        let broken = (id == "2").then(|| Err(io::ErrorKind::UnexpectedEof.into()));
+        let told = (0..).zip(sizes).map(text).map(Ok).chain(broken);
+        Ok(Some((past, Box::new(told))))
     }
 
     fn session(&self, _: Spec) -> Result<Agent, Failure> {
@@ -51,11 +53,11 @@ impl Engine for Old {
 }
 
 /// How many events and bytes came at once, while somebody had room for `room` more, and whether that was all.
-fn parts(room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
+fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
     let folder = tempfile::tempdir().unwrap();
     let engines: Engines = Arc::new(vec![Box::new(Old(folder.path().into()))]);
     let parts = RefCell::new(vec![]);
-    let over = read(&engines, folder.path(), "1", |news| {
+    let over = read(&engines, folder.path(), id, |news| {
         if let News::Told(part, more) = news {
             let bytes = part.iter().map(|(_, event)| size(event)).sum();
             parts.borrow_mut().push((part.len(), bytes));
@@ -69,7 +71,7 @@ fn parts(room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
 
 #[test]
 fn a_long_conversation_comes_in_small_parts() {
-    let (parts, over) = parts(usize::MAX);
+    let (parts, over) = parts("1", usize::MAX);
     assert_eq!(over, Some(true));
     let events: usize = parts.iter().map(|part| part.0).sum();
     let bytes: usize = parts.iter().map(|part| part.1).sum();
@@ -81,6 +83,11 @@ fn a_long_conversation_comes_in_small_parts() {
 
 #[test]
 fn no_part_comes_before_there_is_room_and_none_when_nobody_wants_more() {
-    let (parts, over) = parts(3);
+    let (parts, over) = parts("1", 3);
     assert_eq!((parts.len(), over), (4, None));
+}
+
+#[test]
+fn a_conversation_that_breaks_off_is_an_error() {
+    assert_eq!(parts("2", usize::MAX).1, Some(false));
 }

@@ -127,18 +127,27 @@ pub fn migrate(db: &mut Connection, from: usize, to: usize) -> Result<()> {
     Ok(())
 }
 
-/// What a daemon left open that is gone. These threads go on.
-pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()> {
-    let but = json(&but)?;
-    let tx = db.transaction()?;
+/// Deletes the conversations that did not arrive whole, or only that of one thread.
+pub fn drop_half(db: &Connection, thread: Option<ThreadId>) -> Result<()> {
     for of in [
         "items WHERE thread",
         "turns WHERE thread",
         "threads WHERE id",
     ] {
-        let half = "SELECT id FROM threads WHERE arriving";
-        tx.execute(&format!("DELETE FROM {of} IN ({half})"), [])?;
+        let half = "SELECT id FROM threads WHERE arriving AND (?1 IS NULL OR id=?1)";
+        db.execute(
+            &format!("DELETE FROM {of} IN ({half})"),
+            [thread.map(|t| t.0)],
+        )?;
     }
+    Ok(())
+}
+
+/// What a daemon left open that is gone. These threads go on.
+pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()> {
+    let but = json(&but)?;
+    let tx = db.transaction()?;
+    drop_half(&tx, None)?;
     tx.execute(
         "UPDATE items SET ended=?1,status=?2 WHERE ended IS NULL
                 AND thread NOT IN (SELECT value FROM json_each(?3))",

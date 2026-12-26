@@ -19,7 +19,7 @@ use std::path::Path;
 /// than one line of it is in memory.
 pub(crate) struct Conversation {
     file: BufReader<File>,
-    at: i64,
+    at: u64,
     lines: std::vec::IntoIter<Line>,
     line: Vec<u8>,
     replay: Replay,
@@ -55,30 +55,35 @@ impl Conversation {
         })
     }
 
-    fn row(&mut self, line: &Line) -> Option<Value> {
-        let at = i64::try_from(line.at).ok()?;
-        self.file.seek_relative(at.checked_sub(self.at)?).ok()?;
+    fn row(&mut self, line: &Line) -> io::Result<Option<Value>> {
+        let skip = line.at.wrapping_sub(self.at).cast_signed();
+        self.file.seek_relative(skip)?;
         self.line.resize(line.bytes, 0);
-        self.file.read_exact(&mut self.line).ok()?;
-        self.at = at.checked_add(i64::try_from(line.bytes).ok()?)?;
-        frame(&self.line)
+        self.file.read_exact(&mut self.line)?;
+        self.at = line.at + line.bytes as u64;
+        Ok(frame(&self.line))
     }
 }
 
 impl Iterator for Conversation {
-    type Item = (Millis, Event);
+    type Item = io::Result<(Millis, Event)>;
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.replay.out.is_empty() && !self.over {
-            if let Some(line) = self.lines.next() {
-                if let Some(row) = self.row(&line) {
-                    self.replay.row(row, line.beside);
-                }
-            } else {
+            let Some(line) = self.lines.next() else {
                 self.over = true;
                 self.replay.end();
+                break;
+            };
+            match self.row(&line) {
+                Ok(Some(row)) => self.replay.row(row, line.beside),
+                Ok(None) => {}
+                Err(error) => {
+                    self.over = true;
+                    return Some(Err(error));
+                }
             }
         }
-        self.replay.out.pop_front()
+        self.replay.out.pop_front().map(Ok)
     }
 }

@@ -91,21 +91,20 @@ fn typed(text: &str) -> String {
         "ide_selection",
         "local-command-caveat",
     ];
+    let added = added.map(|tag| (format!("<{tag}>"), format!("</{tag}>")));
     let mut text = text;
-    loop {
-        let trimmed = text.trim();
-        let rest = added.iter().find_map(|tag| {
-            let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
-            if let Some(rest) = trimmed.strip_prefix(&open) {
-                return rest.split_once(&close).map(|(_, rest)| rest);
-            }
-            let rest = trimmed.strip_suffix(&close)?.rsplit_once(&open)?.0;
-            rest.ends_with('\n').then_some(rest)
-        });
-        match rest {
-            Some(rest) => text = rest,
-            None => break,
-        }
+    while let Some(rest) = added.iter().find_map(|(open, close)| {
+        let rest = text.trim_start().strip_prefix(open)?;
+        Some(rest.split_once(close)?.1)
+    }) {
+        text = rest;
+    }
+    while let Some(rest) = added.iter().find_map(|(open, close)| {
+        let rest = text.trim_end().strip_suffix(close)?;
+        let rest = rest.rsplit_once(open)?.0;
+        rest.ends_with('\n').then_some(rest)
+    }) {
+        text = rest;
     }
     unwrap_pasted(text)
 }

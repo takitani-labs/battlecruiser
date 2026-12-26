@@ -6,6 +6,7 @@ use crate::hub::Engines;
 use bc_engine::{Event, NewPart, Told};
 use bc_proto::{Blocked, CallError, Content, ErrorCode, Session};
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use tokio::sync::oneshot;
 
@@ -74,8 +75,12 @@ pub fn read(
         let (mut part, mut bytes) = (vec![], 0);
         while part.len() < EVENTS
             && bytes < BYTES
-            && let Some((at, event)) = told.next()
+            && let Some(next) = told.next()
         {
+            let (at, event) = match next {
+                Ok(next) => next,
+                Err(why) => return Some(Err(unreadable(&why))),
+            };
             bytes = bytes.saturating_add(size(&event));
             part.push((at, event));
         }
@@ -100,10 +105,7 @@ fn find(engines: &Engines, person: &Path, id: &str) -> Result<(Found, Told), Cal
             message: "This session is not there any more.".into(),
         });
     };
-    let (past, told) = found.map_err(|why| CallError {
-        code: ErrorCode::Internal,
-        message: format!("This session can't be read: {why}"),
-    })?;
+    let (past, told) = found.map_err(|why| unreadable(&why))?;
     let folder = past.folder.unwrap_or_default();
     let folder = folders::project(&folder.to_string_lossy()).map_err(|why| CallError {
         message: match why.code {
@@ -119,6 +121,13 @@ fn find(engines: &Engines, person: &Path, id: &str) -> Result<(Found, Told), Cal
         homes: past.homes,
     };
     Ok((found, told))
+}
+
+fn unreadable(why: &io::Error) -> CallError {
+    CallError {
+        code: ErrorCode::Internal,
+        message: format!("This session can't be read: {why}"),
+    }
 }
 
 fn size(event: &Event) -> usize {

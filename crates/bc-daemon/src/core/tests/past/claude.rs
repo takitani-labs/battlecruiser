@@ -127,7 +127,8 @@ fn old(file: &[u8]) -> Seen {
             session: id.clone(),
         },
     );
-    c.all_of(&id, &["/one"], told.collect());
+    let told = told.map(Result::unwrap).collect();
+    c.all_of(&id, &["/one"], told);
     let mut seen = seen(&c, THREAD);
     let last = seen.items.pop().unwrap();
     assert_eq!((last.0, last.1), (None, Status::Done));

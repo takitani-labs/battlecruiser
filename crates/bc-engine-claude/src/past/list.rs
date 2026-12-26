@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fs::{self, File, Metadata};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -111,8 +112,10 @@ pub(crate) fn list(person: &Path) -> Vec<Past> {
             .chunks(part)
             .map(|part| scope.spawn(move || part.iter().filter_map(read).collect::<Vec<_>>()))
             .collect();
-        let parts = parts.into_iter().filter_map(|part| part.join().ok());
-        parts.flatten().collect()
+        let parts = parts.into_iter().map(|part| part.join());
+        parts
+            .flat_map(|part| part.unwrap_or_else(|panic| resume_unwind(panic)))
+            .collect()
     })
 }
 
@@ -187,6 +190,7 @@ struct Seen {
     /// If nothing says better.
     around: Option<PathBuf>,
     person: bool,
+    program: bool,
     spoken: bool,
 }
 
@@ -214,7 +218,11 @@ impl Seen {
                     self.around = Some(cwd);
                 }
             }
-            self.person |= row.entrypoint.is_some_and(|e| !e.starts_with("sdk-"));
+            match row.entrypoint {
+                Some(entry) if entry.starts_with("sdk-") => self.program = true,
+                Some(_) => self.person = true,
+                None => {}
+            }
             let set = |to: &mut Option<String>, text: Option<String>| {
                 if let Some(text) = text.filter(|s| !s.trim().is_empty())
                     && (!head || to.is_none())
@@ -306,7 +314,7 @@ fn past(session: &Session, running: &HashSet<String>) -> Option<Past> {
             .unwrap_or_default(),
         folder: read.moved.or(read.folder).or(read.around),
         last: session.last,
-        person: read.person,
+        person: read.person || !read.program,
         running: running.contains(&session.id),
         homes: session.homes.clone(),
     })

@@ -297,7 +297,12 @@ impl Hub {
     }
 
     fn answer(&self, token: Token, f: impl FnOnce() -> Result<Reply, CallError> + Send + 'static) {
-        self.blocking(move || Some(Input::Answer(token, f())))
+        let tx = self.tx.clone();
+        let answer = self.rt.spawn_blocking(f);
+        self.rt.spawn(async move {
+            let answer = answer.await.unwrap_or(Err(error(ErrorCode::Internal)));
+            let _ = tx.send(Input::Answer(token, answer).into()).await;
+        });
     }
 
     fn perform(&mut self, out: Out) {

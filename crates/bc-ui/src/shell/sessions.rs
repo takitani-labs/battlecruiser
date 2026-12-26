@@ -324,6 +324,7 @@ impl Sessions {
         let session = self.session(row)?;
         let off = session.blocked.is_some();
         let state = match session.blocked {
+            Some(Blocked::NoFolder) if session.folder.is_empty() => "folder unknown",
             Some(Blocked::NoFolder) => "folder is gone",
             Some(Blocked::NoAccount) => "no account can open it",
             None if session.running => "running now",

@@ -81,8 +81,8 @@ pub struct Past {
     pub homes: Vec<PathBuf>,
 }
 
-/// What happened, and when.
-pub type Told = Box<dyn Iterator<Item = (Millis, Event)> + Send>;
+/// What happened, and when. An error is the end of it.
+pub type Told = Box<dyn Iterator<Item = io::Result<(Millis, Event)>> + Send>;
 
 /// No `Debug` here or on `Launch`: the environment can hold tokens.
 pub struct Spec {

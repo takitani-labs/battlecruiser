@@ -15,7 +15,7 @@ pub(crate) struct Calls {
     calls: BTreeMap<Key, Call>,
     /// Subagents that came back, by task: a message can wake them.
     resting: HashMap<String, (Key, Call)>,
-    tasks: HashSet<String>,
+    pub tasks: HashSet<String>,
     descriptions: Vec<String>,
 }
 

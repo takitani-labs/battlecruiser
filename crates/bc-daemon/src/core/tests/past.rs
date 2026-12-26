@@ -495,10 +495,19 @@ fn a_session_that_cannot_be_read_leaves_no_thread() {
     c.call_as(1, session());
     c.hear("old", found(&["/one"]));
     c.hear("old", told(conversation()));
+    c.call_as(
+        1,
+        Call::Continue {
+            session: "two".into(),
+        },
+    );
+    c.hear("two", found(&["/one"]));
     let out = c.hear("old", News::Over(Err(no())));
     assert_eq!(reply(out, 1), Err(no()));
     assert!(c.shell().threads.is_empty());
-    assert_eq!(c.rows()[4], 0);
+    assert_eq!(c.rows(), [1, 0, 0, 0, 0]);
+    c.hear("two", News::Over(Err(no())));
+    assert_eq!(c.rows(), [0; 5]);
     c.continues("old");
     assert_eq!(c.shell().threads.len(), 1);
 

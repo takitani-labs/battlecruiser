@@ -163,8 +163,10 @@ impl Chain {
             parent
         };
         let message = head.message.and_then(|m| m.id).map(|id| self.id(id));
-        if let Some(known) = self.known.get_mut(id) {
-            known.row = Some(self.rows.len());
+        let known = self.known.get_mut(id);
+        let old = known.and_then(|known| known.row.replace(self.rows.len()));
+        if let Some(old) = old.and_then(|row| self.rows.get_mut(row)) {
+            old.kind = Kind::Link;
         }
         self.rows.push(Row {
             at,

@@ -20,7 +20,7 @@ pub struct Found {
     pub homes: Vec<PathBuf>,
 }
 
-/// Nobody has heard of the thread yet. If the end never comes, the next start deletes what is there.
+/// Nobody has heard of the thread yet. If the end never comes, the next start of the daemon deletes what is there.
 #[derive(Default)]
 pub(super) struct Arriving {
     tokens: Vec<Token>,
@@ -89,7 +89,12 @@ impl Core {
                 return Ok(());
             }
             (News::Over(Ok(())), Some(run)) => Ok(self.arrived(session, run)?),
-            (News::Over(Err(error)), _) => Err(error),
+            (News::Over(Err(error)), run) => {
+                if let Some(run) = run {
+                    db::drop_half(&self.db, Some(run.row.id))?;
+                }
+                Err(error)
+            }
             _ => Err(error(ErrorCode::Internal)),
         };
         for token in arriving.tokens {
