@@ -69,6 +69,11 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     Ok(db)
 }
 
+/// Brings the log into the database while others write to it. Only the caller waits for the disk.
+pub fn settle(path: &Path) -> Result<()> {
+    Connection::open(path)?.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))
+}
+
 /// The copy of the data of an older build that `open` would leave.
 pub fn upgrades(path: &Path) -> anyhow::Result<Option<PathBuf>> {
     if !path.try_exists()? {

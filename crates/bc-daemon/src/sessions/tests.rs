@@ -129,6 +129,41 @@ fn no_part_comes_before_there_is_room_and_none_when_nobody_wants_more() {
 }
 
 #[test]
+fn what_was_stored_is_in_the_database_and_not_only_in_its_log() {
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("state.db");
+    let db = db::open(&database).unwrap();
+    db.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    db.execute_batch("CREATE TABLE parts(bytes BLOB)").unwrap();
+    let engines = engines(folder.path());
+    let accounts = [account("one", true)];
+    let sizes = RefCell::new(vec![]);
+    let over = read(&engines, &accounts, None, "1", &database, |news| {
+        if let News::Told(part, more) = news {
+            sizes.borrow_mut().push(database.metadata().unwrap().len());
+            let bytes: usize = part.iter().map(|(_, event)| size(event)).sum();
+            db.execute("INSERT INTO parts VALUES(zeroblob(?))", [bytes as i64])
+                .unwrap();
+            more.send(()).unwrap();
+        }
+    });
+    assert_eq!(over, Some(Ok(())));
+    let sizes = sizes.into_inner();
+    assert!(
+        sizes.first() < sizes.last(),
+        "it does not all wait for the end"
+    );
+    // Without the log.
+    let copy = folder.path().join("copy.db");
+    std::fs::copy(&database, &copy).unwrap();
+    let copy = rusqlite::Connection::open(copy).unwrap();
+    let parts: u32 = copy
+        .query_row("SELECT count(*) FROM parts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(parts as usize, sizes.len());
+}
+
+#[test]
 fn a_conversation_that_breaks_off_is_an_error() {
     assert_eq!(parts("2", usize::MAX).1, Some(false));
 }

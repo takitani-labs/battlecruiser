@@ -1,8 +1,8 @@
 //! The conversations that agents have on disk. The engines read them, and a thread can go on with one.
 
 use crate::core::past::{Found, News};
-use crate::folders;
 use crate::hub::Engines;
+use crate::{db, folders};
 use bc_engine::{Engine, Event, NewPart, Told};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
 use std::collections::HashSet;
@@ -11,8 +11,11 @@ use std::path::{Path, PathBuf};
 use tokio::sync::oneshot;
 
 /// So much comes at once: others wait for the daemon meanwhile.
-const EVENTS: usize = 256;
-const BYTES: usize = 1024 * 1024;
+const EVENTS: usize = 64;
+const BYTES: usize = 256 * 1024;
+/// So much goes into the log of the database before it is brought in, with what the row of an event takes at least.
+const LOG: usize = 4 * 1024 * 1024;
+const ROW: usize = 256;
 /// So much has to stay free besides: the daemon writes for other threads meanwhile, and everything twice for a while.
 const SPARE: u64 = 16 * 1024 * 1024;
 
@@ -58,13 +61,13 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
 }
 
 /// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. The thread
-/// goes to the disk of `dir`.
+/// goes into `database`.
 pub fn read(
     engines: &Engines,
     accounts: &[Account],
     person: Option<&Path>,
     id: &str,
-    dir: &Path,
+    database: &Path,
     tell: impl Fn(News),
 ) -> Option<Result<(), CallError>> {
     let (found, bytes, told) = match find(engines, accounts, person, id) {
@@ -79,7 +82,7 @@ pub fn read(
     }
     // A thread takes less than the file that it is made of. The daemon ends when the disk is full.
     let need = bytes.saturating_add(SPARE);
-    if free(dir).is_some_and(|free| free < need) {
+    if free(database).is_some_and(|free| free < need) {
         let message = format!(
             "The disk is almost full. To continue this session, {} MB have to be free.",
             need.div_ceil(1_000_000)
@@ -89,6 +92,7 @@ pub fn read(
     }
     tell(News::Found(found));
     let mut room = None::<oneshot::Receiver<()>>;
+    let mut log = 0_usize;
     loop {
         let (mut part, mut bytes) = (vec![], 0);
         while part.len() < EVENTS
@@ -105,9 +109,15 @@ pub fn read(
         if let Some(room) = room {
             room.blocking_recv().ok()?;
         }
+        if part.is_empty() || log >= LOG {
+            // The core does it itself when this fails.
+            let _ = db::settle(database);
+            log = 0;
+        }
         if part.is_empty() {
             return Some(Ok(()));
         }
+        log = log.saturating_add(bytes + part.len() * ROW);
         let (more, next) = oneshot::channel();
         tell(News::Told(part, more));
         room = Some(next);
@@ -148,8 +158,8 @@ fn find(
     Ok((found, past.bytes, told))
 }
 
-fn free(dir: &Path) -> Option<u64> {
-    let disk = rustix::fs::statvfs(dir).ok()?;
+fn free(file: &Path) -> Option<u64> {
+    let disk = rustix::fs::statvfs(file).ok()?;
     Some(disk.f_bavail.saturating_mul(disk.f_frsize))
 }
 

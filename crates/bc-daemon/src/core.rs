@@ -283,6 +283,9 @@ impl Core {
             "FULL"
         };
         self.db.pragma_update(None, "synchronous", level)?;
+        // While a session arrives, its reader brings the log into the database.
+        let pages = if self.arriving.is_empty() { 1000 } else { 0 };
+        self.db.pragma_update(None, "wal_autocheckpoint", pages)?;
         // A reader that becomes a writer does not wait for another program's lock.
         self.db.prepare_cached("BEGIN IMMEDIATE")?.execute([])?;
         for input in inputs {

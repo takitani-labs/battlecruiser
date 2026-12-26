@@ -388,6 +388,30 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
 }
 
 #[test]
+fn while_a_session_arrives_its_reader_brings_the_log_into_the_database() {
+    let mut c = started();
+    let pages = |c: &Core| -> i64 {
+        (c.db)
+            .pragma_query_value(None, "wal_autocheckpoint", |r| r.get(0))
+            .unwrap()
+    };
+    let ends = [("old", Ok(())), ("other", Err(error(ErrorCode::Internal)))];
+    for (id, over) in ends {
+        assert_eq!(pages(&c), 1000);
+        let session = id.to_owned();
+        c.call_as(1, Call::Continue { session });
+        c.hear(id, found(&["/one"]));
+        c.hear(id, told(conversation()));
+        assert_eq!(pages(&c), 0);
+        c.ev(begin());
+        assert_eq!(pages(&c), 0, "also when another thread writes");
+        c.hear(id, News::Over(over));
+        c.ev(end());
+    }
+    assert_eq!(pages(&c), 1000);
+}
+
+#[test]
 fn a_thread_has_a_title_also_when_its_session_has_none() {
     let mut c = empty();
     let session = "old".to_owned();
