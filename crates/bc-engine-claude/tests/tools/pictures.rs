@@ -63,7 +63,7 @@ fn a_file_that_was_read_says_its_name_and_its_own_size_if_that_was_larger() {
         let input = json!({"file_path":"/home/dev/demo/m1.png"});
         let data = json!({"type":"image","file":file});
         let (row, parts) = tool("Read", input, json!([image("image/png", "AAAABBBB")]), data);
-        assert_eq!((&*row.label, &*row.note), ("Read m1.png", "image"));
+        assert_eq!((&*row.label, &*row.note), ("Read m1.png", ""));
         let [
             NewPart {
                 picture: Some(NewPicture::Sent { file, original, .. }),

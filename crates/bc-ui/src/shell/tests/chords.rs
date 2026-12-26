@@ -10,6 +10,7 @@ use std::collections::HashMap;
 const IN_A_SHELL: &[&str] = &[SHELL, PANEL, "Screen Terminal"];
 const WITHOUT_A_SHELL: &[&str] = &[SHELL, PANEL, SCREEN];
 const IN_THE_CHANGES: &[&str] = &[SHELL, PANEL, CHANGES];
+const IN_THE_PICTURES: &[&str] = &[SHELL, PANEL, PICTURES];
 
 /// Where the keyboard can be, from the outside in.
 const PLACES: &[&[&str]] = &[
@@ -33,6 +34,9 @@ const PLACES: &[&[&str]] = &[
     &[SHELL, PANEL, TRANSCRIPT, BUTTON],
     IN_THE_CHANGES,
     &[SHELL, PANEL, CHANGES, BUTTON],
+    IN_THE_PICTURES,
+    &[SHELL, PANEL, PICTURES, "Input"],
+    &[SHELL, PANEL, PICTURES, BUTTON],
     WITHOUT_A_SHELL,
     &[SHELL, PANEL, SCREEN, BUTTON],
     IN_A_SHELL,
@@ -116,10 +120,11 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             assert!(means(key, elsewhere).is_none(), "{key} in {elsewhere:?}");
         }
     }
-    let everywhere: [(&str, &dyn Action); 10] = [
+    let everywhere: [(&str, &dyn Action); 11] = [
         ("ctrl-shift-s", &keys::OpenTab(Tab::Subagents)),
         ("ctrl-shift-t", &keys::OpenTab(Tab::Terminal)),
         ("ctrl-shift-d", &keys::OpenTab(Tab::Changes)),
+        ("ctrl-shift-g", &keys::OpenTab(Tab::Pictures)),
         ("ctrl-shift-p", &keys::ShowPhone),
         ("ctrl-shift-n", &keys::NewThreadIn),
         ("ctrl-shift-a", &keys::PickAccount),
@@ -133,6 +138,7 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             IN_A_SHELL,
             WITHOUT_A_SHELL,
             IN_THE_CHANGES,
+            IN_THE_PICTURES,
             &[SHELL, TRANSCRIPT],
         ] {
             let found = means(key, place).unwrap();

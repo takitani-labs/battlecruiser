@@ -18,10 +18,10 @@ Session("0bb104ba-b61e-4a0d-84f3-2b7dc3bd5e51")
 #4 Failed Read Read "Read missing.txt" "" "failed" | Plain "File does not exist. Note: your current working directory is /home/dev/demo."
 #5 Running Read Read "Read" "" ""
 #5 Running Read Read "Read small.png" "" "" |
-#5 Done Read Read "Read small.png" "" "image" | Sent { base64: "… (184 bytes)", media_type: "image/png", file: Some("/home/dev/demo/small.png"), original: None }
+#5 Done Read Read "Read small.png" "" "" | Sent { base64: "… (184 bytes)", media_type: "image/png", file: Some("/home/dev/demo/small.png"), original: None }
 #6 Running Read Read "Read" "" ""
 #6 Running Read Read "Read noise.png" "" "" |
-#6 Done Read Read "Read noise.png" "" "image" | Sent { base64: "… (400 bytes)", media_type: "image/jpeg", file: Some("/home/dev/demo/noise.png"), original: Some(Original { width: 1200, height: 1200, bytes: 4322578 }) }
+#6 Done Read Read "Read noise.png" "" "" | Sent { base64: "… (400 bytes)", media_type: "image/jpeg", file: Some("/home/dev/demo/noise.png"), original: Some(Original { width: 1200, height: 1200, bytes: 4322578 }) }
 #7 Running Read Read "Read" "" ""
 #7 Running Read Read "Read big.txt" "" "" |
 #7 Failed Read Read "Read big.txt" "" "failed" | Plain "File content (1.3MB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file."

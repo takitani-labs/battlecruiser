@@ -204,10 +204,6 @@ fn structured(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option
 
 fn read(tool: &mut Tool, parts: &mut Vec<NewPart>, data: &Value) -> Option<()> {
     tool.note = match string(data, "type") {
-        "image" => {
-            tool.note = "image".into();
-            return None;
-        }
         "pdf" | "parts" => "PDF".into(),
         "notebook" => "notebook".into(),
         "text" => {

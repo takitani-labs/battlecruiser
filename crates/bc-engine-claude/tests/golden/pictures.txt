@@ -7,12 +7,12 @@ Session("25de5505-109d-4ddf-be36-e7a8e4f88e96")
 #1 Running Read Read "Read" "" ""
 #1 Running Read Read "Read m1.png" "" "" |
 #2 Running Read Read "Read" "" ""
-#1 Done Read Read "Read m1.png" "" "image" | Sent { base64: "… (128 bytes)", media_type: "image/png", file: Some("/home/dev/demo/m1.png"), original: None }
+#1 Done Read Read "Read m1.png" "" "" | Sent { base64: "… (128 bytes)", media_type: "image/png", file: Some("/home/dev/demo/m1.png"), original: None }
 #2 Running Read Read "Read m2.jpg" "" "" |
-#2 Done Read Read "Read m2.jpg" "" "image" | Sent { base64: "… (388 bytes)", media_type: "image/jpeg", file: Some("/home/dev/demo/m2.jpg"), original: None }
+#2 Done Read Read "Read m2.jpg" "" "" | Sent { base64: "… (388 bytes)", media_type: "image/jpeg", file: Some("/home/dev/demo/m2.jpg"), original: None }
 #3 Running Read Read "Read" "" ""
 #3 Running Read Read "Read large.png" "" "" |
-#3 Done Read Read "Read large.png" "" "image" | Sent { base64: "… (2200 bytes)", media_type: "image/png", file: Some("/home/dev/demo/large.png"), original: Some(Original { width: 2600, height: 1400, bytes: 2697 }) }
+#3 Done Read Read "Read large.png" "" "" | Sent { base64: "… (2200 bytes)", media_type: "image/png", file: Some("/home/dev/demo/large.png"), original: Some(Original { width: 2600, height: 1400, bytes: 2697 }) }
 #4 Running Bash Command "Run" "" ""
 #4 Running Bash Command "Print contents of shot.txt" "cat shot.txt" "" | Command "cat shot.txt"
 #4 Done Bash Command "Print contents of shot.txt" "cat shot.txt" "" | Command "cat shot.txt" Sent { base64: "… (128 bytes)", media_type: "image/png", file: None, original: None }

@@ -47,7 +47,6 @@ pub(crate) fn show(item: &Value, done: bool, paths: &Paths) -> Shown {
             row.kind = ToolKind::Read;
             row.label = file_label("Read", path);
             row.detail = folder.unwrap_or_default();
-            row.note = "image".into();
             // It says so twice, and one look is enough.
             if done && !path.is_empty() {
                 let path = paths.cwd.join(path);

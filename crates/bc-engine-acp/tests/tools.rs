@@ -390,28 +390,24 @@ mod from_the_protocol {
     fn a_picture_that_was_read_without_its_bytes_is_the_file_that_the_call_names() {
         let read = |path: &str, status: &str, content: Value| {
             let at = json!([{"path":path}]);
-            let (_, tool, parts) = ended(
+            let (_, _, parts) = ended(
                 json!({"kind":"read","title":"x","locations":at,"status":status,"content":content}),
             );
-            let named = parts.into_iter().find_map(|part| part.picture);
-            (tool.note, named)
+            parts.into_iter().find_map(|part| part.picture)
         };
         let done = |path| read(path, "completed", Value::Null);
         for (path, whole) in [
             ("/tmp/m1.png", "/tmp/m1.png"),
             ("shots/M1.JPEG", "/home/me/project/shots/M1.JPEG"),
         ] {
-            assert_eq!(
-                done(path),
-                ("image".into(), Some(NewPicture::Named(whole.into())))
-            );
+            assert_eq!(done(path), Some(NewPicture::Named(whole.into())));
         }
         for path in ["/tmp/m1.svg", "/tmp/png", "/tmp/.png", "/tmp/a.rs"] {
-            assert_eq!(done(path).1, None, "{path}");
+            assert_eq!(done(path), None, "{path}");
         }
-        assert_eq!(read("/tmp/m1.png", "failed", Value::Null).1, None);
+        assert_eq!(read("/tmp/m1.png", "failed", Value::Null), None);
         let bytes = json!([{"type":"content","content":{"type":"image","data":"AAAA"}}]);
-        let (_, sent) = read("/tmp/m1.png", "completed", bytes);
+        let sent = read("/tmp/m1.png", "completed", bytes);
         assert!(matches!(sent, Some(NewPicture::Sent { .. })), "{sent:?}");
     }
 

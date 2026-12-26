@@ -276,11 +276,10 @@ pub(crate) fn end(
             _ => Format::Plain,
         };
         add_blocks(&mut parts, format, blocks, |b| words(b, &known), picture);
-        if let Some(file) = looked_at(call, tool).filter(|_| !failed) {
-            tool.note = "image".into();
-            if parts.iter().all(|part| part.picture.is_none()) {
-                add_picture(&mut parts, NewPicture::Named(paths.cwd.join(file)));
-            }
+        if let Some(file) = looked_at(call, tool).filter(|_| !failed)
+            && parts.iter().all(|part| part.picture.is_none())
+        {
+            add_picture(&mut parts, NewPicture::Named(paths.cwd.join(file)));
         }
     }
     if failed {
