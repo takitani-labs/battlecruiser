@@ -25,6 +25,8 @@ fn an_agent_goes_on_in_the_next_daemon_in_the_middle_of_a_turn() {
 
     let next = home.path("next");
     fs::copy(DAEMON, &next).unwrap();
+    // What another test started meanwhile can have it open for writing for a moment.
+    until(WAIT, || home.program(&next).arg("rehearse").status().ok());
     for program in [&next, daemon(), &next] {
         let mut w = home.hand_over(program, program);
         assert_eq!(w.open(T), before);
