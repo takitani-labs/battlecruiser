@@ -322,7 +322,6 @@ impl Core {
     }
 
     fn phones(&self) -> Sql<Phones> {
-        let here: HashSet<_> = self.clients.values().filter_map(|c| c.phone).collect();
         let paired = self
             .db
             .prepare_cached("SELECT id,name,paired,seen FROM phones ORDER BY id")?
@@ -336,7 +335,7 @@ impl Core {
                         Some(at) => *at,
                         None => r.get(3)?,
                     },
-                    here: here.contains(&id),
+                    here: self.is_here(id),
                 })
             })?
             .collect::<Sql<Vec<_>>>()?;
