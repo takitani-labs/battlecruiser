@@ -365,6 +365,24 @@ fn a_file_that_is_gone_or_was_changed_is_no_longer_there() {
 }
 
 #[test]
+fn a_changed_file_is_not_given_out_as_the_version_for_lists() {
+    let store = Store::new();
+    let (seen, sent_by) = (png(3, 4), png(5, 6));
+    let seen = store.pictures.look(sent(&seen, "")).kept.unwrap().id;
+    let person = BASE64_STANDARD.encode(sent_by);
+    let person = store.pictures.keep(&person, None, 5, 6).unwrap().id;
+    for (id, path) in [
+        (seen, store.pictures.seen(seen)),
+        (person, store.pictures.path(person, false)),
+    ] {
+        assert!(store.pictures.data(id, true, false).is_ok());
+        fs::write(path, png(7, 8)).unwrap();
+        let error = store.pictures.data(id, true, false).unwrap_err();
+        assert_eq!(error.message, "This picture is no longer there.");
+    }
+}
+
+#[test]
 fn one_that_cannot_be_written_says_so_and_leaves_nothing() {
     let store = Store::new();
     let file = png(5, 5);

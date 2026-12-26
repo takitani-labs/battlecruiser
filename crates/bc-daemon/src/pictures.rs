@@ -204,17 +204,24 @@ impl Pictures {
         self.seen(id).is_file() || self.path(id, false).is_file()
     }
 
-    /// The version for lists where there is one.
-    fn read(&self, id: PictureId, small: bool) -> io::Result<Vec<u8>> {
-        if !small {
-            // It gets the other name before it loses this one.
-            return match fs::read(self.seen(id)) {
-                Err(error) if error.kind() == ErrorKind::NotFound => fs::read(self.path(id, false)),
-                read => read,
-            };
+    /// As it was kept. What somebody wrote into its file later is not the picture.
+    fn original(&self, id: PictureId) -> io::Result<Vec<u8>> {
+        // It gets the other name before it loses this one.
+        let file = match fs::read(self.seen(id)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => fs::read(self.path(id, false)),
+            read => read,
+        }?;
+        if digest(&file) != id {
+            let why = "The file of a picture was changed";
+            return Err(io::Error::new(ErrorKind::InvalidData, why));
         }
+        Ok(file)
+    }
+
+    /// The version for lists where there is one.
+    fn small(&self, id: PictureId) -> io::Result<Vec<u8>> {
         match fs::read(self.path(id, true)) {
-            Err(error) if error.kind() == ErrorKind::NotFound => self.read(id, false),
+            Err(error) if error.kind() == ErrorKind::NotFound => self.original(id),
             // It is a version of nothing.
             Ok(_) if !self.has(id) => Err(ErrorKind::NotFound.into()),
             read => read,
@@ -226,28 +233,25 @@ impl Pictures {
         if sent && !self.path(id, false).is_file() {
             return Err(gone());
         }
-        match self.read(id, small) {
-            Ok(file) if !small && digest(&file) != id => Err(gone()),
-            Ok(file) => Ok(BASE64_STANDARD.encode(file)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Err(gone()),
-            Err(error) => Err(CallError {
+        let file = if small {
+            self.small(id)
+        } else {
+            self.original(id)
+        };
+        let file = file.map_err(|error| match error.kind() {
+            ErrorKind::NotFound | ErrorKind::InvalidData => gone(),
+            _ => CallError {
                 code: ErrorCode::Internal,
                 message: format!("This picture can't be read: {error}"),
-            }),
-        }
+            },
+        })?;
+        Ok(BASE64_STANDARD.encode(file))
     }
 
     /// In the order in which the message has them.
     pub fn images(&self, pictures: &[Picture]) -> io::Result<Vec<Image>> {
         let image = |picture: &Picture| {
-            let file = self.read(picture.id, false)?;
-            // The agent sees what the person sent, or nothing.
-            if digest(&file) != picture.id {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "The file of a picture was changed",
-                ));
-            }
+            let file = self.original(picture.id)?;
             let media_type = media_type(&file).ok_or(ErrorKind::InvalidData)?;
             Ok(Image {
                 media_type,
