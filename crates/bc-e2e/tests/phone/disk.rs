@@ -41,11 +41,16 @@ fn look() {
     let (mut home, mut window, site) = open(DONE);
     // The second one never came while there was room to write that down.
     let both = [site.pair(&mut window), site.pair(&mut window)];
-    site.talk(&both[0]).call(Call::Watch);
-    phones(&mut window, |now| {
-        let first = &now.paired[0];
-        !first.here && first.seen > first.paired
-    });
+    // A visit that ends in the millisecond of the pairing looks like none.
+    loop {
+        site.talk(&both[0]).call(Call::Watch);
+        let first = phones(&mut window, |now| !now.paired[0].here)
+            .paired
+            .remove(0);
+        if first.seen > first.paired {
+            break;
+        }
+    }
     let mut fill = fs::File::create(home.path("fill")).unwrap();
     while fill.write_all(&[0; 4096]).is_ok() {}
     for _ in 0..200 {
