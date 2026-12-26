@@ -184,7 +184,7 @@ impl Transcript {
         }
         let body = (part.clone(), Some(Ok(body)));
         self.model.bodies.insert(id, body);
-        let was_last = self.model.alone && self.cursor == self.last_line();
+        let was_last = self.is_marked_last();
         let ours = |row: &super::Row| match row.key {
             Key::Body(of, _) | Key::More(of, _) | Key::Hint(of) => of == id,
             _ => false,
@@ -200,14 +200,18 @@ impl Transcript {
         } else {
             self.build(call.turn, cx);
         }
-        // The mark stays at the end with who is there.
         if was_last {
             self.cursor = self.last_line();
         }
         cx.notify();
     }
 
-    fn last_line(&self) -> Option<Key> {
+    /// In an entry the mark stays at the end with who is there.
+    pub(super) fn is_marked_last(&self) -> bool {
+        self.model.alone && self.cursor == self.last_line()
+    }
+
+    pub(super) fn last_line(&self) -> Option<Key> {
         let last = self.rows.iter().rfind(|row| row.actionable());
         last.map(|row| row.key)
     }

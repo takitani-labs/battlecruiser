@@ -294,6 +294,23 @@ fn an_entry_shows_all_that_its_program_printed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_is_over_opens_at_its_end(cx: &mut TestAppContext) {
+    let entry = command(2000, DONE);
+    let (app, cx) = open(cx, TILED, std::slice::from_ref(&entry));
+    key(cx, &format!("{KEY} enter"));
+    app.give(2000, alone(&entry), cx);
+    for (part, text) in [(0, "./job.sh 2000".into()), (1, lines(3000))] {
+        let item = ItemId(2000);
+        app.answer(Call::Body { item, part }, Reply::Body(text), cx);
+    }
+    let view = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
+    let marked = view.read_with(cx, |t, _| (t.marked(), t.len()));
+    assert_eq!(marked, (Some(3000), 3001));
+    assert!(app.place(cx).0 > 2900);
+    assert_eq!(app.followed(), (vec![], vec![]));
+}
+
+#[gpui::test]
 fn in_the_conversation_it_unfolds_where_it_stands(cx: &mut TestAppContext) {
     let entry = command(2000, RUNS);
     let mut t = having(&[]);

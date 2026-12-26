@@ -454,7 +454,11 @@ impl Transcript {
                             this.list.scroll_to(this.list.logical_scroll_top());
                             this.opened = opened;
                         }
+                        let was_last = this.is_marked_last();
                         this.rebuild(cx);
+                        if was_last {
+                            this.cursor = this.last_line();
+                        }
                     }
                 }
             });
