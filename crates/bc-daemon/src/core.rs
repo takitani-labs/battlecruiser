@@ -159,8 +159,7 @@ pub struct Core {
     pub shells: HashSet<ThreadId>,
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
-    /// Calls that are over and whose output is on its way here.
-    /// The files that are read for the last time.
+    /// Calls that are over, each with the file whose end is on its way here.
     reading: HashMap<ItemId, String>,
     door: phones::Door,
 }
