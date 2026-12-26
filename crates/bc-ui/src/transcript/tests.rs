@@ -31,6 +31,11 @@ impl Transcript {
         self.rows.len()
     }
 
+    /// Which row has the mark of the keyboard.
+    pub(crate) fn marked(&self) -> Option<usize> {
+        self.index(self.cursor?)
+    }
+
     pub(crate) fn counts(&self) -> bool {
         self.clock.runs()
     }

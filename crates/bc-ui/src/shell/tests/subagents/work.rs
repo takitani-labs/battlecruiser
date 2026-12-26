@@ -265,13 +265,21 @@ fn an_entry_shows_all_that_its_program_printed(cx: &mut TestAppContext) {
         assert_eq!(len(cx), 3001);
         let bottom = app.place(cx);
         assert!(bottom.0 > 2900);
+        let before = FRAMES.get();
         app.printed(whole(2000), &lines(3001), cx);
         assert_eq!(app.place(cx).0, bottom.0 + 1);
+        assert_eq!(FRAMES.get(), before + 1);
+        // The mark went along with the end.
+        let marked = |cx: &VisualTestContext| view.read_with(cx, |t, _| t.marked());
+        assert_eq!(marked(cx), Some(3001));
+        key(cx, "up");
+        app.printed(whole(2000), &lines(3002), cx);
+        assert_eq!(marked(cx), Some(3000));
         key(cx, "pageup pageup");
         assert_eq!(app.followed(), (vec![], vec![whole(2000)]));
         let place = app.place(cx);
         app.printed(whole(2000), &lines(3400), cx);
-        assert_eq!((len(cx), app.place(cx)), (3002, place));
+        assert_eq!((len(cx), app.place(cx)), (3003, place));
         key(cx, "end");
         assert_eq!(app.followed(), (vec![whole(2000)], vec![]));
         key(cx, KEY);
