@@ -97,6 +97,8 @@ pub enum Out {
     /// Those that threads have, and the homes of the accounts.
     Sessions(Token, HashSet<String>, HashSet<PathBuf>),
     Continue(String),
+    /// For the next part of a session. Whoever waited while this one was stored comes first.
+    Room(oneshot::Sender<()>),
     Add(Token, String),
     Keep {
         token: Token,

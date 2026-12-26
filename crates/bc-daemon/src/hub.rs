@@ -381,6 +381,9 @@ impl Hub {
                     }
                 });
             }
+            Out::Room(more) => {
+                let _ = more.send(());
+            }
             Out::Keep {
                 token,
                 data,

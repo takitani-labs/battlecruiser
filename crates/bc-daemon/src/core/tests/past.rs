@@ -285,7 +285,13 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
             file: None,
         }]),
     };
-    out.extend(c.hear("old", told(vec![(1, begin()), (2, part)])));
+    let (more, mut room) = oneshot::channel();
+    let news = News::Told(vec![(1, begin()), (2, part)], more);
+    let mut stored = c.hear("old", news);
+    let empty = oneshot::error::TryRecvError::Empty;
+    assert_eq!(room.try_recv(), Err(empty), "it is stored first");
+    assert!(matches!(stored.pop(), Some(Out::Room(_))));
+    out.extend(stored);
     let project = Project {
         id: ProjectId(2),
         path: "/new".into(),

@@ -84,7 +84,7 @@ impl Core {
                 told?;
                 // Nobody has it open.
                 run.change = run::change(run.row.id);
-                let _ = more.send(());
+                self.out.push(Out::Room(more));
                 self.arriving.insert(session, arriving);
                 return Ok(());
             }
