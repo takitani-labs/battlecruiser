@@ -292,6 +292,7 @@ fn nobody_is_here_unless_the_door_is_open() {
         let mut c = on();
         c.paired();
         assert!(c.hello(100, 1) && c.state().paired[0].here);
+        let came = c.now;
         for input in closes {
             c.apply(input);
         }
@@ -301,6 +302,7 @@ fn nobody_is_here_unless_the_door_is_open() {
         let state = c.state();
         assert_eq!(state.access, access);
         assert!(!state.paired[0].here, "{access:?}");
+        assert!(state.paired[0].seen > came, "{access:?}");
     }
 }
 
