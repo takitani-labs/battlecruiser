@@ -29,15 +29,11 @@ pub(crate) struct Conversation {
 impl Conversation {
     pub fn open(path: &Path, paths: Paths) -> io::Result<Self> {
         let mut file = BufReader::with_capacity(1 << 17, File::open(path)?);
-        // Somebody can be writing to it.
-        let size = file.get_ref().metadata()?.len();
         let mut chain = Chain::default();
         let (mut at, mut line) = (0, vec![]);
         loop {
             line.clear();
-            let read = (&mut file)
-                .take(size.saturating_sub(at))
-                .read_until(b'\n', &mut line)?;
+            let read = file.read_until(b'\n', &mut line)?;
             if read == 0 {
                 break;
             }
