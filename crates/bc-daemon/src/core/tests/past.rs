@@ -288,6 +288,8 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
     let (more, mut room) = oneshot::channel();
     let news = News::Told(vec![(1, begin()), (2, part)], more);
     let mut stored = c.hear("old", news);
+    let waits = |c: &Core| c.db.pragma_query_value(None, "synchronous", |r| r.get(0));
+    assert_eq!(waits(&c), Ok(1), "nobody waits for the disk");
     let empty = oneshot::error::TryRecvError::Empty;
     assert_eq!(room.try_recv(), Err(empty), "it is stored first");
     assert!(matches!(stored.pop(), Some(Out::Room(_))));
@@ -303,6 +305,7 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
         "only the project is there"
     );
     let shell = c.shell();
+    assert_eq!(waits(&c), Ok(2), "all else is on the disk when it is told");
     assert_eq!(shell.projects[1], project);
     assert_eq!(shell.threads.len(), 1);
     let half: i64 = (c.db)

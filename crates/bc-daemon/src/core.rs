@@ -248,6 +248,14 @@ impl Core {
 
     pub fn batch(&mut self, now: Millis, inputs: Vec<Input>) -> Sql<Vec<Out>> {
         self.now = now;
+        // If the power fails, nobody misses half an old conversation. Its end waits for the disk, and so for all of it.
+        let half = |input: &Input| matches!(input, Input::Past(_, past::News::Told(..)));
+        let level = if inputs.iter().all(half) {
+            "NORMAL"
+        } else {
+            "FULL"
+        };
+        self.db.pragma_update(None, "synchronous", level)?;
         // A reader that becomes a writer does not wait for another program's lock.
         self.db.prepare_cached("BEGIN IMMEDIATE")?.execute([])?;
         for input in inputs {
