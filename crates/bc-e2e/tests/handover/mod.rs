@@ -61,7 +61,7 @@ fn an_agent_goes_on_in_the_next_daemon_in_the_middle_of_a_turn() {
     });
     assert!(!gone(agent) && !gone(child));
     home.stop(true);
-    assert!(gone(agent) && gone(child));
+    until(WAIT, || (gone(agent) && gone(child)).then_some(()));
     let order = "start a\ninput\ninput\neof\nend a\n";
     assert_eq!(home.read("project/order"), order);
 }
