@@ -91,6 +91,7 @@ impl Pictures {
             ));
         }
         let id = digest(file);
+        let _one = self.alone();
         // Also when a person sent the same one: a phone can ask for that.
         if !self.path(id, false).is_file() {
             self.write(id, Some((self.seen(id), file)), None)

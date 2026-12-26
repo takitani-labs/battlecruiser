@@ -81,7 +81,7 @@ fn a_crash_left_a_partial_file() {
     let id = PictureId(Sha256::digest(PNG).into());
     let original = store.path(id, false);
     let preview = store.path(id, true);
-    let part = original.with_extension("part");
+    let part = store.dir.join("part");
     fs::create_dir(&store.dir).unwrap();
     fs::write(&part, b"incomplete").unwrap();
     fs::set_permissions(&part, fs::Permissions::from_mode(0o666)).unwrap();
@@ -93,6 +93,10 @@ fn a_crash_left_a_partial_file() {
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
     }
     assert_eq!(store.dir.metadata().unwrap().mode() & 0o777, 0o700);
+    fs::write(&part, b"incomplete").unwrap();
+    let store = Pictures::new(store.dir);
+    assert!(!part.exists());
+    assert_eq!(store.data(id, false, false).unwrap(), data);
 }
 
 #[test]

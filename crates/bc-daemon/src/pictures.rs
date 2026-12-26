@@ -12,11 +12,11 @@ use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub struct Pictures {
     dir: PathBuf,
-    /// One at a time: two windows can hand over the same picture at once.
+    /// One at a time: two windows can hand over the same picture at once, or a person sends what an agent looks at.
     writing: Mutex<()>,
 }
 
@@ -79,8 +79,11 @@ fn gone() -> CallError {
     }
 }
 
+/// There is one writer, so what it has not finished has one name.
+const PART: &str = "part";
+
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let part = path.with_extension("part");
+    let part = path.with_file_name(PART);
     let result = put_by(&part, path, bytes);
     if result.is_err() {
         // On a full disk every other one would leave its part too.
@@ -107,6 +110,8 @@ fn put_by(part: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 impl Pictures {
     pub fn new(dir: PathBuf) -> Self {
+        // A daemon that ended in the middle left it.
+        let _ = fs::remove_file(dir.join(PART));
         Self {
             dir,
             writing: Mutex::default(),
@@ -133,11 +138,14 @@ impl Pictures {
         let data = file(data)?;
         let small = small.map(file).transpose()?;
         let id = digest(&data);
+        let _one = self.alone();
         self.write(id, Some((self.path(id, false), &data)), small.as_deref())
             .map_err(|error| CallError {
                 code: ErrorCode::Internal,
                 message: format!("The picture could not be stored: {error}"),
             })?;
+        // It has the other name now.
+        let _ = fs::remove_file(self.seen(id));
         Ok(Picture {
             id,
             width,
@@ -149,6 +157,7 @@ impl Pictures {
     /// The version for lists of a picture that is there without one.
     pub fn keep_small(&self, id: PictureId, small: &str) -> Result<(), CallError> {
         let small = file(small)?;
+        let _one = self.alone();
         if !self.has(id) {
             return Err(gone());
         }
@@ -159,13 +168,17 @@ impl Pictures {
             })
     }
 
+    fn alone(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only for who is `alone`.
     fn write(
         &self,
         id: PictureId,
         original: Option<(PathBuf, &[u8])>,
         small: Option<&[u8]>,
     ) -> io::Result<()> {
-        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let original =
             original.filter(|(path, data)| !fs::read(path).is_ok_and(|kept| kept == *data));
         let small = small.filter(|_| !self.path(id, true).is_file());
@@ -188,18 +201,23 @@ impl Pictures {
     }
 
     fn has(&self, id: PictureId) -> bool {
-        self.path(id, false).is_file() || self.seen(id).is_file()
+        self.seen(id).is_file() || self.path(id, false).is_file()
     }
 
     /// The version for lists where there is one.
     fn read(&self, id: PictureId, small: bool) -> io::Result<Vec<u8>> {
-        match fs::read(self.path(id, small)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-            Err(_) if small => self.read(id, false),
-            Err(_) => fs::read(self.seen(id)),
+        if !small {
+            // It gets the other name before it loses this one.
+            return match fs::read(self.seen(id)) {
+                Err(error) if error.kind() == ErrorKind::NotFound => fs::read(self.path(id, false)),
+                read => read,
+            };
+        }
+        match fs::read(self.path(id, true)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => self.read(id, false),
             // It is a version of nothing.
-            Ok(_) if small && !self.has(id) => Err(ErrorKind::NotFound.into()),
-            Ok(file) => Ok(file),
+            Ok(_) if !self.has(id) => Err(ErrorKind::NotFound.into()),
+            read => read,
         }
     }
 

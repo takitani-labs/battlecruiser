@@ -306,6 +306,20 @@ fn a_phone_reads_what_a_person_sent_and_not_what_an_agent_looked_at() {
 }
 
 #[test]
+fn a_picture_that_a_person_sends_and_an_agent_looks_at_is_one_file() {
+    let store = Store::new();
+    let file = png(3, 4);
+    let base64 = BASE64_STANDARD.encode(&file);
+    let id = digest(&file);
+    let look = || store.pictures.look(sent(&file, "")).kept.unwrap().id;
+    assert_eq!((look(), store.files()), (id, vec![format!("{id}.seen")]));
+    store.pictures.keep(&base64, None, 3, 4).unwrap();
+    assert_eq!(store.files(), [id.to_string()]);
+    assert_eq!((look(), store.files()), (id, vec![id.to_string()]));
+    assert_eq!(store.pictures.data(id, false, false).unwrap(), base64);
+}
+
+#[test]
 fn a_small_version_comes_later_and_once() {
     let store = Store::new();
     let id = store
