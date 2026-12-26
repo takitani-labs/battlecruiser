@@ -13,6 +13,22 @@ In the end
     - "say hi"
     - "SUB REPORT: all fine"
 
+# pictures_subagent
+  "Agent" "" Running 0 ""
+  "Read m1.png and photograph server camera" "general-purpose" Running 0 ""
+  "Read m1.png and photograph server camera" "general-purpose" Running 1 "Read m1.png"
+  "Read m1.png and photograph server camera" "general-purpose" Running 2 "Load tools"
+  "Read m1.png and photograph server camera" "general-purpose" Running 3 "camera: photograph"
+  "Read m1.png and photograph server camera" "general-purpose" Running 3 "Done."
+  "Read m1.png and photograph server camera" "general-purpose" Done 3 "Done."
+In the end
+  "Read m1.png and photograph server camera" "general-purpose" Done 3 "Done."
+    - "Read the file m1.png in the current directory with the Read tool, then call the tool photograph of the server camera. Then say done."
+    - "Read m1.png"
+    - "Load tools"
+    - "camera: photograph"
+    - "Done."
+
 # skill_in_subagent
   "/forky" "general-purpose" Running 0 ""
   "/forky" "general-purpose" Running 1 "Say forked"
