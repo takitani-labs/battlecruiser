@@ -419,3 +419,60 @@ fn one_that_cannot_be_written_says_so_and_leaves_nothing() {
     );
     assert_eq!(store.files().len(), 1, "only what was in the way");
 }
+
+#[test]
+fn who_brings_many_waits_at_the_end_and_only_for_its_own_files() {
+    let store = Store::new();
+    let (many, other) = (store.pictures.for_many(), store.pictures.for_many());
+    // Whoever writes a picture is alone with all the others.
+    assert!(std::sync::Arc::ptr_eq(
+        &store.pictures.writing,
+        &many.writing
+    ));
+    let (one, two) = (png(1, 1), png(2, 2));
+    let look = |pictures: &Pictures, file: &[u8]| pictures.look(sent(file, "image/png")).kept;
+    let there = look(&other, &one).unwrap();
+    // Also for one that somebody else wrote and may not have waited for yet.
+    let kept = [&one, &two, &one].map(|file| look(&many, file).unwrap());
+    assert_eq!(kept[0], there);
+    let waits = |pictures: &Pictures| {
+        let later = pictures.later.as_ref().unwrap().lock().unwrap();
+        let mut later = later.clone();
+        later.sort();
+        later.dedup();
+        later
+    };
+    let mut files = vec![many.seen(kept[0].id), many.seen(kept[1].id)];
+    files.sort();
+    assert_eq!(waits(&many), files);
+    many.settle().unwrap();
+    assert_eq!(waits(&many), Vec::<PathBuf>::new());
+    assert_eq!(store.files().len(), 2);
+    // A person sent one meanwhile, so it has the other name now.
+    look(&many, &two).unwrap();
+    let sent = BASE64_STANDARD.encode(&two);
+    store.pictures.keep(&sent, None, 2, 2).unwrap();
+    many.settle().unwrap();
+    // Whoever waits for each picture has nothing left to wait for.
+    assert!(store.pictures.later.is_none());
+    store.pictures.settle().unwrap();
+    // The version for lists is waited for like the picture.
+    many.keep_small(kept[0].id, &BASE64_STANDARD.encode(png(1, 1)))
+        .unwrap();
+    assert_eq!(waits(&many), [many.path(kept[0].id, true)]);
+    many.settle().unwrap();
+}
+
+#[test]
+fn where_nothing_could_be_written_there_is_nothing_to_wait_for() {
+    let home = tempfile::tempdir().unwrap();
+    // A file is where the folder would be.
+    fs::write(home.path().join("in the way"), "").unwrap();
+    let many = Pictures::new(home.path().join("in the way/pictures")).for_many();
+    let why = many.look(sent(&png(3, 3), "image/png")).kept.unwrap_err();
+    assert!(
+        why.starts_with("The picture could not be stored: "),
+        "{why}"
+    );
+    many.settle().unwrap();
+}

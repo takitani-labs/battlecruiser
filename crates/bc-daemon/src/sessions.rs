@@ -2,7 +2,7 @@
 
 use crate::core::past::{Found, News};
 use crate::hub::Engines;
-use crate::pictures::{Pictures, looks};
+use crate::pictures::Pictures;
 use crate::{db, folders};
 use bc_engine::{Engine, Event, NewPart, Told};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
@@ -94,7 +94,6 @@ pub fn read(
     }
     tell(News::Found(found));
     let pictures = pictures.for_many();
-    let mut any = false;
     let mut room = None::<oneshot::Receiver<()>>;
     let mut log = 0_usize;
     loop {
@@ -108,7 +107,6 @@ pub fn read(
                 Err(why) => return Some(Err(unreadable(&why))),
             };
             pictures.take_in(std::slice::from_mut(&mut event));
-            any |= looks::any(std::slice::from_ref(&event));
             bytes = bytes.saturating_add(size(&event));
             part.push((at, event));
         }
@@ -122,8 +120,7 @@ pub fn read(
         }
         if part.is_empty() {
             // Its end waits for the disk, and so for all of it.
-            let kept = if any { pictures.settle() } else { Ok(()) };
-            return Some(kept.map_err(|why| unreadable(&why)));
+            return Some(pictures.settle().map_err(|why| unreadable(&why)));
         }
         log = log.saturating_add(bytes + part.len() * ROW);
         let (more, next) = oneshot::channel();

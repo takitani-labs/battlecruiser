@@ -18,8 +18,8 @@ pub struct Pictures {
     dir: PathBuf,
     /// One at a time: two windows can hand over the same picture at once, or a person sends what an agent looks at.
     writing: Arc<Mutex<()>>,
-    /// Every picture is on disk before anybody hears of it. For whoever brings many of them, `settle` does that at once.
-    waits: bool,
+    /// Every picture is on disk before anybody hears of it. Whoever brings many of them waits for all of these at once.
+    later: Option<Mutex<Vec<PathBuf>>>,
 }
 
 /// What a file is says its start. Its name or the program it came from can be wrong.
@@ -112,6 +112,11 @@ fn put_by(part: &Path, path: &Path, bytes: &[u8], waits: bool) -> io::Result<()>
     fs::rename(part, path)
 }
 
+/// Whether no file is there.
+fn nothing(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
 impl Pictures {
     pub fn new(dir: PathBuf) -> Self {
         // A daemon that ended in the middle left it.
@@ -119,7 +124,7 @@ impl Pictures {
         Self {
             dir,
             writing: Arc::default(),
-            waits: true,
+            later: None,
         }
     }
 
@@ -128,15 +133,41 @@ impl Pictures {
         Self {
             dir: self.dir.clone(),
             writing: self.writing.clone(),
-            waits: false,
+            later: Some(Mutex::default()),
         }
     }
 
-    /// Waits until all that was written is on disk.
+    /// Waits until all that was written here is on disk, and for nothing else: other programs write to the same disk.
     pub fn settle(&self) -> io::Result<()> {
+        let Some(later) = &self.later else {
+            return Ok(());
+        };
+        let mut files = std::mem::take(&mut *later.lock().unwrap_or_else(PoisonError::into_inner));
+        files.sort();
+        files.dedup();
+        if files.is_empty() {
+            return Ok(());
+        }
+        let sync = |files: &[PathBuf]| {
+            files.iter().try_for_each(|path| match File::open(path) {
+                // It could not be written, or a person sent it meanwhile and it has the other name now.
+                Err(error) if nothing(&error) => Ok(()),
+                file => file?.sync_all(),
+            })
+        };
+        std::thread::scope(|scope| {
+            let share = files.len().div_ceil(8).max(1);
+            let all: Vec<_> = files
+                .chunks(share)
+                .map(|some| scope.spawn(move || sync(some)))
+                .collect();
+            all.into_iter()
+                .try_for_each(|some| some.join().unwrap_or(Err(ErrorKind::Other.into())))
+        })?;
         match File::open(&self.dir) {
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-            dir => Ok(rustix::fs::syncfs(dir?)?),
+            // None of them could be written.
+            Err(error) if nothing(&error) => Ok(()),
+            dir => dir?.sync_all(),
         }
     }
 
@@ -201,6 +232,12 @@ impl Pictures {
         original: Option<(PathBuf, &[u8])>,
         small: Option<&[u8]>,
     ) -> io::Result<()> {
+        // Also one that is there: whoever wrote it may not have waited yet.
+        if let Some(later) = &self.later {
+            let mut later = later.lock().unwrap_or_else(PoisonError::into_inner);
+            later.extend(original.iter().map(|(path, _)| path.clone()));
+            later.extend(small.map(|_| self.path(id, true)));
+        }
         let original =
             original.filter(|(path, data)| !fs::read(path).is_ok_and(|kept| kept == *data));
         let small = small.filter(|_| !self.path(id, true).is_file());
@@ -213,15 +250,15 @@ impl Pictures {
             .create(&self.dir)?;
         fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
         if let Some(small) = small {
-            put(&self.path(id, true), small, self.waits)?;
+            put(&self.path(id, true), small, self.later.is_none())?;
         }
         if let Some((path, data)) = original {
-            put(&path, data, self.waits)?;
+            put(&path, data, self.later.is_none())?;
         }
         // What names the picture may be on disk a moment later.
-        match self.waits {
-            true => File::open(&self.dir)?.sync_all(),
-            false => Ok(()),
+        match self.later {
+            None => File::open(&self.dir)?.sync_all(),
+            Some(_) => Ok(()),
         }
     }
 
