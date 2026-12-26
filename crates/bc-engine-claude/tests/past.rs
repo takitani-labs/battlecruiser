@@ -505,6 +505,16 @@ fn a_command_prints_its_notice_and_ends_its_turn() {
 }
 
 #[test]
+fn an_answer_that_claude_code_made_up_is_not_told() {
+    let mut rows = Rows::default();
+    let words = "No response requested.";
+    rows.user("u1", "", "one").agent("a1", "u1", words);
+    assert_eq!(rows.said(), format!("> one {words} ."));
+    rows.0[1]["message"]["model"] = json!("<synthetic>");
+    assert_eq!(rows.said(), "> one !");
+}
+
+#[test]
 fn a_turn_ends_the_way_it_ended() {
     let mut rows = Rows::default();
     // Never answered, stopped by the person, ended by an error, ended by Claude Code, and cut off.
@@ -545,6 +555,18 @@ fn a_turn_ends_the_way_it_ended() {
         (false, 10),
     ];
     assert_eq!(turns.collect::<Vec<_>>(), times);
+}
+
+#[test]
+fn what_is_said_between_two_turns_has_its_own_time() {
+    let mut rows = Rows::default();
+    rows.user("u1", "", "one").agent("a1", "u1", "ONE");
+    let end = json!({"type": "system", "subtype": "turn_duration"});
+    let words = json!({"type": "system", "subtype": "informational", "content": "careful"});
+    rows.row("t1", "a1", end).row("i1", "t1", words);
+    assert_eq!(rows.said(), "> one ONE . (careful)");
+    let (at, _) = rows.told().pop().unwrap();
+    assert_eq!(at % 60_000 / 1000, 3);
 }
 
 #[test]

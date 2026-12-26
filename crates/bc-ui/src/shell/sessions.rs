@@ -286,7 +286,9 @@ impl Sessions {
             return line.text_color(p.fault).child(error.clone());
         }
         if self.picked.is_some() {
-            return line.child("Reading the conversation. A long one takes some seconds.");
+            return line
+                .debug_selector(|| "reading".into())
+                .child("Reading the conversation. A long one takes some seconds.");
         }
         let Some(session) = self.session(self.cursor) else {
             let filter = self.field.read(cx).value();
@@ -380,7 +382,9 @@ impl Sessions {
                     .text_color(if faint { p.text_3 } else { p.text })
                     .child(title.to_owned()),
             )
-            .when(!state.is_empty(), |d| d.child(note().child(state)))
+            .when(!state.is_empty(), |d| {
+                d.child(note().debug_selector(|| state.into()).child(state))
+            })
             .child(
                 div()
                     .w(px(FOLDER))

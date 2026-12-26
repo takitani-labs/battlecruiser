@@ -8,7 +8,7 @@ use std::sync::Arc;
 const LONG: usize = 700 * 1024;
 
 /// Has two sessions of 5,000 short pieces of text and then ten long ones. The second one breaks off. Another account has
-/// the third one. The fourth one is larger than any disk.
+/// the third one, and one more has two: the fourth is larger than any disk, and in the fifth nobody said anything.
 struct Old(PathBuf);
 
 fn account(name: &str, present: bool) -> Account {
@@ -46,7 +46,7 @@ impl Engine for Old {
     }
 
     fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
-        let past = ["1", "2", "3", "4"].map(|id| Past {
+        let past = ["1", "2", "3", "4", "5"].map(|id| Past {
             id: id.into(),
             title: String::new(),
             folder: Some(self.0.clone()),
@@ -54,7 +54,14 @@ impl Engine for Old {
             bytes: if id == "4" { u64::MAX } else { 5 << 20 },
             person: true,
             running: false,
-            homes: vec![if id == "3" { "/two" } else { "/one" }.into()],
+            homes: vec![
+                match id {
+                    "1" | "2" => "/one",
+                    "3" => "/two",
+                    _ => "/three",
+                }
+                .into(),
+            ],
         });
         let there = |past: &Past| homes.contains(&past.homes[0]);
         past.into_iter().filter(there).collect()
@@ -70,6 +77,7 @@ impl Engine for Old {
             return Ok(None);
         };
         let sizes = std::iter::repeat_n(1, 5000).chain([LONG; 10]);
+        let sizes = sizes.filter(|_| id != "5").collect::<Vec<_>>();
         let text = |(at, size)| {
             let text = "x".repeat(size);
             (at, Event::Append { key: Key(1), text })
@@ -169,17 +177,18 @@ fn a_conversation_that_breaks_off_is_an_error() {
 }
 
 #[test]
-fn a_session_that_does_not_fit_on_the_disk_is_refused_before_anything_is_written() {
+fn what_does_not_fit_on_the_disk_or_says_nothing_is_refused_before_anything_is_written() {
     let folder = tempfile::tempdir().unwrap();
     let engines = engines(folder.path());
-    let accounts = [account("one", true)];
-    let over = read(&engines, &accounts, None, "4", folder.path(), |_| panic!());
-    let error = over.unwrap().unwrap_err();
-    assert!(
-        error.message.starts_with("The disk is almost full."),
-        "{}",
-        error.message
-    );
+    let accounts = [account("three", true)];
+    for (id, why) in [
+        ("4", "The disk is almost full."),
+        ("5", "Nobody said anything in this session."),
+    ] {
+        let over = read(&engines, &accounts, None, id, folder.path(), |_| panic!());
+        let error = over.unwrap().unwrap_err();
+        assert!(error.message.starts_with(why), "{}", error.message);
+    }
 }
 
 #[test]
@@ -197,15 +206,15 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     assert_eq!(listed(&[], &[]), []);
     assert_eq!(
         listed(std::slice::from_ref(&one), &["1"]),
-        [found("2", None), found("4", None)]
+        [found("2", None)]
     );
     let other = Account {
         engine: "new".into(),
         ..account("two", true)
     };
-    assert_eq!(listed(&[one.clone(), other], &["1", "2", "4"]), []);
+    assert_eq!(listed(&[one.clone(), other], &["1", "2"]), []);
     assert_eq!(
-        listed(&[one, two], &["1", "4"]),
+        listed(&[one, two], &["1"]),
         [found("2", None), found("3", gone)]
     );
     // Who picks it all the same hears the same as for one that nobody has.

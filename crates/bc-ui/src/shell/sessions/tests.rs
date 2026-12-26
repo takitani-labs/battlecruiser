@@ -64,10 +64,12 @@ fn those_without_a_person_come_last_and_a_filter_mixes_them() {
     for (i, session) in all.iter_mut().enumerate() {
         session.last = i as i64;
     }
+    // Also when it is the newest.
+    all[0].last = 9;
     all[3].folder = "/work/retry/import".into();
     let found = Found::new(all);
     let order: Vec<_> = found.all.iter().map(|s| s.last).collect();
-    assert_eq!(order, [4, 3, 2, 1, 0]);
+    assert_eq!(order, [4, 3, 2, 1, 9]);
     let all = [0, 1, 2, 3].map(Line::Session);
     let all = [&all[..], &[Line::Alone(1), Line::Session(4)]].concat();
     assert_eq!(found.lines("  "), all);
@@ -81,9 +83,9 @@ fn those_without_a_person_come_last_and_a_filter_mixes_them() {
             .collect()
     };
     // As it was typed, then the words in the title, then the folder.
-    assert_eq!(last("retry the"), [1, 2, 0]);
+    assert_eq!(last("retry the"), [1, 2, 9]);
     assert_eq!(last("RETRY import"), [2, 1, 3]);
-    assert_eq!(last("work place1"), [4, 2, 1, 0]);
+    assert_eq!(last("work place1"), [4, 2, 1, 9]);
     assert!(last("zebra").is_empty());
     let none = Found::new(vec![]);
     assert_eq!(none.lines(""), []);
@@ -182,11 +184,14 @@ fn what_cannot_be_continued_says_why_and_is_not_picked(cx: &mut TestAppContext) 
     click(cx, 460., row(2.));
     let id = continues(&app, "s2");
     // It takes no other while it reads this one, and it says so.
+    assert!(cx.debug_bounds("reading").is_some());
     key(cx, "up enter x");
+    view.read_with(cx, |s, _| assert_eq!(s.cursor, 2));
     click(cx, 460., row(2.));
     assert!(app.sent.is_empty());
     view.read_with(cx, |s, _| assert!(s.picked.is_some() && s.cursor == 2));
     refuse(&app, id, "This session is not there any more.", cx);
+    assert!(cx.debug_bounds("reading").is_none());
     view.read_with(cx, |s, _| {
         assert_eq!(
             s.error.as_deref(),
@@ -202,6 +207,41 @@ fn what_cannot_be_continued_says_why_and_is_not_picked(cx: &mut TestAppContext) 
     app.push(ServerMsg::Thread(thread(9)), cx);
     app.reply(id, Reply::Thread(ThreadId(9)), cx);
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(1))));
+}
+
+#[gpui::test]
+fn a_row_says_what_is_special_about_its_session(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let nowhere = Session {
+        folder: String::new(),
+        ..session(1)
+    };
+    let states = [
+        (session(1), false, None, ""),
+        (session(1), true, None, "running now"),
+        (session(1), true, Some(Blocked::NoFolder), "folder is gone"),
+        (nowhere, false, Some(Blocked::NoFolder), "folder unknown"),
+        (
+            session(1),
+            true,
+            Some(Blocked::NoAccount),
+            "no account can open it",
+        ),
+    ];
+    for (session, running, blocked, state) in &states {
+        let (_, id) = open(&app, cx);
+        let session = Session {
+            running: *running,
+            blocked: *blocked,
+            ..session.clone()
+        };
+        app.reply(id, Reply::Sessions(vec![session]), cx);
+        for (.., other) in &states[1..] {
+            let says = cx.debug_bounds(other).is_some();
+            assert_eq!(says, other == state, "{state}: {other}");
+        }
+        key(cx, "escape");
+    }
 }
 
 #[gpui::test]

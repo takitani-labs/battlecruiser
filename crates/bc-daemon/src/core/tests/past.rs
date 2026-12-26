@@ -410,6 +410,23 @@ fn while_a_session_arrives_its_reader_brings_the_log_into_the_database() {
 }
 
 #[test]
+fn half_a_thread_is_not_the_newest_one_of_its_project() {
+    let mut c = done();
+    c.exit();
+    c.ok(Call::Watch);
+    let session = "old".to_owned();
+    c.call_as(1, Call::Continue { session });
+    c.hear("old", found(&["/one"]));
+    // The next thread starts with what the newest one has.
+    let out = c.call_as(1, configure(B));
+    let changed = out.iter().any(|out| {
+        matches!(out, Out::Send(_, message) if matches!(&**message,
+            ServerMsg::Project(project) if project.config == Some(config(B))))
+    });
+    assert!(changed);
+}
+
+#[test]
 fn a_thread_has_a_title_also_when_its_session_has_none() {
     let mut c = empty();
     let session = "old".to_owned();
