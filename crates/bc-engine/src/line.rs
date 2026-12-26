@@ -3,7 +3,10 @@ use serde_json::Value;
 /// What an agent wrote on one line.
 pub fn frame(line: &[u8]) -> Option<Value> {
     serde_json::from_slice(line)
-        .or_else(|_| serde_json::from_slice(&whole_characters(line)))
+        .or_else(|_| {
+            let text = String::from_utf8_lossy(line);
+            serde_json::from_slice(&whole_characters(text.as_bytes()))
+        })
         .ok()
 }
 

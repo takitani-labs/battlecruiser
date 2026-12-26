@@ -10,6 +10,7 @@ fn wire() -> Box<dyn Protocol> {
         home: "/home/dev/.claude-profiles/work".into(),
         cwd: "/home/dev/demo".into(),
         resume: None,
+        copy_of: None,
         model: None,
         effort: None,
         first_model: None,

@@ -12,10 +12,11 @@ pub use launch::*;
 pub use line::frame;
 pub use output::plain_output;
 
-use bc_proto::{Answer, Ask, Content, Failure, Format, Model, Outcome, RequestId, Status};
+use bc_proto::{Answer, Ask, Content, Failure, Format, Millis, Model, Outcome, RequestId, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -37,6 +38,16 @@ pub trait Engine: Send + Sync {
         (None, None)
     }
 
+    /// The conversations on this person's disk that a thread can go on with. Only reads.
+    fn past(&self, _person: &Path) -> Vec<Past> {
+        vec![]
+    }
+
+    /// One of those from its beginning, as the agent would have told it. In the end nothing runs or is open.
+    fn tell(&self, _person: &Path, _id: &str) -> io::Result<Option<(Past, Told)>> {
+        Ok(None)
+    }
+
     /// How to start or resume a session, and the translator for it.
     fn session(&self, spec: Spec) -> Result<Session, Failure>;
 
@@ -51,6 +62,27 @@ pub struct Found {
     pub models: Vec<Model>,
 }
 
+/// A conversation that somebody had with the agent somewhere else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Past {
+    /// For `Spec::copy_of`.
+    pub id: String,
+    /// Empty if nothing in it can be one.
+    pub title: String,
+    pub folder: Option<PathBuf>,
+    /// When it was last written to.
+    pub last: Millis,
+    /// Somebody wrote in it, and not only a program.
+    pub person: bool,
+    /// An agent has it open now.
+    pub running: bool,
+    /// The home directories of the accounts that can go on with it.
+    pub homes: Vec<PathBuf>,
+}
+
+/// What happened, and when.
+pub type Told = Box<dyn Iterator<Item = (Millis, Event)> + Send>;
+
 /// No `Debug` here or on `Launch`: the environment can hold tokens.
 pub struct Spec {
     /// The account's home directory.
@@ -58,6 +90,9 @@ pub struct Spec {
     pub cwd: PathBuf,
     /// What `Event::Session` last said. `None` begins a new conversation.
     pub resume: Option<String>,
+    /// The past conversation from which `resume` has to go on in a copy. The two are the same as long as there is none, and
+    /// if they are not, the copy may be unfinished.
+    pub copy_of: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// The first of the account's models, for an agent that has no other way back to its default.

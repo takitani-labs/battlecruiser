@@ -94,6 +94,7 @@ fn spec(person: &Path, home: &str) -> Spec {
         home: person.join(home),
         cwd: person.join("project"),
         resume: None,
+        copy_of: None,
         model: None,
         effort: None,
         first_model: None,

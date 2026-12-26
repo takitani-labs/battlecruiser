@@ -24,8 +24,8 @@ pub(crate) struct Wire {
     /// Said once: some refusals come back whenever the conversation is resumed.
     dropped_picture: bool,
     error: ErrorHint,
-    blocks: Blocks,
-    calls: Calls,
+    pub blocks: Blocks,
+    pub calls: Calls,
 }
 
 impl Wire {
@@ -44,7 +44,7 @@ impl Wire {
         }
     }
 
-    fn start(&mut self, by_agent: bool, cx: &mut Cx) {
+    pub fn start(&mut self, by_agent: bool, cx: &mut Cx) {
         if !self.turn {
             self.turn = true;
             cx.events.push(Event::TurnStarted { by_agent });
@@ -208,6 +208,42 @@ impl Wire {
             cx.events.push(Event::TurnEnded(outcome));
         }
     }
+
+    pub fn frame(&mut self, frame: &Value, cx: &mut Cx) {
+        match string(frame, "type") {
+            "system" => self.system(frame, cx),
+            "command_lifecycle" => {
+                let Some(id) = uuid(&frame["command_uuid"]) else {
+                    return;
+                };
+                match string(frame, "state") {
+                    "started" if self.control.started(id) => {
+                        self.start(false, cx);
+                        cx.events.push(Event::Read(id));
+                    }
+                    "completed" | "cancelled" | "refused" | "discarded" => {
+                        self.control.unread(id, cx)
+                    }
+                    _ => {}
+                }
+            }
+            "stream_event" | "assistant" | "user" => self.message(frame, cx),
+            "control_response" => self.control.response(&frame["response"]["response"], cx),
+            "control_request" => self.control.request(frame, &self.paths, cx),
+            "control_cancel_request" => self.control.withdraw(frame, cx),
+            "conversation_reset" => self.blocks.notice(
+                None,
+                Notice::Said {
+                    warning: false,
+                    text: "The conversation was cleared. The agent no longer knows what is above."
+                        .into(),
+                },
+                cx,
+            ),
+            "result" => self.result(frame, cx),
+            _ => {}
+        }
+    }
 }
 
 impl Protocol for Wire {
@@ -224,41 +260,8 @@ impl Protocol for Wire {
     }
 
     fn line(&mut self, line: &[u8], cx: &mut Cx) {
-        let Some(frame) = frame(line) else {
-            return;
-        };
-        match string(&frame, "type") {
-            "system" => self.system(&frame, cx),
-            "command_lifecycle" => {
-                let Some(id) = uuid(&frame["command_uuid"]) else {
-                    return;
-                };
-                match string(&frame, "state") {
-                    "started" if self.control.started(id) => {
-                        self.start(false, cx);
-                        cx.events.push(Event::Read(id));
-                    }
-                    "completed" | "cancelled" | "refused" | "discarded" => {
-                        self.control.unread(id, cx)
-                    }
-                    _ => {}
-                }
-            }
-            "stream_event" | "assistant" | "user" => self.message(&frame, cx),
-            "control_response" => self.control.response(&frame["response"]["response"], cx),
-            "control_request" => self.control.request(&frame, &self.paths, cx),
-            "control_cancel_request" => self.control.withdraw(&frame, cx),
-            "conversation_reset" => self.blocks.notice(
-                None,
-                Notice::Said {
-                    warning: false,
-                    text: "The conversation was cleared. The agent no longer knows what is above."
-                        .into(),
-                },
-                cx,
-            ),
-            "result" => self.result(&frame, cx),
-            _ => {}
+        if let Some(frame) = frame(line) {
+            self.frame(&frame, cx);
         }
     }
 }
