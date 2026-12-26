@@ -157,6 +157,12 @@ fn a_title_is_the_best_that_the_file_has() {
         person.write(DEMO, n, &rows.bytes());
         titles.push(title);
     }
+    // Another session began this one.
+    let mut other = Rows::default();
+    let asked = "Another Claude session sent a message:\nhello";
+    other.user("u0", "", asked).user("u1", "u0", "mine");
+    person.write(DEMO, titles.len(), &other.bytes());
+    titles.push("mine");
     let list = person.list();
     assert_eq!(
         list.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(),

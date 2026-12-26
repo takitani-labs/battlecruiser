@@ -564,3 +564,46 @@ fn a_file_without_a_conversation_tells_nothing() {
     assert_eq!(told(b""), []);
     assert_eq!(told(&[0; 5000]), []);
 }
+
+#[test]
+fn what_nobody_typed_is_not_a_message_of_the_person() {
+    let old =
+        "Another Claude session sent a message:\n<teammate-message>\nhello\n</teammate-message>";
+    let with = |kind: &str, text: &str| {
+        let picture = json!({"type": "image", "source": {}});
+        json!({
+            "type": "user",
+            "origin": {"kind": kind},
+            "message": {"content": [{"type": "text", "text": text}, picture]},
+        })
+    };
+    let queued = |origin: Value| {
+        let queued = json!({"type": "queued_command", "origin": origin, "prompt": "look again"});
+        json!({"type": "attachment", "attachment": queued})
+    };
+    let mut rows = Rows::default();
+    rows.user("u1", "", "go").call("c1", "u1", "m");
+    rows.result("r1", "c1", "c1");
+    // It comes into the turn that runs.
+    rows.row("q1", "r1", queued(json!({"kind": "auto-continuation"})));
+    rows.agent("a1", "q1", "done");
+    // It begins a turn of the agent.
+    rows.user("u2", "a1", old).agent("a2", "u2", "hello back");
+    rows.row("u3", "a2", with("task-notification", "it is over"));
+    rows.agent("a3", "u3", "good");
+    let all = "> go [c1] done . hello back . good .";
+    assert_eq!(rows.said(), all);
+
+    rows.row("u4", "a3", with("human", old));
+    rows.row("q4", "u4", queued(json!({"kind": "human"})));
+    rows.row("q5", "q4", queued(Value::Null));
+    let picture = "(This message had 1 picture. It is not shown here.)";
+    let all = format!("{all} > {old} {picture} > look again > look again !");
+    assert_eq!(rows.said(), all);
+
+    // Messages that waited together are one row.
+    let mut rows = Rows::default();
+    let both = [old, "and mine"].map(|text| json!({"type": "text", "text": text}));
+    rows.user("u1", "", both.to_vec()).agent("a1", "u1", "yes");
+    assert_eq!(rows.said(), "> and mine yes .");
+}

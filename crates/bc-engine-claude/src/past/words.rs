@@ -1,6 +1,6 @@
 //! What the person typed, without what Claude Code wrote around it.
 
-use bc_engine::plain_output;
+use bc_engine::{nonempty, plain_output};
 use serde_json::{Value, json};
 
 #[derive(Debug, PartialEq)]
@@ -13,10 +13,13 @@ pub(crate) enum Words {
     Interrupted,
     /// Something in the background has news.
     News(String),
+    /// Another session wrote it, or Claude Code did to go on by itself.
+    Foreign,
 }
 
 impl Words {
-    pub fn read(text: &str) -> Self {
+    /// The origin is what the file says of it.
+    pub fn read(text: &str, origin: &Value) -> Self {
         let trimmed = text.trim();
         if matches!(
             trimmed,
@@ -26,6 +29,14 @@ impl Words {
         }
         if trimmed.starts_with("<task-notification>") {
             return Self::News(trimmed.into());
+        }
+        let foreign = match nonempty(&origin["kind"]) {
+            Some(kind) => kind != "human",
+            // Files of older versions say it only in words.
+            None => trimmed.starts_with("Another Claude session sent a message:"),
+        };
+        if foreign {
+            return Self::Foreign;
         }
         let printed = [
             ("local-command-stdout", false),

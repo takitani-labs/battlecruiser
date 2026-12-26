@@ -248,7 +248,7 @@ fn letter(c: char) -> char {
 }
 
 fn typed(text: &str) -> Option<String> {
-    match Words::read(text) {
+    match Words::read(text, &Value::Null) {
         Words::Typed(text) | Words::Ran(text) => Some(text),
         _ => None,
     }
@@ -262,7 +262,7 @@ fn said(line: &[u8]) -> Option<String> {
     if blocks.iter().any(|b| b["type"] == "tool_result") {
         return None;
     }
-    match Words::read(&texts(content)) {
+    match Words::read(&texts(content), &row["origin"]) {
         Words::Typed(text) if !text.trim().is_empty() => Some(text),
         Words::Typed(_) if blocks.iter().any(|b| b["type"] == "image") => Some(String::new()),
         _ => None,

@@ -62,7 +62,7 @@ impl Replay {
             "attachment" if row["attachment"]["type"] == "queued_command" => {
                 let queued = &row["attachment"];
                 if queued["isMeta"] != true {
-                    self.words(&queued["prompt"], at, true);
+                    self.words(&queued["prompt"], &queued["origin"], at, true);
                 }
             }
             _ => {}
@@ -127,7 +127,7 @@ impl Replay {
             self.flush(at);
         } else if beside || row["isCompactSummary"] == true {
         } else if row["isMeta"] != true {
-            self.words(&content, at, false);
+            self.words(&content, &row["origin"], at, false);
         } else if row["promptSource"] == "system" {
             // What comes now, the agent does by itself.
             self.close();
@@ -256,7 +256,7 @@ impl Replay {
                 });
                 self.compaction = Some((at, frame));
             }
-            "local_command" => self.words(&row["content"], at, false),
+            "local_command" => self.words(&row["content"], &Value::Null, at, false),
             "turn_duration" => {
                 self.at = self.at.max(at);
                 self.close();
@@ -283,7 +283,7 @@ impl Replay {
 
     /// Somebody wrote this, or Claude Code did in the person's place. Claude Code puts messages that waited together into
     /// one row, and takes the ones that it reads while it works into the turn.
-    fn words(&mut self, content: &Value, at: Millis, joins: bool) {
+    fn words(&mut self, content: &Value, origin: &Value, at: Millis, joins: bool) {
         let texts: Vec<_> = match content.as_str() {
             Some(text) => vec![text],
             None => list(content)
@@ -293,10 +293,11 @@ impl Replay {
                 .collect(),
         };
         let pictures = list(content).iter().filter(|b| b["type"] == "image");
+        let mut pictures = pictures.count();
         let mut messages = vec![];
         let mut ran = false;
         for text in texts {
-            match Words::read(text) {
+            match Words::read(text, origin) {
                 Words::Typed(text) => messages.push(text),
                 Words::Ran(text) => {
                     ran = true;
@@ -317,6 +318,12 @@ impl Replay {
                     self.news(&text);
                     self.flush(at);
                 }
+                Words::Foreign => {
+                    if !joins {
+                        self.close();
+                    }
+                    pictures = 0;
+                }
             }
         }
         messages.retain(|text| !text.trim().is_empty());
@@ -325,7 +332,7 @@ impl Replay {
                 text.pop();
             }
         }
-        self.message(messages, pictures.count(), ran, at, joins);
+        self.message(messages, pictures, ran, at, joins);
     }
 
     fn message(
