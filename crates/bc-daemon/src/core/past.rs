@@ -12,7 +12,6 @@ pub enum News {
 }
 
 pub struct Found {
-    pub engine: &'static str,
     /// Its folder as a project: path and name.
     pub folder: (String, String),
     pub title: String,
@@ -127,7 +126,7 @@ impl Core {
         let mut accounts = db::accounts(&self.db)?;
         accounts.retain(|account| {
             let can = |home: &PathBuf| home == Path::new(&account.home);
-            account.in_use() && account.engine == found.engine && found.homes.iter().any(can)
+            account.in_use() && found.homes.iter().any(can)
         });
         if accounts.is_empty() {
             return Ok(None);

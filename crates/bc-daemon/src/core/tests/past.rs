@@ -8,7 +8,6 @@ const THREAD: ThreadId = ThreadId(1);
 /// `A` and `B` can go on with it.
 fn found(homes: &[&str]) -> News {
     News::Found(Found {
-        engine: "test",
         folder: ("/p".into(), "p".into()),
         title: "Fix the importer".into(),
         homes: homes.iter().map(Into::into).collect(),
@@ -328,7 +327,6 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
     let mut out = c.hear(
         "old",
         News::Found(Found {
-            engine: "test",
             folder,
             title: String::new(),
             homes: vec!["/one".into()],

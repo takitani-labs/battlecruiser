@@ -132,9 +132,9 @@ fn find(
 ) -> Result<(Found, u64, Told), CallError> {
     let found = engines.iter().find_map(|engine| {
         let told = engine.tell(&homes(accounts, &**engine), person, id);
-        Some((engine.name(), told.transpose()?))
+        told.transpose()
     });
-    let Some((engine, found)) = found else {
+    let Some(found) = found else {
         return Err(CallError {
             code: ErrorCode::NotFound,
             message: "This session is not there any more.".into(),
@@ -150,7 +150,6 @@ fn find(
         ..why
     })?;
     let found = Found {
-        engine,
         folder,
         title: past.title,
         homes: past.homes,
