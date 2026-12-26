@@ -1,4 +1,6 @@
 mod lines;
+#[cfg(test)]
+mod tests;
 
 use crate::core::{Control, Input, Start};
 use crate::handover::{Fd, base64};
