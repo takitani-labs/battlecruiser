@@ -10,7 +10,8 @@ const BEAT: Duration = Duration::from_millis(200);
 /// What the daemon sends of a file.
 const ROOM: usize = 192 * 1024;
 
-/// A program that still prints.
+/// A program that still prints. One without a pace has no file that can be read.
+#[derive(Default)]
 pub struct Program {
     text: String,
     before: u64,
@@ -22,7 +23,12 @@ pub struct Program {
 /// What became of the output of a call.
 enum Left {
     Prints(Program),
-    Kept { text: String, before: u64 },
+    /// It runs, and its file cannot be read.
+    Gone,
+    Kept {
+        text: String,
+        before: u64,
+    },
     Lost,
     Never,
 }
@@ -96,6 +102,12 @@ pub(super) fn write(pen: &mut Pen<'_>) {
         "render-pictures",
         Sort::Other("MCP call".into()),
         Left::Never,
+    );
+    pen.left(
+        "Watch the disk",
+        "./disk.sh --every 10",
+        command.clone(),
+        Left::Gone,
     );
     pen.agent("Check the links", "Explore", Status::Running, |pen| {
         for n in 1..=41 {
@@ -189,6 +201,9 @@ impl Pen<'_> {
         match output {
             Left::Never => part.file = None,
             Left::Lost => {}
+            Left::Gone => {
+                self.world.programs.insert(id, Program::default());
+            }
             Left::Prints(program) => drop(self.world.programs.insert(id, program)),
             Left::Kept { text, before } => {
                 (part.before, part.bytes) = (before, text.len() as u64);
@@ -328,6 +343,7 @@ impl World {
                     before: now.0,
                     keep: keep as u64,
                     text: now.1[keep..].into(),
+                    gone: program.pace.0 == 0,
                 };
                 let _ = client.send.send(encode(&ServerMsg::Printed(news)));
                 *sent = Some(now);

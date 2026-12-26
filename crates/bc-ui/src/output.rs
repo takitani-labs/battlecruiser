@@ -10,6 +10,8 @@ pub(crate) struct Output {
     pub printed: Option<String>,
     /// How much of it is above that.
     pub before: u64,
+    /// There is no file that can be read now.
+    pub gone: bool,
     _closed: Subscription,
 }
 
@@ -21,6 +23,7 @@ impl Output {
         Self {
             printed: None,
             before: 0,
+            gone: false,
             _closed: closed,
         }
     }
@@ -29,6 +32,7 @@ impl Output {
         // What was on its way from before a new connection may not continue this.
         if news.apply(self.printed.get_or_insert_default()) {
             self.before = news.before;
+            self.gone = news.gone;
             cx.notify();
         }
     }

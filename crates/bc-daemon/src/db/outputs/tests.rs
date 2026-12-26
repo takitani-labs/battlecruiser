@@ -70,15 +70,16 @@ fn version_seven_gets_the_commands_that_ran_on() {
         &[typed, ("output", "", tasks)],
     );
     store(&db, 7, bash(""), done, &[typed, ("output", RUNS, "")]);
-    store(
-        &db,
-        8,
-        ["Monitor", "other", ""],
-        done,
-        &[("plain", "Monitor started", "")],
-    );
+    let watching = [("plain", "Monitor started (task b3, expires in 1m)", "")];
+    for (id, note, status) in [
+        (8, "", done),
+        (9, "", "\"stopped\""),
+        (10, "exit 6", failed),
+    ] {
+        store(&db, id, ["Monitor", "other", note], status, &watching);
+    }
     // These did not.
-    store(&db, 10, bash(""), done, &[typed, ("output", "ok", "")]);
+    store(&db, 19, bash(""), done, &[typed, ("output", "ok", "")]);
     store(
         &db,
         11,
@@ -135,11 +136,13 @@ fn version_seven_gets_the_commands_that_ran_on() {
             (6, "Command", Status::Running, ""),
             (7, "Command", Status::Done, ""),
             (8, "Monitor", Status::Done, ""),
+            (9, "Monitor", Status::Stopped, ""),
+            (10, "Monitor", Status::Failed, "exit 6"),
         ]
     );
     assert_eq!(all[0].title, "Call 3");
     // Their files can still be there. What was kept stays until then.
-    assert_eq!(unkept(&db).unwrap(), [3, 4, 5, 6].map(ItemId));
+    assert_eq!(unkept(&db, None).unwrap(), [3, 4, 5, 6].map(ItemId));
     let output = |id| body(&db, ItemId(id), 1).unwrap();
     assert_eq!([3, 4, 6].map(output), [None, None, None]);
     assert_eq!(output(5).as_deref(), Some("so far"));

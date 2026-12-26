@@ -57,10 +57,13 @@ pub fn save_body(db: &Connection, id: ItemId, part: u32, text: &str) -> Result<(
     Ok(())
 }
 
-pub fn unkept(db: &Connection) -> Result<Vec<ItemId>> {
-    db.prepare_cached("SELECT item FROM unkept ORDER BY item")?
-        .query_map([], |r| r.get(0).map(ItemId))?
-        .collect()
+/// Of one thread, or of all.
+pub fn unkept(db: &Connection, thread: Option<ThreadId>) -> Result<Vec<ItemId>> {
+    db.prepare_cached(
+        "SELECT item FROM unkept JOIN items ON id=item WHERE thread=?1 OR ?1 IS NULL ORDER BY item",
+    )?
+    .query_map([thread.map(|id| id.0)], |r| r.get(0).map(ItemId))?
+    .collect()
 }
 
 pub fn is_unkept(db: &Connection, id: ItemId) -> Result<bool> {

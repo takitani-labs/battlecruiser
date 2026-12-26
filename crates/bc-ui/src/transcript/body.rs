@@ -43,6 +43,8 @@ pub struct Body {
     pub columns: usize,
     /// Some line has one. An agent can show a change without saying where it is.
     pub numbers: bool,
+    /// Its program still runs, and there is no file that can be read.
+    pub gone: bool,
 }
 
 impl Body {
@@ -90,6 +92,7 @@ impl Body {
             preview,
             columns: width,
             numbers,
+            gone: false,
         }
     }
 

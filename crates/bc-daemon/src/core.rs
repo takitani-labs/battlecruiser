@@ -160,7 +160,8 @@ pub struct Core {
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
     /// Calls that are over and whose output is on its way here.
-    reading: HashSet<ItemId>,
+    /// The files that are read for the last time.
+    reading: HashMap<ItemId, String>,
     door: phones::Door,
 }
 
@@ -231,11 +232,11 @@ impl Core {
             touched_subagents: BTreeMap::new(),
             shells: HashSet::new(),
             programs: HashSet::new(),
-            reading: HashSet::new(),
+            reading: HashMap::new(),
             door,
         };
         core.restore(kept)?;
-        core.keep_what_is_left()?;
+        core.keep_what_is_left(None)?;
         Ok(core)
     }
 

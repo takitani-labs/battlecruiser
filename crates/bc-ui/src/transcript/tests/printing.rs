@@ -61,6 +61,7 @@ fn printed(before: u64, keep: usize, text: String) -> ServerMsg {
         before,
         keep: keep as u64,
         text,
+        gone: false,
     })
 }
 
@@ -113,6 +114,26 @@ impl Fixture {
         f.press(Key::Call(ITEM), cx);
         (f, cx)
     }
+
+    /// The call is open, at the top of the screen and with a long text below it.
+    fn opened_above(cx: &mut TestAppContext) -> (Self, &mut VisualTestContext) {
+        let (f, cx) = setup(cx, around(printing()));
+        f.to_call(cx);
+        f.press(Key::Call(ITEM), cx);
+        (f, cx)
+    }
+
+    fn to_call(&self, cx: &mut VisualTestContext) {
+        self.view.update(cx, |v, cx| {
+            let item_ix = v.index(Key::Call(ITEM)).unwrap();
+            v.list.scroll_to(gpui::ListOffset {
+                item_ix,
+                offset_in_item: px(0.),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
 }
 
 const COMMAND: Call = Call::Body {
@@ -131,9 +152,22 @@ fn an_open_call_shows_the_end_of_what_it_prints(cx: &mut TestAppContext) {
     assert!(f.shows(cx).is_empty());
     f.push(printed(0, 0, String::new()), cx);
     assert_eq!(f.shows(cx), ["It has printed nothing so far."]);
+    let gone = |keep, gone| {
+        let news = printed(0, keep, String::new());
+        let ServerMsg::Printed(news) = news else {
+            unreachable!()
+        };
+        ServerMsg::Printed(Printed { gone, ..news })
+    };
+    f.push(gone(0, true), cx);
+    assert_eq!(f.shows(cx), ["There is no output to read now."]);
+    f.push(gone(0, false), cx);
+    assert_eq!(f.shows(cx), ["It has printed nothing so far."]);
     f.push(printed(0, 0, lines(0..3)), cx);
     assert_eq!(f.shows(cx), ["line 0", "line 1", "line 2"]);
     let mut has = lines(0..3).len();
+    f.push(gone(has, true), cx);
+    assert_eq!(f.shows(cx), ["line 0", "line 1", "line 2"]);
     for end in (10..=300).step_by(10) {
         let from = if end == 10 { 3 } else { end - 10 };
         f.push(printed(0, has, lines(from..end)), cx);
@@ -226,17 +260,7 @@ fn of_very_many_lines_it_shows_the_last_while_they_come(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn what_stands_below_moves_only_until_the_box_is_full(cx: &mut TestAppContext) {
-    let (f, cx) = setup(cx, around(printing()));
-    f.view.update(cx, |v, cx| {
-        let item_ix = v.index(Key::Call(ITEM)).unwrap();
-        v.list.scroll_to(gpui::ListOffset {
-            item_ix,
-            offset_in_item: px(0.),
-        });
-        cx.notify();
-    });
-    cx.run_until_parked();
-    f.press(Key::Call(ITEM), cx);
+    let (f, cx) = Fixture::opened_above(cx);
     let call = f.view.read_with(cx, |v, _| v.index(Key::Call(ITEM)));
     f.push(printed(0, 0, lines(0..100)), cx);
     let below = |cx: &VisualTestContext| {
@@ -251,6 +275,29 @@ fn what_stands_below_moves_only_until_the_box_is_full(cx: &mut TestAppContext) {
     assert_eq!(f.shows(cx).last().unwrap(), "line 299");
     assert_eq!(below(cx) - place, px(24.));
     assert_eq!(f.view.read_with(cx, |v, _| v.index(Key::Call(ITEM))), call);
+}
+
+/// More at once than the list measures below its edge.
+#[gpui::test]
+fn the_end_stays_in_sight_however_much_comes(cx: &mut TestAppContext) {
+    let (f, cx) = Fixture::opened_above(cx);
+    f.push(printed(0, 0, lines(0..100)), cx);
+    f.press(Key::More(TEXT, false), cx);
+    f.press(Key::Call(ITEM), cx);
+    f.to_call(cx);
+    f.press(Key::Call(ITEM), cx);
+    f.asked();
+    let mut has = 0;
+    for end in [3000, 3300, 4900] {
+        let from = lines(0..end).find(&format!("line {has}\n")).unwrap();
+        f.push(printed(0, from, lines(has..end)), cx);
+        has = end;
+        let (_, top) = f.line(&format!("line {}", end - 1), cx);
+        let view = f.view.read_with(cx, |v, _| v.list.viewport_bounds());
+        let room = view.bottom() - top;
+        assert!(room >= px(18.) && room < px(60.), "{end}: {room}");
+    }
+    assert!(f.asked().is_empty());
 }
 
 #[gpui::test]

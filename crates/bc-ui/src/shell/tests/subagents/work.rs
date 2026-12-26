@@ -72,6 +72,7 @@ impl Fixture {
             before: 0,
             keep: 0,
             text: text.into(),
+            gone: false,
         };
         self.push(ServerMsg::Printed(news), cx);
     }

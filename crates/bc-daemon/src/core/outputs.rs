@@ -25,9 +25,9 @@ fn lost(text: String) -> CallError {
 }
 
 impl Core {
-    /// The daemon was not there when these ended.
-    pub(super) fn keep_what_is_left(&mut self) -> Sql<()> {
-        for item in db::unkept(&self.db)? {
+    /// What programs left that are gone, those of one thread or all.
+    pub(super) fn keep_what_is_left(&mut self, thread: Option<ThreadId>) -> Sql<()> {
+        for item in db::unkept(&self.db, thread)? {
             match db::item(&self.db, item) {
                 Ok(Some(item)) => self.keep_output(&item)?,
                 Ok(None) => {}
@@ -42,8 +42,9 @@ impl Core {
         if let Some((_, part)) = item.in_file()
             && let Some(file) = part.file.clone()
             && db::is_unkept(&self.db, item.id)?
-            && self.reading.insert(item.id)
+            && !self.reading.contains_key(&item.id)
         {
+            self.reading.insert(item.id, file.clone());
             self.out.push(Out::Read(item.id, file));
         }
         Ok(())
@@ -51,11 +52,11 @@ impl Core {
 
     /// The end of the file, or nothing when it could not be read.
     pub(super) fn kept(&mut self, id: ItemId, tail: Option<Tail>) -> Sql<()> {
-        self.reading.remove(&id);
+        let file = self.reading.remove(&id);
         let Some((thread, parent)) = db::place_of(&self.db, id)? else {
             return Ok(());
         };
-        let kept = self.edit(thread, |r, c| r.kept(c, id, parent, tail));
+        let kept = self.edit(thread, |r, c| r.kept(c, id, parent, file, tail));
         if let Err(FromSqlConversionFailure(..)) = kept {
             log!("Could not read a stored conversation");
             return Ok(());
@@ -150,6 +151,10 @@ impl Run {
             return Ok(());
         }
         c.stop_following(item.id);
+        // The programs of an agent that leaves can still print.
+        if self.process == Process::Leaving {
+            return Ok(());
+        }
         c.keep_output(item)
     }
 
@@ -158,11 +163,16 @@ impl Run {
         c: &mut Core,
         id: ItemId,
         parent: Option<ItemId>,
+        file: Option<String>,
         tail: Option<Tail>,
     ) -> Sql<()> {
         let Some(mut item) = db::item(&c.db, id)? else {
             return Ok(());
         };
+        // The agent has named another one meanwhile.
+        if item.in_file().is_some_and(|(_, part)| part.file != file) {
+            return c.keep_output(&item);
+        }
         if !db::found(&c.db, id)? {
             return Ok(());
         }

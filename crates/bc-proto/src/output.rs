@@ -19,6 +19,8 @@ pub struct Printed {
     /// The text begins with so many bytes of what this client has of it, and goes on with `text`.
     pub keep: u64,
     pub text: String,
+    /// There is no file that can be read now. What came before still stands.
+    pub gone: bool,
 }
 
 impl Printed {
@@ -72,6 +74,7 @@ mod tests {
                 before: 0,
                 keep,
                 text: new.into(),
+                gone: false,
             };
             assert_eq!(news.apply(&mut text), continues);
             assert_eq!(text, now);

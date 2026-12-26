@@ -179,6 +179,7 @@ impl Run {
     /// Its agent works in the folder no more.
     pub(super) fn left(&mut self, c: &mut Core) -> Sql<()> {
         self.process = Process::None;
+        c.keep_what_is_left(Some(self.row.id))?;
         if self.removing.is_some()
             && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
         {

@@ -451,6 +451,7 @@ fn an_output_is_followed_once_for_as_long_as_somebody_holds_it(cx: &mut TestAppC
             before: 7,
             keep,
             text: text.into(),
+            gone: false,
         })))
     };
     let one = output(of, cx);

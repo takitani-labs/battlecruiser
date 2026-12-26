@@ -16,7 +16,7 @@ use std::path::Path;
 /// The daemon keeps no more of any part, and reads no more of a file at once.
 pub const PART: usize = 256 * 1024;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Tail {
     /// How much of the file is above `text`.
     pub before: u64,
@@ -55,14 +55,10 @@ pub fn tail(path: &Path, room: usize, from: Option<u64>) -> Option<Tail> {
     {
         bytes.truncate(error.valid_up_to());
     }
-    let text = plain_output(&String::from_utf8_lossy(&bytes));
-    let text = without_end(&text);
-    // Bytes that are no text can become longer.
-    let cut = text.ceil_char_boundary(text.len().saturating_sub(PART));
-    Some(Tail {
-        before: before + cut as u64,
-        text: text[cut..].into(),
-    })
+    // One byte for one byte that is no text, so that this gets no longer than a part.
+    let text = String::from_utf8_lossy(&bytes).replace(char::REPLACEMENT_CHARACTER, "?");
+    let text = without_end(&plain_output(&text)).into();
+    Some(Tail { before, text })
 }
 
 /// Where the first line begins that is there whole, or else the first character.

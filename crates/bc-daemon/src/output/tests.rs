@@ -29,7 +29,7 @@ fn it_reads_as_on_a_terminal() {
     assert_eq!(text(""), "");
     assert_eq!(text("10%\r20%\r\x1b[32mdone\x1b[0m\n"), "done\n");
     assert_eq!(text("one\n\n[exited with code 3]\n"), "one\n");
-    assert_eq!(text(b"a\xff\xfeb\n"), "a\u{fffd}\u{fffd}b\n");
+    assert_eq!(text(b"a\xff\xfeb\n"), "a??b\n");
     // The rest of the last character is not written yet.
     assert_eq!(text(&"kr\u{e4}\u{1f980}".as_bytes()[..6]), "kr\u{e4}");
 }
@@ -129,8 +129,8 @@ fn a_cut_is_between_lines_or_else_between_characters() {
 fn bytes_that_are_no_text_stay_within_a_part() {
     let (_dir, path) = file(vec![0xFF; 2 * PART]);
     let found = all(&path).unwrap();
-    assert!(found.text.len() <= PART && found.text.len() > PART - 4);
-    assert!(found.text.chars().all(|c| c == '\u{fffd}'));
+    assert_eq!(found.before, PART as u64);
+    assert!(found.text == "?".repeat(PART));
 }
 
 #[test]

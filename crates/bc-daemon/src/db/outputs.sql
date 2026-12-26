@@ -13,8 +13,8 @@ FROM commands c, json_each(c.parts) p WHERE CASE p.type WHEN 'object' THEN p.val
 DELETE FROM outputs WHERE NOT in_file AND (bytes>1000 OR NOT EXISTS (SELECT 1 FROM bodies b
     WHERE b.item=id AND b.part=outputs.part AND b.text LIKE 'Command running in background with ID: %'));
 UPDATE items SET work='"command"', calls=0, line='' WHERE id IN (SELECT id FROM outputs);
-UPDATE items SET work='"monitor"', calls=0, line='' WHERE content LIKE '{"tool":{"name":"Monitor"%' AND status='"done"'
-    AND calls IS NULL;
+UPDATE items SET work='"monitor"', calls=0, line='' WHERE content LIKE '{"tool":{"name":"Monitor"%' AND calls IS NULL
+    AND EXISTS (SELECT 1 FROM bodies b WHERE b.item=id AND b.text LIKE 'Monitor started (task %');
 
 -- The files can still be there.
 INSERT OR IGNORE INTO unkept SELECT id FROM outputs WHERE in_file;

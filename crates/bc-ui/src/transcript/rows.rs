@@ -395,6 +395,9 @@ impl Model {
                     rows.extend(body::above(part, body.before).map(hint));
                     if part.format == Format::Output && body.lines == 0 {
                         below = Some(match item.status {
+                            Status::Running if body.gone => {
+                                "There is no output to read now.".into()
+                            }
                             Status::Running => "It has printed nothing so far.".into(),
                             _ => "It printed nothing.".into(),
                         });

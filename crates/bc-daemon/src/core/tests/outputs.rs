@@ -142,6 +142,7 @@ fn news(of: Follow, text: &str) -> Printed {
         before: 0,
         keep: 0,
         text: text.into(),
+        gone: false,
     }
 }
 
@@ -300,7 +301,7 @@ fn a_command_that_the_agent_waits_for_is_followed_and_then_has_its_result() {
     assert_eq!(follows(&out), [(1, whole(id), None)]);
     assert_eq!(reads(&out), []);
     assert_eq!(said(&mut c, id, 1), "ok");
-    assert_eq!(db::unkept(&c.db).unwrap(), []);
+    assert_eq!(db::unkept(&c.db, None).unwrap(), []);
     // When its process is gone, nobody gives its result.
     c.ev(in_file(2));
     assert_eq!(reads(&c.exit()).len(), 1);
@@ -369,7 +370,21 @@ fn the_file_can_become_known_later_and_the_call_can_go() {
     assert_eq!(follows(&c.ev(in_file(1))), [(1, whole(id), Some(FILE))]);
     let out = c.ev(Event::Removed(Key(1)));
     assert_eq!(follows(&out), [(1, whole(id), None)]);
-    assert_eq!(db::unkept(&c.db).unwrap(), []);
+    assert_eq!(db::unkept(&c.db, None).unwrap(), []);
+}
+
+#[test]
+fn a_file_that_is_named_while_another_is_read_is_the_one_that_is_kept() {
+    let mut c = one();
+    let id = call(&c).id;
+    assert_eq!(reads(&c.ev(over(1, Status::Stopped))), [(id, FILE)]);
+    let other = output("", Some("/tmp/tasks/other"));
+    let end = command(1, None, Status::Done, Some(other));
+    assert_eq!(reads(&c.ev(end)), []);
+    let out = c.apply(Input::Kept(id, tail(0, "wrong")));
+    assert_eq!(reads(&out), [(id, "/tmp/tasks/other")]);
+    c.apply(Input::Kept(id, tail(0, "right")));
+    assert_eq!(said(&mut c, id, 1), "right");
 }
 
 #[test]
@@ -466,7 +481,7 @@ fn a_restart_keeps_what_the_files_still_have() {
         assert_eq!(entry.status, Status::Stopped);
         assert_eq!(entry.line, format!("/tmp/{}.output", n * 2));
     }
-    assert_eq!(db::unkept(&c.db).unwrap(), []);
+    assert_eq!(db::unkept(&c.db, None).unwrap(), []);
 }
 
 #[test]
@@ -474,9 +489,9 @@ fn a_stop_waits_for_the_output_but_not_for_ever() {
     for hangs in [false, true] {
         let mut c = one();
         let id = call(&c).id;
-        let out = c.apply(Input::Stop(None, false));
-        assert_eq!(reads(&out), [(id, FILE)]);
-        c.exit();
+        // Its program can still print until the agent is gone.
+        assert_eq!(reads(&c.apply(Input::Stop(None, false))), []);
+        assert_eq!(reads(&c.exit()), [(id, FILE)]);
         assert!(!c.finished());
         c.apply(match hangs {
             true => Input::Deadline,

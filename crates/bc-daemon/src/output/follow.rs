@@ -131,6 +131,7 @@ struct Followed {
     watch: Option<Watch>,
     /// What was sent last.
     last: Option<Tail>,
+    gone: bool,
 }
 
 impl Followed {
@@ -140,6 +141,7 @@ impl Followed {
             path,
             watch: Watch::new().ok(),
             last: None,
+            gone: false,
         }
     }
 
@@ -158,11 +160,9 @@ impl Followed {
                 text: last_line(&tail.text),
             })
         };
-        let now = now.unwrap_or(Tail {
-            before: 0,
-            text: String::new(),
-        });
-        if self.last.as_ref() == Some(&now) {
+        let was_gone = std::mem::replace(&mut self.gone, now.is_none());
+        let now = now.or_else(|| self.last.clone()).unwrap_or_default();
+        if self.last.as_ref() == Some(&now) && self.gone == was_gone {
             return None;
         }
         let same = |last: &Tail| {
@@ -177,6 +177,7 @@ impl Followed {
             before: now.before,
             keep: keep as u64,
             text: now.text[keep..].into(),
+            gone: self.gone,
         };
         self.last = Some(now);
         Some(news)
@@ -250,7 +251,7 @@ impl Watch {
 }
 
 /// Of these file systems another machine can hold the files, and says nothing: NFS, SMB, CIFS, SMB 2, FUSE, 9P, Ceph, AFS.
-fn sees_all(kind: u32) -> bool {
+pub(super) fn sees_all(kind: u32) -> bool {
     !matches!(
         kind,
         0x6969

@@ -2,7 +2,7 @@ use super::*;
 use crate::core::{Client, Input};
 use crate::hub::Incoming;
 use crate::output::Outputs;
-use crate::output::follow::{BLIND, GAP};
+use crate::output::follow::{BLIND, GAP, sees_all};
 use bc_proto::{Follow, ItemId, Printed};
 use rustix::fs::inotify::{self, WatchFlags};
 use std::sync::Arc;
@@ -229,11 +229,23 @@ async fn the_file_can_come_later_and_be_another_one() {
     append(&path, "goes on\n");
     trial.until("goes on\n").await;
     assert_eq!(trial.text, "a third\ngoes on\n");
+    // What it had stays.
     fs::remove_file(&path).unwrap();
-    while !trial.text().await.1.is_empty() {}
+    while !trial.next().await.1.gone {}
     assert!(trial.is_quiet().await);
-    fs::write(&path, "back\n").unwrap();
+    fs::write(&path, "").unwrap();
+    assert_eq!(trial.text().await, (0, ""));
+    append(&path, "back\n");
     trial.until("back\n").await;
+}
+
+#[test]
+fn it_looks_again_by_itself_where_another_machine_can_write() {
+    let (ext4, tmpfs, btrfs, xfs, overlay) =
+        (0xEF53, 0x0102_1994, 0x9123_683E, 0x5846_5342, 0x794C_7630);
+    assert!([ext4, tmpfs, btrfs, xfs, overlay].into_iter().all(sees_all));
+    let (nfs, cifs, fuse, nine_p) = (0x6969, 0xFF53_4D42, 0x6573_5546, 0x0102_1997);
+    assert!(![nfs, cifs, fuse, nine_p].into_iter().any(sees_all));
 }
 
 #[tokio::test(start_paused = true)]

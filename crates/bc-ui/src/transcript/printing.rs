@@ -5,8 +5,9 @@ use super::body::Body;
 use super::rows::{Key, PartId};
 use super::update::item;
 use crate::output::Output;
+use crate::theme::LINE;
 use bc_proto::{Follow, Item, ItemId, Status};
-use gpui::{AppContext as _, Context, Entity, Pixels, Subscription, Task, px};
+use gpui::{AppContext as _, Context, Entity, ListOffset, Pixels, Subscription, Task, px};
 
 /// More than somebody reads while a program goes on. A quarter of a megabyte can hold a hundred times as many.
 const LINES: usize = 5000;
@@ -35,6 +36,8 @@ impl Transcript {
         let mut seen = vec![];
         let mut old = vec![];
         let mut pushed = None;
+        let mut far_below = None;
+        let top = self.list.logical_scroll_top().item_ix;
         let open = self.conversation().map(|open| open.read(cx));
         if let Some(page) = open.and_then(|open| Some(&open.transcript()?.page)) {
             let calls = self.model.open.iter().filter_map(|key| match *key {
@@ -52,6 +55,11 @@ impl Transcript {
                             pushed = Some(far);
                             seen.push(id);
                         }
+                        // So many lines came that the last one has no place yet.
+                        None if is_new && self.last_row(call.id) > Some(top) => {
+                            far_below = self.last_row(call.id);
+                            seen.push(id);
+                        }
                         _ => {}
                     }
                 } else if let Some((id, part)) = self.is_behind(call)
@@ -63,6 +71,13 @@ impl Transcript {
         }
         if let Some(far) = pushed {
             self.list.scroll_by(far);
+            cx.notify();
+        } else if let Some(row) = far_below {
+            let lines = (self.list.viewport_bounds().size.height / px(LINE)) as usize;
+            self.list.scroll_to(ListOffset {
+                item_ix: (row + 2).saturating_sub(lines),
+                offset_in_item: px(0.),
+            });
             cx.notify();
         }
         self.printing.retain(|id, _| seen.contains(id));
@@ -103,10 +118,14 @@ impl Transcript {
 
     /// How far below the lower edge a call ends, if its last row has a place there or on the screen.
     fn end_below(&self, call: ItemId) -> Option<Pixels> {
-        let last = self.rows.iter().rposition(|row| row.call() == Some(call));
-        let end = self.list.bounds_for_item(last?)?.bottom();
+        let end = self.list.bounds_for_item(self.last_row(call)?)?.bottom();
         let view = self.list.viewport_bounds();
         (end > view.top()).then(|| end - view.bottom())
+    }
+
+    fn last_row(&self, call: ItemId) -> Option<usize> {
+        let mut rows = self.rows.iter();
+        rows.rposition(|row| row.call() == Some(call))
     }
 
     pub(super) fn follow(&mut self, id: PartId, cx: &mut Context<Self>) {
@@ -145,11 +164,12 @@ impl Transcript {
         let Some(text) = output.printed.clone() else {
             return;
         };
-        let before = output.before;
+        let (before, gone) = (output.before, output.gone);
         printing.more = false;
         let parse = cx.background_spawn(async move { latest(text, before) });
         printing.parsing = Some(cx.spawn(async move |view, cx| {
-            let body = parse.await;
+            let mut body = parse.await;
+            body.gone = gone;
             let _ = view.update(cx, |this, cx| {
                 this.show_printed(id, body, cx);
                 if let Some(printing) = this.printing.get_mut(&id) {
