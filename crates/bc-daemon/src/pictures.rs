@@ -12,12 +12,14 @@ use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub struct Pictures {
     dir: PathBuf,
     /// One at a time: two windows can hand over the same picture at once, or a person sends what an agent looks at.
-    writing: Mutex<()>,
+    writing: Arc<Mutex<()>>,
+    /// Every picture is on disk before anybody hears of it. For whoever brings many of them, `settle` does that at once.
+    waits: bool,
 }
 
 /// What a file is says its start. Its name or the program it came from can be wrong.
@@ -82,9 +84,9 @@ fn gone() -> CallError {
 /// There is one writer, so what it has not finished has one name.
 const PART: &str = "part";
 
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn put(path: &Path, bytes: &[u8], waits: bool) -> io::Result<()> {
     let part = path.with_file_name(PART);
-    let result = put_by(&part, path, bytes);
+    let result = put_by(&part, path, bytes, waits);
     if result.is_err() {
         // On a full disk every other one would leave its part too.
         let _ = fs::remove_file(part);
@@ -92,7 +94,7 @@ fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-fn put_by(part: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn put_by(part: &Path, path: &Path, bytes: &[u8], waits: bool) -> io::Result<()> {
     if let Err(error) = fs::remove_file(part)
         && error.kind() != ErrorKind::NotFound
     {
@@ -104,7 +106,9 @@ fn put_by(part: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
         .mode(0o600)
         .open(part)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
+    if waits {
+        file.sync_all()?;
+    }
     fs::rename(part, path)
 }
 
@@ -114,7 +118,25 @@ impl Pictures {
         let _ = fs::remove_file(dir.join(PART));
         Self {
             dir,
-            writing: Mutex::default(),
+            writing: Arc::default(),
+            waits: true,
+        }
+    }
+
+    /// The same ones, for whoever brings many.
+    pub fn for_many(&self) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            writing: self.writing.clone(),
+            waits: false,
+        }
+    }
+
+    /// Waits until all that was written is on disk.
+    pub fn settle(&self) -> io::Result<()> {
+        match File::open(&self.dir) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            dir => Ok(rustix::fs::syncfs(dir?)?),
         }
     }
 
@@ -191,13 +213,16 @@ impl Pictures {
             .create(&self.dir)?;
         fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
         if let Some(small) = small {
-            put(&self.path(id, true), small)?;
+            put(&self.path(id, true), small, self.waits)?;
         }
         if let Some((path, data)) = original {
-            put(&path, data)?;
+            put(&path, data, self.waits)?;
         }
         // What names the picture may be on disk a moment later.
-        File::open(&self.dir)?.sync_all()
+        match self.waits {
+            true => File::open(&self.dir)?.sync_all(),
+            false => Ok(()),
+        }
     }
 
     fn has(&self, id: PictureId) -> bool {

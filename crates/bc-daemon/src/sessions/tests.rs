@@ -95,8 +95,10 @@ fn engines(folder: &Path) -> Engines {
 fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
     let folder = tempfile::tempdir().unwrap();
     let engines = engines(folder.path());
+    let pictures = Pictures::new(folder.path().join("pictures"));
+    let accounts = [account("one", true)];
     let parts = RefCell::new(vec![]);
-    let over = read(&engines, &[account("one", true)], None, id, |news| {
+    let over = read(&engines, &pictures, &accounts, None, id, |news| {
         if let News::Told(part, more) = news {
             let bytes = part.iter().map(|(_, event)| size(event)).sum();
             parts.borrow_mut().push((part.len(), bytes));
@@ -158,7 +160,9 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
         [found("2", None), found("3", gone)]
     );
     // Who picks it all the same hears the same as for one that nobody has.
-    let error = read(&engines, &[account("one", true)], None, "3", |_| panic!());
+    let pictures = Pictures::new(folder.path().join("pictures"));
+    let one = [account("one", true)];
+    let error = read(&engines, &pictures, &one, None, "3", |_| panic!());
     let error = error.unwrap().unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
     folder.close().unwrap();

@@ -3,6 +3,7 @@
 use crate::core::past::{Found, News};
 use crate::folders;
 use crate::hub::Engines;
+use crate::pictures::{Pictures, looks};
 use bc_engine::{Engine, Event, NewPart, Told};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
 use std::collections::HashSet;
@@ -55,9 +56,11 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
         .collect()
 }
 
-/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more.
+/// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. What its
+/// agent looked at is kept, as while one runs.
 pub fn read(
     engines: &Engines,
+    pictures: &Pictures,
     accounts: &[Account],
     person: Option<&Path>,
     id: &str,
@@ -74,6 +77,8 @@ pub fn read(
         return Some(Err(CallError { code, message }));
     }
     tell(News::Found(found));
+    let pictures = pictures.for_many();
+    let mut any = false;
     let mut room = None::<oneshot::Receiver<()>>;
     loop {
         let (mut part, mut bytes) = (vec![], 0);
@@ -81,10 +86,12 @@ pub fn read(
             && bytes < BYTES
             && let Some(next) = told.next()
         {
-            let (at, event) = match next {
+            let (at, mut event) = match next {
                 Ok(next) => next,
                 Err(why) => return Some(Err(unreadable(&why))),
             };
+            pictures.take_in(std::slice::from_mut(&mut event));
+            any |= looks::any(std::slice::from_ref(&event));
             bytes = bytes.saturating_add(size(&event));
             part.push((at, event));
         }
@@ -92,7 +99,9 @@ pub fn read(
             room.blocking_recv().ok()?;
         }
         if part.is_empty() {
-            return Some(Ok(()));
+            // Its end waits for the disk, and so for all of it.
+            let kept = if any { pictures.settle() } else { Ok(()) };
+            return Some(kept.map_err(|why| unreadable(&why)));
         }
         let (more, next) = oneshot::channel();
         tell(News::Told(part, more));

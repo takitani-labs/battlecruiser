@@ -1,10 +1,11 @@
 use super::*;
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use std::path::PathBuf;
 
 pub const ID: &str = "00000000-0000-4000-8000-000000000001";
 const RECORDED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../bc-engine-claude/tests/fixtures/past/tools.jsonl"
+    "/../bc-engine-claude/tests/fixtures/past"
 );
 
 /// Where Claude Code keeps the sessions that ran in this folder.
@@ -16,7 +17,11 @@ fn sessions(home: &Home, account: &str, folder: &str) -> PathBuf {
 
 /// The recorded session, as if it had run in `folder`.
 pub fn put(home: &Home, account: &str, folder: &str, id: &str) -> PathBuf {
-    let recorded = fs::read_to_string(RECORDED).unwrap();
+    put_one(home, account, folder, id, "tools")
+}
+
+fn put_one(home: &Home, account: &str, folder: &str, id: &str, name: &str) -> PathBuf {
+    let recorded = fs::read_to_string(format!("{RECORDED}/{name}.jsonl")).unwrap();
     let folder_name = home.path(folder).display().to_string();
     let file = recorded.replace("/home/dev/demo", &folder_name);
     let dir = sessions(home, account, folder);
@@ -150,6 +155,31 @@ fn a_session_goes_on_in_a_thread_and_stays_as_it_was() {
     let again = continues(&mut w, ID);
     assert_ne!(again, thread);
     assert_eq!(w.open(again).page.turns.len(), turns);
+    home.stop(true);
+}
+
+#[test]
+fn the_pictures_of_a_session_are_kept_when_it_goes_on() {
+    let mut home = accounts("resume_other_account", "resume_other_account");
+    let file = put_one(&home, WORK, "project", ID, "tool_shapes");
+    let mut w = launch(&mut home);
+    let thread = continues(&mut w, ID);
+    let t = w.open(thread);
+    let [album] = &t.albums[..] else {
+        panic!("{:?}", t.albums)
+    };
+    let kept = album.looks[0].kept.clone().unwrap();
+    assert_eq!((kept.width, kept.height), (40, 30));
+    // The daemon has it, whatever becomes of the session.
+    fs::remove_file(file).unwrap();
+    let Reply::Data(data) = w.call(Call::Picture {
+        id: kept.id,
+        small: false,
+    }) else {
+        panic!()
+    };
+    let file = BASE64_STANDARD.decode(data).unwrap();
+    assert_eq!(file.len() as u64, kept.bytes);
     home.stop(true);
 }
 
