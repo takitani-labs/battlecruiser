@@ -3,24 +3,24 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-const SMALL: &str = "R0lGODlhAQABAAAAACw=";
+pub const SMALL: &str = "R0lGODlhAQABAAAAACw=";
 
-fn looks(t: &Transcript) -> Vec<&Look> {
+pub fn looks(t: &Transcript) -> Vec<&Look> {
     let albums = t.albums.iter();
     albums.flat_map(|album| &album.looks).collect()
 }
 
-fn ids(t: &Transcript) -> Vec<PictureId> {
+pub fn ids(t: &Transcript) -> Vec<PictureId> {
     let kept = looks(t).into_iter().flat_map(|look| &look.kept);
     kept.map(|picture| picture.id).collect()
 }
 
-fn read(w: &mut Window, id: PictureId, small: bool) -> Result<Reply, CallError> {
+pub fn read(w: &mut Window, id: PictureId, small: bool) -> Result<Reply, CallError> {
     w.result(Call::Picture { id, small })
 }
 
 /// Another one for each `n`, of so many bytes.
-fn jpeg(n: u8, bytes: usize) -> Vec<u8> {
+pub fn jpeg(n: u8, bytes: usize) -> Vec<u8> {
     let mut file = vec![n; bytes];
     file[..3].copy_from_slice(b"\xff\xd8\xff");
     file
@@ -272,6 +272,7 @@ fn a_daemon_that_dies_while_it_writes_leaves_no_half_of_a_picture() {
         }
         home.write("a/script", "in m2\nout begin\nout read\nout done\neof");
         let mut w = home.start();
+        assert!(fs::read_dir(&dir).unwrap().flatten().all(|e| whole(&e)));
         let t = w.open(T);
         // Nobody hears of a picture before it is there.
         for id in ids(&t) {

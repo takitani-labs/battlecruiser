@@ -1,5 +1,6 @@
 use super::*;
-use bc_engine::NewPicture;
+use bc_engine::{Engine as _, NewPicture};
+use bc_engine_claude::Claude;
 use bc_proto::Original;
 
 fn image(kind: &str, base64: &str) -> Value {
@@ -149,4 +150,51 @@ fn a_command_a_report_and_a_failure_can_have_pictures() {
         panic!()
     };
     assert_eq!(said(&parts), ["{}", "Only half of it", "AAAA"]);
+}
+
+/// Leaves what a build that knew nothing of pictures saved of a session.
+fn older(saved: &mut Value, gone: &mut usize) {
+    match saved {
+        Value::Object(fields) => {
+            let is_call = fields.contains_key("parts");
+            for name in ["picture", "file"] {
+                if (name == "picture" || is_call) && fields.remove(name).is_some() {
+                    *gone += 1;
+                }
+            }
+            fields.values_mut().for_each(|value| older(value, gone));
+        }
+        Value::Array(all) => all.iter_mut().for_each(|value| older(value, gone)),
+        _ => {}
+    }
+}
+
+#[test]
+fn calls_that_began_in_a_build_without_pictures_end_with_theirs() {
+    let mut wire = common::wire();
+    let path = json!({"file_path":"/home/dev/demo/m1.png"});
+    feed(wire.as_mut(), call("Read", "read", path));
+    let command = json!({"command":"cat shot"});
+    feed(wire.as_mut(), call("Bash", "bash", command));
+    let (mut saved, mut gone) = (wire.save().unwrap(), 0);
+    older(&mut saved, &mut gone);
+    assert_eq!(gone, 3, "the file of both calls, and the picture of a part");
+    let mut wire = Claude.restore(saved).unwrap();
+    for (id, words) in [("read", vec!["AAAA"]), ("bash", vec!["cat shot", "AAAA"])] {
+        let block =
+            json!({"type":"tool_result","tool_use_id":id,"content":[image("image/png", "AAAA")]});
+        let frame = json!({"type":"user","message":{"content":[block]}});
+        let mut events = feed(wire.as_mut(), frame);
+        let Some(Event::Item {
+            status: Status::Done,
+            parts: Some(parts),
+            ..
+        }) = events.pop()
+        else {
+            panic!("{id}")
+        };
+        assert_eq!(said(&parts), words);
+        let picture = parts.into_iter().find_map(|part| part.picture);
+        assert_eq!(picture, Some(sent("image/png", "AAAA", None, None)));
+    }
 }

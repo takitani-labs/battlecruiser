@@ -1,4 +1,6 @@
+use super::grid::many;
 use super::panel::{WIDE, press, resize};
+use super::shortcuts::ONE;
 use super::*;
 use crate::builds::Builds;
 use crate::panel::Tab;
@@ -251,6 +253,28 @@ fn the_next_window_shows_what_this_one_did(cx: &mut TestAppContext) {
     let threads = shell.read_with(cx, |s, _| s.threads.clone());
     let scroll = threads.read_with(cx, |t, _| t.scroll.0.borrow().base_handle.offset().y);
     assert!(scroll < px(-90_000.), "{scroll}");
+}
+
+#[gpui::test]
+fn the_next_window_has_all_pictures_in_their_tab_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("view");
+    for first in [true, false] {
+        let (app, cx) = setup(cx, snapshot(3));
+        resize(cx, WIDE);
+        app.go_on(&at, cx);
+        if first {
+            key(cx, "ctrl-shift-g");
+        }
+        assert_eq!(app.tab(cx), Some(Tab::Pictures));
+        app.opened(ONE, many(6, 5), cx);
+        let (top, end) = app.scrolled(cx);
+        assert!(top == end && end > px(0.));
+        assert_eq!(app.tiles(cx).read_with(cx, |g, _| g.count()), (30, 30));
+        assert!(!app.serve(cx).is_empty());
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
 }
 
 #[gpui::test]

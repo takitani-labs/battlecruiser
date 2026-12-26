@@ -1,4 +1,4 @@
-mod looked;
+pub mod looked;
 
 use super::support::*;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -8,7 +8,7 @@ use std::io::BufRead as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::os::unix::process::CommandExt as _;
 
-const PNG: &str = "iVBORw0KGgo=";
+pub const PNG: &str = "iVBORw0KGgo=";
 const JPEG: &str = "/9j/AA==";
 
 fn message(n: u128, prompt: &Prompt) -> Call {

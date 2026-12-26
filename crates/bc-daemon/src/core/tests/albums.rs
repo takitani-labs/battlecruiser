@@ -139,21 +139,43 @@ fn what_a_person_sends_is_in_the_list_once_the_agent_read_it() {
 
 #[test]
 fn the_pictures_of_a_subagent_are_in_its_transcript_and_in_the_list_of_the_thread() {
+    look_with_subagents(Core::ev);
+}
+
+/// Nothing of it is only in the memory of a daemon.
+#[test]
+fn a_new_daemon_for_every_event_makes_no_difference() {
+    look_with_subagents(|c, event| {
+        let before = c.current();
+        c.apply(Input::HandOver(9, "/next".into()));
+        c.apply(left());
+        let kept = serde_json::to_vec(&c.kept().unwrap().1).unwrap();
+        let kept = serde_json::from_slice(&kept).unwrap();
+        let db = std::mem::replace(&mut c.db, Connection::open_in_memory().unwrap());
+        *c = Core::take_over(db, "/next".into(), c.now, kept).unwrap();
+        c.apply(Input::Hello(1, PROTO));
+        assert_eq!(open(c, T), before);
+        c.ev(event)
+    });
+}
+
+fn look_with_subagents(ev: fn(&mut Core, Event) -> Vec<Out>) {
     let mut c = started();
-    c.ev(begin());
-    c.ev(Event::Read(req(1)));
-    c.ev(agent(1, None, "outer"));
-    c.ev(agent(2, Some(1), "inner"));
+    ev(&mut c, begin());
+    ev(&mut c, Event::Read(req(1)));
+    ev(&mut c, agent(1, None, "outer"));
+    ev(&mut c, agent(2, Some(1), "inner"));
+    let looked = |key: u8, parent| read(key.into(), Some(parent), Status::Done, &[look(key)]);
     let mut all = vec![];
-    follow(&mut all, &c.ev(read(3, Some(2), Status::Done, &[look(1)])));
+    follow(&mut all, &ev(&mut c, looked(3, 2)));
     // It goes on when the turn is over, and in another one.
-    c.ev(Event::Background(vec!["outer".into()]));
-    c.ev(end());
-    follow(&mut all, &c.ev(read(4, Some(1), Status::Done, &[look(2)])));
+    ev(&mut c, Event::Background(vec!["outer".into()]));
+    ev(&mut c, end());
+    follow(&mut all, &ev(&mut c, looked(4, 1)));
     c.ok(send(2, A));
-    c.ev(begin());
-    c.ev(Event::Read(req(2)));
-    follow(&mut all, &c.ev(read(5, Some(1), Status::Done, &[look(3)])));
+    ev(&mut c, begin());
+    ev(&mut c, Event::Read(req(2)));
+    follow(&mut all, &ev(&mut c, looked(5, 1)));
     let [outer, inner] = [0, 1].map(|n| c.current().subagents[n].id);
     let entries: Vec<_> = all
         .iter()
@@ -173,10 +195,10 @@ fn the_pictures_of_a_subagent_are_in_its_transcript_and_in_the_list_of_the_threa
     assert_eq!(inside.albums, []);
     assert_eq!(
         inside.page.items.last().unwrap().parts[0].picture,
-        Some(look(1))
+        Some(look(3))
     );
     // With the agent goes all that it looked at.
-    let out = c.ev(Event::Removed(Key(1)));
+    let out = ev(&mut c, Event::Removed(Key(1)));
     let [(_, gone)] = &news(&out)[..] else {
         panic!()
     };

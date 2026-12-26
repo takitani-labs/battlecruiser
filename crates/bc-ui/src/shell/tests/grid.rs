@@ -109,7 +109,7 @@ pub fn distinct(n: i64) -> Picture {
 }
 
 /// So many turns, each with so many calls that looked at a picture of their own.
-fn many(turns: i64, calls: i64) -> Transcript {
+pub fn many(turns: i64, calls: i64) -> Transcript {
     let of = |turn| {
         (1..=calls).map(move |call| {
             let n = turn * calls + call;
@@ -140,7 +140,7 @@ fn open(cx: &mut TestAppContext, width: f32, t: Transcript) -> (Fixture, &mut Vi
 }
 
 impl Fixture {
-    fn tiles(&self, cx: &VisualTestContext) -> Entity<crate::panel::pictures::Grid> {
+    pub fn tiles(&self, cx: &VisualTestContext) -> Entity<crate::panel::pictures::Grid> {
         let view = self
             .shell
             .read_with(cx, |s, _| s.panel.made().unwrap().view());
@@ -154,7 +154,7 @@ impl Fixture {
     }
 
     /// Where it is, and where its end is.
-    fn scrolled(&self, cx: &VisualTestContext) -> (Pixels, Pixels) {
+    pub fn scrolled(&self, cx: &VisualTestContext) -> (Pixels, Pixels) {
         self.tiles(cx).read_with(cx, |g, _| g.place())
     }
 
@@ -168,7 +168,7 @@ impl Fixture {
     }
 
     /// Answers all that asks for a small version, and says which ones did.
-    fn serve(&self, cx: &mut VisualTestContext) -> Vec<PictureId> {
+    pub fn serve(&self, cx: &mut VisualTestContext) -> Vec<PictureId> {
         let mut served = vec![];
         while !self.sent.is_empty() {
             let (id, call) = next_call(&self.sent);

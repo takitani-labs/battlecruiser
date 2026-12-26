@@ -33,7 +33,13 @@ fn turn(db: &Connection, id: i64, by_agent: bool) {
 
 #[test]
 fn an_upgrade_lists_what_people_sent_before() {
-    let mut db = thread(VERSION - 1);
+    for version in 7..VERSION {
+        upgrade(version);
+    }
+}
+
+fn upgrade(version: usize) {
+    let mut db = thread(version);
     let item = |id: i64, turn: Option<i64>, content: &str| {
         let sql = "INSERT INTO items(id,thread,turn,at,ended,status,content,parts) VALUES(?1,1,?2,?1*10,0,'\"done\"',?3,'[]')";
         db.execute(sql, params![id, turn, content]).unwrap();
@@ -60,7 +66,7 @@ fn an_upgrade_lists_what_people_sent_before() {
     // Not what this program writes.
     item(10, Some(8), "{\"user\":half");
     item(11, Some(8), "{\"user\":\"old\"}");
-    migrate(&mut db, VERSION - 1, VERSION).unwrap();
+    migrate(&mut db, version, VERSION).unwrap();
 
     let all = albums(&db, ThreadId(1)).unwrap();
     let expected = |id: i64, turn: i64, title: Option<&str>, pictures: &[u8]| Album {

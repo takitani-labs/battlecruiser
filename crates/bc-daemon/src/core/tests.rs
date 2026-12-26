@@ -120,6 +120,15 @@ fn asked(key: &str) -> Event {
     }
 }
 
+/// The agent is ready for another daemon.
+fn left() -> Input {
+    let agent = serde_json::json!({
+        "engine": "test", "pid": 0, "stdin": 0, "stdout": 0, "stderr": 0,
+        "protocol": null, "read": "", "unsent": "", "tail": "",
+    });
+    Input::Left(T, serde_json::from_value(agent).unwrap())
+}
+
 fn empty() -> Core {
     let mut c = fresh();
     c.ok(Call::Choose {
