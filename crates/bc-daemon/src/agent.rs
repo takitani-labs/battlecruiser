@@ -1,4 +1,6 @@
 mod lines;
+#[cfg(test)]
+mod tests;
 
 use crate::core::{Control, Input, Start};
 use crate::handover::{Fd, base64};
@@ -399,6 +401,16 @@ impl Events {
             self.due = Instant::now() + Duration::from_millis(16);
         }
     }
+    /// A line that is too long to read. It can hold anything, also the result of a call.
+    async fn missed(&mut self, bytes: usize) {
+        log!("Agent sent oversized line ({bytes} bytes)");
+        let (size, most) = (looks::in_words(bytes as u64), MAX_LINE / 1024 / 1024);
+        let text = format!(
+            "The agent sent {size} at once, and the most that can be read is {most} MB. What was in it is missing here."
+        );
+        self.flush().await;
+        let _ = self.hub.send(Input::Said(self.id, text).into()).await;
+    }
     async fn push(&mut self, event: Event) {
         if let Event::Append { key, text } = event {
             match &mut self.append {
@@ -589,7 +601,7 @@ async fn supervise(
         tokio::select! {
             line = lines.next(), if out_open => match line {
                 Ok(Line::Text) => (protocol, cx) = hear(protocol, &mut lines.buf, cx).await,
-                Ok(Line::Oversize(n)) => log!("Agent sent oversized line ({n} bytes)"),
+                Ok(Line::Oversize(n)) => events.missed(n).await,
                 _ => out_open = false,
             },
             read = stderr.read(&mut buf), if err_open => match read {

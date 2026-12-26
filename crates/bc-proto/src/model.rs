@@ -299,7 +299,7 @@ pub enum Notice {
     },
     /// From here on another account answers.
     Switched { from: AccountId, to: AccountId },
-    /// In the agent's own words.
+    /// In the words of the agent, or of the daemon about it.
     Said { warning: bool, text: String },
 }
 

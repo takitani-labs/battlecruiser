@@ -3,6 +3,7 @@
 mod list;
 mod tree;
 
+use super::listed::{Listed, There};
 use super::{About, Tab, View, make};
 use crate::format::{count, now};
 use crate::keys;
@@ -11,7 +12,7 @@ use crate::store::{Conversation, ConversationEvent, Loaded, Store};
 use crate::subagent::{state, typed};
 use crate::theme::{HEIGHT, Themed as _};
 use crate::transcript::{Transcript, TranscriptEvent};
-use crate::widgets::{Clock, Look, Move, Type as _, action, field, icon, input};
+use crate::widgets::{Clock, Look, Move, Type as _, action, icon};
 use bc_proto::{ItemId, Status, Subagent};
 use gpui::{
     AnyView, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
@@ -54,14 +55,6 @@ struct Step {
     gone: bool,
     inside: Entity<Transcript>,
     _events: Subscription,
-}
-
-#[derive(Clone, PartialEq)]
-enum There {
-    Loading,
-    Failed(String),
-    Nothing,
-    Some,
 }
 
 /// How many run, or how many there are.
@@ -351,66 +344,17 @@ impl Subagents {
             }))
     }
 
-    /// The list with its field, or why there is none.
     fn all(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let p = cx.palette();
-        let words = |text: SharedString| {
-            let name = text.clone();
-            div()
-                .debug_selector(move || name.to_string())
-                .px(px(20.))
-                .pt(px(16.))
-                .t13()
-                .text_color(p.text_2)
-                .child(text)
+        let listed = Listed {
+            there: &self.there,
+            waits: self.wait.is_some(),
+            nothing: "The agent works alone so far. When it starts a subagent, or leaves a command running, you can follow that here.",
+            no_one: "Nothing",
+            filter: &self.filter,
+            count: self.list.read(cx).count(),
+            list: self.list.clone().into(),
         };
-        let page = div().flex_1().min_h_0().flex().flex_col();
-        match &self.there {
-            There::Loading if self.wait.is_some() => return page,
-            There::Loading => return page.child(words("Loading the conversation".into())),
-            There::Failed(why) => return page.child(words(why.clone().into())),
-            There::Nothing => {
-                return page.child(words(
-                    "The agent works alone so far. When it starts a subagent, or leaves a command running, you can follow that here."
-                        .into(),
-                ));
-            }
-            There::Some => {}
-        }
-        let query = self.filter.read(cx).value();
-        let (shown, all) = self.list.read(cx).count();
-        let filter = field(self.filter.focus_handle(cx).is_focused(window), cx)
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .h(px(HEIGHT))
-            .px(px(8.))
-            .bg(p.display)
-            .child(icon("icons/search.svg", 16., p.text_3))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(input(&self.filter, false, cx).t13()),
-            )
-            .when(!query.is_empty(), |d| {
-                let of = format!("{} of {}", count(shown as u64), count(all as u64));
-                d.child(
-                    div()
-                        .flex_none()
-                        .t12()
-                        .figures()
-                        .text_color(p.text_2)
-                        .child(of),
-                )
-            });
-        page.child(div().flex_none().px(px(12.)).py(px(8.)).child(filter))
-            .map(|d| match shown {
-                0 => d.child(words(format!("Nothing matches \"{query}\".").into())),
-                _ => d.child(div().flex_1().min_h_0().child(
-                    AnyView::from(self.list.clone()).cached(StyleRefinement::default().size_full()),
-                )),
-            })
+        listed.draw(window, cx)
     }
 
     fn one(&self, step: &Step, cx: &Context<Self>) -> Div {

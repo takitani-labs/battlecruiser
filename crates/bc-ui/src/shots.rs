@@ -22,6 +22,7 @@ pub struct Spot {
     pub at: Millis,
     /// What the call was. `None`: the person sent it.
     pub call: Option<SharedString>,
+    pub tool: Option<SharedString>,
     /// Who made the call, unless it was the agent of the thread.
     pub subagent: Option<(ItemId, SharedString)>,
 }
@@ -89,7 +90,8 @@ pub fn of_album<'a>(album: &'a Album, subagents: &[Subagent]) -> impl Iterator<I
         let title = Subagent::find(subagents, id).map(|s| s.title.clone());
         (id, title.unwrap_or_else(|| "A subagent".into()).into())
     });
-    let call: Option<SharedString> = album.call.clone().map(Into::into);
+    let words = |words: &Option<String>| -> Option<SharedString> { words.clone().map(Into::into) };
+    let (call, tool) = (words(&album.call), words(&album.tool));
     album
         .looks
         .iter()
@@ -101,6 +103,7 @@ pub fn of_album<'a>(album: &'a Album, subagents: &[Subagent]) -> impl Iterator<I
                 index,
                 at: album.at,
                 call: call.clone(),
+                tool: tool.clone(),
                 subagent: subagent.clone(),
             }),
             file: None,

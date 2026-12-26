@@ -346,15 +346,17 @@ impl Grid {
     }
 }
 
-/// The words that find it: the name of its file, what the call was, and whose it is.
+/// The words that find it: the name of its file, what the call was and of which tool, and whose it is.
 fn name(shot: &Shot) -> String {
     let place = shot.place.as_ref();
     let call = place
         .and_then(|place| place.call.as_deref())
         .unwrap_or("you");
+    let tool = place.and_then(|place| place.tool.as_deref());
+    let tool = tool.unwrap_or_default();
     let whose = place.and_then(|place| place.subagent.as_ref());
     let whose = whose.map_or("", |(_, title)| title.as_ref());
-    rank::fold(&format!("{} {call} {whose}", shot.name()))
+    rank::fold(&format!("{} {tool} {call} {whose}", shot.name()))
 }
 
 fn room(width: Pixels) -> Pixels {

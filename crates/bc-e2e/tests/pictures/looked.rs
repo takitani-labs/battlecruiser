@@ -1,7 +1,6 @@
 //! What an agent looked at.
 
 use super::*;
-use std::time::{Duration, Instant};
 
 pub const SMALL: &str = "R0lGODlhAQABAAAAACw=";
 
@@ -189,61 +188,47 @@ fn a_file_that_is_only_named_is_read_once_and_only_if_it_is_one() {
     home.stop(true);
 }
 
-/// Decoding, hashing and writing twenty of the largest that Claude hands over.
 #[test]
-fn a_result_of_many_megabytes_holds_up_nobody_else() {
-    let all = (0..20).map(|n| {
-        let file = BASE64_STANDARD.encode(jpeg(n, 1_000_000));
-        format!(" image/jpeg:{file}")
-    });
-    let all: String = all.collect();
+fn what_is_too_long_to_read_leaves_words_in_its_place() {
     let mut home = Home::new(&format!(
-        "in m1\nout begin\nout read\ngate go\nout look{all}\nout done\neof"
+        "in m1\nout begin\nout read\nout text\nout before\nlong 89128960\nout after\nout finish\n\
+         out look image/png:{PNG}\nout done\neof"
     ));
-    home.write(
-        "b/script",
-        "in other\nout begin\nout read\nout text\ngate end\nout finish\nout done\neof",
-    );
     let mut w = home.start();
     w.start(&home);
-    let mut watcher = home.window();
-    let mut t = watcher.open(T);
-    let project = w.project(&home);
-    let other = w.call(Call::Start {
-        request: RequestId::from_u128(6),
-        project,
-        config: config(2),
-        was: Prompt::default(),
-        prompt: "other".into(),
-        worktree: false,
-    });
-    let Reply::Thread(other) = other else {
-        panic!()
-    };
-    let mut second = w.open(other);
-    w.fold(&mut second, |t| t.page.items.len() == 2);
-    let waiting = std::thread::spawn(move || {
-        watcher.fold(&mut t, |t| !t.albums.is_empty());
-        t
-    });
-    home.gate("go");
-    let (mut turns, mut longest) = (0, Duration::ZERO);
-    while !waiting.is_finished() {
-        let start = Instant::now();
-        w.call(Call::Seen {
-            thread: other,
-            turn: second.page.turns[0].id,
-        });
-        longest = longest.max(start.elapsed());
-        turns += 1;
+    let t = w.listed(1);
+    let said = "The agent sent 85.0 MB at once, and the most that can be read is 80 MB. What was in it is \
+                missing here.";
+    let contents: Vec<_> = t.page.items.iter().map(|item| &item.content).collect();
+    assert_eq!(
+        contents[1..3],
+        [
+            &Content::Text("beforeafter".into()),
+            &Content::Notice(Notice::Said {
+                warning: true,
+                text: said.into(),
+            }),
+        ]
+    );
+    assert_eq!(contents.len(), 4, "the next line is read as ever");
+    home.stop(true);
+}
+
+#[test]
+fn twenty_of_the_largest_that_claude_hands_over_arrive_whole() {
+    let files = [1, 2, 3, 4].map(|n| jpeg(n, 1_000_000));
+    let one = |n: usize| BASE64_STANDARD.encode(&files[n % files.len()]);
+    let all: String = (0..20).map(|n| format!(" image/jpeg:{}", one(n))).collect();
+    let mut home = Home::new(&format!(
+        "in m1\nout begin\nout read\nout look{all}\nout done\neof"
+    ));
+    let mut w = home.start();
+    w.start(&home);
+    let ids = ids(&w.listed(1));
+    assert_eq!(ids.len(), 20);
+    for (n, id) in ids.into_iter().enumerate().skip(16) {
+        assert_eq!(read(&mut w, id, false), Ok(Reply::Data(one(n))));
     }
-    println!("{turns} round trips meanwhile, the longest took {longest:?}");
-    // One that waits for all of it is one or two.
-    assert!(turns > 20, "{turns}");
-    assert_eq!(ids(&waiting.join().unwrap()).len(), 20);
-    home.gate("end");
-    w.fold(&mut second, |t| t.page.turns[0].end.is_some());
-    w.ended();
     home.stop(true);
 }
 

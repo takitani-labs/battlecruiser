@@ -10,6 +10,8 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 const MOST: u64 = MAX_PICTURE_BYTES as u64;
+/// No path is longer. Everybody who opens the thread gets the names.
+const LONGEST_NAME: usize = 4096;
 
 pub fn any(events: &[Event]) -> bool {
     events
@@ -71,6 +73,8 @@ impl Pictures {
                 (picture, Some(path.to_string_lossy().into_owned()), None)
             }
         };
+        // Some tools say the whole picture once more where its address belongs.
+        let file = file.filter(|name| name.len() <= LONGEST_NAME && !name.starts_with("data:"));
         Look {
             kept,
             file,
@@ -155,7 +159,7 @@ fn too_large() -> String {
 }
 
 /// As the window writes it.
-fn in_words(bytes: u64) -> String {
+pub fn in_words(bytes: u64) -> String {
     match bytes {
         1 => "1 byte".into(),
         0..1024 => format!("{bytes} bytes"),

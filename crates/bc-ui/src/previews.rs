@@ -74,14 +74,10 @@ pub fn file(
     small: bool,
     cx: &mut App,
 ) -> Task<Result<Arc<Vec<u8>>, CallFailed>> {
-    let reply = photo.file.is_none().then(|| {
-        store.update(cx, |store, _| {
-            store.call(Call::Picture {
-                id: photo.picture.id,
-                small,
-            })
-        })
-    });
+    let reply = photo
+        .file
+        .is_none()
+        .then(|| store.update(cx, |store, _| store.picture(photo.picture, small)));
     cx.background_spawn(async move {
         let file = match reply {
             Some(reply) => match reply.await? {

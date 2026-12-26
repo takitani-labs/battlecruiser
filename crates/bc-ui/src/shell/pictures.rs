@@ -38,9 +38,8 @@ pub(super) struct Viewer {
     pub decoding: Arc<smol::lock::Mutex<()>>,
     trouble: Option<CallFailed>,
     drag: Option<Drag>,
-    copying: Option<Task<()>>,
     /// What became of the last copy.
-    copied: Option<&'static str>,
+    pub copied: Option<&'static str>,
 }
 
 struct Made {
@@ -131,14 +130,11 @@ impl Viewer {
         sharp.is_some() && sharp == self.shown(space)
     }
 
-    /// To another picture. Between two of the same size the eye stays where it is.
-    fn go(&mut self, at: usize) {
-        let before = self.size();
-        self.at = at;
+    /// At another picture than the one that was `before`. Between two of the same size the eye stays where it is.
+    fn arrive(&mut self, before: Option<(u32, u32)>) {
         self.loading = None;
         self.trouble = None;
         self.drag = None;
-        self.copying = None;
         self.copied = None;
         if before.is_none() || self.size() != before {
             self.zoom = None;
@@ -277,7 +273,6 @@ impl Shell {
             decoding: Default::default(),
             trouble: None,
             drag: None,
-            copying: None,
             copied: None,
         };
         self.present(Dialog::Pictures(Box::new(viewer)), window, cx);
@@ -312,10 +307,11 @@ impl Shell {
         let was = viewer.shot().clone();
         let place = was.place.as_ref().map(|place| (place.item, place.index));
         let now = place.and_then(|(item, index)| shots.iter().position(|s| s.is(item, index)));
+        let before = viewer.size();
         viewer.shots = shots;
         viewer.at = now.unwrap_or(viewer.at.min(last));
         if viewer.shot().look != was.look {
-            viewer.go(viewer.at);
+            viewer.arrive(before);
         }
         cx.notify();
     }
@@ -337,7 +333,9 @@ impl Shell {
         };
         let next = viewer.at.saturating_add_signed(by);
         if next < viewer.shots.len() && next != viewer.at {
-            viewer.go(next);
+            let before = viewer.size();
+            viewer.at = next;
+            viewer.arrive(before);
             cx.notify();
         }
     }
@@ -440,13 +438,15 @@ impl Shell {
         let Some(photo) = viewer.photo().filter(|_| viewer.has_picture()) else {
             return;
         };
+        let id = photo.picture.id;
         let path = viewer.shot().look.file.clone();
         let file = previews::file(&self.store, photo, false, cx);
         let file = cx.background_spawn(async move {
             let file = Arc::unwrap_or_clone(file.await.ok()?);
             picture::for_others(file).ok()
         });
-        viewer.copying = Some(cx.spawn(async move |this, cx| {
+        // Whoever asked for it can go on and leave.
+        self.copying = Some(cx.spawn(async move |this, cx| {
             let file = file.await;
             let _ = this.update(cx, |this, cx| {
                 let copied = file.is_some_and(|file| clipboard::copy_picture(file, cx));
@@ -459,7 +459,9 @@ impl Shell {
                     }
                     None => "Not copied",
                 };
-                if let Some(viewer) = this.viewer() {
+                if let Some(viewer) = this.viewer()
+                    && viewer.id() == Some(id)
+                {
                     viewer.copied = Some(copied);
                     cx.notify();
                 }

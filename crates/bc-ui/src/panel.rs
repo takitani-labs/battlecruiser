@@ -9,6 +9,7 @@ use gpui::{
 };
 
 pub mod changes;
+mod listed;
 pub mod pictures;
 pub mod subagents;
 pub mod terminal;

@@ -12,12 +12,14 @@ use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub struct Pictures {
     dir: PathBuf,
     /// One at a time: two windows can hand over the same picture at once, or a person sends what an agent looks at.
-    writing: Mutex<()>,
+    writing: Arc<Mutex<()>>,
+    /// Every picture is on disk before anybody hears of it. For whoever brings many of them, `settle` does that at once.
+    waits: bool,
 }
 
 /// What a file is says its start. Its name or the program it came from can be wrong.
@@ -82,9 +84,9 @@ fn gone() -> CallError {
 /// There is one writer, so what it has not finished has one name.
 const PART: &str = "part";
 
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn put(path: &Path, bytes: &[u8], waits: bool) -> io::Result<()> {
     let part = path.with_file_name(PART);
-    let result = put_by(&part, path, bytes);
+    let result = put_by(&part, path, bytes, waits);
     if result.is_err() {
         // On a full disk every other one would leave its part too.
         let _ = fs::remove_file(part);
@@ -92,7 +94,7 @@ fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-fn put_by(part: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn put_by(part: &Path, path: &Path, bytes: &[u8], waits: bool) -> io::Result<()> {
     if let Err(error) = fs::remove_file(part)
         && error.kind() != ErrorKind::NotFound
     {
@@ -104,7 +106,9 @@ fn put_by(part: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
         .mode(0o600)
         .open(part)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
+    if waits {
+        file.sync_all()?;
+    }
     fs::rename(part, path)
 }
 
@@ -114,7 +118,25 @@ impl Pictures {
         let _ = fs::remove_file(dir.join(PART));
         Self {
             dir,
-            writing: Mutex::default(),
+            writing: Arc::default(),
+            waits: true,
+        }
+    }
+
+    /// The same ones, for whoever brings many.
+    pub fn for_many(&self) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            writing: self.writing.clone(),
+            waits: false,
+        }
+    }
+
+    /// Waits until all that was written is on disk.
+    pub fn settle(&self) -> io::Result<()> {
+        match File::open(&self.dir) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            dir => Ok(rustix::fs::syncfs(dir?)?),
         }
     }
 
@@ -168,7 +190,7 @@ impl Pictures {
             })
     }
 
-    fn alone(&self) -> MutexGuard<'_, ()> {
+    pub fn alone(&self) -> MutexGuard<'_, ()> {
         self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -191,30 +213,40 @@ impl Pictures {
             .create(&self.dir)?;
         fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
         if let Some(small) = small {
-            put(&self.path(id, true), small)?;
+            put(&self.path(id, true), small, self.waits)?;
         }
         if let Some((path, data)) = original {
-            put(&path, data)?;
+            put(&path, data, self.waits)?;
         }
         // What names the picture may be on disk a moment later.
-        File::open(&self.dir)?.sync_all()
+        match self.waits {
+            true => File::open(&self.dir)?.sync_all(),
+            false => Ok(()),
+        }
     }
 
     fn has(&self, id: PictureId) -> bool {
         self.seen(id).is_file() || self.path(id, false).is_file()
     }
 
-    /// The version for lists where there is one.
-    fn read(&self, id: PictureId, small: bool) -> io::Result<Vec<u8>> {
-        if !small {
-            // It gets the other name before it loses this one.
-            return match fs::read(self.seen(id)) {
-                Err(error) if error.kind() == ErrorKind::NotFound => fs::read(self.path(id, false)),
-                read => read,
-            };
+    /// As it was kept. What somebody wrote into its file later is not the picture.
+    fn original(&self, id: PictureId) -> io::Result<Vec<u8>> {
+        // It gets the other name before it loses this one.
+        let file = match fs::read(self.seen(id)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => fs::read(self.path(id, false)),
+            read => read,
+        }?;
+        if digest(&file) != id {
+            let why = "The file of a picture was changed";
+            return Err(io::Error::new(ErrorKind::InvalidData, why));
         }
+        Ok(file)
+    }
+
+    /// The version for lists where there is one.
+    fn small(&self, id: PictureId) -> io::Result<Vec<u8>> {
         match fs::read(self.path(id, true)) {
-            Err(error) if error.kind() == ErrorKind::NotFound => self.read(id, false),
+            Err(error) if error.kind() == ErrorKind::NotFound => self.original(id),
             // It is a version of nothing.
             Ok(_) if !self.has(id) => Err(ErrorKind::NotFound.into()),
             read => read,
@@ -226,28 +258,25 @@ impl Pictures {
         if sent && !self.path(id, false).is_file() {
             return Err(gone());
         }
-        match self.read(id, small) {
-            Ok(file) if !small && digest(&file) != id => Err(gone()),
-            Ok(file) => Ok(BASE64_STANDARD.encode(file)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Err(gone()),
-            Err(error) => Err(CallError {
+        let file = if small {
+            self.small(id)
+        } else {
+            self.original(id)
+        };
+        let file = file.map_err(|error| match error.kind() {
+            ErrorKind::NotFound | ErrorKind::InvalidData => gone(),
+            _ => CallError {
                 code: ErrorCode::Internal,
                 message: format!("This picture can't be read: {error}"),
-            }),
-        }
+            },
+        })?;
+        Ok(BASE64_STANDARD.encode(file))
     }
 
     /// In the order in which the message has them.
     pub fn images(&self, pictures: &[Picture]) -> io::Result<Vec<Image>> {
         let image = |picture: &Picture| {
-            let file = self.read(picture.id, false)?;
-            // The agent sees what the person sent, or nothing.
-            if digest(&file) != picture.id {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "The file of a picture was changed",
-                ));
-            }
+            let file = self.original(picture.id)?;
             let media_type = media_type(&file).ok_or(ErrorKind::InvalidData)?;
             Ok(Image {
                 media_type,

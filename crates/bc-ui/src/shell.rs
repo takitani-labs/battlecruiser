@@ -57,6 +57,7 @@ pub struct Shell {
     asked: bool,
     starting: bool,
     delay: Option<Task<()>>,
+    copying: Option<Task<()>>,
     bars: Bars,
     /// What to show before anybody chose something.
     first: Option<Showing>,
@@ -159,6 +160,7 @@ impl Shell {
             asked: false,
             starting: false,
             delay: None,
+            copying: None,
             bars: Bars::new(cx),
             first: None,
             saved: None,

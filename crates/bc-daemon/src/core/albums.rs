@@ -21,11 +21,11 @@ impl Core {
         subagent: Option<ItemId>,
         item: &Item,
     ) -> Sql<()> {
-        let (call, looks): (_, Vec<Look>) = match &item.content {
+        let (tool, looks): (_, Vec<Look>) = match &item.content {
             Content::User(prompt) => (None, prompt.pictures.iter().map(|p| (*p).into()).collect()),
             Content::Tool(tool) => {
                 let looks = item.parts.iter().filter_map(|part| part.picture.clone());
-                (Some(tool.label.clone()), looks.collect())
+                (Some(tool), looks.collect())
             }
             _ => return Ok(()),
         };
@@ -35,7 +35,8 @@ impl Core {
                 item: item.id,
                 subagent,
                 at: item.at,
-                call,
+                call: tool.map(|tool| tool.label.clone()),
+                tool: tool.map(|tool| tool.name.clone()),
                 turn: db::heading(&self.db, thread, item.id)?,
                 looks,
             }),

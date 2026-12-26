@@ -41,6 +41,7 @@ pub fn album(turn: i64, call: i64, looks: Vec<Look>) -> Album {
         subagent: None,
         at: turn * 60_000,
         call: Some("Take a screenshot".into()),
+        tool: Some("Read".into()),
         turn: Some(heading(turn, &format!("Message {turn}"))),
         looks,
     }
@@ -322,7 +323,10 @@ fn the_field_filters_by_file_call_and_whose_it_is(cx: &mut TestAppContext) {
     let mut inside = album(20, 5, vec![photo(4).into()]);
     inside.subagent = Some(ItemId(20 * STEP + 2));
     inside.call = Some("playwright: take_screenshot".into());
-    t.albums.extend([own, inside]);
+    let mut described = album(20, 6, vec![photo(5).into()]);
+    described.call = Some("Look at the settings".into());
+    described.tool = Some("Bash".into());
+    t.albums.extend([own, inside, described]);
     let subagent = |title: &str| Subagent {
         title: title.into(),
         ..subagents::agent(20 * STEP + 2, 0, Status::Running)
@@ -336,12 +340,13 @@ fn the_field_filters_by_file_call_and_whose_it_is(cx: &mut TestAppContext) {
         ("y o u", vec![(last + 1, 0)]),
         ("t a k e _", vec![(last + 6, 0)]),
         ("c a f e", vec![(last + 6, 0)]),
+        ("b a s h", vec![(last + 7, 0)]),
         ("x y z", vec![]),
     ] {
         key(cx, keys);
         assert_eq!(shown(cx), found, "{keys}");
         key(cx, "escape");
-        assert_eq!(shown(cx).len(), 82);
+        assert_eq!(shown(cx).len(), 83);
     }
     assert!(place(cx, "turn Message 20").is_some());
     key(cx, "c a f e");
@@ -349,6 +354,17 @@ fn the_field_filters_by_file_call_and_whose_it_is(cx: &mut TestAppContext) {
     assert!(shown(cx).is_empty());
     key(cx, "escape escape");
     focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn what_the_person_sent_has_a_sign(cx: &mut TestAppContext) {
+    let mut own = album(1, 0, vec![photo(1).into()]);
+    (own.call, own.tool) = (None, None);
+    let agents = album(1, 1, vec![photo(2).into()]);
+    let (_, cx) = open(cx, WIDE, thread_of(vec![own, agents]));
+    let sign = place(cx, "yours").unwrap();
+    let [own, agents] = [1, 2].map(|n| place(cx, format!("tile {} 0", STEP + n)).unwrap());
+    assert!(own.contains(&sign.center()) && !agents.contains(&sign.center()));
 }
 
 #[gpui::test]

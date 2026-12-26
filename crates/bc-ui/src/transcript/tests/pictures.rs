@@ -332,6 +332,31 @@ fn the_pointer_that_leaves_takes_the_picture_along(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn no_picture_pops_up_over_a_selection_or_in_a_window_behind_another(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, looking(vec![vec![seen(Ok(photo(1)))]]));
+    let shows = |cx: &mut VisualTestContext| {
+        advance(150, cx);
+        cx.debug_bounds("peek").is_some()
+    };
+    rest_on(cx, &f, 12);
+    assert!(!shows(cx), "the window is behind another");
+    cx.update(|window, _| window.activate_window());
+    let row = row(&f, cx, 12).origin + point(px(200.), px(12.));
+    let key = Key::Message(ItemId(11), 0);
+    let text = f.view.read_with(cx, |v, _| v.frame.position(key, 2));
+    let (left, none) = (MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_down(text, left, none);
+    cx.simulate_mouse_move(row, left, none);
+    assert!(!shows(cx), "somebody selects text");
+    cx.simulate_mouse_up(row, left, none);
+    rest_on(cx, &f, 12);
+    assert!(shows(cx));
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(!shows(cx));
+}
+
+#[gpui::test]
 fn the_keyboard_sees_the_picture_of_the_row_that_it_is_on(cx: &mut TestAppContext) {
     let t = looking(vec![
         vec![seen(Ok(wide(1)))],

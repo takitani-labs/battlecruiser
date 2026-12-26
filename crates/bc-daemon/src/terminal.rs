@@ -10,10 +10,10 @@ mod tests;
 
 use crate::core::{Client, Input, Token, error};
 use crate::handover::{Fd, base64};
-use crate::hub::{MAX_QUEUED, Sender};
+use crate::hub::Sender;
 use bc_engine::Env;
 use bc_proto::terminal::{Call, Size, Update};
-use bc_proto::{CallError, ErrorCode, Reply, ServerMsg, ThreadId, encode};
+use bc_proto::{CallError, ErrorCode, MAX_QUEUED, Reply, ServerMsg, ThreadId, encode};
 use emulator::Kept;
 use serde::{Deserialize, Serialize};
 use session::Begin;
