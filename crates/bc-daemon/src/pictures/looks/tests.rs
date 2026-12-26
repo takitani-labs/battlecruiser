@@ -240,6 +240,30 @@ fn a_file_that_is_only_named_is_read_once() {
 }
 
 #[test]
+fn a_name_is_no_longer_than_a_path_and_holds_no_file() {
+    let store = Store::new();
+    let name = |file: &str| {
+        let mut new = sent(&png(3, 4), "");
+        if let NewPicture::Sent { file: name, .. } = &mut new {
+            *name = Some(file.into());
+        }
+        let look = store.pictures.look(new);
+        assert!(look.kept.is_ok());
+        look.file
+    };
+    let longest = format!("/{}", "x".repeat(4095));
+    for file in ["/tmp/a.png", "https://example.com/a.png", &longest] {
+        assert_eq!(name(file).as_deref(), Some(file));
+    }
+    let whole = format!("data:image/png;base64,{}", "A".repeat(1_000_000));
+    for file in ["data:image/png;base64,AAAA", &whole, &format!("{longest}x")] {
+        assert_eq!(name(file), None);
+    }
+    let look = store.pictures.look(NewPicture::Named(whole.into()));
+    assert!(look.kept.is_err() && look.file.is_none());
+}
+
+#[test]
 fn only_a_file_is_opened_whatever_an_agent_names() {
     let store = Store::new();
     let _socket = UnixListener::bind(store.path("socket")).unwrap();
