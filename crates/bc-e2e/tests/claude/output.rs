@@ -60,6 +60,16 @@ pub fn work(w: &mut Window, ready: impl Fn(&Subagent) -> bool) -> Subagent {
     t.subagents.into_iter().find(ready).unwrap()
 }
 
+/// Claude names the file of a program a moment after it says that the program runs.
+pub fn writes_into(w: &mut Window, entry: &Subagent, path: &std::path::Path) {
+    until(WAIT, || {
+        let t = w.open(entry.thread());
+        let named = t.page.items.first().and_then(Item::in_file);
+        let named = named.and_then(|(_, part)| part.file.as_deref());
+        (named == path.to_str()).then_some(())
+    });
+}
+
 pub fn news(w: &mut Window) -> Printed {
     loop {
         if let ServerMsg::Printed(news) = w.message() {
@@ -85,6 +95,7 @@ fn what_a_command_prints_is_followed_and_kept_when_the_daemon_is_killed() {
     let entry = work(&mut w, |s| s.status == Status::Running);
     let sort = entry.work.as_ref().map(|work| &work.sort);
     assert_eq!(sort, Some(&Sort::Command));
+    writes_into(&mut w, &entry, &path);
     let append = |text: &str| {
         let mut file = File::options().append(true).open(&path).unwrap();
         file.write_all(text.as_bytes()).unwrap();

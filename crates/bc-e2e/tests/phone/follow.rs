@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 #[test]
 fn a_phone_follows_answers_and_sends_a_message_once() {
     let mut home = Home::new(
-        "in m1\nout begin\nout read\nout ask\nin answer\nout text\nout olá\nin from the phone\nout read\n\
+        "in m1\nout begin\nout read\nout ask\nin answer\nout text\nout olá\nin from the phone\ngate take\nout read\n\
          gate go\nout  mundo\nout finish\nout done\neof",
     );
     let mut window = home.start();
@@ -49,6 +49,8 @@ fn a_phone_follows_answers_and_sends_a_message_once() {
     let mut phone = site.talk(&pass);
     let mut seen = phone.open(T);
     assert_eq!(phone.call(send.clone()), Reply::Done);
+    // Only now, for a call drops what the daemon says before its answer.
+    home.gate("take");
     let mine = |t: &Transcript| {
         let mine = |prompt: &Prompt| prompt.text == "from the phone";
         let read = t.page.items.iter();
