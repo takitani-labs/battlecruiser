@@ -156,7 +156,7 @@ fn the_largest_picture_leaves_room_for_updates_to_the_same_window() {
         small: false,
     });
     // The reply has started, but cannot fit in the socket until this window reads.
-    assert!(!w.reader.fill_buf().unwrap().is_empty());
+    assert!(until(WAIT, || w.reader.fill_buf().ok().map(<[u8]>::len)) > 0);
     for (before, after) in [("", "a"), ("a", "ab")] {
         assert_eq!(
             other.call(Call::SaveDraft {

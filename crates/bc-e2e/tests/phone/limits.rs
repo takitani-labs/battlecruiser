@@ -47,7 +47,7 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
     let cookie = &pass.cookie;
     let request = format!("GET / HTTP/1.1\r\nHost: {address}\r\nCookie: {cookie}\r\n\r\n");
     half.write_all(request.as_bytes()).unwrap();
-    assert!(half.read(&mut [0; 1024]).unwrap() > 0);
+    assert!(read(&mut half, &mut [0; 1024]).unwrap() > 0);
     half.write_all(b"GET / HTTP/1.1\r\nHost: ").unwrap();
     let head = [("Origin", own.as_str()), ("Cookie", pass.cookie.as_str())];
     let mut mute = site.try_talk(&head).unwrap();

@@ -147,6 +147,8 @@ impl Site {
     pub fn pair(&self, window: &mut Window) -> Pass {
         let page = self.try_code(&code(window));
         assert_eq!(page.status, 200, "{}", page.body);
+        // What comes after this is later by the clock too, which counts milliseconds.
+        std::thread::sleep(Duration::from_millis(2));
         page.pass()
     }
 

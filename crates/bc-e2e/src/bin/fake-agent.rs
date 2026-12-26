@@ -24,7 +24,9 @@ fn main() -> Result<()> {
         unsafe {
             libc::signal(libc::SIGTERM, ignore as *const () as libc::sighandler_t);
         }
-        fs::write("child", std::process::id().to_string())?;
+        // Whoever sees the file can end this process at once.
+        fs::write("child-new", std::process::id().to_string())?;
+        fs::rename("child-new", "child")?;
         loop {
             unsafe {
                 libc::pause();

@@ -2,7 +2,6 @@ use super::support::*;
 use bc_proto::terminal::{Call as Do, Input, Key, Lines, Row, Screen, Size};
 use bc_proto::*;
 use std::fs;
-use std::io::Read as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
@@ -321,7 +320,7 @@ fn a_client_that_reads_nothing_is_dropped() {
         home.read("log").contains("Dropped client").then_some(())
     });
     let mut received = 0;
-    while let Ok(n @ 1..) = slow.w.reader.read(&mut [0; 65_536]) {
+    while let Ok(n @ 1..) = read(&mut slow.w.reader, &mut [0; 65_536]) {
         received += n;
     }
     assert!(received < 1024 * 1024, "{received}");

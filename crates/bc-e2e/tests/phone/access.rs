@@ -173,8 +173,6 @@ fn a_phone_that_was_here_is_known_after_a_crash() {
     let pass = site.pair(&mut window);
     let seen = |window: &mut Window| paired(window).pop().is_some_and(|p| p.seen > p.paired);
     assert!(!seen(&mut window));
-    // Both times are in milliseconds.
-    std::thread::sleep(Duration::from_millis(2));
     let mut phone = site.talk(&pass);
     phone.call(Call::Watch);
     assert!(seen(&mut window));
@@ -434,7 +432,7 @@ fn a_forgotten_phone_is_out_at_once() {
     let mut page = String::new();
     while !page.contains("</dialog>") {
         let mut part = [0; 4096];
-        let n = kept.read(&mut part).unwrap();
+        let n = read(&mut kept, &mut part).unwrap();
         assert!(n > 0, "{page}");
         page.push_str(std::str::from_utf8(&part[..n]).unwrap());
     }

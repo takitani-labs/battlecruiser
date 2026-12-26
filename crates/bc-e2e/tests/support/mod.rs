@@ -1,6 +1,6 @@
 use bc_proto::*;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,16 @@ pub fn until<T>(timeout: Duration, mut check: impl FnMut() -> Option<T>) -> T {
             "Timed out waiting for a condition"
         );
         std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// When a child ends while another thread starts one, that can interrupt a read that has a time limit.
+pub fn read(from: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match from.read(buf) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            done => return done,
+        }
     }
 }
 
@@ -263,7 +273,7 @@ impl Window {
         serde_json::from_slice(&line).unwrap()
     }
     pub fn eof(&mut self) {
-        assert_eq!(self.reader.read(&mut [0]).unwrap(), 0);
+        assert_eq!(read(&mut self.reader, &mut [0]).unwrap(), 0);
     }
     pub fn request(&mut self, call: Call) {
         self.next += 1;
