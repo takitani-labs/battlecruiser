@@ -34,7 +34,8 @@ fn seen(scene: &str, turns: usize, accounts: &[i64]) -> Vec<Seen> {
             &mut t,
             |t| matches!(&t.subagents[..], [only] if only.status != Status::Running),
         );
-        let entry = t.subagents.remove(0);
+        // The line of one can come after the end of its turn.
+        let entry = w.open(thread).subagents.remove(0);
         // None of these agents says what a subagent does.
         assert_eq!(entry.calls, 0);
         let inside = w.open(entry.thread()).page.items.into_iter();
