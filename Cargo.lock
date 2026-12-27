@@ -2540,7 +2540,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.5.2"
-source = "git+https://github.com/takitani-labs/gpui-component?rev=6d76c4b2#6d76c4b2ab5b05a0e80c04eb95996c116c5aa58d"
+source = "git+https://github.com/takitani-labs/gpui-component?rev=dfde48a6#dfde48a62673a4f3d3cf11905192f17d034ec15a"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2590,7 +2590,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-assets"
 version = "0.5.1"
-source = "git+https://github.com/takitani-labs/gpui-component?rev=6d76c4b2#6d76c4b2ab5b05a0e80c04eb95996c116c5aa58d"
+source = "git+https://github.com/takitani-labs/gpui-component?rev=dfde48a6#dfde48a62673a4f3d3cf11905192f17d034ec15a"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2604,7 +2604,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.5.1"
-source = "git+https://github.com/takitani-labs/gpui-component?rev=6d76c4b2#6d76c4b2ab5b05a0e80c04eb95996c116c5aa58d"
+source = "git+https://github.com/takitani-labs/gpui-component?rev=dfde48a6#dfde48a62673a4f3d3cf11905192f17d034ec15a"
 dependencies = [
  "proc-macro2",
  "quote",
