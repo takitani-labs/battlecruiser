@@ -230,8 +230,9 @@ fn a_shell_ends_with_its_thread() {
     let agent = home.agent_pid("pid-a");
     let mut terminal = Terminal::open(&home);
     let shell = terminal.number("shell", "echo shell=$$");
-    // Nobody can see this one: it is behind the prompt.
-    let behind = terminal.number("behind", "sleep 1000 & echo behind=$!");
+    // Nobody can see this one: it is behind the prompt. Not every shell ends such a program, so it looks for the shell.
+    let behind = "while kill -0 $$; do sleep 0.1; done & echo behind=$!";
+    let behind = terminal.number("behind", behind);
     let mut w = home.window();
     let close = |stop| Call::CloseThread { thread: T, stop };
     let error = w.result(close(false)).unwrap_err();
