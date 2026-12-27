@@ -22,12 +22,26 @@ const UNHEARD: [&str; 4] = [
     "turn/diff/updated",
 ];
 
+/// The parameters of the first request.
+pub(crate) fn hello() -> Value {
+    let version = env!("CARGO_PKG_VERSION");
+    json!({
+        "clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":version},
+        "capabilities":{
+            "experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":UNHEARD
+        }
+    })
+}
+
 /// What the conversation is opened with.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Start {
     pub resume: Option<String>,
     /// Of the conversation, when it is not in the home that Codex runs with.
     pub path: Option<String>,
+    /// It is somebody else's, and this goes on in a copy.
+    #[serde(default)]
+    pub copy: bool,
     pub model: Option<String>,
     /// Of the account.
     pub provider: String,
@@ -119,7 +133,11 @@ impl Wire {
             if let Some(path) = &self.start.path {
                 params["path"] = path.as_str().into();
             }
-            "thread/resume"
+            if self.start.copy {
+                "thread/fork"
+            } else {
+                "thread/resume"
+            }
         } else {
             // Another account can only go on with a conversation that is kept this way.
             params["historyMode"] = "legacy".into();
@@ -139,8 +157,8 @@ impl Wire {
         if thread == self.items.main {
             self.messages.sent(call, request);
         }
-        // Before its first message, a new one is in no file and could not be opened again.
-        if self.start.resume.is_none() {
+        // Before its first message, a new one is in no file and could not be opened again. Nobody needs a copy without one.
+        if self.start.resume.is_none() || self.start.copy {
             self.keep(cx);
         }
     }
@@ -389,14 +407,7 @@ impl Wire {
 
 impl Protocol for Wire {
     fn open(&mut self, cx: &mut Cx) {
-        let version = env!("CARGO_PKG_VERSION");
-        let params = json!({
-            "clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":version},
-            "capabilities":{
-                "experimentalApi":true,"requestAttestation":false,"optOutNotificationMethods":UNHEARD
-            }
-        });
-        self.rpc.ask(Sent::Initialize, "initialize", params, cx);
+        self.rpc.ask(Sent::Initialize, "initialize", hello(), cx);
     }
 
     fn command(&mut self, command: Command, cx: &mut Cx) {

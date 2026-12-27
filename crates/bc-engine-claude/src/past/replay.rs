@@ -6,7 +6,7 @@ use crate::{
     tasks::Tasks,
     texts,
 };
-use bc_engine::{Cx, Event, Key, list, nonempty, rows::Paths, string};
+use bc_engine::{Cx, Event, Key, list, nonempty, rows::Paths, string, told};
 use bc_proto::{Content, Millis, Notice, Status, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -88,9 +88,7 @@ impl Replay {
     pub fn end(&mut self) {
         self.over();
         if self.told {
-            let here = "Continued here from a session of Claude Code. That session is left as it was. \
-                If it goes on there before your first message, the agent knows that too, but it is not shown here.";
-            self.said(here.into());
+            self.said(told::continued("Claude Code", true));
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
             self.flush(now.map_or(0, |now| now.as_millis() as Millis));
         }
@@ -383,12 +381,8 @@ impl Replay {
         if compacts {
             self.compacted(Millis::MAX);
         }
-        match pictures {
-            0 => {}
-            1 => self.said("This message had 1 picture. It is not shown here.".into()),
-            n => self.said(format!(
-                "This message had {n} pictures. They are not shown here."
-            )),
+        if let Some(text) = told::left_out(pictures, "picture") {
+            self.said(text);
         }
         self.flush(at);
     }

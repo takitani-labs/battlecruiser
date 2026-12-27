@@ -1,18 +1,20 @@
 use crate::{
     Codex, list, nonempty,
     outside::Rollout,
+    past::{self, Turns},
     protocol::{Start, Wire, shown},
 };
 use bc_engine::{
-    Engine, Found, Launch, Program, Protocol, Reader, Session, Spec, clean, entries, find_program,
-    rows::Paths, sign_in, small_json, var,
+    Engine, Env, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec, Telling,
+    clean, entries, find_program, rows::Paths, sign_in, small_json, var,
 };
 use bc_proto::{Failure, Model};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use std::fs;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{fs, io};
 
 /// The plugin for Claude Code. One server, which nobody waits for, does the work of all that it is asked.
 const PLUGIN: &str = "codex-companion.mjs";
@@ -66,6 +68,42 @@ impl Engine for Codex {
         models.collect()
     }
 
+    fn past(&self, homes: &[PathBuf]) -> Option<Listing> {
+        Some(past::list_all(homes))
+    }
+
+    fn tell(
+        &self,
+        homes: &[PathBuf],
+        env: &[(OsString, OsString)],
+        id: &str,
+    ) -> io::Result<Option<(Past, Telling)>> {
+        let Some(past::Session { past, path, .. }) = past::find(homes, id)? else {
+            return Ok(None);
+        };
+        let home = past.homes.first().cloned().unwrap_or_default();
+        if path.parent().is_some_and(|f| f.ends_with(past::ARCHIVE)) {
+            let person = var(env, "HOME").map(Path::new);
+            let back = sign_in(
+                "CODEX_HOME",
+                &home,
+                person,
+                &format!("codex unarchive {id}"),
+            );
+            let why = format!("It is in the archive of Codex. This command brings it back: {back}");
+            return Err(io::Error::other(why));
+        }
+        let cwd = past.folder.clone().unwrap_or_default();
+        let (launch, paths, login) = launch(home, cwd, env.to_vec()).map_err(|error| {
+            io::Error::other(match error {
+                Failure::NoProgram { path } => format!("There is nothing to run at {path}."),
+                _ => "Codex could not start.".into(),
+            })
+        })?;
+        let turns = Turns::new(paths, login, past.id.clone());
+        Ok(Some((past, Telling::Agent(launch, Box::new(turns)))))
+    }
+
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
         Ok(Box::new(serde_json::from_value::<Wire>(saved)?))
     }
@@ -114,9 +152,8 @@ impl Engine for Codex {
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
-        let person = var(&spec.env, "HOME").map(Path::new);
-        let program = find_program("codex", "BATTLECRUISER_CODEX", &[], &spec.env)?;
         let settings = settings(&spec.home);
+        let (launch, paths, login) = launch(spec.home.clone(), spec.cwd, spec.env)?;
         let mut config = Map::new();
         if let Some(effort) = spec.effort {
             config.insert("model_reasoning_effort".into(), effort.into());
@@ -127,14 +164,12 @@ impl Engine for Codex {
         let elsewhere = spec
             .resume
             .as_ref()
-            .and_then(|id| elsewhere(id, &spec.home, person?));
+            .and_then(|id| elsewhere(id, &spec.home, paths.person.as_deref()?));
         let protocol = Wire::new(
-            Paths {
-                cwd: spec.cwd.clone(),
-                person: person.map(Path::to_owned),
-            },
-            sign_in("CODEX_HOME", &spec.home, person, "codex login"),
+            paths,
+            login,
             Start {
+                copy: spec.resume.is_some() && spec.copy_of == spec.resume,
                 resume: spec.resume,
                 path: elsewhere.map(|path| path.to_string_lossy().into_owned()),
                 model: spec.model,
@@ -142,21 +177,30 @@ impl Engine for Codex {
                 config: Value::Object(config),
             },
         );
-        // Codex takes keys and tokens from its variables, and those would pay instead of the account.
-        let mut env = clean(spec.env, &["CODEX_", "OPENAI_"]);
-        env.push(("CODEX_HOME".into(), spec.home.into_os_string()));
         Ok(Session {
-            launch: Launch {
-                program,
-                args: ["app-server", "-c", "analytics.enabled=false"]
-                    .map(Into::into)
-                    .into(),
-                cwd: spec.cwd,
-                env,
-            },
+            launch,
             protocol: Box::new(protocol),
         })
     }
+}
+
+/// How Codex runs with an account, what a session has to know of the places, and the command to sign in.
+fn launch(home: PathBuf, cwd: PathBuf, env: Env) -> Result<(Launch, Paths, String), Failure> {
+    let person = var(&env, "HOME").map(PathBuf::from);
+    let program = find_program("codex", "BATTLECRUISER_CODEX", &[], &env)?;
+    let login = sign_in("CODEX_HOME", &home, person.as_deref(), "codex login");
+    // Codex takes keys and tokens from its variables, and those would pay instead of the account.
+    let mut env = clean(env, &["CODEX_", "OPENAI_"]);
+    env.push(("CODEX_HOME".into(), home.into_os_string()));
+    let launch = Launch {
+        program,
+        args: ["app-server", "-c", "analytics.enabled=false"]
+            .map(Into::into)
+            .into(),
+        cwd: cwd.clone(),
+        env,
+    };
+    Ok((launch, Paths { cwd, person }, login))
 }
 
 /// Every home there is, signed in or not. The default one is last.

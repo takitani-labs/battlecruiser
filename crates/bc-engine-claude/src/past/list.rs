@@ -1,6 +1,6 @@
 use super::words::Words;
 use crate::texts;
-use bc_engine::{Listing, Past, Program, entries, frame, nonempty, rows, small_json};
+use bc_engine::{Listing, Past, Program, entries, frame, in_parallel, nonempty, rows, small_json};
 use bc_proto::{Millis, RequestId};
 use serde::Deserialize;
 use serde_json::Value;
@@ -8,9 +8,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
-use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
-use std::thread;
 
 /// Of each end of a file. Claude Code writes the names of a session again whenever they are this far from its end.
 const PART: u64 = 128 * 1024;
@@ -106,23 +104,14 @@ pub(crate) fn list(homes: &[PathBuf]) -> Listing {
     let mut list = Listing::default();
     let sessions = sessions(homes, None, &mut list);
     let running = running(homes);
-    let workers = thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    let part = sessions.len().div_ceil(workers).max(1);
     let read = |session: &Session| past(session, &running).map_err(|e| (session.path.clone(), e));
-    thread::scope(|scope| {
-        let parts: Vec<_> = sessions
-            .chunks(part)
-            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
-            .collect();
-        let parts = parts.into_iter().map(|part| part.join());
-        parts
-            .flat_map(|part| part.unwrap_or_else(|panic| resume_unwind(panic)))
-            .for_each(|result| match result {
-                Ok(session) => list.sessions.extend(session),
-                Err((_, error)) if error.kind() == io::ErrorKind::NotFound => {}
-                Err((path, error)) => list.failed(&path, error),
-            });
-    });
+    for result in in_parallel(&sessions, read) {
+        match result {
+            Ok(session) => list.sessions.extend(session),
+            Err((_, error)) if error.kind() == io::ErrorKind::NotFound => {}
+            Err((path, error)) => list.failed(&path, error),
+        }
+    }
     list
 }
 

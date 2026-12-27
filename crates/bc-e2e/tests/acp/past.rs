@@ -56,6 +56,13 @@ fn store(home: &Home, name: &str, program: &str) -> String {
             &format!(".grok/sessions/p/{id}/summary.json"),
             &sample("grok-summary.json"),
         ),
+        "gemini" => {
+            put(".gemini/tmp/p/.project_root", &project);
+            put(
+                ".gemini/tmp/p/chats/session.jsonl",
+                &sample("gemini-chat.jsonl"),
+            );
+        }
         "opencode" => db(".local/share/opencode/opencode.db"),
         "muse" => db(".local/share/muse/session-index.db"),
         _ => panic!(),
@@ -82,16 +89,14 @@ fn pick(name: &str, id: &str) -> Call {
 }
 
 #[test]
-fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse() {
+fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_if_there_can_be_one() {
     let mut home = home("work");
     let mut w = launch(&mut home);
     let Reply::Shell(shell) = w.call(Call::Watch) else {
         panic!()
     };
     for (name, program, _) in AGENTS {
-        if name == "gemini" {
-            continue;
-        }
+        let copies = !matches!(name, "gemini" | "muse");
         let account = shell.accounts.iter().find(|a| a.engine == name).unwrap();
         let id = store(&home, name, program);
         let list_before = list(&mut w);
@@ -102,17 +107,17 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse()
             .find(|s| s.engine == name && s.id == id)
             .unwrap();
         assert_eq!(row.agent, account.agent);
-        assert_eq!(row.copies, name != "muse");
+        assert_eq!(row.copies, copies);
         assert_eq!(
             row.title,
-            if matches!(name, "kimi" | "muse") {
+            if matches!(name, "gemini" | "kimi" | "muse") {
                 "SCENE RUN please"
             } else {
                 "Title"
             }
         );
         assert!(row.blocked.is_none());
-        assert!(w.result(pick("gemini", &id)).is_err());
+        assert!(w.result(pick("codex", &id)).is_err());
         let Reply::Thread(thread) = w.call(pick(name, &id)) else {
             panic!()
         };
@@ -128,6 +133,7 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse()
         let n = match name {
             "grok" => 11,
             "antigravity" => 10,
+            "gemini" => 6,
             _ => 9,
         };
         assert_eq!(t.page.turns.len(), n, "{name}");
@@ -145,7 +151,7 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse()
             t.page
                 .items
                 .iter()
-                .any(|i| matches!(&i.content,Content::Text(text) if text=="Hello there."))
+                .any(|i| matches!(&i.content,Content::Text(text) if text=="That failed."))
         );
         if name == "muse" {
             let edit = t
@@ -156,13 +162,14 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse()
                 .unwrap();
             assert!(edit.parts.iter().any(|p| p.format == Format::Diff));
         }
-        let scene = if name == "muse" {
+        let scene = if !copies {
             // The resume recording is from a different conversation.
-            let scene = fs::read_to_string(format!("{ROOT}/fixtures/muse_resume.ndjson")).unwrap();
+            let scene = format!("{ROOT}/fixtures/{name}_resume.ndjson");
+            let scene = fs::read_to_string(scene).unwrap();
             let open: Value = serde_json::from_str(scene.lines().next().unwrap()).unwrap();
             let resume = open["open"]["resume"].as_str().unwrap();
-            home.write("muse_resume.ndjson", &scene.replace(resume, &id));
-            home.path("muse_resume").display().to_string()
+            home.write("resume.ndjson", &scene.replace(resume, &id));
+            home.path("resume").display().to_string()
         } else {
             format!("{name}_copy")
         };
@@ -198,9 +205,14 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse()
             )
             .unwrap();
         assert_eq!(saved, (target.to_owned(), None));
-        assert_eq!(target == id, name == "muse");
-        if name == "muse" {
-            assert_eq!(all[3]["method"], "session/resume");
+        assert_eq!(target == id, !copies);
+        if !copies {
+            let opens = if name == "muse" {
+                "session/resume"
+            } else {
+                "session/load"
+            };
+            assert_eq!(all[3]["method"], opens);
             assert_eq!(all[3]["params"]["sessionId"], id);
             assert_eq!(w.call(pick(name, &id)), Reply::Thread(thread));
         } else {
@@ -239,7 +251,7 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_unless_it_is_muse()
             }
         }
         let after = list(&mut w);
-        assert_eq!(after.sessions.iter().any(|s| s.id == id), name != "muse");
+        assert_eq!(after.sessions.iter().any(|s| s.id == id), copies);
         assert!(!after.sessions.iter().any(|s| s.id == target));
     }
     home.stop(true);
@@ -294,7 +306,7 @@ fn a_store_is_read_only_after_choosing_its_account_and_errors_leave_the_others_v
         panic!()
     };
     let before = list(&mut w);
-    assert_eq!(before.unused, 5);
+    assert_eq!(before.unused, 6);
     assert!(before.sessions.is_empty() && before.failed.is_empty());
     let accounts = shell
         .accounts
@@ -306,7 +318,7 @@ fn a_store_is_read_only_after_choosing_its_account_and_errors_leave_the_others_v
         search: true,
     });
     let after = list(&mut w);
-    assert_eq!(after.unused, 3);
+    assert_eq!(after.unused, 4);
     assert_eq!(after.failed.len(), 1);
     assert_eq!(after.failed[0].0, "Kimi");
     let error = &after.failed[0].1;

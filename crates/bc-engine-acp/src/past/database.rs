@@ -1,50 +1,10 @@
 use super::{Store, bytes};
-use bc_engine::{Listing, Past, millis};
-use rusqlite::{Connection, OpenFlags, Row};
+use bc_engine::{Listing, Past, database, millis};
+use rusqlite::{Connection, Row};
 use std::ffi::OsString;
-use std::fs::File;
-use std::io::{self, Read};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::io;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-fn open(path: &Path) -> io::Result<Connection> {
-    let path = path.canonicalize()?;
-    let mut header = [0; 19];
-    File::open(&path)?.read_exact(&mut header)?;
-    // Even a read-only connection can create the log and its shared memory.
-    let options = if header[18] == 2 {
-        let sibling = |suffix: &str| {
-            let mut name = path.as_os_str().to_owned();
-            name.push(suffix);
-            PathBuf::from(name)
-        };
-        if sibling("-wal").try_exists()? {
-            if !sibling("-shm").try_exists()? {
-                return Err(io::Error::other("The write-ahead log has no -shm file."));
-            }
-            "mode=ro&readonly_shm=1"
-        } else {
-            "immutable=1"
-        }
-    } else {
-        "mode=ro"
-    };
-    let mut uri = String::from("file:");
-    for &b in path.as_os_str().as_bytes() {
-        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
-            uri.push(char::from(b));
-        } else {
-            uri.push_str(&format!("%{b:02X}"));
-        }
-    }
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
-    let db =
-        Connection::open_with_flags(format!("{uri}?{options}"), flags).map_err(io::Error::other)?;
-    db.busy_timeout(Duration::from_secs(1))
-        .map_err(io::Error::other)?;
-    Ok(db)
-}
 
 fn workspace(json: &str) -> Option<PathBuf> {
     let uris = serde_json::from_str::<Vec<String>>(json).ok()?;
@@ -86,7 +46,7 @@ impl Store {
             _ => return,
         };
         let path = folder.join(file);
-        let db = match open(&path) {
+        let db = match database::open(&path) {
             Ok(db) => db,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return,
             Err(e) => return list.failed(&path, e),

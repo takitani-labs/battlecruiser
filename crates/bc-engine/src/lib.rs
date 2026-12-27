@@ -1,18 +1,22 @@
 //! What the daemon knows about a vendor. Nothing here names one, and nothing here runs one: an engine says how to
 //! start a session and translates its lines, and the daemon owns the process.
 
+pub mod database;
 mod json;
 mod launch;
 mod line;
 mod output;
 mod outside;
 pub mod pairs;
+mod parallel;
 pub mod rows;
+pub mod told;
 pub use json::*;
 pub use launch::*;
 pub use line::frame;
 pub use output::{plain_output, without_end};
 pub use outside::{Program, Reader, entries, millis, small_json, written};
+pub use parallel::in_parallel;
 
 use bc_proto::{
     Answer, Ask, Content, Failure, Format, Look, Millis, Model, Original, Outcome, RequestId, Sort,

@@ -1,6 +1,6 @@
 //! Replays the recording that the account's file "fixture" names. Keeps an empty file for each conversation where
 //! Codex keeps it, and opens none without its file. Writes how it was started to "launch.json" and every line it was
-//! told to "told.ndjson".
+//! told to "told.ndjson". What was in "/home/me" when it was recorded is in HOME.
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -14,7 +14,8 @@ fn main() -> Result<ExitCode> {
     let name = fs::read_to_string(account.join("fixture"))?;
     let name = name.trim();
     ensure!(
-        name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+        name.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_/.".contains(&b)),
         "invalid fixture name"
     );
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -34,6 +35,7 @@ fn main() -> Result<ExitCode> {
         }))?,
     )?;
 
+    let home = env::var("HOME")?;
     let mut told = fs::File::options()
         .create(true)
         .append(true)
@@ -64,6 +66,7 @@ fn main() -> Result<ExitCode> {
             for (old, new) in &ids {
                 frame = frame.replace(old, new);
             }
+            frame = frame.replace("/home/me/", &format!("{home}/"));
             writeln!(output, "{frame}")?;
         } else if let Some(error) = record["err"].as_str() {
             writeln!(io::stderr(), "{error}")?;
@@ -82,7 +85,7 @@ fn main() -> Result<ExitCode> {
 fn keep(account: &Path, recorded: &str, opened: &Value) -> Result<()> {
     let (_, inside) = recorded.split_once("/sessions/").context("unknown path")?;
     let file = account.join("sessions").join(inside);
-    if opened["method"] == "thread/start" {
+    if opened["method"] != "thread/resume" {
         fs::create_dir_all(file.parent().context("unknown path")?)?;
         fs::write(file, "")?;
         return Ok(());

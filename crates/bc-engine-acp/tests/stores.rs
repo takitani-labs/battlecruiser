@@ -264,6 +264,47 @@ fn grok_skips_its_own_prompts_and_subagents() {
 }
 
 #[test]
+fn gemini_skips_what_nobody_wrote_and_its_subagents() {
+    let person = tempdir().unwrap();
+    let home = sample(person.path(), "gemini", "");
+    let tmp = home.join("tmp");
+    let chats = tmp.join("project/chats");
+    let whole = fs::read_to_string(chats.join("session.jsonl")).unwrap();
+    let start: String = whole.split_inclusive('\n').take(3).collect();
+    let id = "47dcc1b5-4701-4ae2-a06c-6026516b6ac9";
+    let put = |file: &str, id_: &str, text: &str| {
+        let file = tmp.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text.replace(id, id_)).unwrap();
+    };
+    put("project/chats/silent.jsonl", "silent", &start);
+    let agent = whole.replace(r#""kind":"main""#, r#""kind":"subagent""#);
+    put("project/chats/agent.jsonl", "agent", &agent);
+    put("project/chats/47dcc1b5/agent.jsonl", "agent", &agent);
+    put("project/chats/old.json", "old", &whole);
+    put("project/chats/empty.jsonl", "", "");
+    put("project/logs/session.jsonl", "log", &whole);
+    // It writes what is there already in one line when it goes on with a session.
+    let set = r#"{"$set":{"messages":[{"type":"user","content":"[Function Response: x]"},{"type":"user","content":"Typed"}]}}"#;
+    put("another/chats/set.jsonl", "set", &format!("{start}{set}\n"));
+    put("another/chats/broken.jsonl", "broken", "{\n");
+
+    let list = engine("gemini").past(std::slice::from_ref(&home)).unwrap();
+    assert_eq!(list.errors.len(), 1);
+    assert!(list.errors[0].contains("broken.jsonl"));
+    let mut found: Vec<_> = list.sessions.iter().collect();
+    found.sort_by_key(|s| &s.id);
+    let [one, set] = found[..] else { panic!() };
+    assert_eq!((&*one.id, &*one.title), (id, "SCENE RUN please"));
+    assert_eq!(one.folder.as_deref(), Some(Path::new("/home/me/project")));
+    assert!(one.person && one.last > 0 && one.bytes == whole.len() as u64);
+    assert_eq!(
+        (&*set.id, &*set.title, &set.folder),
+        ("set", "Typed", &None)
+    );
+}
+
+#[test]
 fn broken_stores_do_not_hide_the_others() {
     let person = tempdir().unwrap();
     let a = sample(person.path(), "opencode", "x");
@@ -274,7 +315,6 @@ fn broken_stores_do_not_hide_the_others() {
     let list = engine("opencode").past(&[b, a]).unwrap();
     assert_eq!(list.sessions.len(), 2);
     assert!(list.errors[0].contains("opencode.db"));
-    assert!(engine("gemini").past(&[]).is_none());
 }
 
 #[test]

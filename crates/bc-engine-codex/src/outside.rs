@@ -3,9 +3,7 @@
 
 use crate::{
     items::Items,
-    list, nonempty,
-    running::Row,
-    string,
+    list, nonempty, string,
     tools::{self, Shown},
 };
 use bc_engine::{Cx, Event, Key, Reader, frame, rows};
@@ -14,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Rollout {
@@ -161,26 +159,7 @@ impl Rollout {
 
     fn close(&mut self, outcome: Outcome, cx: &mut Cx) {
         self.calls.clear();
-        for (key, row) in std::mem::take(&mut self.items.rows) {
-            // The file says nothing of how its own agents end.
-            let status = if row.tool.kind == ToolKind::Agent && outcome == Outcome::Completed {
-                Status::Done
-            } else {
-                Status::Stopped
-            };
-            let Row { parent, tool, .. } = row;
-            cx.events.push(Event::Item {
-                key,
-                parent,
-                status,
-                content: Content::Tool(tool),
-                parts: None,
-            });
-        }
-        self.items.agents.clear();
-        if std::mem::take(&mut self.items.open) {
-            cx.events.push(Event::TurnEnded(outcome));
-        }
+        self.items.close(outcome, cx);
     }
 }
 
@@ -230,7 +209,7 @@ impl Reader for Rollout {
     }
 }
 
-fn texts(content: &Value) -> String {
+pub(crate) fn texts(content: &Value) -> String {
     let texts = list(content)
         .iter()
         .filter_map(|part| part["text"].as_str());

@@ -1,0 +1,44 @@
+0 TurnStarted { by_agent: false }
+0 #1 Done User(Prompt { text: "SCENE RUN please", pictures: [] })
+0 #2 Running Thinking("****\nI")
+0 +2 "****\nshould count the lines."
+0 #2 Done Thinking("****\nI****\nshould count the lines.")
+0 #3 Running Text("I count the lines first.")
+0 #3 Done Text("I count the lines first.")
+0 #4 Done execute Command "Run" "Shell" "" | Command "Shell"
+0 #5 Running Text("It has 3 lines.")
+0 #5 Done Text("It has 3 lines.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #6 Done User(Prompt { text: "SCENE EDIT please", pictures: [] })
+0 #7 Done read Read "Read" "" ""
+0 #8 Done edit Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+0 #9 Running Text("I changed `beta` to `BETA`.")
+0 #9 Done Text("I changed `beta` to `BETA`.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #10 Done User(Prompt { text: "SCENE FAIL please", pictures: [] })
+0 #11 Done execute Command "Run" "Shell" "" | Command "Shell"
+0 #12 Running Text("That failed.")
+0 #12 Done Text("That failed.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #13 Done User(Prompt { text: "SCENE PLAN please", pictures: [] })
+0 #14 Done think Other "Update Topic Context" "" "" | Plain "## 📂 Topic: **Notes**\n\n**Summary:**\nReading the notes\n\n> [!STRATEGY]\n> **Intent:** Look at the notes"
+0 #15 Done think Other "Update Topic Context" "" "" | Plain "> [!STRATEGY]\n> **Intent:** Look at the notes"
+0 #16 Done think Other "Update Topic Context" "" "" | Plain "> [!STRATEGY]\n> **Intent:** Look at the notes"
+0 #17 Running Text("All done.")
+0 #17 Done Text("All done.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #18 Done User(Prompt { text: "SCENE SUB please", pictures: [] })
+0 #19 Done think Other "Invoke Subagent" "" ""
+0 #20 Running Text("The helper is done.")
+0 #20 Done Text("The helper is done.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #21 Done User(Prompt { text: "SCENE PICTURE what is it[Image: image/png, 0.1 KB]", pictures: [] })
+0 #22 Running Text("I see one picture.")
+0 #22 Done Text("I see one picture.")
+1798410000000 TurnEnded(Completed)
+1800000000000 #23 Done Notice(Said { warning: false, text: "Continued here from a session of Gemini, and not from a copy: Gemini can't make one. What you write here goes into that session. If it goes on somewhere else, the agent knows that too, but it is not shown here." })

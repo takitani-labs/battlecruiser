@@ -1,6 +1,6 @@
 use super::{Step, VERSION, Wire, failure, frame, notice};
 use crate::{agents::CopySession, calls::marked, string};
-use bc_engine::{Batch, Cx, Event, Key, Protocol, Teller};
+use bc_engine::{Batch, Cx, Event, Key, Protocol, Teller, told};
 use bc_proto::{Content, Failure, Millis, Outcome, Status};
 use serde_json::{Value, json};
 use std::io;
@@ -69,10 +69,9 @@ impl Replay {
     }
 
     fn attachments(&mut self, batch: &mut Batch) {
-        let text = match std::mem::take(&mut self.attachments) {
-            0 => return,
-            1 => "This message had 1 attachment. It is not shown here.".into(),
-            n => format!("This message had {n} attachments. They are not shown here."),
+        let attachments = std::mem::take(&mut self.attachments);
+        let Some(text) = told::left_out(attachments, "attachment") else {
+            return;
         };
         let mut cx = Cx::default();
         notice(false, text, &mut self.wire.last, &mut cx);
@@ -135,16 +134,8 @@ impl Replay {
         if empty {
             return;
         }
-        let title = wire.agent.title;
-        let text = if wire.agent.copy == CopySession::Never {
-            format!(
-                "Continued here from a session of {title}, and not from a copy: {title} can't make one. What you write here goes into that session. If it goes on somewhere else, the agent knows that too, but it is not shown here."
-            )
-        } else {
-            format!(
-                "Continued here from a session of {title}. That session is left as it was. If it goes on there before your first message, the agent knows that too, but it is not shown here."
-            )
-        };
+        let copied = wire.agent.copy != CopySession::Never;
+        let text = told::continued(wire.agent.title, copied);
         let mut cx = Cx::default();
         notice(false, text, &mut wire.last, &mut cx);
         emit(batch, now, cx);
@@ -179,6 +170,10 @@ impl Replay {
             return;
         }
         if method == "session/update" && kind == "user_message_chunk" {
+            let text = string(&update["content"], "text");
+            if agent.own_words.iter().any(|own| text.starts_with(own)) {
+                return;
+            }
             let hidden =
                 history.is_some_and(|h| update.pointer(h.hidden) == Some(&Value::Bool(true)));
             if hidden || self.turn.as_ref().is_some_and(|t| t.acted) {

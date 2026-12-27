@@ -1,10 +1,10 @@
 use super::{Store, bytes};
-use bc_engine::{Listing, Past, frame, list, millis, nonempty, small_json};
+use bc_engine::{Listing, Past, frame, in_parallel, list, millis, nonempty, small_json, string};
 use serde_json::Value;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::Path;
-use std::thread;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 type ReadState = fn(&Path, &Value, Option<&str>) -> io::Result<Option<Past>>;
 
@@ -31,36 +31,18 @@ impl Store {
                 }
             }
         }
-        let workers = thread::available_parallelism().map_or(1, |n| n.get().min(8));
-        let part = files.len().div_ceil(workers).max(1);
-        thread::scope(|scope| {
-            let parts: Vec<_> = files
-                .chunks(part)
-                .map(|files| {
-                    scope.spawn(move || {
-                        let mut part = Listing::default();
-                        for file in files {
-                            let Some(folder) = file.parent() else {
-                                continue;
-                            };
-                            match small_json(file).and_then(|state| read(folder, &state, only)) {
-                                Ok(session) => part.sessions.extend(session),
-                                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                                Err(e) => part.failed(file, e),
-                            }
-                        }
-                        part
-                    })
-                })
-                .collect();
-            for part in parts {
-                let part = part
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                result.sessions.extend(part.sessions);
-                result.errors.extend(part.errors);
+        let read = |file: &PathBuf| {
+            let folder = file.parent()?;
+            let session = small_json(file).and_then(|state| read(folder, &state, only));
+            Some(session.map_err(|e| (file.clone(), e)))
+        };
+        for session in in_parallel(&files, read).into_iter().flatten() {
+            match session {
+                Ok(session) => result.sessions.extend(session),
+                Err((_, e)) if e.kind() == io::ErrorKind::NotFound => {}
+                Err((file, e)) => result.failed(&file, e),
             }
-        });
+        }
     }
 }
 
@@ -83,6 +65,89 @@ fn first(
         }
     }
     Ok(None)
+}
+
+/// Those of Gemini: a folder for each project, which has the path of the project in a file.
+pub(super) fn chats(folder: &Path, only: Option<&str>, result: &mut Listing) {
+    let mut files = vec![];
+    for project in result.entries(folder) {
+        let chats = project.join("chats");
+        if !chats.is_dir() {
+            continue;
+        }
+        let root = match fs::read_to_string(project.join(".project_root")) {
+            Ok(root) => root.trim().to_owned(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(e) => {
+                result.failed(&project, e);
+                continue;
+            }
+        };
+        // What its subagents did is in folders.
+        let chats = result.entries(&chats).into_iter();
+        let chats = chats.filter(|path| path.extension().is_some_and(|e| e == "jsonl"));
+        files.extend(chats.map(|path| (path, root.clone())));
+    }
+    let read =
+        |(path, root): &(PathBuf, String)| gemini(path, root, only).map_err(|e| (path.clone(), e));
+    for session in in_parallel(&files, read) {
+        match session {
+            Ok(session) => result.sessions.extend(session),
+            Err((_, e)) if e.kind() == io::ErrorKind::NotFound => {}
+            Err((path, e)) => result.failed(&path, e),
+        }
+    }
+}
+
+fn gemini(path: &Path, root: &str, only: Option<&str>) -> io::Result<Option<Past>> {
+    let file = File::open(path)?;
+    let about = file.metadata()?;
+    let mut lines = BufReader::new(file).split(b'\n');
+    let Some(head) = lines.next().transpose()? else {
+        return Ok(None);
+    };
+    let head = frame(&head).ok_or(io::ErrorKind::InvalidData)?;
+    let id = nonempty(&head["sessionId"]).ok_or(io::ErrorKind::InvalidData)?;
+    let kind = nonempty(&head["kind"]).unwrap_or("main");
+    if kind != "main" || only.is_some_and(|only| only != id) {
+        return Ok(None);
+    }
+    // Every start of Gemini makes a file, also when nobody says anything.
+    let mut said = None;
+    for line in lines {
+        let line = frame(&line?).unwrap_or_default();
+        let set = list(&line["$set"]["messages"]).iter();
+        said = set.chain([&line]).find_map(typed);
+        if said.is_some() {
+            break;
+        }
+    }
+    let Some(title) = said else { return Ok(None) };
+    let written = about.modified()?.duration_since(UNIX_EPOCH);
+    Ok(Some(Past {
+        id: id.into(),
+        title,
+        folder: Some(root).filter(|root| !root.is_empty()).map(Into::into),
+        last: written.map_or(0, |last| last.as_millis() as i64),
+        bytes: about.len(),
+        person: true,
+        running: false,
+        homes: vec![],
+    }))
+}
+
+/// What the person wrote, if this message of Gemini is that.
+fn typed(message: &Value) -> Option<String> {
+    if message["type"] != "user" {
+        return None;
+    }
+    let content = &message["content"];
+    let parts = list(content).iter().map(|part| string(part, "text"));
+    let text = content
+        .as_str()
+        .map_or_else(|| parts.collect(), str::to_owned);
+    let own = crate::agents::GEMINI_OWN;
+    (!text.trim().is_empty() && !own.iter().any(|own| text.starts_with(own))).then_some(text)
 }
 
 fn kimi(folder: &Path, state: &Value, _: Option<&str>) -> io::Result<Option<Past>> {

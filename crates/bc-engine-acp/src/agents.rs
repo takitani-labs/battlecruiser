@@ -11,6 +11,8 @@ pub(crate) enum CopySession {
     Never,
 }
 
+/// How the messages begin that Gemini writes in the name of the person.
+pub(crate) const GEMINI_OWN: &[&str] = &["<session_context>", "[Function Response: "];
 pub(crate) const GROK_HIDDEN: &str = "/_meta/hideFromScrollback";
 
 /// What the agent says about an old conversation beyond the protocol.
@@ -27,11 +29,13 @@ pub(crate) struct Agent {
     pub copy: CopySession,
     /// What else to listen for during `session/load`.
     pub history: Option<History>,
+    /// How the messages begin that it writes in the name of the person.
+    pub own_words: &'static [&'static str],
     /// Stored with accounts and threads, so it never changes.
     pub name: &'static str,
     pub title: &'static str,
     /// Where the agent keeps its sessions on disk.
-    pub store: Option<Store>,
+    pub store: Store,
     pub program: &'static str,
     /// The variable that names another program.
     pub own: &'static str,
@@ -121,7 +125,8 @@ pub(crate) static ALL: [Agent; 6] = [
         name: "kimi",
         copy: CopySession::Fork,
         history: None,
-        store: Some(Store::Kimi),
+        own_words: &[],
+        store: Store::Kimi,
         title: "Kimi",
         program: "kimi",
         own: "BATTLECRUISER_KIMI",
@@ -169,7 +174,8 @@ pub(crate) static ALL: [Agent; 6] = [
             timestamp: "/_meta/agentTimestampMs",
             hidden: GROK_HIDDEN,
         }),
-        store: Some(Store::Grok),
+        own_words: &[],
+        store: Store::Grok,
         title: "Grok",
         program: "grok",
         own: "BATTLECRUISER_GROK",
@@ -215,7 +221,8 @@ pub(crate) static ALL: [Agent; 6] = [
         name: "antigravity",
         copy: CopySession::Fork,
         history: None,
-        store: Some(Store::Antigravity),
+        own_words: &[],
+        store: Store::Antigravity,
         title: "Antigravity",
         program: "agy",
         own: "BATTLECRUISER_ANTIGRAVITY",
@@ -269,7 +276,8 @@ pub(crate) static ALL: [Agent; 6] = [
         name: "gemini",
         copy: CopySession::Never,
         history: None,
-        store: None,
+        own_words: GEMINI_OWN,
+        store: Store::Gemini,
         title: "Gemini",
         program: "gemini",
         own: "BATTLECRUISER_GEMINI",
@@ -318,7 +326,8 @@ pub(crate) static ALL: [Agent; 6] = [
         name: "opencode",
         copy: CopySession::Fork,
         history: None,
-        store: Some(Store::OpenCode),
+        own_words: &[],
+        store: Store::OpenCode,
         title: "OpenCode",
         program: "opencode",
         own: "BATTLECRUISER_OPENCODE",
@@ -372,7 +381,8 @@ pub(crate) static ALL: [Agent; 6] = [
         name: "muse",
         copy: CopySession::Never,
         history: None,
-        store: Some(Store::Muse),
+        own_words: &[],
+        store: Store::Muse,
         title: "Muse",
         program: "muse",
         own: "BATTLECRUISER_MUSE",

@@ -74,7 +74,7 @@ fn show(event: Event) -> String {
     out
 }
 
-fn listing(steps: Vec<Step>) -> String {
+pub fn listing(steps: Vec<Step>) -> String {
     let mut out = vec![];
     // Where a text is cut into pieces is chance.
     let mut append: Option<(Key, String)> = None;
@@ -104,15 +104,18 @@ fn listing(steps: Vec<Step>) -> String {
     out.join("\n") + "\n"
 }
 
+pub fn compare(name: &str, actual: &str) {
+    let path = Path::new("tests/golden").join(format!("{name}.txt"));
+    if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
+        fs::write(&path, actual).unwrap();
+    }
+    let expected = fs::read_to_string(&path).unwrap();
+    assert_eq!(actual, expected, "{name}");
+}
+
 #[test]
 fn golden() {
     for name in fixtures() {
-        let actual = listing(replay(&name, &Mode::Normal));
-        let path = Path::new("tests/golden").join(format!("{name}.txt"));
-        if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
-            fs::write(&path, &actual).unwrap();
-        }
-        let expected = fs::read_to_string(&path).unwrap();
-        assert_eq!(actual, expected, "{name}");
+        compare(&name, &listing(replay(&name, &Mode::Normal)));
     }
 }

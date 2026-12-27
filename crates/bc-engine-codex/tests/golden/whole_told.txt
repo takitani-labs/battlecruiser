@@ -1,0 +1,10 @@
+1798412838000 TurnStarted { by_agent: false }
+1798412838000 #1 Done User(Prompt { text: "What does it say?", pictures: [] })
+1798412838000 #2 Done Text("I look.")
+1798412838000 #3 Done Text("It says alpha.")
+1798412839000 TurnEnded(Completed)
+1798412839000 TurnStarted { by_agent: false }
+1798412839000 #4 Done User(Prompt { text: "Thank you", pictures: [] })
+1798412839000 #5 Done Text("You are welcome.")
+1798412839000 TurnEnded(Completed)
+1800000000000 #6 Done Notice(Said { warning: false, text: "Continued here from a session of Codex. That session is left as it was. If it goes on there before your first message, the agent knows that too, but it is not shown here." })

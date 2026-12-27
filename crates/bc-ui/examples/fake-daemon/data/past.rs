@@ -52,13 +52,13 @@ impl Past {
                 "Claude",
                 "Claude",
                 "Muse",
-                "Kimi",
+                "Gemini",
                 "OpenCode",
                 "Grok",
                 "Claude",
                 "Antigravity",
                 "Kimi",
-                "Grok",
+                "Codex",
             ];
             let agent = agents[i % agents.len()];
             let agent = if accounts.iter().any(|a| a.agent == agent) {
@@ -69,7 +69,7 @@ impl Past {
             Session {
                 agent: agent.into(),
                 engine: agent.to_lowercase(),
-                copies: agent != "Muse",
+                copies: !matches!(agent, "Gemini" | "Muse"),
                 id: uuid(i),
                 title,
                 folder: format!("{home}/work/repos/{folder}"),

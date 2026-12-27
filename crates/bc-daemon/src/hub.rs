@@ -424,9 +424,9 @@ impl Hub {
                         )
                     });
                     // What an engine makes of a file can panic.
-                    let over = read.await.unwrap_or(Some(Err(error(ErrorCode::Internal))));
-                    if let Some(over) = over {
-                        let _ = tx.send(Input::Past(id, News::Over(over)).into()).await;
+                    if read.await.is_err() {
+                        let over = News::Over(Err(error(ErrorCode::Internal)));
+                        let _ = tx.send(Input::Past(id, over).into()).await;
                     }
                 }));
             }

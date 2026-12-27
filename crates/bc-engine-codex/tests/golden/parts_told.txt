@@ -1,0 +1,23 @@
+1798412833000 TurnStarted { by_agent: false }
+1798412833832 #1 Done User(Prompt { text: "Count the lines", pictures: [] })
+1798412833847 #2 Done Thinking("**Reading**\n\nI look first.")
+1798412833848 #3 Done Text("I count the lines first.")
+1798412833947 #4 Done commandExecution Command ("Run", "wc -l notes.txt", "") | Command "wc -l notes.txt" Output "3 notes.txt\n"
+1798412833959 #5 Done Text("It has 3 lines.")
+1798412833959 TurnEnded(Completed)
+1798412833959 TurnStarted { by_agent: false }
+1798412833977 #6 Done User(Prompt { text: "Change the notes", pictures: [] })
+1798412833994 #7 Done fileChange Edit ("Edit notes.txt", "", "") +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+1798412834008 #8 Done Text("I changed it.")
+1798412834008 TurnEnded(Completed)
+1798412834008 TurnStarted { by_agent: false }
+1798412834036 #9 Done User(Prompt { text: "Fail please", pictures: [] })
+1798412834070 #10 Failed commandExecution Command ("Run", "echo no such thing >&2; exit 3", "exit 3") | Command "echo no such thing >&2; exit 3" Output "no such thing\n"
+1798412834087 #11 Done Text("That failed.")
+1798412834087 TurnEnded(Completed)
+1798412834087 TurnStarted { by_agent: false }
+1798412834121 #12 Done User(Prompt { text: "What is this?", pictures: [] })
+1798412834121 #13 Done Notice(Said { warning: false, text: "This message had 1 picture. It is not shown here." })
+1798412834132 #14 Done Text("I see one picture.")
+1798412834132 TurnEnded(Completed)
+1800000000000 #15 Done Notice(Said { warning: false, text: "Continued here from a session of Codex. That session is left as it was. If it goes on there before your first message, the agent knows that too, but it is not shown here." })

@@ -3,6 +3,10 @@
 mod common;
 #[path = "replay/golden.rs"]
 mod golden;
+#[path = "common/store.rs"]
+mod store;
+#[path = "replay/told.rs"]
+mod told;
 
 use bc_engine::{Command, Cx, Event, Image, Key, NewPart, Protocol};
 use bc_proto::{Answer, Ask, Content, Outcome, RequestId, Status, Tool, ToolKind};
@@ -18,7 +22,7 @@ fn fixtures() -> Vec<String> {
         .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
         .collect();
     files.sort();
-    assert!(files.len() >= 49);
+    assert!(files.len() >= 50);
     files
 }
 
@@ -170,6 +174,9 @@ fn play(name: &str, mode: &Mode) -> Player {
         spec.home = person.join(".codex-profiles/client");
     }
     spec.resume = text(&start["threadId"]);
+    if opened["method"] == "thread/fork" {
+        spec.copy_of.clone_from(&spec.resume);
+    }
     spec.model = text(&start["model"]);
     spec.effort = text(&start["config"]["model_reasoning_effort"]);
     let mut player = Player {

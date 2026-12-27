@@ -43,7 +43,7 @@ impl Engine for Acp {
     }
 
     fn past(&self, homes: &[PathBuf]) -> Option<bc_engine::Listing> {
-        Some(self.0.store?.read(homes, None))
+        Some(self.0.store.read(homes, None))
     }
 
     fn accounts(&self, person: &Path) -> Vec<Found> {
@@ -105,10 +105,7 @@ impl Engine for Acp {
         env: &[(OsString, OsString)],
         id: &str,
     ) -> io::Result<Option<(bc_engine::Past, bc_engine::Telling)>> {
-        let Some(store) = self.0.store else {
-            return Ok(None);
-        };
-        let Some(past) = store.find(homes, id)? else {
+        let Some(past) = self.0.store.find(homes, id)? else {
             return Ok(None);
         };
         let Some(home) = past
@@ -198,8 +195,7 @@ impl Acp {
             .filter(|id| self.copies() && spec.copy_of.as_ref() == Some(id));
         let source = copy.map(|id| {
             if agent.copy == CopySession::Grok
-                && let Some(store) = agent.store
-                && let Ok(Some(past)) = store.find(std::slice::from_ref(&spec.home), id)
+                && let Ok(Some(past)) = agent.store.find(std::slice::from_ref(&spec.home), id)
                 && let Some(folder) = past.folder
             {
                 return folder;

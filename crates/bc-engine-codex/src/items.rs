@@ -6,7 +6,7 @@ use crate::{
     tools::{self, Shown},
 };
 use bc_engine::{Cx, Event, Key, NewPart, rows::Paths};
-use bc_proto::{Content, Format, Notice, Status, ToolKind};
+use bc_proto::{Content, Format, Notice, Outcome, Status, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -308,6 +308,30 @@ impl Items {
                 picture: None,
             }]),
         });
+    }
+
+    /// The turn is over, and nobody says how what still ran in it ended.
+    pub fn close(&mut self, outcome: Outcome, cx: &mut Cx) {
+        for (key, row) in std::mem::take(&mut self.rows) {
+            // Of its own agents a finished conversation never says that.
+            let status = if row.tool.kind == ToolKind::Agent && outcome == Outcome::Completed {
+                Status::Done
+            } else {
+                Status::Stopped
+            };
+            let Row { parent, tool, .. } = row;
+            cx.events.push(Event::Item {
+                key,
+                parent,
+                status,
+                content: Content::Tool(tool),
+                parts: None,
+            });
+        }
+        self.agents.clear();
+        if std::mem::take(&mut self.open) {
+            cx.events.push(Event::TurnEnded(outcome));
+        }
     }
 
     pub fn end_plan(&mut self, thread: &str) {

@@ -42,7 +42,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
 | 5 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
-| 7 | Continuing a session that an agent has on disk: Claude Code, Kimi, Grok, Antigravity, OpenCode or Muse | I can pick a session that I had in a terminal and go on with it in a thread, with the conversation in front of me |
+| 7 | Continuing a session that an agent has on disk | I can pick a session that I had in a terminal with any of the agents, or paste its id, and go on with it in a thread, with the conversation in front of me |
 
 ## Rules for every milestone
 
@@ -92,7 +92,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Linux and Wayland first. Other platforms only after milestone 6.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
-- The list of sessions that can be continued comes from the files of the agents. To ask the agents would take a process per account, up to half a minute and more than a gigabyte, and some leave sessions out. The conversation of a picked session comes from the file with Claude Code. The others tell it over ACP, in a process that ends after that and asks no model for anything.
+- The list of sessions that can be continued comes from the files of the agents. To ask the agents would take a process per account, up to half a minute and more than a gigabyte, and some leave sessions out. The conversation of a picked session comes from the file with Claude Code. The others tell it over their own protocol, in a process that ends after that and asks no model for anything.
 - A reload keeps the process of the daemon. It hands its children, their pipes and what it knows of them to the new program and becomes that program, so an agent never notices. The new program says first whether it can do that. If it cannot, the old one goes on.
 - On a reload the new window opens first, and the old one closes when the new one shows the same. A build that does not work costs nobody their window.
 - What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.

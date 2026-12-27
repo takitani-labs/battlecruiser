@@ -4,7 +4,7 @@ use super::{
 use crate::{hub, sign_in};
 use bc_engine::{Event, Teller, Told};
 use bc_proto::Millis;
-use std::{cell::Cell, io, time::Duration};
+use std::{cell::Cell, io, process::ExitStatus, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -151,11 +151,26 @@ impl Reader {
         Ok(())
     }
 
+    /// Reads what comes next, or how the agent ended without an answer.
     async fn advance(&mut self) -> io::Result<()> {
         self.read().await?;
-        if !self.done && self.pending.len() > 0 {
+        if self.done || self.pending.len() > 0 {
             return Ok(());
         }
+        let status = match self.end().await {
+            Some(status) => status.map(Some),
+            None => self.child.try_wait(),
+        };
+        let why = sign_in::last_line(&self.tail).unwrap_or_else(|| match status {
+            Ok(Some(status)) => format!("The agent ended before answering ({status})."),
+            Err(e) => e.to_string(),
+            Ok(None) => "The agent closed its output before answering.".into(),
+        });
+        Err(io::Error::other(why))
+    }
+
+    /// Nobody asks it for anything more. Nothing if it is still there after some time.
+    async fn end(&mut self) -> Option<io::Result<ExitStatus>> {
         if let Some(guard) = &mut self.guard {
             guard.find_commands();
         }
@@ -172,20 +187,19 @@ impl Reader {
             status
         };
         let until = self.until.unwrap_or_else(|| Instant::now() + self.grace);
-        let status = timeout_at(until, wait).await;
-        if !self.done {
-            let status = match status {
-                Ok(status) => status.map(Some),
-                Err(_) => self.child.try_wait(),
-            };
-            let why = sign_in::last_line(&self.tail).unwrap_or_else(|| match status {
-                Ok(Some(status)) => format!("The agent ended before answering ({status})."),
-                Err(e) => e.to_string(),
-                Ok(None) => "The agent closed its output before answering.".into(),
-            });
-            return Err(io::Error::other(why));
-        }
-        Ok(())
+        timeout_at(until, wait).await.ok()
+    }
+
+    /// What it still does then can matter to the agent. When somebody stops the daemon, nobody waits for that.
+    fn finish(&mut self) {
+        let mut stop = self.stop.clone();
+        self.rt.clone().block_on(async {
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stop| *stop) => {}
+                _ = self.end() => {}
+            }
+        });
     }
 
     fn reap(&mut self) {
@@ -221,10 +235,8 @@ impl Iterator for Reader {
                     result = self.advance() => result,
                 }
             });
-            if self.done || result.is_err() {
-                self.reap();
-            }
             if let Err(error) = result {
+                self.reap();
                 self.done = true;
                 self.pending = Default::default();
                 return Some(Err(error));
@@ -236,6 +248,9 @@ impl Iterator for Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        if self.done && self.guard.is_some() {
+            self.finish();
+        }
         self.reap();
     }
 }

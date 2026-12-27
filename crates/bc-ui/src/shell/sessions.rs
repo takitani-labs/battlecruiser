@@ -15,6 +15,8 @@ pub(super) const WIDTH: f32 = 760.;
 const FOLDER: f32 = 224.;
 const OTHERS: f32 = 40.;
 const FAILURE_LINES: usize = 3;
+/// Shorter words are not part of an id.
+const ID: usize = 8;
 
 /// All of them: those in which somebody wrote, the latest first, and then the others.
 #[derive(Default)]
@@ -46,6 +48,10 @@ impl Found {
 
     /// Those with all the words: first where the title has them as they were typed, then where it has them somewhere.
     fn lines(&self, filter: &str) -> Vec<Line> {
+        let named = self.named(filter);
+        if !named.is_empty() {
+            return named;
+        }
         let filter = fold(filter.trim());
         if filter.is_empty() {
             let person = self.all.iter().take_while(|s| s.person).count();
@@ -70,6 +76,21 @@ impl Found {
             .collect();
         found.sort_unstable();
         found.into_iter().map(|(_, i)| Line::Session(i)).collect()
+    }
+
+    /// Those whose id somebody typed or pasted, alone or in the command that goes on with it.
+    fn named(&self, filter: &str) -> Vec<Line> {
+        let words = filter.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'));
+        let can = |word: &&str| word.len() >= ID && word.contains(|c: char| c.is_ascii_digit());
+        let words: Vec<_> = words.filter(can).collect();
+        let is_one = |session: &Session| {
+            let id = session.id.as_str();
+            let same = |word: &&str| id.contains(word) || (id.len() >= ID && word.contains(id));
+            words.iter().any(same)
+        };
+        let all = self.all.iter().enumerate();
+        let named = all.filter(|(_, session)| is_one(session));
+        named.map(|(i, _)| Line::Session(i)).collect()
     }
 }
 
@@ -111,8 +132,10 @@ impl EventEmitter<Next> for Sessions {}
 
 impl Sessions {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Filter by title, folder or agent"));
+        let field = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Filter by title, folder or agent, or paste an id")
+        });
         let typing = cx.subscribe(&field, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refilter(cx);

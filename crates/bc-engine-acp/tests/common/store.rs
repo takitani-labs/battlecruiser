@@ -17,6 +17,7 @@ pub fn sample(person: &Path, name: &str, id: &str) -> PathBuf {
         "opencode" => ".local/share/opencode",
         "kimi" => ".kimi-code",
         "grok" => ".grok",
+        "gemini" => ".gemini",
         _ => panic!(),
     });
     fs::create_dir_all(&home).unwrap();
@@ -29,6 +30,15 @@ pub fn sample(person: &Path, name: &str, id: &str) -> PathBuf {
         "kimi" => {
             put(&folder.join("state.json"), "kimi-state.json");
             put(&folder.join("agents/main/wire.jsonl"), "kimi-wire.jsonl");
+        }
+        "gemini" => {
+            let project = home.join("tmp/project");
+            let file = project.join("chats/session.jsonl");
+            put(&file, "gemini-chat.jsonl");
+            let written = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_410_000);
+            let file = fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(written).unwrap();
+            fs::write(project.join(".project_root"), "/home/me/project\n").unwrap();
         }
         "grok" => {
             put(&folder.join("summary.json"), "grok-summary.json");

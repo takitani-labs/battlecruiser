@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::{collections::VecDeque, fs};
 
-const AGENTS: [&str; 5] = ["antigravity", "kimi", "grok", "opencode", "muse"];
+const AGENTS: [&str; 6] = ["antigravity", "gemini", "kimi", "grok", "opencode", "muse"];
 
 fn open(name: &str, id: &str) -> Box<dyn Teller> {
     let person = tempfile::tempdir().unwrap();

@@ -1,0 +1,105 @@
+use super::*;
+use rusqlite::Connection;
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../bc-engine-codex/tests");
+const ID: &str = "01a2b9c2-13df-76b2-8f88-1ebcf860b8af";
+const OLD: &str = "01a2b9c2-2806-7503-98fd-55faab9b4bd9";
+
+fn sessions(w: &mut Window) -> Vec<Session> {
+    let Reply::Sessions(list) = w.call(Call::Sessions) else {
+        panic!()
+    };
+    assert_eq!(list.failed, []);
+    list.sessions
+}
+
+fn go_on(w: &mut Window, id: &str) -> ThreadId {
+    let pick = Call::Continue {
+        engine: "codex".into(),
+        session: id.into(),
+    };
+    let Reply::Thread(thread) = w.call(pick) else {
+        panic!()
+    };
+    thread
+}
+
+#[test]
+fn a_session_goes_on_in_a_copy() {
+    let (mut home, mut w) = launch("../told/parts");
+    fs::create_dir(home.path("demo")).unwrap();
+    let demo = home.path("demo").display().to_string();
+    let sample = |file: &str| {
+        let text = fs::read_to_string(format!("{ROOT}/stores/{file}")).unwrap();
+        text.replace("/home/me/demo", &demo)
+    };
+    // Both accounts have the files, but only one of them knows what is in them.
+    for account in [PERSONAL, CLIENT] {
+        let day = format!("{account}/sessions/2026/12/27");
+        fs::create_dir_all(home.path(&day)).unwrap();
+        for (id, file) in [(ID, "parts.jsonl"), (OLD, "whole.jsonl")] {
+            let path = format!("{day}/rollout-2026-12-27T20-07-13-{id}.jsonl");
+            home.write(&path, &sample(file));
+        }
+    }
+    let index = Connection::open(home.path(PERSONAL).join("state_5.sqlite")).unwrap();
+    index.execute_batch(&sample("index.sql")).unwrap();
+    drop(index);
+    let listed = sessions(&mut w);
+    let ids: Vec<_> = listed.iter().map(|s| &*s.id).collect();
+    assert_eq!(ids, [OLD, ID]);
+    let one = &listed[1];
+    assert_eq!((&*one.agent, &*one.title), ("Codex", "Count the lines"));
+    assert_eq!((&one.folder, one.last), (&demo, 1_798_412_834_141));
+    assert!(one.copies && one.person && one.blocked.is_none());
+
+    let thread = go_on(&mut w, ID);
+    let mut t = w.open(thread);
+    let turns = t.page.turns.iter().map(|turn| turn.end.is_some());
+    assert_eq!(turns.collect::<Vec<_>>(), [true; 4]);
+    assert_eq!(
+        said(&t)[..2],
+        ["Count the lines", "I count the lines first."]
+    );
+    assert_eq!(t.page.turns[0].at, 1_798_412_833_000);
+    let asked = |method: &str| told(&home, PERSONAL, method);
+    assert_eq!(asked("thread/items/list").len(), 4);
+    assert!(!home.path(CLIENT).join("told.ndjson").exists());
+
+    home.write(&format!("{PERSONAL}/fixture"), "continue");
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    let row = shell.threads.iter().find(|t| t.id == thread).unwrap();
+    assert_eq!(row.title, "Count the lines");
+    let account = row.config.account;
+    for (n, answer) in [(1, "Hello there."), (2, "And again.")] {
+        w.call(Call::Send {
+            thread,
+            account,
+            request: RequestId::new_v4(),
+            was: Prompt::default(),
+            prompt: "hello".into(),
+        });
+        w.fold(&mut t, |t| {
+            t.page.turns.len() == 4 + n && t.page.turns.last().unwrap().end.is_some()
+        });
+        assert_eq!(outcome(&t), &Outcome::Completed);
+        assert_eq!(said(&t).last(), Some(&answer));
+    }
+    let copied = asked("thread/fork");
+    assert_eq!(copied.len(), 1);
+    assert_eq!(copied[0]["threadId"], ID);
+    assert_eq!(copied[0]["cwd"], demo);
+    assert!(copied[0]["path"].is_null());
+
+    home.write(&format!("{PERSONAL}/fixture"), "../told/whole");
+    let old = go_on(&mut w, OLD);
+    let old = w.open(old);
+    assert_eq!(old.page.turns.len(), 2);
+    assert_eq!(said(&old)[0], "What does it say?");
+    // The first has its copy. The second is still what its thread goes on with.
+    let after = sessions(&mut w).into_iter().map(|s| s.id);
+    assert_eq!(after.collect::<Vec<_>>(), [ID]);
+    home.stop(true);
+}

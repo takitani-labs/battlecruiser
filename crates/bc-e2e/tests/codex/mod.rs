@@ -1,3 +1,4 @@
+mod past;
 mod subagents;
 
 use super::support::*;
@@ -12,6 +13,12 @@ const CLIENT: &str = ".codex-profiles/client";
 const SESSION: &str = "01a2ab2f-25a0-7c23-b49f-b708325ccf82";
 
 fn start(fixture: &str) -> (Home, Window) {
+    let (home, mut w) = launch(fixture);
+    w.start(&home);
+    (home, w)
+}
+
+fn launch(fixture: &str) -> (Home, Window) {
     let mut home = Home::new("");
     for account in [PERSONAL, CLIENT] {
         fs::create_dir_all(home.path(account)).unwrap();
@@ -20,8 +27,7 @@ fn start(fixture: &str) -> (Home, Window) {
     }
     let mut cmd = home.command();
     cmd.env("BATTLECRUISER_CODEX", CODEX);
-    let mut w = home.spawn(cmd);
-    w.start(&home);
+    let w = home.spawn(cmd);
     (home, w)
 }
 

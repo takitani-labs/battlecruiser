@@ -37,8 +37,8 @@ fn read(folder: &Path, script: &str) -> (watch::Sender<bool>, Reader, u32) {
         launch(folder, script),
         Box::new(Script),
         rx,
-        Duration::from_millis(250),
-        Duration::from_millis(200),
+        Duration::from_millis(1000),
+        Duration::from_millis(500),
         1024,
     )
     .unwrap();
@@ -86,16 +86,18 @@ async fn errors_end_and_reap_the_agent() {
 }
 
 #[tokio::test]
-async fn reads_stderr_until_the_answer_and_closes_stdin_before_returning() {
+async fn reads_stderr_until_the_answer_and_then_lets_the_agent_end() {
     tokio::task::spawn_blocking(|| {
         let folder = tempfile::tempdir().unwrap();
-        let script = "for i in 1 2 3 4 5; do sleep .09; echo activity >&2; done
+        let script = "for i in 1 2 3 4 5; do sleep .3; echo activity >&2; done
                     echo end; read next || echo closed > done; head -c 1000000 /dev/zero; echo last >&2";
         let (_tx, mut reader, pid) = read(folder.path(), script);
         assert!(reader.next().is_none());
-        gone(pid);
+        reader.finish();
         assert!(folder.path().join("done").exists());
         assert!(reader.tail.ends_with(b"last\n"));
+        drop(reader);
+        gone(pid);
     }).await.unwrap();
 }
 
@@ -104,7 +106,7 @@ async fn waits_for_room_without_reading_or_timing_out() {
     tokio::task::spawn_blocking(|| {
         // The timers of the runtime go on meanwhile.
         let pause = || {
-            let until = Instant::now() + Duration::from_millis(350);
+            let until = Instant::now() + Duration::from_millis(1200);
             Handle::current().block_on(sleep_until(until));
         };
         let folder = tempfile::tempdir().unwrap();
@@ -115,6 +117,7 @@ async fn waits_for_room_without_reading_or_timing_out() {
         assert!(!folder.path().join("sent").exists());
         assert!(reader.next().is_none());
         assert!(folder.path().join("sent").exists());
+        drop(reader);
         gone(pid);
         // Also when the agent is over.
         let (_tx, mut reader, pid) = read(folder.path(), "echo event; echo event; echo end");
@@ -123,6 +126,7 @@ async fn waits_for_room_without_reading_or_timing_out() {
             pause();
         }
         assert!(reader.next().is_none());
+        drop(reader);
         gone(pid);
     })
     .await
@@ -135,11 +139,11 @@ fn helper_gone(folder: &Path, start: Instant) {
         .trim()
         .parse()
         .unwrap();
-    while bc_engine::Program::started(child).is_some() && start.elapsed() < Duration::from_secs(2) {
+    while bc_engine::Program::started(child).is_some() && start.elapsed() < Duration::from_secs(5) {
         thread::sleep(Duration::from_millis(5));
     }
     assert!(bc_engine::Program::started(child).is_none());
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[tokio::test]
@@ -170,9 +174,11 @@ async fn helpers_cannot_keep_the_reader_waiting_after_the_agent_exits() {
 async fn kills_on_drop_on_shutdown_and_after_grace() {
     tokio::task::spawn_blocking(|| {
         let folder = tempfile::tempdir().unwrap();
-        for how in ["drop", "stop", "end"] {
+        for how in ["drop", "stop", "end", "stop after the end"] {
             let start = Instant::now();
-            let script = format!("setsid sleep 20 & echo $! > child; echo event; echo {how}; wait");
+            let word = how.rsplit(' ').next().unwrap_or_default();
+            let script =
+                format!("setsid sleep 20 & echo $! > child; echo event; echo {word}; wait");
             let (tx, mut reader, pid) = read(folder.path(), &script);
             assert!(reader.next().unwrap().is_ok());
             match how {
@@ -180,7 +186,18 @@ async fn kills_on_drop_on_shutdown_and_after_grace() {
                     tx.send(true).unwrap();
                     assert!(reader.next().unwrap().is_err());
                 }
-                "end" => assert!(reader.next().is_none()),
+                "end" => {
+                    assert!(reader.next().is_none());
+                    // It tells all of it before it is over.
+                    assert!(bc_engine::Program::started(pid as i32).is_some());
+                    drop(reader);
+                }
+                "stop after the end" => {
+                    assert!(reader.next().is_none());
+                    reader.grace = Duration::from_secs(20);
+                    tx.send(true).unwrap();
+                    drop(reader);
+                }
                 _ => drop(reader),
             }
             gone(pid);

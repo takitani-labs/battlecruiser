@@ -527,3 +527,49 @@ fn filters_by_agent_and_lines_up_titles_even_without_a_logo(cx: &mut TestAppCont
         }
     );
 }
+
+#[test]
+fn an_id_finds_its_session_in_whatever_has_it() {
+    let one = "7a1c2e30-0b5d-4c1e-9f00-5a6b7c8d9e0f";
+    let ids = [
+        ("Claude", "00000000-1111-4222-8333-444444444444"),
+        ("Antigravity", one),
+        ("Kimi", "session_0f9e8d7c-1234-4abc-8def-0123456789ab"),
+        ("OpenCode", "ses_d468e40c4ffe3BDJ3d69yNlM22"),
+        ("Odd", "x1"),
+    ];
+    let all = ids.into_iter().enumerate().map(|(i, (agent, id))| Session {
+        agent: agent.into(),
+        id: id.into(),
+        title: "Release 20261227 of the importer".into(),
+        ..session(i)
+    });
+    let found = Found::new(all.collect());
+    let at = |filter: &str| -> Vec<usize> {
+        let line = |line| match line {
+            Line::Session(i) => i,
+            Line::Alone(_) => panic!(),
+        };
+        found.lines(filter).into_iter().map(line).collect()
+    };
+    for filter in [
+        one,
+        "7a1c2e30",
+        "  7a1c2e30-0b5d\n",
+        &format!("agy --conversation={one}"),
+        &format!("agy --conversation=\"{one}\" --add-dir /work"),
+        &format!("https://example.com/{one}?x=1"),
+        &format!("rollout-2026-12-27T10-00-00-{one}.jsonl"),
+    ] {
+        assert_eq!(at(filter), [1], "{filter}");
+    }
+    let kimi = "kimi --session 0f9e8d7c-1234-4abc-8def-0123456789ab";
+    assert_eq!(at(kimi), [2]);
+    assert_eq!(at("opencode -s ses_d468e40c4ffe3BDJ3d69yNlM22"), [3]);
+    // Words that no id has are words.
+    assert_eq!(at("20261227"), [0, 1, 2, 3, 4]);
+    assert_eq!(at("kimi importer"), [2]);
+    assert_eq!(at("7a1c"), [0; 0]);
+    let unknown = "claude --resume 99999999-0b5d-4c1e-9f00-5a6b7c8d9e0f";
+    assert_eq!(at(unknown), [0; 0]);
+}

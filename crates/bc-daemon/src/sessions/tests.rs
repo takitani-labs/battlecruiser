@@ -113,6 +113,25 @@ fn engines(folder: &Path) -> Engines {
     Arc::new(vec![Box::new(Old(folder.into()))])
 }
 
+/// What it says in the end, if it says that.
+fn read(
+    engines: &Engines,
+    pictures: &Pictures,
+    accounts: &[Account],
+    stop: watch::Receiver<bool>,
+    id: &Which,
+    database: &Path,
+    tell: impl Fn(News),
+) -> Option<Result<(), CallError>> {
+    let over = RefCell::new(None);
+    let tell = |news| match news {
+        News::Over(result) => *over.borrow_mut() = Some(result),
+        news => tell(news),
+    };
+    super::read(engines, pictures, accounts, stop, id, database, tell);
+    over.into_inner()
+}
+
 /// How many events and bytes came at once, while somebody had room for `room` more, and whether that was all.
 fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
     let folder = tempfile::tempdir().unwrap();

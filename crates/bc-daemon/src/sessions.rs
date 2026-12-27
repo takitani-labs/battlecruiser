@@ -4,10 +4,11 @@ use crate::core::past::{Found, News, Which};
 use crate::hub::Engines;
 use crate::pictures::Pictures;
 use crate::{db, folders};
-use bc_engine::{Engine, Event, NewPart, Telling};
+use bc_engine::{Engine, Event, NewPart, Telling, Told};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session, Sessions};
 use std::collections::HashSet;
 use std::io;
+use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use tokio::sync::{oneshot, watch};
 
@@ -97,11 +98,30 @@ pub fn read(
     id: &Which,
     database: &Path,
     tell: impl Fn(News),
-) -> Option<Result<(), CallError>> {
-    let (found, bytes, told) = match find(engines, accounts, id) {
-        Ok(found) => found,
-        Err(error) => return Some(Err(error)),
+) {
+    let (found, mut told) = match begin(engines, accounts, stop, id, database) {
+        Ok(Some(begun)) => begun,
+        Ok(None) => return,
+        Err(error) => return tell(News::Over(Err(error))),
     };
+    let copies = found.copies;
+    let over = pass_on(found, &mut told, pictures, database, &tell);
+    // An agent can need seconds to end. That matters only to a thread that goes on in the session itself.
+    let _ends = copies.then_some(told);
+    if let Some(over) = over {
+        tell(News::Over(over));
+    }
+}
+
+/// Nothing if nobody wants to know any more.
+fn begin(
+    engines: &Engines,
+    accounts: &[Account],
+    stop: watch::Receiver<bool>,
+    id: &Which,
+    database: &Path,
+) -> Result<Option<(Found, Peekable<Told>)>, CallError> {
+    let (found, bytes, told) = find(engines, accounts, id)?;
     // A thread takes less than the file that it is made of. The daemon ends when the disk is full.
     let need = bytes.saturating_add(SPARE);
     if free(database).is_some_and(|free| free < need) {
@@ -110,28 +130,36 @@ pub fn read(
             need.div_ceil(1_000_000)
         );
         let code = ErrorCode::Internal;
-        return Some(Err(CallError { code, message }));
+        return Err(CallError { code, message });
     }
     if *stop.borrow() {
-        return None;
+        return Ok(None);
     }
     let told = match told {
         Telling::File(told) => told,
-        Telling::Agent(launch, teller) => match crate::agent::past::start(launch, teller, stop) {
-            Ok(told) => told,
-            Err(why) => return Some(Err(unreadable(&why))),
-        },
+        Telling::Agent(launch, teller) => {
+            crate::agent::past::start(launch, teller, stop).map_err(|why| unreadable(&why))?
+        }
     };
     let mut told = told.peekable();
     match told.peek() {
-        Some(Ok(_)) => {}
-        Some(Err(error)) => return Some(Err(unreadable(error))),
+        Some(Ok(_)) => Ok(Some((found, told))),
+        Some(Err(error)) => Err(unreadable(error)),
         None => {
             let message = "Nobody said anything in this session.".into();
             let code = ErrorCode::Internal;
-            return Some(Err(CallError { code, message }));
+            Err(CallError { code, message })
         }
     }
+}
+
+fn pass_on(
+    found: Found,
+    told: &mut Peekable<Told>,
+    pictures: &Pictures,
+    database: &Path,
+    tell: impl Fn(News),
+) -> Option<Result<(), CallError>> {
     let (more, mut room) = oneshot::channel();
     tell(News::Found(found, more));
     let pictures = pictures.for_many();

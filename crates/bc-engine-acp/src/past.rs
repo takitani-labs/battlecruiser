@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy)]
 pub(crate) enum Store {
     Antigravity,
+    Gemini,
     Kimi,
     Grok,
     OpenCode,
@@ -21,6 +22,7 @@ impl Store {
         let mut stores = BTreeMap::<_, Vec<_>>::new();
         for home in homes {
             let path = match self {
+                Self::Gemini => home.join("tmp"),
                 Self::Grok | Self::Kimi => home.join("sessions"),
                 Self::Muse => home.join("../../.local/share/muse"),
                 _ => home.clone(),
@@ -34,6 +36,7 @@ impl Store {
         for (folder, homes) in stores {
             let start = list.sessions.len();
             match self {
+                Self::Gemini => files::chats(&folder, only, &mut list),
                 Self::Kimi | Self::Grok => self.files(&folder, only, &mut list),
                 Self::Antigravity | Self::Muse | Self::OpenCode => {
                     self.database(&folder, only, &mut list)
