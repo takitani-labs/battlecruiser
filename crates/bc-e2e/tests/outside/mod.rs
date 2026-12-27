@@ -10,20 +10,27 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::Duration;
 
-/// Writes its session as the files `asked` and `did` come into the account, and ends when `end` does.
+/// Writes its session as the files `asked` and `did` come into the account, and ends when `end` does. A test that fails
+/// takes the account away, and then it ends too.
 const CODEX: &str = r#"#!/bin/sh
 [ "$1" = exec ] || exit 0
 cd "$CODEX_HOME"
 session="sessions/2026/12/27/rollout-2026-12-27T10-00-00-$2.jsonl"
 mkdir -p sessions/2026/12/27
 exec 3>>"$session"
+wait_for() {
+    until [ "$1" "$2" ]; do
+        [ -d "$CODEX_HOME" ] || exit
+        sleep 0.01
+    done
+}
 tell() {
-    until [ -s "$1" ]; do sleep 0.01; done
+    wait_for -s "$1"
     sed "s/NOW/$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)/" "$1" >&3
 }
 tell asked
 tell did
-until [ -e end ]; do sleep 0.01; done
+wait_for -e end
 "#;
 
 const ASKED: &str = r#"{"timestamp":"NOW","type":"event_msg","payload":{"type":"task_started"}}
@@ -227,7 +234,7 @@ gate over\nout over 1|Run|x\nout done",
 }
 
 const BOTH: &str = "#!/bin/sh\n./kimi -p 'Look here' & ./grok --single=there & wait\n";
-const WAITS: &str = "#!/bin/sh\nuntil [ -e end ]; do sleep 0.01; done\n";
+const WAITS: &str = "#!/bin/sh\nwhile [ -e \"$0\" ] && ! [ -e end ]; do sleep 0.01; done\n";
 
 #[test]
 fn those_without_a_session_have_a_row_once_they_last() {
@@ -308,7 +315,7 @@ mkdir -p sessions projects/p
 start=$(cut -d' ' -f22 /proc/$$/stat)
 echo "{\"sessionId\":\"$id\",\"procStart\":\"$start\",\"entrypoint\":\"sdk-ts\"}" >sessions/$$.json
 sed "s/NOW/$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)/" said >projects/p/$id.jsonl
-until [ -e end ]; do sleep 0.01; done
+while [ -d "$CLAUDE_CONFIG_DIR" ] && ! [ -e end ]; do sleep 0.01; done
 "#;
 
 const SAID: &str = r#"{"type":"user","uuid":"1","timestamp":"NOW","message":{"role":"user","content":"Check it"}}
