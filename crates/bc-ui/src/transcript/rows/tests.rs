@@ -8,7 +8,7 @@ fn transcript(kinds: &str) -> Transcript {
         id,
         account: Some(AccountId(2)),
         by_agent: false,
-        at: 0,
+        at: 1,
         end: None,
     });
     for (n, c) in kinds.chars().enumerate() {
@@ -105,6 +105,8 @@ fn folds_and_exceptions_in_reading_order() {
         ("ut", "ut", "utz", "utz"),
         ("ueht", "uht", "uhtz", "uhtz"),
         ("utct", "utct", "uwtz", "uwtctz"),
+        ("uuct", "uuct", "uuwtz", "uuwctz"),
+        ("unct", "unct", "unwtz", "unwctz"),
         ("utctunqbt", "utctuncct", "uwuncctz", "uwtctuncctz"),
         ("ucc", "ucc", "uwz", "uwccz"),
         ("ucxc", "uccc", "uwz", "uwgcz"),
@@ -119,7 +121,7 @@ fn folds_and_exceptions_in_reading_order() {
         let mut m = Model::default();
         assert_eq!(kinds(&build(&mut m, &t)), live, "{input}");
         t.page.turns[0].end = Some(End {
-            at: 334000,
+            at: 334001,
             outcome: Outcome::Completed,
         });
         assert_eq!(kinds(&build(&mut m, &t)), done, "{input}");
@@ -143,7 +145,7 @@ fn summaries_include_failures_and_all_kinds() {
         (Outcome::Failed(Failure::SessionLost), "Failed after"),
     ] {
         t.page.turns[0].end = Some(End {
-            at: 334000,
+            at: 334001,
             outcome,
         });
         let rows = build(&mut m, &t);
@@ -214,7 +216,7 @@ fn finishing_an_open_background_call_reveals_its_turn_and_group() {
 
 #[test]
 fn stopped_and_failed_turns_without_work_have_no_toggle() {
-    for input in ["u", "ut", "unqt", "ub"] {
+    for (input, at) in [("u", 1), ("ut", 1), ("unqt", 2), ("ub", 1)] {
         let mut t = transcript(input);
         let mut m = Model::default();
         t.page.turns[0].end = Some(End {
@@ -222,9 +224,9 @@ fn stopped_and_failed_turns_without_work_have_no_toggle() {
             outcome: Outcome::Stopped,
         });
         let rows = build(&mut m, &t);
-        assert_eq!(rows[1].text(), "Stopped after 1.7s");
-        assert!(!rows[1].actionable());
-        assert!(matches!(rows[1].kind, Kind::Said { .. }));
+        assert_eq!(rows[at].text(), "Stopped after 1.7s");
+        assert!(!rows[at].actionable());
+        assert!(matches!(rows[at].kind, Kind::Said { .. }));
         t.page.turns[0].end = Some(End {
             at: 0,
             outcome: Outcome::Failed(Failure::SessionLost),
@@ -446,6 +448,15 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
         (
             Limit {
                 name: "limit".into(),
+                until: Some(0),
+            },
+            "first reached its limit",
+            "did not say",
+            true,
+        ),
+        (
+            Limit {
+                name: "limit".into(),
                 until: Some(10),
             },
             "first reached its limit",
@@ -523,7 +534,7 @@ fn failures_keep_their_details_and_only_the_latest_has_buttons() {
         m.names
             .insert(AccountId(2), ("first".into(), "Claude".into()));
         t.page.turns[0].end = Some(End {
-            at: 252000,
+            at: 252001,
             outcome: Outcome::Failed(failure.clone()),
         });
         for last in [true, false] {
@@ -620,7 +631,7 @@ fn texts_name_the_agent_of_the_account() {
         Agent { message: text() },
     ] {
         t.page.turns[0].end = Some(End {
-            at: 252000,
+            at: 252001,
             outcome: Outcome::Failed(failure.clone()),
         });
         let rows = build(&mut m, &t);
@@ -643,7 +654,7 @@ fn the_title_of_a_thought_shows_without_its_marks() {
 fn a_message_that_was_not_sent_is_sent_again_after_the_sign_in() {
     let mut t = transcript("u");
     t.page.turns[0].end = Some(End {
-        at: 252000,
+        at: 252001,
         outcome: Outcome::Failed(bc_proto::Failure::SignedOut {
             command: "login".into(),
         }),
@@ -702,7 +713,7 @@ fn a_closed_group_counts_its_pictures_apart_from_the_files() {
         "Ran 4 calls: 1 command, 1 file read, 5 pictures"
     );
     t.page.turns[0].end = Some(End {
-        at: 334000,
+        at: 334001,
         outcome: Outcome::Completed,
     });
     let rows = build(&mut m, &t);
@@ -879,4 +890,27 @@ fn a_card_says_how_far_the_sign_in_is() {
         )
     });
     assert!(!any);
+}
+
+#[test]
+fn a_turn_without_both_times_has_no_duration() {
+    for (outcome, word) in [
+        (Outcome::Completed, "Worked"),
+        (Outcome::Stopped, "Stopped"),
+        (Outcome::Failed(Failure::SessionLost), "Failed"),
+    ] {
+        for (start, at) in [(0, 0), (0, 12345), (12345, 0)] {
+            let mut t = transcript("uc");
+            t.page.turns[0].at = start;
+            t.page.turns[0].end = Some(End {
+                at,
+                outcome: outcome.clone(),
+            });
+            let rows = build(&mut Model::default(), &t);
+            assert!(matches!(&rows[1].kind,Kind::Fold{label,..} if label==word));
+            if at == 0 {
+                assert!(!rows.iter().any(|r| matches!(r.kind, Kind::Footer { .. })));
+            }
+        }
+    }
 }

@@ -38,7 +38,13 @@ fn nobody_hears_of_half_a_thread_and_its_outputs_are_read_when_it_is_there() {
     let mut c = started();
     c.ok(Call::Watch);
     let session = "old".to_owned();
-    c.call_as(1, Call::Continue { session });
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
+    );
     c.hear("old", found(&["/one"]));
     let out = c.hear("old", told(vec![(10, begin()), (11, large(1))]));
     assert!(reads(&out).is_empty() && heard(&out).is_empty());

@@ -75,7 +75,22 @@ fn numbers() -> Value {
         let at = now + dice.roll(20 * 86_400_000) as i64 - 10 * 86_400_000;
         json!({ "at": at, "now": now, "clock": format::clock(at, now) })
     });
-    let clocks: Vec<_> = clocks.collect();
+    let mut clocks: Vec<_> = clocks.collect();
+    clocks.push(json!({"at":0,"now":12345,"clock":format::clock(0,12345)}));
+    let calls: Vec<_> = [
+        (0, Some(5000)),
+        (1, Some(0)),
+        (0, None),
+        (1, None),
+        (2, Some(5555)),
+        (4, Some(55)),
+    ]
+    .into_iter()
+    .flat_map(|(at, end)| {
+        [false, true]
+            .map(|active| json!([at, end, active, format::call_time(at, end, 9000, active)]))
+    })
+    .collect();
     let names = [
         "Façade",
         "ÀÉÎõü",
@@ -89,7 +104,7 @@ fn numbers() -> Value {
         "plain",
     ];
     let names: Vec<_> = names.iter().map(|n| json!([n, rank::fold(n)])).collect();
-    json!({ "sizes": sizes, "clocks": clocks, "names": names })
+    json!({ "sizes": sizes, "clocks": clocks, "calls":calls, "names": names })
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Sessions that Claude Code had without a thread, and the thread that goes on with one.
+//! Sessions that agents had without a thread, and the thread that goes on with one.
 
 use super::*;
 use std::time::Duration;
@@ -19,7 +19,7 @@ pub struct Past {
 }
 
 impl Past {
-    pub fn new(count: usize, takes: u64) -> Self {
+    pub fn new(accounts: &[Account], count: usize, takes: u64) -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
         let known = [
             ("Why does the parser drop accents", "studio/importer"),
@@ -33,6 +33,8 @@ impl Past {
                 "Write the notes for the release",
                 "lab/a-folder-with-quite-a-long-name/and-one-inside",
             ),
+            ("Fix the Kimi script", "studio/importer"),
+            ("Follow the log", "studio/relay"),
         ];
         let session = |i: usize| {
             let (title, folder) = match known.get(i) {
@@ -46,13 +48,34 @@ impl Past {
                     )
                 }
             };
+            let agents = [
+                "Claude",
+                "Claude",
+                "Muse",
+                "Kimi",
+                "OpenCode",
+                "Grok",
+                "Claude",
+                "Antigravity",
+                "Kimi",
+                "Grok",
+            ];
+            let agent = agents[i % agents.len()];
+            let agent = if accounts.iter().any(|a| a.agent == agent) {
+                agent
+            } else {
+                "Claude"
+            };
             Session {
+                agent: agent.into(),
+                engine: agent.to_lowercase(),
+                copies: agent != "Muse",
                 id: uuid(i),
                 title,
                 folder: format!("{home}/work/repos/{folder}"),
                 last: now() - (i * i) as Millis * 11 * MINUTE,
                 person: i < known.len() || i % 5 < 3,
-                running: matches!(i, 0 | 12 | 19),
+                running: matches!(i, 0 | 11 | 16),
                 blocked: match i {
                     3 => Some(Blocked::NoFolder),
                     5 => Some(Blocked::NoAccount),
@@ -74,7 +97,9 @@ impl Past {
 
     /// A first message made a copy, so somebody can go on with the session again.
     pub fn goes_on(&mut self, thread: ThreadId) {
-        self.waiting.retain(|_, id| *id != thread);
+        self.waiting.retain(|session, id| {
+            *id != thread || self.all.iter().any(|s| s.id == *session && !s.copies)
+        });
     }
 }
 
@@ -85,7 +110,7 @@ fn uuid(i: usize) -> String {
 /// A thread that somebody has continued already.
 pub fn some(world: &mut World) {
     let id = uuid(1);
-    if let Ok(thread) = go_on(world, &id)
+    if let Ok(thread) = go_on(world, "claude", &id)
         && let Some(row) = world.threads.get_mut(&thread)
     {
         row.returned = now() - 50 * HOUR;
@@ -93,11 +118,13 @@ pub fn some(world: &mut World) {
     }
 }
 
-pub fn go_on(world: &mut World, id: &str) -> Result<ThreadId, CallError> {
-    if let Some(thread) = world.past.waiting.get(id) {
-        return Ok(*thread);
-    }
-    let session = world.past.all.iter().find(|s| s.id == id).cloned();
+pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, CallError> {
+    let session = world
+        .past
+        .all
+        .iter()
+        .find(|s| s.id == id && s.engine == engine)
+        .cloned();
     let refuse = |code, message: &str| {
         Err(CallError {
             code,
@@ -107,6 +134,9 @@ pub fn go_on(world: &mut World, id: &str) -> Result<ThreadId, CallError> {
     let Some(session) = session else {
         return refuse(ErrorCode::NotFound, "This session is not there any more.");
     };
+    if let Some(thread) = world.past.waiting.get(id) {
+        return Ok(*thread);
+    }
     if session.title == BROKEN {
         return refuse(
             ErrorCode::Internal,
@@ -129,7 +159,17 @@ pub fn go_on(world: &mut World, id: &str) -> Result<ThreadId, CallError> {
             id
         }
     };
-    let account = AccountId(1);
+    let Some(account) = world
+        .accounts
+        .iter()
+        .find(|a| a.engine == engine && a.in_use())
+        .map(|a| a.id)
+    else {
+        return refuse(
+            ErrorCode::NotFound,
+            "None of your accounts can open this session.",
+        );
+    };
     let thread = ThreadId(world.next_id());
     let row = Thread {
         id: thread,
@@ -149,14 +189,15 @@ pub fn go_on(world: &mut World, id: &str) -> Result<ThreadId, CallError> {
         unseen: false,
         worktree: None,
     };
-    write(world, thread, account, session.last);
+    write(world, thread, account, &session);
     world.past.waiting.insert(session.id, thread);
     world.threads.insert(thread, row.clone());
     world.tell(ServerMsg::Thread(row), None);
     Ok(thread)
 }
 
-fn write(world: &mut World, thread: ThreadId, account: AccountId, last: Millis) {
+fn write(world: &mut World, thread: ThreadId, account: AccountId, session: &Session) {
+    let last = session.last;
     let mut pen = Pen {
         world,
         page: Page::default(),
@@ -224,10 +265,37 @@ fn write(world: &mut World, thread: ThreadId, account: AccountId, last: Millis) 
     pen.end(Outcome::Failed(Failure::Agent {
         message: "API Error: 529 Overloaded. Try again in a moment.".into(),
     }));
+    if !matches!(session.engine.as_str(), "claude" | "grok") {
+        for turn in &mut pen.page.turns {
+            turn.at = 0;
+            if let Some(end) = &mut turn.end {
+                end.at = 0;
+            }
+        }
+        if let Some(end) = pen.page.turns.last_mut().and_then(|t| t.end.as_mut()) {
+            end.at = last;
+        }
+        for item in &mut pen.page.items {
+            item.at = 0;
+            item.ended = Some(0);
+        }
+        for sub in &mut pen.subagents {
+            sub.at = 0;
+            sub.ended = Some(0);
+        }
+    }
     pen.at = now();
-    let notice = "Continued here from a session of Claude Code. That session is left as it was. \
-        If it goes on there before your first message, the agent knows that too, but it is not shown here.";
-    pen.item(said(notice), Status::Done, 0);
+    let agent = &session.agent;
+    let notice = if session.copies {
+        format!(
+            "Continued here from a session of {agent}. That session is left as it was. If it goes on there before your first message, the agent knows that too, but it is not shown here."
+        )
+    } else {
+        format!(
+            "Continued here from a session of {agent}, and not from a copy: {agent} can't make one. What you write here goes into that session. If it goes on somewhere else, the agent knows that too, but it is not shown here."
+        )
+    };
+    pen.item(said(&notice), Status::Done, 0);
 
     for turn in &mut pen.page.turns {
         turn.account = None;

@@ -36,6 +36,10 @@ impl<R: AsyncRead + Unpin> Lines<R> {
     }
 
     pub async fn next(&mut self) -> io::Result<Line> {
+        self.read(|| {}, false).await
+    }
+
+    pub async fn read(&mut self, mut activity: impl FnMut(), fail_fast: bool) -> io::Result<Line> {
         if self.size == 0 {
             self.buf.clear();
             self.buf.shrink_to(64 * 1024);
@@ -49,6 +53,7 @@ impl<R: AsyncRead + Unpin> Lines<R> {
                 }
                 break;
             }
+            activity();
             let n = bytes
                 .iter()
                 .position(|&b| b == b'\n')
@@ -58,6 +63,9 @@ impl<R: AsyncRead + Unpin> Lines<R> {
             if self.size <= self.limit {
                 self.buf.extend_from_slice(&bytes[..n]);
             } else {
+                if fail_fast {
+                    return Ok(Line::Oversize(self.size));
+                }
                 self.buf = vec![];
             }
             self.reader.consume(n + usize::from(complete));

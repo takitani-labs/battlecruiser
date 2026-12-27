@@ -1,0 +1,25 @@
+{
+ "info": {
+  "id": "01a2b80f-eaaf-7a22-a2bd-fc2eb68cd18f",
+  "cwd": "/home/me/project"
+ },
+ "agent_id": "ag1.177dcd4e429541a99bae1784d769c319",
+ "attempt_id": "at1.ccc484f70b6a4355b0937a9a38f72859",
+ "session_summary": "Title",
+ "created_at": "2026-12-27T15:13:00.597472230Z",
+ "updated_at": "2026-12-27T15:13:20.075725788Z",
+ "num_messages": 82,
+ "num_chat_messages": 49,
+ "current_model_id": "scripted-1",
+ "next_trace_turn": 11,
+ "chat_format_version": 1,
+ "git_root_dir": "/home/me/project/",
+ "request_id": "e9da952c-136c-4761-b594-8f906404dcf1",
+ "grok_home": "/home/me/.grok",
+ "last_active_at": "2026-12-27T15:13:20.043344371Z",
+ "generated_title": "Title",
+ "agent_name": "grok-build-plan",
+ "sandbox_profile": "off",
+ "last_turn_summary": "Hello there.",
+ "last_turn_summary_prompt_id": "e9da952c-136c-4761-b594-8f906404dcf1"
+}

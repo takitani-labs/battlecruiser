@@ -1,0 +1,36 @@
+{
+ "id": "session_8366444f-e37e-4696-a2d4-62ed16cafc43",
+ "version": 2,
+ "cwd": "/home/me/project",
+ "archived": false,
+ "agents": {
+  "main": {
+   "homedir": "/home/me/.kimi-code/sessions/wd_project_225df3094012/session_8366444f-e37e-4696-a2d4-62ed16cafc43/agents/main",
+   "type": "main"
+  },
+  "agent-0": {
+   "homedir": "/home/me/.kimi-code/sessions/wd_project_225df3094012/session_8366444f-e37e-4696-a2d4-62ed16cafc43/agents/agent-0",
+   "type": "sub",
+   "parentAgentId": "main",
+   "labels": {
+    "parentAgentId": "main",
+    "profileName": "coder"
+   }
+  }
+ },
+ "custom": {},
+ "clientKind": "acp",
+ "visibility": [
+  "acp"
+ ],
+ "title": "SCENE RUN please",
+ "titleKind": "replaceable",
+ "snapshot": {
+  "organizationInstructions": null
+ },
+ "lastPrompt": "SCENE HELLO again",
+ "lastTurnReason": "completed",
+ "createdAt": 1798384380114,
+ "updatedAt": 1798384395568,
+ "isCustomTitle": false
+}

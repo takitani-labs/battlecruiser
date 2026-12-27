@@ -129,14 +129,18 @@ fn old(file: &[u8]) -> Seen {
     let id = RequestId::nil().to_string();
     fs::write(folder.join(format!("{id}.jsonl")), file).unwrap();
     let homes = [person.path().join(".claude")];
-    let (_, told) = Claude.tell(&homes, None, &id).unwrap().unwrap();
+    let (_, told) = Claude.tell(&homes, &[], &id).unwrap().unwrap();
     let mut c = empty();
     c.call_as(
         1,
         Call::Continue {
+            engine: "test".into(),
             session: id.clone(),
         },
     );
+    let bc_engine::Telling::File(told) = told else {
+        panic!()
+    };
     let told = told.map(Result::unwrap).collect();
     c.all_of(&id, &["/one"], told);
     let mut seen = seen(&c, THREAD);

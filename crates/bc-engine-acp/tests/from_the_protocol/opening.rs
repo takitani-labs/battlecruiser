@@ -345,3 +345,97 @@ fn an_agent_that_waits_for_a_sign_in_is_given_up() {
         assert_eq!(begin(agent).raw(asks), [], "{agent}");
     }
 }
+
+fn copy(name: &str) -> Talk {
+    let mut talk = Talk::new(json!({"agent":name,"resume":"s","copy_of":"s"}));
+    talk.message(1);
+    talk.written();
+    talk
+}
+
+#[test]
+fn never_prompts_the_original_if_the_agent_can_copy() {
+    for name in ["kimi", "opencode", "antigravity", "grok"] {
+        if name != "grok" {
+            let mut talk = copy(name);
+            let events =
+                talk.hello(json!({"loadSession":true,"sessionCapabilities":{"resume":{}}}));
+            assert!(
+                matches!(&events[0],Event::TurnEnded(Outcome::Failed(Failure::Agent{message})) if message.contains("copy"))
+            );
+            assert!(talk.written().is_empty());
+        }
+        for answer in [json!({}), json!({"sessionId":"s","newSessionId":"s"})] {
+            let mut talk = copy(name);
+            talk.hello(json!({"loadSession":true,"sessionCapabilities":{"fork":{},"resume":{}}}));
+            assert_eq!(talk.written().len(), 1);
+            let events = talk.answer(answer);
+            assert!(
+                matches!(&events[0],Event::TurnEnded(Outcome::Failed(Failure::Agent{message})) if message.contains("new session id"))
+            );
+            assert_eq!(events[1], unread(1));
+            assert!(talk.written().is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_interrupt_during_a_fork_withdraws_the_prompt() {
+    let mut talk = copy("opencode");
+    talk.hello(json!({"sessionCapabilities":{"fork":{}}}));
+    assert_eq!(talk.told(Command::Interrupt), [unread(1)]);
+    talk.written();
+    talk.answer(json!({"sessionId":"new"}));
+    assert_eq!(talk.session.as_deref(), Some("new"));
+    assert!(talk.written().is_empty());
+    talk.message(2);
+    assert_eq!(talk.session.as_deref(), Some("new"));
+}
+
+#[test]
+fn a_missing_original_is_distinct_from_a_failed_fork() {
+    for (name, missing) in [
+        ("kimi", json!({"message":"Unknown sessionId"})),
+        ("antigravity", json!({"code":-32002})),
+        ("grok", json!({"code":-32603,"data":{"code":"not_found"}})),
+        (
+            "opencode",
+            json!({"code":-32602,"message":"Invalid params: session not found: ses_1"}),
+        ),
+    ] {
+        for (error, why) in [
+            (missing, Failure::NoSession),
+            (json!({"message":"busy"}), agent("busy")),
+        ] {
+            let mut talk = copy(name);
+            talk.hello(json!({"loadSession":true,"sessionCapabilities":{"fork":{}}}));
+            talk.written();
+            assert_eq!(talk.refuse(error), [ended(why), unread(1)]);
+            assert!(talk.written().is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_resume_answer_cannot_send_the_prompt_to_the_original() {
+    let mut talk = Talk::new(json!({"agent":"opencode","resume":"new","copy_of":"s"}));
+    talk.message(1);
+    talk.hello(json!({"sessionCapabilities":{"resume":{}}}));
+    assert_eq!(talk.written().last().unwrap()["method"], "session/resume");
+    talk.answer(json!({"sessionId":"s"}));
+    let prompt = talk.lines.last().unwrap();
+    assert_eq!(prompt["method"], "session/prompt");
+    assert_eq!(prompt["params"]["sessionId"], "new");
+    assert_eq!(talk.session.as_deref(), Some("new"));
+}
+
+#[test]
+fn muse_and_an_existing_copy_resume_directly() {
+    for (name, id) in [("muse", "s"), ("grok", "new"), ("kimi", "new")] {
+        let mut talk = Talk::new(json!({"agent":name,"resume":id,"copy_of":"s"}));
+        talk.hello(json!({"sessionCapabilities":{"resume":{},"fork":{}}}));
+        let line = talk.lines.last().unwrap();
+        assert_eq!(line["method"], "session/resume");
+        assert_eq!(line["params"]["sessionId"], id);
+    }
+}

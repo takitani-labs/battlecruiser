@@ -367,8 +367,7 @@ impl Shell {
             ),
             Dialog::Sessions(sessions, _sub) => (
                 sessions::WIDTH,
-                titled("bc/continue.svg", "Continue a session of Claude Code", cx)
-                    .child(sessions.clone()),
+                titled("bc/continue.svg", "Continue a session", cx).child(sessions.clone()),
             ),
             Dialog::Rename {
                 field: title,

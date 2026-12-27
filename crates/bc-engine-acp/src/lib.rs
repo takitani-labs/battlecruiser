@@ -7,6 +7,7 @@ mod diff;
 mod failure;
 mod launch;
 mod options;
+mod past;
 mod permission;
 mod protocol;
 mod tools;

@@ -13,7 +13,8 @@ pub struct Rules {
     pub streams: HashMap<Key, String>,
     /// The texts that ended. More can come after the turn.
     texts: HashMap<Key, String>,
-    running: HashSet<Key>,
+    pub running: HashSet<Key>,
+    pub telling: bool,
     background: usize,
     last: u64,
 }
@@ -32,7 +33,11 @@ impl Rules {
             Event::TurnEnded(_) => {
                 // An agent that cannot open the conversation begins no turn.
                 assert!(self.open || self.read == 0);
-                assert_eq!(self.running.len(), self.background);
+                if !self.telling {
+                    assert_eq!(self.running.len(), self.background);
+                } else {
+                    assert!(self.streams.is_empty());
+                }
                 self.open = false;
             }
             Event::Background(calls) => self.background = calls.len(),

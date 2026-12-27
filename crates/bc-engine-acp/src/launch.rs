@@ -1,13 +1,17 @@
-use crate::{agents::Agent, options::Setting, protocol::Wire};
+use crate::{
+    agents::{Agent, CopySession},
+    options::Setting,
+    protocol::{Replay, Wire},
+};
 use bc_engine::{
     Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program, rows::Paths,
     sign_in, var,
 };
 use bc_proto::Failure;
 use serde_json::Value;
-use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::{ffi::OsString, fs, io};
 
 pub(crate) struct Acp(pub &'static Agent);
 
@@ -38,6 +42,10 @@ impl Engine for Acp {
         false
     }
 
+    fn past(&self, homes: &[PathBuf]) -> Option<bc_engine::Listing> {
+        Some(self.0.store?.read(homes, None))
+    }
+
     fn accounts(&self, person: &Path) -> Vec<Found> {
         let agent = self.0;
         let mut homes: Vec<(String, PathBuf)> = agent
@@ -57,7 +65,7 @@ impl Engine for Acp {
         homes.push(("default".into(), person.join(agent.home)));
         homes
             .into_iter()
-            .filter(|(_, home)| agent.signed_in.iter().any(|at| holds(&home.join(at))))
+            .filter(|(_, home)| self.signed_in(home))
             .map(|(name, home)| Found { name, home })
             .collect()
     }
@@ -87,7 +95,68 @@ impl Engine for Acp {
         home.or_else(|| Some(program.var("HOME")?.join(agent.home)))
     }
 
+    fn copies(&self) -> bool {
+        self.0.copy != CopySession::Never
+    }
+
+    fn tell(
+        &self,
+        homes: &[PathBuf],
+        env: &[(OsString, OsString)],
+        id: &str,
+    ) -> io::Result<Option<(bc_engine::Past, bc_engine::Telling)>> {
+        let Some(store) = self.0.store else {
+            return Ok(None);
+        };
+        let Some(past) = store.find(homes, id)? else {
+            return Ok(None);
+        };
+        let Some(home) = past
+            .homes
+            .iter()
+            .find(|home| self.signed_in(home))
+            .or_else(|| past.homes.first())
+        else {
+            return Ok(None);
+        };
+        let spec = Spec {
+            home: home.clone(),
+            cwd: past.folder.clone().unwrap_or_default(),
+            resume: Some(past.id.clone()),
+            copy_of: None,
+            model: None,
+            effort: None,
+            first_model: None,
+            env: env.to_vec(),
+        };
+        let (launch, wire) = self.prepare(spec).map_err(|error| {
+            io::Error::other(match error {
+                Failure::NoProgram { path } => format!("There is nothing to run at {path}."),
+                _ => format!("{} could not start.", self.title()),
+            })
+        })?;
+        let replay = Replay::new(wire, past.last);
+        Ok(Some((
+            past,
+            bc_engine::Telling::Agent(launch, Box::new(replay)),
+        )))
+    }
+
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
+        let (launch, protocol) = self.prepare(spec)?;
+        Ok(Session {
+            launch,
+            protocol: Box::new(protocol),
+        })
+    }
+}
+
+impl Acp {
+    fn signed_in(&self, home: &Path) -> bool {
+        self.0.signed_in.iter().any(|at| holds(&home.join(at)))
+    }
+
+    fn prepare(&self, spec: Spec) -> Result<(Launch, Wire), Failure> {
         let agent = self.0;
         let person = var(&spec.env, "HOME").map(Path::new);
         let version = person
@@ -123,7 +192,21 @@ impl Engine for Acp {
         };
         let mode = agent.mode.map(|mode| Setting::Mode(mode.into()));
         let settings = mode.into_iter().chain(model).chain(effort).collect();
-        let protocol = Wire::new(agent, paths, login, spec.resume, settings);
+        let copy = spec
+            .resume
+            .as_ref()
+            .filter(|id| self.copies() && spec.copy_of.as_ref() == Some(id));
+        let source = copy.map(|id| {
+            if agent.copy == CopySession::Grok
+                && let Some(store) = agent.store
+                && let Ok(Some(past)) = store.find(std::slice::from_ref(&spec.home), id)
+                && let Some(folder) = past.folder
+            {
+                return folder;
+            }
+            spec.cwd.clone()
+        });
+        let protocol = Wire::new(agent, paths, login, spec.resume, settings, source);
 
         let folders = person.into_iter().chain(spec.cwd.ancestors());
         let settings = folders.flat_map(|folder| agent.settings.iter().map(|at| folder.join(at)));
@@ -137,15 +220,15 @@ impl Engine for Acp {
             env.push((name.into(), spec.home.into_os_string()));
         }
         env.extend(agent.env.iter().map(|(k, v)| (k.into(), v.into())));
-        Ok(Session {
-            launch: Launch {
+        Ok((
+            Launch {
                 program,
                 args: agent.args.iter().map(Into::into).collect(),
                 cwd: spec.cwd,
                 env,
             },
-            protocol: Box::new(protocol),
-        })
+            protocol,
+        ))
     }
 }
 

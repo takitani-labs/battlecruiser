@@ -824,7 +824,10 @@ fn older_turns_of_another_account_move_nothing_in_sight(cx: &mut TestAppContext)
 fn older_turns_can_begin_what_the_agent_does_by_itself(cx: &mut TestAppContext) {
     let own = |first| {
         let mut page = short_turns(first, 1);
-        page.turns.iter_mut().for_each(|turn| turn.by_agent = true);
+        for turn in &mut page.turns {
+            turn.by_agent = true;
+            turn.at = 1;
+        }
         page.items
             .retain(|item| matches!(item.content, Content::Text(_)));
         page

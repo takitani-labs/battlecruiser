@@ -59,7 +59,7 @@ pub enum Input {
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
     /// Of the session that somebody continues.
-    Past(String, past::News),
+    Past(past::Which, past::News),
     Tick,
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
@@ -106,8 +106,8 @@ pub enum Out {
     Recent(Token, Homes),
     SignIn(Token, Account),
     /// Of these accounts, without those that threads have.
-    Sessions(Token, Vec<Account>, HashSet<String>),
-    Continue(String, Vec<Account>),
+    Sessions(Token, Vec<Account>, HashSet<past::Which>, Vec<String>),
+    Continue(past::Which, Vec<Account>),
     /// For the next part of a session. Whoever waited while this one was stored comes first.
     Room(oneshot::Sender<()>),
     Add(Token, String),
@@ -165,7 +165,7 @@ pub struct Core {
     clients: HashMap<Client, ClientState>,
     active: HashMap<ThreadId, Run>,
     starting: HashMap<RequestId, worktree::Starting>,
-    arriving: HashMap<String, past::Arriving>,
+    arriving: HashMap<past::Which, past::Arriving>,
     next: i64,
     reserved: i64,
     now: Millis,

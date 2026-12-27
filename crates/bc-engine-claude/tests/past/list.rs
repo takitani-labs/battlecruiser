@@ -41,7 +41,7 @@ impl Person {
     }
 
     fn list(&self) -> Vec<Past> {
-        Claude.past(&self.homes())
+        Claude.past(&self.homes()).unwrap().sessions
     }
 }
 
@@ -56,6 +56,20 @@ fn talk() -> Rows {
     rows.user("u1", "", "first words\nand more")
         .agent("a1", "u1", "ONE");
     rows
+}
+
+#[test]
+fn a_missing_session_is_skipped_but_a_link_loop_is_reported() {
+    let person = Person::new();
+    let folder = person.path(DEMO);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{}.jsonl", id(1)));
+    symlink(&path, &path).unwrap();
+    symlink("gone", folder.join(format!("{}.jsonl", id(2)))).unwrap();
+    let list = Claude.past(&person.homes()).unwrap();
+    assert!(list.sessions.is_empty());
+    assert_eq!(list.errors.len(), 1);
+    assert!(list.errors[0].contains(&id(1)));
 }
 
 #[test]
@@ -145,7 +159,7 @@ fn of_two_files_with_one_id_the_newest_is_the_session() {
         let list = person.list();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].title, folders[newest]);
-        let told = Claude.tell(&person.homes(), None, &id(1)).unwrap();
+        let told = Claude.tell(&person.homes(), &[], &id(1)).unwrap();
         assert_eq!(told.unwrap().0, list[0]);
     }
 }
@@ -157,12 +171,12 @@ fn only_the_homes_that_were_named_are_read() {
     person.write(".claude-profiles/other/projects/-p", 2, &talk().bytes());
     let work = [person.path(".claude-profiles/work")];
     let ids = |homes: &[PathBuf]| -> Vec<_> {
-        let past = Claude.past(homes).into_iter();
+        let past = Claude.past(homes).unwrap().sessions.into_iter();
         past.map(|p| (p.id, p.homes)).collect()
     };
     assert_eq!(ids(&work), [(id(1), work.to_vec())]);
     assert_eq!(ids(&[]), []);
-    let tell = |n| Claude.tell(&work, None, &id(n)).unwrap();
+    let tell = |n| Claude.tell(&work, &[], &id(n)).unwrap();
     assert!(tell(1).is_some() && tell(2).is_none());
 }
 
@@ -358,9 +372,12 @@ fn a_session_is_found_by_its_id_and_nothing_else_is() {
     let person = Person::new();
     person.write(DEMO, 1, &talk().bytes());
     person.write(".claude/projects", 2, &talk().bytes());
-    let tell = |id: &str| Claude.tell(&person.homes(), None, id).unwrap();
+    let tell = |id: &str| Claude.tell(&person.homes(), &[], id).unwrap();
     let (past, told) = tell(&id(1)).unwrap();
     assert_eq!(past, person.list()[0]);
+    let bc_engine::Telling::File(told) = told else {
+        panic!()
+    };
     assert_eq!(told.count(), 5);
     let path = format!("../-home-dev-demo/{}", id(1));
     for id in [

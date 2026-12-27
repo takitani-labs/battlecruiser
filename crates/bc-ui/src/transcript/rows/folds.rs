@@ -30,14 +30,9 @@ impl Model {
         }
         let told = items.iter().any(|i| !notice(i));
         let mut items: Vec<_> = items.iter().filter(|i| !empty(i)).collect();
-        // An agent can say something before it has read the message.
-        let before = items.iter().take_while(|i| notice(i)).count();
-        if !turn.by_agent
-            && items
-                .get(before)
-                .is_some_and(|i| matches!(i.content, Content::User(_)))
-        {
-            for item in items.drain(..=before) {
+        let before = items.iter().take_while(|i| notice(i) || message(i)).count();
+        if !turn.by_agent && items[..before].iter().any(|i| message(i)) {
+            for item in items.drain(..before) {
                 self.item(item, rows);
             }
         }
@@ -57,10 +52,10 @@ impl Model {
             .count();
         let mut folded = false;
         if let Some(end) = &turn.end {
-            let label = match end.outcome {
-                Outcome::Completed => "Worked for",
-                Outcome::Stopped => "Stopped after",
-                Outcome::Failed(_) => "Failed after",
+            let (label, when) = match end.outcome {
+                Outcome::Completed => ("Worked", "for"),
+                Outcome::Stopped => ("Stopped", "after"),
+                Outcome::Failed(_) => ("Failed", "after"),
             };
             let completed = matches!(end.outcome, Outcome::Completed);
             let work = answers.len() > 1
@@ -72,7 +67,13 @@ impl Model {
                     _ => false,
                 });
             let key = Key::Work(id);
-            let duration = || format!("{label} {}", took(end.at.saturating_sub(turn.at))).into();
+            let duration = || {
+                if turn.at == 0 || end.at == 0 {
+                    label.into()
+                } else {
+                    format!("{label} {when} {}", took(end.at.saturating_sub(turn.at))).into()
+                }
+            };
             if work {
                 let pictures = items.iter().map(|i| looks(i).count()).sum::<usize>();
                 let detail = [(calls, "call"), (pictures, "picture")]
@@ -139,7 +140,9 @@ impl Model {
         }
         if let Some(end) = &turn.end {
             let failure = matches!(end.outcome, Outcome::Failed(_));
-            if answer.is_some() || !failure {
+            if answer.is_some()
+                || (!failure && (end.at != 0 || (self.multiple && turn.account.is_some())))
+            {
                 rows.push(Row {
                     key: Key::Footer(id),
                     kind: Kind::Footer {
@@ -164,7 +167,7 @@ impl Model {
                     failure,
                     sign_in,
                     [agent, name, had],
-                    end.at.saturating_sub(turn.at),
+                    (turn.at != 0 && end.at != 0).then(|| end.at.saturating_sub(turn.at)),
                     now,
                     n + 1 == page.turns.len(),
                     told,
@@ -226,12 +229,16 @@ fn goes_on(page: &Page, n: usize) -> bool {
         ..page.items.partition_point(|i| i.id.0 < turn.id.0);
     before.by_agent
         && matches!(&before.end, Some(End { at, outcome: Outcome::Completed })
-            if turn.at.saturating_sub(*at) < 60_000)
+            if turn.at != 0 && *at != 0 && turn.at.saturating_sub(*at) < 60_000)
         && !(page.items[between].iter()).any(|i| matches!(i.content, Content::User(_)))
 }
 
 fn empty(item: &Item) -> bool {
     matches!(&item.content,Content::Thinking(text)|Content::Text(text) if text.trim().is_empty())
+}
+
+fn message(item: &Item) -> bool {
+    matches!(item.content, Content::User(_))
 }
 
 fn notice(item: &Item) -> bool {

@@ -5,6 +5,10 @@ mod common;
 mod golden;
 #[path = "replay/rules.rs"]
 mod rules;
+#[path = "common/store.rs"]
+mod store;
+#[path = "replay/told.rs"]
+mod told;
 
 use bc_engine::{Command, Cx, Event, Image};
 use bc_proto::Answer;
@@ -201,6 +205,7 @@ fn an_odd_value_in_any_place_breaks_no_rule() {
         dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         (dice >> 33) as usize % sides
     };
+    told::odd(&odd, &mut roll);
     for name in fixtures() {
         let recording = fs::read_to_string(format!("tests/fixtures/{name}.ndjson")).unwrap();
         let records = recording.lines().map(serde_json::from_str::<Value>);

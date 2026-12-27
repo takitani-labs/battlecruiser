@@ -20,7 +20,7 @@ impl Grid {
             Some(None) => ("The agent went on by itself", true),
             None => ("Before the first message", true),
         };
-        let at = heading.as_ref().map(|turn| {
+        let at = heading.as_ref().filter(|turn| turn.at != 0).map(|turn| {
             div()
                 .flex_none()
                 .t12()
@@ -102,13 +102,15 @@ impl Grid {
                             .text_color(p.text_2)
                             .children(sign)
                             .children(whose.map(|title| div().cut().flex_1().child(title)))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .figures()
-                                    .text_color(p.text_3)
-                                    .child(clock(place.at, now())),
-                            ),
+                            .when(place.at != 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .figures()
+                                        .text_color(p.text_3)
+                                        .child(clock(place.at, now())),
+                                )
+                            }),
                     ),
             );
         Some(tile)

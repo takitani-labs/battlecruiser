@@ -8,11 +8,16 @@ const THREAD: ThreadId = ThreadId(1);
 
 /// `A` and `B` can go on with it.
 fn found(homes: &[&str]) -> News {
-    News::Found(Found {
+    News::Found(details(homes), oneshot::channel().0)
+}
+
+fn details(homes: &[&str]) -> Found {
+    Found {
+        copies: true,
         folder: ("/p".into(), "p".into()),
         title: "Fix the importer".into(),
         homes: homes.iter().map(Into::into).collect(),
-    })
+    }
 }
 
 fn told(events: Vec<(Millis, Event)>) -> News {
@@ -65,7 +70,7 @@ fn conversation() -> Vec<(Millis, Event)> {
 
 impl Core {
     fn hear(&mut self, session: &str, news: News) -> Vec<Out> {
-        self.apply(Input::Past(session.into(), news))
+        self.apply(Input::Past(("test".into(), session.into()), news))
     }
 
     /// Everything that is there of `session`, and the answer to who asked for it.
@@ -81,10 +86,11 @@ impl Core {
         let out = self.call_as(
             1,
             Call::Continue {
+                engine: "test".into(),
                 session: session.clone(),
             },
         );
-        assert!(matches!(&out[..], [Out::Continue(asked, _)] if *asked == session));
+        assert!(matches!(&out[..], [Out::Continue(asked, _)] if asked.1 == session));
         let out = self.all_of(&session, &["/one", "/two"], conversation());
         let Reply::Thread(thread) = reply(out, 1).unwrap() else {
             panic!();
@@ -94,7 +100,7 @@ impl Core {
 
     fn taken(&mut self) -> Vec<String> {
         match &self.call_as(1, Call::Sessions)[..] {
-            [Out::Sessions(_, _, taken)] => taken.iter().cloned().collect(),
+            [Out::Sessions(_, _, taken, _)] => taken.iter().map(|s| s.1.clone()).collect(),
             _ => panic!(),
         }
     }
@@ -229,6 +235,7 @@ fn the_first_message_takes_a_copy_and_the_later_ones_go_on_with_that() {
 fn a_session_goes_into_one_thread_until_that_has_its_own_copy() {
     let mut c = empty();
     let session = || Call::Continue {
+        engine: "test".into(),
         session: "old".into(),
     };
     assert_eq!(c.call_as(1, session()).len(), 1);
@@ -288,6 +295,7 @@ fn a_session_can_be_continued_again_when_its_thread_went_to_another_agent() {
     assert_eq!(c.current().live.sessions, [other, A]);
 
     let session = || Call::Continue {
+        engine: "test".into(),
         session: "old".into(),
     };
     c.call_as(1, session());
@@ -324,16 +332,26 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
     c.ok(Call::Watch);
     let before = c.rows();
     let session = "old".to_owned();
-    c.call_as(1, Call::Continue { session });
-    let folder = ("/new".into(), "new".into());
-    let mut out = c.hear(
-        "old",
-        News::Found(Found {
-            folder,
-            title: String::new(),
-            homes: vec!["/one".into()],
-        }),
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
     );
+    let folder = ("/new".into(), "new".into());
+    let (more, room) = oneshot::channel();
+    let found = Found {
+        folder,
+        title: String::new(),
+        ..details(&["/one"])
+    };
+    let mut out = c.hear("old", News::Found(found, more));
+    let Some(Out::Room(more)) = out.pop() else {
+        panic!()
+    };
+    more.send(()).unwrap();
+    room.blocking_recv().unwrap();
     let part = Event::Item {
         key: Key(1),
         parent: None,
@@ -399,7 +417,13 @@ fn while_a_session_arrives_its_reader_brings_the_log_into_the_database() {
     for (id, over) in ends {
         assert_eq!(pages(&c), 1000);
         let session = id.to_owned();
-        c.call_as(1, Call::Continue { session });
+        c.call_as(
+            1,
+            Call::Continue {
+                engine: "test".into(),
+                session,
+            },
+        );
         c.hear(id, found(&["/one"]));
         c.hear(id, told(conversation()));
         assert_eq!(pages(&c), 0);
@@ -417,7 +441,13 @@ fn half_a_thread_is_not_the_newest_one_of_its_project() {
     c.exit();
     c.ok(Call::Watch);
     let session = "old".to_owned();
-    c.call_as(1, Call::Continue { session });
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
+    );
     c.hear("old", found(&["/one"]));
     // The next thread starts with what the newest one has.
     let out = c.call_as(1, configure(B));
@@ -432,12 +462,19 @@ fn half_a_thread_is_not_the_newest_one_of_its_project() {
 fn a_thread_has_a_title_also_when_its_session_has_none() {
     let mut c = empty();
     let session = "old".to_owned();
-    c.call_as(1, Call::Continue { session });
-    let News::Found(found) = found(&["/one"]) else {
-        panic!()
-    };
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
+    );
+    let found = details(&["/one"]);
     let title = "\n ".into();
-    c.hear("old", News::Found(Found { title, ..found }));
+    c.hear(
+        "old",
+        News::Found(Found { title, ..found }, oneshot::channel().0),
+    );
     c.hear("old", told(conversation()));
     c.hear("old", News::Over(Ok(())));
     assert_eq!(c.shell().threads[0].title, "Continued session");
@@ -447,7 +484,13 @@ fn a_thread_has_a_title_also_when_its_session_has_none() {
 fn whatever_was_running_or_open_is_not_any_more() {
     let mut c = empty();
     let session = "old".to_owned();
-    c.call_as(1, Call::Continue { session });
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
+    );
     let events = vec![
         (10, begin()),
         (11, item(1, None, Status::Running, call(ToolKind::Agent))),
@@ -513,7 +556,13 @@ fn it_runs_on_the_account_of_the_project_if_that_can_open_it() {
             worktree: false,
         });
         let session = "old".to_owned();
-        c.call_as(2, Call::Continue { session });
+        c.call_as(
+            2,
+            Call::Continue {
+                engine: "test".into(),
+                session,
+            },
+        );
         let out = c.all_of("old", homes, conversation());
         let thread = match reply(out, 2) {
             Ok(Reply::Thread(thread)) => thread,
@@ -564,7 +613,13 @@ fn an_account_without_the_session_says_so_and_the_first_one_still_has_it() {
 fn an_old_turn_says_nothing_about_an_account() {
     let mut c = empty();
     let session = "old".to_owned();
-    c.call_as(1, Call::Continue { session });
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
+    );
     let limit = Failure::Limit {
         name: "5-hour limit".into(),
         until: Some(i64::MAX),
@@ -594,6 +649,7 @@ fn an_old_turn_says_nothing_about_an_account() {
 fn a_session_that_cannot_be_read_leaves_no_thread() {
     let mut c = empty();
     let session = || Call::Continue {
+        engine: "test".into(),
         session: "old".into(),
     };
     let no = || CallError {
@@ -610,6 +666,7 @@ fn a_session_that_cannot_be_read_leaves_no_thread() {
     c.call_as(
         1,
         Call::Continue {
+            engine: "test".into(),
             session: "two".into(),
         },
     );
@@ -633,8 +690,15 @@ fn only_accounts_that_were_chosen_are_read_and_only_one_in_use_goes_on() {
     let read = |c: &mut Core| {
         let session = "old".to_owned();
         let sessions = c.call_as(1, Call::Sessions);
-        let pick = c.call_as(1, Call::Continue { session });
-        let ([Out::Sessions(_, listed, _)], [Out::Continue(_, read)]) = (&sessions[..], &pick[..])
+        let pick = c.call_as(
+            1,
+            Call::Continue {
+                engine: "test".into(),
+                session,
+            },
+        );
+        let ([Out::Sessions(_, listed, _, _)], [Out::Continue(_, read)]) =
+            (&sessions[..], &pick[..])
         else {
             panic!();
         };
@@ -643,7 +707,9 @@ fn only_accounts_that_were_chosen_are_read_and_only_one_in_use_goes_on() {
     };
     let one = |present| ("one".to_owned(), present);
     let refused = |c: &mut Core, homes: &[&str]| {
-        let out = c.all_of("old", homes, conversation());
+        let (more, mut room) = oneshot::channel();
+        let out = c.hear("old", News::Found(details(homes), more));
+        assert_eq!(room.try_recv(), Err(oneshot::error::TryRecvError::Closed));
         let error = reply(out, 1).unwrap_err();
         let why = "None of your accounts can open this session.";
         assert_eq!((error.code, &*error.message), (ErrorCode::NotFound, why));
@@ -678,6 +744,7 @@ fn next(mut c: Core) -> Core {
 fn a_session_that_is_read_comes_to_its_end_before_the_daemon_does() {
     let mut c = empty();
     let session = || Call::Continue {
+        engine: "test".into(),
         session: "old".into(),
     };
     c.call_as(1, session());
@@ -706,6 +773,7 @@ fn a_daemon_that_waited_long_enough_says_so_and_the_next_one_has_no_half() {
     for end in ends {
         let mut c = empty();
         let session = || Call::Continue {
+            engine: "test".into(),
             session: "old".into(),
         };
         c.call_as(1, session());

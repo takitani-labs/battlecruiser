@@ -17,7 +17,10 @@ fn reloaded(program: &Path) -> Option<(Home, ThreadId)> {
     let mut w = launch(&mut home);
     let mut other = home.window();
     shell(&mut other);
-    w.request(Call::Continue { session: ID.into() });
+    w.request(Call::Continue {
+        engine: "claude".into(),
+        session: ID.into(),
+    });
     until(WAIT, || {
         matches!(other.message(), ServerMsg::Project(_)).then_some(())
     });

@@ -30,7 +30,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Add project", &AddProject);
     check("Choose accounts", &ChooseAccounts);
     check("Use the chosen accounts", &UseAccounts);
-    check("Continue a session of Claude Code", &ContinueSession);
+    check("Continue a session", &ContinueSession);
     check("Filter threads", &FilterThreads);
     check("Show or hide the sidebar", &ToggleSidebar);
     check("Next thread", &NextThread);

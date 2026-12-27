@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
+mod replay;
 mod turn;
+pub(crate) use replay::Replay;
 
 const VERSION: u64 = 1;
 
@@ -29,6 +31,9 @@ pub(crate) struct Wire {
     login: String,
     /// The conversation. Until it is open, the one to open.
     session: Option<String>,
+    /// The folder of the session to copy. None when the thread goes on in the session itself.
+    #[serde(default)]
+    source: Option<std::path::PathBuf>,
     named: bool,
     settings: Vec<Setting>,
     /// Those that are still to be made.
@@ -57,6 +62,7 @@ pub(crate) struct Wire {
 #[derive(Serialize, Deserialize)]
 enum Step {
     Hello,
+    Fork,
     Open,
     Setting(Setting),
     /// The message is there for an agent that may not take it at once.
@@ -126,12 +132,14 @@ impl Wire {
         login: String,
         session: Option<String>,
         settings: Vec<Setting>,
+        source: Option<std::path::PathBuf>,
     ) -> Self {
         Self {
             agent,
             paths,
             login,
             session,
+            source,
             named: false,
             settings,
             unset: VecDeque::new(),
@@ -165,6 +173,30 @@ impl Wire {
     fn answered(&mut self, answer: Result<&Value, &Value>, cx: &mut Cx) {
         match (std::mem::replace(&mut self.step, Step::Idle), answer) {
             (Step::Hello, Ok(hello)) => self.hello(hello, cx),
+            (Step::Fork, Ok(answer)) => {
+                let grok = self.agent.copy == agents::CopySession::Grok;
+                let field = if grok { "newSessionId" } else { "sessionId" };
+                let Some(id) =
+                    nonempty(&answer[field]).filter(|id| Some(*id) != self.session.as_deref())
+                else {
+                    return self.cannot_copy("did not give the copy a new session id", cx);
+                };
+                self.session = Some(id.into());
+                self.name(cx);
+                if grok {
+                    self.reopen("session/resume", cx);
+                } else {
+                    self.opened(answer, cx);
+                }
+            }
+            (Step::Fork, Err(error)) => {
+                let why = if failure::no_session(self.agent, error) {
+                    Failure::NoSession
+                } else {
+                    failure(self.agent, &self.login, error)
+                };
+                self.give_up(why, cx);
+            }
             (Step::Open, Ok(session)) => self.opened(session, cx),
             (Step::Hello, Err(error)) => {
                 self.give_up(failure(self.agent, &self.login, error), cx);
@@ -216,6 +248,14 @@ impl Wire {
         }
     }
 
+    fn cannot_copy(&mut self, why: &str, cx: &mut Cx) {
+        let message = format!(
+            "{} {why}. The original session was left as it was.",
+            self.agent.title
+        );
+        self.give_up(Failure::Agent { message }, cx);
+    }
+
     fn hello(&mut self, hello: &Value, cx: &mut Cx) {
         if hello["protocolVersion"] != VERSION {
             let title = self.agent.title;
@@ -231,6 +271,17 @@ impl Wire {
         if self.session.is_none() {
             let params = json!({"cwd":self.paths.cwd.to_string_lossy(),"mcpServers":[]});
             self.send(Step::Open, "session/new", &params, cx);
+        } else if let Some(source) = &self.source {
+            let cwd = self.paths.cwd.to_string_lossy();
+            if self.agent.copy == agents::CopySession::Grok {
+                let params = json!({"sourceSessionId":self.session,"sourceCwd":source.to_string_lossy(),"newCwd":cwd});
+                self.send(Step::Fork, "_x.ai/session/fork", &params, cx);
+            } else if sessions["fork"].is_object() {
+                let params = json!({"sessionId":self.session,"cwd":cwd,"mcpServers":[]});
+                self.send(Step::Fork, "session/fork", &params, cx);
+            } else {
+                self.cannot_copy("did not offer to copy a session", cx);
+            }
         } else if sessions["resume"].is_object() {
             self.reopen("session/resume", cx);
         } else if std::mem::take(&mut self.load) {
@@ -250,19 +301,17 @@ impl Wire {
     fn opened(&mut self, answer: &Value, cx: &mut Cx) {
         self.offer = Offer::read(answer);
         let models = if self.session.is_none() {
+            let Some(id) = nonempty(&answer["sessionId"]) else {
+                let message = format!("{} did not open a conversation.", self.agent.title);
+                return self.give_up(Failure::Agent { message }, cx);
+            };
+            self.session = Some(id.into());
             let models = self.offer.models(self.agent.efforts);
             (!models.is_empty()).then_some(Event::Models(models))
         } else {
             // It runs on what it was set to, so nothing says which model comes first.
             self.offer.model().map(Event::Model)
         };
-        if let Some(id) = nonempty(&answer["sessionId"]) {
-            self.session = Some(id.into());
-        }
-        if self.session.is_none() {
-            let message = format!("{} did not open a conversation.", self.agent.title);
-            return self.give_up(Failure::Agent { message }, cx);
-        }
         cx.events.extend(models);
         self.unset = self.settings.iter().cloned().collect();
         self.settle(cx);

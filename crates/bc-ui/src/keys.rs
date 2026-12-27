@@ -429,7 +429,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+N", "New thread"),
             ("Ctrl+Shift+N", "Choose a project"),
             ("Ctrl+O", "Add project"),
-            ("Ctrl+Shift+O", "Continue a session of Claude Code"),
+            ("Ctrl+Shift+O", "Continue a session"),
             ("Ctrl+K", "Filter threads"),
             ("Ctrl+B", "Show or hide the sidebar"),
             ("Ctrl+Tab", "Next thread"),

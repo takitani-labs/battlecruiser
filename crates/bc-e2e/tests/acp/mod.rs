@@ -3,6 +3,7 @@ use bc_proto::*;
 use serde_json::Value;
 use std::{fs, os::unix::fs::symlink};
 
+mod past;
 mod subagents;
 
 const STAND_IN: &str = env!("CARGO_BIN_EXE_fake-acp");

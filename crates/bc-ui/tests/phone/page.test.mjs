@@ -474,7 +474,7 @@ test("an answer of any number of blocks is drawn", () => {
 test("a kind that the page does not know is a quiet line, and all around it stays", async () => {
   const id = 2900;
   change({
-    turns: [{ id, account: 1, by_agent: false, at: 0, end: { at: 5000, outcome: { put_aside: {} } } }],
+    turns: [{ id, account: 1, by_agent: false, at: 1, end: { at: 5001, outcome: { put_aside: {} } } }],
     items: [
       item(id + 1, id, { image_made: { id: "x" } }),
       item(id + 2, id, "pause"),
@@ -505,6 +505,16 @@ test("only a turn that an account ran names one", async () => {
   const lines = $("rows").children.map(({ textContent }) => textContent);
   const below = (text) => lines[lines.indexOf(text) + 1].split(", ")[1];
   assert.deepEqual([below("Before"), below("After")], [undefined, "personal"]);
+});
+
+test("an unknown time leaves no date or separator before the account", async () => {
+  const id = 2940;
+  change({ turns: [{ id, account: 1, by_agent: false, at: 0, end: { at: 0, outcome: "completed" } }],
+    items: [item(id + 1, id, tool("Untimed"), { at: 0, ended: 5000 }), item(id + 2, id, { text: "No clock" })] });
+  await until(() => $("rows").find("div.answer", "No clock"));
+  const lines = $("rows").children.map(({ textContent }) => textContent);
+  assert.equal(lines[lines.indexOf("No clock") + 1], "personal");
+  assert.match(lines[lines.indexOf("No clock") - 1], /^Worked(?! for)/);
 });
 
 test("a message goes out once, and is here until then", async () => {

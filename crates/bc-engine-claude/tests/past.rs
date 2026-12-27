@@ -140,8 +140,13 @@ fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{ID}.jsonl")), file).unwrap();
     let homes = [person.path().join(".claude")];
-    let told = Claude.tell(&homes, None, ID).unwrap();
-    before_the_end(told.map_or(vec![], |(_, told)| told.map(Result::unwrap).collect()))
+    let told = Claude.tell(&homes, &[], ID).unwrap();
+    before_the_end(told.map_or(vec![], |(_, told)| {
+        let bc_engine::Telling::File(told) = told else {
+            panic!()
+        };
+        told.map(Result::unwrap).collect()
+    }))
 }
 
 /// What is told of the file, without the last words, which say that it goes on somewhere else.
@@ -470,9 +475,12 @@ fn a_file_that_gets_shorter_while_it_is_read_is_an_error_and_not_the_end() {
     let path = folder.join(format!("{ID}.jsonl"));
     fs::write(&path, rows.bytes()).unwrap();
     let homes = [person.path().join(".claude")];
-    let (_, told) = Claude.tell(&homes, None, ID).unwrap().unwrap();
+    let (_, told) = Claude.tell(&homes, &[], ID).unwrap().unwrap();
     let file = fs::File::options().write(true).open(&path).unwrap();
     file.set_len(rows.bytes().len() as u64 - 1).unwrap();
+    let bc_engine::Telling::File(told) = told else {
+        panic!()
+    };
     let told: Vec<_> = told.collect();
     let (error, before) = told.split_last().unwrap();
     assert_eq!(
@@ -701,7 +709,8 @@ fn a_row_that_is_on_its_way_into_the_file_is_not_read_as_two_broken_halves() {
             scope.spawn(|| {
                 while Instant::now() < end {
                     // One that is gone by now, or was not there yet, is not what this is about.
-                    let Ok(Some((_, told))) = Claude.tell(&homes, None, &id(grows.load(SeqCst)))
+                    let Ok(Some((_, bc_engine::Telling::File(told)))) =
+                        Claude.tell(&homes, &[], &id(grows.load(SeqCst)))
                     else {
                         std::thread::yield_now();
                         continue;

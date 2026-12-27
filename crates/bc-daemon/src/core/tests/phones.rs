@@ -500,7 +500,10 @@ fn a_phone_sees_the_call_of_a_subagent_and_not_what_was_done_in_it() {
     for call in [
         Call::Changes { thread },
         Call::Sessions,
-        Call::Continue { session },
+        Call::Continue {
+            engine: "test".into(),
+            session,
+        },
     ] {
         assert_eq!(ask(&mut c, call).unwrap_err().code, ErrorCode::Denied);
     }

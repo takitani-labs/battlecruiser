@@ -62,7 +62,12 @@ impl Shot {
     /// When it came, and its sizes. `real` is what the decoder found.
     pub fn facts(&self, real: Option<(u32, u32)>, now: Millis) -> Vec<String> {
         let mut facts = vec![];
-        facts.extend(self.place.as_ref().map(|place| clock(place.at, now)));
+        facts.extend(
+            self.place
+                .as_ref()
+                .filter(|place| place.at != 0)
+                .map(|place| clock(place.at, now)),
+        );
         if let Ok(picture) = &self.look.kept {
             let (width, height) = real.unwrap_or((picture.width, picture.height));
             if width > 0 && height > 0 {

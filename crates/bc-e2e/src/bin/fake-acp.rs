@@ -15,6 +15,12 @@ fn main() -> Result<()> {
         program.with_extension("cwd"),
         cwd.to_str().context("invalid working directory")?,
     )?;
+    if name == "silent" {
+        fs::write("silent.pid", std::process::id().to_string())?;
+        loop {
+            std::thread::park();
+        }
+    }
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../bc-engine-acp/tests/fixtures")
         .join(format!("{name}.ndjson"));
@@ -46,6 +52,11 @@ fn main() -> Result<()> {
         } else if let Some(line) = record["err"].as_str() {
             writeln!(io::stderr(), "{line}")?;
         } else if record.get("exit").is_some() {
+            if name.starts_with("../told/") {
+                for line in input {
+                    writeln!(told, "{}", line?)?;
+                }
+            }
             return Ok(());
         }
     }

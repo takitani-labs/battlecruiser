@@ -1,0 +1,67 @@
+0 TurnStarted { by_agent: false }
+0 #1 Done User(Prompt { text: "SCENE RUN please", pictures: [] })
+0 #2 Running Thinking("I should count the lines.")
+0 #2 Done Thinking("I should count the lines.")
+0 #3 Running Text("I count the lines first.")
+0 #3 Done Text("I count the lines first.")
+0 #4 Done run_command Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "Command exited with code 0.\n\nCommand output:\n3 notes.txt\n"
+0 #5 Running Text("It has 3 lines.")
+0 #5 Done Text("It has 3 lines.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #6 Done User(Prompt { text: "SCENE EDIT please", pictures: [] })
+0 #7 Done read_file Read "Read notes.txt" "" "" | Plain "Showing lines 1-3 of 3\nalpha\nbeta\ngamma"
+0 #8 Done edit_file Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+0 #9 Running Text("I changed `beta` to `BETA`.")
+0 #9 Done Text("I changed `beta` to `BETA`.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #10 Done User(Prompt { text: "SCENE FAIL please", pictures: [] })
+0 #11 Failed run_command Command "Look at the notes" "echo no such thing >&2; exit 3" "exit 3" | Command "echo no such thing >&2; exit 3" | Output "Command exited with code 3.\n\nCommand output:\nno such thing\n"
+0 #12 Running Text("That failed.")
+0 #12 Done Text("That failed.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #13 Done User(Prompt { text: "SCENE PLAN please", pictures: [] })
+0 #14 Done update_steps Other "Run update_steps" "" "" | Plain "{\n  \"steps\": [\n    {\n      \"status\": \"in_progress\",\n      \"title\": \"Read the notes\"\n    },\n    {\n      \"status\": \"pending\",\n      \"title\": \"Change them\"\n    },\n    {\n      \"status\": \"pending\",\n      \"title\": \"Check the result\"\n    }\n  ]\n}"
+0 #15 Done update_steps Other "Run update_steps" "" "" | Plain "{\n  \"steps\": [\n    {\n      \"status\": \"done\",\n      \"title\": \"Read the notes\"\n    },\n    {\n      \"status\": \"in_progress\",\n      \"title\": \"Change them\"\n    },\n    {\n      \"status\": \"pending\",\n      \"title\": \"Check the result\"\n    }\n  ]\n}"
+0 #16 Done update_steps Other "Run update_steps" "" "" | Plain "{\n  \"steps\": [\n    {\n      \"status\": \"done\",\n      \"title\": \"Read the notes\"\n    },\n    {\n      \"status\": \"done\",\n      \"title\": \"Change them\"\n    },\n    {\n      \"status\": \"done\",\n      \"title\": \"Check the result\"\n    }\n  ]\n}"
+0 #17 Running Text("All done.")
+0 #17 Done Text("All done.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #18 Done User(Prompt { text: "SCENE SUB please", pictures: [] })
+0 #19 Done invoke_subagent Agent "Agent: Count the lines" "self" "" | Markdown "SCENE RUN please"
+0 #20 Running Text("The helper is done.")
+0 #20 Done Text("The helper is done.")
+0 #21 Running Text("The helper is done.")
+0 #21 Done Text("The helper is done.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #22 Done User(Prompt { text: "SCENE PICTURE what is it", pictures: [] })
+0 #23 Running Text("I see one picture.")
+0 #23 Done Text("I see one picture.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #24 Done User(Prompt { text: "SCENE BACK please", pictures: [] })
+0 #25 Done run_command Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished" | Output "Duration: 5s\nCommand exited with code 0.\n\nCommand output:\nfinished\n"
+0 #26 Running Text("It runs in the background.")
+0 #26 Done Text("It runs in the background.")
+0 #27 Running Text("It runs in the background.")
+0 #27 Done Text("It runs in the background.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #28 Done User(Prompt { text: "SCENE SLOW please", pictures: [] })
+0 #29 Running Text("This takes a while.")
+0 #29 Done Text("This takes a while.")
+0 #30 Failed run_command Command "Sleep" "sleep 20; echo slept" "exit -1" | Command "sleep 20; echo slept" | Output "Command was terminated by signal or canceled.\n\nNo output from the command."
+0 TurnEnded(Stopped)
+0 TurnStarted { by_agent: false }
+0 #31 Done User(Prompt { text: "SCENE BROKEN please", pictures: [] })
+0 TurnEnded(Failed(Agent { message: "generating and executing: Error 400, Message: The request is not valid., Status: INVALID_ARGUMENT, Details: []" }))
+0 TurnStarted { by_agent: false }
+0 #32 Done User(Prompt { text: "SCENE HELLO again", pictures: [] })
+0 #33 Running Text("Hello there.")
+0 #33 Done Text("Hello there.")
+1798384400415 TurnEnded(Completed)
+1800000000000 #34 Done Notice(Said { warning: false, text: "Continued here from a session of Antigravity. That session is left as it was. If it goes on there before your first message, the agent knows that too, but it is not shown here." })

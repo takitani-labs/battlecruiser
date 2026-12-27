@@ -6,7 +6,7 @@ use crate::rank::{fold, has_words};
 use crate::store::{CallFailed, Link, StoreEvent};
 use crate::theme::{AGE, GUTTER};
 use crate::widgets::{ROW, button, input, keycap, list_row};
-use bc_proto::{Account, Blocked, Call, Reply, Session};
+use bc_proto::{Blocked, Call, Reply, Session};
 use gpui::{EventEmitter, ScrollStrategy, UniformListScrollHandle, uniform_list};
 use gpui_component::scroll::Scrollbar;
 use std::cmp::Reverse;
@@ -14,13 +14,14 @@ use std::cmp::Reverse;
 pub(super) const WIDTH: f32 = 760.;
 const FOLDER: f32 = 224.;
 const OTHERS: f32 = 40.;
+const FAILURE_LINES: usize = 3;
 
 /// All of them: those in which somebody wrote, the latest first, and then the others.
 #[derive(Default)]
 struct Found {
     all: Vec<Session>,
     titles: Vec<String>,
-    folders: Vec<String>,
+    places: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,7 +36,10 @@ impl Found {
         all.sort_by_key(|s| (!s.person, Reverse(s.last)));
         Self {
             titles: all.iter().map(|s| fold(&s.title)).collect(),
-            folders: all.iter().map(|s| fold(&short_path(&s.folder))).collect(),
+            places: all
+                .iter()
+                .map(|s| fold(&format!("{} {}", short_path(&s.folder), s.agent)))
+                .collect(),
             all,
         }
     }
@@ -52,7 +56,7 @@ impl Found {
             return lines;
         }
         let words: Vec<_> = filter.split_whitespace().collect();
-        let texts = self.titles.iter().zip(&self.folders).enumerate();
+        let texts = self.titles.iter().zip(&self.places).enumerate();
         let mut found: Vec<_> = texts
             .filter(|(_, (title, folder))| {
                 words
@@ -85,6 +89,7 @@ pub(super) struct Sessions {
     read: Read,
     /// The accounts whose sessions nobody read, because the person did not choose them.
     unused: usize,
+    failures: Vec<String>,
     found: Found,
     lines: Vec<Line>,
     /// Among the lines.
@@ -106,8 +111,8 @@ impl EventEmitter<Next> for Sessions {}
 
 impl Sessions {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or folder"));
+        let field = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Filter by title, folder or agent"));
         let typing = cx.subscribe(&field, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refilter(cx);
@@ -126,6 +131,7 @@ impl Sessions {
             field,
             read: Read::Ready,
             unused: 0,
+            failures: vec![],
             found: Found::default(),
             lines: vec![],
             cursor: 0,
@@ -143,8 +149,6 @@ impl Sessions {
     }
 
     fn request(&mut self, cx: &mut Context<Self>) {
-        let unused = |a: &&Account| a.engine == "claude" && a.present && !a.in_use();
-        self.unused = self.store.read(cx).accounts().filter(unused).count();
         let reply = (self.store).update(cx, |store, _| store.call(Call::Sessions));
         let delay = cx.spawn(async |this, cx| {
             cx.background_executor()
@@ -159,9 +163,12 @@ impl Sessions {
         });
         let request = cx.spawn(async move |this, cx| {
             let found = match reply.await {
-                Ok(Reply::Sessions(all)) => {
-                    Ok(cx.background_spawn(async { Found::new(all) }).await)
-                }
+                Ok(Reply::Sessions(all)) => Ok((
+                    cx.background_spawn(async move { Found::new(all.sessions) })
+                        .await,
+                    all.unused,
+                    all.failed,
+                )),
                 Ok(_) => Err("The daemon didn't send the sessions.".into()),
                 Err(error) => {
                     let _ = this.update(cx, |this, cx| {
@@ -178,7 +185,17 @@ impl Sessions {
                 }
             };
             let _ = this.update(cx, |this, cx| match found {
-                Ok(found) => {
+                Ok((found, unused, failed)) => {
+                    this.unused = unused;
+                    this.failures = failed
+                        .into_iter()
+                        .map(|(agent, why)| {
+                            format!(
+                                "Sessions of {agent} could not be read: {}",
+                                short_path(&why)
+                            )
+                        })
+                        .collect();
                     this.found = found;
                     this.read = Read::Ready;
                     this.refilter(cx);
@@ -232,10 +249,15 @@ impl Sessions {
     fn pick(&mut self, cx: &mut Context<Self>) {
         let ready = self.picked.is_none() && matches!(self.read, Read::Ready);
         let session = self.session(self.cursor).filter(|s| s.blocked.is_none());
-        let Some(session) = session.filter(|_| ready).map(|s| s.id.clone()) else {
+        let Some((engine, session)) = session
+            .filter(|_| ready)
+            .map(|s| (s.engine.clone(), s.id.clone()))
+        else {
             return;
         };
-        let reply = (self.store).update(cx, |store, _| store.call(Call::Continue { session }));
+        let reply = (self.store).update(cx, |store, _| {
+            store.call(Call::Continue { engine, session })
+        });
         self.error = None;
         self.picked = Some(cx.spawn(async move |this, cx| {
             let result = reply.await;
@@ -254,7 +276,7 @@ impl Sessions {
 
     fn count(&self, cx: &App) -> String {
         match &self.read {
-            Read::Pending { slow: true, .. } => "Reading the sessions of Claude Code".into(),
+            Read::Pending { slow: true, .. } => "Reading the sessions".into(),
             Read::Pending { .. } | Read::Failed(_) => String::new(),
             Read::Ready if self.found.all.is_empty() => String::new(),
             Read::Ready => {
@@ -293,9 +315,9 @@ impl Sessions {
         let Some(session) = self.session(self.cursor) else {
             let filter = self.field.read(cx).value();
             return match &self.read {
-                Read::Ready if self.found.all.is_empty() => {
-                    line.child("Nothing to continue. What you do with Claude Code in a terminal shows up here.")
-                }
+                Read::Ready if self.found.all.is_empty() => line.child(
+                    "Nothing to continue. What you do with an agent in a terminal shows up here.",
+                ),
                 Read::Ready => line.child(format!("No session matches \"{}\".", filter.trim())),
                 _ => line,
             };
@@ -316,7 +338,7 @@ impl Sessions {
                 .items_center()
                 .gap(px(8.))
                 .child(keycap("Enter", cx))
-                .child(div().cut().child(format!("continues a copy in {folder}"))),
+                .child(div().cut().child(continuation(session, &folder))),
         }
     }
 
@@ -374,10 +396,15 @@ impl Sessions {
             title => title,
         };
         let faint = off || session.title.is_empty();
+        let logo = crate::names::logo_of(&session.engine);
         let line = list_row(row, row == self.cursor, off, cx)
+            .child(div().flex_none().size(px(16.)).children(
+                logo.map(|path| icon(path, 16., p.text_2).debug_selector(|| path.into())),
+            ))
             .child(
                 div()
                     .flex_1()
+                    .debug_selector(|| title.to_owned())
                     .cut()
                     .text_color(if faint { p.text_3 } else { p.text })
                     .child(title.to_owned()),
@@ -401,7 +428,9 @@ impl Sessions {
                     .text_right()
                     .figures()
                     .text_color(p.text_3)
-                    .child(age(now() - session.last)),
+                    .when(session.last != 0, |d| {
+                        d.child(age(now().saturating_sub(session.last)))
+                    }),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.focus(window, cx);
@@ -410,6 +439,15 @@ impl Sessions {
             }));
         Some(line.into_any_element())
     }
+}
+
+fn continuation(session: &Session, folder: &str) -> String {
+    let what = if session.copies {
+        "a copy"
+    } else {
+        "the session itself"
+    };
+    format!("continues {what} with {} in {folder}", session.agent)
 }
 
 fn failure(error: CallFailed) -> String {
@@ -422,7 +460,9 @@ fn failure(error: CallFailed) -> String {
 impl Render for Sessions {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
-        let others = if self.unused > 0 { OTHERS } else { 0. };
+        let failure = 16. * FAILURE_LINES as f32 + 2. * 8.;
+        let others =
+            failure * self.failures.len() as f32 + if self.unused > 0 { OTHERS } else { 0. };
         let height = window.viewport_size().height - px(260. + others);
         let page = ((height / px(ROW)) as usize).clamp(1, 16);
         let rows = uniform_list(
@@ -435,6 +475,7 @@ impl Render for Sessions {
         .track_scroll(&self.scroll)
         .size_full();
         div()
+            .debug_selector(|| "sessions dialog".into())
             .key_context(context::SESSIONS)
             .on_action(
                 cx.listener(|s, _: &keys::Up, _, cx| s.choose(s.cursor.saturating_sub(1), cx)),
@@ -497,6 +538,17 @@ impl Render for Sessions {
                     .border_color(p.line)
                     .child(self.footer(cx)),
             )
+            .children(self.failures.iter().map(|text| {
+                div().py(px(8.)).px(px(12.)).child(
+                    div()
+                        .t12()
+                        .line_clamp(FAILURE_LINES)
+                        .text_ellipsis()
+                        .text_color(p.text_2)
+                        .debug_selector(|| text.clone())
+                        .child(text.clone()),
+                )
+            }))
             .children(self.others(cx))
     }
 }

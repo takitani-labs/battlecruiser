@@ -140,7 +140,11 @@ fn last_words(mut said: File) -> Option<String> {
         .ok()?;
     let mut end = vec![];
     said.take(2048).read_to_end(&mut end).ok()?;
-    let end = bc_engine::plain_output(&String::from_utf8_lossy(&end));
+    last_line(&end)
+}
+
+pub(crate) fn last_line(end: &[u8]) -> Option<String> {
+    let end = bc_engine::plain_output(&String::from_utf8_lossy(end));
     let line = end.lines().map(str::trim).rfind(|line| !line.is_empty())?;
     Some(line.chars().take(300).collect())
 }

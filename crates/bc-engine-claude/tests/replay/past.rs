@@ -151,8 +151,13 @@ fn person(file: &[u8]) -> (TempDir, String) {
 fn told(file: &[u8]) -> Vec<(Millis, Event)> {
     let (person, id) = person(file);
     let homes = [person.path().join(".claude")];
-    let told = Claude.tell(&homes, None, &id).unwrap();
-    before_the_end(told.map_or(vec![], |(_, told)| told.map(Result::unwrap).collect()))
+    let told = Claude.tell(&homes, &[], &id).unwrap();
+    before_the_end(told.map_or(vec![], |(_, told)| {
+        let bc_engine::Telling::File(told) = told else {
+            panic!()
+        };
+        told.map(Result::unwrap).collect()
+    }))
 }
 
 /// What is told of the file, without the last words, which say that it goes on somewhere else.

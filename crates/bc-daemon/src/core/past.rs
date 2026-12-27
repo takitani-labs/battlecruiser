@@ -3,15 +3,19 @@
 use super::*;
 use std::path::{Path, PathBuf};
 
-/// What the reader of a session says.
+/// Engine and session id.
+pub type Which = (String, String);
+
+/// What the reader of a session says. A sender that comes with it says that there is room for more. It goes without a
+/// word if nobody wants more.
 pub enum News {
-    Found(Found),
-    /// The sender says that there is room for more. It goes without a word if nobody wants more.
+    Found(Found, oneshot::Sender<()>),
     Told(Vec<(Millis, Event)>, oneshot::Sender<()>),
     Over(Result<(), CallError>),
 }
 
 pub struct Found {
+    pub copies: bool,
     /// Its folder as a project: path and name.
     pub folder: (String, String),
     pub title: String,
@@ -24,10 +28,10 @@ pub struct Found {
 pub(super) struct Arriving {
     tokens: Vec<Token>,
     run: Option<Run>,
+    copies: bool,
 }
 
-/// Until its first message a thread has the session itself. Then it has a copy, or went to another agent, and somebody can
-/// continue the session again.
+/// A thread keeps the original until it makes a copy or goes to another agent. With Muse it keeps the original.
 const TAKEN: &str = "FROM sessions s WHERE NOT (session IS copy_of AND EXISTS(
     SELECT 1 FROM turns t JOIN accounts a ON a.id=t.account WHERE t.thread=s.thread AND a.engine<>s.engine))";
 
@@ -40,18 +44,27 @@ impl Core {
     }
 
     pub(super) fn sessions(&mut self, token: Token) -> Sql<()> {
-        let taken = format!("SELECT session {TAKEN}");
+        let taken = format!("SELECT engine,session {TAKEN}");
         let mut taken = self.db.prepare_cached(&taken)?;
-        let taken = taken.query_map([], |r| r.get(0))?.collect::<Sql<_>>()?;
-        self.out.push(Out::Sessions(token, self.chosen()?, taken));
+        let taken = taken
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Sql<_>>()?;
+        let mut accounts = db::accounts(&self.db)?;
+        let unused = accounts
+            .iter()
+            .filter(|a| a.present && !a.in_use())
+            .map(|a| a.engine.clone())
+            .collect();
+        accounts.retain(|a| a.used == Some(true));
+        self.out.push(Out::Sessions(token, accounts, taken, unused));
         Ok(())
     }
 
-    pub(super) fn continue_session(&mut self, token: Token, session: String) -> Sql<()> {
+    pub(super) fn continue_session(&mut self, token: Token, session: Which) -> Sql<()> {
         let thread = self
             .db
-            .prepare_cached(&format!("SELECT thread {TAKEN} AND session=?"))?
-            .query_row([&session], |r| r.get(0).map(ThreadId))
+            .prepare_cached(&format!("SELECT thread {TAKEN} AND engine=? AND session=?"))?
+            .query_row([&session.0, &session.1], |r| r.get(0).map(ThreadId))
             .optional()?;
         if let Some(thread) = thread {
             self.reply(token, Ok(Reply::Thread(thread)));
@@ -66,22 +79,26 @@ impl Core {
         Ok(())
     }
 
-    pub(super) fn news(&mut self, session: String, news: News) -> Sql<()> {
+    pub(super) fn news(&mut self, session: Which, news: News) -> Sql<()> {
         let Some(mut arriving) = self.arriving.remove(&session) else {
             return Ok(());
         };
         let over = match (news, &mut arriving.run) {
-            (News::Found(found), run @ None) => match self.arrives(found)? {
-                Some(thread) => {
-                    *run = Some(thread);
-                    self.arriving.insert(session, arriving);
-                    return Ok(());
+            (News::Found(found, more), run @ None) => {
+                arriving.copies = found.copies;
+                match self.arrives(&session.0, found)? {
+                    Some(thread) => {
+                        *run = Some(thread);
+                        self.out.push(Out::Room(more));
+                        self.arriving.insert(session, arriving);
+                        return Ok(());
+                    }
+                    None => Err(CallError {
+                        code: ErrorCode::NotFound,
+                        message: "None of your accounts can open this session.".into(),
+                    }),
                 }
-                None => Err(CallError {
-                    code: ErrorCode::NotFound,
-                    message: "None of your accounts can open this session.".into(),
-                }),
-            },
+            }
             (News::Told(events, more), Some(run)) => {
                 let now = self.now;
                 let told = events.into_iter().try_for_each(|(at, event)| {
@@ -96,7 +113,7 @@ impl Core {
                 self.arriving.insert(session, arriving);
                 return Ok(());
             }
-            (News::Over(Ok(())), Some(run)) => Ok(self.arrived(session, run)?),
+            (News::Over(Ok(())), Some(run)) => Ok(self.arrived(session, run, arriving.copies)?),
             (News::Over(Err(error)), run) => {
                 if let Some(run) = run {
                     db::drop_half(&self.db, Some(run.row.id))?;
@@ -122,11 +139,11 @@ impl Core {
     }
 
     /// Nothing without an account that can go on with it.
-    fn arrives(&mut self, found: Found) -> Sql<Option<Run>> {
+    fn arrives(&mut self, engine: &str, found: Found) -> Sql<Option<Run>> {
         let mut accounts = db::accounts(&self.db)?;
         accounts.retain(|account| {
             let can = |home: &PathBuf| home == Path::new(&account.home);
-            account.in_use() && found.homes.iter().any(can)
+            account.engine == engine && account.in_use() && found.homes.iter().any(can)
         });
         if accounts.is_empty() {
             return Ok(None);
@@ -168,7 +185,7 @@ impl Core {
     }
 
     /// From here on it is a thread like any other, and seen.
-    fn arrived(&mut self, session: String, run: &mut Run) -> Sql<ThreadId> {
+    fn arrived(&mut self, session: Which, run: &mut Run, copies: bool) -> Sql<ThreadId> {
         run.release(self, Outcome::Stopped, false)?;
         run.process = Process::None;
         run.rest = State::Idle;
@@ -179,16 +196,21 @@ impl Core {
         let id = run.row.id;
         let before = self
             .db
-            .prepare_cached("SELECT thread FROM sessions WHERE session=?")?
-            .query_row([&session], |r| r.get(0).map(ThreadId))
+            .prepare_cached("SELECT thread FROM sessions WHERE engine=? AND session=?")?
+            .query_row([&session.0, &session.1], |r| r.get(0).map(ThreadId))
             .optional()?;
         if let Some(before) = before {
             self.edit(before, |run, c| run.gives_up(c, &session))?;
         }
         self.db.execute(
             "INSERT INTO sessions(thread,engine,session,account,copy_of)
-             SELECT ?1,engine,?2,id,?2 FROM accounts WHERE id=?3",
-            params![id.0, session, run.row.config.account.0],
+             SELECT ?1,engine,?2,id,?4 FROM accounts WHERE id=?3",
+            params![
+                id.0,
+                session.1,
+                run.row.config.account.0,
+                copies.then_some(&session.1)
+            ],
         )?;
         self.db
             .execute("UPDATE threads SET arriving=0 WHERE id=?", [id.0])?;
@@ -200,8 +222,11 @@ impl Core {
 }
 
 impl Run {
-    fn gives_up(&mut self, c: &Core, session: &str) -> Sql<()> {
-        c.db.execute("DELETE FROM sessions WHERE session=?", [session])?;
+    fn gives_up(&mut self, c: &Core, session: &Which) -> Sql<()> {
+        c.db.execute(
+            "DELETE FROM sessions WHERE engine=? AND session=?",
+            [&session.0, &session.1],
+        )?;
         self.live.sessions = db::sessions(&c.db, self.row.id)?;
         self.changed();
         Ok(())

@@ -16,7 +16,7 @@ pub fn wire(open: &Value) -> Box<dyn Protocol> {
         home: "/home/me/.agent".into(),
         cwd: "/home/me/project".into(),
         resume: given("resume"),
-        copy_of: None,
+        copy_of: given("copy_of"),
         model: given("model"),
         effort: given("effort"),
         first_model: given("first_model"),

@@ -37,7 +37,7 @@ pub fn explain(
     failure: &Failure,
     sign_in: &SignIn,
     [agent, name, had]: [&str; 3],
-    elapsed: Millis,
+    elapsed: Option<Millis>,
     now: Millis,
     last: bool,
     told: bool,
@@ -96,13 +96,13 @@ pub fn explain(
         Failure::Limit { name: limit, until } => (
             format!("{name} reached its {limit}"),
             match until {
+                None | Some(0) => format!("{agent} did not say when it resets."),
                 Some(at) if *at > now => format!(
                     "It resets at {}, in {}.",
                     clock(*at, now),
                     took(at.saturating_sub(now))
                 ),
                 Some(at) => format!("It reset at {}.", clock(*at, now)),
-                None => format!("{agent} did not say when it resets."),
             },
         ),
         Failure::SessionLost => (
@@ -131,12 +131,12 @@ pub fn explain(
             };
             if let Some((title, why)) = ended {
                 detail.clone_from(error);
+                let after = elapsed
+                    .map(|ms| format!(" after {}", took(ms)))
+                    .unwrap_or_default();
                 (
                     title,
-                    format!(
-                        "The process {why} after {}. Your next message starts it again.",
-                        took(elapsed)
-                    ),
+                    format!("The process {why}{after}. Your next message starts it again."),
                 )
             } else {
                 (format!("{agent} could not be started"), error.clone())

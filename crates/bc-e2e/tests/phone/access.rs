@@ -376,6 +376,7 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::Sessions, false),
         (
             Call::Continue {
+                engine: "claude".into(),
                 session: RequestId::nil().to_string(),
             },
             false,

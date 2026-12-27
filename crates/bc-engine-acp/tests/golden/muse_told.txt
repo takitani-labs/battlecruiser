@@ -1,0 +1,79 @@
+0 TurnStarted { by_agent: false }
+0 #1 Done User(Prompt { text: "SCENE RUN please", pictures: [] })
+0 #2 Running Thinking("I should count the lines.")
+0 #2 Done Thinking("I should count the lines.")
+0 #3 Running Text("I count the lines first.")
+0 #3 Done Text("I count the lines first.")
+0 #4 Running bash Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+0 #4 Done bash Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+0 #5 Running Text("It has 3 lines.")
+0 #5 Done Text("It has 3 lines.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #6 Done User(Prompt { text: "SCENE EDIT please", pictures: [] })
+0 #7 Running read_file Read "Read notes.txt" "" ""
+0 #7 Done read_file Read "Read notes.txt" "" "" | Plain "Read text file `/home/me/project/notes.txt`.\n1|alpha\n2|beta\n3|gamma"
+0 #8 Running edit_file Edit "Edit notes.txt" "" ""
+0 #9 Running Text("I changed `beta` to `BETA`.")
+0 #9 Done Text("I changed `beta` to `BETA`.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #10 Done User(Prompt { text: "SCENE FAIL please", pictures: [] })
+0 #11 Running bash Command "Look at the notes" "echo no such thing >&2; exit 3" "" | Command "echo no such thing >&2; exit 3"
+0 #11 Failed bash Command "Look at the notes" "echo no such thing >&2; exit 3" "exit 3" | Command "echo no such thing >&2; exit 3" | Output "no such thing\nexit code 3"
+0 #12 Running Text("That failed.")
+0 #12 Done Text("That failed.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #13 Done User(Prompt { text: "SCENE PLAN please", pictures: [] })
+0 #14 Done plan Other "Plan" "" "0 of 3" | Markdown "- [ ] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+0 #14 Done plan Other "Plan" "" "1 of 3" | Markdown "- [x] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+0 #14 Done plan Other "Plan" "" "3 of 3" | Markdown "- [x] Read the notes\n- [x] Change them\n- [x] Check the result"
+0 #15 Running Text("All done.")
+0 #15 Done Text("All done.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #16 Done User(Prompt { text: "SCENE SUB please", pictures: [] })
+0 #17 Running bash Command "Count the lines" "true" "" | Command "true"
+0 #17 Done bash Command "Count the lines" "true" "" | Command "true"
+0 #18 Running Text("The helper is done.")
+0 #18 Done Text("The helper is done.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #19 Done User(Prompt { text: "[Image #1]SCENE PICTURE what is it", pictures: [] })
+0 #20 Running Text("I see one picture.")
+0 #20 Done Text("I see one picture.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #21 Done User(Prompt { text: "SCENE BACK please", pictures: [] })
+0 #22 Running bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+0 #22 Running bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+0 LeftRunning { key: Key(22), sort: Command }
+0 Background(["Wait a bit"])
+0 #23 Running Text("It runs in the background.")
+0 #22 Done bash Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished" | Output "finished\n"
+0 Background([])
+0 #23 Done Text("It runs in the background.")
+0 #24 Running Thinking("It is done now.")
+0 #24 Done Thinking("It is done now.")
+0 #25 Running bash Command "Look at the notes" "echo woken > woken.txt" "" | Command "echo woken > woken.txt"
+0 #25 Done bash Command "Look at the notes" "echo woken > woken.txt" "" | Command "echo woken > woken.txt"
+0 #26 Running write_file Edit "Write woken2.txt" "" ""
+0 #27 Running Text("The background work is done, and I wrote two files.")
+0 #27 Done Text("The background work is done, and I wrote two files.")
+0 TurnEnded(Completed)
+0 TurnStarted { by_agent: false }
+0 #28 Done User(Prompt { text: "SCENE SLOW please", pictures: [] })
+0 #29 Running Text("This takes a while.")
+0 #29 Done Text("This takes a while.")
+0 #30 Running bash Command "Sleep" "sleep 20; echo slept" "" | Command "sleep 20; echo slept"
+0 #30 Failed bash Command "Sleep" "sleep 20; echo slept" "failed" | Command "sleep 20; echo slept"
+0 TurnEnded(Stopped)
+0 TurnStarted { by_agent: false }
+0 #31 Done User(Prompt { text: "SCENE HELLO again", pictures: [] })
+0 #32 Running Text("Hello there.")
+0 #8 Done edit_file Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+0 #26 Done write_file Edit "Create woken2.txt" "" "2 lines" | Source { from: 1 } "one\ntwo"
+0 #32 Done Text("Hello there.")
+1798384576281 TurnEnded(Completed)
+1800000000000 #33 Done Notice(Said { warning: false, text: "Continued here from a session of Muse, and not from a copy: Muse can't make one. What you write here goes into that session. If it goes on somewhere else, the agent knows that too, but it is not shown here." })

@@ -131,9 +131,9 @@ pub enum Call {
     /// `Sessions`: every conversation that an agent has on disk for the accounts that were chosen and no thread has, in no
     /// particular order.
     Sessions,
-    /// `Thread`, once all of the conversation is in it. Its first message goes on with a copy, so the session stays as it
-    /// is. While that message is not sent, the same call gets the same thread.
-    Continue { session: String },
+    /// `Thread`, once all of the conversation is in it. While the thread holds the original session,
+    /// the same call gets the same thread. The first message makes a copy if `Session::copies`.
+    Continue { engine: String, session: String },
 
     /// About the shell of a thread. `terminal::Call` names the replies.
     Terminal {
@@ -174,7 +174,7 @@ pub enum Reply {
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
-    Sessions(Vec<Session>),
+    Sessions(Sessions),
     Terminal(terminal::Update),
     Lines(terminal::Lines),
     Phones(Phones),

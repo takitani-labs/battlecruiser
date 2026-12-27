@@ -49,9 +49,14 @@ pub trait Engine: Send + Sync {
         vec![]
     }
 
-    /// The conversations in these homes that a thread can go on with. Only reads.
-    fn past(&self, _homes: &[PathBuf]) -> Vec<Past> {
-        vec![]
+    /// The conversations in these homes that a thread can go on with. None if this engine cannot list them. Only reads.
+    fn past(&self, _homes: &[PathBuf]) -> Option<Listing> {
+        None
+    }
+
+    /// Whether a thread continues a copy of the picked session.
+    fn copies(&self) -> bool {
+        true
     }
 
     /// One of those from its beginning, as the agent would have told it, and that it goes on somewhere else now. In the end
@@ -59,9 +64,9 @@ pub trait Engine: Send + Sync {
     fn tell(
         &self,
         _homes: &[PathBuf],
-        _person: Option<&Path>,
+        _env: &[(OsString, OsString)],
         _id: &str,
-    ) -> io::Result<Option<(Past, Told)>> {
+    ) -> io::Result<Option<(Past, Telling)>> {
         Ok(None)
     }
 
@@ -113,7 +118,7 @@ pub struct Past {
     pub folder: Option<PathBuf>,
     /// When it was last written to.
     pub last: Millis,
-    /// On the disk.
+    /// On disk. Zero if unknown or, for OpenCode, until the session is picked.
     pub bytes: u64,
     /// Somebody wrote in it, and not only a program.
     pub person: bool,
@@ -121,6 +126,57 @@ pub struct Past {
     pub running: bool,
     /// The home directories of the accounts that can go on with it.
     pub homes: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+pub struct Listing {
+    pub sessions: Vec<Past>,
+    pub errors: Vec<String>,
+}
+
+impl Listing {
+    pub fn failed(&mut self, path: &Path, error: impl std::fmt::Display) {
+        self.errors.push(format!("{}: {error}", path.display()));
+    }
+
+    pub fn entries(&mut self, folder: &Path) -> Vec<PathBuf> {
+        match std::fs::read_dir(folder) {
+            Ok(entries) => entries
+                .filter_map(|entry| match entry {
+                    Ok(entry) => Some(entry.path()),
+                    Err(error) => {
+                        self.failed(folder, error);
+                        None
+                    }
+                })
+                .collect(),
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    self.failed(folder, error);
+                }
+                vec![]
+            }
+        }
+    }
+}
+
+pub enum Telling {
+    File(Told),
+    Agent(Launch, Box<dyn Teller>),
+}
+
+/// A single reading of a session, with no prompt.
+pub trait Teller: Send {
+    fn open(&mut self) -> Vec<String>;
+    fn line(&mut self, line: &[u8], now: Millis) -> io::Result<Batch>;
+}
+
+#[derive(Default)]
+pub struct Batch {
+    pub lines: Vec<String>,
+    /// A time of zero is unknown.
+    pub events: Vec<(Millis, Event)>,
+    pub done: bool,
 }
 
 /// What happened, and when. An error is the end of it.

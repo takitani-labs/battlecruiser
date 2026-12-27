@@ -5,7 +5,7 @@ use crate::{
     tasks::Tasks,
 };
 use bc_engine::{
-    Engine, Found, Launch, Past, Program, Protocol, Reader, Session, Spec, Told, clean,
+    Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec, Telling, clean,
     find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::{Failure, Model};
@@ -72,24 +72,27 @@ impl Engine for Claude {
         ["Opus", "Fable", "Sonnet", "Haiku"].map(model).into()
     }
 
-    fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
-        past::list(homes)
+    fn past(&self, homes: &[PathBuf]) -> Option<Listing> {
+        Some(past::list(homes))
     }
 
     fn tell(
         &self,
         homes: &[PathBuf],
-        person: Option<&Path>,
+        env: &[(OsString, OsString)],
         id: &str,
-    ) -> io::Result<Option<(Past, Told)>> {
+    ) -> io::Result<Option<(Past, Telling)>> {
         let Some((path, past)) = past::find(homes, id) else {
             return Ok(None);
         };
         let paths = Paths {
             cwd: past.folder.clone().unwrap_or_default(),
-            person: person.map(Path::to_owned),
+            person: var(env, "HOME").map(PathBuf::from),
         };
-        Ok(Some((past, Box::new(Conversation::open(&path, paths)?))))
+        Ok(Some((
+            past,
+            Telling::File(Box::new(Conversation::open(&path, paths)?)),
+        )))
     }
 
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {

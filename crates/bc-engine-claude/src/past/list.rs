@@ -1,12 +1,12 @@
 use super::words::Words;
 use crate::texts;
-use bc_engine::{Past, Program, entries, frame, nonempty, rows, small_json};
+use bc_engine::{Listing, Past, Program, entries, frame, nonempty, rows, small_json};
 use bc_proto::{Millis, RequestId};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fs::{File, Metadata};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
@@ -26,16 +26,19 @@ pub(crate) struct Session {
 }
 
 /// Every session file, each once: profiles share them by links. What a subagent or a workflow did lies deeper.
-fn sessions(homes: &[PathBuf], only: Option<&str>) -> Vec<Session> {
+fn sessions(homes: &[PathBuf], only: Option<&str>, list: &mut Listing) -> Vec<Session> {
     let mut found: HashMap<(u64, u64), Session> = HashMap::new();
-    for (projects, homes) in projects(homes) {
-        for folder in entries(&projects) {
+    for (projects, homes) in projects(homes, list) {
+        for folder in list.entries(&projects) {
+            if !folder.is_dir() {
+                continue;
+            }
             let files = match only {
                 Some(id) => vec![folder.join(format!("{id}.jsonl"))],
-                None => entries(&folder).collect(),
+                None => list.entries(&folder),
             };
             for path in files {
-                let Some((id, file)) = session(&path) else {
+                let Some((id, file)) = session(&path, list) else {
                     continue;
                 };
                 match found.entry((file.dev(), file.ino())) {
@@ -60,23 +63,32 @@ fn sessions(homes: &[PathBuf], only: Option<&str>) -> Vec<Session> {
     sessions
 }
 
-fn projects(homes: &[PathBuf]) -> HashMap<PathBuf, Vec<PathBuf>> {
+fn projects(homes: &[PathBuf], list: &mut Listing) -> HashMap<PathBuf, Vec<PathBuf>> {
     let mut projects: HashMap<_, Vec<_>> = HashMap::new();
     for home in homes {
-        if let Ok(path) = home.join("projects").canonicalize() {
-            projects.entry(path).or_default().push(home.clone());
+        let path = home.join("projects");
+        match path.canonicalize() {
+            Ok(path) => projects.entry(path).or_default().push(home.clone()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => list.failed(&path, error),
         }
     }
     projects
 }
 
-fn session(path: &Path) -> Option<(String, Metadata)> {
+fn session(path: &Path, list: &mut Listing) -> Option<(String, Metadata)> {
     let id = path.file_name()?.to_str()?.strip_suffix(".jsonl")?;
-    let file = path.metadata().ok()?;
-    if !is_id(id) || !file.is_file() {
+    if !is_id(id) {
         return None;
     }
-    Some((id.into(), file))
+    match path.metadata() {
+        Ok(file) => file.is_file().then(|| (id.into(), file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => {
+            list.failed(path, e);
+            None
+        }
+    }
 }
 
 /// Written like this and in no other way, so that it is never a path.
@@ -90,30 +102,36 @@ fn written(file: &Metadata) -> Millis {
     file.mtime().saturating_mul(1000).saturating_add(nanos)
 }
 
-pub(crate) fn list(homes: &[PathBuf]) -> Vec<Past> {
-    let sessions = sessions(homes, None);
+pub(crate) fn list(homes: &[PathBuf]) -> Listing {
+    let mut list = Listing::default();
+    let sessions = sessions(homes, None, &mut list);
     let running = running(homes);
     let workers = thread::available_parallelism().map_or(1, |n| n.get().min(8));
     let part = sessions.len().div_ceil(workers).max(1);
-    let read = |session: &Session| past(session, &running);
+    let read = |session: &Session| past(session, &running).map_err(|e| (session.path.clone(), e));
     thread::scope(|scope| {
         let parts: Vec<_> = sessions
             .chunks(part)
-            .map(|part| scope.spawn(move || part.iter().filter_map(read).collect::<Vec<_>>()))
+            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
             .collect();
         let parts = parts.into_iter().map(|part| part.join());
         parts
             .flat_map(|part| part.unwrap_or_else(|panic| resume_unwind(panic)))
-            .collect()
-    })
+            .for_each(|result| match result {
+                Ok(session) => list.sessions.extend(session),
+                Err((_, error)) if error.kind() == io::ErrorKind::NotFound => {}
+                Err((path, error)) => list.failed(&path, error),
+            });
+    });
+    list
 }
 
 pub(crate) fn find(homes: &[PathBuf], id: &str) -> Option<(PathBuf, Past)> {
     if !is_id(id) {
         return None;
     }
-    let session = sessions(homes, Some(id)).pop()?;
-    let past = past(&session, &running(homes))?;
+    let session = sessions(homes, Some(id), &mut Listing::default()).pop()?;
+    let past = past(&session, &running(homes)).ok()??;
     Some((session.path, past))
 }
 
@@ -266,22 +284,27 @@ fn said(line: &[u8]) -> Option<String> {
     }
 }
 
-fn past(session: &Session, running: &HashSet<String>) -> Option<Past> {
-    let project = session.path.parent()?.file_name()?.to_string_lossy();
-    let mut file = File::open(&session.path).ok()?;
+fn past(session: &Session, running: &HashSet<String>) -> io::Result<Option<Past>> {
+    let project = session
+        .path
+        .parent()
+        .and_then(Path::file_name)
+        .unwrap_or_default()
+        .to_string_lossy();
+    let mut file = File::open(&session.path)?;
     let mut read = Seen::default();
     let mut bytes = vec![];
     for most in [PART, MORE] {
         let from = session.size.saturating_sub(most);
-        file.seek(SeekFrom::Start(from)).ok()?;
+        file.seek(SeekFrom::Start(from))?;
         bytes.clear();
-        (&file).take(most).read_to_end(&mut bytes).ok()?;
+        (&file).take(most).read_to_end(&mut bytes)?;
         read.part(&bytes, &project, false);
         let named = [&read.named, &read.titled, &read.last];
         if !read.enough() || !read.person || named.iter().all(|s| s.is_none()) {
-            file.rewind().ok()?;
+            file.rewind()?;
             bytes.clear();
-            (&file).take(most).read_to_end(&mut bytes).ok()?;
+            (&file).take(most).read_to_end(&mut bytes)?;
             read.part(&bytes, &project, true);
         }
         if read.enough() || session.size <= most {
@@ -290,11 +313,11 @@ fn past(session: &Session, running: &HashSet<String>) -> Option<Past> {
     }
     // A longer beginning without a word says nothing about the rest.
     if !read.spoken && session.size <= MORE {
-        return None;
+        return Ok(None);
     }
     let titles = [read.named, read.titled, read.last, read.first];
     let title = titles.into_iter().flatten().map(|s| rows::line(&s));
-    Some(Past {
+    Ok(Some(Past {
         id: session.id.clone(),
         title: title
             .into_iter()
@@ -306,7 +329,7 @@ fn past(session: &Session, running: &HashSet<String>) -> Option<Past> {
         person: read.person || !read.program,
         running: running.contains(&session.id),
         homes: session.homes.clone(),
-    })
+    }))
 }
 
 /// Whether the copy of a session was made. Claude Code names it first, and writes the conversation only later.

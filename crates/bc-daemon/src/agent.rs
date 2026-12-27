@@ -1,5 +1,6 @@
 mod lines;
 mod outside;
+pub(crate) mod past;
 #[cfg(test)]
 mod tests;
 
@@ -180,7 +181,8 @@ fn spawn(l: &Launch) -> io::Result<Child> {
         .stderr(Stdio::piped())
         .process_group(0);
     let parent = std::process::id() as i32;
-    // The death signal follows the thread that forks. Only the main runtime thread calls spawn.
+    // The death signal follows the thread that forks. The runtime thread and the blocking reader of a past session
+    // both live until the child is over.
     unsafe {
         cmd.pre_exec(move || {
             let mut empty = std::mem::zeroed();

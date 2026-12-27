@@ -37,7 +37,7 @@ impl Shell {
                             .px(px(8.))
                             .child("Continue")
                             .tooltip(|window, cx| {
-                                let text = "Continue a session of Claude Code, Ctrl+Shift+O";
+                                let text = "Continue a session, Ctrl+Shift+O";
                                 Tooltip::new(text).build(window, cx)
                             })
                             .on_click(cx.listener(|s, _, w, cx| s.sessions(w, cx))),

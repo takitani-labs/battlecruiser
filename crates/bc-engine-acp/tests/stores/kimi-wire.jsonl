@@ -1,0 +1,7 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1798384380150,"min_protocol_version":"1.5"}
+{"type":"environment.set_binding","environmentId":"local","agentId":"main","time":1798384380190}
+{"type":"changeNotifier.snapshot","agentId":"main","agentsMdHash":null,"agentsMdFiles":{},"skillsHash":"f8f2729a601ebbacc1391fbc93d276cf24d4a74a83c30e55b3f0208576d63584","subagentNames":["plan","agent","coder","explore"],"modelPool":null,"workspacePrimaryByWorkspace":{"wd_project_225df3094012":"/home/me/project"},"workspaceAdditionalDirs":[],"time":1798384380203}
+{"type":"profile.bind","agentId":"main","modelAlias":"scripted","profileName":"agent","thinkingEffort":"on","systemPrompt":"You are Kimi Code CLI, an interactive general AI agent running on a user's computer.\n\nYour primary goal is to help users with software engineering tasks.\n\n\n\n# C…","environmentDisclosure":{"cwd":"/home/me/project"},"agentsMdPaths":[],"activeToolNames":["Read","Write","Edit","Grep"],"disallowedTools":[],"subagents":["coder","explore","plan"],"time":1798384380204}
+{"type":"plan_mode.cancel","agentId":"main","time":1798384380208}
+{"type":"permission.set_mode","agentId":"main","mode":"auto","time":1798384380209}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"SCENE RUN please"}],"origin":{"kind":"user"},"promptId":"msg_01MAW0ZT9ME7FRAR0KMZZ5H2JG","turnId":0,"trigger":"normal","time":1798384380215}

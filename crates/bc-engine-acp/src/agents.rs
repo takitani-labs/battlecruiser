@@ -1,7 +1,37 @@
+use crate::past::Store;
+
+/// How a thread gets its own copy of a session.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CopySession {
+    /// `session/fork` opens the copy.
+    Fork,
+    /// `_x.ai/session/fork` makes a copy that still needs to be resumed.
+    Grok,
+    /// The thread goes on in the session itself.
+    Never,
+}
+
+pub(crate) const GROK_HIDDEN: &str = "/_meta/hideFromScrollback";
+
+/// What the agent says about an old conversation beyond the protocol.
+pub(crate) struct History {
+    pub method: &'static str,
+    pub end: &'static str,
+    pub reason: &'static str,
+    pub timestamp: &'static str,
+    pub hidden: &'static str,
+}
+
 pub(crate) struct Agent {
+    /// How to copy a session before the first prompt.
+    pub copy: CopySession,
+    /// What else to listen for during `session/load`.
+    pub history: Option<History>,
     /// Stored with accounts and threads, so it never changes.
     pub name: &'static str,
     pub title: &'static str,
+    /// Where the agent keeps its sessions on disk.
+    pub store: Option<Store>,
     pub program: &'static str,
     /// The variable that names another program.
     pub own: &'static str,
@@ -89,6 +119,9 @@ pub(crate) enum Meanwhile {
 pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "kimi",
+        copy: CopySession::Fork,
+        history: None,
+        store: Some(Store::Kimi),
         title: "Kimi",
         program: "kimi",
         own: "BATTLECRUISER_KIMI",
@@ -128,6 +161,15 @@ pub(crate) static ALL: [Agent; 6] = [
     },
     Agent {
         name: "grok",
+        copy: CopySession::Grok,
+        history: Some(History {
+            method: "_x.ai/session/update",
+            end: "turn_completed",
+            reason: "stop_reason",
+            timestamp: "/_meta/agentTimestampMs",
+            hidden: GROK_HIDDEN,
+        }),
+        store: Some(Store::Grok),
         title: "Grok",
         program: "grok",
         own: "BATTLECRUISER_GROK",
@@ -152,7 +194,7 @@ pub(crate) static ALL: [Agent; 6] = [
         limit: &["usage limit", "rate_limit", "status 429"],
         signed_out: &["unauthorized (401)"],
         asks: None,
-        no_session: &["fs_not_found"],
+        no_session: &["fs_not_found", r#""code":"not_found""#],
         forgets: false,
         failed: None,
         skips: &[],
@@ -171,6 +213,9 @@ pub(crate) static ALL: [Agent; 6] = [
     },
     Agent {
         name: "antigravity",
+        copy: CopySession::Fork,
+        history: None,
+        store: Some(Store::Antigravity),
         title: "Antigravity",
         program: "agy",
         own: "BATTLECRUISER_ANTIGRAVITY",
@@ -222,6 +267,9 @@ pub(crate) static ALL: [Agent; 6] = [
     },
     Agent {
         name: "gemini",
+        copy: CopySession::Never,
+        history: None,
+        store: None,
         title: "Gemini",
         program: "gemini",
         own: "BATTLECRUISER_GEMINI",
@@ -268,6 +316,9 @@ pub(crate) static ALL: [Agent; 6] = [
     },
     Agent {
         name: "opencode",
+        copy: CopySession::Fork,
+        history: None,
+        store: Some(Store::OpenCode),
         title: "OpenCode",
         program: "opencode",
         own: "BATTLECRUISER_OPENCODE",
@@ -306,7 +357,7 @@ pub(crate) static ALL: [Agent; 6] = [
         limit: &["provider.quota", "usage limit"],
         signed_out: &[],
         asks: None,
-        no_session: &["invalid session id"],
+        no_session: &["invalid session id", "session not found:"],
         forgets: false,
         failed: None,
         skips: &[("/_meta/opencode~1child-session/id", "")],
@@ -319,6 +370,9 @@ pub(crate) static ALL: [Agent; 6] = [
     },
     Agent {
         name: "muse",
+        copy: CopySession::Never,
+        history: None,
+        store: Some(Store::Muse),
         title: "Muse",
         program: "muse",
         own: "BATTLECRUISER_MUSE",

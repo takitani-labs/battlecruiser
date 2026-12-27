@@ -1,0 +1,75 @@
+1798384380658 TurnStarted { by_agent: false }
+1798384380658 #1 Done User(Prompt { text: "SCENE RUN please", pictures: [] })
+1798384380810 #2 Running Thinking("I should count the lines.")
+1798384380810 #2 Done Thinking("I should count the lines.")
+1798384380810 #3 Running Text("I count the lines first.")
+1798384380818 #3 Done Text("I count the lines first.")
+1798384380818 #4 Done Execute `wc -l notes.txt` Command "Look at the notes" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+1798384380861 #5 Running Text("It has 3 lines.")
+1798384380907 #5 Done Text("It has 3 lines.")
+1798384380907 TurnEnded(Completed)
+1798384381509 TurnStarted { by_agent: false }
+1798384381509 #6 Done User(Prompt { text: "SCENE EDIT please", pictures: [] })
+1798384381566 #7 Done Read `/home/me/project/notes.txt` Read "Read notes.txt" "" "" | Plain "1→alpha\nbeta\ngamma\n"
+1798384381616 #8 Done Edit `/home/me/project/notes.txt` Edit "Edit notes.txt" "" "" +1 -1 | Diff "@@ -2,1 +2,1 @@\n-beta\n+BETA\n"
+1798384381661 #9 Running Text("I changed `beta` to `BETA`.")
+1798384381797 #9 Done Text("I changed `beta` to `BETA`.")
+1798384381797 TurnEnded(Completed)
+1798384382398 TurnStarted { by_agent: false }
+1798384382398 #10 Done User(Prompt { text: "SCENE FAIL please", pictures: [] })
+1798384382440 #11 Failed Execute `echo no such thing >&2; exit 3` Command "Look at the notes" "echo no such thing >&2; exit 3" "exit 3" | Command "echo no such thing >&2; exit 3" | Output "no such thing\n"
+1798384382484 #12 Running Text("That failed.")
+1798384382532 #12 Done Text("That failed.")
+1798384382532 TurnEnded(Completed)
+1798384383133 TurnStarted { by_agent: false }
+1798384383133 #13 Done User(Prompt { text: "SCENE PLAN please", pictures: [] })
+1798384383203 #14 Done plan Other "Plan" "" "0 of 3" | Markdown "- [ ] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+1798384383248 #14 Done plan Other "Plan" "" "1 of 3" | Markdown "- [x] Read the notes\n- [ ] Change them\n- [ ] Check the result"
+1798384383293 #14 Done plan Other "Plan" "" "3 of 3" | Markdown "- [x] Read the notes\n- [x] Change them\n- [x] Check the result"
+1798384383336 #15 Running Text("All done.")
+1798384383409 #15 Done Text("All done.")
+1798384383409 TurnEnded(Completed)
+1798384384011 TurnStarted { by_agent: false }
+1798384384011 #16 Done User(Prompt { text: "SCENE SUB please", pictures: [] })
+1798384384506 #17 Done Count the lines Agent "Agent: Count the lines" "" "" | Markdown "SCENE RUN please" | Markdown "It has 3 lines.\n\n<subagent_meta>id=01a2b80f-f829-7af0-a16f-d1308af20bad, tool_calls=1, turns=1, duration_ms=403</subagent_meta>\n\n<subagent_result>\nsubagent_id: 01a2b80f-f829-7af0-a16f-d1308af20bad\nTo continue this subagent's conversation, use resume_from=\"01a2b80f-f829-7af0-a16f-d1308af20bad\".\n</subagent_result>"
+1798384384509 #18 Running Text("The helper is done.")
+1798384384643 #18 Done Text("The helper is done.")
+1798384384643 TurnEnded(Completed)
+1798384385245 TurnStarted { by_agent: false }
+1798384385245 #19 Done User(Prompt { text: "SCENE PICTURE what is it", pictures: [] })
+1798384385245 #20 Done Notice(Said { warning: false, text: "This message had 1 attachment. It is not shown here." })
+1798384385283 #21 Running Text("I see one picture.")
+1798384385318 #21 Done Text("I see one picture.")
+1798384385318 TurnEnded(Completed)
+1798384385721 TurnStarted { by_agent: false }
+1798384385721 #22 Done User(Prompt { text: "SCENE BACK please", pictures: [] })
+1798384385794 #23 Running [bg] sleep 5; echo finished > /home/me/project/late.txt; echo finished (c9fd2a9d) Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "background" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+1798384385794 LeftRunning { key: Key(23), sort: Command }
+1798384385794 Background(["Wait a bit"])
+1798384385837 #24 Running Text("It runs in the background.")
+1798384385964 #24 Done Text("It runs in the background.")
+1798384385964 TurnEnded(Completed)
+1798384390831 #23 Done [bg] sleep 5; echo finished > /home/me/project/late.txt; echo finished (c9fd2a9d) Command "Wait a bit" "sleep 5; echo finished > /home/me/project/late.txt; echo finished" "" | Command "sleep 5; echo finished > /home/me/project/late.txt; echo finished"
+1798384390831 Background([])
+1798384390880 TurnStarted { by_agent: true }
+1798384390880 #25 Running Thinking("It is done now.")
+1798384390887 #25 Done Thinking("It is done now.")
+1798384390887 #26 Done Execute `echo woken > woken.txt` Command "Look at the notes" "echo woken > woken.txt" "" | Command "echo woken > woken.txt"
+1798384390935 #27 Done Write `/home/me/project/woken2.txt` Edit "Create woken2.txt" "" "2 lines" | Source { from: 1 } "one\ntwo\n"
+1798384390980 #28 Running Text("The background work is done, and I wrote two files.")
+1798384391033 #28 Done Text("The background work is done, and I wrote two files.")
+1798384391033 TurnEnded(Completed)
+1798384392966 TurnStarted { by_agent: false }
+1798384392966 #29 Done User(Prompt { text: "SCENE SLOW please", pictures: [] })
+1798384393019 #30 Running Text("This takes a while.")
+1798384395466 #30 Stopped Text("This takes a while.")
+1798384395466 TurnEnded(Stopped)
+1798384396268 TurnStarted { by_agent: false }
+1798384396268 #31 Done User(Prompt { text: "SCENE BROKEN please", pictures: [] })
+1798384396710 TurnEnded(Failed(Agent { message: "API error (status 400 Bad Request): invalid_request_error: The request is not va…" }))
+1798384397512 TurnStarted { by_agent: false }
+1798384397512 #32 Done User(Prompt { text: "SCENE HELLO again", pictures: [] })
+1798384397905 #33 Running Text("Hello there.")
+1798384398009 #33 Done Text("Hello there.")
+1798384398009 TurnEnded(Completed)
+1800000000000 #34 Done Notice(Said { warning: false, text: "Continued here from a session of Grok. That session is left as it was. If it goes on there before your first message, the agent knows that too, but it is not shown here." })

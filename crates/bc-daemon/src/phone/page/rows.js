@@ -30,7 +30,7 @@ export function rows({ page, live }, view) {
 		const gap = until(({ id }) => id >= turn.id);
 		for (const item of gap) single(item, view, add);
 		// Some agents do one piece of work by themselves in several turns, and the first names them.
-		const goesOn = last?.by_agent && last.end?.outcome === "completed" && turn.at - last.end.at < 60000 && ![...own, ...gap].some(({ content }) => content.user);
+		const goesOn = last?.by_agent && last.end?.outcome === "completed" && turn.at && last.end.at && turn.at - last.end.at < 60000 && ![...own, ...gap].some(({ content }) => content.user);
 		own = until((item) => item.turn !== turn.id);
 		whole((last = turn), goesOn, own, view, add, live.sessions);
 	}
@@ -72,14 +72,19 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessi
 	if (outcome === "stopped" && !items.length) return;
 	if (by_agent) goesOn || add(`b${id}`, "divider", { text: `${agent} went on by itself` });
 	else {
-		// An agent can say something before it has read the message.
-		const at = items.findIndex(({ content }) => !content.notice);
-		for (const item of items.splice(0, items[at]?.content.user ? at + 1 : 0)) single(item, view, add);
+		let before = 0;
+		let message = false;
+		for (const { content } of items) {
+			if (content.user) message = true;
+			else if (!content.notice) break;
+			before++;
+		}
+		if (message) for (const item of items.splice(0, before)) single(item, view, add);
 	}
 
 	const answers = items.filter(({ content }) => content.text);
 	const answer = answers.at(-1);
-	const elapsed = end && end.at - at;
+	const elapsed = end && end.at && at ? end.at - at : null;
 	let folded = false;
 	if (end) {
 		const completed = outcome === "completed";
@@ -88,7 +93,8 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessi
 			answers.length > 1 ||
 			(items.some(({ content }) => content.thinking) && !(completed && answer)) ||
 			calls.some((item) => completed || (isCall(item) && item.status !== "running"));
-		const label = `${ENDED[outcome] ?? "Ended after"} ${took(elapsed)}`;
+		const verb = ENDED[outcome] ?? "Ended after";
+		const label = elapsed === null ? verb.split(" ")[0] : `${verb} ${took(elapsed)}`;
 		const seen = calls.flatMap(pictures).length;
 		const detail = [calls.length && counted(calls.length, "call"), seen && counted(seen, "picture")].filter(Boolean).join(", ");
 		if (work) folded = !add(`w${id}`, "fold", { label, detail, failed: failures(items) });
@@ -113,7 +119,7 @@ function whole({ id, account, at, end, by_agent }, goesOn, all, view, add, sessi
 	}
 
 	if (!end) return;
-	if (answer || outcome !== "failed") add(`e${id}`, "footer", { at: end.at, account: account === null ? null : name });
+	if (answer || (outcome !== "failed" && (end.at || account !== null))) add(`e${id}`, "footer", { at: end.at, account: account === null ? null : name });
 	if (outcome !== "failed") return;
 	const { failed } = end.outcome;
 	const other = sessions.find((id) => id !== account && view.account(id).agent === agent);
@@ -160,7 +166,7 @@ const FAILURES = {
 	limit({ name: limit, until }, { name, agent, now }) {
 		let text = `${agent} did not say when it resets.`;
 		if (until > now) text = `It resets at ${clock(until, now)}, in ${took(until - now)}.`;
-		else if (until !== null) text = `It reset at ${clock(until, now)}.`;
+		else if (until) text = `It reset at ${clock(until, now)}.`;
 		return [`${name} reached its ${limit}`, text];
 	},
 	session_lost: (_, { agent }) => [
@@ -174,7 +180,7 @@ const FAILURES = {
 	exited({ code, signal, error }, { agent, elapsed }) {
 		if (code === null && signal === null) return [`${agent} could not be started`, error];
 		const [title, end] = code === null ? ["was killed", `got signal ${signal}`] : ["stopped unexpectedly", `ended with code ${code}`];
-		return [`${agent} ${title}`, `The process ${end} after ${took(elapsed)}. Your next message starts it again.`, error];
+		return [`${agent} ${title}`, `The process ${end}${elapsed === null ? "" : ` after ${took(elapsed)}`}. Your next message starts it again.`, error];
 	},
 	daemon_stopped: (_, { agent }) => [
 		`The daemon stopped while ${agent} was working`,

@@ -40,7 +40,7 @@ impl From<Input> for Incoming {
     }
 }
 
-fn now() -> Millis {
+pub(crate) fn now() -> Millis {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as Millis)
@@ -128,6 +128,8 @@ pub async fn serve(
         phones_at,
         phones: None,
         sign_ins: HashMap::new(),
+        readers: vec![],
+        stop_readers: watch::Sender::default(),
     };
     let (ready, init) = oneshot::channel();
     let (done, finished) = oneshot::channel();
@@ -213,6 +215,8 @@ struct Hub {
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
+    readers: Vec<JoinHandle<()>>,
+    stop_readers: watch::Sender<bool>,
     /// They end when nobody holds the other end of the channel.
     sign_ins: HashMap<AccountId, (oneshot::Sender<()>, JoinHandle<()>)>,
 }
@@ -220,12 +224,13 @@ struct Hub {
 /// Also when it fails. The connections close after that.
 impl Drop for Hub {
     fn drop(&mut self) {
+        self.stop_readers.send_replace(true);
         let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
-        let sign_ins: Vec<_> = sign_ins.collect();
+        self.readers.extend(sign_ins);
         self.terminals.stop();
         self.terminals.wait();
         let until = Instant::now() + 2 * sign_in::GRACE;
-        while !sign_ins.iter().all(JoinHandle::is_finished) && Instant::now() < until {
+        while !self.readers.iter().all(JoinHandle::is_finished) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -394,31 +399,28 @@ impl Hub {
                 });
                 self.sign_ins.insert(id, (stop, task));
             }
-            Out::Sessions(token, accounts, taken) => {
+            Out::Sessions(token, accounts, taken, unused) => {
                 let engines = self.engines.clone();
                 self.answer(token, move || {
-                    Ok(Reply::Sessions(sessions::list(&engines, &accounts, &taken)))
+                    Ok(Reply::Sessions(sessions::list(
+                        &engines, &accounts, &taken, &unused,
+                    )))
                 })
             }
             Out::Continue(id, accounts) => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 let pictures = self.pictures.clone();
                 let database = self.database.clone();
-                self.rt.spawn(async move {
+                let stop = self.stop_readers.subscribe();
+                self.readers.retain(|task| !task.is_finished());
+                self.readers.push(self.rt.spawn(async move {
                     let (hub, session) = (tx.clone(), id.clone());
                     let read = tokio::task::spawn_blocking(move || {
                         let tell = |news| {
                             let _ = hub.blocking_send(Input::Past(session.clone(), news).into());
                         };
-                        let person = person();
                         sessions::read(
-                            &engines,
-                            &pictures,
-                            &accounts,
-                            person.as_deref(),
-                            &session,
-                            &database,
-                            tell,
+                            &engines, &pictures, &accounts, stop, &session, &database, tell,
                         )
                     });
                     // What an engine makes of a file can panic.
@@ -426,7 +428,7 @@ impl Hub {
                     if let Some(over) = over {
                         let _ = tx.send(Input::Past(id, News::Over(over)).into()).await;
                     }
-                });
+                }));
             }
             Out::Room(more) => {
                 let _ = more.send(());

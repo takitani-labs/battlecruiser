@@ -16,6 +16,7 @@ test("numbers and times", () => {
     const page = { took: took(n), running: running(n), age: age(n), count: count(n), counted: counted(n, "file") };
     assert.deepEqual({ ...page, tokens: tokens(n), bytes: bytes(n) }, said, String(n));
   }
+  for (const [at, end, active, time] of vectors.numbers.calls) assert.equal(format.callTime(at, end, 9000, active), time);
   for (const { at, now, clock } of vectors.numbers.clocks) assert.equal(format.clock(at, now), clock);
 });
 

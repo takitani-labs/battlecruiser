@@ -726,6 +726,7 @@ dependencies = [
  "bc-engine",
  "bc-proto",
  "chrono",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

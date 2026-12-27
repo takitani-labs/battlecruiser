@@ -12,6 +12,9 @@ use gpui::{
 
 /// How long it took, or takes so far.
 pub fn time(s: &Subagent, now: Millis) -> Option<String> {
+    if s.at == 0 || s.ended == Some(0) {
+        return None;
+    }
     match (s.status, s.ended) {
         (Status::Running, _) => Some(running(now.saturating_sub(s.at))),
         (_, ended) => ended.map(|at| took(at.saturating_sub(s.at))),
@@ -111,4 +114,26 @@ pub fn calls(s: &Subagent, cx: &App) -> Option<Div> {
             .figures()
             .text_color(color),
     )
+}
+
+#[test]
+fn unknown_times_have_no_duration() {
+    let mut s = Subagent {
+        id: bc_proto::ItemId(1),
+        work: None,
+        parent: None,
+        account: None,
+        engine: None,
+        title: String::new(),
+        sort: String::new(),
+        status: Status::Done,
+        at: 0,
+        ended: Some(5000),
+        calls: 0,
+        line: String::new(),
+    };
+    assert_eq!(time(&s, 6000), None);
+    s.at = 5000;
+    s.ended = Some(0);
+    assert_eq!(time(&s, 6000), None);
 }

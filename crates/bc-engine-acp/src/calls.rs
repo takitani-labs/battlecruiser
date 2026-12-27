@@ -198,6 +198,18 @@ impl Calls {
         }
     }
 
+    pub fn finish(&mut self, paths: &Paths, last: &mut u64, cx: &mut Cx) {
+        for mut call in self.take(|_| true) {
+            if call.background.is_some() {
+                call.leave(Status::Done, cx);
+            } else {
+                call.state["status"] = "completed".into();
+                call.end(true, self.agent, paths, last, cx);
+            }
+        }
+        self.tell(cx);
+    }
+
     /// Nothing runs on.
     pub fn stop(&mut self, cx: &mut Cx) {
         for call in self.take(|call| call.background.is_some()) {

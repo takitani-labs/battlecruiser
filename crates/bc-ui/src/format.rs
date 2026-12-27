@@ -26,6 +26,18 @@ pub fn running(ms: Millis) -> String {
     }
 }
 
+/// The time beside a call. Short calls have no label.
+pub fn call_time(at: Millis, end: Option<Millis>, now: Millis, active: bool) -> Option<String> {
+    if at == 0 || end == Some(0) {
+        return None;
+    }
+    if active {
+        return Some(running(now.saturating_sub(at)));
+    }
+    let ms = end?.saturating_sub(at);
+    (ms >= 1000).then(|| took(ms))
+}
+
 /// One unit, for lists: "now", "5m", "3h", "2d".
 pub fn age(ms: Millis) -> String {
     let m = ms.max(0) / 60_000;
@@ -39,6 +51,9 @@ pub fn age(ms: Millis) -> String {
 
 /// "14:32" today, "Mon 14:32" up to six days away, "24 Dec 14:32" beyond.
 pub fn clock(at: Millis, now: Millis) -> String {
+    if at == 0 {
+        return String::new();
+    }
     clock_in(&Local, at, now)
 }
 
@@ -157,6 +172,7 @@ mod tests {
 
     #[test]
     fn clocks_skip_times_outside_the_local_range() {
+        assert_eq!(clock(0, 1234), "");
         for (hours, last) in [(-1, "31 Dec 22:59"), (1, "")] {
             let zone = chrono::FixedOffset::east_opt(hours * 3600).unwrap();
             for ms in [i64::MIN, i64::MAX] {

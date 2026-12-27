@@ -160,7 +160,9 @@ impl Draw<'_, '_> {
                 .gap(px(12.))
                 .t12()
                 .text_color(p.text_3)
-                .child(div().figures().child(clock(*at, now())))
+                .when(*at != 0, |d| {
+                    d.child(div().figures().child(clock(*at, now())))
+                })
                 .when(answer.is_some(), |d| {
                     d.child(
                         div()
@@ -201,13 +203,15 @@ impl Draw<'_, '_> {
                         ))
                         .child(self.plain().cut())
                         .when(divider, |d| d.child(div().h(px(1.)).flex_1().bg(p.line)))
-                        .child(
-                            div()
-                                .flex_none()
-                                .figures()
-                                .text_color(p.text_3)
-                                .child(clock(*at, now())),
-                        ),
+                        .when(*at != 0, |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .figures()
+                                    .text_color(p.text_3)
+                                    .child(clock(*at, now())),
+                            )
+                        }),
                 )
             }
             Kind::Said { warning, .. } => {

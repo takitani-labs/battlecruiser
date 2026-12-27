@@ -162,7 +162,9 @@ impl Wire {
                 self.calls
                     .update(update, self.stopping, &self.paths, &mut self.last, cx);
             }
-            "plan" => self.words.plan(&update["entries"], &mut self.last, cx),
+            "plan" if self.alone || matches!(self.step, Step::Turn(_)) => {
+                self.words.plan(&update["entries"], &mut self.last, cx)
+            }
             _ => {}
         }
         if !old && cx.events.len() > before {
@@ -173,7 +175,7 @@ impl Wire {
     }
 
     /// Says once which conversation this is. An agent can forget one in which nobody wrote.
-    fn name(&mut self, cx: &mut Cx) {
+    pub(super) fn name(&mut self, cx: &mut Cx) {
         if !std::mem::replace(&mut self.named, true) {
             cx.events.extend(self.session.clone().map(Event::Session));
         }

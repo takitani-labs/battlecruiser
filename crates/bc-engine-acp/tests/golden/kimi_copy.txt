@@ -1,0 +1,22 @@
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"battlecruiser","title":"Battlecruiser","version":"0.0.0"}}}
+< {"message":"4cc3350f-38a7-4c17-b2f6-7fae0e88024b","text":"SCENE RUN again","pictures":[]}
+> {"jsonrpc":"2.0","id":2,"method":"session/fork","params":{"sessionId":"session_8366444f-e37e-4696-a2d4-62ed16cafc43","cwd":"/home/me/project","mcpServers":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_93789d9f-a891-4e5e-9c05-f86e30f110ec"}}
+Session("session_93789d9f-a891-4e5e-9c05-f86e30f110ec")
+Model scripted "scripted-1" [off on]
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_93789d9f-a891-4e5e-9c05-f86e30f110ec","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
+TurnStarted { by_agent: false }
+Read(4cc3350f-38a7-4c17-b2f6-7fae0e88024b)
+#1 Running Thinking("I ")
++1 "should count the lines."
+#1 Done Thinking("I should count the lines.")
+#2 Running Text("I ")
++2 "count the lines first."
+#2 Done Text("I count the lines first.")
+#3 Running Bash Command "Run" "" ""
+#3 Running Bash Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt"
+#3 Done Bash Command "Run" "wc -l notes.txt" "" | Command "wc -l notes.txt" | Output "3 notes.txt\n"
+#4 Running Text("It ")
++4 "has 3 lines."
+#4 Done Text("It has 3 lines.")
+TurnEnded(Completed)

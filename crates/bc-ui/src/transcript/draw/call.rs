@@ -1,5 +1,5 @@
 use super::{Draw, Key, Kind, now};
-use crate::format::{age, count, running, took};
+use crate::format::{age, call_time, count};
 use crate::marks::{Mark, mark};
 use crate::theme::{CONTROL, Palette, Type as _};
 use crate::widgets::icon;
@@ -82,15 +82,11 @@ impl Draw<'_, '_> {
                         .child(div().text_color(p.add).child(format!("+{}", diff.added)))
                         .child(div().text_color(p.del).child(format!("-{}", diff.removed)));
                 }
-                if left {
+                if left && *at != 0 {
                     let minutes = Some(now().saturating_sub(*at)).filter(|ms| *ms >= 60_000);
                     right = right.children(minutes.map(age));
-                } else if running_call {
-                    right = right.child(running(now().saturating_sub(*at)));
-                } else if let Some(end) = ended
-                    && end.saturating_sub(*at) >= 1000
-                {
-                    right = right.child(took(end.saturating_sub(*at)));
+                } else {
+                    right = right.children(call_time(*at, *ended, now(), running_call));
                 }
                 (short(&tool.label), short(&tool.detail), path)
             }

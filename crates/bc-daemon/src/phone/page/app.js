@@ -3,7 +3,7 @@
 
 import { begin, card } from "./ask.js";
 import { diff, fill, h, markdown } from "./dom.js";
-import { bytes, clock, count, counted, running, took } from "./format.js";
+import { bytes, callTime, clock, count, counted } from "./format.js";
 import { connect } from "./link.js";
 import { append, apply, fold, label, matches, names, order, prepend, reopen } from "./model.js";
 import { described, hint, piece, pictures as looked, protect, rows, status } from "./rows.js";
@@ -225,10 +225,13 @@ const ROWS = {
 		const { id, content, status, parts } = row.item;
 		const { note, changed } = content.tool;
 		const seen = looked(row.item).length;
-		const last = [h(status === "failed" ? "em.fault" : "em", note), seen > 0 && h("small", counted(seen, "picture")), changed && h("small", `+${changed.added} -${changed.removed}`), h("small", row.time)];
+		const last = [h(status === "failed" ? "em.fault" : "em", note), seen > 0 && h("small", counted(seen, "picture")), changed && h("small", `+${changed.added} -${changed.removed}`), row.time && h("small", row.time)];
 		return h("div", line(row, content.tool, last), row.open && parts.map((part, i) => body(id, part, i)));
 	},
-	footer: ({ at, account }) => h("small", clock(at, Date.now()), shell.accounts.size > 1 && account !== null && `, ${account}`),
+	footer({ at, account }) {
+		const text = [clock(at, Date.now()), shell.accounts.size > 1 && account].filter(Boolean).join(", ");
+		return h("small", { hidden: !text }, text);
+	},
 	divider: ({ text }) => h("small.divider", text),
 	said: ({ text, warning }) => h(warning ? "p.said.warning" : "p.said", text),
 	failure: ({ title, text, detail, mark }) => h("div.failure", h(`strong.mark.${mark}`, title), h("p", text), detail && h("pre", detail)),
@@ -241,7 +244,7 @@ function drawRows(all, now) {
 	if (protect(new Set($.rows.held?.keys()), next, open, following)) next = rows(all, view);
 	for (const row of next) {
 		const { status, at, ended } = row.item ?? {};
-		if (row.kind === "call") row.time = status === "running" ? !row.open && running(now - at) : ended - at >= 1000 ? took(ended - at) : "";
+		if (row.kind === "call") row.time = callTime(at, ended, now, status === "running" && !row.open);
 	}
 	for (const { request, prompt } of write.waiting(here))
 		if (!all.live.pending.some((one) => one.request === request)) next.push({ key: `p${request}`, kind: "message", prompt, pending: "here" });

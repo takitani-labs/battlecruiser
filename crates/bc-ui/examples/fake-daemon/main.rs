@@ -125,6 +125,7 @@ fn main() -> std::io::Result<()> {
         data::acp::add(&mut world, number("--rows").unwrap_or(400));
     }
     world.past = data::past::Past::new(
+        &world.accounts,
         number("--sessions").unwrap_or(40),
         number("--sessions-take").unwrap_or(0) as u64,
     );
@@ -569,11 +570,39 @@ impl World {
                 Some(known) => changes::diff(known, self.turns(thread), &path),
             },
             Call::Sessions => {
-                let can = |a: &Account| a.engine == "claude" && a.in_use();
-                let any = self.accounts.iter().any(can);
-                Ok(Reply::Sessions(if any { self.past.left() } else { vec![] }))
+                let mut sessions = self.past.left();
+                sessions.retain(|s| {
+                    self.accounts
+                        .iter()
+                        .any(|a| a.engine == s.engine && a.in_use())
+                });
+                let unused = self
+                    .accounts
+                    .iter()
+                    .filter(|a| {
+                        a.present && !a.in_use() && !matches!(a.engine.as_str(), "codex" | "gemini")
+                    })
+                    .count();
+                let mut failed = vec![];
+                if self
+                    .accounts
+                    .iter()
+                    .any(|a| a.engine == "kimi" && a.in_use())
+                {
+                    failed.push((
+                        "Kimi".into(),
+                        "One account has an unreadable state file.".into(),
+                    ));
+                }
+                Ok(Reply::Sessions(Sessions {
+                    sessions,
+                    unused,
+                    failed,
+                }))
             }
-            Call::Continue { session } => data::past::go_on(self, &session).map(Reply::Thread),
+            Call::Continue { engine, session } => {
+                data::past::go_on(self, &engine, &session).map(Reply::Thread)
+            }
             Call::Recent
                 if self.search == Some(true) && self.accounts.iter().any(Account::in_use) =>
             {
@@ -996,6 +1025,22 @@ fn error(code: ErrorCode, message: &str) -> CallError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_sample_sessions_have_an_account() {
+        for agents in [false, true] {
+            let world = data::world(0, 0, 0, 0, 0, false, agents);
+            let sessions = data::past::Past::new(&world.accounts, 40, 0).left();
+            assert_eq!(sessions.len(), 40);
+            assert_eq!(sessions.iter().any(|s| s.agent != "Claude"), agents);
+            assert!(sessions.iter().all(|s| {
+                world
+                    .accounts
+                    .iter()
+                    .any(|a| a.engine == s.engine && a.in_use())
+            }));
+        }
+    }
 
     #[test]
     fn first_run_and_new_accounts_work_with_or_without_projects() {

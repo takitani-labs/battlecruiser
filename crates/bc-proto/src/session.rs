@@ -1,9 +1,25 @@
 use crate::Millis;
 use serde::{Deserialize, Serialize};
 
+/// What the chosen accounts have on disk, including partial results.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Sessions {
+    pub sessions: Vec<Session>,
+    /// The agent's title and why some of its sessions could not be read.
+    pub failed: Vec<(String, String)>,
+    /// Accounts present but not in use whose engine can list sessions.
+    pub unused: usize,
+}
+
 /// A conversation that an agent has on disk and no thread has. `Call::Continue` makes a thread of it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Session {
+    /// Together with the id, names the session in `Call::Continue`.
+    pub engine: String,
+    /// The title of the agent.
+    pub agent: String,
+    /// Whether the thread goes on in a copy.
+    pub copies: bool,
     /// The agent's name for it.
     pub id: String,
     /// Empty if nothing in it can be one.
@@ -14,7 +30,7 @@ pub struct Session {
     pub last: Millis,
     /// Somebody wrote in it, and not only a program.
     pub person: bool,
-    /// An agent has it open now. A thread goes on from a copy all the same.
+    /// An agent is known to have it open now.
     pub running: bool,
     /// Why it cannot be continued.
     pub blocked: Option<Blocked>,

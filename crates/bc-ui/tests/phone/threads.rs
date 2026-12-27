@@ -105,6 +105,7 @@ fn contents(dice: &mut Dice, words: &str) -> Vec<Content> {
 fn failures(dice: &mut Dice) -> Vec<Failure> {
     let until = *dice.pick(&[
         None,
+        Some(0),
         Some(NOW - 5_000_000),
         Some(NOW + 7_300_000),
         Some(NOW + 400_000_000),
@@ -468,6 +469,18 @@ pub fn rows() -> Value {
     let mut all = vec![];
     for round in 0..300 {
         let mut held = transcript_of(&mut dice, 100, 1 + round % 4);
+        if round % 4 != 0 {
+            for turn in &mut held.page.turns {
+                if round % 4 != 1 {
+                    turn.at = 0;
+                }
+                if round % 4 != 2
+                    && let Some(end) = &mut turn.end
+                {
+                    end.at = 0;
+                }
+            }
+        }
         if round % 3 == 0 {
             let pending = |(i, state)| Pending {
                 request: RequestId::from_u128(i as u128 + 1),
@@ -476,7 +489,10 @@ pub fn rows() -> Value {
             };
             held.live.pending = waits().into_iter().enumerate().map(pending).collect();
         }
-        let mut model = Model::default();
+        let mut model = Model {
+            multiple: true,
+            ..Default::default()
+        };
         held.live.sessions = (1..=3)
             .filter(|_| dice.roll(2) == 0)
             .map(AccountId)

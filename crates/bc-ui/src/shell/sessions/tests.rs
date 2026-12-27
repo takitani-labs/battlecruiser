@@ -1,11 +1,21 @@
 use super::*;
 use crate::shell::dialog::Dialog;
 use crate::shell::tests::{Fixture, click, focused, key, project, setup, snapshot, thread};
-use bc_proto::{AccountId, CallError, ErrorCode, ServerMsg};
+use bc_proto::{Account, AccountId, CallError, ErrorCode, ServerMsg};
 use gpui::{TestAppContext, VisualTestContext};
+
+fn listed(sessions: Vec<Session>) -> Reply {
+    Reply::Sessions(bc_proto::Sessions {
+        sessions,
+        ..Default::default()
+    })
+}
 
 fn session(i: usize) -> Session {
     Session {
+        engine: "kimi".into(),
+        agent: "Kimi".into(),
+        copies: true,
         id: format!("s{i}"),
         title: format!("Session number {i}"),
         folder: format!("/work/place{}", i % 7),
@@ -43,7 +53,13 @@ fn refuse(app: &Fixture, id: u64, message: &str, cx: &mut VisualTestContext) {
 fn continues(app: &Fixture, session: &str) -> u64 {
     let (id, call) = app.call();
     let session = session.into();
-    assert_eq!(call, Call::Continue { session });
+    assert_eq!(
+        call,
+        Call::Continue {
+            engine: "kimi".into(),
+            session
+        }
+    );
     id
 }
 
@@ -101,7 +117,7 @@ fn thousands_of_sessions_are_all_there_and_enter_opens_the_thread(cx: &mut TestA
     for alone in &mut all[4000..] {
         alone.person = false;
     }
-    app.reply(id, Reply::Sessions(all), cx);
+    app.reply(id, listed(all), cx);
     let count = |cx: &VisualTestContext| view.read_with(cx, |s, cx| s.count(cx));
     let at = |cx: &VisualTestContext| {
         view.read_with(cx, |s, _| s.session(s.cursor).map(|s| s.id.clone()))
@@ -143,7 +159,7 @@ fn going_up_from_the_first_of_the_others_shows_what_is_chosen(cx: &mut TestAppCo
             person: i < persons,
             ..session(i)
         });
-        app.reply(id, Reply::Sessions(all.collect()), cx);
+        app.reply(id, listed(all.collect()), cx);
         for line in [50, persons + 1] {
             view.update(cx, |s, cx| s.choose(line, cx));
             cx.run_until_parked();
@@ -174,7 +190,7 @@ fn what_cannot_be_continued_says_why_and_is_not_picked(cx: &mut TestAppContext) 
         blocked(1, Blocked::NoAccount),
         session(2),
     ];
-    app.reply(id, Reply::Sessions(all), cx);
+    app.reply(id, listed(all), cx);
     key(cx, "enter down enter");
     // The rows begin 160 below the top of the dialog.
     let row = |n: f32| 60. + 40. + 44. + 28. + 8. + ROW * (n + 0.5);
@@ -235,7 +251,7 @@ fn a_row_says_what_is_special_about_its_session(cx: &mut TestAppContext) {
             blocked: *blocked,
             ..session.clone()
         };
-        app.reply(id, Reply::Sessions(vec![session]), cx);
+        app.reply(id, listed(vec![session]), cx);
         for (.., other) in &states[1..] {
             let says = cx.debug_bounds(other).is_some();
             assert_eq!(says, other == state, "{state}: {other}");
@@ -260,7 +276,7 @@ fn a_list_that_takes_long_or_fails_says_so(cx: &mut TestAppContext) {
     assert_eq!(count(cx), "");
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
-    assert_eq!(count(cx), "Reading the sessions of Claude Code");
+    assert_eq!(count(cx), "Reading the sessions");
     refuse(&app, id, "There is no room left.", cx);
     assert_eq!(failed(cx).as_deref(), Some("There is no room left."));
     assert_eq!(count(cx), "");
@@ -268,7 +284,7 @@ fn a_list_that_takes_long_or_fails_says_so(cx: &mut TestAppContext) {
     cx.simulate_click(again, gpui::Modifiers::none());
     let (id, call) = app.call();
     assert_eq!(call, Call::Sessions);
-    app.reply(id, Reply::Sessions(vec![]), cx);
+    app.reply(id, listed(vec![]), cx);
     assert_eq!((count(cx), failed(cx)), (String::new(), None));
 }
 
@@ -298,10 +314,16 @@ fn a_new_connection_reads_the_list_again_but_picks_nothing(cx: &mut TestAppConte
     let sent = reconnect(cx, true);
     let (id, call) = next_call(&sent);
     assert_eq!(call, Call::Sessions);
-    app.reply(id, Reply::Sessions(vec![session(1)]), cx);
+    app.reply(id, listed(vec![session(1)]), cx);
     key(cx, "enter");
     let session = "s1".to_owned();
-    assert_eq!(next_call(&sent).1, Call::Continue { session });
+    assert_eq!(
+        next_call(&sent).1,
+        Call::Continue {
+            engine: "kimi".into(),
+            session
+        }
+    );
     let sent = reconnect(cx, true);
     assert_eq!(next_watch(&sent), None);
     assert!(sent.is_empty());
@@ -373,14 +395,22 @@ fn accounts_whose_sessions_nobody_read_are_named(cx: &mut TestAppContext) {
     ];
     data.accounts.clone_from(&without);
     let (app, cx) = setup(cx, data.clone());
-    let unused = |app: &Fixture, cx: &mut VisualTestContext| {
+    let unused = |app: &Fixture, cx: &mut VisualTestContext, unused| {
         let (view, id) = open(app, cx);
-        app.reply(id, Reply::Sessions(vec![session(1)]), cx);
+        app.reply(
+            id,
+            Reply::Sessions(bc_proto::Sessions {
+                sessions: vec![session(1)],
+                unused,
+                failed: vec![],
+            }),
+            cx,
+        );
         let unused = view.read_with(cx, |s, _| s.unused);
         assert_eq!(unused > 0, cx.debug_bounds("choose accounts").is_some());
         unused
     };
-    assert_eq!(unused(&app, cx), 0);
+    assert_eq!(unused(&app, cx, 0), 0);
     key(cx, "escape");
     for new in [
         account(4, "claude", None, true),
@@ -388,13 +418,112 @@ fn accounts_whose_sessions_nobody_read_are_named(cx: &mut TestAppContext) {
     ] {
         app.push(ServerMsg::Account(new), cx);
     }
-    assert_eq!(unused(&app, cx), 2);
+    assert_eq!(unused(&app, cx, 2), 2);
     let choose = cx.debug_bounds("choose accounts").unwrap().center();
     cx.simulate_click(choose, gpui::Modifiers::none());
     focused(cx, context::ACCOUNTS);
     assert_eq!(app.call().1, Call::LookForAccounts);
     key(cx, "escape");
-    assert_eq!(unused(&app, cx), 2);
+    assert_eq!(unused(&app, cx, 2), 2);
     key(cx, "ctrl-,");
     focused(cx, context::ACCOUNTS);
+}
+
+#[gpui::test]
+fn a_long_error_wraps_and_the_dialog_stays_in_the_window(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    cx.simulate_resize(gpui::size(px(640.), px(480.)));
+    let (_, id) = open(&app, cx);
+    let home = std::env::var("HOME").unwrap();
+    let text = "Sessions of Kimi could not be read: ~/.kimi-code/sessions/a-project-with-a-long-name/\
+        00000000-0000-4000-8000-000000000001/state.json: expected a string or a map while reading the first \
+        message of the session at line 17 column 233, and 1 more";
+    let why = text.split_once('~').unwrap().1;
+    app.reply(
+        id,
+        Reply::Sessions(bc_proto::Sessions {
+            sessions: (0..100).map(session).collect(),
+            failed: vec![("Kimi".into(), format!("{home}{why}"))],
+            unused: 1,
+        }),
+        cx,
+    );
+    let error = cx.debug_bounds(text).unwrap();
+    assert!(
+        error.size.height > px(16.) && error.size.height <= px(48.),
+        "{error:?}"
+    );
+    let dialog = cx.debug_bounds("sessions dialog").unwrap();
+    assert!(dialog.bottom() <= px(480.), "{dialog:?}");
+}
+
+#[gpui::test]
+fn filters_by_agent_and_lines_up_titles_even_without_a_logo(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let (view, id) = open(&app, cx);
+    let reports = Session {
+        title: "Revisão dos relatórios".into(),
+        agent: "Antigravity".into(),
+        engine: "antigravity".into(),
+        ..session(0)
+    };
+    let other = Session {
+        title: "Relatórios".into(),
+        engine: "unknown".into(),
+        agent: "Other".into(),
+        ..session(1)
+    };
+    let muse = Session {
+        agent: "Muse".into(),
+        engine: "muse".into(),
+        copies: false,
+        ..session(2)
+    };
+    assert_eq!(
+        continuation(&reports, "/work"),
+        "continues a copy with Antigravity in /work"
+    );
+    assert_eq!(
+        continuation(&muse, "/work"),
+        "continues the session itself with Muse in /work"
+    );
+    let failed = vec![
+        ("Grok".into(), "broken".into()),
+        ("Kimi".into(), "busy".into()),
+    ];
+    app.reply(
+        id,
+        Reply::Sessions(bc_proto::Sessions {
+            sessions: vec![reports, other, muse],
+            failed,
+            unused: 3,
+        }),
+        cx,
+    );
+    assert!(
+        cx.debug_bounds("Sessions of Grok could not be read: broken")
+            .is_some()
+    );
+    assert!(
+        cx.debug_bounds("Sessions of Kimi could not be read: busy")
+            .is_some()
+    );
+    let title = cx.debug_bounds("Revisão dos relatórios").unwrap();
+    assert_eq!(title.left(), cx.debug_bounds("Relatórios").unwrap().left());
+    assert!(
+        cx.debug_bounds("bc/agents/antigravity.svg")
+            .unwrap()
+            .right()
+            <= title.left()
+    );
+    key(cx, "r e l a t o r i o s space a n t i g r a v i t y");
+    assert_eq!(view.read_with(cx, |s, _| s.lines.len()), 1);
+    key(cx, "enter");
+    assert_eq!(
+        app.call().1,
+        Call::Continue {
+            engine: "antigravity".into(),
+            session: "s0".into()
+        }
+    );
 }

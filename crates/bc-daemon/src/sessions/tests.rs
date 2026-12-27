@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 const LONG: usize = 700 * 1024;
 
-/// Has two sessions of 5,000 short pieces of text and then ten long ones. The second one breaks off. Another account has
-/// the third one, and one more has two: the fourth is larger than any disk, and in the fifth nobody said anything.
+/// Two long sessions, of which the second breaks off. The third breaks off after one event.
+/// The fourth is larger than any disk. In the fifth nobody said anything.
 struct Old(PathBuf);
 
 fn account(name: &str, present: bool) -> Account {
@@ -46,7 +46,7 @@ impl Engine for Old {
         vec![]
     }
 
-    fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
+    fn past(&self, homes: &[PathBuf]) -> Option<bc_engine::Listing> {
         let past = ["1", "2", "3", "4", "5"].map(|id| Past {
             id: id.into(),
             title: String::new(),
@@ -65,27 +65,39 @@ impl Engine for Old {
             ],
         });
         let there = |past: &Past| homes.contains(&past.homes[0]);
-        past.into_iter().filter(there).collect()
+        Some(bc_engine::Listing {
+            sessions: past.into_iter().filter(there).collect(),
+            errors: vec![],
+        })
     }
 
     fn tell(
         &self,
         homes: &[PathBuf],
-        _: Option<&Path>,
+        _: &[(std::ffi::OsString, std::ffi::OsString)],
         id: &str,
-    ) -> io::Result<Option<(Past, Told)>> {
-        let Some(past) = self.past(homes).into_iter().find(|past| past.id == id) else {
+    ) -> io::Result<Option<(Past, Telling)>> {
+        let Some(past) = self
+            .past(homes)
+            .unwrap()
+            .sessions
+            .into_iter()
+            .find(|past| past.id == id)
+        else {
             return Ok(None);
         };
-        let sizes = std::iter::repeat_n(1, 5000).chain([LONG; 10]);
-        let sizes = sizes.filter(|_| id != "5").collect::<Vec<_>>();
+        let sizes = match id {
+            "3" => vec![1],
+            "5" => vec![],
+            _ => std::iter::repeat_n(1, 5000).chain([LONG; 10]).collect(),
+        };
         let text = |(at, size)| {
             let text = "x".repeat(size);
             (at, Event::Append { key: Key(1), text })
         };
-        let broken = (id == "2").then(|| Err(io::ErrorKind::UnexpectedEof.into()));
+        let broken = matches!(id, "2" | "3").then(|| Err(io::ErrorKind::UnexpectedEof.into()));
         let told = (0..).zip(sizes).map(text).map(Ok).chain(broken);
-        Ok(Some((past, Box::new(told))))
+        Ok(Some((past, Telling::File(Box::new(told)))))
     }
 
     fn session(&self, _: Spec) -> Result<Agent, Failure> {
@@ -112,11 +124,13 @@ fn parts(id: &str, room: usize) -> (Vec<(usize, usize)>, Option<bool>) {
         &engines,
         &pictures,
         &accounts,
-        None,
-        id,
+        watch::channel(false).1,
+        &("old".into(), id.into()),
         folder.path(),
         |news| {
-            if let News::Told(part, more) = news {
+            if let News::Found(_, more) = news {
+                more.send(()).unwrap();
+            } else if let News::Told(part, more) = news {
                 let bytes = part.iter().map(|(_, event)| size(event)).sum();
                 parts.borrow_mut().push((part.len(), bytes));
                 if parts.borrow().len() <= room {
@@ -147,6 +161,26 @@ fn no_part_comes_before_there_is_room_and_none_when_nobody_wants_more() {
 }
 
 #[test]
+fn a_refused_session_sends_neither_a_part_nor_an_error() {
+    let folder = tempfile::tempdir().unwrap();
+    let engines = engines(folder.path());
+    let pictures = Pictures::new(folder.path().join("pictures"));
+    let accounts = [account("one", true), account("two", true)];
+    for id in ["1", "3"] {
+        let over = read(
+            &engines,
+            &pictures,
+            &accounts,
+            watch::channel(false).1,
+            &("old".into(), id.into()),
+            folder.path(),
+            |news| assert!(matches!(news, News::Found(..))),
+        );
+        assert_eq!(over, None);
+    }
+}
+
+#[test]
 fn what_was_stored_is_in_the_database_and_not_only_in_its_log() {
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("state.db");
@@ -161,11 +195,13 @@ fn what_was_stored_is_in_the_database_and_not_only_in_its_log() {
         &engines,
         &pictures,
         &accounts,
-        None,
-        "1",
+        watch::channel(false).1,
+        &("old".into(), "1".into()),
         &database,
         |news| {
-            if let News::Told(part, more) = news {
+            if let News::Found(_, more) = news {
+                more.send(()).unwrap();
+            } else if let News::Told(part, more) = news {
                 sizes.borrow_mut().push(database.metadata().unwrap().len());
                 let bytes: usize = part.iter().map(|(_, event)| size(event)).sum();
                 db.execute("INSERT INTO parts VALUES(zeroblob(?))", [bytes as i64])
@@ -209,8 +245,8 @@ fn what_does_not_fit_on_the_disk_or_says_nothing_is_refused_before_anything_is_w
             &engines,
             &pictures,
             &accounts,
-            None,
-            id,
+            watch::channel(false).1,
+            &("old".into(), id.into()),
             folder.path(),
             |_| panic!(),
         );
@@ -224,8 +260,11 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     let folder = tempfile::tempdir().unwrap();
     let engines = engines(folder.path());
     let listed = |accounts: &[Account], taken: &[&str]| -> Vec<_> {
-        let taken = taken.iter().map(|id| id.to_string()).collect();
-        let list = list(&engines, accounts, &taken).into_iter();
+        let taken = taken
+            .iter()
+            .map(|id| ("old".into(), id.to_string()))
+            .collect();
+        let list = list(&engines, accounts, &taken, &[]).sessions.into_iter();
         list.map(|session| (session.id, session.blocked)).collect()
     };
     let found = |id: &str, blocked| (id.to_owned(), blocked);
@@ -252,8 +291,8 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
         &engines,
         &pictures,
         &accounts,
-        None,
-        "3",
+        watch::channel(false).1,
+        &("old".into(), "3".into()),
         folder.path(),
         |_| panic!(),
     );

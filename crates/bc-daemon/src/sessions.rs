@@ -1,15 +1,15 @@
 //! The conversations that agents have on disk. The engines read them, and a thread can go on with one.
 
-use crate::core::past::{Found, News};
+use crate::core::past::{Found, News, Which};
 use crate::hub::Engines;
 use crate::pictures::Pictures;
 use crate::{db, folders};
-use bc_engine::{Engine, Event, NewPart, Told};
-use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session};
+use bc_engine::{Engine, Event, NewPart, Telling};
+use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session, Sessions};
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 /// So much comes at once: others wait for the daemon meanwhile.
 const EVENTS: usize = 64;
@@ -26,7 +26,12 @@ fn homes(accounts: &[Account], engine: &dyn Engine) -> Vec<PathBuf> {
 }
 
 /// All that `accounts` have, without those that a thread has.
-pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) -> Vec<Session> {
+pub fn list(
+    engines: &Engines,
+    accounts: &[Account],
+    taken: &HashSet<Which>,
+    unused: &[String],
+) -> Sessions {
     let far = folders::mounts().into_iter().filter(|m| m.far);
     let far: Vec<_> = far.map(|m| m.path).collect();
     let is_there = |folder: &Path| {
@@ -34,12 +39,29 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
         let far = far.iter().any(|mount| folder.starts_with(mount));
         folder.is_absolute() && (far || folder.is_dir())
     };
-    let can = |home: &PathBuf| (accounts.iter()).any(|a| a.present && home == Path::new(&a.home));
-    let past = engines
-        .iter()
-        .flat_map(|engine| engine.past(&homes(accounts, &**engine)));
-    past.filter(|past| !taken.contains(&past.id))
-        .map(|past| {
+    let mut result = Sessions::default();
+    for engine in engines.iter() {
+        let name = engine.name();
+        let Some(list) = engine.past(&homes(accounts, &**engine)) else {
+            continue;
+        };
+        result.unused += unused.iter().filter(|e| *e == name).count();
+        let mut errors = list.errors.into_iter();
+        if let Some(mut first) = errors.next() {
+            if errors.len() > 0 {
+                first.push_str(&format!(", and {} more", errors.len()));
+            }
+            result.failed.push((engine.title().into(), first));
+        }
+        let can = |home: &PathBuf| {
+            accounts
+                .iter()
+                .any(|a| a.in_use() && a.engine == name && home == Path::new(&a.home))
+        };
+        for past in list.sessions {
+            if taken.contains(&(name.to_owned(), past.id.clone())) {
+                continue;
+            }
             let folder = past.folder.unwrap_or_default();
             let blocked = if !is_there(&folder) {
                 Some(Blocked::NoFolder)
@@ -48,7 +70,10 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
             } else {
                 None
             };
-            Session {
+            result.sessions.push(Session {
+                engine: name.into(),
+                agent: engine.title().into(),
+                copies: engine.copies(),
                 id: past.id,
                 title: past.title,
                 folder: folder.to_string_lossy().into_owned(),
@@ -56,9 +81,10 @@ pub fn list(engines: &Engines, accounts: &[Account], taken: &HashSet<String>) ->
                 person: past.person,
                 running: past.running,
                 blocked,
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    result
 }
 
 /// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. The thread
@@ -67,21 +93,15 @@ pub fn read(
     engines: &Engines,
     pictures: &Pictures,
     accounts: &[Account],
-    person: Option<&Path>,
-    id: &str,
+    stop: watch::Receiver<bool>,
+    id: &Which,
     database: &Path,
     tell: impl Fn(News),
 ) -> Option<Result<(), CallError>> {
-    let (found, bytes, told) = match find(engines, accounts, person, id) {
+    let (found, bytes, told) = match find(engines, accounts, id) {
         Ok(found) => found,
         Err(error) => return Some(Err(error)),
     };
-    let mut told = told.peekable();
-    if told.peek().is_none() {
-        let message = "Nobody said anything in this session.".into();
-        let code = ErrorCode::Internal;
-        return Some(Err(CallError { code, message }));
-    }
     // A thread takes less than the file that it is made of. The daemon ends when the disk is full.
     let need = bytes.saturating_add(SPARE);
     if free(database).is_some_and(|free| free < need) {
@@ -92,9 +112,29 @@ pub fn read(
         let code = ErrorCode::Internal;
         return Some(Err(CallError { code, message }));
     }
-    tell(News::Found(found));
+    if *stop.borrow() {
+        return None;
+    }
+    let told = match told {
+        Telling::File(told) => told,
+        Telling::Agent(launch, teller) => match crate::agent::past::start(launch, teller, stop) {
+            Ok(told) => told,
+            Err(why) => return Some(Err(unreadable(&why))),
+        },
+    };
+    let mut told = told.peekable();
+    match told.peek() {
+        Some(Ok(_)) => {}
+        Some(Err(error)) => return Some(Err(unreadable(error))),
+        None => {
+            let message = "Nobody said anything in this session.".into();
+            let code = ErrorCode::Internal;
+            return Some(Err(CallError { code, message }));
+        }
+    }
+    let (more, mut room) = oneshot::channel();
+    tell(News::Found(found, more));
     let pictures = pictures.for_many();
-    let mut room = None::<oneshot::Receiver<()>>;
     let mut log = 0_usize;
     loop {
         let (mut part, mut bytes) = (vec![], 0);
@@ -104,15 +144,16 @@ pub fn read(
         {
             let (at, mut event) = match next {
                 Ok(next) => next,
-                Err(why) => return Some(Err(unreadable(&why))),
+                Err(why) => {
+                    room.blocking_recv().ok()?;
+                    return Some(Err(unreadable(&why)));
+                }
             };
             pictures.take_in(std::slice::from_mut(&mut event));
             bytes = bytes.saturating_add(size(&event));
             part.push((at, event));
         }
-        if let Some(room) = room {
-            room.blocking_recv().ok()?;
-        }
+        room.blocking_recv().ok()?;
         if part.is_empty() || log >= LOG {
             // The core does it itself when this fails.
             let _ = db::settle(database);
@@ -125,19 +166,21 @@ pub fn read(
         log = log.saturating_add(bytes + part.len() * ROW);
         let (more, next) = oneshot::channel();
         tell(News::Told(part, more));
-        room = Some(next);
+        room = next;
     }
 }
 
 fn find(
     engines: &Engines,
     accounts: &[Account],
-    person: Option<&Path>,
-    id: &str,
-) -> Result<(Found, u64, Told), CallError> {
-    let found = engines.iter().find_map(|engine| {
-        let told = engine.tell(&homes(accounts, &**engine), person, id);
-        told.transpose()
+    id: &Which,
+) -> Result<(Found, u64, Telling), CallError> {
+    let env: bc_engine::Env = std::env::vars_os().collect();
+    let engine = engines.iter().find(|engine| engine.name() == id.0);
+    let found = engine.and_then(|engine| {
+        engine
+            .tell(&homes(accounts, &**engine), &env, &id.1)
+            .transpose()
     });
     let Some(found) = found else {
         return Err(CallError {
@@ -155,6 +198,7 @@ fn find(
         ..why
     })?;
     let found = Found {
+        copies: engine.is_some_and(|e| e.copies()),
         folder,
         title: past.title,
         homes: past.homes,

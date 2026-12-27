@@ -35,12 +35,15 @@ fn list(w: &mut Window) -> Vec<Session> {
     let Reply::Sessions(sessions) = w.call(Call::Sessions) else {
         panic!()
     };
-    sessions
+    sessions.sessions
 }
 
 pub fn continues(w: &mut Window, id: &str) -> ThreadId {
     let session = id.into();
-    let Reply::Thread(thread) = w.call(Call::Continue { session }) else {
+    let Reply::Thread(thread) = w.call(Call::Continue {
+        engine: "claude".into(),
+        session,
+    }) else {
         panic!()
     };
     thread
@@ -235,7 +238,12 @@ fn a_session_that_cannot_be_continued_says_why() {
         ("../../x".into(), not_there.into()),
         (file.display().to_string(), not_there.into()),
     ] {
-        let error = w.result(Call::Continue { session }).unwrap_err();
+        let error = w
+            .result(Call::Continue {
+                engine: "claude".into(),
+                session,
+            })
+            .unwrap_err();
         assert_eq!((error.code, error.message), (ErrorCode::NotFound, why));
     }
     let now = shell(&mut w);
@@ -308,7 +316,10 @@ pub fn count(home: &Home, table: &str) -> i64 {
 #[test]
 fn a_daemon_that_is_killed_while_it_reads_leaves_no_half_thread() {
     const TURNS: usize = 4000;
-    let session = || Call::Continue { session: ID.into() };
+    let session = || Call::Continue {
+        engine: "claude".into(),
+        session: ID.into(),
+    };
     let killed = || {
         let mut home = accounts("tools", "tools");
         long(&home, ID, TURNS);

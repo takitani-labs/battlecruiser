@@ -70,7 +70,7 @@ fn model(out: &mut String, m: &Model) {
     write!(out, " {} {:?} [{efforts}]", m.id, m.name).unwrap();
 }
 
-fn listing(steps: Vec<Step>) -> String {
+pub fn listing(steps: Vec<Step>) -> String {
     let mut out = String::new();
     let mut append: Option<(Key, String)> = None;
     let flush = |out: &mut String, append: &mut Option<(Key, String)>| {
