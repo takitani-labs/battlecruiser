@@ -14,12 +14,13 @@ Background(["Look around"])
 #2 Running SendMessage Agent "Agent: Look around" "general-purpose" ""
 #3 Running Text("main ")
 +3 "reply"
+#2 Running SendMessage Agent "Agent: Look around" "general-purpose · Opus 5.6" ""
 #4 in #2 Done Text("On it.")
 #3 Done Text("main reply")
 #5 in #2 Running Bash Command "Print the rest" "echo rest" "" | Command "echo rest"
 #5 in #2 Done Bash Command "Print the rest" "echo rest" "" | Command "echo rest" Output "rest"
 #6 in #2 Done Text("SECOND REPORT")
-#2 Done SendMessage Agent "Agent: Look around" "general-purpose" "" | Markdown "and now the rest" Markdown "SECOND REPORT"
+#2 Done SendMessage Agent "Agent: Look around" "general-purpose · Opus 5.6" "" | Markdown "and now the rest" Markdown "SECOND REPORT"
 Background([])
 TurnEnded(Completed)
 TurnStarted { by_agent: true }

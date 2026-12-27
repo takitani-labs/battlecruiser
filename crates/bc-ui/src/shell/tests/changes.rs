@@ -716,6 +716,7 @@ fn the_header_and_the_sidebar_show_a_worktree(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("branch").is_some());
     assert!(cx.debug_bounds("worktree of 1").is_some());
     assert!(cx.debug_bounds("worktree of 2").is_none());
+    assert!(cx.debug_bounds("agent of 2").is_some());
     assert!(cx.debug_bounds("path").unwrap().size.width < path);
     // Which threads still have a folder shows in the sidebar.
     app.has(worktree("x", true), cx);

@@ -7,7 +7,7 @@ Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent
 Session("01a2ab2e-d9ee-7e73-a2c3-5f345d6e54b2")
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
-#1 Running spawn_agent Agent ("Agent: slow", "", "") |
+#1 Running spawn_agent Agent ("Agent: slow", "gpt-6.3-astra", "") |
 #2 Running Text("It works on ")
 +2 "its own."
 #2 Done Text("It works on its own.")
@@ -24,5 +24,5 @@ TurnEnded(Completed)
 #5 in #1 Running Text("Took a while")
 +5 "."
 #5 in #1 Done Text("Took a while.")
-#1 Done spawn_agent Agent ("Agent: slow", "", "") |
+#1 Done spawn_agent Agent ("Agent: slow", "gpt-6.3-astra", "") |
 Background([])

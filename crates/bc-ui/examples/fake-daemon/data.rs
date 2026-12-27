@@ -357,6 +357,7 @@ impl Pen<'_> {
             id,
             work: None,
             parent: None,
+            account: Some(self.account),
             title: title.into(),
             sort: sort.into(),
             status,
@@ -746,7 +747,7 @@ fn write(
             pen.turn("Rotate the staging password.");
             pen.agent(
                 "Find where the password is used",
-                "Explore",
+                "Explore · Haiku 5.5",
                 Status::Running,
                 |pen| {
                     pen.read("deploy/staging.env", 12);
@@ -1030,17 +1031,27 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
     pen.at = since;
     pen.turn("Check every page of the site and fix what is out of date. Split it up.");
     pen.text("I will first look at what there is.");
-    pen.agent("List the pages", "Explore", Status::Done, |pen| {
-        for n in 0..12 {
-            let list = "guides/start.html\nguides/limits.html";
-            pen.command(&format!("List folder {n}"), "ls pages", list);
-        }
-        pen.failed_test();
-        pen.text(RICH);
-    });
-    pen.agent("Read the old sitemap", "Explore", Status::Failed, |pen| {
-        pen.read("sitemap.xml", 340);
-    });
+    pen.agent(
+        "List the pages",
+        "Explore · Haiku 5.5",
+        Status::Done,
+        |pen| {
+            for n in 0..12 {
+                let list = "guides/start.html\nguides/limits.html";
+                pen.command(&format!("List folder {n}"), "ls pages", list);
+            }
+            pen.failed_test();
+            pen.text(RICH);
+        },
+    );
+    pen.agent(
+        "Read the old sitemap",
+        "Explore · Haiku 5.5",
+        Status::Failed,
+        |pen| {
+            pen.read("sitemap.xml", 340);
+        },
+    );
     pen.at += MINUTE;
     pen.text("There are 212 pages. Each of the others takes a part of them.");
     pen.agent(
@@ -1063,17 +1074,22 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
             pen.text(
                 "The guides link to each other and to other sites. Those go to another agent.",
             );
-            pen.agent("List all links", "Explore", Status::Done, |pen| {
-                pen.command(
-                    "Find every link",
-                    "rg -o 'href=[^ >]+' guides",
-                    "href=/start",
-                );
-                pen.text("There are 318 links, 41 of them to other sites.");
-            });
+            pen.agent(
+                "List all links",
+                "Explore · Haiku 5.5",
+                Status::Done,
+                |pen| {
+                    pen.command(
+                        "Find every link",
+                        "rg -o 'href=[^ >]+' guides",
+                        "href=/start",
+                    );
+                    pen.text("There are 318 links, 41 of them to other sites.");
+                },
+            );
             pen.agent(
                 "Follow the links to other sites",
-                "Explore",
+                "Explore · Haiku 5.5",
                 Status::Running,
                 |pen| {
                     for n in 0..26 {
@@ -1082,7 +1098,7 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
                     pen.text("Four of them answer with a redirect.");
                     pen.agent(
                         "Read where the redirects lead",
-                        "Explore",
+                        "Explore · Haiku 5.5",
                         Status::Running,
                         |pen| pen.command("Follow the first one", "curl -sIL", "HTTP/2 301"),
                     );
@@ -1107,9 +1123,14 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
     );
     pen.text("Two are at work. I will go through the start page meanwhile.");
     pen.at = now() - 8 * SECOND;
-    pen.agent("Take back this one", "Explore", Status::Running, |pen| {
-        pen.read("index.html", 40);
-    });
+    pen.agent(
+        "Take back this one",
+        "Explore · Haiku 5.5",
+        Status::Running,
+        |pen| {
+            pen.read("index.html", 40);
+        },
+    );
     pen.live.activity = Activity::Working;
 }
 
@@ -1118,7 +1139,11 @@ fn go_through_the_archive(pen: &mut Pen<'_>, since: Millis) {
     let all = pen.world.subagents;
     let done = all.saturating_sub(50);
     let letter = |pen: &mut Pen<'_>, n: usize, status: Status, steps: usize| {
-        let sort = ["Explore", "general-purpose", "archivist"][n % 3];
+        let sort = [
+            "Explore · Haiku 5.5",
+            "general-purpose · Opus 5.6",
+            "archivist · Sonnet 5.6",
+        ][n % 3];
         pen.at += SECOND;
         pen.agent(&format!("Read letter {n}"), sort, status, |pen| {
             for step in 0..steps {

@@ -12,16 +12,16 @@ Background(["Does the job"])
 #2 Running Text("main ")
 +2 "reply 2"
 #2 Done Text("main reply 2")
-#3 in #1 Running Agent Agent "Agent: bad" "" "" | Markdown "WF bad one"
-#4 in #1 Running Agent Agent "Agent: good" "" "" | Markdown "WF good one"
+#3 in #1 Running Agent Agent "Agent: bad" "Opus 5.6" "" | Markdown "WF bad one"
+#4 in #1 Running Agent Agent "Agent: good" "Opus 5.6" "" | Markdown "WF good one"
 Progress { key: Key(4), calls: 0, line: "Waiting to start" }
-#5 in #1 Running Agent Agent "Agent: shape" "" "" | Markdown "WF schema one"
-#5 in #1 Done Agent Agent "Agent: shape" "" "" | Markdown "WF schema one" Markdown "{\"ok\":true}"
+#5 in #1 Running Agent Agent "Agent: shape" "Opus 5.6" "" | Markdown "WF schema one"
+#5 in #1 Done Agent Agent "Agent: shape" "Opus 5.6" "" | Markdown "WF schema one" Markdown "{\"ok\":true}"
 Progress { key: Key(5), calls: 1, line: "StructuredOutput" }
 TurnEnded(Completed)
-#3 in #1 Failed Agent Agent "Agent: bad" "" "failed" | Markdown "WF bad one" Plain "API Error: 400 agent bad"
+#3 in #1 Failed Agent Agent "Agent: bad" "Opus 5.6" "failed" | Markdown "WF bad one" Plain "API Error: 400 agent bad"
 Progress { key: Key(4), calls: 0, line: "" }
-#4 in #1 Done Agent Agent "Agent: good" "" "" | Markdown "WF good one" Markdown "fine"
+#4 in #1 Done Agent Agent "Agent: good" "Opus 5.6" "" | Markdown "WF good one" Markdown "fine"
 #1 Done Workflow Agent "Agent: job" "workflow" ""
 Background([])
 TurnStarted { by_agent: true }

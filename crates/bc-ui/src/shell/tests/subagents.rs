@@ -22,6 +22,7 @@ pub fn agent(id: i64, parent: i64, status: Status) -> Subagent {
         id: ItemId(id),
         work: None,
         parent: (parent > 0).then_some(ItemId(parent)),
+        account: None,
         title: format!("Letter {id}"),
         sort: if id % 2 == 0 { "Explore" } else { "writer" }.into(),
         status,

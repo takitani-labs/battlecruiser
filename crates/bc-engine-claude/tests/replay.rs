@@ -239,7 +239,8 @@ fn turns_alternate_and_only_background_work_outlives_a_turn() {
                         if matches!(content, Content::Tool(_))
                             && let Some(id) = f.get("tool_use_id").or(block.get("id"))
                         {
-                            tools.insert(key, id.clone());
+                            // A later frame can be of something inside it.
+                            tools.entry(key).or_insert(id.clone());
                         }
                     }
                     Event::Item { key, .. } | Event::Removed(key) => {

@@ -24,6 +24,14 @@ impl AssetSource for Assets {
             "bc/changes.svg" => include_bytes!("../assets/icons/changes.svg"),
             "bc/reload.svg" => include_bytes!("../assets/icons/reload.svg"),
             "bc/worktree.svg" => include_bytes!("../assets/icons/worktree.svg"),
+            "bc/agents/claude.svg" => include_bytes!("../assets/icons/agents/claude.svg"),
+            "bc/agents/codex.svg" => include_bytes!("../assets/icons/agents/codex.svg"),
+            "bc/agents/kimi.svg" => include_bytes!("../assets/icons/agents/kimi.svg"),
+            "bc/agents/grok.svg" => include_bytes!("../assets/icons/agents/grok.svg"),
+            "bc/agents/antigravity.svg" => include_bytes!("../assets/icons/agents/antigravity.svg"),
+            "bc/agents/gemini.svg" => include_bytes!("../assets/icons/agents/gemini.svg"),
+            "bc/agents/opencode.svg" => include_bytes!("../assets/icons/agents/opencode.svg"),
+            "bc/agents/muse.svg" => include_bytes!("../assets/icons/agents/muse.svg"),
             _ => return gpui_component_assets::Assets.load(path),
         };
         Ok(Some(Cow::Borrowed(icon)))
@@ -47,4 +55,17 @@ pub fn add_fonts(cx: &App) -> Result<()> {
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMonoNL-Bold.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMonoNL-Italic.ttf")),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_marks_of_the_agents_are_there() {
+        for agent in "claude codex kimi grok antigravity gemini opencode muse".split(' ') {
+            let path = format!("bc/agents/{agent}.svg");
+            assert!(Assets.load(&path).unwrap().is_some(), "{agent}");
+        }
+    }
 }

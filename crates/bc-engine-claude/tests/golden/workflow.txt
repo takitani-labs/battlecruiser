@@ -15,17 +15,17 @@ Background(["Reads the notes and checks them"])
 +3 "reply 2"
 #3 Done Text("main reply 2")
 TurnEnded(Completed)
-#4 in #2 Running Agent Agent "Agent: read:alpha" "Read" "" | Markdown "WF read alpha"
-#5 in #2 Running Agent Agent "Agent: read:beta" "Read, general-purpose" "" | Markdown "WF read beta"
+#4 in #2 Running Agent Agent "Agent: read:alpha" "Read · Opus 5.6" "" | Markdown "WF read alpha"
+#5 in #2 Running Agent Agent "Agent: read:beta" "Read, general-purpose · Opus 5.6" "" | Markdown "WF read beta"
 Progress { key: Key(5), calls: 1, line: "" }
 Progress { key: Key(4), calls: 1, line: "" }
-#4 in #2 Done Agent Agent "Agent: read:alpha" "Read" "" | Markdown "WF read alpha" Markdown "REPORT alpha"
+#4 in #2 Done Agent Agent "Agent: read:alpha" "Read · Opus 5.6" "" | Markdown "WF read alpha" Markdown "REPORT alpha"
 Progress { key: Key(4), calls: 1, line: "Bash: sleep 0.2; echo alpha" }
 Progress { key: Key(5), calls: 1, line: "Bash: sleep 0.2; echo beta" }
-#5 in #2 Done Agent Agent "Agent: read:beta" "Read, general-purpose" "" | Markdown "WF read beta" Markdown "REPORT beta"
-#6 in #2 Running Agent Agent "Agent: WF check REPORT alpha and REPORT beta" "Check" "" | Markdown "WF check REPORT alpha and REPORT beta"
+#5 in #2 Done Agent Agent "Agent: read:beta" "Read, general-purpose · Opus 5.6" "" | Markdown "WF read beta" Markdown "REPORT beta"
+#6 in #2 Running Agent Agent "Agent: WF check REPORT alpha and REPORT beta" "Check · Opus 5.6" "" | Markdown "WF check REPORT alpha and REPORT beta"
 Progress { key: Key(6), calls: 1, line: "" }
-#6 in #2 Done Agent Agent "Agent: WF check REPORT alpha and REPORT beta" "Check" "" | Markdown "WF check REPORT alpha and REPORT beta" Markdown "REPORT check"
+#6 in #2 Done Agent Agent "Agent: WF check REPORT alpha and REPORT beta" "Check · Opus 5.6" "" | Markdown "WF check REPORT alpha and REPORT beta" Markdown "REPORT check"
 Progress { key: Key(6), calls: 1, line: "Bash: sleep 0.2; echo check" }
 #2 Done Workflow Agent "Agent: check-notes" "workflow" ""
 Background([])

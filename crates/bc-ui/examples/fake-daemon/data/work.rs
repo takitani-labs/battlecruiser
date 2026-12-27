@@ -109,23 +109,28 @@ pub(super) fn write(pen: &mut Pen<'_>) {
         command.clone(),
         Left::Gone,
     );
-    pen.agent("Check the links", "Explore", Status::Running, |pen| {
-        for n in 1..=41 {
-            pen.read(&format!("page_{n}.html"), 60);
-        }
-        let first = Program {
-            text: "Asking 41 sites\n".into(),
-            before: 0,
-            lines: 0,
-            pace: (15, 1),
-        };
-        pen.left(
-            "Ask every site for its links",
-            "./links.sh --all",
-            Sort::Command,
-            Left::Prints(first),
-        );
-    });
+    pen.agent(
+        "Check the links",
+        "Explore · Haiku 5.5",
+        Status::Running,
+        |pen| {
+            for n in 1..=41 {
+                pen.read(&format!("page_{n}.html"), 60);
+            }
+            let first = Program {
+                text: "Asking 41 sites\n".into(),
+                before: 0,
+                lines: 0,
+                pace: (15, 1),
+            };
+            pen.left(
+                "Ask every site for its links",
+                "./links.sh --all",
+                Sort::Command,
+                Left::Prints(first),
+            );
+        },
+    );
     let errors = Program {
         text: String::new(),
         before: 0,
@@ -224,6 +229,7 @@ impl Pen<'_> {
                 note: String::new(),
             }),
             parent: None,
+            account: Some(self.account),
             title: label.into(),
             sort: sort.name().into(),
             status: Status::Running,

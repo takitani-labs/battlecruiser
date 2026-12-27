@@ -100,6 +100,32 @@ pub(crate) fn row(name: &str, input: &Value, paths: &Paths) -> Tool {
     }
 }
 
+/// What a subagent is, and on which model: "Explore · Haiku 5.5".
+pub fn on_model(sort: &str, model: &str) -> String {
+    let model = called(model);
+    let both = [sort, &model].into_iter().filter(|s| !s.is_empty());
+    both.collect::<Vec<_>>().join(" · ")
+}
+
+/// "claude-haiku-5-5" is "Haiku 5.5", with or without a date behind it.
+fn called(model: &str) -> String {
+    let Some(rest) = model.strip_prefix("claude-") else {
+        return line(model);
+    };
+    let is_number = |s: &&str| s.bytes().all(|b| b.is_ascii_digit());
+    let parts = rest.split('[').next().unwrap_or(rest).split('-');
+    let parts = parts.filter(|s| !(s.is_empty() || is_number(s) && s.len() == 8));
+    let (version, mut words): (Vec<_>, Vec<_>) = parts.partition(is_number);
+    let version = version.join(".");
+    words.push(&version);
+    let words = words.into_iter().map(|word| {
+        let mut letters = word.chars();
+        let first = letters.next().map(|first| first.to_ascii_uppercase());
+        first.into_iter().chain(letters).collect::<String>()
+    });
+    line(words.collect::<Vec<_>>().join(" ").trim())
+}
+
 fn other<'a>(name: &str, input: &'a Value) -> (String, &'a str) {
     if let Some((server, tool)) = name
         .strip_prefix("mcp__")

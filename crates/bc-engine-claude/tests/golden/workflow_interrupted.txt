@@ -10,8 +10,8 @@ Background(["Does the job"])
 #1 Running Workflow Agent "Agent: job" "workflow" ""
 #1 Running Workflow Agent "Agent: job" "workflow" ""
 #2 Running Text("slow ")
-#3 in #1 Running Agent Agent "Agent: slow:1" "" "" | Markdown "WF slow 1"
-#4 in #1 Running Agent Agent "Agent: slow:2" "" "" | Markdown "WF slow 2"
+#3 in #1 Running Agent Agent "Agent: slow:1" "Opus 5.6" "" | Markdown "WF slow 1"
+#4 in #1 Running Agent Agent "Agent: slow:2" "Opus 5.6" "" | Markdown "WF slow 2"
 Progress { key: Key(4), calls: 0, line: "Waiting to start" }
 +2 "slow "
 Progress { key: Key(4), calls: 0, line: "" }
@@ -20,9 +20,9 @@ Progress { key: Key(3), calls: 1, line: "" }
 Progress { key: Key(4), calls: 1, line: "" }
 +2 "slow slow slow slow slow "
 > {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
-#3 in #1 Stopped Agent Agent "Agent: slow:1" "" "" | Markdown "WF slow 1"
+#3 in #1 Stopped Agent Agent "Agent: slow:1" "Opus 5.6" "" | Markdown "WF slow 1"
 Progress { key: Key(3), calls: 1, line: "Bash: sleep 4" }
-#4 in #1 Stopped Agent Agent "Agent: slow:2" "" "" | Markdown "WF slow 2"
+#4 in #1 Stopped Agent Agent "Agent: slow:2" "Opus 5.6" "" | Markdown "WF slow 2"
 Progress { key: Key(4), calls: 1, line: "Bash: sleep 4" }
 #1 Stopped Workflow Agent "Agent: job" "workflow" ""
 Background([])

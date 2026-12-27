@@ -78,15 +78,21 @@ fn three_at_work() -> (Home, Reader, [ThreadId; 3]) {
         [
             (
                 "Outer look",
-                "general-purpose",
+                "general-purpose · Opus 5.6",
                 Status::Running,
                 1,
                 "Agent: Inner look"
             ),
-            ("Other look", "Explore", Status::Running, 1, "Say other"),
+            (
+                "Other look",
+                "Explore · Opus 5.6",
+                Status::Running,
+                1,
+                "Say other"
+            ),
             (
                 "Inner look",
-                "general-purpose",
+                "general-purpose · Opus 5.6",
                 Status::Running,
                 1,
                 "Say deep"

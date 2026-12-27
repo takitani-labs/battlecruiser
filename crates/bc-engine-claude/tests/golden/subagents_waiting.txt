@@ -10,11 +10,11 @@ Session("00000000-0000-4000-8000-000000000008")
 #2 Running Agent Agent "Agent" "" ""
 #2 Running Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt"
 Background(["Outer look"])
-#2 Running Agent Agent "Agent: Outer look" "general-purpose" ""
+#2 Running Agent Agent "Agent: Outer look" "general-purpose · Opus 5.6" ""
 #3 Running Agent Agent "Agent" "" ""
 #3 Running Agent Agent "Agent: Other look" "Explore" "" | Markdown "OTHER prompt"
 Background(["Outer look", "Other look"])
-#3 Running Agent Agent "Agent: Other look" "Explore" ""
+#3 Running Agent Agent "Agent: Other look" "Explore · Opus 5.6" ""
 #4 Running Text("main ")
 +4 "reply 2"
 #5 in #3 Running Bash Command "Say other" "sleep 1.5; echo other" "" | Command "sleep 1.5; echo other"
@@ -22,6 +22,7 @@ Background(["Outer look", "Other look"])
 #4 Done Text("main reply 2")
 #7 in #2 Running Agent Agent "Agent: Inner look" "general-purpose" "" | Markdown "go GRANDCHILD"
 TurnEnded(Completed)
+#7 in #2 Running Agent Agent "Agent: Inner look" "general-purpose · Opus 5.6" ""
 #8 in #7 Done Text("Deep look.")
 #9 in #7 Running Bash Command "Say deep" "sleep 1.5; echo deep" "" | Command "sleep 1.5; echo deep"
 > {"type":"user","uuid":"ed3c32f5-c4aa-4082-97ff-8bc165458ca8","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"How is it going?"}]}}
@@ -33,7 +34,7 @@ Read(ed3c32f5-c4aa-4082-97ff-8bc165458ca8)
 TurnEnded(Completed)
 #5 in #3 Done Bash Command "Say other" "sleep 1.5; echo other" "" | Command "sleep 1.5; echo other" Output "other"
 #11 in #3 Done Text("OTHER REPORT")
-#3 Done Agent Agent "Agent: Other look" "Explore" "" | Markdown "OTHER prompt" Markdown "OTHER REPORT"
+#3 Done Agent Agent "Agent: Other look" "Explore · Opus 5.6" "" | Markdown "OTHER prompt" Markdown "OTHER REPORT"
 Background(["Outer look"])
 TurnStarted { by_agent: true }
 #12 Running Text("main ")
@@ -42,9 +43,9 @@ TurnStarted { by_agent: true }
 +12 "8"
 #12 Done Text("main reply 8")
 #13 in #7 Done Text("GRAND REPORT")
-#7 in #2 Done Agent Agent "Agent: Inner look" "general-purpose" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
+#7 in #2 Done Agent Agent "Agent: Inner look" "general-purpose · Opus 5.6" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
 #14 in #2 Done Text("CHILD REPORT")
-#2 Done Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
+#2 Done Agent Agent "Agent: Outer look" "general-purpose · Opus 5.6" "" | Markdown "OUTER prompt" Markdown "CHILD REPORT"
 Background([])
 TurnEnded(Completed)
 TurnStarted { by_agent: true }

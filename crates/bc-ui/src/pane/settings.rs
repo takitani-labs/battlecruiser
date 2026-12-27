@@ -1,5 +1,6 @@
 use super::{Pane, PaneEvent, Setting, Showing, knows::Knows, now};
 use crate::format::{clock, counted};
+use crate::names::logo;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::Store;
 use bc_proto::{Account, Call, Config, Failure, Model, Outcome, Place, Reply, State};
@@ -106,10 +107,10 @@ fn choices(
     now: i64,
 ) -> Vec<Choice<Config>> {
     let mut choices = Vec::new();
-    let mut add = |value: Config, label: &str, detail: String| {
+    let mut add = |value: Config, symbol: Symbol, label: &str, detail: String| {
         let current = Some(&value) == config;
         choices.push(Choice {
-            symbol: Symbol::None,
+            symbol,
             value,
             label: label.to_owned().into(),
             detail: detail.into(),
@@ -137,7 +138,8 @@ fn choices(
                 .join(", ");
             let mut value = config.cloned().unwrap_or_else(|| default_config(account));
             value.account = account.id;
-            add(value, &store.label(account), detail);
+            let symbol = logo(account).map_or(Symbol::None, Symbol::Icon);
+            add(value, symbol, &store.label(account), detail);
         }
     } else if let Some(config) = config
         && let Some(account) = store.account(config.account)
@@ -147,23 +149,25 @@ fn choices(
             value.model = None;
             add(
                 value.clone(),
+                Symbol::None,
                 "Default",
                 account.model.clone().unwrap_or_default(),
             );
             for m in &account.models {
                 value.model = Some(m.id.clone());
-                add(value.clone(), &m.name, String::new());
+                add(value.clone(), Symbol::None, &m.name, String::new());
             }
         } else {
             value.effort = None;
             add(
                 value.clone(),
+                Symbol::None,
                 "Default",
                 account.effort.clone().unwrap_or_default(),
             );
             for effort in model(account, config).into_iter().flat_map(|m| &m.efforts) {
                 value.effort = Some(effort.clone());
-                add(value.clone(), effort, String::new());
+                add(value.clone(), Symbol::None, effort, String::new());
             }
         }
     }

@@ -38,6 +38,9 @@ struct Call {
     kind: String,
     /// Claude has sent only that it started. The call comes later, or never.
     announced: bool,
+    /// Which one a subagent runs on.
+    #[serde(default)]
+    model: String,
     /// `Event::LeftRunning` has been sent.
     #[serde(default)]
     left: bool,
@@ -93,6 +96,20 @@ impl Calls {
         self.calls.insert(key, call);
     }
 
+    /// Claude says it with what the subagent says, and with the result of the call.
+    pub fn runs_on(&mut self, key: Key, model: &str, cx: &mut Cx) {
+        let Some(call) = self.calls.get_mut(&key) else {
+            return;
+        };
+        if model.is_empty() || call.model == model {
+            return;
+        }
+        call.model = model.into();
+        if call.tool.kind == ToolKind::Agent && call.phase != Phase::Missing {
+            call.show(key, Status::Running, None, cx);
+        }
+    }
+
     pub fn results(&mut self, frame: &Value, content: &[Value], next: &mut u64, cx: &mut Cx) {
         let results = content
             .iter()
@@ -123,6 +140,9 @@ impl Calls {
                 && let Some(folder) = nonempty(&data["worktreePath"])
             {
                 self.files.works_in(folder, None);
+            }
+            if let Some(model) = nonempty(&data["resolvedModel"]) {
+                call.model = model.into();
             }
             let input = call.parts.len();
             let (tool, parts, file) = (&mut call.tool, &mut call.parts, &call.reads);
@@ -470,6 +490,7 @@ impl Call {
             task: None,
             kind: String::new(),
             announced: false,
+            model: String::new(),
             left: false,
             phase: Phase::Foreground,
             message: String::new(),
@@ -537,11 +558,15 @@ impl Call {
     }
 
     fn show(&self, key: Key, status: Status, parts: Option<Vec<NewPart>>, cx: &mut Cx) {
+        let mut tool = self.tool.clone();
+        if tool.kind == ToolKind::Agent {
+            tool.detail = tools::on_model(&tool.detail, &self.model);
+        }
         cx.events.push(Event::Item {
             key,
             parent: self.parent,
             status,
-            content: Content::Tool(self.tool.clone()),
+            content: Content::Tool(tool),
             parts,
         });
     }

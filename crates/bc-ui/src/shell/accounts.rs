@@ -36,6 +36,7 @@ pub(super) struct Accounts {
 
 struct Group {
     agent: String,
+    logo: Option<&'static str>,
     names: Vec<(AccountId, String)>,
 }
 
@@ -128,6 +129,7 @@ impl Accounts {
             let index = agents.entry(&a.agent).or_insert_with(|| {
                 self.groups.push(Group {
                     agent: a.agent.clone(),
+                    logo: names::logo(a),
                     names: vec![],
                 });
                 self.groups.len() - 1
@@ -282,7 +284,9 @@ impl Accounts {
         let row = match item {
             Row::Group(i, n) => {
                 let (chosen, total) = self.counts(at + 1..at + 1 + n, cx);
+                let logo = self.groups[*i].logo;
                 row.child(check(chosen, total, cx))
+                    .children(logo.map(|path| icon(path, 16., p.text_2)))
                     .child(
                         div()
                             .flex_1()

@@ -12,9 +12,12 @@ pub struct Subagent {
     pub work: Option<Work>,
     /// The subagent that started it. `None`: the thread's own agent did.
     pub parent: Option<ItemId>,
+    /// The one that its thread had when it started, which can have another agent now.
+    #[serde(default)]
+    pub account: Option<AccountId>,
     /// Such as "check the links".
     pub title: String,
-    /// Such as "Explore", or `Sort::name`.
+    /// Such as "Explore · Haiku 5.5", or `Sort::name`.
     pub sort: String,
     pub status: Status,
     pub at: Millis,

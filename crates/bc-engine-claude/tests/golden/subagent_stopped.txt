@@ -7,7 +7,7 @@ Session("00000000-0000-4000-8000-000000000007")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Slow one" "general-purpose" "" | Markdown "CHILD a"
 Background(["Slow one"])
-#1 Running Agent Agent "Agent: Slow one" "general-purpose" ""
+#1 Running Agent Agent "Agent: Slow one" "general-purpose · Opus 5.6" ""
 #2 Running ToolSearch Other "Load tools" "" ""
 #2 Running ToolSearch Other "Load tools" "select:TaskStop" "" | Plain "{\n  \"query\": \"select:TaskStop\"\n}"
 #2 Done ToolSearch Other "Load tools" "select:TaskStop" "" | Plain "{\n  \"query\": \"select:TaskStop\"\n}" Plain "TaskStop"
@@ -18,7 +18,7 @@ Background(["Slow one"])
 #3 Done Bash Command "Wait a bit" "sleep 0.5" "" | Command "sleep 0.5"
 #6 Running TaskStop Other "Stop background task" "" ""
 #6 Running TaskStop Other "Stop background task" "a9628a46d8fbda897" "" | Plain "{\n  \"task_id\": \"a9628a46d8fbda897\"\n}"
-#1 Stopped Agent Agent "Agent: Slow one" "general-purpose" ""
+#1 Stopped Agent Agent "Agent: Slow one" "general-purpose · Opus 5.6" ""
 #5 in #1 Stopped Bash Command "Wait" "sleep 3; echo one" ""
 Background([])
 #6 Done TaskStop Other "Stop background task" "Slow one" "" | Plain "{\n  \"task_id\": \"a9628a46d8fbda897\"\n}" Plain "{\"message\":\"Successfully stopped task: a9628a46d8fbda897 (Slow one)\",\"task_id\":\"a9628a46d8fbda897\",\"task_type\":\"local_agent\",\"command\":\"Slow one\"}"

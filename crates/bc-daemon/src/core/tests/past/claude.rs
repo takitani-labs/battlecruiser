@@ -14,6 +14,11 @@ struct Seen {
     agents: Vec<(String, String, Status, u32)>,
 }
 
+/// Nothing in a file says which model a subagent had that was stopped.
+fn without_model(sort: &str) -> String {
+    sort.split(" · ").next().unwrap_or_default().into()
+}
+
 fn seen(c: &Core, thread: ThreadId) -> Seen {
     let Transcript {
         page, subagents, ..
@@ -30,6 +35,9 @@ fn seen(c: &Core, thread: ThreadId) -> Seen {
         // The daemon stops what an agent left in the background and does not touch its words.
         if let (Status::Stopped, Content::Tool(tool)) = (i.status, &mut content) {
             tool.note.clear();
+            if tool.kind == ToolKind::Agent {
+                tool.detail = without_model(&tool.detail);
+            }
         }
         (i.turn.map(turn), i.status, content, bodies.collect())
     };
@@ -42,7 +50,7 @@ fn seen(c: &Core, thread: ThreadId) -> Seen {
             .filter(|s| s.parent.is_none())
             // Nothing in a file says how many calls one made that was stopped.
             .map(|s| match s.status {
-                Status::Stopped => (s.title, s.sort, s.status, 0),
+                Status::Stopped => (s.title, without_model(&s.sort), s.status, 0),
                 _ => (s.title, s.sort, s.status, s.calls),
             })
             .collect(),

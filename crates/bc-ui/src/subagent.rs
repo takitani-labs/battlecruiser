@@ -2,9 +2,10 @@
 
 use crate::format::{counted, running, took};
 use crate::marks::{Mark, mark};
+use crate::names::logo;
 use crate::theme::{AGE, Themed as _};
 use crate::widgets::Type as _;
-use bc_proto::{Millis, Sort, Status, Subagent};
+use bc_proto::{Account, Millis, Sort, Status, Subagent};
 use gpui::{
     App, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
@@ -30,9 +31,10 @@ pub fn is_bare(s: &Subagent) -> bool {
     s.sort.is_empty() && s.line.is_empty()
 }
 
-pub fn picture(s: &Subagent) -> &'static str {
+/// `account` is the one of the subagent.
+pub fn picture(s: &Subagent, account: Option<&Account>) -> &'static str {
     match s.work.as_ref().map(|work| &work.sort) {
-        None => "bc/branches.svg",
+        None => account.and_then(logo).unwrap_or("bc/branches.svg"),
         Some(Sort::Command) => "icons/square-terminal.svg",
         Some(Sort::Monitor) => "icons/eye.svg",
         Some(Sort::Other(_)) => "icons/settings-2.svg",

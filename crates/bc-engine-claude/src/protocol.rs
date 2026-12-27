@@ -192,6 +192,9 @@ impl Wire {
                 );
             }
         } else {
+            if let Some(agent) = parent {
+                self.calls.runs_on(agent, string(message, "model"), cx);
+            }
             for block in content {
                 let before = cx.events.len();
                 self.blocks

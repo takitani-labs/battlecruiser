@@ -16,6 +16,8 @@ use serde_json::Value;
 pub(crate) struct Agent {
     name: String,
     task: String,
+    #[serde(default)]
+    model: String,
     /// The thread of whoever told it something last.
     of: String,
     /// The row of whoever began it.
@@ -33,6 +35,7 @@ impl Agent {
         Self {
             name: called(name, task),
             task: task.into(),
+            model: String::new(),
             of: of.into(),
             parent,
             turn: 0,
@@ -43,7 +46,8 @@ impl Agent {
     }
 
     fn tool(&self) -> Tool {
-        tools::tool("spawn_agent", ToolKind::Agent, &agent_label(&self.name), "")
+        let label = agent_label(&self.name);
+        tools::tool("spawn_agent", ToolKind::Agent, &label, &self.model)
     }
 
     fn parts(&self) -> Vec<NewPart> {
@@ -71,7 +75,7 @@ impl Items {
         let path = string(item, "agentPath");
         let name = path.rsplit('/').next().unwrap_or(path);
         match string(item, "kind") {
-            "started" => self.agent(thread, child, name, "", cx),
+            "started" => self.agent(thread, child, name, "", string(item, "model"), cx),
             "interacted" => self.message(thread, child, name, "", cx),
             _ => {}
         }
@@ -90,7 +94,9 @@ impl Items {
         let child = children.first().and_then(nonempty);
         let words = string(item, "prompt");
         match (string(item, "tool"), child) {
-            ("spawnAgent", Some(child)) => self.agent(thread, child, "", words, cx),
+            ("spawnAgent", Some(child)) => {
+                self.agent(thread, child, "", words, string(item, "model"), cx);
+            }
             ("spawnAgent", None) => {
                 let label = agent_label(&line(words));
                 let mut tool = tools::tool("spawn_agent", ToolKind::Agent, &label, "");
@@ -113,7 +119,7 @@ impl Items {
         let Some(parent) = self.place(thread).filter(|_| child != self.main) else {
             return;
         };
-        self.name(child, name, "", cx);
+        self.name(child, name, "", "", cx);
         let new = || Agent::new(thread, parent, name, "");
         let agent = self.agents.entry(child.into()).or_insert_with(new);
         agent.of = thread.into();
@@ -144,20 +150,29 @@ impl Items {
         });
     }
 
-    fn agent(&mut self, thread: &str, child: &str, name: &str, task: &str, cx: &mut Cx) {
+    fn agent(
+        &mut self,
+        thread: &str,
+        child: &str,
+        name: &str,
+        task: &str,
+        model: &str,
+        cx: &mut Cx,
+    ) {
         let Some(parent) = self.place(thread) else {
             return;
         };
         if self.place(child).is_none() {
-            let agent = Agent::new(thread, parent, name, task);
+            let mut agent = Agent::new(thread, parent, name, task);
+            agent.model = model.into();
             self.begin(child, agent, cx);
         } else {
-            self.name(child, name, task, cx);
+            self.name(child, name, task, model, cx);
         }
     }
 
     /// For one that began before anything said whose it is.
-    fn name(&mut self, child: &str, name: &str, task: &str, cx: &mut Cx) {
+    fn name(&mut self, child: &str, name: &str, task: &str, model: &str, cx: &mut Cx) {
         let Some(agent) = self.agents.get_mut(child) else {
             return;
         };
@@ -165,6 +180,9 @@ impl Items {
             return;
         }
         (agent.name, agent.task) = (called(name, task), task.into());
+        if !model.is_empty() {
+            agent.model = model.into();
+        }
         if let Some(row) = self.rows.get_mut(&agent.row) {
             row.tool = agent.tool();
             cx.events.push(Event::Item {

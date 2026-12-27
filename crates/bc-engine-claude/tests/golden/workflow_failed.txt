@@ -12,9 +12,9 @@ Background(["Does the job"])
 #2 Running Text("main ")
 +2 "reply 2"
 #2 Done Text("main reply 2")
-#3 in #1 Running Agent Agent "Agent: WF only one" "" "" | Markdown "WF only one"
+#3 in #1 Running Agent Agent "Agent: WF only one" "Opus 5.6" "" | Markdown "WF only one"
 TurnEnded(Completed)
-#3 in #1 Done Agent Agent "Agent: WF only one" "" "" | Markdown "WF only one" Markdown "fine"
+#3 in #1 Done Agent Agent "Agent: WF only one" "Opus 5.6" "" | Markdown "WF only one" Markdown "fine"
 #1 Failed Workflow Agent "Agent: job" "workflow" "failed" | Source { from: 1 } "export const meta = { name: 'job', description: 'Does the job', phases: [] }\nawait agent('WF only one')\nthrow new Error('the script broke')" Plain "Dynamic workflow \"Does the job\" failed: Error: the script broke\n    at <anonymous> (workflow.js:3:7)\n    at <anonymous> (evalmachine.<anonymous>:1:42)"
 Background([])
 TurnStarted { by_agent: true }

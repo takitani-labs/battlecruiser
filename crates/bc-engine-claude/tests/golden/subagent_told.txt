@@ -7,7 +7,7 @@ Session("00000000-0000-4000-8000-000000000009")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look"
 Background(["Look around"])
-#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#1 Running Agent Agent "Agent: Look around" "general-purpose · Opus 5.6" ""
 #2 Running ToolSearch Other "Load tools" "" ""
 #2 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
 #2 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
@@ -25,7 +25,7 @@ TurnEnded(Completed)
 #8 in #1 Running Bash Command "Print two" "echo two" "" | Command "echo two"
 #8 in #1 Done Bash Command "Print two" "echo two" "" | Command "echo two" Output "two"
 #9 in #1 Done Text("REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look" Markdown "REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose · Opus 5.6" "" | Markdown "CHILD look" Markdown "REPORT"
 Background([])
 TurnStarted { by_agent: true }
 #10 Running Text("main ")

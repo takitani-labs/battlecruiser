@@ -328,6 +328,48 @@ fn row(event: &Event) -> (u64, Status, &str, Option<Vec<&str>>) {
 }
 
 #[test]
+fn a_subagent_says_which_model_it_runs_on() {
+    let details = |events: &[Event]| -> Vec<String> {
+        let details = events.iter().filter_map(|event| match event {
+            Event::Item {
+                key: Key(1),
+                content: Content::Tool(tool),
+                ..
+            } => Some(tool.detail.clone()),
+            _ => None,
+        });
+        details.collect()
+    };
+    let says = |model: &str| json!({"type":"assistant","parent_tool_use_id":"t","message":{"model":model,"content":[{"type":"text","text":"hm"}]}});
+    for (sort, model, detail) in [
+        ("Explore", "claude-haiku-5-5", "Explore · Haiku 5.5"),
+        ("", "claude-opus-5-6[1m]", "Opus 5.6"),
+        ("", "claude-haiku-4-5-20251001", "Haiku 4.5"),
+        ("", "claude-3-5-sonnet-20241022", "Sonnet 3.5"),
+        ("", "claude-é-5", "é 5"),
+        ("", "somebody/else", "somebody/else"),
+        ("Explore", "claude-", "Explore"),
+        ("Explore", "", "Explore"),
+    ] {
+        let mut wire = common::wire();
+        let w = wire.as_mut();
+        let input = json!({"prompt":"look","subagent_type":sort});
+        assert_eq!(details(&feed(w, call("Agent", "t", input))), [sort]);
+        let news = details(&feed(w, says(model)));
+        assert_eq!(
+            news,
+            vec![detail; usize::from(!model.is_empty())],
+            "{model}"
+        );
+        assert!(details(&feed(w, says(model))).is_empty(), "{model}");
+        let report = json!({"status":"completed","content":[{"type":"text","text":"one"}]});
+        assert_eq!(details(&feed(w, done("t", report))), [detail], "{model}");
+        // Nothing that comes late has it run again.
+        assert!(details(&feed(w, says("claude-opus-5-6"))).is_empty());
+    }
+}
+
+#[test]
 fn a_message_wakes_a_subagent_that_had_come_back() {
     let mut wire = common::wire();
     let w = wire.as_mut();

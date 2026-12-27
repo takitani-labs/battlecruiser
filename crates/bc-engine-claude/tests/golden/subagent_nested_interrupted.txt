@@ -6,12 +6,14 @@ Read(b30b1b96-ec34-40dd-b714-a2905ff2e72f)
 Session("00000000-0000-4000-8000-000000000005")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt"
+#1 Running Agent Agent "Agent: Outer look" "general-purpose · Opus 5.6" ""
 #2 in #1 Done Text("I start one.")
 #3 in #1 Running Agent Agent "Agent: Inner look" "general-purpose" "" | Markdown "go GRANDCHILD"
+#3 in #1 Running Agent Agent "Agent: Inner look" "general-purpose · Opus 5.6" ""
 #4 in #3 Done Text("Deep look.")
 #5 in #3 Running Bash Command "Wait long" "sleep 8" "" | Command "sleep 8"
 > {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
-#1 Stopped Agent Agent "Agent: Outer look" "general-purpose" "" | Markdown "OUTER prompt"
-#3 in #1 Stopped Agent Agent "Agent: Inner look" "general-purpose" ""
+#1 Stopped Agent Agent "Agent: Outer look" "general-purpose · Opus 5.6" "" | Markdown "OUTER prompt"
+#3 in #1 Stopped Agent Agent "Agent: Inner look" "general-purpose · Opus 5.6" ""
 #5 in #3 Stopped Bash Command "Wait long" "sleep 8" ""
 TurnEnded(Stopped)

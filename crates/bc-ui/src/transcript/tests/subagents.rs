@@ -6,6 +6,7 @@ fn entry(line: &str) -> Subagent {
         id: ITEM,
         work: None,
         parent: None,
+        account: None,
         title: "Fill the forms".into(),
         sort: "skill".into(),
         status: Status::Running,

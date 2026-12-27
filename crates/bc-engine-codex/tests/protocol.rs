@@ -1096,6 +1096,47 @@ fn unrecorded_an_agent_of_an_agent_can_begin_while_it_is_being_named() {
 }
 
 #[test]
+fn an_agent_says_which_model_it_runs_on() {
+    let details = |events: Vec<Event>| -> Vec<String> {
+        let details = events.into_iter().filter_map(|event| match event {
+            Event::Item {
+                content: Content::Tool(tool),
+                ..
+            } => Some(tool.detail),
+            _ => None,
+        });
+        details.collect()
+    };
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let mut named = agent("started", "child", "look");
+    named["model"] = "gpt-6.2-sol".into();
+    assert_eq!(details(hear(w, item(false, named))), ["gpt-6.2-sol"]);
+
+    // The other way to begin one says it only at the end of the call, when the agent can have begun.
+    let spawn = |done| {
+        let children = if done { json!(["second"]) } else { json!([]) };
+        let call = json!({
+            "type":"collabAgentToolCall","id":"s","tool":"spawnAgent","status":"completed",
+            "receiverThreadIds":children,"prompt":"look","model":"gpt-5.4"
+        });
+        item(done, call)
+    };
+    hear(w, spawn(false));
+    assert_eq!(details(hear(w, of("second", started("two")))), [""]);
+    assert_eq!(details(hear(w, spawn(true))), ["gpt-5.4"]);
+
+    // A name that comes later, without the model, leaves the model as it is.
+    let nameless = json!({
+        "type":"collabAgentToolCall","id":"t","tool":"spawnAgent","status":"completed",
+        "receiverThreadIds":["third"],"model":"gpt-5.4"
+    });
+    assert_eq!(details(hear(w, item(true, nameless))), ["gpt-5.4"]);
+    let named = agent("started", "third", "look");
+    assert_eq!(details(hear(w, item(false, named))), ["gpt-5.4"]);
+}
+
+#[test]
 fn an_agent_of_an_agent_can_begin_before_the_call_names_it() {
     let mut wire = in_turn();
     let w = wire.as_mut();

@@ -6,6 +6,7 @@ fn one(id: i64, parent: i64, status: Status) -> Subagent {
         id: ItemId(id),
         work: None,
         parent: (parent > 0).then_some(ItemId(parent)),
+        account: None,
         title: format!("Number {id}"),
         sort: "Explore".into(),
         status,

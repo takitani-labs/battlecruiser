@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 mod tests;
 
-const ENTRY: &str = "SELECT id,parent,at,ended,status,content,calls,line,work FROM items";
+const ENTRY: &str = "SELECT id,parent,at,ended,status,content,calls,line,work,(
+    SELECT account FROM turns WHERE thread=items.thread AND id<items.id ORDER BY id DESC LIMIT 1) FROM items";
 
 fn entry(r: &Row<'_>) -> Result<Subagent> {
     let sort: Option<Sort> = match r.get_ref(8)? {
@@ -33,6 +34,7 @@ fn entry(r: &Row<'_>) -> Result<Subagent> {
         id: ItemId(r.get(0)?),
         work,
         parent: r.get::<_, Option<i64>>(1)?.map(ItemId),
+        account: r.get::<_, Option<i64>>(9)?.map(AccountId),
         title,
         sort,
         status: read(r, 4)?,

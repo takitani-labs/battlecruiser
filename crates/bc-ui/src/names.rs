@@ -13,6 +13,21 @@ pub fn label(account: &Account, several: bool) -> String {
     }
 }
 
+/// The mark of its agent.
+pub fn logo(account: &Account) -> Option<&'static str> {
+    Some(match account.engine.as_str() {
+        "claude" => "bc/agents/claude.svg",
+        "codex" => "bc/agents/codex.svg",
+        "kimi" => "bc/agents/kimi.svg",
+        "grok" => "bc/agents/grok.svg",
+        "antigravity" => "bc/agents/antigravity.svg",
+        "gemini" => "bc/agents/gemini.svg",
+        "opencode" => "bc/agents/opencode.svg",
+        "muse" => "bc/agents/muse.svg",
+        _ => return None,
+    })
+}
+
 pub fn several<'a>(mut accounts: impl Iterator<Item = &'a Account>) -> bool {
     let first = accounts.next().map(|a| &a.agent);
     accounts.any(|a| Some(&a.agent) != first)
@@ -94,6 +109,14 @@ mod tests {
             assert_eq!(label(&account("Kimi", "default"), several), "Kimi");
         }
         assert_eq!(label(&account("", "default"), false), "default");
+    }
+
+    #[test]
+    fn every_agent_has_a_mark_of_its_own() {
+        let agents = "claude codex kimi grok antigravity gemini opencode muse";
+        let marks: HashSet<_> = agents.split(' ').map(|a| logo(&account(a, ""))).collect();
+        assert!(marks.len() == 8 && !marks.contains(&None));
+        assert_eq!(logo(&account("another", "")), None);
     }
 
     #[test]

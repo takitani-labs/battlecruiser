@@ -186,6 +186,7 @@ fn it_is_an_entry_from_the_moment_it_runs_on_and_stays_one() {
             note: String::new(),
         }),
         parent: None,
+        account: Some(A),
         title: "Build 1".into(),
         sort: "Command".into(),
         status: Status::Running,

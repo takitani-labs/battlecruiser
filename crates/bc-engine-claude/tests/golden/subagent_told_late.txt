@@ -7,7 +7,7 @@ Session("00000000-0000-4000-8000-000000000017")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:slowlong go"
 Background(["Look around"])
-#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#1 Running Agent Agent "Agent: Look around" "general-purpose · Haiku 5.5" ""
 #2 Running ToolSearch Other "Load tools" "" ""
 #2 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
 #2 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"
@@ -18,10 +18,10 @@ Background(["Look around"])
 #5 Running Bash Command "Run" "" ""
 #5 Running Bash Command "Main works on" "sleep 9" "" | Command "sleep 9"
 #6 in #1 Done Text("FIRST REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:slowlong go" Markdown "FIRST REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose · Haiku 5.5" "" | Markdown "CHILD:slowlong go" Markdown "FIRST REPORT"
 Background([])
 Background(["Look around"])
-#1 Running Agent Agent "Agent: Look around" "general-purpose" ""
+#1 Running Agent Agent "Agent: Look around" "general-purpose · Haiku 5.5" ""
 #7 in #1 Running Bash Command "Do one more thing" "sleep 25; echo more" "" | Command "sleep 25; echo more"
 #5 Running Bash Command "Main works on" "sleep 9" "" | Command "sleep 9" Output "" file="/tmp/claude-1000/-home-dev-demo/00000000-0000-4000-8000-000000000017/tasks/bv2r07zgw.output"
 #7 in #1 Running Bash Command "Do one more thing" "sleep 25; echo more" "" | Command "sleep 25; echo more" Output "" file="/tmp/claude-1000/-home-dev-demo/00000000-0000-4000-8000-000000000017/tasks/b97l1ahed.output"
@@ -31,7 +31,7 @@ Background(["Look around"])
 TurnEnded(Completed)
 #7 in #1 Done Bash Command "Do one more thing" "sleep 25; echo more" "" | Command "sleep 25; echo more" Output "more"
 #9 in #1 Done Text("SECOND REPORT")
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:slowlong go" Markdown "SECOND REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose · Haiku 5.5" "" | Markdown "CHILD:slowlong go" Markdown "SECOND REPORT"
 Background([])
 TurnStarted { by_agent: true }
 #10 Running Text("main heard")

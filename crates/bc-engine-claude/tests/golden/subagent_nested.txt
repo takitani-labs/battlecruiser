@@ -6,11 +6,12 @@ Read(0af53edf-5fd8-4812-a64f-ee3ea8201cca)
 Session("7d7cfba9-d5d5-4d19-9c6f-819ad839701a")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: C" "general-purpose" "" | Markdown "SUBAGENT-PROMPT outer"
+#1 Running Agent Agent "Agent: C" "general-purpose · Opus 5.6" ""
 #2 in #1 Running Agent Agent "Agent: G" "general-purpose" "" | Markdown "go GRANDCHILD"
-#2 in #1 Done Agent Agent "Agent: G" "general-purpose" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
+#2 in #1 Done Agent Agent "Agent: G" "general-purpose · Opus 5.6" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
 #3 in #1 Running Agent Agent "Agent: G" "general-purpose" "" | Markdown "go GRANDCHILD"
-#3 in #1 Done Agent Agent "Agent: G" "general-purpose" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
-#1 Done Agent Agent "Agent: C" "general-purpose" "" | Markdown "SUBAGENT-PROMPT outer" Markdown "CHILD REPORT"
+#3 in #1 Done Agent Agent "Agent: G" "general-purpose · Opus 5.6" "" | Markdown "go GRANDCHILD" Markdown "GRAND REPORT"
+#1 Done Agent Agent "Agent: C" "general-purpose · Opus 5.6" "" | Markdown "SUBAGENT-PROMPT outer" Markdown "CHILD REPORT"
 #4 Running Text("done")
 #4 Done Text("done")
 TurnEnded(Completed)

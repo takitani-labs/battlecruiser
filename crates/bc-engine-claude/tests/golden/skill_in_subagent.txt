@@ -7,15 +7,17 @@ Session("00000000-0000-4000-8000-000000000018")
 #1 Running Skill Other "Skill" "" ""
 #1 Running Skill Other "Skill" "forky" "" | Plain "{\n  \"skill\": \"forky\",\n  \"args\": \"now\"\n}"
 #1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
+#1 Running Skill Agent "Agent: /forky" "general-purpose · Haiku 5.5" ""
 #2 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
 #2 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
 #3 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go"
+#3 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose · Haiku 5.5" ""
 #4 in #3 Running Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf"
 #4 in #3 Done Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf" Output "leaf"
 #5 in #3 Done Text("LEAF REPORT")
-#3 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD:leaf go" Markdown "LEAF REPORT"
+#3 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose · Haiku 5.5" "" | Markdown "CHILD:leaf go" Markdown "LEAF REPORT"
 #6 in #1 Done Text("FORK REPORT")
-#1 Done Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n" Markdown "FORK REPORT"
+#1 Done Skill Agent "Agent: /forky" "general-purpose · Haiku 5.5" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n" Markdown "FORK REPORT"
 #7 Running Text("main over")
 #7 Done Text("main over")
 TurnEnded(Completed)

@@ -6,6 +6,7 @@ Read(43eb5786-0f7d-44c2-96aa-1446018e0b00)
 Session("00000000-0000-4000-8000-000000000001")
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look"
+#1 Running Agent Agent "Agent: Look around" "general-purpose · Opus 5.6" ""
 #2 in #1 Running Bash Command "Wait behind" "sleep 1; echo late" "" | Command "sleep 1; echo late"
 Background(["Wait behind"])
 #2 in #1 Running Bash Command "Wait behind" "sleep 1; echo late" "background" | Command "sleep 1; echo late" Output "" file="/tmp/claude-1000/-home-dev-demo/00000000-0000-4000-8000-000000000001/tasks/bq8liviok.output"
@@ -13,7 +14,7 @@ LeftRunning { key: Key(2), sort: Command }
 #3 in #1 Done Text("REPORT")
 #2 in #1 Stopped Bash Command "Wait behind" "sleep 1; echo late" ""
 Background([])
-#1 Done Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD look" Markdown "REPORT"
+#1 Done Agent Agent "Agent: Look around" "general-purpose · Opus 5.6" "" | Markdown "CHILD look" Markdown "REPORT"
 #4 Running Text("main ")
 +4 "reply 4"
 #4 Done Text("main reply 4")

@@ -10,7 +10,7 @@ Session("e3590471-a1f4-4aec-925c-97dcfee9a01b")
 #2 Running Agent Agent "Agent" "" ""
 #2 Running Agent Agent "Agent: Check it" "general-purpose" "" | Markdown "SUBAGENT-PROMPT do it"
 Background(["Check it"])
-#2 Running Agent Agent "Agent: Check it" "general-purpose" ""
+#2 Running Agent Agent "Agent: Check it" "general-purpose · Opus 5.6" ""
 #3 Running Text("main ")
 +3 "reply 2"
 #3 Done Text("main reply 2")
@@ -19,7 +19,7 @@ TurnEnded(Completed)
 #5 in #2 Running Bash Command "say hi" "echo hi" "" | Command "echo hi"
 #5 in #2 Done Bash Command "say hi" "echo hi" "" | Command "echo hi" Output "hi"
 #6 in #2 Done Text("SUB REPORT: all fine")
-#2 Done Agent Agent "Agent: Check it" "general-purpose" "" | Markdown "SUBAGENT-PROMPT do it" Markdown "SUB REPORT: all fine"
+#2 Done Agent Agent "Agent: Check it" "general-purpose · Opus 5.6" "" | Markdown "SUBAGENT-PROMPT do it" Markdown "SUB REPORT: all fine"
 Background([])
 TurnStarted { by_agent: true }
 #7 Running Text("main ")

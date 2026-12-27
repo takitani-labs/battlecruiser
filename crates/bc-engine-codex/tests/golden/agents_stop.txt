@@ -7,17 +7,17 @@ Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent
 Session("01a2ab2e-d300-7873-8548-04d8457202eb")
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
-#1 Running spawn_agent Agent ("Agent: slow", "", "") |
+#1 Running spawn_agent Agent ("Agent: slow", "gpt-6.3-astra", "") |
 #2 in #1 Running commandExecution Command ("Run", "echo sub; sleep 30; echo done", "") | Command "echo sub; sleep 30; echo done"
 > {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2ab2e-d300-7873-8548-04d8457202eb","turnId":"01a2ab2e-d323-7141-b594-dde36bb162b7"}}
 > {"id":6,"method":"turn/interrupt","params":{"threadId":"01a2ab2e-d989-7500-a2f1-316fec663a00","turnId":""}}
 > {"id":7,"method":"thread/backgroundTerminals/list","params":{"threadId":"01a2ab2e-d989-7500-a2f1-316fec663a00"}}
-#1 Stopped spawn_agent Agent ("Agent: slow", "", "")
+#1 Stopped spawn_agent Agent ("Agent: slow", "gpt-6.3-astra", "")
 #2 in #1 Stopped commandExecution Command ("Run", "echo sub; sleep 30; echo done", "")
 TurnEnded(Stopped)
 > {"id":8,"method":"thread/backgroundTerminals/terminate","params":{"threadId":"01a2ab2e-d989-7500-a2f1-316fec663a00","processId":"96392"}}
 #2 in #1 Stopped commandExecution Command ("Run", "echo sub; sleep 30; echo done", "") | Command "echo sub; sleep 30; echo done" Output "sub\n"
-#1 Stopped spawn_agent Agent ("Agent: slow", "", "") |
+#1 Stopped spawn_agent Agent ("Agent: slow", "gpt-6.3-astra", "") |
 > {"id":9,"method":"turn/start","params":{"threadId":"01a2ab2e-d300-7873-8548-04d8457202eb","input":[{"type":"text","text":"Hi"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)

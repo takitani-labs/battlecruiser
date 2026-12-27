@@ -1,4 +1,4 @@
-use crate::{list, nonempty, string};
+use crate::{list, nonempty, string, tools};
 use bc_engine::{Cx, Event, Key, NewPart, rows};
 use bc_proto::{Content, Format, Status, Tool, ToolKind};
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ impl Agent {
                 name: "Agent".into(),
                 kind: ToolKind::Agent,
                 label: rows::agent_label(string(agent, "label")),
-                detail: rows::line(&sort.join(", ")),
+                detail: tools::on_model(&rows::line(&sort.join(", ")), string(agent, "model")),
                 note: match status {
                     Status::Failed => "failed".into(),
                     _ => String::new(),

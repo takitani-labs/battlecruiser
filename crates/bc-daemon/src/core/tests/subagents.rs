@@ -139,6 +139,7 @@ fn an_entry_says_who_started_it_and_how_far_it_is() {
             id: outer.id,
             work: None,
             parent: None,
+            account: Some(A),
             title: "outer".into(),
             sort: "Explore".into(),
             status: Status::Running,
@@ -252,11 +253,13 @@ fn a_subagent_has_the_account_of_the_turn_that_started_it() {
     c.ok(send(2, B));
     c.ev(begin());
     c.ev(agent(2, None, "second"));
+    c.ev(agent(3, Some(2), "inside the second"));
     let accounts = c.current().subagents.into_iter().map(|entry| {
         let t = opened(&mut c, entry.thread());
-        t.page.turns[0].account
+        assert_eq!(t.page.turns[0].account, entry.account);
+        entry.account
     });
-    assert!(accounts.eq([Some(A), Some(B)]));
+    assert!(accounts.eq([Some(A), Some(B), Some(B)]));
 }
 
 #[test]

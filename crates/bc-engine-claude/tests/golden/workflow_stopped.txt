@@ -14,8 +14,8 @@ Background(["Does the job"])
 #3 Running Bash Command "Run" "" ""
 #2 Done ToolSearch Other "Load tools" "select:TaskStop" "" | Plain "{\n  \"query\": \"select:TaskStop\"\n}" Plain "TaskStop"
 #3 Running Bash Command "Wait" "sleep 1" "" | Command "sleep 1"
-#4 in #1 Running Agent Agent "Agent: slow:1" "" "" | Markdown "WF slow 1"
-#5 in #1 Running Agent Agent "Agent: slow:2" "" "" | Markdown "WF slow 2"
+#4 in #1 Running Agent Agent "Agent: slow:1" "Opus 5.6" "" | Markdown "WF slow 1"
+#5 in #1 Running Agent Agent "Agent: slow:2" "Opus 5.6" "" | Markdown "WF slow 2"
 Progress { key: Key(5), calls: 0, line: "Waiting to start" }
 Progress { key: Key(5), calls: 0, line: "" }
 Progress { key: Key(5), calls: 1, line: "" }
@@ -23,9 +23,9 @@ Progress { key: Key(4), calls: 1, line: "" }
 #3 Done Bash Command "Wait" "sleep 1" "" | Command "sleep 1"
 #6 Running TaskStop Other "Stop background task" "" ""
 #6 Running TaskStop Other "Stop background task" "wa1bh9n7n" "" | Plain "{\n  \"task_id\": \"wa1bh9n7n\"\n}"
-#4 in #1 Stopped Agent Agent "Agent: slow:1" "" "" | Markdown "WF slow 1"
+#4 in #1 Stopped Agent Agent "Agent: slow:1" "Opus 5.6" "" | Markdown "WF slow 1"
 Progress { key: Key(4), calls: 1, line: "Bash: sleep 4" }
-#5 in #1 Stopped Agent Agent "Agent: slow:2" "" "" | Markdown "WF slow 2"
+#5 in #1 Stopped Agent Agent "Agent: slow:2" "Opus 5.6" "" | Markdown "WF slow 2"
 Progress { key: Key(5), calls: 1, line: "Bash: sleep 4" }
 #1 Stopped Workflow Agent "Agent: job" "workflow" ""
 Background([])

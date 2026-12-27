@@ -1,5 +1,6 @@
 use crate::format::{age, clock, now};
 use crate::marks::{Mark, mark};
+use crate::names::logo;
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
@@ -69,6 +70,7 @@ struct Names {
     account: String,
     folded: String,
     tint: usize,
+    logo: Option<&'static str>,
 }
 
 impl Names {
@@ -138,10 +140,10 @@ impl Threads {
         self.names.retain(|id, _| store.thread(*id).is_some());
         for t in store.threads() {
             let project = store.project(t.project).map_or("", |p| p.name.as_str());
-            let account = store
-                .account(t.config.account)
-                .map_or(String::new(), |a| store.label(a));
+            let account = store.account(t.config.account);
             let names = self.names.entry(t.id).or_default();
+            names.logo = account.and_then(logo);
+            let account = account.map_or(String::new(), |a| store.label(a));
             names.update(&t.title, project, &account);
             names.tint = store.tint(t.project);
         }
@@ -266,21 +268,21 @@ impl Threads {
                     .child(names.title.clone()),
             )
             .child({
-                let line = div().t12().text_color(p.text_3);
-                let account = names.account.clone();
-                match &thread.worktree {
-                    Some(worktree) if !worktree.removed => line
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .debug_selector(move || format!("worktree of {}", id.0))
-                                .child(icon("bc/worktree.svg", 12., p.text_3)),
-                        )
-                        .child(div().cut().child(account)),
-                    _ => line.cut().child(account),
-                }
+                let apart = thread.worktree.as_ref().is_some_and(|w| !w.removed);
+                let sign = |path: &'static str, what: &'static str| {
+                    div()
+                        .debug_selector(move || format!("{what} of {}", id.0))
+                        .child(icon(path, 12., p.text_3))
+                };
+                div()
+                    .t12()
+                    .text_color(p.text_3)
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .children(names.logo.map(|path| sign(path, "agent")))
+                    .children(apart.then(|| sign("bc/worktree.svg", "worktree")))
+                    .child(div().cut().child(names.account.clone()))
             })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(

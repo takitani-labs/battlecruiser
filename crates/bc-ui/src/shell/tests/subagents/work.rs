@@ -255,9 +255,17 @@ fn a_row_says_what_sort_of_work_it_is_and_how_it_ended(cx: &mut TestAppContext) 
     }
     let pictures: std::collections::HashSet<_> = (all[1..4].iter())
         .chain([&agent(1, 0, DONE)])
-        .map(crate::subagent::picture)
+        .map(|s| crate::subagent::picture(s, None))
         .collect();
     assert_eq!(pictures.len(), 4);
+    // A subagent has the mark of who runs it, and a command has none.
+    let account = app
+        .store
+        .read_with(cx, |s, _| s.account(AccountId(1)).cloned());
+    let marks =
+        [&agent(1, 0, DONE), &all[1]].map(|s| crate::subagent::picture(s, account.as_ref()));
+    assert_eq!(marks[0], "bc/agents/claude.svg");
+    assert!(!marks[1].starts_with("bc/agents"));
     // What was typed finds it too.
     key(cx, "j o b . s h space 2 0 0 3");
     assert_eq!(app.rows(cx), [(2003, 0)]);

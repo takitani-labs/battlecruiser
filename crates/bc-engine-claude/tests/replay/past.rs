@@ -67,6 +67,18 @@ impl Thread {
         }
     }
 
+    /// The file has the model of a subagent only with its result, and one that was stopped has none.
+    fn without_models_of_stopped(mut self) -> Self {
+        for (status, content, _) in self.turns.iter_mut().flat_map(|t| &mut t.items) {
+            if let (Status::Stopped, Content::Tool(tool)) = (status, content)
+                && let Some((sort, _)) = tool.detail.split_once(" · ")
+            {
+                tool.detail = sort.into();
+            }
+        }
+        self
+    }
+
     fn wrote(&mut self, text: String) {
         let item = (Status::Done, Content::User(text.into()), vec![]);
         self.open().items.push(item);
@@ -179,11 +191,12 @@ fn pairs() -> Vec<String> {
 #[test]
 fn a_file_makes_the_same_thread_as_its_stream() {
     for name in pairs() {
-        let live = live(&name);
+        let live = live(&name).without_models_of_stopped();
         let mut old = Thread::default();
         for (_, event) in told(&file(&name)) {
             old.event(event);
         }
+        let old = old.without_models_of_stopped();
         for (at, (old, live)) in old.turns.iter().zip(&live.turns).enumerate() {
             assert_eq!(old, live, "{name}, turn {at}");
         }

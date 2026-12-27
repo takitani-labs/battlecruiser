@@ -6,6 +6,7 @@ Read(0e7093eb-e6eb-498c-b584-b99acc9642bc)
 #1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
 Background(["Inner of fork"])
 #2 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD leaf go"
+#2 in #1 Running Agent Agent "Agent: Inner of fork" "general-purpose · Opus 5.6" ""
 #3 in #2 Done Text("Leaf looks.")
 #4 in #2 Running Bash Command "Say leaf" "sleep 4; echo leaf" "" | Command "sleep 4; echo leaf"
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
@@ -18,7 +19,7 @@ TurnEnded(Completed)
 #4 in #2 Running Bash Command "Say leaf" "sleep 4; echo leaf" "" | Command "sleep 4; echo leaf" Output "" file="/tmp/claude-1000/-home-dev-demo/00000000-0000-4000-8000-000000000023/tasks/b4ctel6h3.output"
 #4 in #2 Done Bash Command "Say leaf" "sleep 4; echo leaf" "" | Command "sleep 4; echo leaf" Output "leaf"
 #8 in #2 Done Text("LEAF REPORT")
-#2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" "" | Markdown "CHILD leaf go" Markdown "LEAF REPORT"
+#2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose · Opus 5.6" "" | Markdown "CHILD leaf go" Markdown "LEAF REPORT"
 Background([])
 TurnStarted { by_agent: true }
 #9 Running Text("main ")

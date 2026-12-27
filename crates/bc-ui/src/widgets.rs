@@ -287,11 +287,13 @@ pub fn action(id: impl Into<ElementId>, look: Look, cx: &App) -> Stateful<Div> {
 /// Shows a choice and opens the list to change it.
 pub fn chip(
     id: impl Into<ElementId>,
+    sign: Option<&'static str>,
     label: impl Into<SharedString>,
     strong: bool,
     cx: &App,
 ) -> Stateful<Div> {
     pill(id, strong, cx)
+        .children(sign.map(|path| icon(path, 14., cx.palette().text_2)))
         .child(div().cut().child(label.into()))
         .child(icon("icons/chevron-down.svg", 14., cx.palette().text_2))
 }

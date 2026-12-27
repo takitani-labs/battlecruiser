@@ -6,6 +6,7 @@ use super::{
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
+use crate::names::logo;
 use crate::theme::{CARD, COLUMN, HEIGHT, Themed as _};
 use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
 use bc_proto::{Call, Place, ProjectId};
@@ -83,7 +84,11 @@ impl Pane {
         };
         let menu = self.menu.as_ref().filter(|m| m.what == what);
         let open = menu.is_some();
-        let control = chip(id, label, what == Setting::Account, cx)
+        let sign = (what == Setting::Account).then(|| {
+            let store = self.store.read(cx);
+            logo(store.account(self.config(cx)?.account)?)
+        });
+        let control = chip(id, sign.flatten(), label, what == Setting::Account, cx)
             .debug_selector(move || id.into())
             .min_w_0()
             .max_w_full()
