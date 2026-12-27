@@ -816,7 +816,11 @@ mod tests {
         let mut program = starts
             .join()
             .map_err(|_| io::Error::other("no program"))??;
-        let after = is_found();
+        // For a moment after that the kernel has no words of it.
+        let after = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            is_found()
+        });
         program.kill()?;
         program.wait()?;
         assert_eq!((before, after), (false, true));
