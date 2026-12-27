@@ -1,7 +1,7 @@
 //! Every key of the window. A key goes to the deepest context that has it, and to the last binding within one context.
 
 use crate::panel::{TABS, Tab};
-use bc_proto::ItemId;
+use bc_proto::{ItemId, ThreadId};
 use gpui::{Action, App, Global, KeyBinding, NoAction, WeakFocusHandle, Window, actions};
 use gpui_component::input;
 use std::time::{Duration, Instant};
@@ -78,6 +78,15 @@ pub struct Choose(pub usize);
 #[action(namespace = bc, no_json)]
 pub struct OpenTab(pub Tab);
 
+/// The thread to close. `None` is the open one.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct CloseThread(pub Option<ThreadId>);
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct ReopenThread(pub ThreadId);
+
 /// A picture of the thread to open large: the item that has it, and which of its pictures.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -111,6 +120,8 @@ pub(crate) mod context {
     /// A list that opens over the window and has a text field.
     pub const PICKER: &str = "Picker";
     pub const RENAME: &str = "Rename";
+    /// Whether to close a thread in which something runs.
+    pub const CLOSE: &str = "Close";
     pub const VERSION: &str = "Version";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
@@ -210,6 +221,8 @@ pub fn bind(cx: &mut App) {
     // A terminal gets these keys for itself, and leaves the window the others.
     let global = Some("!Terminal && !Picker");
     let always = Some("!Picker");
+    // There it closes the picture.
+    let thread = Some("!Terminal && !Picker && !Photo");
     cx.bind_keys([
         KeyBinding::new("ctrl-n", NewThread, global),
         KeyBinding::new("ctrl-shift-n", NewThreadIn, always),
@@ -221,6 +234,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", PreviousThread, always),
         KeyBinding::new("ctrl-j", NextNeedsYou, global),
         KeyBinding::new("f2", RenameThread, global),
+        KeyBinding::new("ctrl-w", CloseThread(None), thread),
         KeyBinding::new("ctrl-shift-a", PickAccount, always),
         KeyBinding::new("ctrl-shift-m", PickModel, always),
         KeyBinding::new("ctrl-shift-e", PickEffort, always),
@@ -402,8 +416,10 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("end", Last, Some(&field)),
         ]);
     }
-    let version = format!("{} && !{}", context::VERSION, context::BUTTON);
-    cx.bind_keys([KeyBinding::new("enter", Pick, Some(&version))]);
+    for question in [context::VERSION, context::CLOSE] {
+        let question = format!("{question} && !{}", context::BUTTON);
+        cx.bind_keys([KeyBinding::new("enter", Pick, Some(&question))]);
+    }
     let rename = field(context::RENAME);
     cx.bind_keys([
         KeyBinding::new("enter", Pick, Some(&rename)),
@@ -437,6 +453,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+1 to Ctrl+9", "Open that row"),
             ("Ctrl+J", "Go to the next thread that needs you"),
             ("F2", "Rename thread"),
+            ("Ctrl+W", "Close thread, but not from a shell"),
         ],
     ),
     (

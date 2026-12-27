@@ -109,6 +109,24 @@ test("the list has what needs the person first, and says how much more there is"
   $("filter").enter("");
 });
 
+test("a closed thread is found by the filter only", async () => {
+  const closes = async (closed) => {
+    push({ thread: { ...threads[4998], closed } });
+    await until(() => $("rest").textContent.includes("closed") === (closed !== null));
+  };
+  const second = () => $("threads").children[2].textContent;
+  assert.match(second(), /Thread 4999/);
+  await closes(Date.now() - 180_000);
+  assert.match(second(), /Thread 4998/);
+  assert.equal($("rest").textContent, "4,939 more, 1 closed, which the filter finds");
+  $("filter").enter("Thread 4999");
+  assert.match($("threads").children[0].textContent, /Closed 3m.*Thread 4999/);
+  assert.equal($("rest").textContent, "");
+  $("filter").enter("");
+  await closes(null);
+  assert.match(second(), /Thread 4999/);
+});
+
 test("more threads come as somebody scrolls down", () => {
   const list = $("threads").parentNode;
   const scroll = (scrollTop) => list.onscroll({ target: { scrollTop, scrollHeight: 6000, clientHeight: 800 } });

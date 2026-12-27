@@ -53,6 +53,7 @@ fn thread(id: ThreadId) -> Thread {
         returned: 0,
         unseen: false,
         worktree: None,
+        closed: None,
     }
 }
 

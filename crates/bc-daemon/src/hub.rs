@@ -10,8 +10,8 @@ use crate::{agent, db, folders, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, Reply, ServerMsg,
-    ThreadId, encode, home,
+    Account, AccountId, Call, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, Reply,
+    ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -268,7 +268,11 @@ impl Hub {
                     Input::Gone(id) => gone.push(*id),
                     Input::Tick => self.tick = false,
                     Input::Hello(_, PROTO) => {}
-                    Input::Hello(..) | Input::Stop(..) => core.shells = self.terminals.busy(),
+                    Input::Hello(..)
+                    | Input::Stop(..)
+                    | Input::Call(_, Call::CloseThread { .. }) => {
+                        core.shells = self.terminals.busy()
+                    }
                     _ => {}
                 }
                 batch.push(incoming.input);
@@ -477,6 +481,13 @@ impl Hub {
             Out::TakeFile(left) => self.outputs.take(left),
             Out::LetGo(item) => self.outputs.let_go(item),
             Out::Read(item, path) => self.outputs.keep(item, path),
+            Out::EndShell(thread) => {
+                let terminals = self.terminals.clone();
+                self.blocking(move || {
+                    terminals.close(&[thread]);
+                    None
+                })
+            }
             Out::Phones(on) => {
                 let before = self.phones.take();
                 if let Some(before) = &before {

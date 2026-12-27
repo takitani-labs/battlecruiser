@@ -64,6 +64,8 @@ impl Core {
             Call::Start { .. }
             | Call::Configure { .. }
             | Call::Rename { .. }
+            | Call::CloseThread { .. }
+            | Call::ReopenThread { .. }
             | Call::RemoveWorktree { .. }
             | Call::InRepository { .. }
             | Call::Changes { .. }

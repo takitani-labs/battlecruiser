@@ -137,6 +137,8 @@ pub enum Out {
     LetGo(ItemId),
     /// The end of this file, for the output of an item.
     Read(ItemId, String),
+    /// With what runs in it.
+    EndShell(ThreadId),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
     Known(
@@ -185,7 +187,7 @@ pub struct Core {
     touched_subagents: BTreeMap<(ThreadId, ItemId), bool>,
     /// Items whose pictures became different ones in this batch.
     touched_albums: BTreeSet<(ThreadId, ItemId)>,
-    /// Threads whose shell runs something. Up to date whenever `interrupted` is asked.
+    /// Threads whose shell runs something. Up to date whenever `interrupted` is asked or a thread closes.
     pub shells: HashSet<ThreadId>,
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
@@ -428,7 +430,15 @@ impl Core {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
             Input::Folder(id, answer) if !self.stopping => {
-                let _ = answer.send(self.folder(id)?);
+                let folder = self.folder(id)?;
+                if folder.is_ok() {
+                    // Nothing runs in a closed one.
+                    self.edit(id, |r, _| {
+                        r.row.closed = None;
+                        Ok(())
+                    })?;
+                }
+                let _ = answer.send(folder);
             }
             Input::Program(thread, runs) => {
                 if runs {

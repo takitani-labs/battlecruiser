@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/outputs.sql"),
     include_str!("db/albums.sql"),
     include_str!("db/continue.sql"),
+    include_str!("db/closed.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -275,10 +276,11 @@ fn row(r: &Row<'_>) -> Result<Thread> {
         returned: r.get(8)?,
         unseen: r.get(9)?,
         worktree: worktree::shown(r, 10)?,
+        closed: r.get(12)?,
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     db.prepare_cached(&format!("{ROWS} WHERE NOT arriving"))?
@@ -301,7 +303,7 @@ pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
         "UPDATE threads SET title=?,account=?,model=?,effort=?,
-         outcome_state=?,since=?,returned=?,unseen=? WHERE id=?",
+         outcome_state=?,since=?,returned=?,unseen=?,closed=? WHERE id=?",
     )?
     .execute(params![
         t.title,
@@ -312,6 +314,7 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
         t.since,
         t.returned,
         t.unseen,
+        t.closed,
         t.id.0
     ])?;
     Ok(())

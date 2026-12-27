@@ -3,6 +3,7 @@ use bc_engine::NewPart;
 use std::time::Duration;
 mod accounts;
 mod albums;
+mod closed;
 mod outputs;
 mod past;
 mod persistence;
@@ -79,6 +80,9 @@ fn configure(a: AccountId) -> Call {
 }
 fn stop(force: bool) -> Call {
     Call::Stop { thread: T, force }
+}
+fn close(stop: bool) -> Call {
+    Call::CloseThread { thread: T, stop }
 }
 fn take(n: u128) -> Call {
     Call::TakeBack {

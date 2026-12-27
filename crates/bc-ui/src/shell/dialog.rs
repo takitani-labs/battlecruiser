@@ -1,5 +1,6 @@
 use super::accounts::Accounts;
 use super::add_project::AddProject;
+use super::closing::Refused;
 use super::folders::Finder;
 use super::phone::PhoneView;
 use super::sessions::{self, Next, Sessions};
@@ -46,6 +47,7 @@ pub(super) enum Dialog {
         saving: Option<Task<()>>,
         select: Option<Subscription>,
     },
+    Close(Refused),
     Keys(ScrollHandle),
     Phone(Entity<PhoneView>, Subscription),
     Pictures(Box<super::pictures::Viewer>),
@@ -84,7 +86,7 @@ impl Shell {
             Dialog::Phone(view, _) => {
                 view.update(cx, |view, cx| view.focus(focus.clone(), window, cx))
             }
-            Dialog::Pictures(_) | Dialog::Keys(_) | Dialog::Version { .. } => {
+            Dialog::Pictures(_) | Dialog::Keys(_) | Dialog::Close(_) | Dialog::Version { .. } => {
                 focus.focus(window, cx)
             }
         }
@@ -411,6 +413,7 @@ impl Shell {
                     );
                 (480., form)
             }
+            Dialog::Close(refused) => (480., self.close_form(refused, cx)),
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }

@@ -76,6 +76,7 @@ fn threads_from_before_are_as_they_were() {
         returned: since + 1,
         unseen,
         worktree: None,
+        closed: None,
     };
     let limited = State::Limited { until: Some(5) };
     let expected = [

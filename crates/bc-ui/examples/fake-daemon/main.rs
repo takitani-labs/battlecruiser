@@ -4,7 +4,7 @@
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
-//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS]
+//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -18,7 +18,7 @@
 //! undecided accounts across the agents. Thread 8 has a picture of every kind, and all that can be wrong with one. The
 //! agent of thread 21 took 700, or as many as `--pictures` says, and with `--busy` one more every two seconds.
 //! There are 40 sessions to continue, or as many as `--sessions` says, and to list them or to read one takes as long as
-//! `--sessions-take` says.
+//! `--sessions-take` says. `--closed` threads were closed, the ones used longest ago.
 //!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
@@ -131,6 +131,16 @@ fn main() -> std::io::Result<()> {
     );
     if !world.threads.is_empty() {
         data::past::some(&mut world);
+    }
+    let mut oldest: Vec<_> = world.threads.values_mut().collect();
+    oldest.sort_by_key(|t| (t.state != State::Idle, t.returned));
+    for (n, thread) in oldest
+        .into_iter()
+        .take(number("--closed").unwrap_or(0))
+        .enumerate()
+    {
+        thread.unseen = false;
+        thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
     }
     world.hurry = has("--hurry");
     let access = args.iter().skip_while(|a| *a != "--phone").nth(1);
@@ -407,6 +417,7 @@ impl World {
                     returned: now(),
                     unseen: false,
                     worktree: worktree.then(|| changes::new(title, &known.path)),
+                    closed: None,
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
@@ -499,6 +510,25 @@ impl World {
                 thread.config = config;
                 let thread = thread.clone();
                 self.tell(ServerMsg::Thread(thread), None);
+                Ok(Reply::Done)
+            }
+            Call::CloseThread { thread, stop } => {
+                let Some(state) = self.threads.get(&thread).map(|t| t.state) else {
+                    return (Err(not_found("thread")), None);
+                };
+                let rests = matches!(state, State::Idle | State::Failed | State::Limited { .. });
+                if !rests && !stop {
+                    return (Err(error(ErrorCode::Busy, "Its agent still works.")), None);
+                }
+                if !rests {
+                    self.end(thread, Outcome::Stopped);
+                    self.stop_the_others(thread);
+                }
+                self.set_closed(thread, true);
+                Ok(Reply::Done)
+            }
+            Call::ReopenThread { thread } => {
+                self.set_closed(thread, false);
                 Ok(Reply::Done)
             }
             Call::Rename { thread, title } => {
@@ -708,6 +738,16 @@ impl World {
         self.tell(ServerMsg::Thread(thread), None);
     }
 
+    fn set_closed(&mut self, thread: ThreadId, closed: bool) {
+        let Some(thread) = self.threads.get_mut(&thread) else {
+            return;
+        };
+        thread.unseen &= !closed;
+        thread.closed = closed.then(now);
+        let thread = thread.clone();
+        self.tell(ServerMsg::Thread(thread), None);
+    }
+
     fn turns(&self, thread: ThreadId) -> usize {
         let transcript = self.transcripts.get(&thread);
         transcript.map_or(0, |t| t.page.turns.len())
@@ -760,6 +800,7 @@ impl World {
         let idle = self.begin(thread);
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
+            thread.closed = None;
         }
         self.set_removed(thread, false);
         self.set_state(thread, State::Working);

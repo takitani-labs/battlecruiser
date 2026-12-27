@@ -26,6 +26,7 @@ pub(super) fn thread(i: i64) -> Thread {
         returned: -i,
         unseen: false,
         worktree: None,
+        closed: None,
     }
 }
 
@@ -481,6 +482,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
 
 mod changes;
 mod chords;
+mod closing;
 mod copying;
 mod grid;
 mod panel;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::format::count;
+use crate::format::{count, counted};
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
 use crate::widgets::{Look, Move, action, button, field, icon, input, keycap};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
@@ -146,6 +146,8 @@ impl Shell {
             .filter(|a| store.search().is_some() && a.present && a.used.is_none())
             .count();
         let list = self.threads.read(cx);
+        let closed = list.order.len() - list.open;
+        let filters = !self.filter.read(cx).value().is_empty();
         let body = div().flex_1().min_h_0().map(|d| {
             let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
             if !store.is_known() {
@@ -153,9 +155,11 @@ impl Shell {
                     self.starting && !matches!(store.link(), crate::store::Link::Down(_)),
                     |d| d.child(empty.child("Starting the daemon")),
                 )
-            } else if list.order.is_empty() {
+            } else if list.order.is_empty() || (list.shown.is_empty() && !filters) {
                 let (title, label) = if bare {
                     ("No projects yet", "Add project")
+                } else if closed > 0 {
+                    ("No open threads", "New thread")
                 } else {
                     ("No threads yet", "New thread")
                 };
@@ -223,6 +227,27 @@ impl Shell {
             .child(kept(&self.bars.heading, BAR, cx))
             .child(self.search(window, cx))
             .child(body)
+            .when(closed > 0 && !filters, |d| {
+                let all = list.all;
+                let arrow = if all {
+                    "icons/chevron-down.svg"
+                } else {
+                    "icons/chevron-right.svg"
+                };
+                d.child(
+                    action("closed", Look::Ghost, cx)
+                        .debug_selector(|| "closed threads".into())
+                        .mx(px(8.))
+                        .mb(px(4.))
+                        .justify_start()
+                        .child(icon(arrow, 16., p.text_2))
+                        .child(counted(closed as u64, "closed thread"))
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.threads.update(cx, |list, cx| list.show_closed(!all, cx));
+                            cx.notify();
+                        })),
+                )
+            })
             .when(new > 0, |d| {
                 d.child(
                     action("new-accounts", Look::Ghost, cx)
@@ -231,7 +256,7 @@ impl Shell {
                         .mb(px(4.))
                         .justify_start()
                         .child(icon("icons/circle-user.svg", 16., p.text_2))
-                        .child(crate::format::counted(new as u64, "new account"))
+                        .child(counted(new as u64, "new account"))
                         .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
                 )
             })

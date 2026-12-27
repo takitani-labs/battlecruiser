@@ -423,12 +423,17 @@ impl Terminals {
         if self.busy().iter().any(|thread| threads.contains(thread)) {
             return false;
         }
+        self.close(threads);
+        true
+    }
+
+    /// Ends the shells of these threads, and nothing of them comes back.
+    pub fn close(&self, threads: &[ThreadId]) {
         self.lock().end(threads);
         self.wait_for(|thread| threads.contains(&thread));
         for thread in threads {
             self.drop_kept(*thread);
         }
-        true
     }
 
     fn wait_for(&self, which: impl Fn(ThreadId) -> bool) {

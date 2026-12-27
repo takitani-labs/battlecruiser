@@ -36,7 +36,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | # | Delivers | Done when |
 |---|---|---|
 | 0 | Workspace, CI that runs tests and the performance checks, a GPUI window connected to the daemon | The window opens and shows what the daemon knows |
-| 1 | A first screen that asks which accounts to use and whether to look for projects in their sessions; threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; adding any folder as a project, with the folders where agents worked lately suggested first | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
+| 1 | A first screen that asks which accounts to use and whether to look for projects in their sessions; threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; closing a thread and opening it again; adding any folder as a project, with the folders where agents worked lately suggested first | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
 | 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
 | 3 | A panel per thread with its subagents, the agents of any program that its commands start, and the other work that its agent left running | The tree updates live, and what a command prints can be followed there and read after its end |
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
@@ -90,6 +90,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - GPUI comes from the Zed revision that the `takitani-labs/gpui-component` fork uses. Fallback: the `gpui-pre` crate, as monocode does.
 - Persistence is SQLite through `rusqlite`.
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
+- Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - Linux and Wayland first. Other platforms only after milestone 6.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
 - The list of sessions that can be continued comes from the files of the agents. To ask the agents would take a process per account, up to half a minute and more than a gigabyte, and some leave sessions out. The conversation of a picked session comes from the file with Claude Code. The others tell it over their own protocol, in a process that ends after that and asks no model for anything.

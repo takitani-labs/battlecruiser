@@ -702,6 +702,7 @@ pub fn world(
             returned: since,
             unseen,
             worktree,
+            closed: None,
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows, agents);

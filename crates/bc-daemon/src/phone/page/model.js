@@ -65,9 +65,10 @@ export function reopen(before, fresh) {
 
 const needsYou = ({ state }) => state === "approval" || state === "question";
 
-/** What needs the person first, then the latest to come back. */
+/** What needs the person first, then the latest to come back, and at the end those that were closed. */
 export const order = (threads) =>
-	[...threads].sort((a, b) => needsYou(b) - needsYou(a) || b.returned - a.returned || b.id - a.id);
+	[...threads].sort((a, b) =>
+		!!a.closed - !!b.closed || b.closed - a.closed || needsYou(b) - needsYou(a) || b.returned - a.returned || b.id - a.id);
 
 /** What to compare when somebody types some of a name: case and accents do not matter. */
 export const fold = (text) =>
@@ -81,7 +82,8 @@ export const fold = (text) =>
 export const matches = (query, text) => query.split(/\s+/).every((word) => text.includes(word));
 
 /** What stands at the end of a thread in the list. `mark` is the sign and the colour of `word`. */
-export function label({ state, unseen, since, returned }, now) {
+export function label({ state, unseen, since, returned, closed }, now) {
+	if (closed) return { word: "", time: `Closed ${age(now - closed)}` };
 	const what = kind(state);
 	const bold = unseen && ["failed", "background", "idle"].includes(what);
 	const say = (word, mark, time = age(now - (what === "idle" ? returned : since))) => ({ word, mark, time, bold });

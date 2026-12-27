@@ -225,6 +225,45 @@ fn a_shell_at_its_prompt_ends_with_an_idle_daemon() {
 }
 
 #[test]
+fn a_shell_ends_with_its_thread() {
+    let mut home = started();
+    let agent = home.agent_pid("pid-a");
+    let mut terminal = Terminal::open(&home);
+    let shell = terminal.number("shell", "echo shell=$$");
+    // Nobody can see this one: it is behind the prompt.
+    let behind = terminal.number("behind", "sleep 1000 & echo behind=$!");
+    let mut w = home.window();
+    let close = |stop| Call::CloseThread { thread: T, stop };
+    let error = w.result(close(false)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Busy);
+    assert!(![shell, behind, agent].into_iter().any(gone));
+    assert_eq!(w.call(close(true)), Reply::Done);
+    until(WAIT, || {
+        [shell, behind, agent].into_iter().all(gone).then_some(())
+    });
+    terminal.ended();
+
+    // Nothing of it comes back, and a new one opens the thread again.
+    let closed = |w: &mut Window| match w.call(Call::Watch) {
+        Reply::Shell(all) => all.threads[0].closed.is_some(),
+        _ => panic!(),
+    };
+    assert!(closed(&mut w));
+    home.stop(true);
+    let mut w = home.spawn(with_shells(&home));
+    let shown = w.result(Call::Terminal {
+        thread: T,
+        call: Do::Show(SIZE),
+    });
+    assert_eq!(shown.unwrap_err().code, ErrorCode::Gone);
+    assert!(closed(&mut w));
+    let mut terminal = Terminal::open(&home);
+    assert_ne!(terminal.number("shell", "echo shell=$$"), shell);
+    assert!(!closed(&mut w));
+    home.stop(true);
+}
+
+#[test]
 fn a_shell_does_not_wait_for_an_agent_to_end() {
     let (mut home, _w) = started_with("ignore\nin m1\nout begin\nout read\ngate end\neof");
     let mut w = Terminal::open(&home);

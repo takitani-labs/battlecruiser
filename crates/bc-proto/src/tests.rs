@@ -180,8 +180,15 @@ fn threads_that_need_the_person_come_first() {
         returned,
         unseen: false,
         worktree: None,
+        closed: None,
+    };
+    let closed = |id, at| Thread {
+        closed: Some(at),
+        ..thread(id, State::Idle, 90)
     };
     let mut threads = [
+        closed(6, 50),
+        closed(7, 60),
         thread(1, State::Idle, 30),
         thread(2, State::Question, 10),
         thread(3, State::Working, 40),
@@ -189,7 +196,7 @@ fn threads_that_need_the_person_come_first() {
         thread(5, State::Idle, 30),
     ];
     threads.sort_by_key(Thread::order);
-    assert_eq!(threads.map(|t| t.id.0), [4, 2, 3, 5, 1]);
+    assert_eq!(threads.map(|t| t.id.0), [4, 2, 3, 5, 1, 7, 6]);
 }
 
 /// Two versions have to understand each other here, so these are the bytes and not only a round trip.
@@ -309,7 +316,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 11);
+    assert_eq!(PROTO, 12);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

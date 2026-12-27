@@ -2,6 +2,7 @@
 
 mod accounts;
 mod add_project;
+mod closing;
 mod dialog;
 mod folders;
 mod header;
@@ -194,7 +195,7 @@ impl Shell {
             self.threads.update(cx, |list, cx| list.sync(&query, cx));
             let store = self.store.read(cx);
             let missing = match self.pane.read(cx).showing() {
-                None => !self.threads.read(cx).order.is_empty(),
+                None => !self.threads.read(cx).open().is_empty(),
                 Some(Showing::New(id)) => store.project(id).is_none(),
                 Some(Showing::Thread(id)) => store.thread(id).is_none(),
             };
@@ -203,7 +204,7 @@ impl Shell {
                 Showing::Thread(id) => store.thread(*id).is_some(),
             });
             if missing || first.is_some() {
-                let newest = self.threads.read(cx).order.first().copied();
+                let newest = self.threads.read(cx).open().first().copied();
                 let reveal = first.is_some();
                 let what = first.or(newest.map(Showing::Thread));
                 self.show(what, reveal, window, cx);
@@ -511,6 +512,8 @@ impl Shell {
         }))
         .on_action(cx.listener(|s, _: &keys::NextNeedsYou, w, cx| s.needs_you(w, cx)))
         .on_action(cx.listener(|s, _: &keys::RenameThread, w, cx| s.rename(w, cx)))
+        .on_action(cx.listener(|s, one: &keys::CloseThread, w, cx| s.close(one.0, w, cx)))
+        .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickAccount, w, cx| s.pick(Setting::Account, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickModel, w, cx| s.pick(Setting::Model, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickEffort, w, cx| s.pick(Setting::Effort, w, cx)))

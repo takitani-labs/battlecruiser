@@ -122,7 +122,8 @@ impl Walk {
         let token = Token(client, self.number);
         let mut back = None;
         match call {
-            Call::Stop { .. } => {
+            // Without a stop it does nothing to messages that wait.
+            Call::Stop { .. } | Call::CloseThread { stop: true, .. } => {
                 for p in &self.windows[&1].live.pending {
                     self.stopped.insert(p.request);
                 }
@@ -230,6 +231,10 @@ impl Walk {
     }
 
     fn check(&mut self, c: &Core) {
+        if c.row().closed.is_some() {
+            let run = c.active.get(&T);
+            assert!(run.is_none_or(|r| r.process == Process::Leaving && !r.busy()));
+        }
         let fresh = c.current();
         let all = full(c, fresh.clone());
         for window in self.windows.values() {
@@ -383,6 +388,8 @@ impl Walk {
                 self.receive(c.apply(Input::Tick));
             }
             8 if a.up => self.die(c),
+            29 if x & 2048 == 0 => self.call(c, client, close(x & 1024 == 0)),
+            30 if x & 2048 == 0 => self.call(c, client, Call::ReopenThread { thread: T }),
             9 if a.up => self.event(c, Event::TurnStarted { by_agent: true }),
             10 if a.up && !a.active => {
                 self.event(c, Event::TurnEnded(Outcome::Failed(Failure::NoSession)))

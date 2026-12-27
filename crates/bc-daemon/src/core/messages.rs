@@ -30,6 +30,7 @@ impl Run {
             phone.map(|phone| phone.0)
         ])?;
         self.row.returned = c.now;
+        self.row.closed = None;
         self.live.pending.push(Pending {
             request,
             prompt: prompt.clone(),

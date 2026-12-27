@@ -37,6 +37,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Previous thread", &PreviousThread);
     check("Go to the next thread that needs you", &NextNeedsYou);
     check("Rename thread", &RenameThread);
+    check("Close thread, but not from a shell", &CloseThread(None));
     check("Choose an account", &PickAccount);
     check("Choose a model", &PickModel);
     check("Choose effort", &PickEffort);

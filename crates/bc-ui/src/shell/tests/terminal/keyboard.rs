@@ -171,3 +171,15 @@ fn the_daemon_knows_whether_keys_go_there(cx: &mut TestAppContext) {
     assert!(told(cx).is_empty());
     assert_eq!(app.tab(cx), Some(Tab::Terminal));
 }
+
+#[gpui::test]
+fn the_key_that_closes_a_thread_is_one_of_the_shell(cx: &mut TestAppContext) {
+    let (app, mut host, cx) = running(cx, 10);
+    key(cx, "ctrl-w");
+    let asked = host.serve(&app, cx);
+    assert_eq!(asked, [pressed(Key::Char('w'), false, true)]);
+    key(cx, "ctrl-shift-l ctrl-w");
+    let stop = false;
+    let close = Call::CloseThread { thread: ONE, stop };
+    assert_eq!(app.asks().pop().map(|(_, call)| call), Some(close));
+}

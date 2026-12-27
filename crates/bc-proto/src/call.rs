@@ -77,6 +77,11 @@ pub enum Call {
     Configure { thread: ThreadId, config: Config },
     /// `Done`
     Rename { thread: ThreadId, title: String },
+    /// `Done`: it is out of the list, and nothing of it is lost. Its agent and its shell end. If one of them works, that
+    /// needs `stop`: without it the answer is `Busy`, and the message says what runs. Not for a phone.
+    CloseThread { thread: ThreadId, stop: bool },
+    /// `Done`: it is in the list again. A message to it or a new shell in it does the same.
+    ReopenThread { thread: ThreadId },
     /// `Done`. The person saw the end of this turn in a focused window.
     Seen { thread: ThreadId, turn: TurnId },
 

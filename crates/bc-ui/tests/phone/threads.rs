@@ -196,6 +196,7 @@ pub fn orders() -> Value {
                 let thread = json!({
                     "id": id, "project": 1, "title": "", "state": state, "since": 0,
                     "returned": dice.roll(9), "unseen": false,
+                    "closed": (dice.roll(3) == 0).then(|| 1 + dice.roll(9)),
                     "config": to_value(config()).unwrap(),
                 });
                 from_value(thread).unwrap()

@@ -382,6 +382,8 @@ fn calls() -> Vec<(Call, bool)> {
             false,
         ),
         (Call::RemoveWorktree { thread }, false),
+        (Call::CloseThread { thread, stop: true }, false),
+        (Call::ReopenThread { thread }, false),
         (Call::InRepository { project }, false),
         (Call::Changes { thread }, false),
         (

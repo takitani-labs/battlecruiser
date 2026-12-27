@@ -325,6 +325,26 @@ impl Run {
         self.end(c, outcome)
     }
 
+    /// What ends when the thread is closed.
+    pub(super) fn still_runs(&self, c: &Core) -> Option<&'static str> {
+        let works = self.turn.is_some() || !self.live.asks.is_empty();
+        let agent = match (works, self.background.is_empty()) {
+            (true, _) => Some("Its agent still works."),
+            (_, false) => Some("Something that its agent started still runs."),
+            _ => None,
+        };
+        let shell = "A program still runs in its terminal, perhaps in the background.";
+        agent.or_else(|| c.shells.contains(&self.row.id).then_some(shell))
+    }
+
+    pub(super) fn close(&mut self, c: &mut Core) -> Sql<()> {
+        self.release(c, Outcome::Stopped, false)?;
+        c.out.push(Out::EndShell(self.row.id));
+        self.row.unseen = false;
+        self.row.closed.get_or_insert(c.now);
+        Ok(())
+    }
+
     pub(super) fn exit(&mut self, c: &mut Core, why: Failure) -> Sql<()> {
         if self.process == Process::Leaving {
             self.left(c)?;

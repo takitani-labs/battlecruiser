@@ -1,0 +1,253 @@
+use super::shortcuts::{ONE, TWO};
+use super::*;
+use bc_proto::{CallError, ErrorCode, Transcript};
+use gpui::MouseButton;
+
+const THREE: ThreadId = ThreadId(3);
+const FOUR: ThreadId = ThreadId(4);
+
+fn closed(i: i64) -> Thread {
+    Thread {
+        closed: Some(-i),
+        ..thread(i)
+    }
+}
+
+/// The first ones are open.
+fn some_closed(open: i64, all: i64) -> Snapshot {
+    let mut data = snapshot(all);
+    data.threads = (1..=open)
+        .map(thread)
+        .chain((open + 1..=all).map(closed))
+        .collect();
+    data
+}
+
+impl Fixture {
+    /// What it asked about closing since the last time.
+    pub(super) fn asks(&self) -> Vec<(u64, Call)> {
+        let mut asked = vec![];
+        while !self.sent.is_empty() {
+            let (id, call) = next_call(&self.sent);
+            if matches!(call, Call::CloseThread { .. } | Call::ReopenThread { .. }) {
+                asked.push((id, call));
+            }
+        }
+        asked
+    }
+
+    fn asked_to(&self, expected: Call) -> u64 {
+        let asked = self.asks();
+        let [(id, call)] = &asked[..] else {
+            panic!("{asked:?}")
+        };
+        assert_eq!(*call, expected);
+        *id
+    }
+
+    /// The daemon does what the window has to ask of it now.
+    fn closes(&self, thread: ThreadId, stop: bool, cx: &mut VisualTestContext) {
+        let id = self.asked_to(Call::CloseThread { thread, stop });
+        self.push(ServerMsg::Thread(closed(thread.0)), cx);
+        self.reply(id, Reply::Done, cx);
+    }
+
+    fn refuses(&self, thread: ThreadId, code: ErrorCode, cx: &mut VisualTestContext) {
+        let id = self.asked_to(Call::CloseThread {
+            thread,
+            stop: false,
+        });
+        let error = CallError {
+            code,
+            message: "Its agent still works.".into(),
+        };
+        let result = Err(error);
+        self.push(ServerMsg::Reply { id, result }, cx);
+    }
+
+    fn shows(&self, thread: ThreadId, cx: &VisualTestContext) -> bool {
+        self.showing(cx) == Some(Showing::Thread(thread))
+    }
+
+    /// A frame that takes the list from the last one does not know its rows.
+    fn part(&self, name: &'static str, cx: &mut VisualTestContext) -> Option<Point> {
+        let threads = self.shell.read_with(cx, |s, _| s.threads.clone());
+        threads.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        Some(cx.debug_bounds(name)?.center())
+    }
+
+    fn presses(&self, name: &'static str, cx: &mut VisualTestContext) {
+        let at = self.part(name, cx).unwrap();
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    /// Opens the menu of a row and takes its first entry.
+    fn menu(&self, row: &'static str, cx: &mut VisualTestContext) {
+        let at = self.part(row, cx).unwrap();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        key(cx, "down enter");
+    }
+}
+
+type Point = gpui::Point<gpui::Pixels>;
+
+#[gpui::test]
+fn the_next_thread_comes_when_the_open_one_closes(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, "ctrl-2 ctrl-w");
+    app.closes(TWO, false, cx);
+    assert!(app.shows(THREE, cx));
+    focused(cx, context::COMPOSER);
+    assert_eq!(app.shown(cx), [ONE, THREE, FOUR]);
+    // After the last one there is only the one before it.
+    key(cx, "ctrl-3 ctrl-w");
+    app.closes(FOUR, false, cx);
+    assert!(app.shows(THREE, cx));
+    key(cx, "ctrl-w");
+    app.closes(THREE, false, cx);
+    assert!(app.shows(ONE, cx));
+    key(cx, "ctrl-w");
+    app.closes(ONE, false, cx);
+    assert_eq!(app.showing(cx), Some(Showing::New(thread(1).project)));
+    assert!(app.shown(cx).is_empty());
+    key(cx, "ctrl-w");
+    assert_eq!(app.asks(), []);
+    assert!(app.part("closed threads", cx).is_some());
+}
+
+#[gpui::test]
+fn a_key_that_stays_down_closes_one_thread(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    let press = Keystroke::parse("ctrl-w").unwrap();
+    hold(cx, press.clone());
+    app.closes(ONE, false, cx);
+    assert!(app.shows(TWO, cx));
+    hold(cx, press.clone());
+    hold(cx, press.clone());
+    assert_eq!(app.asks(), []);
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: press });
+    key(cx, "ctrl-w");
+    app.closes(TWO, false, cx);
+}
+
+#[gpui::test]
+fn what_runs_is_stopped_only_when_the_person_agrees(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    for (i, keys) in [(1, "enter"), (2, "")] {
+        let thread = ThreadId(i);
+        key(cx, "ctrl-w");
+        app.refuses(thread, ErrorCode::Busy, cx);
+        assert!(app.dialog(cx));
+        key(cx, "escape");
+        assert!(!app.dialog(cx));
+        assert!(app.shows(thread, cx));
+        assert_eq!(app.asks(), []);
+
+        key(cx, "ctrl-w");
+        app.refuses(thread, ErrorCode::Busy, cx);
+        // It is for the dialog now.
+        key(cx, "ctrl-w");
+        assert_eq!(app.asks(), []);
+        if keys.is_empty() {
+            app.presses("agree", cx);
+        } else {
+            key(cx, keys);
+        }
+        app.closes(thread, true, cx);
+        assert!(!app.dialog(cx));
+        assert!(app.shows(ThreadId(i + 1), cx));
+    }
+}
+
+#[gpui::test]
+fn a_thread_that_does_not_close_says_why(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, "ctrl-w");
+    app.refuses(ONE, ErrorCode::Internal, cx);
+    assert!(app.dialog(cx));
+    // Nobody agreed to stop anything.
+    key(cx, "enter");
+    app.refuses(ONE, ErrorCode::Busy, cx);
+    key(cx, "enter");
+    app.closes(ONE, true, cx);
+    assert!(!app.dialog(cx));
+
+    let down = vec![Event::Down(Down::Lost("gone".into()))];
+    app.store.update(cx, |s, cx| s.receive(down, cx));
+    key(cx, "ctrl-w");
+    assert!(app.dialog(cx));
+    assert!(app.shows(TWO, cx));
+}
+
+#[gpui::test]
+fn the_menu_of_a_row_closes_that_one(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    app.opened(ONE, Transcript::default(), cx);
+    app.menu("row 3", cx);
+    app.closes(THREE, false, cx);
+    assert!(app.shows(ONE, cx));
+    assert_eq!(app.shown(cx), [ONE, TWO, FOUR]);
+    assert_eq!(app.cursor(cx), Some(FOUR));
+    app.menu("row 1", cx);
+    app.closes(ONE, false, cx);
+    assert!(app.shows(TWO, cx));
+}
+
+#[gpui::test]
+fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, some_closed(3, 5000));
+    assert_eq!(app.shown(cx), [ONE, TWO, THREE]);
+    app.presses("closed threads", cx);
+    let all: Vec<_> = (1..=5000).map(ThreadId).collect();
+    assert_eq!(app.shown(cx), all);
+    assert!(app.part("row 4", cx).is_some(), "the first of them");
+    app.menu("row 4", cx);
+    let reopens = |thread| Call::ReopenThread { thread };
+    let id = app.asked_to(reopens(FOUR));
+    app.push(ServerMsg::Thread(thread(4)), cx);
+    app.reply(id, Reply::Done, cx);
+    assert!(app.shows(FOUR, cx));
+    app.presses("closed threads", cx);
+    assert_eq!(app.shown(cx), [ONE, TWO, THREE, FOUR]);
+
+    // The filter looks at all of them.
+    key(cx, "ctrl-k 5 0 0 0");
+    assert_eq!(app.shown(cx), [ThreadId(5000)]);
+    assert!(app.part("closed threads", cx).is_none());
+    key(cx, "enter");
+    assert!(app.shows(ThreadId(5000), cx));
+    key(cx, "ctrl-k escape");
+    assert_eq!(app.shown(cx), [ONE, TWO, THREE, FOUR]);
+    key(cx, "ctrl-w");
+    assert_eq!(app.asks(), [], "it is closed");
+    app.presses("reopen", cx);
+    let id = app.asked_to(reopens(ThreadId(5000)));
+    app.push(ServerMsg::Thread(thread(5000)), cx);
+    app.reply(id, Reply::Done, cx);
+    assert!(app.part("reopen", cx).is_none());
+    assert_eq!(app.shown(cx).last(), Some(&ThreadId(5000)));
+}
+
+#[gpui::test]
+fn a_thread_that_somebody_else_closes_stays_in_view(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    app.push(ServerMsg::Thread(closed(1)), cx);
+    assert!(app.shows(ONE, cx));
+    assert_eq!(app.shown(cx), [TWO, THREE, FOUR]);
+    key(cx, "ctrl-tab");
+    assert!(app.shows(TWO, cx));
+}
+
+#[gpui::test]
+fn only_closed_threads_are_there(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, some_closed(0, 3));
+    assert_eq!(app.showing(cx), None);
+    assert!(app.shown(cx).is_empty());
+    app.presses("closed threads", cx);
+    app.presses("row 2", cx);
+    assert!(app.shows(TWO, cx));
+}

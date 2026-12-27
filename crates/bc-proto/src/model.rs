@@ -102,6 +102,8 @@ pub struct Thread {
     pub unseen: bool,
     /// `None` when it works in the folder of its project.
     pub worktree: Option<Worktree>,
+    /// When the person closed it. Nothing runs in it since.
+    pub closed: Option<Millis>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -125,9 +127,15 @@ impl Thread {
         matches!(self.state, State::Approval | State::Question)
     }
 
-    /// Sort ascending: what needs the person first, then the latest to come back.
+    /// Sort ascending: what needs the person first, then the latest to come back, and at the end those that were closed,
+    /// the last one first.
     pub fn order(&self) -> impl Ord + use<> {
-        (!self.needs_you(), Reverse(self.returned), Reverse(self.id))
+        (
+            self.closed.map(Reverse),
+            !self.needs_you(),
+            Reverse(self.returned),
+            Reverse(self.id),
+        )
     }
 }
 

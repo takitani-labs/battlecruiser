@@ -276,9 +276,10 @@ impl Store {
         self.tints.get(&id).copied().unwrap_or_default()
     }
 
-    /// The thread that somebody or its agent used last.
+    /// The thread that somebody or its agent used last, of those that are not closed.
     pub(crate) fn newest(&self, project: Option<ProjectId>) -> Option<&Thread> {
         let threads = self.threads.values();
+        let threads = threads.filter(|t| t.closed.is_none());
         let threads = threads.filter(|t| project.is_none_or(|id| t.project == id));
         threads.max_by_key(|t| (t.returned, t.id))
     }

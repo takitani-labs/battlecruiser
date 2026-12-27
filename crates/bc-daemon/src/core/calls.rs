@@ -8,6 +8,8 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
         | Call::Answer { thread, .. }
         | Call::Configure { thread, .. }
         | Call::Rename { thread, .. }
+        | Call::CloseThread { thread, .. }
+        | Call::ReopenThread { thread }
         | Call::Seen { thread, .. }
         | Call::RemoveWorktree { thread } => Some(*thread),
         _ => None,
@@ -144,6 +146,16 @@ impl Core {
                         }
                     }
                     Call::Rename { title, .. } => r.row.title = title,
+                    Call::CloseThread { stop, .. } => match r.still_runs(c) {
+                        Some(what) if !stop => {
+                            result = Some(Err(CallError {
+                                code: ErrorCode::Busy,
+                                message: what.into(),
+                            }))
+                        }
+                        _ => r.close(c)?,
+                    },
+                    Call::ReopenThread { .. } => r.row.closed = None,
                     Call::Seen { turn, .. } if r.last.is_some_and(|(t, _)| t == turn) => {
                         r.row.unseen = false
                     }

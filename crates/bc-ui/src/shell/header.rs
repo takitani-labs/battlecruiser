@@ -1,7 +1,7 @@
 use super::*;
 use crate::format::{branch, short_path};
 use crate::theme::BAR;
-use crate::widgets::avatar;
+use crate::widgets::{Look, avatar, button};
 use bc_proto::{Project, Worktree};
 use gpui::{SharedString, StyledText};
 use gpui_component::tooltip::Tooltip;
@@ -134,6 +134,16 @@ impl Shell {
                         .text_color(p.text_3)
                         .child("Worktree removed"),
                 )
+            })
+            .when(thread.is_some_and(|t| t.closed.is_some()), |d| {
+                d.child(div().flex_none().t12().text_color(p.text_3).child("Closed"))
+                    .child(
+                        button("reopen", "Reopen", Look::Secondary, cx)
+                            .debug_selector(|| "reopen".into())
+                            .on_click(
+                                cx.listener(move |s, _, window, cx| s.reopen(id, window, cx)),
+                            ),
+                    )
             })
             .when(!buttons.is_empty(), |d| {
                 // The last one stands over the button that closes the panel.

@@ -1,16 +1,19 @@
 use crate::format::{age, clock, now};
+use crate::keys::{CloseThread, ReopenThread};
 use crate::marks::{Mark, mark};
 use crate::names::logo;
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, avatar, icon, ring};
+use crate::widgets::{Clock, Move, Type as _, avatar, icon, open_menu, ring};
 use bc_proto::{Millis, State, Thread, ThreadId};
 use gpui::{
-    Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
-    UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, px, uniform_list,
+    App, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollStrategy,
+    StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
+    prelude::FluentBuilder as _, px, uniform_list,
 };
+use gpui_component::native_menu::NativeMenu;
 use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -25,6 +28,10 @@ struct Label {
 }
 
 fn label(thread: &Thread, now: Millis) -> Label {
+    if let Some(at) = thread.closed {
+        let time = format!("Closed {}", age(now.saturating_sub(at)));
+        return Label { state: None, time };
+    }
     let since = if thread.state == State::Idle {
         thread.returned
     } else {
@@ -110,7 +117,12 @@ pub(super) struct Threads {
     store: Entity<Store>,
     focus: FocusHandle,
     names: HashMap<ThreadId, Names>,
+    /// All of them. Those that the person closed come last.
     pub order: Vec<ThreadId>,
+    /// How many are not closed.
+    pub open: usize,
+    /// Without a filter the closed ones show only if the person wants to see them.
+    pub all: bool,
     pub shown: Vec<ThreadId>,
     selected: Option<ThreadId>,
     pub cursor: Option<ThreadId>,
@@ -127,6 +139,8 @@ impl Threads {
             focus,
             names: HashMap::new(),
             order: vec![],
+            open: 0,
+            all: false,
             shown: vec![],
             cursor: None,
             selected: None,
@@ -148,16 +162,76 @@ impl Threads {
             names.tint = store.tint(t.project);
         }
         self.order = ordered(store.threads());
-        self.shown = matching(&self.order, &self.names, query);
-        if !self.cursor.is_some_and(|id| self.shown.contains(&id)) {
-            self.cursor = self.shown.first().copied();
+        self.open = store.threads().filter(|t| t.closed.is_none()).count();
+        let at = self.position(self.cursor).unwrap_or(0);
+        self.shown = self.matching(query);
+        if self.position(self.cursor).is_none() {
+            let last = self.shown.len().saturating_sub(1);
+            self.cursor = self.shown.get(at.min(last)).copied();
         }
         cx.notify();
     }
 
     pub fn filter(&mut self, query: &str, cx: &mut Context<Self>) {
-        self.shown = matching(&self.order, &self.names, query);
+        self.shown = self.matching(query);
         self.move_cursor(Move::First, cx);
+    }
+
+    fn matching(&self, query: &str) -> Vec<ThreadId> {
+        let some = query.is_empty() && !self.all;
+        let order = if some { self.open() } else { &self.order };
+        matching(order, &self.names, query)
+    }
+
+    /// Those that are not closed.
+    pub fn open(&self) -> &[ThreadId] {
+        &self.order[..self.open]
+    }
+
+    /// Shows the closed ones below the others, or not any more.
+    pub fn show_closed(&mut self, all: bool, cx: &mut Context<Self>) {
+        self.all = all;
+        self.shown = self.matching("");
+        if all {
+            self.scroll.scroll_to_item(self.open, ScrollStrategy::Top);
+        } else if self.position(self.cursor).is_none() {
+            self.cursor = self.shown.first().copied();
+        }
+        cx.notify();
+    }
+
+    /// Where to go from this one when it closes: the next one, or else the one before.
+    pub fn beside(&self, id: ThreadId, cx: &App) -> Option<ThreadId> {
+        let store = self.store.read(cx);
+        let is_open = |id| store.thread(id).is_some_and(|t| t.closed.is_none());
+        let other = |row: &&ThreadId| **row != id && is_open(**row);
+        let at = self.position(Some(id)).unwrap_or(0);
+        let (before, after) = self.shown.split_at(at);
+        let beside = after.iter().find(other);
+        let beside = beside.or_else(|| before.iter().rev().find(other));
+        beside.or_else(|| self.open().iter().find(other)).copied()
+    }
+
+    fn menu(
+        &mut self,
+        id: ThreadId,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(thread) = self.store.read(cx).thread(id) else {
+            return;
+        };
+        let menu = if thread.closed.is_some() {
+            NativeMenu::new().menu("Reopen thread", Box::new(ReopenThread(id)))
+        } else {
+            // Then the menu names the key.
+            let other = (self.selected != Some(id)).then_some(id);
+            NativeMenu::new().menu("Close thread", Box::new(CloseThread(other)))
+        };
+        self.cursor = Some(id);
+        cx.notify();
+        open_menu(menu, &self.focus, at, window, cx);
     }
 
     pub fn select(&mut self, id: Option<ThreadId>, reveal: bool, cx: &mut Context<Self>) {
@@ -284,9 +358,16 @@ impl Threads {
                     .children(apart.then(|| sign("bc/worktree.svg", "worktree")))
                     .child(div().cut().child(names.account.clone()))
             })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.menu(id, event.position, window, cx)
+                }),
+            )
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(
             div()
+                .debug_selector(move || format!("row {}", id.0))
                 .w_full()
                 .h(px(ROW))
                 .pl(px(8.))

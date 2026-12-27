@@ -167,6 +167,7 @@ fn a_session_becomes_a_thread_with_the_times_that_it_had() {
         returned: 1004,
         unseen: false,
         worktree: None,
+        closed: None,
     };
     assert_eq!(shell.threads, [row]);
     assert_eq!(shell.projects[0].config, Some(config(A)));

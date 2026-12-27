@@ -80,6 +80,14 @@ fn states_keep_their_word_and_time() {
         assert_eq!(label(&row, now), Label { state: word, time });
         assert_eq!(unread(&row), bold);
     }
+    let closed = Thread {
+        state: State::Failed,
+        unseen: true,
+        closed: Some(now - 180_000),
+        ..thread(1)
+    };
+    let time = "Closed 3m".into();
+    assert_eq!(label(&closed, now), Label { state: None, time });
     let mut row = thread(1);
     row.returned = i64::MIN;
     assert_eq!(label(&row, i64::MAX).time, age(i64::MAX));
