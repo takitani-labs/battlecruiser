@@ -38,7 +38,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 0 | Workspace, CI that runs tests and the performance checks, a GPUI window connected to the daemon | The window opens and shows what the daemon knows |
 | 1 | A first screen that asks which accounts to use and whether to look for projects in their sessions; threads with Claude over `stream-json` on several accounts; pasting pictures into a message; the sidebar of all threads, virtualized, with a filter; adding any folder as a project, with the folders where agents worked lately suggested first | I can chat, show a screenshot, see tool calls, and go on with the same conversation on another account. Every thread and every folder can be found |
 | 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
-| 3 | A panel per thread with its subagents and the other work that its agent left running | The tree updates live, and what a command prints can be followed there and read after its end |
+| 3 | A panel per thread with its subagents, the agents of any program that its commands start, and the other work that its agent left running | The tree updates live, and what a command prints can be followed there and read after its end |
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
 | 5 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
@@ -52,6 +52,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 - The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
 - The agent's own command signs in to an account. Where that happens in the browser, the daemon runs it when the person asks. Battlecruiser never handles a credential.
 - Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use.
+- An agent that a command starts, such as `codex exec` or `claude -p`, is a subagent of the thread. The daemon finds it among the processes below the thread's agent and never talks to it. Of Codex and Claude it reads the session file while the agent runs, only of accounts in use. The others show only that they run.
 - When the person opens the list of sessions of Claude Code that can be continued, the daemon reads the session files of the accounts in use for it. It reads a conversation only when the person picks that session to continue, and then only that one.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.
 

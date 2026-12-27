@@ -80,7 +80,12 @@ impl Run {
             let Some(mut i) = old else { return Ok(()) };
             i.ended = (status != Status::Running).then_some(c.now);
             i.status = status;
-            i.content = content;
+            let before = std::mem::replace(&mut i.content, content);
+            if let (Content::Tool(before), Content::Tool(tool)) = (before, &mut i.content)
+                && let (Some(before), Some(outside)) = (before.outside, &mut tool.outside)
+            {
+                outside.account = before.account;
+            }
             i
         } else {
             let mut i = self.new_item(c, status, content)?;

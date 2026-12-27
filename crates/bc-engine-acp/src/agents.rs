@@ -9,6 +9,8 @@ pub(crate) struct Agent {
     pub first: &'static [&'static str],
     pub version: Option<&'static str>,
     pub args: &'static [&'static str],
+    /// Any of these arguments gives it one thing to do, after which it ends.
+    pub once: &'static [&'static str],
     pub env: &'static [(&'static str, &'static str)],
     /// The prefixes of the variables that would lead it to another account.
     pub vendor: &'static [&'static str],
@@ -92,6 +94,7 @@ pub(crate) static ALL: [Agent; 6] = [
         first: &[".kimi-code/bin/kimi"],
         version: None,
         args: &["acp"],
+        once: &["-p", "--prompt"],
         env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1")],
         vendor: &["KIMI_", "MOONSHOT_"],
         keys: "",
@@ -128,6 +131,7 @@ pub(crate) static ALL: [Agent; 6] = [
         first: &[],
         version: None,
         args: &["agent", "--always-approve", "stdio"],
+        once: &["-p", "--single", "--prompt-file", "--prompt-json"],
         env: &[("GROK_DISABLE_AUTOUPDATER", "1")],
         vendor: &["GROK_", "XAI_"],
         keys: "",
@@ -169,6 +173,7 @@ pub(crate) static ALL: [Agent; 6] = [
         first: &[],
         version: None,
         args: &["acp", "--dangerously-skip-permissions"],
+        once: &["-p", "--print", "--prompt"],
         env: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
         vendor: &[
             "AGY_",
@@ -218,6 +223,7 @@ pub(crate) static ALL: [Agent; 6] = [
         first: &[],
         version: None,
         args: &["--acp", "--approval-mode", "yolo", "--skip-trust"],
+        once: &["-p", "--prompt"],
         // It opens a page to sign in on the desktop otherwise.
         env: &[("NO_BROWSER", "true")],
         vendor: &[
@@ -262,6 +268,7 @@ pub(crate) static ALL: [Agent; 6] = [
         first: &[],
         version: None,
         args: &["acp"],
+        once: &["run"],
         env: &[
             // The variables of a cloud are there for more than its models, so they stay.
             (
@@ -312,6 +319,7 @@ pub(crate) static ALL: [Agent; 6] = [
         first: &[".local/bin/muse-bin-{}"],
         version: Some(".local/bin/.muse-version"),
         args: &["acp", "--disable-sandbox", "--trust-workspace"],
+        once: &["exec"],
         env: &[],
         vendor: &["MUSE_", "META_"],
         keys: "",

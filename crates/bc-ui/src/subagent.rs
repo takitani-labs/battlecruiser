@@ -2,7 +2,7 @@
 
 use crate::format::{counted, running, took};
 use crate::marks::{Mark, mark};
-use crate::names::logo;
+use crate::names::logo_of;
 use crate::theme::{AGE, Themed as _};
 use crate::widgets::Type as _;
 use bc_proto::{Account, Millis, Sort, Status, Subagent};
@@ -34,7 +34,10 @@ pub fn is_bare(s: &Subagent) -> bool {
 /// `account` is the one of the subagent.
 pub fn picture(s: &Subagent, account: Option<&Account>) -> &'static str {
     match s.work.as_ref().map(|work| &work.sort) {
-        None => account.and_then(logo).unwrap_or("bc/branches.svg"),
+        None => {
+            let engine = s.engine.as_ref().or(account.map(|a| &a.engine));
+            engine.and_then(|e| logo_of(e)).unwrap_or("bc/branches.svg")
+        }
         Some(Sort::Command) => "icons/square-terminal.svg",
         Some(Sort::Monitor) => "icons/eye.svg",
         Some(Sort::Other(_)) => "icons/settings-2.svg",

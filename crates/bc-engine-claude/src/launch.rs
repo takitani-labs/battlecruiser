@@ -1,12 +1,12 @@
 use crate::{
     Claude,
-    past::{self, Conversation},
+    past::{self, Conversation, Transcript},
     protocol::Wire,
     tasks::Tasks,
 };
 use bc_engine::{
-    Engine, Found, Launch, Past, Protocol, Session, Spec, Told, clean, find_program, rows::Paths,
-    sign_in, var,
+    Engine, Found, Launch, Past, Program, Protocol, Reader, Session, Spec, Told, clean,
+    find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::{Failure, Model};
 use serde::Deserialize;
@@ -86,6 +86,34 @@ impl Engine for Claude {
 
     fn sign_in(&self) -> Option<Vec<&'static str>> {
         Some(vec!["auth", "login"])
+    }
+
+    fn outside(&self, program: &Program) -> Option<PathBuf> {
+        // The last two are only for a program that talks to it.
+        let once = ["-p", "--print", "--input-format", "--output-format"];
+        let mut args = program.args().iter();
+        if program.name() != "claude" || !args.any(|word| once.contains(&&**word)) {
+            return None;
+        }
+        let home = program.var("CLAUDE_CONFIG_DIR");
+        home.or_else(|| Some(program.var("HOME")?.join(".claude")))
+    }
+
+    fn session_of(&self, program: &Program, homes: &[PathBuf]) -> Option<PathBuf> {
+        let home = self.outside(program)?.canonicalize().ok()?;
+        let home = homes
+            .iter()
+            .find(|h| h.canonicalize().is_ok_and(|h| h == home));
+        past::open(home?, program.pid)
+    }
+
+    fn reader(&self, paths: Paths) -> Option<Box<dyn Reader>> {
+        Some(Box::new(Transcript::new(paths)))
+    }
+
+    fn read_on(&self, saved: Value) -> Option<Box<dyn Reader>> {
+        let reader: Transcript = serde_json::from_value(saved).ok()?;
+        Some(Box::new(reader))
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {

@@ -5,17 +5,20 @@ mod json;
 mod launch;
 mod line;
 mod output;
+mod outside;
 pub mod pairs;
 pub mod rows;
 pub use json::*;
 pub use launch::*;
 pub use line::frame;
 pub use output::{plain_output, without_end};
+pub use outside::{Program, Reader, entries, millis, small_json, written};
 
 use bc_proto::{
     Answer, Ask, Content, Failure, Format, Look, Millis, Model, Original, Outcome, RequestId, Sort,
     Status,
 };
+use rows::Paths;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
@@ -59,6 +62,27 @@ pub trait Engine: Send + Sync {
 
     /// The arguments that make its program sign in to an account, if that happens in the browser and needs no terminal.
     fn sign_in(&self) -> Option<Vec<&'static str>> {
+        None
+    }
+
+    /// The home of the account, if this program is this agent and a command gave it something to do. No file is opened.
+    fn outside(&self, _program: &Program) -> Option<PathBuf> {
+        None
+    }
+
+    /// The file in which such a program writes down what it does, once there is one. It is in one of these homes. Only
+    /// reads.
+    fn session_of(&self, _program: &Program, _homes: &[PathBuf]) -> Option<PathBuf> {
+        None
+    }
+
+    /// Reads such a file from its beginning. `None` when this engine can't read them.
+    fn reader(&self, _paths: Paths) -> Option<Box<dyn Reader>> {
+        None
+    }
+
+    /// The one that `Reader::save` was called on, maybe in an older build.
+    fn read_on(&self, _saved: Value) -> Option<Box<dyn Reader>> {
         None
     }
 
@@ -250,6 +274,14 @@ pub enum Event {
     LeftRunning {
         key: Key,
         sort: Sort,
+    },
+    /// The item `key` is an agent of its own, which the command `call` started. It stands for the call among what was left
+    /// running. No engine says it: the daemon finds out.
+    Outside {
+        key: Key,
+        call: Key,
+        /// Of its account.
+        home: PathBuf,
     },
     /// Everything that runs on after the turn, in the agent's own words. The process must not be stopped for being
     /// idle while there is any.

@@ -1,7 +1,8 @@
 use bc_daemon::phone::Place;
 use bc_engine::*;
 use bc_proto::{
-    Ask, Choice, Content, Failure, Format, Outcome, Question, RequestId, Status, Tool, ToolKind,
+    Ask, Choice, Content, Failure, Format, Outcome, Question, RequestId, Sort, Status, Tool,
+    ToolKind,
 };
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -137,6 +138,12 @@ impl Protocol for Script {
                 self.key = self.key.saturating_add(1);
                 looked(Key(self.key), look)
             }
+            one if one.starts_with("call ") => command(one, Status::Running),
+            one if one.starts_with("over ") => command(one, Status::Done),
+            one if one.starts_with("left ") => Event::LeftRunning {
+                key: Key(command_key(one)),
+                sort: Sort::Command,
+            },
             "text" | "finish" => {
                 let status = if s == "text" {
                     self.key = self.key.saturating_add(1);
@@ -165,6 +172,32 @@ impl Protocol for Script {
     }
 }
 
+/// Such as "call 1|Look around|ls -l".
+fn command(line: &str, status: Status) -> Event {
+    let mut words = line.split('|').skip(1).map(str::to_owned);
+    let mut word = || words.next().unwrap_or_default();
+    Event::Item {
+        key: Key(command_key(line)),
+        parent: None,
+        status,
+        content: Content::Tool(Tool {
+            name: "Bash".into(),
+            kind: ToolKind::Command,
+            label: word(),
+            detail: word(),
+            note: String::new(),
+            changed: None,
+            outside: None,
+        }),
+        parts: None,
+    }
+}
+
+fn command_key(line: &str) -> u64 {
+    let number = line.split([' ', '|']).nth(1).and_then(|n| n.parse().ok());
+    1000 + number.unwrap_or(0_u64)
+}
+
 /// A call with these in its result: "text:word", "named:/path" or the type of a picture and its bytes.
 fn looked(key: Key, line: &str) -> Event {
     let mut parts = vec![];
@@ -190,6 +223,7 @@ fn looked(key: Key, line: &str) -> Event {
         detail: String::new(),
         note: String::new(),
         changed: None,
+        outside: None,
     };
     Event::Item {
         key,
@@ -202,16 +236,13 @@ fn looked(key: Key, line: &str) -> Event {
 
 fn main() -> anyhow::Result<()> {
     let vendors = ["BATTLECRUISER_CLAUDE", "BATTLECRUISER_CODEX"];
-    let engines: Vec<Box<dyn Engine>> = if vendors.iter().any(|v| std::env::var_os(v).is_some()) {
-        let mut engines: Vec<Box<dyn Engine>> = vec![
-            Box::new(bc_engine_claude::Claude),
-            Box::new(bc_engine_codex::Codex),
-        ];
-        engines.extend(bc_engine_acp::engines());
-        engines
-    } else {
-        vec![Box::new(Test)]
-    };
+    let mut engines: Vec<Box<dyn Engine>> = vec![];
+    if vendors.iter().all(|v| std::env::var_os(v).is_none()) {
+        engines.push(Box::new(Test));
+    }
+    engines.push(Box::new(bc_engine_claude::Claude));
+    engines.push(Box::new(bc_engine_codex::Codex));
+    engines.extend(bc_engine_acp::engines());
     let phones = Place::At(([127, 0, 0, 1], 0).into());
     bc_daemon::main_with(engines, phones)
 }

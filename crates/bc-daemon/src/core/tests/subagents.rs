@@ -15,6 +15,7 @@ fn call(kind: ToolKind, label: &str) -> Content {
         .into(),
         note: String::new(),
         changed: None,
+        outside: None,
     })
 }
 
@@ -140,6 +141,7 @@ fn an_entry_says_who_started_it_and_how_far_it_is() {
             work: None,
             parent: None,
             account: Some(A),
+            engine: None,
             title: "outer".into(),
             sort: "Explore".into(),
             status: Status::Running,

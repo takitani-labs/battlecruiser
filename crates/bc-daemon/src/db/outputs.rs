@@ -21,6 +21,16 @@ pub fn set_work(db: &Connection, id: ItemId, sort: &Sort) -> Result<()> {
     Ok(())
 }
 
+/// False when it was no work.
+pub fn end_work(db: &Connection, id: ItemId) -> Result<bool> {
+    let changed = db
+        .prepare_cached(
+            "UPDATE items SET work=NULL,calls=NULL,line=NULL WHERE id=? AND work IS NOT NULL",
+        )?
+        .execute([id.0])?;
+    Ok(changed > 0)
+}
+
 /// The last line that it printed. Only work has one.
 pub fn set_line(db: &Connection, id: ItemId, line: &str) -> Result<()> {
     db.prepare_cached("UPDATE items SET line=? WHERE id=? AND work IS NOT NULL")?

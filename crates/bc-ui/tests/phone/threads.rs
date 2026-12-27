@@ -93,6 +93,7 @@ fn contents(dice: &mut Dice, words: &str) -> Vec<Content> {
                 detail: String::new(),
                 note: String::new(),
                 changed: None,
+                outside: None,
             }),
             Content::Tool(_) => Content::Notice(notice.clone()),
             Content::Notice(_) => return None,

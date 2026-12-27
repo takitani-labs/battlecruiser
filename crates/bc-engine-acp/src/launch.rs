@@ -1,6 +1,7 @@
 use crate::{agents::Agent, options::Setting, protocol::Wire};
 use bc_engine::{
-    Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
+    Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program, rows::Paths,
+    sign_in, var,
 };
 use bc_proto::Failure;
 use serde_json::Value;
@@ -72,6 +73,19 @@ impl Engine for Acp {
     fn sign_in(&self) -> Option<Vec<&'static str>> {
         let words = self.0.login.split(' ').skip(1);
         self.0.browser.then(|| words.collect())
+    }
+
+    fn outside(&self, program: &Program) -> Option<PathBuf> {
+        let agent = self.0;
+        let once = |word: &String| {
+            let flag = word.split_once('=').filter(|_| word.starts_with("--"));
+            agent.once.contains(&flag.map_or(word, |(flag, _)| flag))
+        };
+        if program.name() != agent.program || !program.args().iter().any(once) {
+            return None;
+        }
+        let home = agent.homes.and_then(|(name, _)| program.var(name));
+        home.or_else(|| Some(program.var("HOME")?.join(agent.home)))
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {

@@ -60,6 +60,7 @@ impl Agent {
                     _ => String::new(),
                 },
                 changed: None,
+                outside: None,
             },
             parts,
             calls,

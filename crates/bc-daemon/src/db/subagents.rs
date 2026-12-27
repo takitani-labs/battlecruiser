@@ -11,12 +11,16 @@ const ENTRY: &str = "SELECT id,parent,at,ended,status,content,calls,line,work,(
     SELECT account FROM turns WHERE thread=items.thread AND id<items.id ORDER BY id DESC LIMIT 1) FROM items";
 
 fn entry(r: &Row<'_>) -> Result<Subagent> {
+    let mut outside = None;
     let sort: Option<Sort> = match r.get_ref(8)? {
         ValueRef::Null => None,
         _ => Some(read(r, 8)?),
     };
     let (title, sort, work) = match (read(r, 5)?, sort) {
-        (Content::Tool(tool), None) => (rows::agent_title(&tool.label).into(), tool.detail, None),
+        (Content::Tool(tool), None) => {
+            outside = tool.outside;
+            (rows::agent_title(&tool.label).into(), tool.detail, None)
+        }
         (Content::Tool(tool), Some(sort)) => {
             let work = Work {
                 command: tool.detail,
@@ -30,11 +34,16 @@ fn entry(r: &Row<'_>) -> Result<Subagent> {
         }
         _ => Default::default(),
     };
+    let (engine, account) = match outside {
+        Some(Outside { engine, account }) => (Some(engine), account),
+        None => (None, r.get::<_, Option<i64>>(9)?.map(AccountId)),
+    };
     Ok(Subagent {
         id: ItemId(r.get(0)?),
         work,
         parent: r.get::<_, Option<i64>>(1)?.map(ItemId),
-        account: r.get::<_, Option<i64>>(9)?.map(AccountId),
+        account,
+        engine,
         title,
         sort,
         status: read(r, 4)?,
@@ -143,7 +152,7 @@ pub fn turn_inside(db: &Connection, thread: ThreadId, call: &Item) -> Result<Tur
             }))
         }
     };
-    let account = db
+    let last = db
         .prepare_cached(
             "SELECT account FROM turns WHERE thread=? AND id<? ORDER BY id DESC LIMIT 1",
         )?
@@ -151,9 +160,14 @@ pub fn turn_inside(db: &Connection, thread: ThreadId, call: &Item) -> Result<Tur
             Ok(r.get::<_, Option<_>>(0)?.map(AccountId))
         })
         .optional()?;
-    let account = match account {
-        Some(account) => account,
-        None => super::thread(db, thread)?.map(|t| t.config.account),
+    let outside = match &call.content {
+        Content::Tool(tool) => tool.outside.as_ref(),
+        _ => None,
+    };
+    let account = match (outside, last) {
+        (Some(outside), _) => outside.account,
+        (None, Some(account)) => account,
+        (None, None) => super::thread(db, thread)?.map(|t| t.config.account),
     };
     Ok(Turn {
         id: TurnId(call.id.0),

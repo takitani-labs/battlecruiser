@@ -12,9 +12,13 @@ pub struct Subagent {
     pub work: Option<Work>,
     /// The subagent that started it. `None`: the thread's own agent did.
     pub parent: Option<ItemId>,
-    /// The one that its thread had when it started, which can have another agent now.
+    /// The one that its thread had when it started, which can have another agent now. One that a command started has its
+    /// own, if that is an account here.
     #[serde(default)]
     pub account: Option<AccountId>,
+    /// Only of one that a command started: the agent that it is, as `Account::engine`.
+    #[serde(default)]
+    pub engine: Option<String>,
     /// Such as "check the links".
     pub title: String,
     /// Such as "Explore · Haiku 5.5", or `Sort::name`.

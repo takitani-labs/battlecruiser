@@ -37,6 +37,7 @@ fn call(kind: ToolKind) -> Content {
         detail: String::new(),
         note: String::new(),
         changed: None,
+        outside: None,
     })
 }
 

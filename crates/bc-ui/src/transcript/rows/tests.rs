@@ -37,6 +37,7 @@ fn transcript(kinds: &str) -> Transcript {
                 detail: "command".into(),
                 note: String::new(),
                 changed: None,
+                outside: None,
             }),
         };
         let status = match c {

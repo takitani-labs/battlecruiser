@@ -79,6 +79,7 @@ pub fn thread_of(albums: Vec<Album>) -> Transcript {
                 detail: String::new(),
                 note: String::new(),
                 changed: None,
+                outside: None,
             }),
         };
         let parts = album.looks.iter().map(|look| Part {

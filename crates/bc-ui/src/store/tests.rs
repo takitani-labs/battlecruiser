@@ -326,6 +326,7 @@ fn a_subagent_that_goes_on_is_an_event_and_only_the_counts_wake_all(cx: &mut Tes
         work: None,
         parent: None,
         account: None,
+        engine: None,
         title: String::new(),
         sort: String::new(),
         status,

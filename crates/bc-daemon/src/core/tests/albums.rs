@@ -27,6 +27,7 @@ fn read(key: u64, parent: Option<u64>, status: Status, looks: &[Look]) -> Event 
             detail: "/tmp".into(),
             note: "image".into(),
             changed: None,
+            outside: None,
         }),
         parts: Some(parts),
     }

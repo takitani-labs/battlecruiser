@@ -168,6 +168,7 @@ impl Words {
                 detail: String::new(),
                 note: format!("{done} of {}", steps.len()),
                 changed: None,
+                outside: None,
             }),
             parts: Some(vec![NewPart {
                 format: Format::Markdown,

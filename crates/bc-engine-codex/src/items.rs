@@ -15,7 +15,7 @@ use std::fmt::Write;
 /// What the threads of Codex say and do. One is the thread that the person sees, the others are its agents.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Items {
-    paths: Paths,
+    pub(crate) paths: Paths,
     pub main: String,
     /// Whether it has a turn, and how many it had.
     pub open: bool,
@@ -118,7 +118,7 @@ impl Items {
             "collabAgentToolCall" => self.collaboration(thread, item, done, cx),
             _ => {
                 let shown = tools::show(item, done, &self.paths);
-                self.tool(thread, id, parent, shown, cx);
+                let _ = self.tool(thread, id, parent, shown, cx);
             }
         }
     }
@@ -218,16 +218,24 @@ impl Items {
         }
     }
 
-    fn tool(&mut self, thread: &str, id: &str, parent: Option<Key>, shown: Shown, cx: &mut Cx) {
+    /// Its key, if it is a new row and runs.
+    pub fn tool(
+        &mut self,
+        thread: &str,
+        id: &str,
+        parent: Option<Key>,
+        shown: Shown,
+        cx: &mut Cx,
+    ) -> Option<Key> {
         let known = |(_, row): &(&Key, &Row)| row.thread == thread && row.id == id;
         let old = self.rows.iter().find(known).map(|(key, _)| *key);
         if shown.status != Status::Running {
             if let Some(key) = old {
                 self.finish(key, shown, cx);
-                return;
+                return None;
             }
         } else if old.is_some() {
-            return;
+            return None;
         }
         let key = self.key();
         let Shown {
@@ -255,6 +263,7 @@ impl Items {
             self.rows.insert(key, row);
             self.tell_background(cx);
         }
+        (status == Status::Running).then_some(key)
     }
 
     /// One row for each turn that has a plan. It changes in place.

@@ -1,4 +1,5 @@
 use super::*;
+use std::path::Path;
 
 impl Core {
     pub(super) fn is_open(&self, id: ThreadId) -> bool {
@@ -231,6 +232,27 @@ impl Run {
             }
         }
         Ok(())
+    }
+
+    /// An agent of its own, which `call` started. That is not listed for itself as long as it runs.
+    pub(super) fn outside(&mut self, c: &mut Core, key: Key, call: Key, home: &Path) -> Sql<()> {
+        if let Some(&call) = self.keys.get(&call)
+            && db::end_work(&c.db, call)?
+        {
+            c.touched_subagents.insert((self.row.id, call), true);
+        }
+        let Some(&id) = self.keys.get(&key) else {
+            return Ok(());
+        };
+        let Some(mut item) = db::item(&c.db, id)? else {
+            return Ok(());
+        };
+        if let Content::Tool(tool) = &mut item.content
+            && let Some(outside) = &mut tool.outside
+        {
+            outside.account = db::account_at(&c.db, &outside.engine, home)?;
+        }
+        self.persist(c, item, None)
     }
 
     /// The report of a subagent is the last text of its transcript, also when the agent sent it only with the call.

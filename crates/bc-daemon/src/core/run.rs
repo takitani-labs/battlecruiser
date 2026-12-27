@@ -526,6 +526,7 @@ impl Run {
             Event::Append { key, text } => self.append(c, key, text),
             Event::Removed(key) => self.removed(c, key)?,
             Event::Progress { key, calls, line } => self.progress(c, key, calls, line)?,
+            Event::Outside { key, call, home } => self.outside(c, key, call, &home)?,
         }
         Ok(())
     }

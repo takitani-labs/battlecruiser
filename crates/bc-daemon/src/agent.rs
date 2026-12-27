@@ -1,10 +1,11 @@
 mod lines;
+mod outside;
 #[cfg(test)]
 mod tests;
 
 use crate::core::{Control, Input, Start};
 use crate::handover::{Fd, base64};
-use crate::hub::{Engines, Sender};
+use crate::hub::{Engines, InUse, Sender};
 use crate::pictures::{Pictures, looks};
 use crate::process::Process;
 use crate::worktree;
@@ -12,6 +13,7 @@ use anyhow::{Context as _, Result as Checked};
 use bc_engine::{Command, Cx, Engine, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
+use outside::Outside;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io;
@@ -28,6 +30,13 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until};
 
 const MAX_LINE: usize = 80 * 1024 * 1024;
+
+/// What there is for every agent.
+pub struct Known {
+    pub engines: Engines,
+    pub pictures: Arc<Pictures>,
+    pub in_use: InUse,
+}
 
 /// A running agent as one daemon leaves it to the next. The process and its pipes stay what they are.
 #[derive(Serialize, Deserialize)]
@@ -46,6 +55,8 @@ pub struct Left {
     unsent: Vec<u8>,
     #[serde(with = "base64")]
     tail: Vec<u8>,
+    #[serde(default)]
+    outside: outside::Kept,
 }
 
 impl Left {
@@ -65,7 +76,7 @@ impl Left {
 /// How the task of an agent ends.
 pub enum End {
     Exit(Failure),
-    Left(Left),
+    Left(Box<Left>),
 }
 
 /// An agent that is there, whichever daemon started it.
@@ -79,6 +90,7 @@ struct Running {
     read: Vec<u8>,
     unsent: Vec<u8>,
     tail: Vec<u8>,
+    outside: outside::Kept,
 }
 
 impl Running {
@@ -94,6 +106,7 @@ impl Running {
             read: vec![],
             unsent: vec![],
             tail: vec![],
+            outside: outside::Kept::default(),
         })
     }
 
@@ -108,6 +121,7 @@ impl Running {
             read: left.read,
             unsent: left.unsent,
             tail: left.tail,
+            outside: left.outside,
         })
     }
 }
@@ -271,8 +285,7 @@ async fn keep(pictures: &Arc<Pictures>, mut cx: Cx) -> Cx {
 }
 
 pub async fn run(
-    engines: Engines,
-    pictures: Arc<Pictures>,
+    known: Known,
     id: ThreadId,
     start: Start,
     mut commands: mpsc::UnboundedReceiver<Control>,
@@ -281,6 +294,7 @@ pub async fn run(
     let engine = start.engine.clone();
     let mut events = Events::new(hub, id);
     let hub = events.hub.clone();
+    let engines = known.engines.clone();
     let prepared = tokio::task::spawn_blocking(move || session(engines, id, start, &hub)).await;
     let mut pending = Vec::new();
     loop {
@@ -310,7 +324,7 @@ pub async fn run(
                     );
                     let mut cx = Cx::default();
                     agent.protocol.open(&mut cx);
-                    supervise(agent, cx, &pictures, pending, commands, &mut events).await
+                    supervise(known, agent, cx, pending, commands, &mut events).await
                 }
                 None => End::Exit(Failure::Exited {
                     code: None,
@@ -330,8 +344,7 @@ pub async fn run(
 
 /// Goes on with the agent of the daemon before this one.
 pub async fn take(
-    engines: Engines,
-    pictures: Arc<Pictures>,
+    known: Known,
     id: ThreadId,
     left: Left,
     commands: mpsc::UnboundedReceiver<Control>,
@@ -339,22 +352,14 @@ pub async fn take(
 ) -> End {
     let mut events = Events::new(hub, id);
     let pid = left.pid;
-    let agent = (left.protocol(&engines)).and_then(|protocol| {
+    let agent = (left.protocol(&known.engines)).and_then(|protocol| {
         let process = Process::take(pid)?;
         Ok(Running::take(left, process, protocol)?)
     });
     let end = match agent {
         Ok(agent) => {
             log!("Going on with the agent on thread {}, pid {pid}", id.0);
-            supervise(
-                agent,
-                Cx::default(),
-                &pictures,
-                vec![],
-                commands,
-                &mut events,
-            )
-            .await
+            supervise(known, agent, Cx::default(), vec![], commands, &mut events).await
         }
         Err(error) => {
             log!("Lost the agent on thread {}, pid {pid}: {error:#}", id.0);
@@ -449,6 +454,17 @@ fn signal(pid: i32, sig: i32) {
     }
 }
 
+fn children(pid: i32) -> Vec<i32> {
+    let threads = std::fs::read_dir(format!("/proc/{pid}/task"));
+    let mut all = vec![];
+    for thread in threads.into_iter().flatten().flatten() {
+        let children = std::fs::read_to_string(thread.path().join("children"));
+        let children = children.unwrap_or_default();
+        all.extend(children.split_whitespace().flat_map(str::parse::<i32>));
+    }
+    all
+}
+
 /// What is left of an agent and its commands when this drops is killed.
 struct Agent {
     pid: i32,
@@ -473,14 +489,9 @@ impl Agent {
         let mut at = 0;
         while let Some(&parent) = tree.get(at) {
             at += 1;
-            let threads = std::fs::read_dir(format!("/proc/{parent}/task"));
-            for thread in threads.into_iter().flatten().flatten() {
-                let children = std::fs::read_to_string(thread.path().join("children"));
-                let children = children.unwrap_or_default();
-                for child in children.split_whitespace().flat_map(str::parse) {
-                    if !tree.contains(&child) {
-                        tree.push(child);
-                    }
+            for child in children(parent) {
+                if !tree.contains(&child) {
+                    tree.push(child);
                 }
             }
         }
@@ -543,9 +554,9 @@ async fn write(
 }
 
 async fn supervise(
+    known: Known,
     running: Running,
     mut cx: Cx,
-    pictures: &Arc<Pictures>,
     pending: Vec<Control>,
     mut commands: mpsc::UnboundedReceiver<Control>,
     events: &mut Events,
@@ -560,8 +571,11 @@ async fn supervise(
         read,
         unsent,
         mut tail,
+        outside,
     } = running;
     let pid = process.id();
+    let mut outside = Outside::new(&known, pid, outside);
+    let pictures = &known.pictures;
     let mut agent = Some(Agent::new(pid));
     let (tx, rx) = mpsc::unbounded_channel::<String>();
     let mut write = Some(tx);
@@ -593,7 +607,9 @@ async fn supervise(
                 stage = Stage::Closed;
                 deadline = Instant::now() + Duration::from_secs(2);
             }
-            events.push(event).await;
+            if outside.hear(&event) {
+                events.push(event).await;
+            }
         }
         if stage == Stage::Draining && !out_open && !err_open {
             break None;
@@ -604,6 +620,7 @@ async fn supervise(
                 Ok(Line::Oversize(n)) => events.missed(n).await,
                 _ => out_open = false,
             },
+            news = outside.news(), if stage == Stage::Running => cx.events.extend(news),
             read = stderr.read(&mut buf), if err_open => match read {
                 Ok(n) if n > 0 => {
                     tail.extend_from_slice(&buf[..n]);
@@ -623,6 +640,11 @@ async fn supervise(
                     (protocol, cx) = tell(protocol, what, pictures, cx).await;
                 }
                 Some(Control::Leave) if stage == Stage::Running => {
+                    cx.events.extend(outside.settle().await);
+                    cx = keep(pictures, cx).await;
+                    for event in cx.events.drain(..) {
+                        events.push(event).await;
+                    }
                     let saved = protocol.save();
                     let _ = stop.take().map(|stop| stop.send(()));
                     if let (Ok(protocol), Ok(Some(rest))) = (saved, (&mut writer).await) {
@@ -704,7 +726,7 @@ async fn supervise(
                 let [stdin, stdout, stderr] = pipes.map(Fd::leave);
                 process.leave();
                 std::mem::forget(agent);
-                End::Left(Left {
+                End::Left(Box::new(Left {
                     engine,
                     pid,
                     stdin,
@@ -714,7 +736,8 @@ async fn supervise(
                     read,
                     unsent,
                     tail,
-                })
+                    outside: outside.leave(),
+                }))
             }
             Err(error) => End::Exit(not_started("The pipes of the agent".as_ref(), &error)),
         };

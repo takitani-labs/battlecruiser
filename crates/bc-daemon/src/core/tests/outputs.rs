@@ -36,6 +36,7 @@ fn command(key: u64, parent: Option<u64>, status: Status, output: Option<NewPart
             }
             .into(),
             changed: None,
+            outside: None,
         }),
         parts: Some([typed].into_iter().chain(output).collect()),
     }
@@ -187,6 +188,7 @@ fn it_is_an_entry_from_the_moment_it_runs_on_and_stays_one() {
         }),
         parent: None,
         account: Some(A),
+        engine: None,
         title: "Build 1".into(),
         sort: "Command".into(),
         status: Status::Running,

@@ -1061,7 +1061,7 @@ mod tests {
         for agents in [false, true] {
             let world = data::world(40, 400, 0, 3000, 0, false, agents);
             let subagents = |id| world.transcripts[&ThreadId(id)].subagents.len();
-            assert_eq!((subagents(12), subagents(13)), (10, 3000));
+            assert_eq!((subagents(12), subagents(13)), (11, 3000));
             let of = |id| {
                 let account = world.threads[&ThreadId(id)].config.account;
                 let account = world.accounts.iter().find(|a| a.id == account);

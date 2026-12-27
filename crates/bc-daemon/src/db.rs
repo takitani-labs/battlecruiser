@@ -207,6 +207,12 @@ pub fn accounts(db: &Connection) -> Result<Vec<Account>> {
         .collect()
 }
 
+pub fn account_at(db: &Connection, engine: &str, home: &Path) -> Result<Option<AccountId>> {
+    db.prepare_cached("SELECT id FROM accounts WHERE engine=? AND home=?")?
+        .query_row(params![engine, home.to_str()], |r| r.get(0).map(AccountId))
+        .optional()
+}
+
 pub fn account(db: &Connection, id: AccountId) -> Result<Option<Account>> {
     db.prepare_cached("SELECT data FROM accounts WHERE id=?")?
         .query_row([id.0], |r| read(r, 0))
@@ -453,6 +459,7 @@ fn version_one_keeps_every_item_and_adds_empty_picture_lists() {
             detail: tricky.into(),
             note: String::new(),
             changed: None,
+            outside: None,
         }),
         Content::User(tricky.into()),
         Content::User("".into()),

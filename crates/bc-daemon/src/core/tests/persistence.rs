@@ -240,6 +240,7 @@ fn tool(status: Status, parts: Option<Vec<NewPart>>) -> Event {
             detail: String::new(),
             note: String::new(),
             changed: None,
+            outside: None,
         }),
         parts,
     }

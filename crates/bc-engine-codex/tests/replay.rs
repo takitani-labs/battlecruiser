@@ -306,6 +306,7 @@ fn text_tool() -> Tool {
         detail: "a text that nobody ends".into(),
         note: String::new(),
         changed: None,
+        outside: None,
     }
 }
 

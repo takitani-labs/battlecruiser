@@ -164,6 +164,7 @@ fn the_last_running_call_yields_to_an_unread_message() {
                 detail: String::new(),
                 note: String::new(),
                 changed: None,
+                outside: None,
             }),
             parts: vec![],
         });

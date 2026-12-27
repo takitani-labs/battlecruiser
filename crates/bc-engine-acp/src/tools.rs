@@ -188,6 +188,7 @@ pub(crate) fn row(call: &Value, paths: &Paths) -> Tool {
         detail: line(&detail),
         note: String::new(),
         changed: None,
+        outside: None,
     }
 }
 

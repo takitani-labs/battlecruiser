@@ -8,6 +8,7 @@ mod failure;
 mod items;
 mod launch;
 mod messages;
+mod outside;
 mod protocol;
 mod rpc;
 mod running;

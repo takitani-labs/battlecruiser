@@ -278,6 +278,15 @@ fn a_row_says_what_sort_of_work_it_is_and_how_it_ended(cx: &mut TestAppContext) 
         [&agent(1, 0, DONE), &all[1]].map(|s| crate::subagent::picture(s, account.as_ref()));
     assert_eq!(marks[0], "bc/agents/claude.svg");
     assert!(!marks[1].starts_with("bc/agents"));
+    // One that a command started has its own, whether its account is known or not.
+    let outside = Subagent {
+        engine: Some("codex".into()),
+        ..agent(1, 0, DONE)
+    };
+    for account in [None, account.as_ref()] {
+        let mark = crate::subagent::picture(&outside, account);
+        assert_eq!(mark, "bc/agents/codex.svg");
+    }
     // What was typed finds it too.
     key(cx, "j o b . s h space 2 0 0 3");
     assert_eq!(app.rows(cx), [(2003, 0)]);

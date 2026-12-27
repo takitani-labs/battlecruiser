@@ -233,6 +233,17 @@ pub struct Tool {
     /// What came of it, such as "exit 1" or "220 lines".
     pub note: String,
     pub changed: Option<Changed>,
+    /// Of a subagent that is an agent of its own, which a command started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Outside {
+    /// As `Account::engine`.
+    pub engine: String,
+    /// `None` when it is none of the accounts here.
+    pub account: Option<AccountId>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

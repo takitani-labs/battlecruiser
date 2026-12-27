@@ -141,6 +141,7 @@ pub fn tool(name: &str, kind: ToolKind, label: &str, detail: &str, note: &str) -
         detail: detail.into(),
         note: note.into(),
         changed: None,
+        outside: None,
     }
 }
 
@@ -358,6 +359,7 @@ impl Pen<'_> {
             work: None,
             parent: None,
             account: Some(self.account),
+            engine: None,
             title: title.into(),
             sort: sort.into(),
             status,
@@ -376,6 +378,30 @@ impl Pen<'_> {
             }));
         if let Some(call) = self.page.items.last_mut() {
             call.ended = ended;
+        }
+    }
+
+    /// The last subagent is an agent of its own, which a command started.
+    fn outside(&mut self, engine: &str) {
+        let mut accounts = self.world.accounts.iter();
+        let account = accounts.find(|a| a.engine == engine).map(|a| a.id);
+        let Some(entry) = self.subagents.last_mut() else {
+            return;
+        };
+        (entry.account, entry.engine) = (account, Some(engine.into()));
+        if let Some(t) = self.world.transcripts.get_mut(&entry.thread()) {
+            for turn in &mut t.page.turns {
+                turn.account = account;
+            }
+        }
+        let mut items = self.page.items.iter_mut();
+        if let Some(Item {
+            content: Content::Tool(call),
+            ..
+        }) = items.find(|item| item.id == entry.id)
+        {
+            let engine = engine.into();
+            call.outside = Some(Outside { engine, account });
         }
     }
 
@@ -1074,6 +1100,16 @@ fn check_the_site(pen: &mut Pen<'_>, since: Millis) {
     );
     // Codex names no sort, and before its first call there is nothing else to say about it.
     pen.agent("count_words", "", Status::Running, |_| {});
+    pen.agent(
+        "Ask Codex for the redirects",
+        "gpt-6.3-astra · xhigh",
+        Status::Running,
+        |pen| {
+            pen.read("redirects.map", 96);
+            pen.text("The map has 96 rules. 14 of them lead to a page that is gone.");
+        },
+    );
+    pen.outside("codex");
     pen.agent(
         "Check the links of the guides",
         "general-purpose",

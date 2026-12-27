@@ -19,6 +19,7 @@ pub(crate) fn tool(name: &str, kind: ToolKind, label: &str, detail: &str) -> Too
         detail: line(detail),
         note: String::new(),
         changed: None,
+        outside: None,
     }
 }
 

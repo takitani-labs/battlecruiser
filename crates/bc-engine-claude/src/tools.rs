@@ -97,6 +97,7 @@ pub(crate) fn row(name: &str, input: &Value, paths: &Paths) -> Tool {
         detail: line(&detail),
         note,
         changed: None,
+        outside: None,
     }
 }
 

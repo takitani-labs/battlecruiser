@@ -357,6 +357,7 @@ impl Calls {
                 detail: String::new(),
                 note: String::new(),
                 changed: None,
+                outside: None,
             };
             let parent = self.agent(string(frame, "parent_task_id"));
             let (key, mut call) = (Key::after(next), Call::new(parent, tool));
@@ -431,6 +432,7 @@ impl Calls {
             detail: String::new(),
             note: String::new(),
             changed: None,
+            outside: None,
         };
         let parent = self.agent(string(frame, "parent_task_id"));
         let (key, mut call) = (Key::after(next), Call::new(parent, tool));

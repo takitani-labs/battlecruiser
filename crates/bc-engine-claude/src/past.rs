@@ -2,13 +2,15 @@
 
 mod chain;
 mod list;
+mod outside;
 mod replay;
 mod words;
 
 use bc_engine::{Event, frame, rows::Paths};
 use bc_proto::Millis;
 use chain::{Chain, Line};
-pub(crate) use list::{find, list, whole};
+pub(crate) use list::{find, list, open, whole};
+pub(crate) use outside::Transcript;
 use replay::Replay;
 use serde_json::Value;
 use std::fs::File;

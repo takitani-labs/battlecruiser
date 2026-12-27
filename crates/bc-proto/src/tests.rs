@@ -133,6 +133,7 @@ fn subagent(id: i64, calls: u32) -> Subagent {
         work: None,
         parent: (id > 5).then_some(ItemId(5)),
         account: None,
+        engine: None,
         title: "check the links".into(),
         sort: "Explore".into(),
         status: Status::Running,

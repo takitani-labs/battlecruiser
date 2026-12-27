@@ -113,6 +113,7 @@ fn call() -> Item {
         detail: "ls".into(),
         note: String::new(),
         changed: None,
+        outside: None,
     }));
     call.parts = vec![part(Format::Command, "ls")];
     call

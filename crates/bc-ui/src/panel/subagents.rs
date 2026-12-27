@@ -414,6 +414,12 @@ impl Subagents {
         let page = page.child(self.way(step, cx));
         if step.gone {
             let p = cx.palette();
+            let words = match step.entry.work {
+                None => "The agent took this back, so nothing is left of it.",
+                Some(_) => {
+                    "This is not listed any more. An agent that works in it is under Subagents."
+                }
+            };
             return page.child(
                 div()
                     .debug_selector(|| "gone".into())
@@ -421,7 +427,7 @@ impl Subagents {
                     .pt(px(16.))
                     .t13()
                     .text_color(p.text_2)
-                    .child("The agent took this back, so nothing is left of it."),
+                    .child(words),
             );
         }
         page.child(div().flex_1().min_h_0().child(

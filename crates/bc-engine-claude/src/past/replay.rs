@@ -8,13 +8,17 @@ use crate::{
 };
 use bc_engine::{Cx, Event, Key, list, nonempty, rows::Paths, string};
 use bc_proto::{Content, Millis, Notice, Status, ToolKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Replay {
     wire: Wire,
+    #[serde(skip)]
     cx: Cx,
+    #[serde(skip)]
     pub out: VecDeque<(Millis, Event)>,
     /// When the last of the turn happened.
     at: Millis,
@@ -29,6 +33,7 @@ pub(crate) struct Replay {
 }
 
 /// What the running turn did last.
+#[derive(Serialize, Deserialize)]
 enum Last {
     Work,
     Answer,
@@ -69,14 +74,19 @@ impl Replay {
         }
     }
 
-    /// Nothing runs any more, and what comes now is not in the file.
-    pub fn end(&mut self) {
+    /// Nothing runs any more.
+    pub fn over(&mut self) {
         self.close();
         self.compacted(Millis::MAX);
         let nothing = json!([]);
         let next = &mut self.wire.blocks.next;
         self.wire.calls.background(&nothing, next, &mut self.cx);
         self.flush(self.at);
+    }
+
+    /// What comes now is not in the file.
+    pub fn end(&mut self) {
+        self.over();
         if self.told {
             let here = "Continued here from a session of Claude Code. That session is left as it was. \
                 If it goes on there before your first message, the agent knows that too, but it is not shown here.";
@@ -473,6 +483,5 @@ fn take(value: &mut Value, field: &str) -> Value {
 }
 
 fn millis(row: &Value) -> Option<Millis> {
-    let time = chrono::DateTime::parse_from_rfc3339(row["timestamp"].as_str()?).ok()?;
-    Some(time.timestamp_millis().max(0))
+    bc_engine::millis(row["timestamp"].as_str()?)
 }

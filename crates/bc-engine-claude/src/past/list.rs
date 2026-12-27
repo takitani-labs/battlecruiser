@@ -1,11 +1,11 @@
 use super::words::Words;
 use crate::texts;
-use bc_engine::{Past, frame, nonempty, rows};
+use bc_engine::{Past, Program, entries, frame, nonempty, rows, small_json};
 use bc_proto::{Millis, RequestId};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
-use std::fs::{self, File, Metadata};
+use std::fs::{File, Metadata};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::panic::resume_unwind;
@@ -58,11 +58,6 @@ fn sessions(homes: &[PathBuf], only: Option<&str>) -> Vec<Session> {
     let mut seen = HashSet::new();
     sessions.retain(|session| seen.insert(session.id.clone()));
     sessions
-}
-
-fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|entry| entry.path())
 }
 
 fn projects(homes: &[PathBuf]) -> HashMap<PathBuf, Vec<PathBuf>> {
@@ -122,39 +117,41 @@ pub(crate) fn find(homes: &[PathBuf], id: &str) -> Option<(PathBuf, Past)> {
     Some((session.path, past))
 }
 
-/// The sessions that a process has open.
-fn running(homes: &[PathBuf]) -> HashSet<String> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Open {
-        session_id: String,
-        proc_start: Value,
-    }
-    let mut open = HashSet::new();
-    for path in homes.iter().flat_map(|h| entries(&h.join("sessions"))) {
-        let name = path.file_name().and_then(|s| s.to_str());
-        let pid = name.and_then(|s| s.strip_suffix(".json"));
-        let Some(pid) = pid.and_then(|s| s.parse::<u32>().ok()) else {
-            continue;
-        };
-        // The number of a process that is over can belong to another one.
-        let Some(start) = start(pid) else { continue };
-        let read = fs::read(&path).ok();
-        let read = read.and_then(|bytes| serde_json::from_slice::<Open>(&bytes).ok());
-        let Some(session) = read else { continue };
-        let began = &session.proc_start;
-        let began = began.as_u64().or_else(|| began.as_str()?.parse().ok());
-        if began == Some(start) {
-            open.insert(session.session_id);
-        }
-    }
-    open
+/// What Claude Code notes about a process that has a session open.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Open {
+    session_id: String,
+    proc_start: Value,
 }
 
-fn start(pid: u32) -> Option<u64> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, after) = stat.rsplit_once(')')?;
-    after.split_whitespace().nth(19)?.parse().ok()
+impl Open {
+    fn of(pid: i32, file: &Path) -> Option<Self> {
+        // The number of a process that is over can belong to another one.
+        let start = Program::started(pid)?;
+        let open: Self = serde_json::from_value(small_json(file).ok()?).ok()?;
+        let began = &open.proc_start;
+        let began = began.as_u64().or_else(|| began.as_str()?.parse().ok());
+        (began == Some(start)).then_some(open)
+    }
+}
+
+/// The sessions that a process has open.
+fn running(homes: &[PathBuf]) -> HashSet<String> {
+    let files = homes.iter().flat_map(|h| entries(&h.join("sessions")));
+    let open = files.filter_map(|path| {
+        let pid = path.file_name()?.to_str()?.strip_suffix(".json")?;
+        Some(Open::of(pid.parse().ok()?, &path)?.session_id)
+    });
+    open.collect()
+}
+
+/// The file of the session that this process has open, once there is one.
+pub(crate) fn open(home: &Path, pid: i32) -> Option<PathBuf> {
+    let open = Open::of(pid, &home.join(format!("sessions/{pid}.json")))?;
+    let file = format!("{}.jsonl", open.session_id);
+    let mut files = entries(&home.join("projects")).map(|folder| folder.join(&file));
+    files.find(|file| is_id(&open.session_id) && file.is_file())
 }
 
 #[derive(Default, Deserialize)]

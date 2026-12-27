@@ -5,6 +5,7 @@ mod claude;
 mod codex;
 mod handover;
 mod moves;
+mod outside;
 mod phone;
 mod pictures;
 mod support;

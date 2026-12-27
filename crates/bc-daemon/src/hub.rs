@@ -23,11 +23,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 pub type Sender = mpsc::Sender<Incoming>;
 pub type Engines = Arc<Vec<Box<dyn Engine>>>;
+/// The accounts in use, at any time.
+pub type InUse = watch::Receiver<Arc<Homes>>;
 pub struct Incoming {
     pub input: Input,
     pub peer: Option<(Client, Peer)>,
@@ -120,7 +122,7 @@ pub async fn serve(
         terminals: terminals.clone(),
         outputs: Outputs::new(tx.clone(), Handle::current()),
         scanning: Arc::default(),
-        homes: Arc::default(),
+        homes: watch::Sender::default(),
         tick: false,
         phones_at,
         phones: None,
@@ -206,7 +208,7 @@ struct Hub {
     terminals: Arc<Terminals>,
     outputs: Outputs,
     scanning: Arc<Mutex<()>>,
-    homes: Arc<Homes>,
+    homes: watch::Sender<Arc<Homes>>,
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
@@ -238,7 +240,9 @@ impl Hub {
         let db = db::open(&self.database);
         let db = db.map_err(|error| crate::cannot_open(&self.database, &error))?;
         let mut core = Core::take_over(db, self.build.clone(), now(), kept)?;
-        let found = accounts(&self.engines, &core.homes()?);
+        let homes = Arc::new(core.homes()?);
+        self.homes.send_replace(homes.clone());
+        let found = accounts(&self.engines, &homes);
         for action in core.batch(now(), vec![Input::Accounts(found)])? {
             self.perform(action);
         }
@@ -352,11 +356,11 @@ impl Hub {
                 }
             }
             Out::Drop(id) => self.disconnect(id),
-            Out::Start(id, start) => self.agent(id, |engines, pictures, commands, hub| {
-                agent::run(engines, pictures, id, start, commands, hub)
+            Out::Start(id, start) => self.agent(id, |known, commands, hub| {
+                agent::run(known, id, start, commands, hub)
             }),
-            Out::Take(id, left) => self.agent(id, |engines, pictures, commands, hub| {
-                agent::take(engines, pictures, id, left, commands, hub)
+            Out::Take(id, left) => self.agent(id, |known, commands, hub| {
+                agent::take(known, id, left, commands, hub)
             }),
             Out::Control(id, cmd) => {
                 if let Some(tx) = self.agents.get(&id) {
@@ -493,8 +497,9 @@ impl Hub {
                 let _ = answer.send(paired);
             }
             Out::Scan(homes) => {
-                self.homes = Arc::new(homes);
-                let homes = Arc::downgrade(&self.homes);
+                let homes = Arc::new(homes);
+                self.homes.send_replace(homes.clone());
+                let homes = Arc::downgrade(&homes);
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 let scanning = self.scanning.clone();
                 self.rt.spawn(async move {
@@ -530,13 +535,17 @@ impl Hub {
     fn agent<F: Future<Output = End> + Send + 'static>(
         &mut self,
         id: ThreadId,
-        run: impl FnOnce(Engines, Arc<Pictures>, mpsc::UnboundedReceiver<Control>, Sender) -> F,
+        run: impl FnOnce(agent::Known, mpsc::UnboundedReceiver<Control>, Sender) -> F,
     ) {
         let (tx, commands) = mpsc::unbounded_channel();
         self.agents.insert(id, tx);
         let hub = self.tx.clone();
-        let (engines, pictures) = (self.engines.clone(), self.pictures.clone());
-        let agent = run(engines, pictures, commands, hub.clone());
+        let known = agent::Known {
+            engines: self.engines.clone(),
+            pictures: self.pictures.clone(),
+            in_use: self.homes.subscribe(),
+        };
+        let agent = run(known, commands, hub.clone());
         let agent = self.rt.spawn(agent);
         self.rt.spawn(async move {
             // What an engine makes of its agent's output can panic.
@@ -547,7 +556,7 @@ impl Hub {
             });
             let end = match end {
                 End::Exit(why) => Input::Exit(id, why),
-                End::Left(left) => Input::Left(id, left),
+                End::Left(left) => Input::Left(id, *left),
             };
             let _ = hub.send(end.into()).await;
         });

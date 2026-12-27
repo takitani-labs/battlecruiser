@@ -230,6 +230,7 @@ impl Pen<'_> {
             }),
             parent: None,
             account: Some(self.account),
+            engine: None,
             title: label.into(),
             sort: sort.name().into(),
             status: Status::Running,

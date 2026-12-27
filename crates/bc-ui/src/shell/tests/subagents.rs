@@ -23,6 +23,7 @@ pub fn agent(id: i64, parent: i64, status: Status) -> Subagent {
         work: None,
         parent: (parent > 0).then_some(ItemId(parent)),
         account: None,
+        engine: None,
         title: format!("Letter {id}"),
         sort: if id % 2 == 0 { "Explore" } else { "writer" }.into(),
         status,
@@ -41,6 +42,7 @@ fn call(turn: TurnId, s: &Subagent) -> Item {
         detail: s.sort.clone(),
         note: String::new(),
         changed: None,
+        outside: None,
     };
     Item {
         id: s.id,
@@ -670,6 +672,7 @@ fn five_thousand_items_come_by_the_page_and_in_one_turn(cx: &mut TestAppContext)
                 detail: String::new(),
                 note: String::new(),
                 changed: None,
+                outside: None,
             });
         }
         item

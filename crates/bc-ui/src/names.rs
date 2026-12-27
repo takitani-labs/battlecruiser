@@ -15,7 +15,11 @@ pub fn label(account: &Account, several: bool) -> String {
 
 /// The mark of its agent.
 pub fn logo(account: &Account) -> Option<&'static str> {
-    Some(match account.engine.as_str() {
+    logo_of(&account.engine)
+}
+
+pub fn logo_of(engine: &str) -> Option<&'static str> {
+    Some(match engine {
         "claude" => "bc/agents/claude.svg",
         "codex" => "bc/agents/codex.svg",
         "kimi" => "bc/agents/kimi.svg",

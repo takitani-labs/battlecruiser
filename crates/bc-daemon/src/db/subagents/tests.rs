@@ -33,6 +33,7 @@ fn version_two_gets_the_list_of_its_subagents() {
             detail: "Explore".into(),
             note: note.into(),
             changed: None,
+            outside: None,
         }))
         .unwrap()
     };

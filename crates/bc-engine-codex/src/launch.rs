@@ -1,15 +1,21 @@
 use crate::{
-    Codex,
+    Codex, nonempty,
+    outside::Rollout,
     protocol::{Start, Wire},
 };
 use bc_engine::{
-    Engine, Found, Launch, Protocol, Session, Spec, clean, find_program, rows::Paths, sign_in, var,
+    Engine, Found, Launch, Program, Protocol, Reader, Session, Spec, clean, entries, find_program,
+    rows::Paths, sign_in, small_json, var,
 };
 use bc_proto::Failure;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The plugin for Claude Code. One server, which nobody waits for, does the work of all that it is asked.
+const PLUGIN: &str = "codex-companion.mjs";
 
 impl Engine for Codex {
     fn name(&self) -> &'static str {
@@ -56,6 +62,45 @@ impl Engine for Codex {
 
     fn sign_in(&self) -> Option<Vec<&'static str>> {
         Some(vec!["login"])
+    }
+
+    fn outside(&self, program: &Program) -> Option<PathBuf> {
+        let mut words = program.args().iter().map(String::as_str);
+        let works = match program.name() {
+            "codex" => words
+                .take_while(|word| *word != "--")
+                .any(|word| matches!(word, "exec" | "e" | "review")),
+            PLUGIN => matches!(words.next(), Some("task" | "review" | "adversarial-review")),
+            _ => false,
+        };
+        let home = program.var("CODEX_HOME").filter(|_| works);
+        let default = || Some(program.var("HOME").filter(|_| works)?.join(".codex"));
+        home.or_else(default)
+    }
+
+    fn session_of(&self, program: &Program, homes: &[PathBuf]) -> Option<PathBuf> {
+        if program.name() == PLUGIN {
+            let id = asked_for(program)?;
+            return homes.iter().find_map(|home| conversation(home, &id));
+        }
+        let folders = homes.iter().map(|home| home.join("sessions"));
+        let folders: Vec<_> = folders.flat_map(|folder| folder.canonicalize()).collect();
+        let is_session = |path: &PathBuf| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            name.is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
+                && folders.iter().any(|folder| path.starts_with(folder))
+        };
+        // Those of its own agents are newer, and the time is in the name.
+        program.files().into_iter().filter(is_session).min()
+    }
+
+    fn reader(&self, paths: Paths) -> Option<Box<dyn Reader>> {
+        Some(Box::new(Rollout::new(paths)))
+    }
+
+    fn read_on(&self, saved: Value) -> Option<Box<dyn Reader>> {
+        let reader: Rollout = serde_json::from_value(saved).ok()?;
+        Some(Box::new(reader))
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
@@ -137,6 +182,29 @@ fn settings(home: &Path) -> Settings {
 
 fn text(value: Option<toml::Value>) -> Option<String> {
     value?.as_str().map(str::to_owned)
+}
+
+/// The conversation that the plugin has with Codex for this program, as it noted it.
+fn asked_for(program: &Program) -> Option<String> {
+    const RECENT: Duration = Duration::from_secs(3600);
+    let state = match program.var("CLAUDE_PLUGIN_DATA") {
+        Some(data) => data.join("state"),
+        None => {
+            let folder = program.var("TMPDIR").unwrap_or_else(|| "/tmp".into());
+            folder.join("codex-companion")
+        }
+    };
+    let jobs = entries(&state).flat_map(|project| entries(&project.join("jobs")));
+    let mut jobs = jobs.filter(|job| {
+        let written = job.metadata().and_then(|file| file.modified()).ok();
+        let age = written.map(|at| at.elapsed().unwrap_or_default());
+        age.is_some_and(|age| age < RECENT)
+    });
+    jobs.find_map(|job| {
+        let job = small_json(&job).ok()?;
+        let id = nonempty(&job["threadId"])?;
+        (job["pid"] == program.pid).then(|| id.into())
+    })
 }
 
 /// The file of a conversation that is not in `home` but with another account. Codex finds a conversation by its id only
