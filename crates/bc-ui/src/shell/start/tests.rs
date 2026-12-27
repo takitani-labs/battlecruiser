@@ -46,7 +46,7 @@ fn empty_list_and_start_button_offer_all_projects(cx: &mut TestAppContext) {
     click(cx, 55., 164.);
     focused(cx, context::PICKER);
     key(cx, "escape");
-    click(cx, 752., 416.);
+    click(cx, 752., 440.);
     focused(cx, context::PICKER);
     key(cx, "escape");
     app.push(ServerMsg::ProjectGone(ProjectId(2)), cx);

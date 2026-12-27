@@ -1,3 +1,5 @@
+<img src="crates/bc-ui/assets/logo/icon.svg" width="96" alt="">
+
 # Battlecruiser
 
 Battlecruiser is a native Linux app for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. A Rust daemon runs the agents and stores conversations in SQLite, and a GPUI window connects to it over a Unix socket.

@@ -6,7 +6,7 @@ use crate::rank::{fold, has_words};
 use crate::store::StoreEvent;
 use crate::theme::{CONTROL, GUTTER, SMALL};
 use crate::widgets::{
-    Focusable as _, Move, ROW, button, field, input, keycap, keycap_on_primary, list_row,
+    Focusable as _, Move, ROW, button, field, input, keycap, keycap_on_primary, list_row, ship,
 };
 use bc_proto::{Account, AccountId, Call, Reply};
 use gpui::{
@@ -363,7 +363,8 @@ fn check(chosen: usize, total: usize, cx: &App) -> Div {
 impl Render for Accounts {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.read(cx);
-        let (title, text) = if store.search().is_none() {
+        let is_first = store.search().is_none();
+        let (title, text) = if is_first {
             (
                 "Choose your accounts",
                 "Battlecruiser found these accounts on this computer, and uses only the ones that you choose. So far it has only seen that they are there, and has read nothing in them.",
@@ -379,7 +380,13 @@ impl Render for Accounts {
             .flex()
             .gap(px(8.))
             .items_center()
-            .child(icon("icons/circle-user.svg", 20., p.text_2))
+            .map(|d| {
+                if is_first {
+                    d.child(ship(40.))
+                } else {
+                    d.child(icon("icons/circle-user.svg", 20., p.text_2))
+                }
+            })
             .child(div().flex_1().t16().child(title))
             .child(
                 button("close", "Close", Look::Ghost, cx)

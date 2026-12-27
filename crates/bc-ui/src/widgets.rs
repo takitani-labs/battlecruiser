@@ -7,10 +7,10 @@ pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, AnyElement, App, AvailableSpace, Bounds, BoxShadow, Context, Div, ElementId, Entity,
-    FocusHandle, Focusable as _, Global, Hsla, InteractiveElement, IntoElement, ParentElement as _,
-    Pixels, Point, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement, Styled, Svg,
-    Task, UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, point,
-    prelude::FluentBuilder as _, px, size, svg,
+    FocusHandle, Focusable as _, Global, Hsla, Img, InteractiveElement, IntoElement,
+    ParentElement as _, Pixels, Point, ScrollStrategy, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle, WeakEntity, Window,
+    anchored, canvas, deferred, div, img, point, prelude::FluentBuilder as _, px, size, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
@@ -71,6 +71,14 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
         .size(px(size))
         .flex_none()
         .text_color(color)
+}
+
+/// The logo, which has colours of its own.
+pub fn ship(width: f32) -> Img {
+    img("bc/ship.svg")
+        .w(px(width))
+        .h(px(width * 0.75))
+        .flex_none()
 }
 
 /// An icon whose upper right corner can have a dot: what it stands for is on. The dot takes no room.

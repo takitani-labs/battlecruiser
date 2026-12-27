@@ -3,7 +3,7 @@ use crate::format::counted;
 use crate::link::Down;
 use crate::marks::{Mark, mark};
 use crate::store::Link;
-use crate::widgets::{Look, action, icon, keycap_on_primary};
+use crate::widgets::{Look, action, icon, keycap_on_primary, ship};
 use gpui::StatefulInteractiveElement as _;
 
 const UNREACHABLE: &str = "Can't reach the daemon";
@@ -128,11 +128,11 @@ impl Shell {
             Start::NoThread => ("No thread open", ""),
         };
         let p = cx.palette();
-        let (symbol, color) = match screen {
-            Start::NoProjects => ("bc/workspace.svg", p.text_2),
-            Start::NoThread => ("bc/compose.svg", p.text_2),
-            Start::Unreachable(..) => ("icons/triangle-alert.svg", p.fault),
-            _ => ("icons/circle-user.svg", p.text_2),
+        let symbol = match screen {
+            Start::Unreachable(..) => {
+                icon("icons/triangle-alert.svg", 48., p.fault).into_any_element()
+            }
+            _ => ship(128.).into_any_element(),
         };
         let state = match store.link() {
             Link::Connecting => "Starting the daemon",
@@ -146,7 +146,7 @@ impl Shell {
             .flex_col()
             .items_center()
             .text_center()
-            .child(div().mb(px(16.)).child(icon(symbol, 48., color)))
+            .child(div().mb(px(16.)).child(symbol))
             .child(div().heading().child(title))
             .when(!body.is_empty(), |d| {
                 d.child(
