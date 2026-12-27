@@ -172,7 +172,6 @@ fn a_question_under_a_tab_waits_without_a_frame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[ignore = "the component library blinks in a field without the keyboard once its text is set"]
 fn a_draft_from_another_window_does_not_blink(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     let mut t = long(ONE);

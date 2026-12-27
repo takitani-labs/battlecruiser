@@ -531,6 +531,39 @@ fn text_that_comes_in_front_leaves_the_caret_in_its_place(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn up_and_down_keep_the_column_after_the_text_changed(cx: &mut TestAppContext) {
+    for (keys, text) in [
+        ("a b c d shift-enter a b up x", "abxcd\nab"),
+        ("a b shift-enter a b c d home right down up x", "axb\nabcd"),
+        ("a b c d shift-enter a b c backspace up x", "abxcd\nab"),
+        ("a b shift-enter a b c d up home a down x", "aab\naxbcd"),
+        // In the font of the tests it is two cells wide.
+        ("a b c d shift-enter 𠮷 up x", "abxcd\n𠮷"),
+    ] {
+        let mut ui = Ui::open(cx, Default::default());
+        ui.keys(keys);
+        assert_eq!(ui.text(), text, "{keys}");
+    }
+    let mut ui = Ui::open(cx, Default::default());
+    ui.push(ServerMsg::Draft {
+        place: Place::Thread(ONE),
+        prompt: "abcd\nab".into(),
+    });
+    ui.keys("up x");
+    assert_eq!(ui.text(), "abxcd\nab");
+    // So many lines that the last one comes back out of sight.
+    let mut ui = Ui::open(cx, Default::default());
+    let mut lines = ["abcdefgh"; 13];
+    ui.push(ServerMsg::Draft {
+        place: Place::Thread(ONE),
+        prompt: lines.join("\n").into(),
+    });
+    ui.keys("ctrl-a ctrl-x ctrl-z up x");
+    lines[11] = "abcdefghx";
+    assert_eq!(ui.text(), lines.join("\n"));
+}
+
+#[gpui::test]
 fn another_text_starts_with_the_caret_at_its_end(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     for text in ["ab", "éé"] {

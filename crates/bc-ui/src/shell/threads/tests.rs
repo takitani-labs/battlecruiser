@@ -177,3 +177,35 @@ fn a_started_thread_becomes_the_selection_even_when_the_list_moves(cx: &mut gpui
         assert_eq!(s.position(s.selected), Some(0));
     });
 }
+
+#[gpui::test]
+fn a_list_that_fits_has_no_scrollbar(cx: &mut gpui::TestAppContext) {
+    use crate::keys::context;
+    use crate::shell::tests::{focused, setup, snapshot};
+    use gpui::{Modifiers, VisualTestContext, point, size};
+
+    // Half a point is one pixel on the screen of the tests. Nobody needs a scrollbar for it.
+    for (less, scrolls) in [(0., false), (0.5, false), (1., true)] {
+        let (app, cx) = setup(cx, snapshot(5));
+        let list = |cx: &VisualTestContext| {
+            app.shell.read_with(cx, |s, cx| {
+                s.threads.read(cx).scroll.0.borrow().base_handle.bounds()
+            })
+        };
+        let around = px(800.) - list(cx).size.height;
+        cx.simulate_resize(size(px(1200.), around + px(ROW * 5. - less)));
+        cx.run_until_parked();
+        let list = list(cx);
+        assert_eq!(list.size.height, px(ROW * 5. - less));
+        // A scrollbar would keep the click for itself.
+        let edge = point(list.right() - px(4.), list.center().y);
+        cx.simulate_click(edge, Modifiers::none());
+        cx.run_until_parked();
+        let part = if scrolls {
+            context::COMPOSER
+        } else {
+            context::SIDEBAR
+        };
+        focused(cx, part);
+    }
+}
