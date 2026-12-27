@@ -481,6 +481,7 @@ fn reconnect_preserves_the_open_thread_and_filter(cx: &mut TestAppContext) {
 
 mod changes;
 mod chords;
+mod copying;
 mod grid;
 mod panel;
 mod pictures;

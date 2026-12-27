@@ -118,7 +118,15 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             assert!(means(key, place).unwrap().partial_eq(action), "{key}");
         }
         for elsewhere in [&[SHELL, TRANSCRIPT][..], &[SHELL, PANEL, TRANSCRIPT]] {
-            assert!(means(key, elsewhere).is_none(), "{key} in {elsewhere:?}");
+            let copies = (key == "ctrl-shift-c").then_some(&keys::CopyRow as &dyn Action);
+            let found = means(key, elsewhere);
+            assert!(
+                match (found, copies) {
+                    (Some(found), Some(copies)) => found.partial_eq(copies),
+                    (found, copies) => found.is_none() && copies.is_none(),
+                },
+                "{key} in {elsewhere:?}"
+            );
         }
     }
     let everywhere: [(&str, &dyn Action); 13] = [

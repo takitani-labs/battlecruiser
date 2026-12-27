@@ -1,10 +1,13 @@
 use super::Transcript;
 use super::rows::{Key, Kind, Row};
+use crate::keys::CopyText;
+use crate::widgets::open_menu;
 use gpui::{
-    Bounds, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement, MouseButton,
-    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Styled as _, Task,
-    TextLayout, Window, canvas, px,
+    Bounds, ClipboardItem, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement,
+    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    Styled as _, Task, TextLayout, Window, canvas, px,
 };
+use gpui_component::native_menu::NativeMenu;
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
@@ -212,6 +215,29 @@ pub(crate) fn word(text: &str, offset: usize, line: bool) -> Range<usize> {
 }
 
 impl Transcript {
+    pub(super) fn selected_text(&mut self) -> Option<String> {
+        self.selection.resolve(&self.rows);
+        self.selection.text(&self.rows)
+    }
+
+    /// The middle button pastes what was selected last.
+    fn offer(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.selected_text() {
+            cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+    }
+
+    pub(super) fn menu(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let none = self.selected_text().is_none();
+        let menu = NativeMenu::new().menu_with_disabled("Copy", none, Box::new(CopyText));
+        open_menu(menu, &self.focus, event.position, window, cx);
+    }
+
     fn select_at(&self, i: usize, offset: usize, line: bool) -> (Anchor, Anchor) {
         let mut start = i;
         let mut end = i;
@@ -253,6 +279,7 @@ impl Transcript {
             self.cursor = Some(key);
             if event.click_count >= 2 {
                 self.selection.ends = Some(self.select_at(i, offset, event.click_count >= 3));
+                self.offer(cx);
             }
         }
         if event.click_count == 1
@@ -273,6 +300,7 @@ impl Transcript {
     ) {
         if self.selection.dragging.is_some() {
             self.extend(event.position, cx);
+            self.offer(cx);
             if let Some((a @ Anchor(key, pos), b)) = self.selection.ends
                 && a == b
                 && self.selection.pressed_text
@@ -286,6 +314,13 @@ impl Transcript {
             {
                 cx.open_url(url);
             }
+        }
+        self.selection.release();
+    }
+
+    pub(super) fn mouse_up_out(&mut self, cx: &mut Context<Self>) {
+        if self.selection.is_dragged() {
+            self.offer(cx);
         }
         self.selection.release();
     }
@@ -403,5 +438,13 @@ impl Frame {
             .unwrap();
         let at = hit.layout.position_for_index(offset - hit.base).unwrap();
         at + gpui::point(px(1.), px(5.))
+    }
+}
+
+#[cfg(test)]
+impl Transcript {
+    /// Where a character of the first part of an answer is.
+    pub fn place(&self, item: bc_proto::ItemId, offset: usize) -> Point<Pixels> {
+        self.frame.position(Key::Answer(item, 0), offset)
     }
 }

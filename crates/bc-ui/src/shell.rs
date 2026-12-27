@@ -33,7 +33,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::WindowExt as _;
-use gpui_component::input::{InputEvent, InputState, Paste};
+use gpui_component::input::{Copy, InputEvent, InputState, Paste};
 use kept::{Bars, kept};
 use reload::{Reload, Step};
 use std::time::Duration;
@@ -287,6 +287,24 @@ impl Shell {
                 .update(cx, |pane, cx| pane.focus_composer(window, cx));
         } else {
             self.focus.focus(window, cx);
+        }
+    }
+
+    /// What is selected looks as if it would be copied, wherever the focus is.
+    fn copy_selected(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.layer.is_some() {
+            return;
+        }
+        let (here, covered) = (in_part(window, context::PANEL), self.covered(window));
+        for panel in [here, !here] {
+            let there = if panel {
+                (self.panel.made()).is_some_and(|made| made.copy_selected(window, cx))
+            } else {
+                !covered && self.pane.update(cx, |pane, cx| pane.copy_selected(cx))
+            };
+            if there {
+                return;
+            }
         }
     }
 
@@ -606,6 +624,12 @@ impl Render for Shell {
                     });
                     s.pasted = true;
                     cx.notify();
+                }
+            }))
+            .capture_action(cx.listener(|s, _: &Copy, window, cx| {
+                let field = focused_field(window, cx);
+                if field.is_none_or(|field| field.read(cx).selected_range().is_empty()) {
+                    s.copy_selected(window, cx);
                 }
             }))
             .on_action(cx.listener(Self::back))

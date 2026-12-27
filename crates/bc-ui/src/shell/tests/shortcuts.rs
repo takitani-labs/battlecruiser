@@ -55,7 +55,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Show keys", &ShowKeys);
     check("Phone", &ShowPhone);
     check("Forget the chosen phone", &Remove);
-    check("Copy a transcript row", &CopyRow);
+    check("Copy the selection, or the row", &CopyRow);
     check("Toggle a choice", &Toggle);
     check("Open or expand", &Pick);
     check("Answer", &Pick);

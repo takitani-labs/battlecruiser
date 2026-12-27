@@ -125,6 +125,14 @@ impl View for Subagents {
             self.look(window, cx);
         }
     }
+
+    fn copy_selected(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        let step = self.steps.last();
+        step.is_some_and(|step| {
+            step.inside
+                .update(cx, |inside, cx| inside.copy_selected(cx))
+        })
+    }
 }
 
 impl Subagents {

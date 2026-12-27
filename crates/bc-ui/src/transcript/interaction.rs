@@ -272,12 +272,21 @@ impl Transcript {
     }
 
     pub(super) fn copy(&mut self, cx: &mut Context<Self>) {
-        self.selection.resolve(&self.rows);
-        if let Some(text) = self.selection.text(&self.rows) {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        } else if let Some(key) = self.cursor.or_else(|| self.visible_cursor(true)) {
+        if !self.copy_selected(cx)
+            && let Some(key) = self.cursor.or_else(|| self.visible_cursor(true))
+        {
             self.copy_key(key, cx);
         }
+    }
+
+    /// Whether anything is selected.
+    pub fn copy_selected(&mut self, cx: &mut Context<Self>) -> bool {
+        let text = self.selected_text();
+        let there = text.is_some();
+        if let Some(text) = text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        there
     }
 
     pub(super) fn copy_key(&self, key: Key, cx: &mut Context<Self>) {

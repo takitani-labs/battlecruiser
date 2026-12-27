@@ -103,6 +103,11 @@ pub trait View: Render + Focusable {
     /// Somebody went to it with its key or a button, just before it gets the focus. A tab that only comes along with
     /// another thread, or comes back with the room for it, does not hear this.
     fn opened(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
+    /// Whether anything is selected in it.
+    fn copy_selected(&mut self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        false
+    }
 }
 
 pub fn make<V: View>(
@@ -120,6 +125,7 @@ pub trait Made {
     fn focus_handle(&self, cx: &App) -> FocusHandle;
     fn shown(&self, shown: bool, window: &mut Window, cx: &mut App);
     fn opened(&self, window: &mut Window, cx: &mut App);
+    fn copy_selected(&self, window: &mut Window, cx: &mut App) -> bool;
 }
 
 impl<V: View> Made for Entity<V> {
@@ -138,6 +144,9 @@ impl<V: View> Made for Entity<V> {
     }
     fn opened(&self, window: &mut Window, cx: &mut App) {
         self.update(cx, |view, cx| view.opened(window, cx));
+    }
+    fn copy_selected(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.update(cx, |view, cx| view.copy_selected(window, cx))
     }
 }
 

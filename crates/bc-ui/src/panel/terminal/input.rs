@@ -5,6 +5,7 @@ use super::{State, Terminal};
 use crate::clipboard;
 use crate::keys::{self, CopyText, EndShell, PasteText, context, in_part};
 use crate::theme::LINE;
+use crate::widgets::open_menu;
 use bc_proto::MAX_CALL_BYTES;
 use bc_proto::terminal::{Call, Input, Key, Mods};
 use gpui::{
@@ -318,14 +319,10 @@ impl Terminal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The menu acts on what has the focus here. The click would take it away again.
-        self.focus.focus(window, cx);
-        window.prevent_default();
         let menu = NativeMenu::new()
             .menu_with_disabled("Copy", self.selection.is_none(), Box::new(CopyText))
             .menu_with_disabled("Paste", !self.is_live(), Box::new(PasteText));
-        let at = event.position;
-        window.defer(cx, move |window, cx| menu.show(at, window, cx));
+        open_menu(menu, &self.focus, event.position, window, cx);
     }
 }
 

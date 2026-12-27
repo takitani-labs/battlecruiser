@@ -252,7 +252,7 @@ impl Card {
                 .child(self.number(i, chosen, cursor(i), cx))
                 .child(content)
                 .on_click(cx.listener(move |pane, _, window, cx| {
-                    if !pane.has_selection() {
+                    if pane.selected().is_none() {
                         pane.choose(i, true, window, cx);
                     }
                 }));
@@ -354,11 +354,23 @@ impl Card {
 }
 
 impl Pane {
-    fn has_selection(&self) -> bool {
-        self.current()
-            .and_then(|s| s.card.as_ref())
-            .and_then(|c| c.selection.as_ref())
-            .is_some_and(|s| !s.range().is_empty())
+    fn selected(&self) -> Option<&str> {
+        let selection = self.current()?.card.as_ref()?.selection.as_ref()?;
+        let text = selection.text.get(selection.range())?;
+        Some(text).filter(|text| !text.is_empty())
+    }
+
+    /// In the card or in the conversation, and whether there is anything.
+    pub fn copy_selected(&self, cx: &mut Context<Self>) -> bool {
+        match self.selected() {
+            Some(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+                true
+            }
+            None => self
+                .transcript
+                .update(cx, |view, cx| view.copy_selected(cx)),
+        }
     }
 
     pub(in crate::pane) fn render_card(
@@ -389,15 +401,8 @@ impl Pane {
                     cx.notify();
                 }
             }))
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.modifiers.control
-                    && event.keystroke.key == "c"
-                    && let Some(s) = this.card_mut().and_then(|c| c.selection.as_ref())
-                    && let Some(text) = s.text.get(s.range()).filter(|s| !s.is_empty())
-                {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-                    cx.stop_propagation();
-                }
+            .on_action(cx.listener(|pane, _: &keys::CopyRow, _, cx| {
+                pane.copy_selected(cx);
             }))
             .on_action(
                 cx.listener(|pane, _: &keys::Back, window, cx| pane.focus_composer(window, cx)),

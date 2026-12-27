@@ -234,6 +234,16 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-r", Reload, always),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
     ]);
+    // The second is what a terminal has.
+    cx.bind_keys(["ctrl-c", "ctrl-shift-c"].into_iter().flat_map(|key| {
+        [
+            KeyBinding::new(key, input::Copy, Some(context::SHELL)),
+            KeyBinding::new(key, CopyRow, Some(context::TRANSCRIPT)),
+            KeyBinding::new(key, CopyRow, Some(context::CARD)),
+            KeyBinding::new(key, CopyRow, Some(context::CHANGES)),
+            KeyBinding::new(key, CopyRow, Some(context::PHOTO)),
+        ]
+    }));
     cx.bind_keys(TABS.iter().map(|about| {
         let key = about.key.to_ascii_lowercase().replace('+', "-");
         KeyBinding::new(&key, OpenTab(about.tab), always)
@@ -263,10 +273,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("enter", Pick, Some(&row)),
         ]);
     }
-    cx.bind_keys([
-        KeyBinding::new("ctrl-c", CopyRow, Some(context::TRANSCRIPT)),
-        KeyBinding::new("delete", Remove, Some(context::PHONES)),
-    ]);
+    cx.bind_keys([KeyBinding::new("delete", Remove, Some(context::PHONES))]);
 
     let screen = Some(context::SCREEN);
     cx.bind_keys([
@@ -283,7 +290,6 @@ pub fn bind(cx: &mut App) {
     let changes = Some(context::CHANGES);
     cx.bind_keys([
         KeyBinding::new("ctrl-r", ReadAgain, changes),
-        KeyBinding::new("ctrl-c", CopyRow, changes),
         KeyBinding::new("left", Left, changes),
         KeyBinding::new("right", Right, changes),
         KeyBinding::new("shift-left", Aside(false), changes),
@@ -337,7 +343,6 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pagedown", PageDown, photo),
         KeyBinding::new("shift-left", Aside(false), photo),
         KeyBinding::new("shift-right", Aside(true), photo),
-        KeyBinding::new("ctrl-c", CopyRow, photo),
         KeyBinding::new("ctrl-w", Back, photo),
     ]);
     let photo = format!("{} && !{}", context::PHOTO, context::BUTTON);
@@ -490,7 +495,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("PageUp, PageDown", "Move by page"),
             ("Home, End", "First or last row"),
             ("Enter", "Open or expand"),
-            ("Ctrl+C", "Copy a transcript row"),
+            ("Ctrl+C, Ctrl+Shift+C", "Copy the selection, or the row"),
         ],
     ),
     (

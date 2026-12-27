@@ -7,9 +7,9 @@ pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, AnyElement, App, AvailableSpace, Bounds, BoxShadow, Context, Div, ElementId, Entity,
-    Focusable as _, Global, Hsla, InteractiveElement, IntoElement, ParentElement as _, Pixels,
-    Point, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task,
-    UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, point,
+    FocusHandle, Focusable as _, Global, Hsla, InteractiveElement, IntoElement, ParentElement as _,
+    Pixels, Point, ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement, Styled, Svg,
+    Task, UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, point,
     prelude::FluentBuilder as _, px, size, svg,
 };
 use gpui_component::WindowExt as _;
@@ -38,6 +38,19 @@ pub fn input(state: &Entity<InputState>, disabled: bool, cx: &App) -> Input {
         .p_0()
         .disabled(disabled)
         .context_menu(menu)
+}
+
+/// The menu acts on what has the focus here. The click would take it away again.
+pub fn open_menu(
+    menu: NativeMenu,
+    focus: &FocusHandle,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    focus.focus(window, cx);
+    window.prevent_default();
+    window.defer(cx, move |window, cx| menu.show(at, window, cx));
 }
 
 struct UnderMenu(WeakEntity<InputState>);

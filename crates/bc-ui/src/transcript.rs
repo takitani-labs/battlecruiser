@@ -483,12 +483,16 @@ impl Render for Transcript {
             .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| this.page(true, cx)))
             .on_action(cx.listener(|this, _: &keys::Pick, _, cx| this.enter(cx)))
             .on_action(cx.listener(|this, _: &keys::CopyRow, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &keys::CopyText, _, cx| {
+                this.copy_selected(cx);
+            }))
             .on_action(cx.listener(|this, _: &keys::Back, _, cx| this.escape(cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::menu))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.selection.release()),
+                cx.listener(|this, _, _, cx| this.mouse_up_out(cx)),
             )
             .child(list)
             .child(self.drag_listener(cx))

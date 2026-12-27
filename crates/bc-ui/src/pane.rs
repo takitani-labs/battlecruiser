@@ -607,3 +607,10 @@ impl Pane {
         }
     }
 }
+
+#[cfg(test)]
+impl Pane {
+    pub fn transcript(&self) -> &Entity<Transcript> {
+        &self.transcript
+    }
+}

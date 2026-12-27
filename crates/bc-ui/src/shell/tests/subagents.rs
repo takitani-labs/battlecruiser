@@ -106,7 +106,7 @@ impl Fixture {
         self.opened(ONE, having(all), cx);
     }
 
-    fn agents(&self, cx: &VisualTestContext) -> Entity<Subagents> {
+    pub fn agents(&self, cx: &VisualTestContext) -> Entity<Subagents> {
         let view = self
             .shell
             .read_with(cx, |s, _| s.panel.made().unwrap().view());

@@ -11,7 +11,7 @@ mod select;
 
 use super::*;
 use crate::format::counted;
-use crate::keys::{self, context};
+use crate::keys::{self, CopyText, context};
 use crate::store::{Link, StoreEvent};
 use crate::theme::{GUTTER, LOW, Themed as _};
 use crate::widgets::{Look, Type as _, action, icon, keycap, keycap_on_primary};
@@ -164,6 +164,14 @@ impl View for Terminal {
         {
             self.attach(true, cx);
         }
+    }
+
+    fn copy_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let there = self.selection.is_some();
+        if there {
+            self.copy(&CopyText, window, cx);
+        }
+        there
     }
 }
 

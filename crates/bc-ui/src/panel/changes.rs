@@ -159,6 +159,15 @@ impl View for Changes {
     fn opened(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.read(cx);
     }
+
+    fn copy_selected(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        let text = self.lines().and_then(|diff| diff.read(cx).selection());
+        let there = text.is_some();
+        if let Some(text) = text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        there
+    }
 }
 
 impl Focusable for Changes {

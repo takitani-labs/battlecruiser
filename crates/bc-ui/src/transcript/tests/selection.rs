@@ -244,3 +244,35 @@ fn a_carriage_return_is_drawn_and_not_copied(cx: &mut TestAppContext) {
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "one");
     }
 }
+
+#[gpui::test]
+fn the_middle_button_pastes_what_was_selected_last(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, data("one two\n\nthree"));
+    let place = |row, at, cx: &VisualTestContext| {
+        f.view
+            .read_with(cx, |v, _| v.frame.position(Key::Answer(ITEM, row), at))
+    };
+    let primary = |cx: &mut VisualTestContext| {
+        let item = cx.update(|_, cx| cx.read_from_primary());
+        item.and_then(|item| item.text())
+    };
+    let (from, to, below) = (place(0, 0, cx), place(0, 3, cx), place(1, 1, cx));
+    cx.simulate_click(from, Modifiers::default());
+    assert_eq!(primary(cx), None);
+    // The button can go up anywhere.
+    for end in [from, point(from.x, px(-20.))] {
+        cx.update(|_, cx| cx.write_to_primary(gpui::ClipboardItem::new_string(String::new())));
+        cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        assert_eq!(primary(cx).unwrap(), "one");
+    }
+    cx.simulate_event(MouseDownEvent {
+        position: below,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_mouse_up(below, MouseButton::Left, Modifiers::default());
+    assert_eq!(primary(cx).unwrap(), "three");
+}
