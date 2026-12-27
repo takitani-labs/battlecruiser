@@ -3,6 +3,7 @@
 use super::*;
 use bc_engine::{Engine, Program};
 use bc_engine_codex::Codex;
+use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 
 struct Runs(Child);
@@ -57,19 +58,36 @@ fn an_agent_is_at_work_when_a_command_gave_it_something_to_do() {
         ("gemini", "-p hello", Some(".gemini")),
         ("opencode", "run hello", Some(".local/share/opencode")),
         ("opencode", "serve", None),
-        ("muse", "exec hello", None),
+        ("muse", "exec hello", Some(".config/muse")),
+        (
+            "muse-bin-1.5.5-R11585.1",
+            "exec hello",
+            Some(".config/muse"),
+        ),
+        ("muse-bin-1.5.5-R11585.1", "acp", None),
         ("other", "-p exec run", None),
     ] {
         let runs = Runs::new(&home, name, args, &[]);
         let program = runs.program();
         let homes: Vec<_> = engines.iter().filter_map(|e| e.outside(&program)).collect();
         let at: Vec<_> = at.iter().map(|at| home.path(at)).collect();
-        if (name, args) == ("muse", "exec hello") {
-            assert_eq!(homes.len(), 1);
-            continue;
-        }
         assert_eq!(homes, at, "{name} {args}");
     }
+}
+
+#[test]
+fn an_agent_that_took_another_name_has_lost_its_arguments() {
+    let home = Home::new("");
+    let mut program = Command::new("cat");
+    program.arg0("kimi-code").stdin(Stdio::piped());
+    program.env("HOME", home.root.path());
+    let runs = Runs(program.spawn().unwrap());
+    let program = until(WAIT, || {
+        Program::running(runs.0.id() as i32).filter(|program| program.name() == "kimi-code")
+    });
+    let engines = bc_engine_acp::engines().into_iter();
+    let homes: Vec<_> = engines.filter_map(|e| e.outside(&program)).collect();
+    assert_eq!(homes, [home.path(".kimi-code")]);
 }
 
 /// The plugin has a server do the work, which is not below the command.

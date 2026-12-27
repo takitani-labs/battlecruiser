@@ -77,7 +77,10 @@ impl Engine for Acp {
             let flag = word.split_once('=').filter(|_| word.starts_with("--"));
             agent.once.contains(&flag.map_or(word, |(flag, _)| flag))
         };
-        if program.name() != agent.program || !program.args().iter().any(once) {
+        let (name, args) = (program.name(), program.args());
+        let renamed = agent.renamed.is_some_and(|new| name.starts_with(new));
+        let lost = renamed && args.iter().all(String::is_empty);
+        if name != agent.program && !renamed || !lost && !args.iter().any(once) {
             return None;
         }
         let home = agent.homes.and_then(|(name, _)| program.var(name));

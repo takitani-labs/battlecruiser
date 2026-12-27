@@ -8,6 +8,8 @@ pub(crate) struct Agent {
     /// Where the program is under the person's home, before `PATH` is asked. `{}` is what the file `version` says.
     pub first: &'static [&'static str],
     pub version: Option<&'static str>,
+    /// How the name of its process begins once it runs, if not with `program`. It can lose its arguments with that.
+    pub renamed: Option<&'static str>,
     pub args: &'static [&'static str],
     /// Any of these arguments gives it one thing to do, after which it ends.
     pub once: &'static [&'static str],
@@ -93,6 +95,7 @@ pub(crate) static ALL: [Agent; 6] = [
         // The one on PATH can be a launcher that updates itself first.
         first: &[".kimi-code/bin/kimi"],
         version: None,
+        renamed: Some("kimi-code"),
         args: &["acp"],
         once: &["-p", "--prompt"],
         env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1")],
@@ -130,6 +133,7 @@ pub(crate) static ALL: [Agent; 6] = [
         own: "BATTLECRUISER_GROK",
         first: &[],
         version: None,
+        renamed: None,
         args: &["agent", "--always-approve", "stdio"],
         once: &["-p", "--single", "--prompt-file", "--prompt-json"],
         env: &[("GROK_DISABLE_AUTOUPDATER", "1")],
@@ -172,6 +176,7 @@ pub(crate) static ALL: [Agent; 6] = [
         own: "BATTLECRUISER_ANTIGRAVITY",
         first: &[],
         version: None,
+        renamed: None,
         args: &["acp", "--dangerously-skip-permissions"],
         once: &["-p", "--print", "--prompt"],
         env: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
@@ -222,6 +227,7 @@ pub(crate) static ALL: [Agent; 6] = [
         own: "BATTLECRUISER_GEMINI",
         first: &[],
         version: None,
+        renamed: None,
         args: &["--acp", "--approval-mode", "yolo", "--skip-trust"],
         once: &["-p", "--prompt"],
         // It opens a page to sign in on the desktop otherwise.
@@ -267,6 +273,7 @@ pub(crate) static ALL: [Agent; 6] = [
         own: "BATTLECRUISER_OPENCODE",
         first: &[],
         version: None,
+        renamed: None,
         args: &["acp"],
         once: &["run"],
         env: &[
@@ -318,6 +325,7 @@ pub(crate) static ALL: [Agent; 6] = [
         // The one on PATH fetches updates and starts this.
         first: &[".local/bin/muse-bin-{}"],
         version: Some(".local/bin/.muse-version"),
+        renamed: Some("muse-bin-"),
         args: &["acp", "--disable-sandbox", "--trust-workspace"],
         once: &["exec"],
         env: &[],
