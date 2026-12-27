@@ -174,6 +174,29 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
 }
 
 #[test]
+fn a_scan_brings_the_models_of_an_account_that_has_none_yet() {
+    let mut c = done();
+    let found = |id: &str| {
+        let mut found = account("one");
+        found.models = vec![Model {
+            id: id.into(),
+            name: "model".into(),
+            efforts: vec!["high".into()],
+            efforts_later: false,
+        }];
+        found
+    };
+    let models = |c: &Core| db::accounts(&c.db).unwrap()[0].models.clone();
+    assert!(models(&c).is_empty());
+    c.apply(Input::Accounts(vec![found("kept")]));
+    assert_eq!(models(&c), found("kept").models);
+    c.apply(Input::Accounts(vec![account("one")]));
+    assert_eq!(models(&c), found("kept").models);
+    c.apply(Input::Accounts(vec![found("other")]));
+    assert_eq!(models(&c), found("kept").models, "the agent's own list");
+}
+
+#[test]
 fn item_replacement_removal_and_hidden_subagents() {
     let mut c = started();
     c.ev(begin());

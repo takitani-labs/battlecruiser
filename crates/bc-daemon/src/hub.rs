@@ -62,10 +62,11 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
                 continue;
             };
             let key = (engine.name().to_owned(), home);
-            let (model, effort) = if homes.contains(&key) {
-                engine.settings(Path::new(&key.1))
+            let ((model, effort), models) = if homes.contains(&key) {
+                let home = Path::new(&key.1);
+                (engine.settings(home), engine.models(home))
             } else {
-                (None, None)
+                Default::default()
             };
             out.push(Account {
                 id: AccountId(0),
@@ -77,7 +78,7 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
                 home: key.1,
                 present: true,
                 used: None,
-                models: found.models,
+                models,
                 model,
                 effort,
                 limited_until: None,

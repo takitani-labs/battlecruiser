@@ -28,7 +28,6 @@ impl Engine for Test {
                 home.is_dir().then(|| Found {
                     name: name.into(),
                     home,
-                    models: vec![],
                 })
             })
             .collect()

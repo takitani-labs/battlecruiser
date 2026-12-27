@@ -34,6 +34,20 @@ pub(crate) struct Start {
     pub config: Value,
 }
 
+pub(crate) fn shown<'a>(
+    id: &Value,
+    name: &Value,
+    efforts: impl Iterator<Item = &'a Value>,
+) -> Option<Model> {
+    let id = nonempty(id)?;
+    Some(Model {
+        id: id.into(),
+        name: nonempty(name).unwrap_or(id).into(),
+        efforts: efforts.filter_map(nonempty).map(str::to_owned).collect(),
+        efforts_later: false,
+    })
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Wire {
     cwd: String,
@@ -191,18 +205,10 @@ impl Wire {
     fn list_models(&mut self, result: &Value, cx: &mut Cx) {
         let new = list(&result["data"]);
         for model in new.iter().filter(|m| m["hidden"] != true) {
-            let Some(id) = nonempty(&model["model"]) else {
-                continue;
-            };
             let efforts = list(&model["supportedReasoningEfforts"]).iter();
-            let shown = Model {
-                id: id.into(),
-                name: nonempty(&model["displayName"]).unwrap_or(id).into(),
-                efforts: efforts
-                    .filter_map(|e| nonempty(&e["reasoningEffort"]))
-                    .map(str::to_owned)
-                    .collect(),
-                efforts_later: false,
+            let efforts = efforts.map(|e| &e["reasoningEffort"]);
+            let Some(shown) = shown(&model["model"], &model["displayName"], efforts) else {
+                continue;
             };
             let at = if model["isDefault"] == true {
                 0

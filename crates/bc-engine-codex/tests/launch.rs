@@ -4,7 +4,7 @@ mod common;
 
 use bc_engine::{Cx, Engine, Event, Launch, Protocol, Spec};
 use bc_engine_codex::Codex;
-use bc_proto::{Failure, Outcome};
+use bc_proto::{Failure, Model, Outcome};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fs;
@@ -12,21 +12,79 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 #[test]
-fn discovery_leaves_the_settings_file_unread() {
+fn discovery_leaves_the_files_of_an_account_unread() {
     let person = tempfile::tempdir().unwrap();
     let home = person.path().join(".codex");
     fs::create_dir(&home).unwrap();
     fs::write(home.join("auth.json"), "{}").unwrap();
-    let path = home.join("config.toml");
-    fs::write(&path, r#"model = "one""#).unwrap();
-    let file = fs::File::open(&path).unwrap();
     let before = std::time::SystemTime::UNIX_EPOCH;
-    file.set_times(fs::FileTimes::new().set_accessed(before))
-        .unwrap();
+    let kept = r#"{"models":[{"slug":"one","visibility":"list"}]}"#;
+    let files = [
+        ("config.toml", r#"model = "one""#),
+        ("models_cache.json", kept),
+    ];
+    let files = files.map(|(name, text)| {
+        let path = home.join(name);
+        fs::write(&path, text).unwrap();
+        let file = fs::File::open(&path).unwrap();
+        let times = fs::FileTimes::new().set_accessed(before);
+        file.set_times(times).unwrap();
+        file
+    });
+    let read = || {
+        files
+            .each_ref()
+            .map(|f| f.metadata().unwrap().accessed().unwrap() != before)
+    };
     let found = Codex.accounts(person.path());
-    assert_eq!(found.len(), 1);
-    assert_eq!(file.metadata().unwrap().accessed().unwrap(), before);
+    assert_eq!((found.len(), read()), (1, [false, false]));
     assert_eq!(Codex.settings(&found[0].home).0.as_deref(), Some("one"));
+    assert_eq!(Codex.models(&found[0].home)[0].id, "one");
+}
+
+#[test]
+fn an_account_has_the_models_that_codex_kept() {
+    let person = tempfile::tempdir().unwrap();
+    let home = person.path();
+    let models = || Codex.models(home);
+    assert!(models().is_empty());
+
+    let entry = |slug: &str, name: Value, visibility: &str, priority: Value, efforts: &[&str]| {
+        let levels = efforts
+            .iter()
+            .map(|e| json!({"effort":e,"description":"x"}));
+        json!({
+            "slug":slug, "display_name":name, "visibility":visibility, "priority":priority,
+            "supported_reasoning_levels":levels.collect::<Vec<_>>(),
+        })
+    };
+    let kept = json!({"etag":"x", "models":[
+        entry("unplaced", Value::Null, "list", Value::Null, &[]),
+        entry("second", json!("Second"), "list", json!(12), &["low"]),
+        entry("own", json!("Own"), "hide", json!(1), &["low"]),
+        entry("first", json!("First"), "list", json!(2), &["low", "max"]),
+        entry("", json!("Nameless"), "list", json!(3), &["low"]),
+        "no model",
+    ]});
+    let path = home.join("models_cache.json");
+    fs::write(&path, kept.to_string()).unwrap();
+    let model = |id: &str, name: &str, efforts: &[&str]| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts_later: false,
+    };
+    let expected = [
+        model("first", "First", &["low", "max"]),
+        model("second", "Second", &["low"]),
+        model("unplaced", "unplaced", &[]),
+    ];
+    assert_eq!(models(), expected);
+
+    for broken in ["", "[]", "{\"models\":4}", "{\"models\":[{"] {
+        fs::write(&path, broken).unwrap();
+        assert!(models().is_empty(), "{broken}");
+    }
 }
 
 #[test]
@@ -64,7 +122,6 @@ TOKEN = "secret"
         let accounts = Codex.accounts(person).into_iter();
         accounts
             .map(|a| {
-                assert!(a.models.is_empty());
                 let (model, effort) = Codex.settings(&a.home);
                 (a.name, a.home, model, effort)
             })

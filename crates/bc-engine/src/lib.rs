@@ -44,6 +44,11 @@ pub trait Engine: Send + Sync {
         (None, None)
     }
 
+    /// The models of a chosen account, until the agent sends its own list.
+    fn models(&self, _home: &Path) -> Vec<Model> {
+        vec![]
+    }
+
     /// The conversations in these homes that a thread can go on with. Only reads.
     fn past(&self, _homes: &[PathBuf]) -> Vec<Past> {
         vec![]
@@ -96,8 +101,6 @@ pub trait Engine: Send + Sync {
 pub struct Found {
     pub name: String,
     pub home: PathBuf,
-    /// Until the agent sends its own list.
-    pub models: Vec<Model>,
 }
 
 /// A conversation that somebody had with the agent somewhere else.

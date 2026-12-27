@@ -60,6 +60,18 @@ impl Engine for Claude {
         )
     }
 
+    fn models(&self, _home: &Path) -> Vec<Model> {
+        let model = |name: &str| Model {
+            id: name.to_ascii_lowercase(),
+            name: name.into(),
+            efforts: ["low", "medium", "high", "xhigh", "max"]
+                .map(String::from)
+                .into(),
+            efforts_later: false,
+        };
+        ["Opus", "Fable", "Sonnet", "Haiku"].map(model).into()
+    }
+
     fn past(&self, homes: &[PathBuf]) -> Vec<Past> {
         past::list(homes)
     }
@@ -214,16 +226,5 @@ fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {
     if !credentials && !home.join("settings.json").is_file() {
         return None;
     }
-    let models = ["Opus", "Fable", "Sonnet", "Haiku"]
-        .into_iter()
-        .map(|name| Model {
-            id: name.to_ascii_lowercase(),
-            name: name.into(),
-            efforts: ["low", "medium", "high", "xhigh", "max"]
-                .map(String::from)
-                .into(),
-            efforts_later: false,
-        })
-        .collect();
-    Some((credentials, Found { name, home, models }))
+    Some((credentials, Found { name, home }))
 }

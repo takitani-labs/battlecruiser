@@ -139,7 +139,7 @@ pub fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
 
 /// A small file that somebody else writes.
 pub fn small_json(path: &Path) -> io::Result<Value> {
-    const MOST: u64 = 1024 * 1024;
+    const MOST: u64 = 4 * 1024 * 1024;
     let file = fs::metadata(path)?;
     if !file.is_file() || file.len() > MOST {
         return Err(io::ErrorKind::InvalidData.into());

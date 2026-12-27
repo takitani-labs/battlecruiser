@@ -1,13 +1,13 @@
 use crate::{
-    Codex, nonempty,
+    Codex, list, nonempty,
     outside::Rollout,
-    protocol::{Start, Wire},
+    protocol::{Start, Wire, shown},
 };
 use bc_engine::{
     Engine, Found, Launch, Program, Protocol, Reader, Session, Spec, clean, entries, find_program,
     rows::Paths, sign_in, small_json, var,
 };
-use bc_proto::Failure;
+use bc_proto::{Failure, Model};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::fs;
@@ -43,17 +43,27 @@ impl Engine for Codex {
         }
         homes
             .into_iter()
-            .map(|(name, home)| Found {
-                name,
-                home,
-                models: vec![],
-            })
+            .map(|(name, home)| Found { name, home })
             .collect()
     }
 
     fn settings(&self, home: &Path) -> (Option<String>, Option<String>) {
         let settings = settings(home);
         (text(settings.model), text(settings.model_reasoning_effort))
+    }
+
+    /// The list that Codex got last, which it keeps. It sends the same one, but only once a conversation is open.
+    fn models(&self, home: &Path) -> Vec<Model> {
+        let kept = small_json(&home.join("models_cache.json")).unwrap_or_default();
+        let listed = |model: &&Value| model["visibility"] == "list";
+        let mut models: Vec<_> = list(&kept["models"]).iter().filter(listed).collect();
+        models.sort_by_key(|model| model["priority"].as_i64().unwrap_or(i64::MAX));
+        let models = models.into_iter().filter_map(|model| {
+            let efforts = list(&model["supported_reasoning_levels"]).iter();
+            let efforts = efforts.map(|level| &level["effort"]);
+            shown(&model["slug"], &model["display_name"], efforts)
+        });
+        models.collect()
     }
 
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {

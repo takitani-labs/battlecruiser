@@ -58,11 +58,7 @@ impl Engine for Acp {
         homes
             .into_iter()
             .filter(|(_, home)| agent.signed_in.iter().any(|at| holds(&home.join(at))))
-            .map(|(name, home)| Found {
-                name,
-                home,
-                models: Vec::new(),
-            })
+            .map(|(name, home)| Found { name, home })
             .collect()
     }
 

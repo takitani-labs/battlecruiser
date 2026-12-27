@@ -174,6 +174,17 @@ fn the_account_offers_the_models_of_codex() {
     assert_eq!((&*account.engine, &*account.name), ("codex", "a-personal"));
     assert_eq!(account.models[0].name, "GPT-6.3-Astra");
     assert!(shell.accounts[1].models.is_empty());
+
+    let kept = r#"{"models":[{"slug":"kept","visibility":"list"}]}"#;
+    home.write(&format!("{CLIENT}/models_cache.json"), kept);
+    w.request(Call::LookForAccounts);
+    let account = loop {
+        if let ServerMsg::Account(account) = w.message() {
+            break account;
+        }
+    };
+    let models: Vec<_> = account.models.iter().map(|m| &*m.id).collect();
+    assert_eq!((&*account.name, models), ("client", vec!["kept"]));
     home.stop(true);
 }
 

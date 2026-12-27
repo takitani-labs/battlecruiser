@@ -548,9 +548,12 @@ impl Core {
                 if !a.in_use() {
                     a.model = None;
                     a.effort = None;
+                    a.models.clear();
                 }
                 a.limited_until = old.limited_until;
-                a.models = old.models.clone();
+                if !old.models.is_empty() {
+                    a.models = old.models.clone();
+                }
                 if *old == a {
                     continue;
                 }

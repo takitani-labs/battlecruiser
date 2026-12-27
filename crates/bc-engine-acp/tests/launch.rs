@@ -23,7 +23,6 @@ fn write(path: impl AsRef<Path>) {
 
 fn accounts(agent: &str, person: &Path) -> Vec<(String, String)> {
     let found = engine(agent).accounts(person);
-    assert!(found.iter().all(|a| a.models.is_empty()));
     let home = |a: &bc_engine::Found| a.home.strip_prefix(person).unwrap().display().to_string();
     found.iter().map(|a| (a.name.clone(), home(a))).collect()
 }

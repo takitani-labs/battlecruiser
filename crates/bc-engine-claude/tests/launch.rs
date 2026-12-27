@@ -72,9 +72,9 @@ fn discovery_includes_links_and_unreadable_settings_in_account_order() {
         Claude.settings(&accounts[4].home),
         (None, Some("low".into()))
     );
+    let models = Claude.models(&accounts[0].home);
     assert_eq!(
-        accounts[0]
-            .models
+        models
             .iter()
             .map(|m| (&*m.id, &*m.name))
             .collect::<Vec<_>>(),
@@ -86,9 +86,8 @@ fn discovery_includes_links_and_unreadable_settings_in_account_order() {
         ]
     );
     assert!(
-        accounts
+        models
             .iter()
-            .flat_map(|a| &a.models)
             .all(|m| m.efforts == ["low", "medium", "high", "xhigh", "max"])
     );
     fs::remove_file(default.join("settings.json")).unwrap();

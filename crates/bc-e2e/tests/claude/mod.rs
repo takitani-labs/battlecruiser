@@ -525,6 +525,7 @@ fn the_first_choice_unlocks_only_its_settings_and_sessions_and_survives_a_restar
             .iter()
             .all(|a| a.used.is_none() && a.model.is_none() && a.effort.is_none())
     );
+    assert!(before.accounts.iter().all(|a| a.models.is_empty()));
     assert_eq!(w.call(Call::Recent), Reply::Recent(vec![]));
     let project = w.project(&home);
     let start = |account| Call::Start {
@@ -564,7 +565,9 @@ fn the_first_choice_unlocks_only_its_settings_and_sessions_and_survives_a_restar
         assert!(after.accounts[0].in_use());
         assert_eq!(after.accounts[0].model.as_deref(), Some("sonnet"));
         assert_eq!(after.accounts[0].effort.as_deref(), Some("high"));
+        assert_eq!(after.accounts[0].models[0].name, "Opus");
         let other = &after.accounts[1];
+        assert!(other.models.is_empty());
         assert_eq!(
             (other.used, &other.model, &other.effort),
             (Some(false), &None, &None)
