@@ -35,10 +35,31 @@ pub struct About {
     pub icon: &'static str,
     /// Ctrl+Shift and a letter, which reach the window from a terminal too.
     pub key: &'static str,
-    /// What stands beside the name, such as a count. The window asks after every change of the conversation or the store.
-    pub says: fn(&Conversation, &Store) -> Option<SharedString>,
+    /// The window asks after every change of the conversation or the store.
+    pub says: fn(&Conversation, &Store) -> Says,
     /// `make::<Its view>`.
     pub make: Make,
+}
+
+/// What the buttons of a tab show for the open thread.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub enum Says {
+    /// Nothing is worth a look, so the header has no button for the tab.
+    #[default]
+    Nothing,
+    /// The icon is enough.
+    Quiet,
+    /// This stands beside the icon, such as a count.
+    Text(SharedString),
+}
+
+impl Says {
+    pub fn text(self) -> Option<SharedString> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Nothing | Self::Quiet => None,
+        }
+    }
 }
 
 pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -> Box<dyn Made>;
@@ -124,7 +145,7 @@ pub struct Panel {
     store: Entity<Store>,
     thread: Option<Entity<Conversation>>,
     pub listening: Option<Subscription>,
-    said: Vec<Option<SharedString>>,
+    said: Vec<Says>,
     /// It stays the chosen one while no thread is open.
     tab: Option<Tab>,
     /// Those of this thread that were in sight.
@@ -179,8 +200,8 @@ impl Panel {
     }
 
     /// Every tab with what it says.
-    pub fn tabs(&self) -> impl Iterator<Item = (&'static About, Option<SharedString>)> {
-        let says = |i| self.said.get(i).cloned().flatten();
+    pub fn tabs(&self) -> impl Iterator<Item = (&'static About, Says)> {
+        let says = |i| self.said.get(i).cloned().unwrap_or_default();
         TABS.iter().enumerate().map(move |(i, tab)| (tab, says(i)))
     }
 
@@ -188,7 +209,8 @@ impl Panel {
     pub fn refresh(&mut self, cx: &App) -> bool {
         let store = self.store.read(cx);
         let thread = self.thread.as_ref().map(|thread| thread.read(cx));
-        let said = TABS.iter().map(|tab| (tab.says)(thread?, store)).collect();
+        let said = thread.map(|thread| TABS.iter().map(|tab| (tab.says)(thread, store)).collect());
+        let said = said.unwrap_or_default();
         let changed = self.said != said;
         self.said = said;
         changed

@@ -15,9 +15,9 @@ pub const SAMPLE: About = About {
     name: "Sample",
     icon: "bc/branches.svg",
     key: "Ctrl+Shift+X",
-    says: |thread, _| {
-        let items = thread.transcript()?.page.items.len();
-        (items > 0).then(|| items.to_string().into())
+    says: |thread, _| match thread.transcript().map_or(0, |t| t.page.items.len()) {
+        0 => Says::Quiet,
+        items => Says::Text(items.to_string().into()),
     },
     make: make::<Sample>,
 };
@@ -28,7 +28,7 @@ pub const CONSOLE: About = About {
     name: "Console with a name that is far too long",
     icon: "bc/workspace.svg",
     key: "Ctrl+Shift+Y",
-    says: |_, _| None,
+    says: |_, _| Says::Quiet,
     make: make::<Console>,
 };
 

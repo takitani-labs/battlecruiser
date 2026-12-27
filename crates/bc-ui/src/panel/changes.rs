@@ -18,7 +18,7 @@ pub const ABOUT: About = About {
     name: "Changes",
     icon: "bc/changes.svg",
     key: "Ctrl+Shift+D",
-    says: |_, _| None,
+    says: |_, _| Says::Quiet,
     make: make::<Changes>,
 };
 

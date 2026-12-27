@@ -7,7 +7,7 @@ use bc_proto::{End, Outcome, Place, Prompt};
 fn says(app: &Fixture, cx: &VisualTestContext) -> Option<String> {
     app.shell.read_with(cx, |s, _| {
         let (_, says) = s.panel.tabs().find(|(tab, _)| tab.tab == Tab::Sample)?;
-        Some(says?.to_string())
+        Some(says.text()?.to_string())
     })
 }
 

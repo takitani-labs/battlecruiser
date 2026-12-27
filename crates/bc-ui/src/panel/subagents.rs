@@ -5,7 +5,7 @@ mod list;
 mod tree;
 
 use super::listed::{Listed, There};
-use super::{About, Tab, View, make};
+use super::{About, Says, Tab, View, make};
 use crate::format::{count, now};
 use crate::keys;
 use crate::previews::{FEW, Previews};
@@ -61,15 +61,14 @@ impl Of {
         all.iter().filter(move |s| self.has(s))
     }
 
-    /// How many run, or how many there are.
-    fn says(self, thread: &Conversation) -> Option<SharedString> {
-        let list = &thread.transcript()?.subagents;
+    /// How many run. A bare count of those that are over would look as if they did.
+    fn says(self, thread: &Conversation) -> Says {
+        let list = thread.transcript().map_or(&[][..], |t| &t.subagents);
         let running = |s: &&Subagent| s.status == Status::Running;
-        let running = self.all(list).filter(running).count();
-        match (running, self.all(list).count()) {
-            (0, 0) => None,
-            (0, all) => Some(count(all as u64).into()),
-            _ => Some(format!("{} running", count(running as u64)).into()),
+        match (self, self.all(list).filter(running).count()) {
+            (Self::Agents, 0) if self.all(list).next().is_some() => Says::Quiet,
+            (_, 0) => Says::Nothing,
+            (_, running) => Says::Text(format!("{} running", count(running as u64)).into()),
         }
     }
 }

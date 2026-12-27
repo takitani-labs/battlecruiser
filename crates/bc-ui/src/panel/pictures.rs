@@ -3,14 +3,14 @@
 mod grid;
 
 use super::listed::{Listed, There};
-use super::{About, Tab, View, make};
+use super::{About, Says, Tab, View, make};
 use crate::format::count;
 use crate::keys::{self, context};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store};
 use gpui::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    Task, Window, div,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Task, Window,
+    div,
 };
 use gpui_component::input::{InputEvent, InputState};
 pub use grid::Grid;
@@ -38,10 +38,12 @@ pub struct Pictures {
     _filtered: Subscription,
 }
 
-fn says(thread: &Conversation, _: &Store) -> Option<SharedString> {
-    let albums = thread.transcript()?.albums.iter();
-    let all = albums.map(|album| album.looks.len() as u64).sum();
-    (all > 0).then(|| count(all).into())
+fn says(thread: &Conversation, _: &Store) -> Says {
+    let albums = thread.transcript().into_iter().flat_map(|t| &t.albums);
+    match albums.map(|album| album.looks.len() as u64).sum() {
+        0 => Says::Nothing,
+        all => Says::Text(count(all).into()),
+    }
 }
 
 impl View for Pictures {

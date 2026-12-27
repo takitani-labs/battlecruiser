@@ -66,6 +66,20 @@ impl World {
             .collect()
     }
 
+    /// The subagents of a thread and what else it left running.
+    pub fn stop_the_others(&mut self, thread: ThreadId) {
+        let all = self.transcripts.get(&thread).map(|t| &t.subagents);
+        let running = all.into_iter().flatten();
+        let running = running.filter(|s| s.status == Status::Running);
+        let stopped = running.map(|s| Subagent {
+            status: Status::Stopped,
+            ended: Some(now()),
+            ..s.clone()
+        });
+        self.news(thread, stopped.collect(), vec![]);
+        self.change(thread, |t| t.live.background.clear());
+    }
+
     /// Tells what became of the entry of a subagent.
     fn entry(&mut self, thread: ThreadId, id: ItemId) {
         let Some(inside) = self.transcripts.get(&ThreadId(id.0)) else {

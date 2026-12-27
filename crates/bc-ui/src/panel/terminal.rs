@@ -36,7 +36,10 @@ pub const ABOUT: About = About {
     name: "Terminal",
     icon: "icons/square-terminal.svg",
     key: "Ctrl+Shift+T",
-    says: |thread, store| store.runs_program(thread.thread()).then(|| "●".into()),
+    says: |thread, store| match store.runs_program(thread.thread()) {
+        true => Says::Text("●".into()),
+        false => Says::Quiet,
+    },
     make: make::<Terminal>,
 };
 

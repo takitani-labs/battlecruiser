@@ -479,6 +479,7 @@ impl World {
                     self.change(thread, |t| t.live.activity = Activity::Stopping { since });
                 } else {
                     self.end(thread, Outcome::Stopped);
+                    self.stop_the_others(thread);
                 }
                 Ok(Reply::Done)
             }

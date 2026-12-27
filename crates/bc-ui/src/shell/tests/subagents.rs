@@ -4,7 +4,7 @@ use super::panel::{TILED, WIDE, long, resize, text};
 use super::shortcuts::{ONE, TWO};
 use super::*;
 use crate::panel::subagents::Subagents;
-use crate::panel::{Tab, subagents};
+use crate::panel::{Says, Tab, subagents};
 use crate::transcript::TranscriptEvent;
 use bc_proto::{
     Activity, Append, CallError, Change, Content, End, ErrorCode, Item, ItemId, Live, Outcome,
@@ -170,7 +170,7 @@ const RUNS: Status = Status::Running;
 const DONE: Status = Status::Done;
 
 #[gpui::test]
-fn the_button_counts_those_that_run_or_all(cx: &mut TestAppContext) {
+fn the_button_counts_those_that_run(cx: &mut TestAppContext) {
     let (app, cx) = open(cx, WIDE, &[]);
     let says = |app: &Fixture, cx: &mut VisualTestContext| {
         let button = place(cx, "show Subagents").is_some();
@@ -179,10 +179,11 @@ fn the_button_counts_those_that_run_or_all(cx: &mut TestAppContext) {
             .shell
             .read_with(cx, |s, cx| s.pane.read(cx).thread().unwrap());
         let says = thread.read_with(cx, |t, cx| (subagents::ABOUT.says)(t, store.read(cx)));
-        assert_eq!(button, says.is_some());
-        says.map(|says| says.to_string())
+        assert_eq!(button, says != Says::Nothing);
+        says
     };
-    assert_eq!(says(&app, cx), None);
+    let running = |n| Says::Text(format!("{n} running").into());
+    assert_eq!(says(&app, cx), Says::Nothing);
     // Its key says that there are none, and Escape leaves.
     key(cx, KEY);
     assert_eq!(app.tab(cx), Some(Tab::Subagents));
@@ -190,13 +191,13 @@ fn the_button_counts_those_that_run_or_all(cx: &mut TestAppContext) {
     key(cx, "enter down escape");
     focused(cx, context::COMPOSER);
     app.news(vec![agent(2000, 0, RUNS), agent(2001, 0, RUNS)], vec![], cx);
-    assert_eq!(says(&app, cx).as_deref(), Some("2 running"));
+    assert_eq!(says(&app, cx), running(2));
     app.news(vec![agent(2000, 0, DONE)], vec![], cx);
-    assert_eq!(says(&app, cx).as_deref(), Some("1 running"));
+    assert_eq!(says(&app, cx), running(1));
     app.news(vec![agent(2001, 0, Status::Failed)], vec![], cx);
-    assert_eq!(says(&app, cx).as_deref(), Some("2"));
+    assert_eq!(says(&app, cx), Says::Quiet);
     app.news(vec![], vec![ItemId(2000), ItemId(2001)], cx);
-    assert_eq!(says(&app, cx), None);
+    assert_eq!(says(&app, cx), Says::Nothing);
 }
 
 #[gpui::test]

@@ -224,6 +224,7 @@ impl Fixture {
             tabs.find(|(about, _)| about.tab == Tab::Terminal)
                 .unwrap()
                 .1
+                .text()
         })
     }
 }

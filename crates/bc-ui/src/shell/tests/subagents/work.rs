@@ -101,7 +101,7 @@ impl Fixture {
         let thread = thread.unwrap();
         [subagents::ABOUT, subagents::BACKGROUND].map(|about| {
             let says = thread.read_with(cx, |t, cx| (about.says)(t, self.store.read(cx)));
-            says.map(|says| says.to_string())
+            says.text().map(|says| says.to_string())
         })
     }
 }
@@ -120,22 +120,34 @@ fn subagents_and_other_work_have_a_tab_each(cx: &mut TestAppContext) {
     let agents = [agent(2000, 0, DONE), agent(2001, 0, RUNS)];
     let both = [&agents[..], &jobs[..]].concat();
     let (some, more) = (&[2001, 2000][..], &[2003, 2004, 2002][..]);
-    for (all, says, rows) in [
-        (&agents[..], [Some("1 running"), None], [some, &[]]),
-        (&jobs[..], [None, Some("2 running")], [&[], more]),
+    // What is over has no count. A subagent that is over still has a button, and other work has none.
+    for (all, says, buttons, rows) in [
+        (
+            &agents[..],
+            [Some("1 running"), None],
+            [true, false],
+            [some, &[]],
+        ),
+        (
+            &jobs[..],
+            [None, Some("2 running")],
+            [false, true],
+            [&[], more],
+        ),
         (
             &both[..],
             [Some("1 running"), Some("2 running")],
+            [true, true],
             [some, more],
         ),
-        (&jobs[..1], [None, Some("1")], [&[], &[2002]]),
-        (&[], [None, None], [&[], &[]]),
+        (&agents[..1], [None, None], [true, false], [&[2000], &[]]),
+        (&jobs[..1], [None, None], [false, false], [&[], &[2002]]),
+        (&[], [None, None], [false, false], [&[], &[]]),
     ] {
         let (app, cx) = open(cx, WIDE, all);
         assert_eq!(app.says(cx).each_ref().map(Option::as_deref), says);
-        let buttons = ["show Subagents", "show Background"];
-        let shown = buttons.map(|name| place(cx, name).is_some());
-        assert_eq!(shown, says.map(|says| says.is_some()));
+        let shown = ["show Subagents", "show Background"].map(|name| place(cx, name).is_some());
+        assert_eq!(shown, buttons);
         let tabs = [
             (super::KEY, Tab::Subagents, ALONE),
             (KEY, Tab::Background, NOTHING),

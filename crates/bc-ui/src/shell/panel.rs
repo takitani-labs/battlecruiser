@@ -1,6 +1,6 @@
 use super::*;
 use crate::panel::subagents::Subagents;
-use crate::panel::{About, Tab};
+use crate::panel::{About, Says, Tab};
 use crate::theme::{HEIGHT, SIDEBAR};
 use bc_proto::ItemId;
 use gpui::{DragMoveEvent, EmptyView, Pixels, SharedString, Stateful, canvas};
@@ -228,12 +228,10 @@ impl Shell {
     }
 
     pub(super) fn tab_buttons(&self, cx: &Context<Self>) -> impl Iterator<Item = Stateful<Div>> {
-        let some = |(about, says): &(&About, Option<SharedString>)| {
-            let empty = says.is_none();
-            !(empty && matches!(about.tab, Tab::Subagents | Tab::Background | Tab::Pictures))
-        };
-        self.panel.tabs().filter(some).map(move |(about, says)| {
-            self.tab_button("show", about, says, false, cx)
+        let tabs = self.panel.tabs();
+        let tabs = tabs.filter(|(_, says)| *says != Says::Nothing);
+        tabs.map(move |(about, says)| {
+            self.tab_button("show", about, says.text(), false, cx)
                 .on_click(cx.listener(move |s, _, window, cx| {
                     if s.panel.tab() == Some(about.tab) {
                         s.close_panel(window, cx);
@@ -252,7 +250,7 @@ impl Shell {
         let p = cx.palette();
         let tabs = self.panel.tabs().map(|(about, says)| {
             let named = names || about.tab == shown.tab;
-            let says = says.filter(|_| room >= px(FIRST));
+            let says = says.text().filter(|_| room >= px(FIRST));
             self.tab_button("tab", about, says, named, cx)
                 .on_click(cx.listener(move |s, _, window, cx| s.open_tab(about.tab, window, cx)))
         });
