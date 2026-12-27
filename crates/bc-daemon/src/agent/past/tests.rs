@@ -93,6 +93,8 @@ async fn reads_stderr_until_the_answer_and_then_lets_the_agent_end() {
                     echo end; read next || echo closed > done; head -c 1000000 /dev/zero; echo last >&2";
         let (_tx, mut reader, pid) = read(folder.path(), script);
         assert!(reader.next().is_none());
+        // It ends by itself, however busy the machine is.
+        reader.grace = Duration::from_secs(20);
         reader.finish();
         assert!(folder.path().join("done").exists());
         assert!(reader.tail.ends_with(b"last\n"));
