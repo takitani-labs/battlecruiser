@@ -23,6 +23,8 @@ pub(crate) struct Agent {
     /// In the home when somebody signed in: one of these files, or a folder with something in it.
     pub signed_in: &'static [&'static str],
     pub login: &'static str,
+    /// That opens the browser and needs no terminal.
+    pub browser: bool,
     /// The mode of a session that asks for nothing, where no argument says so.
     pub mode: Option<&'static str>,
     /// A session offers the efforts of the model that it runs on.
@@ -98,6 +100,7 @@ pub(crate) static ALL: [Agent; 6] = [
         homes: Some(("KIMI_CODE_HOME", ".kimi-code-profiles")),
         signed_in: &["credentials"],
         login: "kimi login",
+        browser: true,
         // Its "yolo" still asks about what it finds dangerous.
         mode: Some("auto"),
         efforts: true,
@@ -133,6 +136,7 @@ pub(crate) static ALL: [Agent; 6] = [
         homes: None,
         signed_in: &["auth.json"],
         login: "grok login",
+        browser: true,
         mode: None,
         efforts: false,
         excerpts: true,
@@ -187,6 +191,7 @@ pub(crate) static ALL: [Agent; 6] = [
             "../../.config/antigravity/credential-user-scope",
         ],
         login: "agy login",
+        browser: true,
         mode: None,
         efforts: true,
         excerpts: false,
@@ -230,6 +235,7 @@ pub(crate) static ALL: [Agent; 6] = [
         homes: None,
         signed_in: &["oauth_creds.json"],
         login: "gemini",
+        browser: false,
         mode: None,
         efforts: false,
         excerpts: false,
@@ -278,6 +284,7 @@ pub(crate) static ALL: [Agent; 6] = [
         homes: None,
         signed_in: &["auth.json"],
         login: "opencode auth login",
+        browser: false,
         mode: None,
         efforts: true,
         excerpts: false,
@@ -313,6 +320,7 @@ pub(crate) static ALL: [Agent; 6] = [
         homes: None,
         signed_in: &["auth.json"],
         login: "muse login",
+        browser: false,
         mode: Some("allowAll"),
         efforts: false,
         excerpts: false,

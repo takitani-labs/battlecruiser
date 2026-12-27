@@ -278,6 +278,7 @@ fn account(id: i64, agent: &str) -> Account {
         engine: agent.to_lowercase(),
         agent: agent.into(),
         shares: true,
+        signs_in: true,
         used: Some(true),
         present: true,
         models: vec![],

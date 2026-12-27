@@ -23,6 +23,7 @@ fn world() -> Shell {
             engine: agent.to_lowercase(),
             agent: agent.into(),
             shares: ["Claude", "Codex"].contains(&agent),
+            signs_in: true,
             name: name.into(),
             ..any.clone()
         })

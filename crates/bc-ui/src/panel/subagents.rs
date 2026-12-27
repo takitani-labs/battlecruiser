@@ -263,6 +263,7 @@ impl Subagents {
             }
             // Nobody writes to a subagent, and it runs on the account of its thread.
             TranscriptEvent::PickAccount
+            | TranscriptEvent::SignIn(_)
             | TranscriptEvent::TakeBack(_)
             | TranscriptEvent::Pending(..) => {}
         });

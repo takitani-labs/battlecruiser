@@ -6,7 +6,7 @@ use crate::output::Outputs;
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
-use crate::{agent, db, folders, phone, recent, sessions, socket};
+use crate::{agent, db, folders, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
@@ -70,6 +70,7 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
                 engine: key.0,
                 agent: engine.title().into(),
                 shares: engine.shares(),
+                signs_in: engine.sign_in().is_some(),
                 name: found.name,
                 home: key.1,
                 present: true,
@@ -123,6 +124,7 @@ pub async fn serve(
         tick: false,
         phones_at,
         phones: None,
+        sign_ins: HashMap::new(),
     };
     let (ready, init) = oneshot::channel();
     let (done, finished) = oneshot::channel();
@@ -208,13 +210,21 @@ struct Hub {
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
+    /// They end when nobody holds the other end of the channel.
+    sign_ins: HashMap<AccountId, (oneshot::Sender<()>, JoinHandle<()>)>,
 }
 
 /// Also when it fails. The connections close after that.
 impl Drop for Hub {
     fn drop(&mut self) {
+        let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
+        let sign_ins: Vec<_> = sign_ins.collect();
         self.terminals.stop();
         self.terminals.wait();
+        let until = Instant::now() + 2 * sign_in::GRACE;
+        while !sign_ins.iter().all(JoinHandle::is_finished) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -363,6 +373,22 @@ impl Hub {
                 let found = person().map(|person| recent::recent(&person, &homes));
                 Ok(Reply::Recent(found.unwrap_or_default()))
             }),
+            Out::SignIn(token, account) => {
+                let id = account.id;
+                let before = self.sign_ins.remove(&id);
+                let (stop, stopped) = oneshot::channel();
+                let (engines, tx) = (self.engines.clone(), self.tx.clone());
+                let task = self.rt.spawn(async move {
+                    // Two at a time would want the same port.
+                    if let Some((stop, before)) = before {
+                        drop(stop);
+                        let _ = before.await;
+                    }
+                    let answer = sign_in::run(engines, account, stopped).await;
+                    let _ = tx.send(Input::SignedIn(token, answer).into()).await;
+                });
+                self.sign_ins.insert(id, (stop, task));
+            }
             Out::Sessions(token, accounts, taken) => {
                 let engines = self.engines.clone();
                 self.answer(token, move || {

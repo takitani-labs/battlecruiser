@@ -531,3 +531,21 @@ fn a_removed_picture_warns_once_and_never_supplies_an_error_hint() {
         }))]
     );
 }
+
+#[test]
+fn a_login_that_ran_out_is_no_other_error() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    let id = message(w, 1);
+    line(w, lifecycle(id, "started"));
+    let words = "Failed to authenticate: this login reached its time limit and cannot be renewed.";
+    let said = json!({"type":"assistant","is_api_error_message":true,"error":"authentication_failed",
+        "message":{"model":"<synthetic>","content":[{"type":"text","text":words}]}});
+    assert!(line(w, said).is_empty());
+    let end = json!({"type":"result","subtype":"success","is_error":true,"api_error_status":null,"result":words});
+    let events = line(w, end);
+    let [Event::TurnEnded(Outcome::Failed(Failure::SignedOut { command }))] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert!(command.ends_with("claude auth login"));
+}

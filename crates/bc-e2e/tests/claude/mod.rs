@@ -1,6 +1,7 @@
 use super::support::*;
 use bc_proto::*;
 use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt as _;
 use std::{fs, process::Command};
 
 pub const CLAUDE: &str = env!("CARGO_BIN_EXE_fake-claude");
@@ -301,6 +302,66 @@ fn missing_login_names_the_right_account() {
     );
     assert_eq!(shell(&mut w).threads[0].state, State::Failed);
     home.stop(true);
+}
+
+#[test]
+fn an_account_is_signed_in_to_by_its_own_agent() {
+    let mut home = accounts("signed_out", "signed_out");
+    // It ends without the program that it started.
+    let launcher = home.path("launcher");
+    fs::write(
+        &launcher,
+        format!("#!/bin/sh\n'{CLAUDE}' \"$@\"\nexit $?\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut cmd = home.command();
+    cmd.env("BATTLECRUISER_CLAUDE", launcher);
+    let mut w = home.spawn(cmd);
+    let accounts = shell(&mut w).accounts;
+    let [work, other] = [WORK, SECOND].map(|path| {
+        let at = home.path(path);
+        let found = accounts.iter().find(|a| at == *a.home).unwrap();
+        assert!(found.signs_in);
+        found.id
+    });
+    let sign_in = |account| Call::SignIn { account };
+    let message = |answer: Result<Reply, CallError>| answer.unwrap_err().message;
+
+    home.write(&format!("{WORK}/login"), "");
+    assert_eq!(w.result(sign_in(work)), Ok(Reply::Done));
+    assert!(!home.path(SECOND).join("login.pid").exists());
+    home.write(&format!("{WORK}/login"), "Login failed: no network");
+    assert_eq!(message(w.result(sign_in(work))), "Login failed: no network");
+    w.call(Call::Choose {
+        accounts: vec![(other, false)],
+        search: false,
+    });
+    assert_eq!(message(w.result(sign_in(other))), "Not found.");
+    assert!(!home.path(SECOND).join("login.pid").exists());
+
+    // The second time takes the place of the first, which another window began.
+    home.write(&format!("{WORK}/login"), "waits");
+    fs::remove_file(home.path(WORK).join("login.pid")).unwrap();
+    let waits = |home: &Home, before: i32| {
+        until(WAIT, || {
+            let pid = fs::read_to_string(home.path(WORK).join("login.pid")).ok()?;
+            pid.parse().ok().filter(|pid| *pid != before)
+        })
+    };
+    let mut first = home.window();
+    first.request(sign_in(work));
+    let begun = waits(&home, 0);
+    w.request(sign_in(work));
+    let ServerMsg::Reply { result, .. } = first.message() else {
+        panic!()
+    };
+    assert_eq!(result.unwrap_err().code, ErrorCode::Gone);
+    let again = waits(&home, begun);
+    until(WAIT, || gone(begun).then_some(()));
+    assert!(!gone(again));
+    home.stop(true);
+    until(WAIT, || gone(again).then_some(()));
 }
 
 #[test]

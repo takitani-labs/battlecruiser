@@ -395,3 +395,21 @@ fn each_account_of_kimi_has_its_own_home_and_sign_in() {
         );
     }
 }
+
+#[test]
+fn the_agents_that_open_a_page_can_sign_in_without_a_terminal() {
+    let all = bc_engine_acp::engines();
+    let words: Vec<_> = all.iter().map(|e| (e.name(), e.sign_in())).collect();
+    let login = || Some(vec!["login"]);
+    assert_eq!(
+        words,
+        [
+            ("kimi", login()),
+            ("grok", login()),
+            ("antigravity", login()),
+            ("gemini", None),
+            ("opencode", None),
+            ("muse", None),
+        ]
+    );
+}

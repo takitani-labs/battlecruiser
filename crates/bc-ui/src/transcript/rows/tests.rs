@@ -782,3 +782,100 @@ fn a_call_is_unfolded_out_of_its_turn_and_its_group() {
             .any(|row| row.key == Key::Call(t.page.items[1].id))
     );
 }
+
+#[test]
+fn a_card_says_how_far_the_sign_in_is() {
+    let mut t = transcript("u");
+    t.page.turns[0].end = Some(End {
+        at: 1000,
+        outcome: Outcome::Failed(bc_proto::Failure::SignedOut {
+            command: "login".into(),
+        }),
+    });
+    let account = t.page.turns[0].account.unwrap();
+    let mut m = Model::default();
+    let ready = Some((account, false));
+    let continues = "send Continue. The agent has your message already.";
+    for (state, says, button, offers) in [
+        (
+            SignIn::InTerminal,
+            "Run this in a terminal, then ",
+            None,
+            true,
+        ),
+        (
+            SignIn::Here,
+            "Sign in, or run this in a terminal, then ",
+            ready,
+            true,
+        ),
+        (
+            SignIn::Waiting,
+            "Go on in your browser. If no page opened there, run this in a terminal, then ",
+            Some((account, true)),
+            true,
+        ),
+        (
+            SignIn::Failed("No network.".into()),
+            "The sign-in failed: No network.\nSign in, or run this in a terminal, then ",
+            ready,
+            true,
+        ),
+        (
+            SignIn::Done(2000),
+            "You signed in after that. Now ",
+            None,
+            false,
+        ),
+        // It ran out again.
+        (
+            SignIn::Done(999),
+            "Sign in, or run this in a terminal, then ",
+            ready,
+            true,
+        ),
+    ] {
+        m.sign_ins.insert(account, state);
+        let rows = build(&mut m, &t);
+        let Some(Row {
+            kind:
+                Kind::Failure {
+                    text,
+                    choose,
+                    command,
+                    sign_in,
+                    ..
+                },
+            ..
+        }) = rows.last()
+        else {
+            panic!()
+        };
+        let (title, rest) = text.split_once('\n').unwrap();
+        let rest = rest.strip_suffix("\nlogin").unwrap_or(rest);
+        assert_eq!(rest, format!("{says}{continues}"));
+        assert_eq!(title.ends_with(" was not signed in"), !offers);
+        assert_eq!(
+            (*sign_in, *choose, command.is_some()),
+            (button, offers, offers)
+        );
+    }
+    // One that is over offers nothing.
+    m.sign_ins.insert(account, SignIn::Here);
+    t.page.turns.push(Turn {
+        id: TurnId(20),
+        end: None,
+        ..t.page.turns[0].clone()
+    });
+    let rows = build(&mut m, &t);
+    let any = rows.iter().any(|row| {
+        matches!(
+            row.kind,
+            Kind::Failure {
+                sign_in: Some(_),
+                ..
+            }
+        )
+    });
+    assert!(!any);
+}

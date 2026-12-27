@@ -76,6 +76,7 @@ mod tests {
             engine: agent.to_lowercase(),
             agent: agent.into(),
             shares: true,
+            signs_in: true,
             name: name.into(),
             home: String::new(),
             used: Some(true),

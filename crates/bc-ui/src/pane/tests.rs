@@ -64,6 +64,7 @@ pub(super) fn shell() -> Shell {
         engine: "claude".into(),
         agent: "Claude".into(),
         shares: true,
+        signs_in: true,
         used: Some(true),
         present: id != 3,
         models: vec![

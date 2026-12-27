@@ -16,8 +16,9 @@ use crate::theme::{CARD, COLUMN, CONTROL, Palette, Themed as _};
 use crate::widgets::{self, Type as _, icon};
 use bc_proto::PendingState;
 use gpui::{
-    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, ClipboardItem, Context, Div, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 /// How far the title of an agent stands in, and all that belongs to it.
@@ -237,6 +238,7 @@ impl Draw<'_, '_> {
                 last,
                 choose,
                 command,
+                sign_in,
                 ..
             } => {
                 let mut body = div().w_full().min_w_0();
@@ -273,19 +275,24 @@ impl Draw<'_, '_> {
                         .flex_wrap()
                         .gap(px(8.))
                         .mt(px(8.))
-                        .when(command.is_some(), |d| {
-                            d.child(
-                                widgets::button(
-                                    "command",
-                                    "Copy command",
-                                    widgets::Look::Secondary,
-                                    cx,
-                                )
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.activate(key, cx)),
-                                ),
-                            )
-                        })
+                        .children(sign_in.map(|(_, waiting)| {
+                            let (label, look) = match waiting {
+                                true => ("Open the page again", widgets::Look::Secondary),
+                                false => ("Sign in", widgets::Look::Primary),
+                            };
+                            widgets::button("sign-in", label, look, cx)
+                                .debug_selector(|| "sign-in".into())
+                                .on_click(cx.listener(move |this, _, _, cx| this.activate(key, cx)))
+                        }))
+                        .children(command.clone().map(|command| {
+                            let look = widgets::Look::Secondary;
+                            widgets::button("command", "Copy command", look, cx)
+                                .debug_selector(|| "command".into())
+                                .on_click(move |_, _, cx| {
+                                    let command = ClipboardItem::new_string(command.to_string());
+                                    cx.write_to_clipboard(command);
+                                })
+                        }))
                         .child(
                             widgets::button(
                                 "choose",

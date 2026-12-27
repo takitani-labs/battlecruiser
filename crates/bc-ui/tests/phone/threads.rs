@@ -218,6 +218,7 @@ pub fn accounts() -> Value {
         used: Some(true),
         present: true,
         shares: false,
+        signs_in: true,
         models: vec![],
         model: None,
         effort: None,

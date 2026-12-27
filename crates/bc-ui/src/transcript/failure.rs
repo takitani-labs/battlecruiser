@@ -2,6 +2,20 @@ use crate::format::{clock, short_path, took};
 use bc_proto::{Failure, Millis};
 use gpui::SharedString;
 
+/// How somebody who is signed out of an account can sign in.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum SignIn {
+    /// Not from here.
+    #[default]
+    InTerminal,
+    Here,
+    /// The browser has the page.
+    Waiting,
+    Failed(String),
+    /// It worked, at that time.
+    Done(Millis),
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Explanation {
     pub title: String,
@@ -10,6 +24,7 @@ pub struct Explanation {
     pub limit: bool,
     pub choose: bool,
     pub command: Option<SharedString>,
+    pub sign_in: bool,
 }
 
 /// Only the account with this name goes on with the conversation for sure.
@@ -20,6 +35,7 @@ pub fn elsewhere(had: &str) -> String {
 /// `had` is the account that had the conversation, if it is not this one.
 pub fn explain(
     failure: &Failure,
+    sign_in: &SignIn,
     [agent, name, had]: [&str; 3],
     elapsed: Millis,
     now: Millis,
@@ -28,6 +44,7 @@ pub fn explain(
 ) -> Explanation {
     let mut detail = String::new();
     let mut copy = None;
+    let done = matches!(failure, Failure::SignedOut { .. }) && matches!(sign_in, SignIn::Done(_));
     let (title, text) = match failure {
         Failure::NoProgram { path } => (
             format!("{agent} was not found"),
@@ -41,21 +58,40 @@ pub fn explain(
             "You can read this thread. Put the folder back to go on.".into(),
         ),
         Failure::SignedOut { command } => {
-            detail.clone_from(command);
-            if last {
-                copy = Some(command.into());
+            let then = if told {
+                format!("send Continue. {agent} has your message already.")
+            } else {
+                "send your message again.".into()
+            };
+            if done {
+                (
+                    format!("{name} was not signed in"),
+                    format!("You signed in after that. Now {then}"),
+                )
+            } else {
+                detail.clone_from(command);
+                if last {
+                    copy = Some(command.into());
+                }
+                let how = match sign_in {
+                    SignIn::Waiting => {
+                        "Go on in your browser. If no page opened there, run this in a terminal"
+                    }
+                    SignIn::Here | SignIn::Failed(_) if told => {
+                        "Sign in, or run this in a terminal"
+                    }
+                    SignIn::Here | SignIn::Failed(_) => {
+                        "If you are online, sign in, or run this in a terminal"
+                    }
+                    _ if told => "Run this in a terminal",
+                    _ => "If you are online, run this in a terminal",
+                };
+                let mut text = format!("{how}, then {then}");
+                if let SignIn::Failed(why) = sign_in {
+                    text = format!("The sign-in failed: {why}\n{text}");
+                }
+                (format!("{name} is not signed in"), text)
             }
-            (
-                format!("{name} is not signed in"),
-                if told {
-                    format!(
-                        "Run this in a terminal, then send Continue. {agent} has your message already."
-                    )
-                } else {
-                    "If you are online, run this in a terminal, then send your message again."
-                        .into()
-                },
-            )
         }
         Failure::Limit { name: limit, until } => (
             format!("{name} reached its {limit}"),
@@ -116,9 +152,11 @@ pub fn explain(
         title,
         text,
         detail,
+        sign_in: copy.is_some() && *sign_in != SignIn::InTerminal,
         command: copy,
         limit: matches!(failure, Failure::Limit { .. }),
         choose: last
+            && !done
             && matches!(
                 failure,
                 Failure::NoSession | Failure::SignedOut { .. } | Failure::Limit { .. }

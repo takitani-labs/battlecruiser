@@ -365,6 +365,12 @@ fn calls() -> Vec<(Call, bool)> {
             false,
         ),
         (Call::LookForAccounts, false),
+        (
+            Call::SignIn {
+                account: AccountId(1),
+            },
+            false,
+        ),
         (Call::AddProject { path }, false),
         (Call::RemoveProject { project }, false),
         (Call::Sessions, false),

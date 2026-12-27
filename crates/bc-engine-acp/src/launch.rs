@@ -69,6 +69,11 @@ impl Engine for Acp {
         Ok(Box::new(serde_json::from_value::<Wire>(saved)?))
     }
 
+    fn sign_in(&self) -> Option<Vec<&'static str>> {
+        let words = self.0.login.split(' ').skip(1);
+        self.0.browser.then(|| words.collect())
+    }
+
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
         let agent = self.0;
         let person = var(&spec.env, "HOME").map(Path::new);

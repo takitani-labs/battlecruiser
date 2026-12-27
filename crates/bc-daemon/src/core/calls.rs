@@ -223,6 +223,14 @@ impl Core {
                 self.out.push(Out::Scan(self.homes()?));
                 Ok(Reply::Done)
             }
+            Call::SignIn { account } => match db::account(&self.db, account)? {
+                // Also when it is gone: to be signed out can look like that.
+                Some(account) if account.used == Some(true) && account.signs_in => {
+                    self.out.push(Out::SignIn(token, account));
+                    return Ok(());
+                }
+                _ => Err(error(ErrorCode::NotFound)),
+            },
             Call::Open { thread } => match self.transcript(thread)? {
                 Some(mut value) => {
                     if self.is_phone(token.0) {

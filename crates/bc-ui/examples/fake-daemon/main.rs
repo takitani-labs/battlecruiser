@@ -45,6 +45,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 struct World {
     search: Option<bool>,
     accounts: Vec<Account>,
+    /// Somebody tried to.
+    signed_in: BTreeSet<AccountId>,
     projects: Vec<Project>,
     threads: HashMap<ThreadId, Thread>,
     transcripts: HashMap<ThreadId, Transcript>,
@@ -224,6 +226,7 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 let (world, send) = (world.clone(), send.clone());
                 let pause = match &call {
                     Call::Sessions | Call::Continue { .. } => lock(&world).past.takes,
+                    Call::SignIn { .. } => Duration::from_secs(4),
                     _ => changes::pause(&call),
                 };
                 let work = move || {
@@ -283,6 +286,14 @@ impl World {
                 }))
             }
             Call::LookForAccounts => Ok(Reply::Done),
+            // The first time nobody goes on in the browser.
+            Call::SignIn { account } => match self.signed_in.insert(account) {
+                true => Err(error(
+                    ErrorCode::Internal,
+                    "Nobody finished it in the browser.",
+                )),
+                false => Ok(Reply::Done),
+            },
             Call::Choose { accounts, search } => {
                 let mut choices: HashMap<_, _> = accounts.into_iter().collect();
                 let changes: Vec<_> = self

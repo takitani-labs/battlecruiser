@@ -16,7 +16,7 @@ mod update;
 
 pub(crate) use document::chunks;
 pub(crate) use draw::{NUMBER, SIGN, colours, visible_line};
-pub(crate) use failure::elsewhere;
+pub(crate) use failure::{SignIn, elsewhere};
 pub(crate) use selection::word;
 
 use crate::format::now;
@@ -25,7 +25,7 @@ use crate::previews::{Previews, View};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
 use crate::theme::{COLUMN, LOW, Themed as _};
 use crate::widgets::{self, Focusable as _, Type as _};
-use bc_proto::{Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
+use bc_proto::{AccountId, Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, FollowMode, InteractiveElement as _,
     IntoElement, ListAlignment, ListState, MouseButton, ParentElement as _, Pixels, Render,
@@ -90,6 +90,8 @@ struct Opened {
 pub enum TranscriptEvent {
     /// A failure offers another account.
     PickAccount,
+    /// Another one offers to sign in to this one.
+    SignIn(AccountId),
     /// The message goes back into the composer.
     TakeBack(RequestId),
     /// One of those that this item has.
@@ -235,6 +237,7 @@ impl Transcript {
         self.model.names = accounts
             .map(|a| (a.id, (store.label(a), a.agent.clone())))
             .collect();
+        self.model.sign_ins = store.accounts().map(|a| (a.id, store.sign_in(a))).collect();
     }
 
     fn thread_info(&mut self, cx: &App) {

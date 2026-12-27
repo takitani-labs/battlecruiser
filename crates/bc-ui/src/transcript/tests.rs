@@ -183,6 +183,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
                 }
                 TranscriptEvent::TakeBack(request) => request.to_string(),
                 TranscriptEvent::PickAccount => "pick".into(),
+                TranscriptEvent::SignIn(id) => format!("sign in to {}", id.0),
                 TranscriptEvent::Subagent(id) => format!("subagent {}", id.0),
                 TranscriptEvent::Leave => "leave".into(),
             })

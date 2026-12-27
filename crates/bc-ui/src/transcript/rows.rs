@@ -2,7 +2,7 @@ mod folds;
 
 use super::body::{self, Body};
 use super::document::{Document, Segment, chunks};
-use super::failure::explain;
+use super::failure::{SignIn, explain};
 use crate::format::{count, counted, tokens, took};
 use bc_proto::*;
 use gpui::SharedString;
@@ -101,6 +101,8 @@ pub enum Kind {
         last: bool,
         choose: bool,
         command: Option<SharedString>,
+        /// A button signs in to this account, and whether the browser has the page already.
+        sign_in: Option<(AccountId, bool)>,
         continued: bool,
     },
 }
@@ -191,6 +193,7 @@ pub struct Model {
     pub bodies: HashMap<PartId, (Part, Option<Result<Body, String>>)>,
     /// What each account is called, and its agent.
     pub names: HashMap<AccountId, (String, String)>,
+    pub sign_ins: HashMap<AccountId, SignIn>,
     /// The accounts that had a conversation here last.
     pub sessions: Vec<AccountId>,
     pub multiple: bool,

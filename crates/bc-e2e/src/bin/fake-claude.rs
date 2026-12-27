@@ -1,6 +1,8 @@
 //! Replays the recording that the account's file "fixture" names. Writes how it was started to "launch.json" and
 //! every line it was told to "told.ndjson". Output that the recording has in files is in the folder that the account's
 //! file "tasks" names. No program ends while the account has a file "runs".
+//! To sign in works when the account's file "login" is empty. It waits while that says "waits", and fails with any other
+//! words.
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json, value::RawValue};
 use std::collections::HashMap;
@@ -10,11 +12,29 @@ use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs};
 
+fn sign_in(account: &Path) -> Result<ExitCode> {
+    fs::write(account.join("login.pid"), std::process::id().to_string())?;
+    println!("Opening browser to sign in…");
+    loop {
+        match fs::read_to_string(account.join("login"))?.trim() {
+            "" => return Ok(ExitCode::SUCCESS),
+            "waits" => std::thread::sleep(Duration::from_millis(1)),
+            why => {
+                eprintln!("\x1b[31m{why}\x1b[0m\n");
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    }
+}
+
 fn main() -> Result<ExitCode> {
     let account = env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|p| Path::new(&p).join(".claude")))
         .context("missing test account")?;
+    if env::args().skip(1).eq(["auth", "login"]) {
+        return sign_in(&account);
+    }
     let name = fs::read_to_string(account.join("fixture"))?;
     let name = name.trim();
     ensure!(

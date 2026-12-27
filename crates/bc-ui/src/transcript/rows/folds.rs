@@ -154,8 +154,15 @@ impl Model {
                 let mut others = (self.sessions.iter()).filter(|id| Some(**id) != turn.account);
                 let had = others.find(|id| self.agent(**id) == agent);
                 let had = had.map_or("Another account", |id| self.name(*id));
+                let sign_in = turn.account.and_then(|id| self.sign_ins.get(&id));
+                let sign_in = match sign_in {
+                    // It ran out again since.
+                    Some(SignIn::Done(at)) if *at < end.at => &SignIn::Here,
+                    other => other.unwrap_or(&SignIn::InTerminal),
+                };
                 let info = explain(
                     failure,
+                    sign_in,
                     [agent, name, had],
                     end.at.saturating_sub(turn.at),
                     now,
@@ -196,6 +203,10 @@ impl Model {
                             last,
                             choose: info.choose && last,
                             command: info.command.clone(),
+                            sign_in: turn
+                                .account
+                                .filter(|_| info.sign_in)
+                                .map(|id| (id, matches!(sign_in, SignIn::Waiting))),
                             continued,
                         },
                     });

@@ -16,6 +16,10 @@ pub enum Call {
     },
     /// `Done` at once. Changes follow as `Account`.
     LookForAccounts,
+    /// `Done` once the person has signed in to it in the browser, which can take minutes. Otherwise the message says
+    /// why not. The same call again opens the page again: the one before it gets `Gone`. Only with
+    /// `Account::signs_in`.
+    SignIn { account: AccountId },
 
     /// `Opened` with the newest turns, then every `Change`, `Append`, `Subagents` and `Albums` of the thread, until
     /// `Close`.

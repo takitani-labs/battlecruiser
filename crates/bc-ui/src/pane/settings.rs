@@ -3,7 +3,7 @@ use crate::format::{clock, counted};
 use crate::names::logo;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::Store;
-use bc_proto::{Account, Call, Config, Failure, Model, Outcome, Place, Reply, State};
+use bc_proto::{Account, AccountId, Call, Config, Failure, Model, Outcome, Place, Reply, State};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::time::Duration;
 
@@ -456,10 +456,9 @@ impl Pane {
         }
         let previous = self.config(cx).and_then(|c| store.account(c.account));
         let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
+        let told = self.told(cx);
         let fallback = normalize(&mut config, account, &store.label(account), previous)
             .map(|text| (config.clone(), turn.map(|t| t.id), text));
-        let items = self.conversation(cx).map(|t| &t.page.items);
-        let told = items.and_then(|i| i.last()).map(|i| i.id.0) > turn.map(|t| t.id.0);
         let failed = match turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome) {
             Some(Outcome::Failed(Failure::Limit { .. })) => true,
             // A sign-in can fail before the agent has the message.
@@ -494,13 +493,8 @@ impl Pane {
                 match result {
                     Ok(Reply::Done) => {
                         local.fallback = fallback;
-                        if resume
-                            && local.draft.loaded
-                            && local.draft.text.len() == 0
-                            && local.draft.tiles.is_empty()
-                            && !local.draft.locked()
-                        {
-                            this.return_text(place, "Continue.", window, cx);
+                        if resume {
+                            this.offer_to_continue(place, window, cx);
                         }
                         if send
                             && this.place() == Some(place)
@@ -523,6 +517,43 @@ impl Pane {
             });
         })
         .detach();
+    }
+
+    /// The agent has the message that began the last turn.
+    fn told(&self, cx: &App) -> bool {
+        self.conversation(cx).is_some_and(|t| {
+            let turn = t.page.turns.last().map(|t| t.id.0);
+            t.page.items.last().map(|i| i.id.0) > turn
+        })
+    }
+
+    /// Unless the person wrote something else.
+    fn offer_to_continue(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = &self.local.entry(place).or_default().draft;
+        if draft.loaded && draft.text.len() == 0 && draft.tiles.is_empty() && !draft.locked() {
+            self.return_text(place, "Continue.", window, cx);
+        }
+    }
+
+    pub(super) fn signed_in(
+        &mut self,
+        account: AccountId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
+        let waits = turn.is_some_and(|turn| {
+            let outcome = turn.end.as_ref().map(|end| &end.outcome);
+            turn.account == Some(account)
+                && matches!(outcome, Some(Outcome::Failed(Failure::SignedOut { .. })))
+        });
+        if let Some(place) = self.place()
+            && waits
+            && self.told(cx)
+            && self.config(cx).is_some_and(|c| c.account == account)
+        {
+            self.offer_to_continue(place, window, cx);
+        }
     }
 }
 

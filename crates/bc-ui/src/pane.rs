@@ -170,6 +170,12 @@ impl Pane {
                     TranscriptEvent::Subagent(id) => cx.emit(PaneEvent::Subagent(*id)),
                     TranscriptEvent::Leave => this.focus_composer(window, cx),
                     TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
+                    TranscriptEvent::SignIn(account) => {
+                        this.store
+                            .update(cx, |store, cx| store.start_sign_in(*account, cx));
+                        // Now, and not when it is done: the person can be typing anywhere then.
+                        this.focus_composer(window, cx);
+                    }
                     TranscriptEvent::TakeBack(request) => {
                         if let Some(Showing::Thread(thread)) = this.showing
                             && let Some(t) = this.conversation(cx)
@@ -504,6 +510,9 @@ impl Pane {
         }
         if *event == StoreEvent::Accounts {
             self.refresh_picker(window, cx);
+        }
+        if let StoreEvent::SignedIn(account) = event {
+            self.signed_in(*account, window, cx);
         }
         self.refresh(window, cx);
     }

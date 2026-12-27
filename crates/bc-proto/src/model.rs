@@ -31,6 +31,9 @@ pub struct Account {
     /// It can go on with a conversation that another account of the agent had.
     #[serde(default)]
     pub shares: bool,
+    /// `Call::SignIn` works. Other agents need a terminal for it.
+    #[serde(default)]
+    pub signs_in: bool,
     pub name: String,
     pub home: String,
     /// The home directory is still there.

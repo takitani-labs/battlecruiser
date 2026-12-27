@@ -1,12 +1,14 @@
 //! What the window knows, as the daemon last said it. Views read it here and ask for changes with `call`.
 
+use crate::format::now;
 use crate::link::{self, Daemon, Down, Event};
 use crate::names;
 use crate::output::Output;
+use crate::transcript::SignIn;
 use bc_proto::{
-    Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Draft, Follow, Page,
-    PhoneCall, Phones, Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell, Subagent,
-    Subagents, Thread, ThreadId, Transcript, encode,
+    Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Draft, ErrorCode,
+    Follow, Page, PhoneCall, Phones, Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell,
+    Subagent, Subagents, Thread, ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -24,6 +26,8 @@ pub struct Store {
     /// The first snapshot is here. Losing the connection keeps what it said.
     known: bool,
     accounts: BTreeMap<AccountId, Account>,
+    /// What this window began. Without its task nobody hears the answer.
+    sign_ins: HashMap<AccountId, (SignIn, Option<Task<()>>)>,
     search: Option<bool>,
     projects: BTreeMap<ProjectId, Project>,
     tints: HashMap<ProjectId, usize>,
@@ -65,6 +69,8 @@ pub enum Link {
 pub(crate) enum StoreEvent {
     Link,
     Accounts,
+    /// The person did that from this window.
+    SignedIn(AccountId),
     Projects,
     Threads,
     Programs,
@@ -160,6 +166,7 @@ impl Store {
             link: Link::Connecting,
             known: false,
             accounts: BTreeMap::new(),
+            sign_ins: HashMap::new(),
             projects: BTreeMap::new(),
             tints: HashMap::new(),
             several: false,
@@ -215,6 +222,40 @@ impl Store {
 
     pub(crate) fn account(&self, id: AccountId) -> Option<&Account> {
         self.accounts.get(&id)
+    }
+
+    pub(crate) fn sign_in(&self, account: &Account) -> SignIn {
+        if account.used != Some(true) || !account.signs_in {
+            return SignIn::InTerminal;
+        }
+        let begun = self.sign_ins.get(&account.id);
+        begun.map_or(SignIn::Here, |(state, _)| state.clone())
+    }
+
+    /// Opens the page in the browser, also when it was open before. `StoreEvent::Accounts` says when something changed.
+    pub(crate) fn start_sign_in(&mut self, account: AccountId, cx: &mut Context<Self>) {
+        let answer = self.call(Call::SignIn { account });
+        let task = cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                let state = match answer {
+                    Ok(_) => SignIn::Done(now()),
+                    // Another window began it again.
+                    Err(CallFailed::Refused(error)) if error.code == ErrorCode::Gone => {
+                        SignIn::Here
+                    }
+                    Err(error) => SignIn::Failed(error.to_string()),
+                };
+                let done = matches!(state, SignIn::Done(_));
+                this.sign_ins.insert(account, (state, None));
+                cx.emit(StoreEvent::Accounts);
+                if done {
+                    cx.emit(StoreEvent::SignedIn(account));
+                }
+            });
+        });
+        self.sign_ins.insert(account, (SignIn::Waiting, Some(task)));
+        cx.emit(StoreEvent::Accounts);
     }
 
     pub fn projects(&self) -> impl Iterator<Item = &Project> {

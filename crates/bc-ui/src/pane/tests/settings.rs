@@ -1,5 +1,6 @@
 use super::*;
-use bc_proto::{End, Failure, Outcome};
+use crate::transcript::SignIn;
+use bc_proto::{AccountId, End, Failure, Outcome};
 
 #[gpui::test]
 fn chip_click_and_escape_close_the_menu(cx: &mut TestAppContext) {
@@ -720,4 +721,98 @@ fn a_new_thread_skips_unused_defaults_and_an_unused_last_account(cx: &mut TestAp
     );
     ui.keys("ctrl-shift-a");
     assert!(ui.cx.debug_bounds("choose accounts").is_some());
+}
+
+fn signed_out(at: bc_proto::Millis) -> bc_proto::Transcript {
+    let mut t = running(Default::default());
+    t.page.items.push(bc_proto::Item {
+        id: bc_proto::ItemId(5),
+        turn: Some(t.page.turns[0].id),
+        at,
+        ended: None,
+        status: bc_proto::Status::Done,
+        content: bc_proto::Content::User("go".into()),
+        parts: vec![],
+    });
+    t.page.turns[0].end = Some(End {
+        at,
+        outcome: Outcome::Failed(Failure::SignedOut {
+            command: "claude auth login".into(),
+        }),
+    });
+    t
+}
+
+/// A frame that keeps the transcript of the one before does not say where its buttons are.
+fn has(ui: &mut Ui, button: &'static str) -> bool {
+    ui.cx.update(|window, _| window.refresh());
+    ui.cx.run_until_parked();
+    ui.cx.debug_bounds(button).is_some()
+}
+
+fn press(ui: &mut Ui, button: &'static str) {
+    assert!(has(ui, button));
+    ui.click(button);
+}
+
+#[gpui::test]
+fn signing_in_from_the_card_leaves_the_thread_ready_to_go_on(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, signed_out(now()));
+    let account = AccountId(1);
+    press(&mut ui, "sign-in");
+    let (first, call) = ui.next();
+    assert_eq!(call, Call::SignIn { account });
+    // The page was closed: the same button opens it again, and the first call says that it was replaced.
+    press(&mut ui, "sign-in");
+    let (second, call) = ui.next();
+    assert_eq!(call, Call::SignIn { account });
+    ui.error(first, ErrorCode::Gone);
+    let state = |ui: &mut Ui| {
+        ui.update(|p, _, cx| {
+            let store = p.store.read(cx);
+            store.sign_in(store.account(account).unwrap())
+        })
+    };
+    assert_eq!(state(&mut ui), SignIn::Waiting);
+    ui.error(second, ErrorCode::Internal);
+    assert_eq!(state(&mut ui), SignIn::Failed("Try later.".into()));
+    assert_eq!(ui.text(), "");
+
+    press(&mut ui, "sign-in");
+    let (third, _) = ui.next();
+    ui.reply(third, Ok(Reply::Done));
+    assert!(matches!(state(&mut ui), SignIn::Done(_)));
+    assert_eq!(ui.text(), "Continue.");
+    assert!(!has(&mut ui, "sign-in"));
+    ui.keys("enter");
+    let mut calls = vec![ui.next().1];
+    while matches!(calls.last(), Some(Call::SaveDraft { .. })) {
+        calls.push(ui.next().1);
+    }
+    let sent = calls.pop();
+    assert!(matches!(sent, Some(Call::Send { prompt, .. }) if prompt.text == "Continue."));
+}
+
+#[gpui::test]
+fn signing_in_keeps_what_the_person_wrote(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, signed_out(now()));
+    press(&mut ui, "sign-in");
+    let (id, _) = ui.next();
+    ui.keys("x");
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(ui.text(), "x");
+}
+
+#[gpui::test]
+fn an_agent_that_needs_a_terminal_has_only_its_command(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.accounts[0].signs_in = false;
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(signed_out(now()));
+    ui.draft("");
+    assert!(!has(&mut ui, "sign-in"));
+    press(&mut ui, "command");
+    let copied = ui.cx.read_from_clipboard().unwrap().text();
+    assert_eq!(copied.unwrap(), "claude auth login");
 }

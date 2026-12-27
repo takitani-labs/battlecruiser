@@ -17,6 +17,7 @@ fn account(name: &str, present: bool) -> Account {
         engine: "old".into(),
         agent: "Old".into(),
         shares: false,
+        signs_in: true,
         name: name.into(),
         home: format!("/{name}"),
         present,

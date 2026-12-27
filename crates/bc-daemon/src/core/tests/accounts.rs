@@ -172,3 +172,32 @@ fn leaving_an_account_allows_the_current_turn_and_preserves_the_next_draft() {
     c.apply(Input::Accounts(vec![account("two")]));
     assert_eq!(c.ok(send(3, A)), Reply::Done);
 }
+
+#[test]
+fn only_an_account_in_use_whose_agent_can_do_it_is_signed_in_to() {
+    let mut c = fresh();
+    let sign_in = |account| Call::SignIn { account };
+    assert_eq!(c.err(sign_in(A)), ErrorCode::NotFound);
+    c.ok(choose(&[(A, true), (B, true)], false));
+    let out = c.call_as(1, sign_in(A));
+    assert!(matches!(&out[..], [Out::SignIn(Token(1, 1), a)] if a.id == A));
+    // Its credentials are gone until it is done, and somebody looked for accounts in between.
+    let mut found = watch(&mut c).accounts;
+    c.apply(Input::Accounts(found[1..].to_vec()));
+    assert!(!watch(&mut c).accounts[0].in_use());
+    let out = c.call_as(2, sign_in(A));
+    assert!(matches!(&out[..], [Out::SignIn(..)]));
+    let gone = c.apply(Input::SignedIn(Token(1, 1), Err(error(ErrorCode::Gone))));
+    assert!(!gone.iter().any(|out| matches!(out, Out::Scan(_))));
+    assert_eq!(reply(gone, 1).unwrap_err().code, ErrorCode::Gone);
+    let done = c.apply(Input::SignedIn(Token(1, 2), Ok(Reply::Done)));
+    assert!(
+        done.iter()
+            .any(|out| matches!(out, Out::Scan(homes) if homes.len() == 2))
+    );
+    assert_eq!(reply(done, 2), Ok(Reply::Done));
+    found[0].signs_in = false;
+    c.apply(Input::Accounts(found));
+    assert_eq!(c.err(sign_in(A)), ErrorCode::NotFound);
+    assert_eq!(c.err(sign_in(AccountId(9))), ErrorCode::NotFound);
+}

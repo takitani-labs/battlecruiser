@@ -35,6 +35,8 @@ pub enum Input {
     Accounts(Vec<Account>),
     /// The answer to a call that needed more than the database.
     Answer(Token, Result<Reply, CallError>),
+    /// The answer to `Call::SignIn`.
+    SignedIn(Token, Result<Reply, CallError>),
     Project(Token, Result<(String, String), CallError>),
     /// The folder for the thread of this request, and the worktree around it.
     Made(RequestId, Result<(String, Worktree), CallError>),
@@ -102,6 +104,7 @@ pub enum Out {
     Control(ThreadId, Control),
     List(Token, String),
     Recent(Token, Homes),
+    SignIn(Token, Account),
     /// Of these accounts, without those that threads have.
     Sessions(Token, Vec<Account>, HashSet<String>),
     Continue(String, Vec<Account>),
@@ -397,6 +400,15 @@ impl Core {
             Input::Past(session, news) => self.news(session, news)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
+            Input::SignedIn(token, result) => {
+                // An agent can take an account's credentials away for as long as this takes.
+                if result.is_ok() {
+                    self.out.push(Out::Scan(self.homes()?));
+                }
+                if self.accept(token) {
+                    self.reply(token, result);
+                }
+            }
             Input::Project(token, result) if self.accept(token) => self.project(token, result)?,
             Input::Accounts(found) if !self.stopping => self.accounts(found)?,
             Input::Agent(id, event)

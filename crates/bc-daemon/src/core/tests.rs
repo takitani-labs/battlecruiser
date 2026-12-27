@@ -24,6 +24,7 @@ fn account(name: &str) -> Account {
         engine: "test".into(),
         agent: "Test".into(),
         shares: true,
+        signs_in: true,
         home: format!("/{name}"),
         present: true,
         used: None,

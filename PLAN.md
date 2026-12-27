@@ -50,6 +50,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 - Full access is the default permission mode. Approval UI stays minimal.
 - Accounts are a core concept: an account is an engine plus a home directory, and a thread that moves to another account keeps its conversation.
 - The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
+- The agent's own command signs in to an account. Where that happens in the browser, the daemon runs it when the person asks. Battlecruiser never handles a credential.
 - Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use.
 - When the person opens the list of sessions of Claude Code that can be continued, the daemon reads the session files of the accounts in use for it. It reads a conversation only when the person picks that session to continue, and then only that one.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.

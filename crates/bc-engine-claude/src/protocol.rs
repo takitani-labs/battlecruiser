@@ -317,7 +317,10 @@ impl ErrorHint {
         Self {
             startup: string(frame, "startup_failure_reason").into(),
             api: string(frame, "api_error").into(),
-            signed_out: frame["api_error_status"] == 401 || frame["api_error"] == "no_credential",
+            // Of a login that ran out it says neither the status nor the code.
+            signed_out: frame["api_error_status"] == 401
+                || frame["api_error"] == "no_credential"
+                || frame["error"] == "authentication_failed",
             limit: string(info, "rateLimitType").into(),
             until: info["resetsAt"].as_i64().and_then(|s| s.checked_mul(1000)),
         }

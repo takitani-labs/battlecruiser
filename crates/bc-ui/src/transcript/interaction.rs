@@ -135,6 +135,13 @@ impl Transcript {
             (Kind::More(_), Key::More(id, _)) => Key::More(id, false),
             (
                 Kind::Failure {
+                    sign_in: Some((account, _)),
+                    ..
+                },
+                _,
+            ) => return cx.emit(TranscriptEvent::SignIn(*account)),
+            (
+                Kind::Failure {
                     command: Some(command),
                     ..
                 },

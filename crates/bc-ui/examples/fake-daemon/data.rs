@@ -2,7 +2,7 @@ mod codex;
 
 use crate::{World, albums, changes, now, phones::Door, pictures::sample};
 use bc_proto::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub mod acp;
 pub mod past;
@@ -478,6 +478,7 @@ pub fn world(
         engine: agent.to_lowercase(),
         agent: agent.to_string(),
         shares: ["Claude", "Codex"].contains(agent),
+        signs_in: !["Gemini", "OpenCode", "Muse"].contains(agent),
         name: name.to_string(),
         home: format!("/home/me/.{}-profiles/{name}", agent.to_lowercase()),
         used: Some(true),
@@ -490,6 +491,7 @@ pub fn world(
     let mut world = World {
         search: Some(true),
         accounts: names.enumerate().map(account).collect(),
+        signed_in: BTreeSet::new(),
         projects: vec![],
         threads: HashMap::new(),
         transcripts: HashMap::new(),
@@ -878,6 +880,12 @@ fn write(
                 code: Some(1),
                 signal: None,
                 error,
+            }));
+            pen.at += 4 * MINUTE;
+            pen.turn("Go on.");
+            pen.at += 2 * SECOND;
+            pen.end(Outcome::Failed(Failure::SignedOut {
+                command: "CLAUDE_CONFIG_DIR=~/.claude-profiles/studio-max claude auth login".into(),
             }));
         }
         8 => {

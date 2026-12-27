@@ -50,6 +50,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             engine: "claude".into(),
             agent: "Claude".into(),
             shares: true,
+            signs_in: true,
             used: Some(true),
             present: true,
             models: vec![],

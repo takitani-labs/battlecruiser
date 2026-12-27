@@ -54,6 +54,10 @@ impl Engine for Codex {
         Ok(Box::new(serde_json::from_value::<Wire>(saved)?))
     }
 
+    fn sign_in(&self) -> Option<Vec<&'static str>> {
+        Some(vec!["login"])
+    }
+
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
         let person = var(&spec.env, "HOME").map(Path::new);
         let program = find_program("codex", "BATTLECRUISER_CODEX", &[], &spec.env)?;

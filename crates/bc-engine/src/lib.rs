@@ -57,6 +57,11 @@ pub trait Engine: Send + Sync {
         Ok(None)
     }
 
+    /// The arguments that make its program sign in to an account, if that happens in the browser and needs no terminal.
+    fn sign_in(&self) -> Option<Vec<&'static str>> {
+        None
+    }
+
     /// How to start or resume a session, and the translator for it.
     fn session(&self, spec: Spec) -> Result<Session, Failure>;
 

@@ -74,6 +74,7 @@ impl Core {
             | Call::ListFolder { .. }
             | Call::Choose { .. }
             | Call::LookForAccounts
+            | Call::SignIn { .. }
             | Call::Recent
             | Call::AddProject { .. }
             | Call::RemoveProject { .. }

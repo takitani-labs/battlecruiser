@@ -332,6 +332,9 @@ fn account_choices_survive_storage_and_the_wire() {
             search: true,
         },
         Call::LookForAccounts,
+        Call::SignIn {
+            account: AccountId(4),
+        },
     ] {
         assert_eq!(
             serde_json::from_slice::<Call>(&encode(&call)).unwrap(),

@@ -18,6 +18,7 @@ mod pictures;
 mod process;
 mod recent;
 mod sessions;
+mod sign_in;
 mod socket;
 mod terminal;
 mod worktree;
