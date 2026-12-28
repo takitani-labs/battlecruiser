@@ -175,11 +175,11 @@ fn a_file_that_lies_about_its_length_costs_nothing() {
     ];
     let parts = parts.concat();
     let file = chunk(b"RIFF", u32::MAX - 9, &parts);
-    let start = std::time::Instant::now();
+    let start = crate::clock::worked();
     let checked = check(file).unwrap();
     assert_eq!((checked.width, checked.height), (30, 20));
     assert!(checked.data.starts_with(b"\x89PNG"));
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!((crate::clock::worked() - start).as_secs() < 1);
 }
 
 /// Its palette has two bytes, and its checksums are right.

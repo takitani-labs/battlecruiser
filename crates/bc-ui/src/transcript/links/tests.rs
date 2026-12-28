@@ -154,9 +154,9 @@ fn names_do_not_overlap() {
 #[test]
 fn every_tag_and_every_address_of_a_long_text_is_found_at_once() {
     let text = "a.md [Image #1]\n".repeat(60_000);
-    let start = std::time::Instant::now();
+    let start = crate::clock::worked();
     let found = all(&text, 1);
     assert_eq!(found.len(), 120_000);
     assert!(found.is_sorted_by_key(|(r, _)| r.start));
-    assert!(start.elapsed().as_millis() < 500);
+    assert!((crate::clock::worked() - start).as_millis() < 500);
 }

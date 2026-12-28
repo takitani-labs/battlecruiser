@@ -343,7 +343,8 @@ fn an_agent_that_such_an_agent_starts_is_below_it() {
     let mut w = home.start();
     w.start(&home);
     let all = subagents(&mut w, |all| {
-        all.len() == 2 && all.iter().all(|s| s.calls + 1 > 0)
+        let claude = |s: &Subagent| s.engine.as_deref() == Some("claude") && !s.line.is_empty();
+        all.len() == 2 && all.iter().any(claude)
     });
     let of = |engine: &str| {
         all.iter()

@@ -41,6 +41,7 @@ wayland-protocols.workspace = true
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 rqrr.workspace = true
+rustix = { workspace = true, features = ["time"] }
 tempfile.workspace = true
 
 [lints]

@@ -322,12 +322,12 @@ fn a_match_can_lie_in_two_rows(cx: &mut TestAppContext) {
 fn a_very_long_line(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, data(&format!("{}\n\nab", "ab".repeat(800_000))));
     cx.simulate_keystrokes("home");
-    let start = std::time::Instant::now();
+    let start = crate::clock::worked();
     f.find("b", cx);
     f.is_said("1 of 800,001", cx);
     cx.simulate_keystrokes("shift-enter shift-enter");
     f.is_said("800,000 of 800,001", cx);
-    assert!(start.elapsed().as_secs() < 2);
+    assert!((crate::clock::worked() - start).as_secs() < 2);
     let key = f.here(cx).0;
     f.view.read_with(cx, |v, _| {
         let ix = v.rows.iter().position(|row| row.key == key).unwrap();

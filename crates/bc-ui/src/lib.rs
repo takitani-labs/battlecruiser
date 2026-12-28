@@ -4,6 +4,8 @@ pub mod assets;
 pub mod bench;
 pub mod builds;
 pub mod clipboard;
+#[cfg(test)]
+mod clock;
 mod code;
 mod format;
 mod keys;
