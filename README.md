@@ -2,11 +2,11 @@
 
 <h1 align="center">Battlecruiser</h1>
 
-Battlecruiser is a native Linux app for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. One window shows all your projects, with as many agents at work as you like, on several accounts.
+Battlecruiser is a native app for Linux and the Mac, for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. One window shows all your projects, with as many agents at work as you like, on several accounts.
 
 ## Get started
 
-You need Linux with Wayland and a Vulkan driver, and at least one of the agents installed and signed in.
+You need Linux with Wayland and a Vulkan driver, or a Mac with macOS 15 or later, and at least one of the agents installed and signed in.
 
 1. Install what the build needs. On Ubuntu:
 
@@ -18,6 +18,12 @@ You need Linux with Wayland and a Vulkan driver, and at least one of the agents 
 
    ```sh
    sudo pacman -S --needed base-devel curl git fontconfig libxkbcommon-x11
+   ```
+
+   On a Mac, Apple's command line tools. Xcode is not needed:
+
+   ```sh
+   xcode-select --install
    ```
 
 2. Install Rust, unless you have `rustup` already. Then open a new terminal.
@@ -35,6 +41,12 @@ You need Linux with Wayland and a Vulkan driver, and at least one of the agents 
    cargo install --locked --path crates/bc-ui
    ```
 
+   On a Mac without Xcode, the last command is:
+
+   ```sh
+   cargo install --locked --path crates/bc-ui --features gpui_platform/runtime_shaders
+   ```
+
 4. Start it:
 
    ```sh
@@ -49,7 +61,7 @@ The window asks for the rest:
 
 Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. A shield is there instead when the agent did not take full access. Start with a folder that is under version control.
 
-Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys.
+Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys. On a Mac, press Command where this page says Ctrl.
 
 To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build).
 
@@ -71,7 +83,7 @@ In a git repository, a new thread can start in a worktree of its own, in a folde
 
 Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in use. Its filter also takes an id, or a whole command with one in it, such as `agy --conversation=<id>`. Picking one opens a new thread with the conversation so far in it. The session itself stays as it was, except with Gemini and Muse, which can't make a copy.
 
-Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot.
+Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app.
 
 ## Data and shutdown
 

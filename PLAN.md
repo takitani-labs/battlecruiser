@@ -31,7 +31,7 @@ Cargo workspace:
 
 ## Milestones
 
-Each milestone ends with something usable. Milestones 0 to 6 have landed. Milestone 10 is under way: the app runs and passes its tests on macOS 15 with an Intel processor, in a virtual machine.
+Each milestone ends with something usable. Milestones 0 to 6 have landed. Milestone 10 is under way: the app runs and passes its tests on macOS 26 with Apple silicon, on one of GitHub's Macs, and on macOS 15 with an Intel processor, in a virtual machine. Two things remain: a Mac that somebody works on, with real agents, and phone access with Tailscale's app for the Mac.
 
 | # | Delivers | Done when |
 |---|---|---|
@@ -103,7 +103,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones seen so far. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.
 - Linux with Wayland and the Mac. Windows would come after the Mac, as a milestone of its own.
-- What differs between the systems is in one module for each system, with the same names in both: `system` in `bc-engine` and `bc-daemon`, `builds` in `bc-ui`. On a Mac the shortcuts of the window have Command where Linux has Control.
+- What differs between the systems is in one module for each system, with the same names in both: `system` in `bc-engine` and `bc-daemon`, `builds` and `away` in `bc-ui`. On a Mac the shortcuts of the window have Command where Linux has Control.
 - `xtask` runs on Linux only, so the performance budgets are checked there. On a Mac the system draws the menu of the right button, so the tests of that menu run on Linux too.
 - When the daemon dies on Linux, the kernel ends its agents. A Mac does not do that. There they end when they find that nobody reads what they write.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
