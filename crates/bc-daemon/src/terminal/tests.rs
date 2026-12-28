@@ -375,7 +375,9 @@ fn the_program_knows_the_size() {
     let mut other = home.window(2);
     other.open(SIZE);
     w.until(|screen| screen.frame.size == SIZE);
-    // One that no terminal has.
+    // One that no terminal has. Without a prompt, because bash can crash in the smallest when `PS1` ends a line.
+    w.run("echo =held; exec cat");
+    w.until_line("=held");
     for (columns, rows) in [(0, 0), (u16::MAX, u16::MAX)] {
         let size = Size { columns, rows };
         assert_eq!(w.call(Call::Resize(size)), Ok(Reply::Done));
