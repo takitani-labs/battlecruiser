@@ -42,7 +42,7 @@ pub const fn about(feature: Feature) -> About {
         ),
         Feature::File => tab(
             reader::ABOUT,
-            "Opens the .md files that a conversation names. Without it, their names are plain text.",
+            "A click on a path in a conversation opens the file or the folder. Without it, paths are plain text.",
         ),
         Feature::Pictures => tab(
             pictures::ABOUT,

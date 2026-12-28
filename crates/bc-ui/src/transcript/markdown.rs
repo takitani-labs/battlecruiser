@@ -91,18 +91,23 @@ impl Inline {
 fn link_addresses(rich: &mut Rich) {
     let text = rich.text.as_str();
     let mut links = Vec::new();
+    let mut paths = Vec::new();
+    let mut scan = |part: Range<usize>, code| {
+        links::web(text, part.clone(), &mut links);
+        links::paths(text, part, code, &mut paths);
+    };
     let mut from = 0;
     for (range, style) in &rich.spans {
         if style.code || style.link.is_some() {
-            links::web(text, from..range.start, &mut links);
+            scan(from..range.start, false);
             if style.link.is_none() {
-                links::web(text, range.clone(), &mut links);
+                scan(range.clone(), true);
             }
             from = range.end;
         }
     }
-    links::web(text, from..text.len(), &mut links);
-    links::add_files(text, &mut links);
+    scan(from..text.len(), false);
+    links::add_files(text, &mut links, paths);
     if links.is_empty() {
         return;
     }

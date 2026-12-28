@@ -357,22 +357,51 @@ pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {
         .optional()
 }
 
-/// The folders where agents of this thread read or wrote a document, the latest first, as their calls show them: first
-/// those of documents with this name, then those of all others.
+/// Where agents of this thread read or wrote this file, latest first. For a document, also where they had others.
 pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>; 2]> {
+    if name.is_empty() {
+        return Ok(Default::default());
+    }
+    let is_document = |file: &str| file.ends_with(".md") || file.ends_with(".markdown");
+    let document = is_document(name);
+    let encoded = json(&name)?;
+    let needle = if document {
+        ".m"
+    } else {
+        &encoded[1..encoded.len() - 1]
+    };
     let mut calls = db.prepare_cached(
-        "SELECT content->>'$.tool.detail',substr(content->>'$.tool.label',-length(?2)-1)=' '||?2
-         FROM items WHERE thread=?1 AND instr(content,'.m') AND content LIKE '{\"tool\":%'
-         AND content->>'$.tool.kind' IN ('read','edit')
-         AND (content->>'$.tool.label' LIKE '%.md' OR content->>'$.tool.label' LIKE '%.markdown') ORDER BY id DESC",
+        "SELECT content->>'$.tool.label',content->>'$.tool.detail'
+         FROM items WHERE thread=?1 AND instr(content,?2) AND content LIKE '{\"tool\":%'
+         AND content->>'$.tool.kind' IN ('read','edit') ORDER BY id DESC",
     )?;
-    let folders = calls.query_map(params![id.0, name], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let mut all = [vec![], vec![]];
-    for folder in folders {
-        let (folder, same): (String, bool) = folder?;
-        let all = &mut all[usize::from(!same)];
-        if !all.contains(&folder) {
-            all.push(folder);
+    let mut add = |folder: &str, file: &str| {
+        let folders = if file == name {
+            &mut all[0]
+        } else if document && is_document(file) {
+            &mut all[1]
+        } else {
+            return;
+        };
+        if !folders.iter().any(|f| f == folder) {
+            folders.push(folder.to_owned());
+        }
+    };
+    let mut rows = calls.query(params![id.0, needle])?;
+    while let Some(row) = rows.next()? {
+        let label = row.get_ref(0)?.as_str()?;
+        let detail = row.get_ref(1)?.as_str()?;
+        if label.ends_with(" files") {
+            for path in detail.split(", ") {
+                match path.rsplit_once('/') {
+                    Some(("", file)) => add("/", file),
+                    Some((folder, file)) => add(folder, file),
+                    None => add("", path),
+                }
+            }
+        } else if let Some((_, file)) = label.split_once(' ') {
+            add(detail, file);
         }
     }
     Ok(all)

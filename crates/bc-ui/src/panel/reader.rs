@@ -1,11 +1,12 @@
 //! A text for people that the conversation names, as it is meant to be read. One at a time, and it can lead to others.
 
 use super::*;
+use crate::format::short_path;
 use crate::keys;
 use crate::previews::{FEW, Previews};
 use crate::store::{CallFailed, ConversationEvent, Link, StoreEvent};
 use crate::theme::{HEIGHT, Themed as _};
-use crate::transcript::{Transcript, TranscriptEvent};
+use crate::transcript::{Named, Transcript, TranscriptEvent, Wish};
 use crate::widgets::{Look, Type as _, action, icon};
 use bc_proto::{Call, Change, Content, Reply, Status, ThreadId, ToolKind};
 use gpui::{
@@ -53,6 +54,7 @@ struct Step {
 
 /// The name of a file, and the folder that it is in as far as it is known.
 fn split(path: &str) -> (&str, &str) {
+    let path = path.trim_end_matches('/');
     match path.rsplit_once('/') {
         Some(("", name)) => (name, "/"),
         Some((folder, name)) => (name, folder),
@@ -132,39 +134,50 @@ impl View for Reader {
 }
 
 impl Reader {
-    /// What the conversation names, whatever was open before.
-    pub fn open(&mut self, named: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.steps.as_slice(), [only] if only.named == *named) {
-            self.settle(window, cx);
-        } else {
-            self.steps.clear();
-            self.step_into(named.clone(), None, window, cx);
-        }
+    pub fn beside(&self, from: gpui::EntityId) -> Option<String> {
+        self.steps
+            .last()
+            .filter(|step| step.view.entity_id() == from)?
+            .path
+            .clone()
     }
 
-    fn step_into(
+    pub fn open(
         &mut self,
-        named: SharedString,
+        named: Named,
         beside: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if beside.is_none() {
+            if let [only] = self.steps.as_slice()
+                && only.named == named.path
+                && named.lines.is_none_or(|lines| {
+                    only.view.update(cx, |view, cx| view.go_to_lines(lines, cx))
+                })
+            {
+                self.settle(window, cx);
+                return;
+            }
+            self.steps.clear();
+        }
+        self.asked = None;
         let text = cx.new(|_| Conversation::document());
         let view = cx.new(|cx| {
             let store = self.store.clone();
             let previews = cx.new(|cx| Previews::new(store.clone(), FEW, window, cx));
             let mut view = Transcript::new(store, previews, window, cx);
-            view.read(text.clone(), cx);
+            view.read(text.clone(), &named, cx);
             view
         });
-        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+        let events = cx.subscribe_in(&view, window, |_, view, event, window, cx| {
             if let TranscriptEvent::File(named) = event {
-                let beside = this.steps.last().and_then(|step| step.path.clone());
-                this.step_into(named.clone(), beside, window, cx);
+                let action = keys::OpenFile(named.clone(), Wish::Open, Some(view.entity_id()));
+                window.dispatch_action(Box::new(action), cx);
             }
         });
         self.steps.push(Step {
-            named,
+            named: named.path,
             beside,
             path: None,
             failed: None,
@@ -283,9 +296,10 @@ impl Reader {
                 div()
                     .flex_1()
                     .cut()
+                    .text_ellipsis_start()
                     .t12()
                     .text_color(p.text_3)
-                    .child(folder.to_owned()),
+                    .child(short_path(folder)),
             );
         let failed = step.failed.clone().filter(|_| step.path.is_some());
         let failed = failed.map(|why| {
@@ -312,7 +326,7 @@ impl Reader {
     /// Why there is no text.
     fn sentence(&self) -> String {
         match self.steps.last() {
-            None => "Click the name of a .md file in the conversation, and it opens here.".into(),
+            None => "Click the name of a file in the conversation, and it opens here.".into(),
             Some(Step {
                 failed: Some(why), ..
             }) => why.clone(),

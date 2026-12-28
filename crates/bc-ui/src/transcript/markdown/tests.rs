@@ -184,7 +184,7 @@ fn a_document_is_a_link_also_in_code_and_under_other_words() {
                 false,
                 true
             ),
-            ("d.md", file("d.md"), false, false),
+            ("d.md", file("main.rs"), false, false),
             ("https://e.org/e.md", file("f.md"), false, false),
         ]
     );
@@ -334,5 +334,35 @@ fn an_address_in_code_stays_within_its_piece() {
         let style = &row.text.spans[0].1;
         assert!(style.literal);
         assert_eq!(web(style), Some(url.as_str()));
+    }
+}
+
+#[test]
+fn bare_names_need_inline_code_and_labels_keep_their_destinations() {
+    let input = "main.rs `main.rs:2` src/a.rs `dir/` dir/ [src/x.rs](other.go) \
+                 [`a.rs`](https://example.org) ![image](a.png) [src/b.rs](#nothing) [https://a.org](#x)\n\n\
+                 ~~~\nsrc/a.rs\n~~~\n\n    src/a.rs";
+    let doc = Document::parse(input, Checkpoint::default());
+    let rich = &doc.rows[0].text;
+    let links = rich
+        .spans
+        .iter()
+        .filter_map(|(r, s)| Some((&rich.text[r.clone()], s.link.clone()?)));
+    assert_eq!(
+        links.collect::<Vec<_>>(),
+        [
+            ("main.rs:2", Link::to("main.rs:2").unwrap()),
+            ("src/a.rs", Link::File("src/a.rs".into())),
+            ("dir/", Link::File("dir/".into())),
+            ("src/x.rs", Link::File("other.go".into())),
+            ("a.rs", Link::Web("https://example.org".into())),
+            ("image", Link::File("a.png".into())),
+            ("src/b.rs", Link::File("src/b.rs".into())),
+            ("https://a.org", Link::Web("https://a.org".into())),
+        ]
+    );
+    for row in &doc.rows[1..] {
+        assert!(matches!(row.shape, Shape::Code { .. }));
+        assert!(row.text.spans.is_empty());
     }
 }

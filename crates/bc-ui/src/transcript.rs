@@ -19,6 +19,7 @@ mod update;
 pub(crate) use document::chunks;
 pub(crate) use draw::{NUMBER, SIGN, Text, colours, command, visible_line};
 pub(crate) use failure::{SignIn, elsewhere};
+pub(crate) use links::{Named, Wish};
 pub(crate) use selection::word;
 
 use crate::format::now;
@@ -49,6 +50,8 @@ pub struct Transcript {
     within: Option<(Entity<Conversation>, Subscription)>,
     /// It is no conversation: it begins at its start, and nothing comes after its end.
     document: bool,
+    code: Option<crate::code::Language>,
+    lines: Option<(u32, u32)>,
     /// It was out of sight and shows what it had then, until the same pages are here again.
     returning: bool,
     previews: Entity<Previews>,
@@ -108,7 +111,7 @@ pub enum TranscriptEvent {
     Pending(Vec<bc_proto::Picture>, usize),
     Subagent(ItemId),
     /// A text that one of the rows names, with as much of its path as it has.
-    File(gpui::SharedString),
+    File(Named),
     /// Escape: back to the composer.
     Leave,
 }
@@ -158,6 +161,8 @@ impl Transcript {
             open: None,
             within: None,
             document: false,
+            code: None,
+            lines: None,
             returning: false,
             _subscriptions: [
                 active,
@@ -240,10 +245,33 @@ impl Transcript {
     }
 
     /// Before `show`, of a `Conversation::document`.
-    pub fn read(&mut self, document: Entity<Conversation>, cx: &mut Context<Self>) {
+    pub fn read(&mut self, document: Entity<Conversation>, named: &Named, cx: &mut Context<Self>) {
         self.document = true;
+        if !links::is_document(&named.path) {
+            self.code = Some(crate::code::Language::file(&named.path));
+            self.lines = named.lines;
+        }
         self.list.set_follow_mode(FollowMode::Normal);
         self.show(Some(document), cx);
+    }
+
+    pub fn go_to_lines(&mut self, lines: (u32, u32), cx: &mut Context<Self>) -> bool {
+        if !(1..=self.rows.len()).contains(&(lines.0 as usize)) {
+            return false;
+        }
+        self.lines = Some(lines);
+        self.cursor = None;
+        self.file_start();
+        cx.notify();
+        true
+    }
+
+    fn file_start(&self) {
+        let first = self.lines.map_or(1, |(first, _)| first as usize);
+        self.list.scroll_to(gpui::ListOffset {
+            item_ix: first.min(self.rows.len()).saturating_sub(4),
+            offset_in_item: px(0.),
+        });
     }
 
     /// Where whoever opens it wants to be.

@@ -1,8 +1,8 @@
-use super::links::Link;
+use super::links::{Link, Wish};
 use super::markdown::{Rich, Style};
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent};
-use crate::keys::{CopyLink, CopyText};
+use crate::keys::{CopyLink, CopyText, OpenFile};
 use crate::widgets::open_menu;
 use gpui::{
     App, Bounds, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement, MouseButton,
@@ -295,7 +295,7 @@ impl Transcript {
     #[cfg(target_os = "macos")]
     fn offer(&mut self, _: &mut Context<Self>) {}
 
-    fn link_at(&self, point: Point<Pixels>, cx: &App) -> Option<LinkHit> {
+    pub(super) fn link_at(&self, point: Point<Pixels>, cx: &App) -> Option<LinkHit> {
         let hits = self.frame.hits.borrow();
         let hit = hits
             .iter()
@@ -314,8 +314,10 @@ impl Transcript {
         let whole = touching(text, i, |s| s.link.as_ref() == Some(link));
         let bare = style.literal
             || match link {
-                Link::Web(address) | Link::File(address) => {
-                    text.text.get(whole.clone()) == Some(address.as_str())
+                Link::Web(address) => text.text.get(whole.clone()) == Some(address.as_str()),
+                Link::File(named) => {
+                    named.lines.is_none()
+                        && text.text.get(whole.clone()) == Some(named.path.as_str())
                 }
                 Link::Picture(_) => true,
             };
@@ -349,8 +351,8 @@ impl Transcript {
 
     pub(super) fn copy_link_at(&self, point: Point<Pixels>, cx: &App) -> Option<CopyLink> {
         match self.link_at(point, cx)?.link {
-            Link::Web(address) | Link::File(address) => Some(CopyLink(address)),
-            Link::Picture(_) => None,
+            Link::Web(address) => Some(CopyLink(address)),
+            Link::File(_) | Link::Picture(_) => None,
         }
     }
 
@@ -362,7 +364,15 @@ impl Transcript {
     ) {
         let none = self.selected_text().is_none();
         let mut menu = NativeMenu::new().menu_with_disabled("Copy", none, Box::new(CopyText));
-        if let Some(action) = self.copy_link_at(event.position, cx) {
+        if let Some(Link::File(named)) = self.link_at(event.position, cx).map(|hit| hit.link) {
+            let from = self.document.then(|| cx.entity().entity_id());
+            menu = menu
+                .menu(
+                    "Open folder",
+                    Box::new(OpenFile(named.clone(), Wish::Folder, from)),
+                )
+                .menu("Copy path", Box::new(OpenFile(named, Wish::Path, from)));
+        } else if let Some(action) = self.copy_link_at(event.position, cx) {
             menu = menu.menu("Copy link", Box::new(action));
         }
         open_menu(menu, &self.focus, event.position, window, cx);

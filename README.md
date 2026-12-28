@@ -69,11 +69,11 @@ To update, run `git pull` and the two `cargo install` commands again. An open wi
 
 A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket.
 
-Commands, code and changes have colours on a dark or light ground to match the desktop. Pointing at a link shows where it leads, and a right-click offers to copy the address.
+Commands, code and changes have colours on a dark or light ground to match the desktop. Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
 
 A thread can move to another account and go on with the same conversation. It can also move to another agent, which sees only its own part.
 
-A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that they or the agent left running, with what they print (Ctrl+Shift+B), a terminal (Ctrl+Shift+T), the changes in its folder (Ctrl+Shift+D) and its pictures: the ones that its agents looked at and the ones that you sent (Ctrl+Shift+G). A click on the name of a `.md` file in the conversation opens it there too, formatted (Ctrl+Shift+F).
+A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that they or the agent left running, with what they print (Ctrl+Shift+B), a terminal (Ctrl+Shift+T), the changes in its folder (Ctrl+Shift+D) and its pictures: the ones that its agents looked at and the ones that you sent (Ctrl+Shift+G). Click a text file in the conversation to read it in the File tab (Ctrl+Shift+F). It formats Markdown and shows other text as code with line numbers. A link like `src/main.rs:12-20` takes you to the marked lines. Follow a link in a document and use Back to return to it.
 
 A picture that you paste into a message leaves a mark like `[Image #1]` where the caret was, so that the words around it can refer to it.
 

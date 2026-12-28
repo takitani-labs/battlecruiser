@@ -43,6 +43,41 @@ impl Draw<'_, '_> {
                     d.bold().text_size(px(size)).line_height(px(size * 1.5))
                 })
             }
+            Shape::Code { columns, .. } if self.view.code.is_some() => {
+                let n = index + 1;
+                let digits = self.view.rows.len().ilog10() + 1;
+                let marked = self
+                    .view
+                    .lines
+                    .is_some_and(|(first, last)| (first..=last).contains(&(n as u32)));
+                let number = div()
+                    .debug_selector(move || format!("line {n}"))
+                    .flex_none()
+                    .w(px(digits as f32 * CODE))
+                    .text_right()
+                    .text_color(p.text_3)
+                    .child(n.to_string());
+                let line = div()
+                    .flex()
+                    .px(px(12.))
+                    .gap(px(12.))
+                    .mono()
+                    .t13()
+                    .line_height(px(20.))
+                    .whitespace_nowrap()
+                    .bg(p.well)
+                    .when(marked, |d| {
+                        d.bg(p.found).debug_selector(move || format!("named {n}"))
+                    })
+                    .child(number)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.mono_line(key, *columns, 0, CODE, 20.)),
+                    );
+                return self.copy_on_hover(line.relative(), key, first);
+            }
             Shape::Code { columns, .. } => div()
                 .bg(p.well)
                 .px(px(12.))

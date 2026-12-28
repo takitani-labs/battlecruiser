@@ -177,6 +177,7 @@ impl Core {
             }
             return Ok(());
         }
+        let find = matches!(call, Call::Find { .. });
         let result = match call {
             Call::Watch => {
                 let mut threads = db::threads(&self.db)?;
@@ -319,7 +320,10 @@ impl Core {
                 }
                 None => Err(error(ErrorCode::NotFound)),
             },
-            Call::Changes { thread } | Call::Diff { thread, .. } | Call::File { thread, .. }
+            Call::Changes { thread }
+            | Call::Diff { thread, .. }
+            | Call::File { thread, .. }
+            | Call::Find { thread, .. }
                 if !self.exists(Place::Thread(thread))? =>
             {
                 Err(error(ErrorCode::NotFound))
@@ -332,10 +336,16 @@ impl Core {
                 thread,
                 path,
                 beside,
+            }
+            | Call::Find {
+                thread,
+                path,
+                beside,
             } => {
                 let folder = db::cwd(&self.db, thread)?.unwrap_or_default();
                 let [touched, others] = db::touched(&self.db, thread, files::name(&path))?;
                 let wanted = Wanted {
+                    find,
                     path,
                     beside,
                     folder,

@@ -129,7 +129,16 @@ impl Transcript {
             let hit = self.link.as_ref()?;
             let address = match &hit.link {
                 Link::Web(url) => url.clone(),
-                Link::File(path) => crate::format::short_path(path).into(),
+                Link::File(named) => {
+                    let mut path = crate::format::short_path(&named.path);
+                    if let Some((first, last)) = named.lines {
+                        path.push_str(&format!(":{first}"));
+                        if last != first {
+                            path.push_str(&format!("-{last}"));
+                        }
+                    }
+                    path.into()
+                }
                 Link::Picture(_) => return None,
             };
             let window_size = window.viewport_size();

@@ -1167,3 +1167,39 @@ fn a_guest_belongs_to_neither_another_thread_nor_the_next_window(cx: &mut TestAp
         });
     }
 }
+
+#[gpui::test]
+fn a_subagent_looks_up_a_folder_in_its_parent_thread(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, DONE)]);
+    key(cx, &format!("{KEY} enter"));
+    let mut t = inside(2000, None);
+    t.page.items.push(Item {
+        content: Content::Text("See `src/`".into()),
+        ..text(TurnId(2000), 2900)
+    });
+    app.give(2000, t, cx);
+    app.asked();
+    let open = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
+    let at = open.read_with(cx, |t, _| t.place(ItemId(2900), 5));
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    let (id, call) = app.call();
+    assert_eq!(
+        call,
+        Call::Find {
+            thread: ONE,
+            path: "src/".into(),
+            beside: None
+        }
+    );
+    app.reply(
+        id,
+        Reply::Found {
+            path: "/work/src".into(),
+            kind: bc_proto::FileKind::Folder,
+        },
+        cx,
+    );
+    shows_folder("/work/src", cx);
+}

@@ -202,6 +202,17 @@ pub(super) fn mount(
     (out.unwrap(), cx)
 }
 
+/// What a click on a folder leads to: only Linux opens it.
+#[track_caller]
+fn shows_folder(path: &str, cx: &mut VisualTestContext) {
+    if cfg!(target_os = "linux") {
+        assert_eq!(cx.opened_url(), Some(format!("file://{path}")));
+        return;
+    }
+    let shown = cx.read(|cx| cx.global::<crate::shell::panel::Revealed>().0.clone());
+    assert_eq!((shown.as_str(), cx.opened_url()), (path, None));
+}
+
 pub(super) fn key(cx: &mut VisualTestContext, key: &str) {
     for key in key.split_whitespace() {
         let mut stroke = keys::pressed(key);

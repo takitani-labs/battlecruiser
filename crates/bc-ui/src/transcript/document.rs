@@ -1,5 +1,5 @@
 use super::markdown::{self, Block, Rich};
-use crate::code::{Reader, Span};
+use crate::code::{Language, Reader, Span};
 use gpui::SharedString;
 use pulldown_cmark::Alignment;
 use std::ops::Range;
@@ -101,6 +101,18 @@ impl Document {
     /// Nothing is ever added to it.
     pub fn file(text: &str) -> Self {
         Self::new(text, Checkpoint::default(), markdown::parse_file(text))
+    }
+
+    pub fn code(text: &str, language: Language) -> Self {
+        let source = text
+            .strip_prefix('\u{feff}')
+            .unwrap_or(text)
+            .replace('\r', "");
+        Self::new(
+            text,
+            Checkpoint::default(),
+            vec![(0, Block::Code(source.into(), language))],
+        )
     }
 
     fn new(tail: &str, start: Checkpoint, blocks: Vec<(usize, Block)>) -> Self {

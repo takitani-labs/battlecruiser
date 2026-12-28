@@ -73,6 +73,7 @@ impl Core {
             | Call::Changes { .. }
             | Call::Diff { .. }
             | Call::File { .. }
+            | Call::Find { .. }
             | Call::Follow(_)
             | Call::Unfollow(_)
             | Call::Sent { .. }
