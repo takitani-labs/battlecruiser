@@ -162,6 +162,9 @@ pub(crate) mod context {
     pub const FEATURES: &str = "Features";
     /// The programs that can write down what the person says.
     pub const SCRIBES: &str = "Scribes";
+    pub const SHORTCUTS: &str = "Shortcuts";
+    /// Recording a new keystroke in Settings > Shortcuts.
+    pub const CAPTURE: &str = "Capture";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const BROWSER_TABS: &str = "BrowserTabs";
@@ -291,40 +294,67 @@ pub(crate) fn pressed(key: &str) -> gpui::Keystroke {
 }
 
 /// Once, after `gpui_component::init`: at equal depth the later binding wins.
+struct BaseBindings(Vec<KeyBinding>);
+impl Global for BaseBindings {}
+
 pub fn bind(cx: &mut App) {
     watch(cx);
+    if !cx.has_global::<BaseBindings>() {
+        let base: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().cloned().collect();
+        cx.set_global(BaseBindings(base));
+    }
+    bind_all(cx);
+}
+
+pub fn rebind(cx: &mut App) {
+    if let Some(base) = cx.try_global::<BaseBindings>().map(|b| b.0.clone()) {
+        cx.clear_key_bindings();
+        cx.bind_keys(base);
+    }
+    bind_all(cx);
+}
+
+fn bind_all(cx: &mut App) {
+    use crate::shortcuts::{Command, CustomShortcuts, to_gpui};
+    let custom = cx
+        .try_global::<CustomShortcuts>()
+        .cloned()
+        .unwrap_or_default();
+    let k = |cmd: Command| to_gpui(&custom.key(cmd));
     // A terminal gets these keys for itself, and leaves the window the others.
-    let global = Some("!Terminal && !Picker");
-    let always = Some("!Picker");
+    let global = Some("!Terminal && !Picker && !Capture");
+    let always = Some("!Picker && !Capture");
     // There it closes the picture.
-    let thread = Some("!Terminal && !Picker && !Photo");
+    let thread = Some("!Terminal && !Picker && !Photo && !Capture");
+    let not_terminal = Some("!Terminal && !Capture");
+    let shell_ctx = Some("Shell && !Capture");
     cx.bind_keys([
-        KeyBinding::new("secondary-n", NewThread, global),
-        KeyBinding::new("secondary-shift-n", NewThreadIn, always),
-        KeyBinding::new("secondary-o", AddProject, global),
-        KeyBinding::new("secondary-shift-o", ContinueSession, always),
-        KeyBinding::new("secondary-shift-i", ShowBrowserTabs, always),
-        KeyBinding::new("secondary-k", FilterThreads, global),
-        KeyBinding::new("secondary-b", ToggleSidebar, global),
-        KeyBinding::new("ctrl-tab", NextThread, always),
-        KeyBinding::new("ctrl-shift-tab", PreviousThread, always),
-        KeyBinding::new("secondary-j", NextNeedsYou, global),
-        KeyBinding::new("f2", RenameThread(None), global),
-        KeyBinding::new("secondary-w", CloseThread(None), thread),
-        KeyBinding::new("secondary-f", Find, thread),
-        KeyBinding::new("secondary-shift-a", PickAccount, always),
-        KeyBinding::new("secondary-shift-m", PickModel, always),
-        KeyBinding::new("secondary-shift-e", PickEffort, always),
-        KeyBinding::new("secondary-shift-w", ToggleWorktree, global),
-        KeyBinding::new("secondary-shift-h", Dictate, always),
-        KeyBinding::new("secondary-.", StopTurn, Some("!Terminal")),
+        KeyBinding::new(&k(Command::NewThread), NewThread, global),
+        KeyBinding::new(&k(Command::NewThreadIn), NewThreadIn, always),
+        KeyBinding::new(&k(Command::AddProject), AddProject, global),
+        KeyBinding::new(&k(Command::ContinueSession), ContinueSession, always),
+        KeyBinding::new(&k(Command::ShowBrowserTabs), ShowBrowserTabs, always),
+        KeyBinding::new(&k(Command::FilterThreads), FilterThreads, global),
+        KeyBinding::new(&k(Command::ToggleSidebar), ToggleSidebar, global),
+        KeyBinding::new(&k(Command::NextThread), NextThread, always),
+        KeyBinding::new(&k(Command::PreviousThread), PreviousThread, always),
+        KeyBinding::new(&k(Command::NextNeedsYou), NextNeedsYou, global),
+        KeyBinding::new(&k(Command::RenameThread), RenameThread(None), global),
+        KeyBinding::new(&k(Command::CloseThread), CloseThread(None), thread),
+        KeyBinding::new(&k(Command::Find), Find, thread),
+        KeyBinding::new(&k(Command::PickAccount), PickAccount, always),
+        KeyBinding::new(&k(Command::PickModel), PickModel, always),
+        KeyBinding::new(&k(Command::PickEffort), PickEffort, always),
+        KeyBinding::new(&k(Command::ToggleWorktree), ToggleWorktree, global),
+        KeyBinding::new(&k(Command::Dictate), Dictate, always),
+        KeyBinding::new(&k(Command::StopTurn), StopTurn, not_terminal),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
-        KeyBinding::new("secondary-/", ShowKeys, global),
-        KeyBinding::new("secondary-,", ShowSettings, Some("!Terminal")),
-        KeyBinding::new("secondary-shift-p", ShowPhone, Some("!Picker")),
-        KeyBinding::new("secondary-shift-r", Reload, always),
-        KeyBinding::new("escape", Back, Some(context::SHELL)),
+        KeyBinding::new(&k(Command::ShowKeys), ShowKeys, global),
+        KeyBinding::new(&k(Command::ShowSettings), ShowSettings, not_terminal),
+        KeyBinding::new(&k(Command::ShowPhone), ShowPhone, always),
+        KeyBinding::new(&k(Command::Reload), Reload, always),
+        KeyBinding::new("escape", Back, shell_ctx),
     ]);
     // The second is what a terminal has.
     cx.bind_keys(
@@ -332,7 +362,7 @@ pub fn bind(cx: &mut App) {
             .into_iter()
             .flat_map(|key| {
                 [
-                    KeyBinding::new(key, input::Copy, Some(context::SHELL)),
+                    KeyBinding::new(key, input::Copy, shell_ctx),
                     KeyBinding::new(key, CopyRow, Some(context::TRANSCRIPT)),
                     KeyBinding::new(key, CopyRow, Some(context::CARD)),
                     KeyBinding::new(key, CopyRow, Some(context::CHANGES)),
@@ -341,8 +371,20 @@ pub fn bind(cx: &mut App) {
             }),
     );
     cx.bind_keys(TABS.iter().map(|about| {
-        let key = about.key.to_ascii_lowercase().replace('+', "-");
-        let key = key.replace("ctrl-", "secondary-");
+        let key = match about.tab {
+            Tab::Subagents => k(Command::TabSubagents),
+            Tab::Background => k(Command::TabBackground),
+            Tab::Terminal => k(Command::TabTerminal),
+            Tab::Changes => k(Command::TabChanges),
+            Tab::File => k(Command::TabFile),
+            Tab::Pictures => k(Command::TabPictures),
+            #[cfg(test)]
+            Tab::Sample | Tab::Console => about
+                .key
+                .to_ascii_lowercase()
+                .replace('+', "-")
+                .replace("ctrl-", "secondary-"),
+        };
         KeyBinding::new(&key, OpenTab(about.tab), always)
     }));
     // This window and the component library have these everywhere.
@@ -362,6 +404,7 @@ pub fn bind(cx: &mut App) {
         context::PHONES,
         context::FEATURES,
         context::SCRIBES,
+        context::SHORTCUTS,
     ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([

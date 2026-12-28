@@ -1,5 +1,6 @@
 //! Read-only detection of OS, compositor, and input-method shortcut conflicts across Linux, macOS and Windows.
 
+use crate::shortcuts::{Command, CustomShortcuts};
 use bc_proto::Feature;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -16,7 +17,7 @@ pub struct Chord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub chord: Chord,
-    pub key: &'static str,
+    pub key: String,
     pub action: &'static str,
     pub feature: Option<Feature>,
 }
@@ -30,7 +31,7 @@ pub struct SystemBind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conflict {
-    pub key: &'static str,
+    pub key: String,
     pub action: &'static str,
     pub feature: Option<Feature>,
     pub owner: String,
@@ -43,6 +44,13 @@ pub(crate) struct FakeConflicts(pub Vec<Conflict>);
 
 #[cfg(test)]
 impl gpui::Global for FakeConflicts {}
+
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct FakeSystemBinds(pub Vec<SystemBind>);
+
+#[cfg(test)]
+impl gpui::Global for FakeSystemBinds {}
 
 impl Chord {
     pub fn parse(spec: &str) -> Option<Self> {
@@ -96,55 +104,27 @@ fn canonical_key(raw: &str) -> Option<String> {
 }
 
 /// Battlecruiser's global and mode shortcuts that can collide with desktop or IME bindings.
+#[cfg(test)]
 pub fn app_bindings() -> Vec<Binding> {
-    let entries: &[(&'static str, &'static str, Option<Feature>)] = &[
-        ("Ctrl+N", "New thread", None),
-        ("Ctrl+Shift+N", "Choose a project", None),
-        ("Ctrl+O", "Add project", None),
-        (
-            "Ctrl+Shift+O",
-            "Continue a session",
-            Some(Feature::Continue),
-        ),
-        (
-            "Ctrl+Shift+I",
-            "Add Chrome tabs",
-            Some(Feature::BrowserTabs),
-        ),
-        ("Ctrl+K", "Filter threads", None),
-        ("Ctrl+B", "Show or hide the sidebar", None),
-        ("Ctrl+Tab", "Next thread", None),
-        ("Ctrl+Shift+Tab", "Previous thread", None),
-        ("Ctrl+J", "Go to the next thread that needs you", None),
-        ("F2", "Rename thread", None),
-        ("Ctrl+W", "Close thread", None),
-        ("Ctrl+F", "Find words", None),
+    app_bindings_with(&CustomShortcuts::default())
+}
+
+pub fn app_bindings_with(custom: &CustomShortcuts) -> Vec<Binding> {
+    let mut out: Vec<Binding> = Command::ALL
+        .iter()
+        .filter_map(|&cmd| {
+            let key = custom.key(cmd);
+            Some(Binding {
+                chord: Chord::parse(&key)?,
+                key,
+                action: cmd.label(),
+                feature: cmd.feature(),
+            })
+        })
+        .collect();
+    let fixed: &[(&'static str, &'static str, Option<Feature>)] = &[
         ("F6", "Focus the next part", None),
         ("Shift+F6", "Focus the previous part", None),
-        ("Ctrl+/", "Show keys", None),
-        ("Ctrl+,", "Settings", None),
-        ("Ctrl+Shift+R", "Reload", None),
-        ("Ctrl+Shift+P", "Phone access", Some(Feature::Phone)),
-        ("Ctrl+Shift+A", "Choose an account", None),
-        ("Ctrl+Shift+M", "Choose a model", None),
-        ("Ctrl+Shift+E", "Choose effort", None),
-        (
-            "Ctrl+Shift+W",
-            "Project folder or new worktree",
-            Some(Feature::Worktree),
-        ),
-        ("Ctrl+.", "Stop the turn", None),
-        (
-            "Ctrl+Shift+H",
-            "Dictate, and write it down",
-            Some(Feature::Dictation),
-        ),
-        ("Ctrl+Shift+S", "Subagents tab", Some(Feature::Subagents)),
-        ("Ctrl+Shift+B", "Background tab", Some(Feature::Background)),
-        ("Ctrl+Shift+T", "Terminal tab", Some(Feature::Terminal)),
-        ("Ctrl+Shift+D", "Changes tab", Some(Feature::Changes)),
-        ("Ctrl+Shift+F", "File tab", Some(Feature::File)),
-        ("Ctrl+Shift+G", "Pictures tab", Some(Feature::Pictures)),
         (
             "Ctrl+Shift+L",
             "Focus the composer beside terminal",
@@ -162,17 +142,18 @@ pub fn app_bindings() -> Vec<Binding> {
         ("Ctrl+8", "Open row 8", None),
         ("Ctrl+9", "Open row 9", None),
     ];
-    entries
-        .iter()
-        .filter_map(|&(key, action, feature)| {
-            Some(Binding {
-                chord: Chord::parse(&crate::keys::called(key))?,
-                key,
+    for &(key, action, feature) in fixed {
+        let called = crate::keys::called(key);
+        if let Some(chord) = Chord::parse(&called) {
+            out.push(Binding {
+                chord,
+                key: called.to_string(),
                 action,
                 feature,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    out
 }
 
 pub fn match_conflicts(
@@ -191,10 +172,10 @@ pub fn match_conflicts(
             continue;
         }
         if let Some(sys) = by_chord.get(&app.chord)
-            && seen.insert(app.key)
+            && seen.insert(app.key.clone())
         {
             out.push(Conflict {
-                key: app.key,
+                key: app.key.clone(),
                 action: app.action,
                 feature: app.feature,
                 owner: sys.owner.clone(),
@@ -215,8 +196,8 @@ pub fn filter_active(conflicts: &[Conflict], off: &BTreeSet<Feature>) -> Vec<Con
 
 /// Detects conflicts against the running OS (blocking; call on a background executor).
 #[cfg(not(test))]
-pub fn detect(off: BTreeSet<Feature>) -> Vec<Conflict> {
-    let bindings = app_bindings();
+pub fn detect(custom: &CustomShortcuts, off: BTreeSet<Feature>) -> Vec<Conflict> {
+    let bindings = app_bindings_with(custom);
     let system = platform_binds(&bindings);
     match_conflicts(&bindings, &system, &off)
 }
@@ -232,20 +213,75 @@ pub fn off_features(store: &crate::store::Store) -> BTreeSet<Feature> {
 pub fn detect_for(off: BTreeSet<Feature>, cx: &gpui::App) -> gpui::Task<Vec<Conflict>> {
     #[cfg(test)]
     {
+        if let Some(fake) = cx.try_global::<FakeConflicts>() {
+            return gpui::Task::ready(filter_active(&fake.0, &off));
+        }
+        if let Some(sys) = cx.try_global::<FakeSystemBinds>() {
+            let custom = cx
+                .try_global::<CustomShortcuts>()
+                .cloned()
+                .unwrap_or_default();
+            let bindings = app_bindings_with(&custom);
+            return gpui::Task::ready(match_conflicts(&bindings, &sys.0, &off));
+        }
+        gpui::Task::ready(vec![])
+    }
+    #[cfg(not(test))]
+    {
+        let custom = cx
+            .try_global::<CustomShortcuts>()
+            .cloned()
+            .unwrap_or_default();
+        cx.background_executor()
+            .spawn(async move { detect(&custom, off) })
+    }
+}
+
+/// Fetches raw OS/desktop/IME bindings in the background so Settings can validate new shortcuts live.
+pub fn system_binds_for(cx: &gpui::App) -> gpui::Task<Vec<SystemBind>> {
+    #[cfg(test)]
+    {
         let list = cx
-            .try_global::<FakeConflicts>()
-            .map(|fake| filter_active(&fake.0, &off))
+            .try_global::<FakeSystemBinds>()
+            .map(|fake| fake.0.clone())
             .unwrap_or_default();
         gpui::Task::ready(list)
     }
     #[cfg(not(test))]
-    cx.background_executor().spawn(async move { detect(off) })
+    {
+        let custom = cx
+            .try_global::<CustomShortcuts>()
+            .cloned()
+            .unwrap_or_default();
+        cx.background_executor()
+            .spawn(async move { platform_binds(&app_bindings_with(&custom)) })
+    }
+}
+
+/// Checks whether a candidate shortcut string conflicts with the OS or IME.
+pub fn check_candidate(display: &str, cached: &[SystemBind]) -> Option<SystemBind> {
+    let chord = Chord::parse(display)?;
+    if let Some(hit) = cached.iter().find(|b| b.chord == chord) {
+        return Some(hit.clone());
+    }
+    #[cfg(all(target_os = "windows", not(test)))]
+    {
+        let probe = vec![Binding {
+            chord,
+            key: display.to_owned(),
+            action: "",
+            feature: None,
+        }];
+        return probe_windows_hotkeys(&probe).into_iter().next();
+    }
+    #[cfg(not(all(target_os = "windows", not(test))))]
+    None
 }
 
 pub fn banner(conflicts: &[Conflict], limit: Option<usize>, cx: &gpui::App) -> Option<gpui::Div> {
     use crate::format::counted;
     use crate::theme::{CONTROL, Themed as _};
-    use crate::widgets::{Type as _, icon, keycap};
+    use crate::widgets::{Type as _, icon, keycap_exact};
     use gpui::{
         InteractiveElement as _, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _,
         px,
@@ -292,7 +328,12 @@ pub fn banner(conflicts: &[Conflict], limit: Option<usize>, cx: &gpui::App) -> O
                     .flex()
                     .items_start()
                     .gap(px(10.))
-                    .child(div().flex_none().pt(px(1.)).child(keycap(c.key, cx)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .pt(px(1.))
+                            .child(keycap_exact(c.key.clone(), cx)),
+                    )
                     .child(
                         div()
                             .flex_1()

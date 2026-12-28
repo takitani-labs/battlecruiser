@@ -115,6 +115,10 @@ pub fn dotted(icon: Svg, on: bool, cx: &App) -> Div {
 }
 
 pub fn keycap(label: &'static str, cx: &App) -> Div {
+    keycap_exact(keys::called(label), cx)
+}
+
+pub fn keycap_exact(label: impl Into<SharedString>, cx: &App) -> Div {
     let p = cx.palette();
     div()
         .flex_none()
@@ -131,7 +135,7 @@ pub fn keycap(label: &'static str, cx: &App) -> Div {
         .text_color(p.text_2)
         .t12()
         .whitespace_nowrap()
-        .child(keys::called(label))
+        .child(label.into())
 }
 
 /// A key cap in a main button, drawn in the button's own ink. Quiet while the key does nothing.

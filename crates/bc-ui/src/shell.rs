@@ -15,6 +15,7 @@ pub mod reload;
 mod scribes;
 mod sessions;
 mod settings;
+mod shortcuts;
 mod sidebar;
 mod start;
 #[cfg(test)]

@@ -546,6 +546,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     focused(cx, context::SCRIBES);
     assert_eq!(app.call().1, Call::Dictation);
     key(cx, "ctrl-,");
+    focused(cx, context::SHORTCUTS);
+    key(cx, "ctrl-,");
     focused(cx, "Input");
     assert_eq!(app.call().1, Call::LookForAccounts);
     assert!(cx.debug_bounds("account row 2").is_none());
@@ -784,12 +786,12 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
         match leave {
             "section" | "close" => {
                 if leave == "close" {
-                    key(cx, "escape");
+                    key(cx, "escape ctrl-, ctrl-,");
                 } else {
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::Dictation);
+                    key(cx, "ctrl-, ctrl-, ctrl-,");
                 }
-                key(cx, "ctrl-, ctrl-,");
                 assert_eq!(app.call().1, Call::LookForAccounts);
             }
             "other" => {

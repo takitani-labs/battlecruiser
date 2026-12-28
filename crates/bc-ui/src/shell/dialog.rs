@@ -13,7 +13,7 @@ use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::rank;
 use crate::store::{CallFailed, Link};
 use crate::theme::{AROUND, GUTTER};
-use crate::widgets::{Look, button, dialog, field, icon, input, keycap};
+use crate::widgets::{Look, button, dialog, field, icon, input, keycap, keycap_exact};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
 use gpui_component::{FocusTrapElement as _, input::SelectAll, scroll::ScrollableElement as _};
@@ -603,13 +603,20 @@ impl Shell {
                         .iter()
                         .filter(|(key, _)| shown(*key))
                         .map(|(key, label)| {
+                            let actual = crate::shortcuts::display_for_default(key, cx);
                             div()
                                 .debug_selector(|| format!("key {key}"))
                                 .flex()
                                 .gap(px(12.))
                                 .py(px(3.))
                                 .items_start()
-                                .child(div().flex_none().w(px(136.)).flex().child(keycap(key, cx)))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .w(px(136.))
+                                        .flex()
+                                        .child(keycap_exact(actual, cx)),
+                                )
                                 .child(div().flex_1().child(keys::called(label)))
                         }),
                 )

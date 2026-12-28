@@ -1,11 +1,12 @@
 use super::accounts::{Accounts, check};
 use super::dialog::{Dialog, titled_top};
 use super::scribes::Scribes;
+use super::shortcuts::Shortcuts;
 use super::*;
 use crate::features::about;
 use crate::store::CallFailed;
 use crate::theme::{CONTROL, GUTTER};
-use crate::widgets::{Focusable as _, button, keycap, ship};
+use crate::widgets::{Focusable as _, button, keycap, keycap_exact, ship};
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{ClickEvent, DismissEvent, ScrollHandle, SharedString, Stateful};
 use gpui_component::scroll::ScrollableElement as _;
@@ -15,12 +16,14 @@ pub(super) enum Section {
     Accounts,
     Features,
     Dictation,
+    Shortcuts,
 }
 
 pub(super) struct Settings {
     store: Entity<Store>,
     pub accounts: Entity<Accounts>,
     scribes: Entity<Scribes>,
+    shortcuts: Entity<Shortcuts>,
     section: Section,
     rows: Vec<FocusHandle>,
     scroll: ScrollHandle,
@@ -54,9 +57,10 @@ impl Shell {
             }
         });
         let scribes = cx.new(|cx| Scribes::new(self.store.clone(), window, cx));
+        let shortcuts = cx.new(|cx| Shortcuts::new(self.store.clone(), cx));
         let store = self.store.clone();
         let view = cx.new(|cx| {
-            let mut settings = Settings::new(store, accounts, scribes, section, cx);
+            let mut settings = Settings::new(store, accounts, scribes, shortcuts, section, cx);
             if let Some((feature, why)) = question {
                 settings.ask(feature, why);
             }
@@ -97,6 +101,7 @@ impl Settings {
         store: Entity<Store>,
         accounts: Entity<Accounts>,
         scribes: Entity<Scribes>,
+        shortcuts: Entity<Shortcuts>,
         section: Section,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -108,6 +113,7 @@ impl Settings {
             store,
             accounts,
             scribes,
+            shortcuts,
             section,
             rows,
             scroll: ScrollHandle::new(),
@@ -132,6 +138,7 @@ impl Settings {
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
+            Section::Shortcuts => self.shortcuts.update(cx, |v, cx| v.focus(window, cx)),
         }
     }
 
@@ -151,6 +158,7 @@ impl Settings {
         ]
         .into_iter()
         .chain(dictation)
+        .chain([(Section::Shortcuts, "Shortcuts")])
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
@@ -266,7 +274,10 @@ impl Settings {
                             .child(text),
                     ),
             )
-            .when(!info.key.is_empty(), |d| d.child(keycap(info.key, cx)))
+            .when(!info.key.is_empty(), |d| {
+                let shown = crate::shortcuts::display_for_default(info.key, cx);
+                d.child(keycap_exact(shown, cx))
+            })
             .on_click(cx.listener(move |s, click: &ClickEvent, w, cx| {
                 if click.click_count() < 2
                     || s.question.as_ref().is_none_or(|(row, _)| *row != feature)
@@ -306,6 +317,12 @@ impl Render for Settings {
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
             Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
+            Section::Shortcuts => div()
+                .id("shortcut settings")
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(self.shortcuts.clone()),
             Section::Features => div()
                 .id("features")
                 .debug_selector(|| "features".into())

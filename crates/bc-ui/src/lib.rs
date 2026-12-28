@@ -23,6 +23,7 @@ mod picture;
 mod previews;
 mod rank;
 pub mod shell;
+pub mod shortcuts;
 mod shots;
 pub mod store;
 mod subagent;

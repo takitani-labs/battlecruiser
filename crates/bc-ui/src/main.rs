@@ -9,6 +9,7 @@ use bc_ui::clipboard::Direct;
 use bc_ui::link::Daemon;
 use bc_ui::shell::view::View;
 use bc_ui::shell::{Shell, reload};
+use bc_ui::shortcuts::CustomShortcuts;
 use bc_ui::store::Store;
 use bc_ui::{bench, bind_keys, theme};
 use gpui::{
@@ -47,6 +48,7 @@ fn main() -> ExitCode {
     let view_at = home.join("view");
     let view = View::read(&view_at);
     let path = home.join("appearance");
+    let shortcuts_at = home.join("shortcuts.json");
     let mode = last_mode(&path);
     gpui_platform::application()
         .with_assets(Assets)
@@ -58,6 +60,7 @@ fn main() -> ExitCode {
             }
             gpui_component::init(cx);
             theme::apply(mode, cx);
+            cx.set_global(CustomShortcuts::load(shortcuts_at));
             bind_keys(cx);
             #[cfg(target_os = "linux")]
             cx.set_global(Direct);

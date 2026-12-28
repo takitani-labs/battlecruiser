@@ -530,14 +530,14 @@ fn os_shortcut_conflicts_appear_on_first_use_and_in_keys_sheet(cx: &mut TestAppC
     cx.update(|cx| {
         cx.set_global(crate::conflicts::FakeConflicts(vec![
             crate::conflicts::Conflict {
-                key: "Ctrl+Shift+H",
+                key: "Ctrl+Shift+H".into(),
                 action: "Dictate, and write it down",
                 feature: Some(Feature::Dictation),
                 owner: "fcitx5".into(),
                 advice: "Change it in fcitx5-configtool.".into(),
             },
             crate::conflicts::Conflict {
-                key: "Ctrl+Shift+E",
+                key: "Ctrl+Shift+E".into(),
                 action: "Choose effort",
                 feature: None,
                 owner: "IBus".into(),
@@ -566,4 +566,59 @@ fn os_shortcut_conflicts_appear_on_first_use_and_in_keys_sheet(cx: &mut TestAppC
     app.push(ServerMsg::Off(off), cx);
     assert!(cx.debug_bounds("conflict Ctrl+Shift+H").is_none());
     assert!(cx.debug_bounds("conflict Ctrl+Shift+E").is_some());
+}
+
+#[gpui::test]
+fn custom_shortcuts_check_os_and_internal_conflicts_and_rebind_live(cx: &mut TestAppContext) {
+    use crate::conflicts::{Chord, FakeSystemBinds, SystemBind};
+    use crate::shortcuts::{Command, key_of};
+
+    cx.update(|cx| {
+        cx.set_global(FakeSystemBinds(vec![SystemBind {
+            chord: Chord::parse("Ctrl+Alt+H").unwrap(),
+            owner: "fcitx5".into(),
+            advice: "Clear it in fcitx5-configtool.".into(),
+        }]));
+    });
+    let (app, cx) = setup(cx, snapshot(1));
+    cx.simulate_resize(size(px(1200.), px(900.)));
+
+    // Open Settings -> Shortcuts.
+    key(cx, "ctrl-,");
+    let tab = cx.debug_bounds("section Shortcuts").unwrap().center();
+    cx.simulate_click(tab, Modifiers::none());
+    cx.run_until_parked();
+    focused(cx, context::SHORTCUTS);
+
+    // Click "New thread" row to start capture, then press Esc to cancel without closing Settings.
+    let row = cx.debug_bounds("shortcut New thread").unwrap().center();
+    cx.simulate_click(row, Modifiers::none());
+    cx.run_until_parked();
+    focused(cx, context::CAPTURE);
+    key(cx, "escape");
+    assert!(app.dialog(cx));
+    focused(cx, context::SHORTCUTS);
+
+    // Start capture again and press an OS-conflicting key (Ctrl+Alt+H): warns, does not save yet.
+    let row = cx.debug_bounds("shortcut New thread").unwrap().center();
+    cx.simulate_click(row, Modifiers::none());
+    cx.run_until_parked();
+    key(cx, "ctrl-alt-h");
+    assert!(cx.debug_bounds("use anyway").is_some());
+    assert_eq!(cx.update(|_, cx| key_of(Command::NewThread, cx)), "Ctrl+N");
+
+    // While warning is shown, pressing a clean key (Ctrl+Alt+N) saves immediately and rebinds live.
+    key(cx, "ctrl-alt-n");
+    assert_eq!(
+        cx.update(|_, cx| key_of(Command::NewThread, cx)),
+        "Ctrl+Alt+N"
+    );
+    assert!(cx.debug_bounds("reset New thread").is_some());
+    assert!(cx.debug_bounds("reset all shortcuts").is_some());
+
+    // Close Settings and verify the new key triggers NewThread while the old key does not.
+    key(cx, "escape");
+    assert!(!app.dialog(cx));
+    key(cx, "ctrl-alt-n");
+    assert_eq!(app.showing(cx), Some(Showing::New(thread(1).project)));
 }
