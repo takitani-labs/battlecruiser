@@ -371,7 +371,8 @@ fn what_is_over_takes_no_memory() {
             &format!("cat {what}; printf '\\007\\n'; echo {what}=1"),
         );
         let more = kilobytes(home.pid()).saturating_sub(before);
-        assert!(more < 8_000, "{more} KB for {what}");
+        // A Mac keeps up to 7 MB of what the windows below gave back. Any of these would be more than 12 MB.
+        assert!(more < 12_000, "{more} KB for {what}");
     };
     check(&mut w, "title");
     check(&mut w, "marks");
