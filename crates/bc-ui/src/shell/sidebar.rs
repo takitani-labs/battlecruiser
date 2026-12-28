@@ -1,7 +1,7 @@
 use super::*;
 use crate::format::{count, counted};
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
-use crate::widgets::{Look, Move, action, button, field, icon, input, keycap};
+use crate::widgets::{Look, Move, action, button, field, icon, input, keycap, small_ship};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
 
@@ -25,9 +25,8 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
-            .pl(px(20.))
-            .pr(px(12.))
-            .child(div().t16().child("Threads"))
+            .px(px(12.))
+            .child(small_ship(28.))
             .child(
                 div()
                     .flex()
