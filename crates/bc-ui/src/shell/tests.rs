@@ -201,7 +201,7 @@ pub(super) fn mount(
 
 pub(super) fn key(cx: &mut VisualTestContext, key: &str) {
     for key in key.split_whitespace() {
-        let mut stroke = Keystroke::parse(key).unwrap();
+        let mut stroke = keys::pressed(key);
         if key == "enter" {
             stroke.key_char = None;
         }

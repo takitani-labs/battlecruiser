@@ -292,7 +292,7 @@ fn a_tab_has_the_keys_of_a_list_and_of_its_filter(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, WIDE);
     let has = |cx: &mut VisualTestContext, stroke: &str, action: &dyn gpui::Action| {
         cx.update(|w, cx| {
-            let stroke = [Keystroke::parse(stroke).unwrap()];
+            let stroke = [keys::pressed(stroke)];
             let keys = cx.key_bindings();
             let (found, _) = (keys.borrow()).bindings_for_input(&stroke, &w.context_stack());
             found.first().is_some_and(|b| b.action().partial_eq(action))

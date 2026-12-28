@@ -472,9 +472,11 @@ fn the_daemon_after_an_older_one_that_came_to_rest_has_its_time() {
 /// What the daemon beside the window says when it is asked whether it upgrades the data. `echo` says that it does and
 /// leaves a copy called "upgrades", `true` says nothing, and `false` cannot read it.
 fn beside(socket: PathBuf, says: &str) -> Daemon {
+    let folders = ["/bin", "/usr/bin"].map(Path::new).into_iter();
+    let program = folders.map(|folder| folder.join(says)).find(|p| p.exists());
     Daemon {
         socket,
-        program: Some((Path::new("/bin").join(says), "ours".into())),
+        program: Some((program.unwrap(), "ours".into())),
         asks: true,
     }
 }

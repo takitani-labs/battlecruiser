@@ -171,6 +171,13 @@ fn text(text: &str) -> proto::Call {
     proto::Call::Input(Input::Text(text.into()))
 }
 
+/// With Control on a Mac too.
+fn for_the_program(cx: &mut VisualTestContext, keys: &str) {
+    for key in keys.split_whitespace() {
+        hold(cx, Keystroke::parse(key).unwrap());
+    }
+}
+
 fn pressed(key: Key, shift: bool, ctrl: bool) -> proto::Call {
     let mods = Mods {
         shift,
@@ -282,7 +289,7 @@ fn its_key_starts_a_shell_and_everything_typed_arrives_in_order(cx: &mut TestApp
                 pressed(Key::Enter, false, false),
             ]
         );
-        key(
+        for_the_program(
             cx,
             "a escape ctrl-c tab shift-tab ctrl-j f6 ctrl-/ ctrl-b shift-up",
         );
@@ -792,7 +799,7 @@ fn it_pastes_once_and_as_it_is(cx: &mut TestAppContext) {
     let paste = proto::Call::Input(Input::Paste(copied.into()));
     for stroke in ["ctrl-shift-v", "shift-insert"] {
         for _ in 0..3 {
-            hold(cx, Keystroke::parse(stroke).unwrap());
+            hold(cx, keys::pressed(stroke));
         }
         assert_eq!(
             host.serve(&app, cx),

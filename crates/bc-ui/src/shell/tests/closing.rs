@@ -122,7 +122,7 @@ fn the_next_thread_comes_when_the_open_one_closes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_key_that_stays_down_closes_one_thread(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(4));
-    let press = Keystroke::parse("ctrl-w").unwrap();
+    let press = keys::pressed("ctrl-w");
     hold(cx, press.clone());
     app.closes(ONE, false, cx);
     assert!(app.shows(TWO, cx));
@@ -184,6 +184,7 @@ fn a_thread_that_does_not_close_says_why(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn the_menu_of_a_row_closes_that_one(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(4));
     app.opened(ONE, Transcript::default(), cx);
@@ -198,6 +199,7 @@ fn the_menu_of_a_row_closes_that_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, some_closed(3, 5000));
     assert_eq!(app.shown(cx), [ONE, TWO, THREE]);

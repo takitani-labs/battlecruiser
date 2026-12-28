@@ -6,9 +6,16 @@ use bc_proto::Phone;
 use gpui::{Bounds, Modifiers, TestAppContext, VisualTestContext, size};
 use smol::channel::unbounded;
 
-const NOBODY: &str = "Phone, Ctrl+Shift+P";
-const ONE: &str = "Phone, Ctrl+Shift+P. iPhone is connected";
-const TWO: &str = "Phone, Ctrl+Shift+P. 2 phones are connected";
+const HINTS: [&str; 3] = [
+    "Phone, Ctrl+Shift+P",
+    "Phone, Ctrl+Shift+P. iPhone is connected",
+    "Phone, Ctrl+Shift+P. 2 phones are connected",
+];
+
+/// For nobody, one phone and two.
+fn hints() -> [&'static str; 3] {
+    HINTS.map(|hint| &*keys::called(hint).to_string().leak())
+}
 
 /// So many are paired, and these are connected.
 fn phones(count: i64, here: &[i64]) -> Phones {
@@ -44,17 +51,18 @@ fn dot(cx: &mut VisualTestContext) -> bool {
 
 #[test]
 fn it_names_one_phone_and_counts_more() {
-    assert_eq!(hint(None), NOBODY);
+    let [nobody, one, two] = hints();
+    assert_eq!(hint(None), nobody);
     for (count, here, says) in [
-        (0, &[][..], NOBODY),
-        (3, &[], NOBODY),
-        (3, &[2], ONE),
-        (3, &[2, 3], TWO),
+        (0, &[][..], nobody),
+        (3, &[], nobody),
+        (3, &[2], one),
+        (3, &[2, 3], two),
     ] {
         assert_eq!(hint(Some(&phones(count, here))), says);
     }
     let all: Vec<_> = (1..=5_000).collect();
-    let says = "Phone, Ctrl+Shift+P. 5,000 phones are connected";
+    let says = keys::called("Phone, Ctrl+Shift+P. 5,000 phones are connected");
     assert_eq!(hint(Some(&phones(5_000, &all))), says);
 }
 
@@ -119,11 +127,12 @@ fn an_open_tooltip_follows_the_phones(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(button, None, Modifiers::none());
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
-    assert!(cx.debug_bounds(NOBODY).is_some());
-    for (here, says) in [(&[2][..], ONE), (&[2, 3], TWO), (&[], NOBODY)] {
+    let hints = hints();
+    assert!(cx.debug_bounds(hints[0]).is_some());
+    for (here, says) in [(&[2][..], 1), (&[2, 3], 2), (&[], 0)] {
         say(&app, &phones(3, here), cx);
-        let shown = [NOBODY, ONE, TWO].map(|text| cx.debug_bounds(text).is_some());
-        assert_eq!(shown, [NOBODY, ONE, TWO].map(|text| text == says));
+        let shown = hints.map(|text| cx.debug_bounds(text).is_some());
+        assert_eq!(shown, [0, 1, 2].map(|hint| hint == says));
     }
 }
 

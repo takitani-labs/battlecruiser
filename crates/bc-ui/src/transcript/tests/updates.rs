@@ -257,7 +257,7 @@ fn a_removed_cursor_falls_back_to_a_visible_row(cx: &mut TestAppContext) {
         f.view.read_with(cx, |v, _| v.cursor),
         Some(Key::Call(ItemId(12)))
     );
-    cx.simulate_keystrokes("ctrl-c enter");
+    cx.simulate_keystrokes("secondary-c enter");
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "ls");
     assert!(matches!(
         next_call(&f.sent).1,

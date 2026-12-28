@@ -175,7 +175,7 @@ fn the_daemon_knows_whether_keys_go_there(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_key_that_closes_a_thread_is_one_of_the_shell(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 10);
-    key(cx, "ctrl-w");
+    for_the_program(cx, "ctrl-w");
     let asked = host.serve(&app, cx);
     assert_eq!(asked, [pressed(Key::Char('w'), false, true)]);
     key(cx, "ctrl-shift-l ctrl-w");

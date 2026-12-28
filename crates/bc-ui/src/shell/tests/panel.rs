@@ -274,7 +274,7 @@ fn a_key_goes_to_a_tab_that_is_open_elsewhere(cx: &mut TestAppContext) {
 fn a_key_that_stays_down_opens_it_once(cx: &mut TestAppContext) {
     let (app, _, cx) = open(cx, WIDE);
     for _ in 0..4 {
-        hold(cx, Keystroke::parse(SAMPLE).unwrap());
+        hold(cx, keys::pressed(SAMPLE));
         assert_eq!(app.tab(cx), Some(Tab::Sample));
     }
 }
@@ -892,7 +892,7 @@ fn the_list_of_keys_has_every_tab(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds(row).is_some(), "{row}");
         let key = about.key.to_ascii_lowercase().replace('+', "-");
         assert!(key.starts_with("ctrl-shift-"), "{key}");
-        let key = Keystroke::parse(&key).unwrap();
+        let key = keys::pressed(&key);
         let bound = cx.read(|cx| cx.all_bindings_for_input(&[key]));
         let [binding] = &bound[..] else {
             panic!("{} has {} meanings", about.key, bound.len())

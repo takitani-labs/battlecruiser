@@ -52,7 +52,7 @@ fn a_picture_in_a_single_line_field_preserves_the_selection(cx: &mut TestAppCont
     )));
     for keys in ["ctrl-k", "f2", "ctrl-shift-n", "ctrl-o"] {
         key(cx, keys);
-        cx.simulate_keystrokes("a b ctrl-a");
+        cx.simulate_keystrokes("a b secondary-a");
         let field = cx.update(|w, cx| w.focused_input(cx).unwrap());
         let before = field.read_with(cx, |i, _| i.value());
         assert!(!before.is_empty());

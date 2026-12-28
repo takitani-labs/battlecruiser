@@ -266,6 +266,17 @@ pub(crate) fn called(label: &'static str) -> SharedString {
     }
 }
 
+/// A key press, by the name that it has in a test. As in the names of the keys, a Mac has Command for Control.
+#[cfg(test)]
+pub(crate) fn pressed(key: &str) -> gpui::Keystroke {
+    let own = ["ctrl-tab", "ctrl-shift-tab", "ctrl-shift-q"];
+    let here = match own.contains(&key) {
+        true => key.into(),
+        false => key.replace("ctrl-", "secondary-"),
+    };
+    gpui::Keystroke::parse(&here).unwrap()
+}
+
 /// Once, after `gpui_component::init`: at equal depth the later binding wins.
 pub fn bind(cx: &mut App) {
     watch(cx);

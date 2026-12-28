@@ -90,7 +90,7 @@ fn a_selection_skips_picture_only_rows_and_a_copy_gets_every_folded_line(cx: &mu
         row(13, message(&long, &[2])),
     ];
     let (f, cx) = setup(cx, t);
-    cx.simulate_keystrokes("end ctrl-c");
+    cx.simulate_keystrokes("end secondary-c");
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), long);
     cx.simulate_resize(size(px(900.), px(700.)));
     cx.run_until_parked();
@@ -102,7 +102,7 @@ fn a_selection_skips_picture_only_rows_and_a_copy_gets_every_folded_line(cx: &mu
     cx.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(b, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "fore\nwor"

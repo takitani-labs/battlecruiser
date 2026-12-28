@@ -18,8 +18,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
             .replace('+', "-")
             .replace("esc", "escape");
         for chord in name.split(", ") {
-            let bindings =
-                cx.read(|cx| cx.all_bindings_for_input(&[Keystroke::parse(chord).unwrap()]));
+            let bindings = cx.read(|cx| cx.all_bindings_for_input(&[keys::pressed(chord)]));
             assert!(
                 bindings.iter().any(|b| b.action().partial_eq(action)),
                 "{chord}: {label}"
@@ -115,7 +114,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     ] {
         assert!(labels.contains(&(key, label)));
         for (name, expected) in key.split(", ").zip(action) {
-            let key = Keystroke::parse(&name.to_ascii_lowercase().replace('+', "-")).unwrap();
+            let key = keys::pressed(&name.to_ascii_lowercase().replace('+', "-"));
             assert!(cx.read(|cx| {
                 cx.all_bindings_for_input(&[key])
                     .iter()
@@ -131,7 +130,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
             (format!("ctrl-{i}"), OpenRow(i - 1).boxed_clone()),
             (i.to_string(), Choose(i - 1).boxed_clone()),
         ] {
-            let key = Keystroke::parse(&name).unwrap();
+            let key = keys::pressed(&name);
             assert!(cx.read(|cx| {
                 cx.all_bindings_for_input(&[key])
                     .iter()
@@ -487,6 +486,7 @@ fn the_caret_is_in_sight_after_a_long_paste_into_any_field(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn the_menu_of_a_field_acts_on_that_field(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
     app.opened(ONE, Transcript::default(), cx);

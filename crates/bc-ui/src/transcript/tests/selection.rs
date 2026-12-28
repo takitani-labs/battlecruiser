@@ -15,7 +15,7 @@ fn selection_keys_copy_and_reset(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::default());
     f.reset(ended(source), cx);
     let copy = |cx: &mut VisualTestContext| {
-        cx.simulate_keystrokes("ctrl-c");
+        cx.simulate_keystrokes("secondary-c");
         cx.read_from_clipboard().unwrap().text().unwrap()
     };
     assert_eq!(copy(cx), "two\npath with spaces\nthr");
@@ -50,7 +50,7 @@ fn double_click_selects_inline_code_across_a_link(cx: &mut TestAppContext) {
             ..Default::default()
         });
         cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
-        cx.simulate_keystrokes("ctrl-c");
+        cx.simulate_keystrokes("secondary-c");
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
     }
 }
@@ -87,7 +87,7 @@ fn code_scrolls_together_without_scrolling_the_page(cx: &mut TestAppContext) {
             .read_with(cx, |v, _| v.horizontal.get(&first).copied()),
         Some(px(160.))
     );
-    cx.simulate_keystrokes("end ctrl-c");
+    cx.simulate_keystrokes("end secondary-c");
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
 }
 
@@ -110,7 +110,7 @@ fn dragging_past_the_edge_keeps_the_original_anchor(cx: &mut TestAppContext) {
     assert_ne!(top.0, Key::Answer(ITEM, 0));
     advance(200, cx);
     assert_eq!(top, f.top(cx));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     let copy = cx.read_from_clipboard().unwrap().text().unwrap();
     assert!(copy.starts_with("start\nline\n"), "{copy}");
     assert!(copy.lines().count() > 20, "{copy}");
@@ -131,7 +131,7 @@ fn triple_click_includes_the_offscreen_parts_of_the_line(cx: &mut TestAppContext
         ..Default::default()
     });
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         source.trim_end()
@@ -172,7 +172,7 @@ fn a_drag_can_start_beside_text_but_clicks_do_nothing_there(cx: &mut TestAppCont
     cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "first\nsec"
@@ -191,9 +191,9 @@ fn copy_in_a_markdown_part_uses_the_code_block(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, t);
     cx.simulate_keystrokes("home enter");
     f.body(0, &text, cx);
-    cx.simulate_keystrokes("home down down down ctrl-c");
+    cx.simulate_keystrokes("home down down down secondary-c");
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
-    cx.simulate_keystrokes("home down ctrl-c");
+    cx.simulate_keystrokes("home down secondary-c");
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), text);
     let first = Key::Body((ITEM, 0), 1);
     let at = f.view.read_with(cx, |v, _| v.frame.position(first, 0));
@@ -204,6 +204,7 @@ fn copy_in_a_markdown_part_uses_the_code_block(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn copying_a_block_does_not_open_the_link_under_the_button(cx: &mut TestAppContext) {
     let text = format!("[{}](https://example.org)", "x".repeat(300));
     let mut t = data("");
@@ -257,7 +258,7 @@ fn a_double_click_on_code_stops_where_it_ends_with_its_row(cx: &mut TestAppConte
         ..Default::default()
     });
     cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
 }
 
@@ -331,7 +332,7 @@ fn a_carriage_return_is_drawn_and_not_copied(cx: &mut TestAppContext) {
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
-        cx.simulate_keystrokes("ctrl-c");
+        cx.simulate_keystrokes("secondary-c");
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "one");
     }
 }

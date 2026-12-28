@@ -351,10 +351,10 @@ fn keys_that_overlap_never_switch_the_row_after(cx: &mut TestAppContext) {
     let both = |first: &str, then: &str, up: [&str; 2], cx: &mut VisualTestContext| {
         key(cx, "home");
         for name in [first, then] {
-            hold(cx, Keystroke::parse(name).unwrap());
+            hold(cx, keys::pressed(name));
         }
         for name in up {
-            let keystroke = Keystroke::parse(name).unwrap();
+            let keystroke = keys::pressed(name);
             cx.simulate_event(gpui::KeyUpEvent { keystroke });
             cx.run_until_parked();
         }
@@ -371,6 +371,7 @@ fn keys_that_overlap_never_switch_the_row_after(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn a_first_choice_has_no_sections(cx: &mut TestAppContext) {
     let mut data = snapshot(0);
     data.search = None;
@@ -387,6 +388,7 @@ fn a_first_choice_has_no_sections(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn a_look_at_the_features_is_not_the_first_choice(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, Snapshot::default());
     menu(cx, "phone", "down down enter");
@@ -502,6 +504,7 @@ fn menu(cx: &mut VisualTestContext, button: &'static str, choose: &str) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn no_tooltip_covers_the_menu(cx: &mut TestAppContext) {
     const HINT: &str = "Phone, Ctrl+Shift+P";
     let (_, cx) = open(cx);
@@ -522,6 +525,7 @@ fn no_tooltip_covers_the_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn the_button_menu_keeps_the_focus_and_can_open_features(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     for (button, feature) in [

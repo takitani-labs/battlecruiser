@@ -64,6 +64,13 @@ fn row_comes(cx: &mut VisualTestContext, comes: bool) {
     });
 }
 
+/// A build puts another file there. It writes into none that may run.
+fn build(exe: &Path) {
+    let next = exe.with_file_name("next");
+    fs::write(&next, "22").unwrap();
+    fs::rename(next, exe).unwrap();
+}
+
 #[gpui::test]
 fn another_build_shows_its_button_for_as_long_as_it_lies_there(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -74,8 +81,7 @@ fn another_build_shows_its_button_for_as_long_as_it_lies_there(cx: &mut TestAppC
     assert!(!shows(cx, "reload row"));
     // Nobody touches the window, and no thread says anything.
     for _ in 0..3 {
-        fs::write(dir.path().join("next"), "22").unwrap();
-        fs::rename(dir.path().join("next"), &exe).unwrap();
+        build(&exe);
         row_comes(cx, true);
         fs::remove_file(&exe).unwrap();
         row_comes(cx, false);
@@ -105,7 +111,7 @@ fn this_window_goes_when_the_other_one_is_there(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     // It says something, which is all that is asked of it.
     app.comes_from(Path::new("/bin/echo"), cx);
-    hold(cx, Keystroke::parse(RELOAD).unwrap());
+    hold(cx, keys::pressed(RELOAD));
     wait(cx, |cx| cx.windows().is_empty());
 }
 
@@ -114,9 +120,9 @@ fn this_window_stays_when_the_other_one_does_not_open(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     let ended = "ended (exit status: 1)";
     for (exe, says) in [
-        ("/bin/false", ended),
+        ("/usr/bin/false", ended),
         ("/no/such/program", "/no/such/program: No such file"),
-        ("/bin/false", ended),
+        ("/usr/bin/false", ended),
     ] {
         app.comes_from(Path::new(exe), cx);
         key(cx, RELOAD);
@@ -141,7 +147,7 @@ fn the_button_is_beside_the_threads_and_where_the_window_is_too_old(cx: &mut Tes
     fs::write(&exe, "1").unwrap();
     let (app, cx) = setup(cx, snapshot(5));
     app.comes_from(&exe, cx);
-    fs::write(&exe, "22").unwrap();
+    build(&exe);
     row_comes(cx, true);
     let failed = |app: &Fixture, cx: &mut VisualTestContext| {
         let shell = app.shell.clone();
@@ -166,7 +172,7 @@ fn the_button_is_beside_the_threads_and_where_the_window_is_too_old(cx: &mut Tes
 #[gpui::test]
 fn the_other_window_opens_when_what_was_typed_is_saved(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
-    app.comes_from(Path::new("/bin/false"), cx);
+    app.comes_from(Path::new("/usr/bin/false"), cx);
     let draft = |app: &Fixture| loop {
         if let (id, Call::SaveDraft { .. }) = next_call(&app.sent) {
             break id;

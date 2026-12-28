@@ -67,7 +67,7 @@ fn stack(place: &[&str]) -> Vec<KeyContext> {
 fn meanings(cx: &VisualTestContext) -> impl Fn(&str, &[&str]) -> Option<Box<dyn Action>> {
     let bound = cx.read(|cx| cx.key_bindings());
     move |key, place| {
-        let key = [Keystroke::parse(key).unwrap()];
+        let key = [keys::pressed(key)];
         let (found, _) = bound.borrow().bindings_for_input(&key, &stack(place));
         Some(found.first()?.action().boxed_clone())
     }
@@ -87,10 +87,11 @@ fn no_two_parts_have_the_same_key_in_the_same_place(cx: &mut TestAppContext) {
         let stack = stack(place);
         let mut met = HashMap::new();
         for binding in &own {
-            let predicate = binding.predicate().unwrap();
-            let Some(depth) = predicate.depth_of(&stack) else {
-                continue;
+            let depth = match binding.predicate() {
+                Some(predicate) => predicate.depth_of(&stack),
+                None => Some(0),
             };
+            let Some(depth) = depth else { continue };
             let keys = binding.keystrokes().iter().map(|key| key.unparse());
             let keys = keys.collect::<Vec<_>>().join(" ");
             if let Some(other) = met.insert((keys.clone(), depth), *binding) {
@@ -162,6 +163,7 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             assert!(found.partial_eq(action), "{key} in {place:?}");
         }
     }
+    let bound = cx.read(|cx| cx.key_bindings());
     for key in [
         "f6",
         "shift-f6",
@@ -186,7 +188,12 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
         "ctrl-,",
         "ctrl-1",
     ] {
-        assert!(means(key, IN_A_SHELL).is_none(), "{key} is the program's");
+        // It has Control on a Mac too.
+        let press = [Keystroke::parse(key).unwrap()];
+        let (found, _) = bound
+            .borrow()
+            .bindings_for_input(&press, &stack(IN_A_SHELL));
+        assert!(found.is_empty(), "{key} is the program's");
     }
     for (key, action) in [
         ("f6", &keys::NextPart as &dyn Action),

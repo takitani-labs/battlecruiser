@@ -312,7 +312,7 @@ impl<'a> Ui<'a> {
     fn keys(&mut self, keys: &str) {
         for key in keys.split(' ') {
             self.hold(key, 1);
-            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            let keystroke = keys::pressed(key);
             self.cx.simulate_event(gpui::KeyUpEvent { keystroke });
         }
     }
@@ -320,7 +320,9 @@ impl<'a> Ui<'a> {
     /// It is still down after that.
     fn hold(&mut self, key: &str, times: usize) {
         for _ in 0..times {
-            self.cx.simulate_keystrokes(key);
+            self.cx
+                .update(|w, cx| w.dispatch_keystroke(keys::pressed(key), cx));
+            self.cx.run_until_parked();
         }
     }
 
