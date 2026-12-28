@@ -117,6 +117,12 @@ pub enum Call {
         was: Prompt,
         prompt: Draft,
     },
+    /// `Sent`: what people wrote to the agents, the latest first: in this thread, then in the others of its project.
+    /// `after` is `Sent::more`. Not for a phone.
+    Sent {
+        place: Place,
+        after: Option<(u8, i64)>,
+    },
 
     /// `Picture`, once it is on disk: from then on a draft or a message can hold it. `data` is a PNG, JPEG, GIF or WebP
     /// file in base64, and `small` a version of it for lists, unless it is small itself.
@@ -187,6 +193,7 @@ pub enum Reply {
         text: String,
     },
     Draft(Draft),
+    Sent(Sent),
     Picture(Picture),
     Data(String),
     Folder(Folder),

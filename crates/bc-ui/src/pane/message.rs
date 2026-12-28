@@ -101,7 +101,7 @@ impl Draft {
             if text != self.text {
                 self.text = text;
                 self.needs_save();
-                self.dirty = !self.is_kept(&self.stored) || !self.returned.is_empty();
+                self.settle_dirty();
             }
         }
         places
@@ -114,7 +114,7 @@ impl Draft {
         }
     }
 
-    fn matches(&self, prompt: &Prompt) -> bool {
+    pub fn matches(&self, prompt: &Prompt) -> bool {
         self.text == prompt.text.as_str() && self.pictures().eq(prompt.pictures.iter().copied())
     }
 
@@ -272,9 +272,13 @@ impl Draft {
     }
 
     fn saved(&mut self, kept: Kept) {
-        self.dirty = !self.is_kept(&kept) || !self.returned.is_empty();
-        self.refused = None;
         self.stored = kept;
+        self.refused = None;
+        self.settle_dirty();
+    }
+
+    pub fn settle_dirty(&mut self) {
+        self.dirty = !self.is_kept(&self.stored) || !self.returned.is_empty();
     }
 
     fn prepend(&mut self, prompt: &Prompt) {
@@ -417,8 +421,15 @@ impl Pane {
         let Some(local) = self.local.get_mut(&place) else {
             return;
         };
+        let before = local.draft.revision;
+        if let DraftNews::Changed(kept)
+        | DraftNews::Loaded(Ok(Reply::Draft(kept)))
+        | DraftNews::Saved(Ok(Reply::Draft(kept))) = news
+            && local.draft.stored != *kept
+        {
+            local.put_back();
+        }
         let draft = &mut local.draft;
-        let before = draft.revision;
         match news {
             DraftNews::Changed(kept) => draft.take(kept),
             DraftNews::Loaded(result) => {
@@ -480,7 +491,11 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.local.entry(place).or_default().draft.edit(text);
+        let local = self.local.entry(place).or_default();
+        local.draft.edit(text);
+        if let Some(history) = &mut local.history {
+            history.waits = false;
+        }
         self.clear.first = None;
         self.sync_settings(window, cx);
         self.forget_refusal();
@@ -502,6 +517,7 @@ impl Pane {
         let here = self.place() == Some(place);
         let local = self.local.entry(place).or_default();
         let seen = local.in_worktree().filter(|_| !local.draft.is_blank());
+        let recalled = local.is_recalled();
         let draft = &mut local.draft;
         if matches!(self.close, Close::Waiting { .. }) {
             draft.keep_unanswered();
@@ -509,7 +525,7 @@ impl Pane {
         if !draft.loaded && (here || draft.dirty) {
             return self.load_draft(place, cx);
         }
-        if !draft.can_save() {
+        if recalled || !draft.can_save() {
             return;
         }
         let bytes = draft.text.len();
@@ -561,7 +577,9 @@ impl Pane {
         if prompt.is_empty() {
             return;
         }
-        let draft = &mut self.local.entry(place).or_default().draft;
+        let local = self.local.entry(place).or_default();
+        local.put_back();
+        let draft = &mut local.draft;
         draft.prepend(prompt);
         if draft.sending().is_none() {
             self.forget_refusal();
@@ -685,11 +703,15 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         let here = self.place() == Some(place);
-        let draft = &mut self.local.entry(place).or_default().draft;
-        let returned = std::mem::take(&mut draft.returned);
-        let Some(request) = draft.sending() else {
+        let local = self.local.entry(place).or_default();
+        let mut returned = std::mem::take(&mut local.draft.returned);
+        let Some(request) = local.draft.sending() else {
             return;
         };
+        if let Ok(Reply::Thread(_) | Reply::Done) = result {
+            returned = combine(&local.leave_history(), &returned);
+        }
+        let draft = &mut local.draft;
         match (place, result) {
             (Place::NewIn(_), Ok(Reply::Thread(id))) => {
                 *draft = Draft::default();

@@ -21,6 +21,7 @@ mod agents;
 mod cards;
 mod clear;
 mod drafts;
+mod history;
 mod pictures;
 mod sending;
 mod settings;

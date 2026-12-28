@@ -66,7 +66,7 @@ impl Ui<'_> {
         self.keys(key);
     }
 
-    fn keep(&self, n: u8) -> u64 {
+    pub(super) fn keep(&self, n: u8) -> u64 {
         let (id, call) = self.next();
         assert_eq!(
             call,

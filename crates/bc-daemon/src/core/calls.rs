@@ -337,9 +337,12 @@ impl Core {
                 self.out.push(Out::File(token, wanted));
                 return Ok(());
             }
-            Call::SaveDraft { place, .. } | Call::Draft { place } if !self.exists(place)? => {
+            Call::SaveDraft { place, .. } | Call::Draft { place } | Call::Sent { place, .. }
+                if !self.exists(place)? =>
+            {
                 Err(error(ErrorCode::NotFound))
             }
+            Call::Sent { place, after } => Ok(Reply::Sent(db::sent(&self.db, place, after)?)),
             Call::SaveDraft { place, was, prompt } => {
                 let other = self.draft(token.0, place, &was, prompt)?;
                 Ok(other.map_or(Reply::Done, Reply::Draft))

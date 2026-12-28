@@ -458,15 +458,10 @@ impl Pane {
             return;
         }
         let field = self.field.read(cx);
-        let caret = field.cursor();
         let go = if up {
-            caret == 0
-                || field
-                    .range_to_bounds(&(0..0))
-                    .zip(field.range_to_bounds(&(caret..caret)))
-                    .is_some_and(|(start, end)| start.top() == end.top())
+            self.at_edge(true, cx)
         } else {
-            caret == 0 && field.selected_range().is_empty()
+            field.cursor() == 0 && field.selected_range().is_empty()
         };
         if go {
             cx.stop_propagation();
@@ -591,6 +586,11 @@ impl Pane {
                     .on_action(cx.listener(|s, _: &keys::Pick, _, cx| {
                         if let Some(key) = s.chosen_tile() {
                             s.open_tile(key, cx);
+                        }
+                    }))
+                    .on_action(cx.listener(|s, _: &keys::Up, w, cx| {
+                        if !keys::held(cx) {
+                            s.recall(w, cx);
                         }
                     }))
                     .on_action(cx.listener(|s, _: &keys::Back, w, cx| s.focus_composer(w, cx)))

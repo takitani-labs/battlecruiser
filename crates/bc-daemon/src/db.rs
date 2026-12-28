@@ -1,6 +1,7 @@
 mod albums;
 mod outputs;
 mod page;
+mod sent;
 mod subagents;
 mod worktree;
 
@@ -9,6 +10,7 @@ use bc_proto::*;
 pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
+pub(crate) use sent::sent;
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -28,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/albums.sql"),
     include_str!("db/continue.sql"),
     include_str!("db/closed.sql"),
+    include_str!("db/sent.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 

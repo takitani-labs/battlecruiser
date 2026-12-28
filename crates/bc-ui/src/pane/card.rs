@@ -281,6 +281,8 @@ impl Pane {
             self.set_text(self.answer.clone(), &combined, window, cx);
             self.edit(place, Rope::default(), window, cx);
             self.restore_field(window, cx);
+            let own = self.local.entry(place).or_default().leave_history();
+            self.return_prompt(place, &own, window, cx);
         }
         let draft = &mut self.local.entry(place).or_default().draft;
         if !draft.tiles.is_empty() {

@@ -77,6 +77,14 @@ impl<T: Into<String>> From<T> for Prompt {
     }
 }
 
+/// Messages of the past.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Sent {
+    pub prompts: Vec<Prompt>,
+    /// What to pass as `after` in `Call::Sent`, if there are more.
+    pub more: Option<(u8, i64)>,
+}
+
 /// What was not sent yet.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Draft {

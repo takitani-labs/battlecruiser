@@ -73,6 +73,7 @@ impl Core {
             | Call::File { .. }
             | Call::Follow(_)
             | Call::Unfollow(_)
+            | Call::Sent { .. }
             | Call::KeepPicture { .. }
             | Call::KeepSmall { .. }
             | Call::ListFolder { .. }

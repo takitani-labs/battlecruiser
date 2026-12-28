@@ -277,6 +277,7 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (Call::Draft { place }, true),
         (Call::Draft { place: new }, false),
+        (Call::Sent { place, after: None }, false),
         (save(place), true),
         (save(new), false),
         (Call::TakeBack { thread, request }, true),

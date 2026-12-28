@@ -34,16 +34,16 @@ impl Pane {
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
-        let draft = &mut self.local.entry(place).or_default().draft;
+        let local = self.local.entry(place).or_default();
+        let own = local.leave_history();
+        let draft = &mut local.draft;
         // A picture that the daemon does not have yet could not come back.
         draft.arrange(|tiles| tiles.retain(|tile| tile.kept().is_some()));
         self.clear.first = None;
         self.clear.was = Some((place, draft.prompt()));
-        draft.text = Default::default();
-        draft.tiles.clear();
-        draft.missing = None;
-        draft.changed();
+        draft.put(&own);
         self.forget_text(self.field.clone(), window, cx);
+        self.restore_field(window, cx);
         self.forget_refusal();
         self.sync_settings(window, cx);
         self.save_tiles(place, cx);

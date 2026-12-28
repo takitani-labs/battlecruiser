@@ -64,8 +64,6 @@ fn one_escape_too_many_does_not_stop_the_turn(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, running(live));
     ui.keys("a escape escape escape escape");
     assert_eq!(ui.text(), "");
-    let save = ui.saves(HERE, "");
-    ui.reply(save, Ok(Reply::Done));
     assert!(ui.calls.is_empty());
     let why = "That Esc stopped nothing. Ctrl+. stops.";
     assert!(ui.cx.debug_bounds(why).is_some());

@@ -10,6 +10,7 @@ mod past;
 mod persistence;
 mod phones;
 mod scenarios;
+mod sent;
 mod shells;
 mod simulation;
 mod subagents;

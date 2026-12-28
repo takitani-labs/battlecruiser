@@ -365,6 +365,7 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("left", Left, tiles),
         KeyBinding::new("right", Right, tiles),
+        KeyBinding::new("up", Up, tiles),
         KeyBinding::new("down", Back, tiles),
         KeyBinding::new("escape", Back, tiles),
         KeyBinding::new("delete", Remove, tiles),
@@ -511,6 +512,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+Shift+W", "Project folder or new worktree"),
             ("Enter", "Send"),
             ("Shift+Enter", "New line"),
+            ("Up, Down", "Earlier messages and back"),
             ("Esc twice", "Clear it. Ctrl+Z brings it back"),
             ("Esc", "Stop when empty"),
             ("Ctrl+.", "Stop the turn"),

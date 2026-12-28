@@ -2,6 +2,7 @@
 
 mod card;
 mod clear;
+mod history;
 mod knows;
 mod message;
 mod settings;
@@ -26,6 +27,7 @@ use gpui::{
     SharedString, Subscription, Task, Window,
 };
 use gpui_component::input::{InputEvent, InputState, RopeExt as _};
+use history::History;
 use message::Draft;
 use settings::Menu;
 use status::{StatusLine, Stop, Stopping};
@@ -73,6 +75,7 @@ pub enum Setting {
 #[derive(Default)]
 struct Local {
     draft: Draft,
+    history: Option<History>,
     card: Option<Card>,
     answering: Vec<bc_proto::AskId>,
     stopping: Option<Stopping>,
@@ -296,6 +299,7 @@ impl Pane {
             return true;
         }
         self.keep_answers(window, cx);
+        self.keep_own(window, cx);
         if self.saved() {
             return true;
         }

@@ -316,7 +316,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 13);
+    assert_eq!(PROTO, 14);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -342,6 +342,10 @@ fn account_choices_survive_storage_and_the_wire() {
         Call::LookForAccounts,
         Call::SignIn {
             account: AccountId(4),
+        },
+        Call::Sent {
+            place: Place::NewIn(ProjectId(4)),
+            after: Some((2, 9)),
         },
     ] {
         assert_eq!(

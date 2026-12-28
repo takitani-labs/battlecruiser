@@ -30,6 +30,7 @@ mod data;
 mod documents;
 mod phones;
 mod pictures;
+mod sent;
 mod shells;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -554,6 +555,7 @@ impl World {
                 self.drafts.get(&place).cloned().unwrap_or_default(),
             )),
             Call::SaveDraft { place, was, prompt } => Ok(self.save(place, was, prompt)),
+            Call::Sent { place, after } => Ok(Reply::Sent(self.sent(place, after))),
             Call::KeepPicture {
                 data,
                 small,

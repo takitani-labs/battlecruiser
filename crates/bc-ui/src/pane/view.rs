@@ -15,7 +15,7 @@ use gpui::{
     MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
     Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste, Undo};
+use gpui_component::input::{Backspace, Enter, Escape, MoveDown, MoveUp, Paste, Undo};
 
 fn setting_ink(what: Setting, quiet: bool, p: &Palette) -> Option<gpui::Hsla> {
     match what {
@@ -216,9 +216,8 @@ impl Pane {
                     this.send(window, cx);
                 }
             }))
-            .capture_action(
-                cx.listener(|this, _: &MoveUp, window, cx| this.focus_tiles(true, window, cx)),
-            )
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.up(window, cx)))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| this.down(window, cx)))
             .capture_action(
                 cx.listener(|this, _: &Backspace, window, cx| this.focus_tiles(false, window, cx)),
             )
