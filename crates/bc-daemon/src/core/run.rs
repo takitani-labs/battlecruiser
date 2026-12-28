@@ -444,6 +444,14 @@ impl Run {
                     }
                 }
             }
+            Event::Mode(mode) => {
+                if let Some(mut account) = db::account(&c.db, self.row.config.account)?
+                    && account.mode.as_ref() != Some(&mode)
+                {
+                    account.mode = Some(mode);
+                    c.update(account)?;
+                }
+            }
             Event::Session(session) => {
                 let taken: bool =
                     c.db.prepare_cached(

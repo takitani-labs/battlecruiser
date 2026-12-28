@@ -3,4 +3,5 @@
 TurnStarted { by_agent: false }
 Read(36c38a3b-e023-4873-8e51-9f089e8cd301)
 Session("f49b1a78-9d07-432e-9f9d-fe2da2f84f08")
+Mode(Mode { name: "bypass permissions", full: true })
 TurnEnded(Failed(Agent { message: "There's an issue with the selected model (claude-nope-1). It may not exist or you may not have access to it." }))

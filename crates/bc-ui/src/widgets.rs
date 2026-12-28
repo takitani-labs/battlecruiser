@@ -359,30 +359,29 @@ pub fn pill(id: impl Into<ElementId>, strong: bool, cx: &App) -> Stateful<Div> {
         .focus_stop(cx)
 }
 
-/// Takes what the others in its row leave. `make` draws a control that is `LOW`: whole, or its icon alone where that has
-/// no room. `told` hears with every frame whether it is only the icon.
+/// Takes what the others in its row leave. `make` draws controls that are `LOW`: whole at step 0, and with less at every
+/// other one. The first that has room is shown, or else the `last`. `told` hears with every frame which one it is.
 pub fn fitted(
-    told: impl Fn(bool, &mut App) + 'static,
-    make: impl Fn(bool, &mut App) -> Stateful<Div> + 'static,
+    last: u8,
+    told: impl Fn(u8, &mut App) + 'static,
+    make: impl Fn(u8, &mut App) -> Div + 'static,
 ) -> Div {
     let place = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-        let mut control = make(true, cx).into_any_element();
-        let room = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
-        let cut = control.layout_as_root(room, window, cx).width > bounds.size.width;
-        told(cut, cx);
-        if cut {
-            control = make(false, cx).into_any_element();
-            control.layout_as_root(room, window, cx);
-        }
-        control.prepaint_at(bounds.origin, window, cx);
-        control
+        let free = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+        let mut fits = |step: &u8| {
+            let mut row = make(*step, cx).into_any_element();
+            row.layout_as_root(free, window, cx).width <= bounds.size.width
+        };
+        let step = (0..last).find(&mut fits).unwrap_or(last);
+        told(step, cx);
+        let mut row = make(step, cx).size_full().into_any_element();
+        row.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+        row
     };
-    let paint =
-        |_, mut control: AnyElement, window: &mut Window, cx: &mut App| control.paint(window, cx);
+    let paint = |_, mut row: AnyElement, window: &mut Window, cx: &mut App| row.paint(window, cx);
     div()
         .flex_grow_1()
         .flex_basis(px(0.))
-        .min_w(px(LOW))
         .h(px(LOW))
         .child(canvas(place, paint).size_full())
 }

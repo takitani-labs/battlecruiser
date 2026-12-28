@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(ee3c8e86-1f43-4539-8d84-86ee4294121c)
 Session("8e58116b-b685-45f0-b8a3-9152bf148f8d")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "x" "rmdir /" "" | Command "rmdir /"
 #1 Failed Bash Command "x" "rmdir /" "denied" | Command "rmdir /" Plain "Dangerous rmdir operation detected: '/'\n\nThis command would remove a critical system directory. This requires explicit approval and cannot be auto-allowed by permission rules."

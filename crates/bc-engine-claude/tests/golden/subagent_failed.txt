@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(50481c90-2fe6-4409-a138-1a20492a39a1)
 Session("a93a55af-d41b-4f9f-9097-9dc38ba11ded")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: A" "general-purpose" "" | Markdown "SUBAGENT-PROMPT x"
 #1 Failed Agent Agent "Agent: A" "general-purpose" "failed" | Markdown "SUBAGENT-PROMPT x" Plain "Agent terminated early due to an API error: API Error: 400 sub bad (error type unknown, HTTP 400, model sent to the API: claude-opus-5-6)"

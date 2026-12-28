@@ -19,8 +19,8 @@ pub use outside::{Program, Reader, entries, millis, small_json, written};
 pub use parallel::in_parallel;
 
 use bc_proto::{
-    Answer, Ask, Content, Failure, Format, Look, Millis, Model, Original, Outcome, RequestId, Sort,
-    Status,
+    Answer, Ask, Content, Failure, Format, Look, Millis, Mode, Model, Original, Outcome, RequestId,
+    Sort, Status,
 };
 use rows::Paths;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,9 @@ pub trait Engine: Send + Sync {
 
     /// Whether an account can go on with a conversation that another account of this agent had.
     fn shares(&self) -> bool;
+
+    /// What it starts the agent with. `Event::Mode` says what came of it, where the agent tells.
+    fn mode(&self) -> Mode;
 
     /// The accounts under this person's home directory, in the order to show them. No file is opened.
     fn accounts(&self, person: &Path) -> Vec<Found>;
@@ -232,6 +235,19 @@ pub trait Protocol: Send {
     fn save(&self) -> serde_json::Result<Value>;
 }
 
+/// For an agent that names its modes as in "bypassPermissions". In the mode `full` it acts without asking.
+pub fn mode_in_words(id: &str, full: &str) -> Mode {
+    let mut name = String::new();
+    for c in id.chars() {
+        if c.is_uppercase() {
+            name.push(' ');
+        }
+        name.extend(c.to_lowercase());
+    }
+    let full = id == full;
+    Mode { name, full }
+}
+
 #[derive(Default)]
 pub struct Cx {
     /// For the agent's stdin, without line ends.
@@ -294,6 +310,7 @@ pub enum Event {
     Model(Model),
     /// The agent's own id for the conversation, for `Spec::resume`. It can change at any turn.
     Session(String),
+    Mode(Mode),
 
     TurnStarted {
         by_agent: bool,

@@ -24,6 +24,7 @@ Background(["Look at two"])
 Background([])
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000024")
+Mode(Mode { name: "bypass permissions", full: true })
 #10 in #1 Running Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
 #10 in #1 Done Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"
 #11 in #1 Running Bash Command "Wait for both" "sleep 2" "" | Command "sleep 2"

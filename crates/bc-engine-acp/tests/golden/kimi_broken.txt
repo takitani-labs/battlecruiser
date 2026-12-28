@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_9cd5fe6c-dbbc-4e22-80fa-0e233bdded4e"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_9cd5fe6c-dbbc-4e22-80fa-0e233bdded4e","prompt":[{"type":"text","text":"SCENE BROKEN please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_9cd5fe6c-dbbc-4e22-80fa-0e233bdded4e")
 TurnStarted { by_agent: false }
 Read(368a7fd0-6816-4c78-bde2-622ff54163d4)

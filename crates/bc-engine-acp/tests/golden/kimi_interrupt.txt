@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_651601bf-b94d-4142-98d6-becd5fda2878"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_651601bf-b94d-4142-98d6-becd5fda2878","prompt":[{"type":"text","text":"SCENE SLOW please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_651601bf-b94d-4142-98d6-becd5fda2878")
 TurnStarted { by_agent: false }
 Read(b92f5890-2732-4c29-9259-2ef4bb2d78ad)

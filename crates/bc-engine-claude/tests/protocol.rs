@@ -3,7 +3,7 @@
 mod common;
 
 use bc_engine::{Command, Cx, Event, Image, Key, Protocol};
-use bc_proto::{Answer, Ask, Content, Failure, Model, Outcome, RequestId, Status};
+use bc_proto::{Answer, Ask, Content, Failure, Mode, Model, Outcome, RequestId, Status};
 use serde_json::{Value, json};
 
 fn send(wire: &mut dyn Protocol, command: Command) -> Value {
@@ -552,4 +552,29 @@ fn a_login_that_ran_out_is_no_other_error() {
         panic!("{events:?}")
     };
     assert!(command.ends_with("claude auth login"));
+}
+
+#[test]
+fn the_mode_is_the_one_that_claude_says_it_runs_in() {
+    let mut wire = common::wire();
+    let w = wire.as_mut();
+    let mut init = |mode: Value| {
+        let mut events = line(
+            w,
+            json!({"type":"system","subtype":"init","session_id":"s","permissionMode":mode}),
+        );
+        events.retain(|event| !matches!(event, Event::Session(_)));
+        events
+    };
+    let mode = |name: &str, full| {
+        let name = name.into();
+        [Event::Mode(Mode { name, full })]
+    };
+    assert_eq!(init(json!("acceptEdits")), mode("accept edits", false));
+    assert_eq!(init(json!("acceptEdits")), []);
+    for unsaid in [json!(null), json!(""), json!(4)] {
+        assert_eq!(init(unsaid), []);
+    }
+    let full = mode("bypass permissions", true);
+    assert_eq!(init(json!("bypassPermissions")), full);
 }

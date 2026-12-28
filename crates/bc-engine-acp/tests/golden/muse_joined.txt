@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2acc3-7c09-7cb0-8d02-2d0fbc413d87"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2acc3-7c09-7cb0-8d02-2d0fbc413d87","prompt":[{"type":"text","text":"SCENE BACKLOOK please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2acc3-7c09-7cb0-8d02-2d0fbc413d87")
 TurnStarted { by_agent: false }
 Read(89d89cb5-49e1-407f-ac98-13b05bc571b0)

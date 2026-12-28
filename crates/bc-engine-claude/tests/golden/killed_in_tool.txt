@@ -4,5 +4,6 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(2f351904-0202-4f0e-b552-dccfa71d6f2f)
 Session("b3c8819a-b7a9-4cc0-b33b-d6e19e13336f")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept"

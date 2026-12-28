@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa59-0478-7d23-8d23-ff2c56e3df85"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa59-0478-7d23-8d23-ff2c56e3df85","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
+Mode(Mode { name: "allow all", full: true })
 #1 Done Notice(Said { warning: true, text: "Muse has no model \"nonesuch\" here, so it runs on its own." })
 #2 Done Notice(Said { warning: true, text: "Muse has no effort \"nonesuch\" for this model, so it runs on its own." })
 Session("01a2aa59-0478-7d23-8d23-ff2c56e3df85")

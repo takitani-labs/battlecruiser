@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(7646f60e-a3e1-4783-b58d-94c9273432aa)
 Session("9d27b174-9c55-49c0-bdea-2fddb19a7cc7")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "say hi" "echo hi" "" | Command "echo hi"
 Asked { ask: "955d7400-04d5-48d9-ab74-bf93582790a3", what: Approval { title: "Run a command", subject: "echo hi", reason: "mock hook wants a person" } }

@@ -47,7 +47,7 @@ The window asks for the rest:
 2. Add a project, which is any folder. Enter goes into a folder and adds a repository. Ctrl+Enter adds the folder that you are in.
 3. Write what you want done and press Enter.
 
-Agents run with full permissions where they allow that: they change files and run commands without asking. Start with a folder that is under version control.
+Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. A shield is there instead when the agent did not take full access. Start with a folder that is under version control.
 
 Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys.
 

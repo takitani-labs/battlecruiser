@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(ae83cc24-d8c8-4174-927d-3fbe22e63113)
 Session("e9b2c260-1dcd-4f48-ba8e-8707de25f38d")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Go below" "mkdir -p sub && cd sub && pwd" "" | Command "mkdir -p sub && cd sub && pwd"
 #1 Done Bash Command "Go below" "mkdir -p sub && cd sub && pwd" "" | Command "mkdir -p sub && cd sub && pwd" Output "/home/dev/demo/sub"

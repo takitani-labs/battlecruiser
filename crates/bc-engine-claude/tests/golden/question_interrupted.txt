@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(2730fcd1-ae3a-4b3c-978d-75d522b0d8e4)
 Session("68fa8c76-cb12-49fd-82ee-e0aad0f19b68")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running AskUserQuestion Question "Question" "" ""
 #1 Running AskUserQuestion Question "2 questions: Color, Size" "" "" | Markdown "Which color?\n\n- [ ] Red: warm\n- [ ] Blue: cold\n\nWhich sizes?\n\n- [ ] S: small\n- [ ] L: large\n"
 Asked { ask: "c6457a77-7403-4659-96b3-0451e02dd044", what: Questions([Question { header: "Color", text: "Which color?", multi: false, choices_only: false, choices: [Choice { label: "Red", text: "warm", preview: None }, Choice { label: "Blue", text: "cold", preview: None }] }, Question { header: "Size", text: "Which sizes?", multi: true, choices_only: false, choices: [Choice { label: "S", text: "small", preview: None }, Choice { label: "L", text: "large", preview: None }] }]) }

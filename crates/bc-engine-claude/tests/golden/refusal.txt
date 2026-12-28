@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(bd8d668b-afa3-4ae0-8f4d-49155cae930b)
 Session("1cf3a7d2-6907-4415-81f9-3752ebbad207")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("I")
 #1 Done Text("I")
 #2 Done Notice(Said { warning: false, text: "Opus 5.6's safeguards stopped the response above · continuing once with that noted" })

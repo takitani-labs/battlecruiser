@@ -5,7 +5,7 @@ mod common;
 use bc_engine::{Command, Cx, Engine, Event, Image, Key, NewPart, Protocol};
 use bc_engine_codex::Codex;
 use bc_proto::{
-    Answer, Ask, Choice, Content, Failure, Notice, Outcome, Question, RequestId, Sort, Status,
+    Answer, Ask, Choice, Content, Failure, Mode, Notice, Outcome, Question, RequestId, Sort, Status,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -148,7 +148,11 @@ fn messages_wait_for_the_conversation_and_can_be_taken_back_until_then() {
         (vec![unread(2)], vec![])
     );
     line(w, json!({"id":1,"result":{}}));
-    let (events, lines) = line(w, json!({"id":3,"result":{"thread":{"id":"main"}}}));
+    let opened =
+        json!({"thread":{"id":"main"},"sandbox":{"type":"workspaceWrite","writableRoots":[]}});
+    let (mut events, lines) = line(w, json!({"id":3,"result":opened}));
+    let name = "workspace write".into();
+    assert_eq!(events.remove(0), Event::Mode(Mode { name, full: false }));
     assert_eq!(events, [ours()]);
     let sent = lines.iter().map(|l| &l["params"]["input"][0]["text"]);
     assert_eq!(sent.collect::<Vec<_>>(), ["Message 1", "Message 3"]);

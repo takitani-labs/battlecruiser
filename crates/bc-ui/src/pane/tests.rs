@@ -92,6 +92,7 @@ pub(super) fn shell() -> Shell {
         model: Some("opus".into()),
         effort: Some("low".into()),
         limited_until: None,
+        mode: None,
     };
     Shell {
         search: Some(true),

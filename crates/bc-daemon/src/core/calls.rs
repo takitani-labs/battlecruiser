@@ -608,6 +608,10 @@ impl Core {
                     a.models.clear();
                 }
                 a.limited_until = old.limited_until;
+                // Until the agent says something else.
+                if let Some(refused) = old.mode.as_ref().filter(|mode| !mode.full) {
+                    a.mode = Some(refused.clone());
+                }
                 if !old.models.is_empty() {
                     a.models = old.models.clone();
                 }

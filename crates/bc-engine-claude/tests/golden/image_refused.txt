@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(32e64906-402e-418b-81c2-1270d83ab157)
 Session("5457a010-00fb-4dc7-bbf1-1876edbedb14")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Done Notice(Said { warning: true, text: "Claude could not use a picture in this conversation and dropped it. It may no longer see the other pictures that came with it." })
 #2 Running Text("I ")
 +2 "see no picture."

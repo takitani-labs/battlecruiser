@@ -4,4 +4,5 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(ad859372-4475-4f5b-9c44-f64f220dd3a7)
 Session("59068902-4497-4bfc-83cd-8b1770af108c")
+Mode(Mode { name: "bypass permissions", full: true })
 TurnEnded(Failed(SignedOut { command: "CLAUDE_CONFIG_DIR=~/.claude-profiles/work claude auth login" }))

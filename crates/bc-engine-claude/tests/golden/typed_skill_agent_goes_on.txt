@@ -11,6 +11,7 @@ Background(["Inner of fork"])
 #4 in #2 Running Bash Command "Say leaf" "sleep 4; echo leaf" "" | Command "sleep 4; echo leaf"
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000023")
+Mode(Mode { name: "bypass permissions", full: true })
 #5 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
 #5 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
 #6 in #1 Done Text("FORK REPORT")

@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(78550552-cfd5-4709-a931-af629deee0a2)
 Session("d5c38fbc-f043-4884-b213-7690bedfade7")
+Mode(Mode { name: "bypass permissions", full: true })
 Compacting
 Working
 TurnEnded(Failed(Agent { message: "Prompt is too long" }))

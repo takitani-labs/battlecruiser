@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(41f0df7b-2cd7-4a34-b530-a02caf0a40e1)
 Session("ef604ccc-08b1-468a-af8b-3f3816e72cc8")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Sleep 45 seconds then echo done" "sleep 45; echo done" "" | Command "sleep 45; echo done"
 > {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}

@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2abb6-cd1a-7980-affd-53fded4f1b5b"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2abb6-cd1a-7980-affd-53fded4f1b5b","prompt":[{"type":"text","text":"SCENE BROKEN please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2abb6-cd1a-7980-affd-53fded4f1b5b")
 TurnStarted { by_agent: false }
 Read(20f79e29-3926-464b-9f92-26e1b3150330)

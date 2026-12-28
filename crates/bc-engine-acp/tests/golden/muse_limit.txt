@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2abb6-cce1-7682-a88e-ed8130c3b97c"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2abb6-cce1-7682-a88e-ed8130c3b97c","prompt":[{"type":"text","text":"SCENE LIMIT please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2abb6-cce1-7682-a88e-ed8130c3b97c")
 TurnStarted { by_agent: false }
 Read(5cc04515-6e04-4a06-830f-3a1495308f7f)

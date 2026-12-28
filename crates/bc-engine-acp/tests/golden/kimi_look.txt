@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d0646abf-470d-4cbf-ad8d-90ee935346c6"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_d0646abf-470d-4cbf-ad8d-90ee935346c6","prompt":[{"type":"text","text":"SCENE SEARCH please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_d0646abf-470d-4cbf-ad8d-90ee935346c6")
 TurnStarted { by_agent: false }
 Read(855b40e6-dd86-4d2f-886b-b274160be23e)

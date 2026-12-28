@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_33ea05bc-e18f-47b8-941e-680324e96a03"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/set_config_option","params":{"configId":"model","value":"other","sessionId":"session_33ea05bc-e18f-47b8-941e-680324e96a03"}}
+Mode(Mode { name: "auto", full: true })
 > {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"session_33ea05bc-e18f-47b8-941e-680324e96a03","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
 Model other "scripted-2" []
 #1 Done Notice(Said { warning: true, text: "Kimi has no effort \"off\" for this model, so it runs on its own." })

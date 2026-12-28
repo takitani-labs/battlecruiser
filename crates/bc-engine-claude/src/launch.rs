@@ -3,14 +3,14 @@ use crate::{
     control::with_efforts,
     nonempty,
     past::{self, Conversation, Transcript},
-    protocol::Wire,
+    protocol::{FULL, Wire},
     tasks::Tasks,
 };
 use bc_engine::{
     Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec, Telling, clean,
     find_program, rows::Paths, sign_in, var,
 };
-use bc_proto::{Failure, Model};
+use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -29,6 +29,10 @@ impl Engine for Claude {
 
     fn shares(&self) -> bool {
         true
+    }
+
+    fn mode(&self) -> Mode {
+        bc_engine::mode_in_words(FULL, FULL)
     }
 
     fn accounts(&self, person: &Path) -> Vec<Found> {
@@ -152,7 +156,7 @@ impl Engine for Claude {
             "--verbose",
             "--include-partial-messages",
             "--permission-mode",
-            "bypassPermissions",
+            FULL,
             "--permission-prompt-tool",
             "stdio",
             "--disallowedTools",

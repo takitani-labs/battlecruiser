@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2acc3-86a1-7c13-a6ed-e6c5efa1f333"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2acc3-86a1-7c13-a6ed-e6c5efa1f333","prompt":[{"type":"text","text":"SCENE BACKREAD please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2acc3-86a1-7c13-a6ed-e6c5efa1f333")
 TurnStarted { by_agent: false }
 Read(9b7be737-cc3b-42ae-b1d6-20ad689751dd)

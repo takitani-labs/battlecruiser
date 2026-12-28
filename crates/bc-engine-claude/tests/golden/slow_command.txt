@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(71d7893d-34b0-4593-99e7-7af20a38a571)
 Session("81d359e6-df61-4cd5-ab13-4d2fc8c3519b")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "long" "sleep 45; echo ok" "" | Command "sleep 45; echo ok"
 #1 Running Bash Command "long" "sleep 45; echo ok" "" | Command "sleep 45; echo ok" Output "" file="/tmp/claude-1000/-home-dev-demo/81d359e6-df61-4cd5-ab13-4d2fc8c3519b/tasks/b1v4nonhv.output"

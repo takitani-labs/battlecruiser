@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_8b1b2185-61b8-4486-b043-37df141a644b"}}
 Model other "scripted-2" []
 > {"jsonrpc":"2.0","id":4,"method":"session/set_config_option","params":{"configId":"model","value":"scripted","sessionId":"session_8b1b2185-61b8-4486-b043-37df141a644b"}}
+Mode(Mode { name: "auto", full: true })
 > {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"session_8b1b2185-61b8-4486-b043-37df141a644b","prompt":[{"type":"text","text":"SCENE HELLO again"}]}}
 Model scripted "scripted-1" [off on]
 Session("session_8b1b2185-61b8-4486-b043-37df141a644b")

@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_8665f139-0928-474d-a2b3-f08aadc95ac6"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_8665f139-0928-474d-a2b3-f08aadc95ac6","prompt":[{"type":"text","text":"SCENE BACKLATE please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_8665f139-0928-474d-a2b3-f08aadc95ac6")
 TurnStarted { by_agent: false }
 Read(b8ee997a-cc05-4599-86ab-0e2bd09d5ef9)

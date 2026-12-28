@@ -37,6 +37,7 @@ fn account(name: &str) -> Account {
         model: None,
         effort: None,
         limited_until: None,
+        mode: None,
     }
 }
 fn req(n: u128) -> RequestId {

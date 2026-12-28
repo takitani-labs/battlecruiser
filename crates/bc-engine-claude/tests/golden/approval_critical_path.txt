@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(8a0d284f-bdf6-40fe-9019-9b626b73fa70)
 Session("4421a26f-aff6-4e13-9002-36a2c24ab968")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "x" "rmdir /" "" | Command "rmdir /"
 Asked { ask: "d51b21dc-0982-4e59-bf3e-e2447786999e", what: Approval { title: "Run a command", subject: "rmdir /", reason: "Dangerous rmdir operation on critical path: /" } }

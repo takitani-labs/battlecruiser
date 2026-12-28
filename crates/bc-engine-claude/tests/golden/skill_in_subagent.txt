@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(af9fe9f9-5645-410d-93f8-94a113e1e4fa)
 Session("00000000-0000-4000-8000-000000000018")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Skill Other "Skill" "" ""
 #1 Running Skill Other "Skill" "forky" "" | Plain "{\n  \"skill\": \"forky\",\n  \"args\": \"now\"\n}"
 #1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"

@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2ac14-f6bb-7980-855f-8a48d5a67f6d"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2ac14-f6bb-7980-855f-8a48d5a67f6d","prompt":[{"type":"text","text":"SCENE BACKSLOW please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2ac14-f6bb-7980-855f-8a48d5a67f6d")
 TurnStarted { by_agent: false }
 Read(199df7f2-0cf2-47e3-a47e-09d07637d2e7)

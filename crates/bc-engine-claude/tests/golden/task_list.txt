@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(2821b506-9b6d-40c6-a746-96364a8a4c2b)
 Session("f139c4b1-6c1a-46db-901f-19eef048aec1")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running TaskCreate Other "TaskCreate" "" ""
 #1 Running TaskCreate Other "TaskCreate" "Write it" "" | Plain "{\n  \"subject\": \"Write it\",\n  \"description\": \"b\"\n}"
 #1 Done TaskCreate Other "TaskCreate" "Write it" "" | Plain "{\n  \"subject\": \"Write it\",\n  \"description\": \"b\"\n}" Plain "Task #1 created successfully: Write it"

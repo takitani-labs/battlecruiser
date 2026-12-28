@@ -268,6 +268,39 @@ fn a_scan_brings_the_models_of_an_account_that_has_none_yet() {
 }
 
 #[test]
+fn an_account_has_the_mode_that_its_agent_said_last() {
+    let mode = |name: &str, full| {
+        let name = name.into();
+        Some(Mode { name, full })
+    };
+    let found = |name: &str| {
+        let mut found = account("one");
+        found.mode = mode(name, true);
+        vec![found]
+    };
+    let mut c = done();
+    let now = |c: &Core| db::accounts(&c.db).unwrap()[0].mode.clone();
+    assert_eq!(now(&c), None);
+    c.apply(Input::Accounts(found("all")));
+    assert_eq!(now(&c), mode("all", true));
+    // The next build can start the agent in another way.
+    c.apply(Input::Accounts(found("everything")));
+    assert_eq!(now(&c), mode("everything", true));
+
+    c.ok(Call::Watch);
+    c.ok(send(3, A));
+    let out = c.ev(Event::Mode(mode("some", false).unwrap()));
+    let said = |out: &Out| matches!(out, Out::Send(_, m) if matches!(&**m, ServerMsg::Account(_)));
+    assert!(out.iter().any(said));
+    let again = c.ev(Event::Mode(mode("some", false).unwrap()));
+    assert!(!again.iter().any(said));
+    c.apply(Input::Accounts(found("everything")));
+    assert_eq!(now(&c), mode("some", false));
+    c.ev(Event::Mode(mode("everything", true).unwrap()));
+    assert_eq!(now(&c), mode("everything", true));
+}
+
+#[test]
 fn item_replacement_removal_and_hidden_subagents() {
     let mut c = started();
     c.ev(begin());

@@ -4,6 +4,7 @@ Models sonnet "Sonnet 5.6" [low medium high xhigh max] fable "Fable 5.2" [low me
 TurnStarted { by_agent: false }
 Read(da66818d-2576-492f-8fb1-b9c9c4519075)
 Session("0bf86d09-066b-4c20-8f2b-0f460d0a4289")
+Mode(Mode { name: "bypass permissions", full: true })
 Retrying { attempt: 1, of: 1, after: 596ms, why: "Claude's API answered 401" }
 Retrying { attempt: 1, of: 1, after: 502ms, why: "Claude's API answered 401" }
 Working

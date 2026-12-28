@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(5ec44aae-6313-4228-b1b6-4a7f41568155)
 Session("00000000-0000-4000-8000-000000000007")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Slow one" "general-purpose" "" | Markdown "CHILD a"
 Background(["Slow one"])

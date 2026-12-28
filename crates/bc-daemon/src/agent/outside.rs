@@ -759,6 +759,9 @@ mod tests {
         fn shares(&self) -> bool {
             false
         }
+        fn mode(&self) -> bc_proto::Mode {
+            bc_engine::mode_in_words("all", "all")
+        }
         fn accounts(&self, _: &Path) -> Vec<Found> {
             vec![]
         }

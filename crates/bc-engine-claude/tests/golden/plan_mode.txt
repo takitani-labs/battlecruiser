@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(6574a811-c85e-4414-8cf3-88278932fdb5)
 Session("341f6994-e259-41f0-987f-4b35d31af077")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running EnterPlanMode Other "EnterPlanMode" "" ""
 #1 Running EnterPlanMode Other "EnterPlanMode" "" "" | Plain "{}"
 #1 Done EnterPlanMode Other "EnterPlanMode" "" "" | Plain "{}" Plain "Entered plan mode. You should now focus on exploring the codebase and designing an implementation approach.\n\nRemember: DO NOT write or edit any files yet. This is a read-only exploration and planning phase."

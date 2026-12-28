@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(9091da5c-6398-4bdd-86da-6b413aa11b54)
 Session("6b72766a-5fb3-42ad-86ce-9a1a90f8c56d")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("English check: \"")
 +1 "Do these three steps, continuing after failures\" reads more naturally as \"Do these three steps, and keep going even if one fails.\" Running all three now."
 #1 Done Text("English check: \"Do these three steps, continuing after failures\" reads more naturally as \"Do these three steps, and keep going even if one fails.\" Running all three now.")

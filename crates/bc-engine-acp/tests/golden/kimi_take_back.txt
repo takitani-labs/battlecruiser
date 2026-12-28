@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_f63cf46c-26cf-4927-aa10-264f239481a2"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_f63cf46c-26cf-4927-aa10-264f239481a2","prompt":[{"type":"text","text":"SCENE TALK please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_f63cf46c-26cf-4927-aa10-264f239481a2")
 TurnStarted { by_agent: false }
 Read(79012b29-1c5d-4e05-b956-6288887f781f)

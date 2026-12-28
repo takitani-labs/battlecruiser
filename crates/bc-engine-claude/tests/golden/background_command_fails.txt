@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(e944f012-7878-48d9-8e54-0517f0b6bc88)
 Session("357aad79-ca81-4139-844b-261a57bed02f")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Count" "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "" | Command "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3"
 Background(["Count"])
