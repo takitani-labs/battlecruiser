@@ -84,6 +84,18 @@ pub const fn about(feature: Feature) -> About {
             key: "",
             text: "The list of Chrome tabs leaves out those of private and guest windows.",
         },
+        Feature::AutoName => About {
+            name: "Auto-name threads",
+            icon: "bc/compose.svg",
+            key: "",
+            text: "Gives each thread a short title from its conversation, using the thread's own account. A title set by hand stays.",
+        },
+        Feature::Highlights => About {
+            name: "Session highlights",
+            icon: "icons/gallery-vertical-end.svg",
+            key: "",
+            text: "Keeps a timeline of what a thread has done, shown on hover in the sidebar. Uses the thread's own account.",
+        },
     }
 }
 

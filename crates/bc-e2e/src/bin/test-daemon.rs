@@ -67,6 +67,29 @@ impl Engine for Test {
         })
     }
 
+    fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
+        let script = spec.home.join("brief_script");
+        if !script.is_file() {
+            return Ok(None);
+        }
+        let program = spec
+            .env
+            .iter()
+            .find(|(k, _)| k == "TEST_AGENT")
+            .map(|(_, v)| v.into())
+            .unwrap_or_default();
+        let launch = Launch {
+            program,
+            args: vec![script.into_os_string(), String::new().into()],
+            cwd: spec.cwd,
+            env: vec![("ONLY".into(), "test-secret".into())],
+        };
+        Ok(Some(Session {
+            launch,
+            protocol: Box::<Script>::default(),
+        }))
+    }
+
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
         let (waiting, key, text) = serde_json::from_value(saved)?;
         Ok(Box::new(Script { waiting, key, text }))

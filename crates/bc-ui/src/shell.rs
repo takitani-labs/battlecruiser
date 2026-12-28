@@ -567,7 +567,7 @@ impl Shell {
             s.open_row(s.threads.read(cx).shown.get(row.0).copied(), w, cx)
         }))
         .on_action(cx.listener(|s, _: &keys::NextNeedsYou, w, cx| s.needs_you(w, cx)))
-        .on_action(cx.listener(|s, _: &keys::RenameThread, w, cx| s.rename(w, cx)))
+        .on_action(cx.listener(|s, one: &keys::RenameThread, w, cx| s.rename(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::CloseThread, w, cx| s.close(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::RemoveWorktree, w, cx| {

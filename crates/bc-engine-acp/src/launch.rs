@@ -4,8 +4,8 @@ use crate::{
     protocol::{Replay, Wire},
 };
 use bc_engine::{
-    Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program, rows::Paths,
-    sign_in, var,
+    BriefSpec, Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program,
+    rows::Paths, sign_in, var,
 };
 use bc_proto::{Failure, Mode};
 use serde_json::Value;
@@ -151,6 +151,25 @@ impl Engine for Acp {
             launch,
             protocol: Box::new(protocol),
         })
+    }
+
+    fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
+        let (launch, protocol) = self.prepare(Spec {
+            home: spec.home,
+            cwd: spec.cwd,
+            resume: None,
+            copy_of: None,
+            model: spec.model,
+            effort: None,
+            ultracode: false,
+            first_model: None,
+            own_effort: None,
+            env: spec.env,
+        })?;
+        Ok(Some(Session {
+            launch,
+            protocol: Box::new(protocol),
+        }))
     }
 }
 

@@ -51,6 +51,12 @@ impl Core {
             }
             Feature::Dictation if !on => self.out.push(Out::LeaveMicrophone),
             Feature::BrowserTabs if !on => self.out.push(Out::LeaveBrowser),
+            Feature::AutoName | Feature::Highlights if !on => {
+                let off = db::off(&self.db)?;
+                if off.contains(&Feature::AutoName) && off.contains(&Feature::Highlights) {
+                    self.out.push(Out::StopBriefs);
+                }
+            }
             Feature::Subagents
             | Feature::Background
             | Feature::Changes
@@ -61,7 +67,9 @@ impl Core {
             | Feature::Phone
             | Feature::Dictation
             | Feature::BrowserTabs
-            | Feature::HidePrivateTabs => {}
+            | Feature::HidePrivateTabs
+            | Feature::AutoName
+            | Feature::Highlights => {}
         }
         Ok(())
     }

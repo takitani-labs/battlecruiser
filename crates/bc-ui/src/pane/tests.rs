@@ -58,6 +58,8 @@ fn thread(id: ThreadId) -> Thread {
         unseen: false,
         worktree: None,
         closed: None,
+        highlights: vec![],
+        highlights_more: 0,
     }
 }
 

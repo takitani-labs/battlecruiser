@@ -146,7 +146,10 @@ impl Core {
                             r.row.config = config;
                         }
                     }
-                    Call::Rename { title, .. } => r.row.title = title,
+                    Call::Rename { title, .. } => {
+                        r.row.title = title;
+                        db::set_manual_title(&c.db, id)?;
+                    }
                     Call::CloseThread { stop, .. } => match r.still_runs(c) {
                         Some(what) if !stop => {
                             result = Some(Err(CallError {
@@ -510,7 +513,13 @@ impl Core {
             ])?;
         self.draft(by, Place::NewIn(project), &was, Draft::default())?;
         self.push_project(project)?;
+        let for_brief = prompt.clone();
         self.edit(id, |r, c| r.send(c, by, request, prompt))?;
+        let turn = self
+            .active
+            .get(&id)
+            .and_then(|r| r.turn.as_ref().map(|t| t.id));
+        self.brief_start(id, turn, &for_brief)?;
         Ok(id)
     }
 

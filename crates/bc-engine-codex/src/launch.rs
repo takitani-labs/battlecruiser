@@ -5,8 +5,8 @@ use crate::{
     protocol::{FULL, Start, Wire, shown},
 };
 use bc_engine::{
-    Engine, Env, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec, Telling,
-    clean, entries, find_program, rows::Paths, sign_in, small_json, var,
+    BriefSpec, Engine, Env, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
+    Telling, clean, entries, find_program, rows::Paths, sign_in, small_json, var,
 };
 use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
@@ -181,6 +181,7 @@ impl Engine for Codex {
                 model: spec.model,
                 provider: text(settings.model_provider).unwrap_or("openai".into()),
                 sets_effort: text(settings.model_reasoning_effort).is_some(),
+                ephemeral: false,
                 config: Value::Object(config),
             },
         );
@@ -188,6 +189,31 @@ impl Engine for Codex {
             launch,
             protocol: Box::new(protocol),
         })
+    }
+
+    fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
+        let settings = settings(&spec.home);
+        let (launch, paths, login) = launch(spec.home, spec.cwd, spec.env)?;
+        let mut config = Map::new();
+        config.insert("model_reasoning_effort".into(), "low".into());
+        let protocol = Wire::new(
+            paths,
+            login,
+            Start {
+                copy: false,
+                resume: None,
+                path: None,
+                model: spec.model,
+                provider: text(settings.model_provider).unwrap_or("openai".into()),
+                sets_effort: true,
+                ephemeral: true,
+                config: Value::Object(config),
+            },
+        );
+        Ok(Some(Session {
+            launch,
+            protocol: Box::new(protocol),
+        }))
     }
 }
 

@@ -77,7 +77,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Dictation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            HidePrivateTabs => continue,
+            HidePrivateTabs | AutoName | Highlights => continue,
         };
         let (app, cx) = open(cx);
         match feature {
@@ -164,7 +164,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(1200.)));
+    cx.simulate_resize(size(px(WIDE), px(1500.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -189,6 +189,14 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             HidePrivateTabs => (
                 "feature Hide private tabs",
                 ["Hide private tabs false", "Hide private tabs true"],
+            ),
+            AutoName => (
+                "feature Auto-name threads",
+                ["Auto-name threads false", "Auto-name threads true"],
+            ),
+            Highlights => (
+                "feature Session highlights",
+                ["Session highlights false", "Session highlights true"],
             ),
         };
         for on in [false, true] {
@@ -582,9 +590,9 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             ("up", "feature Subagents"),
             ("down down", "feature Terminal"),
             ("home", "feature Subagents"),
-            ("end", "feature Hide private tabs"),
-            ("up", "feature Chrome tabs"),
-            ("tab", "feature Hide private tabs"),
+            ("end", "feature Session highlights"),
+            ("up", "feature Auto-name threads"),
+            ("tab", "feature Session highlights"),
         ] {
             key(cx, keys);
             focused(cx, context::FEATURES);
@@ -601,14 +609,14 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
         assert_eq!(
             call,
             Call::Switch {
-                feature: HidePrivateTabs,
+                feature: Highlights,
                 on: false,
                 stop: false
             }
         );
         refused(&app, id, cx);
         fits(cx);
-        in_sight("feature Hide private tabs", cx);
+        in_sight("feature Session highlights", cx);
         key(cx, "tab");
         focused(cx, context::BUTTON);
         key(cx, "shift-tab");

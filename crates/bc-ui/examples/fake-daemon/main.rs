@@ -476,6 +476,8 @@ impl World {
                     unseen: false,
                     worktree: worktree.then(|| changes::new(title, &known.path)),
                     closed: None,
+                    highlights: vec![],
+                    highlights_more: 0,
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());

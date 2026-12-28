@@ -1,12 +1,12 @@
 use crate::format::{age, clock, now};
-use crate::keys::{CloseThread, RemoveWorktree, ReopenThread};
+use crate::keys::{CloseThread, RemoveWorktree, RenameThread, ReopenThread};
 use crate::marks::{Mark, mark};
 use crate::names::logo;
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, avatar, icon, open_menu, ring};
-use bc_proto::{Millis, State, Thread, ThreadId};
+use crate::widgets::{Clock, Move, Type as _, avatar, beside_menu, icon, open_menu, ring};
+use bc_proto::{Feature, Millis, State, Thread, ThreadId};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollStrategy,
@@ -15,6 +15,7 @@ use gpui::{
 };
 use gpui_component::native_menu::NativeMenu;
 use gpui_component::scroll::Scrollbar;
+use gpui_component::tooltip::Tooltip;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -222,12 +223,13 @@ impl Threads {
         let Some(thread) = self.store.read(cx).thread(id) else {
             return;
         };
+        let other = (self.selected != Some(id)).then_some(id);
+        let menu = NativeMenu::new().menu("Rename thread", Box::new(RenameThread(other)));
         let menu = if thread.closed.is_some() {
-            NativeMenu::new().menu("Reopen thread", Box::new(ReopenThread(id)))
+            menu.menu("Reopen thread", Box::new(ReopenThread(id)))
         } else {
             // Then the menu names the key.
-            let other = (self.selected != Some(id)).then_some(id);
-            NativeMenu::new().menu("Close thread", Box::new(CloseThread(other)))
+            menu.menu("Close thread", Box::new(CloseThread(other)))
         };
         let menu = if thread.worktree.as_ref().is_some_and(|w| !w.removed) {
             menu.separator().menu_with_disabled(
@@ -373,6 +375,7 @@ impl Threads {
                     this.menu(id, event.position, window, cx)
                 }),
             )
+            .tooltip(row_tooltip(self.store.clone(), id))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
         Some(
             div()
@@ -432,3 +435,86 @@ impl Render for Threads {
 
 #[cfg(test)]
 mod tests;
+
+fn row_tooltip(
+    store: Entity<Store>,
+    id: ThreadId,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    beside_menu(move |window, cx| {
+        let store = store.clone();
+        Tooltip::element(move |_, cx| {
+            let p = cx.palette();
+            let store = store.read(cx);
+            let Some(thread) = store.thread(id) else {
+                return div();
+            };
+            let show_highlights = store.has(Feature::Highlights) && !thread.highlights.is_empty();
+            let now = now();
+            let title = div()
+                .t13()
+                .medium()
+                .text_color(p.text)
+                .child(thread.title.clone());
+            if !show_highlights {
+                return div()
+                    .debug_selector(|| format!("thread tip {}", id.0))
+                    .max_w(px(340.))
+                    .child(title);
+            }
+            let items = thread.highlights.iter().enumerate().map(|(i, h)| {
+                let latest = i == 0;
+                let dot = div()
+                    .flex_none()
+                    .mt(px(5.))
+                    .size(px(6.))
+                    .rounded_full()
+                    .bg(if latest { p.link } else { p.text_3 });
+                let text = div()
+                    .flex_1()
+                    .min_w_0()
+                    .t12()
+                    .text_color(if latest { p.text } else { p.text_2 })
+                    .child(h.text.clone());
+                let when = div()
+                    .flex_none()
+                    .t12()
+                    .figures()
+                    .text_color(p.text_3)
+                    .child(age(now.saturating_sub(h.at)));
+                div()
+                    .debug_selector(move || format!("highlight {} {i}", id.0))
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(dot)
+                    .child(text)
+                    .child(when)
+            });
+            div()
+                .debug_selector(|| format!("thread tip {}", id.0))
+                .w(px(340.))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(title)
+                .child(div().h(px(1.)).bg(p.line))
+                .child(
+                    div()
+                        .t12()
+                        .medium()
+                        .text_color(p.text_3)
+                        .child("Highlights (newest first)"),
+                )
+                .children(items)
+                .when(thread.highlights_more > 0, |d| {
+                    d.child(
+                        div()
+                            .t12()
+                            .text_color(p.text_3)
+                            .child(format!("+{} earlier", thread.highlights_more)),
+                    )
+                })
+        })
+        .build(window, cx)
+    })
+}

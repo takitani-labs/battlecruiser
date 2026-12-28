@@ -192,6 +192,8 @@ pub fn add(world: &mut World, rows: usize) {
             unseen: false,
             worktree: None,
             closed: None,
+            highlights: vec![],
+            highlights_more: 0,
         };
         world.threads.insert(id, thread);
         let (page, live) = (Page::default(), Live::default());

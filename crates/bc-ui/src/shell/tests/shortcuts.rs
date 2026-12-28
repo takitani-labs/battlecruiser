@@ -38,7 +38,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Next thread", &NextThread);
     check("Previous thread", &PreviousThread);
     check("Go to the next thread that needs you", &NextNeedsYou);
-    check("Rename thread", &RenameThread);
+    check("Rename thread", &RenameThread(None));
     check("Close thread", &CloseThread(None));
     check("Find words", &Find);
     check("Next match", &Down);

@@ -28,6 +28,8 @@ pub(super) fn thread(i: i64) -> Thread {
         unseen: false,
         worktree: None,
         closed: None,
+        highlights: vec![],
+        highlights_more: 0,
     }
 }
 

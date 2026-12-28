@@ -46,6 +46,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 8 | Switches for what not everybody uses: the tabs of the panel, continuing a session, worktrees for new threads, the phone, dictation and Chrome tabs | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
 | 9 | Open Chrome tabs as part of a message, read over Chrome's own remote debugging | I can search all my open tabs, pick several, and the agent gets their text and links |
 | 10 | Dictation, in the composer and on the phone, with the program that the person already uses for it | I press a button, speak, and what I said is in the message. What I say to the phone is written down by the computer |
+| 11 | Auto-naming threads, session highlights on hover, and manual rename from the sidebar and header | Threads get a short title automatically without overwriting one I set by hand, and hovering a thread in the sidebar shows what it has been doing, newest first |
 
 ## Rules for every milestone
 
@@ -113,7 +114,14 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.
 - What a command prints that runs on is in a file, whose path only the engine gives. The daemon reads it while somebody looks at it, when the kernel tells of a change, and keeps its end like any other part once the command is over. It has the file open until then, because an agent can delete it first.
 - A part that not everybody uses is built in and has a switch. The conversation, the list of threads, projects, accounts, the questions of the agents, finding words and the reload have none. There are no plugins from outside, which would need a stable interface and a language for their views. Keeping an unused part in the build costs little memory. What gets in the way is clutter.
+<<<<<<< HEAD
 - The phone uses a web page that the daemon serves over Tailscale, with the HTTPS certificate that Tailscale gets for the machine's name. Without HTTPS a browser does not install a page, shows no notifications and gives it no microphone. There is no second native client.
+||||||| parent of 081821b5 (feat: auto-name threads, show session highlights on hover and rename from the sidebar)
+- The phone uses a web page that the daemon serves over Tailscale, with the HTTPS certificate that Tailscale gets for the machine's name. Without HTTPS a browser does not install a page and shows no notifications. There is no second native client.
+=======
+- Auto-naming and session highlights are built-in features with their own switches in Settings. Both run a short, tool-free, ephemeral one-shot request using the thread's own account, so Battlecruiser never handles credentials and `Continue` never lists those helper sessions. A title set by hand (`F2`, sidebar menu or double-click on the header title) stays and is never overwritten by auto-naming. Highlights are kept in SQLite and shown newest first on hover in the sidebar.
+- The phone uses a web page that the daemon serves over Tailscale, with the HTTPS certificate that Tailscale gets for the machine's name. Without HTTPS a browser does not install a page and shows no notifications. There is no second native client.
+>>>>>>> 081821b5 (feat: auto-name threads, show session highlights on hover and rename from the sidebar)
 - Notifications go through the push service of the phone's browser, which is Google's for Chrome. There is no other way to wake a page. The daemon encrypts them for the phone, so the service learns when one comes and not what it says. Whoever is at the computer is not told on the phone: the window asks the compositor whether somebody touched the mouse or the keyboard in the last two minutes.
 - Code and docs are in English.
 

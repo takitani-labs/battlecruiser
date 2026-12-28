@@ -136,6 +136,7 @@ pub async fn serve(
         phones_at,
         phones: None,
         pushes: HashMap::new(),
+        briefs: HashMap::new(),
         sign_ins: HashMap::new(),
         readers: vec![],
         stop_readers: watch::Sender::default(),
@@ -227,6 +228,7 @@ struct Hub {
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
     pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
+    briefs: HashMap<ThreadId, JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
     stop_readers: watch::Sender<bool>,
     /// They end when nobody holds the other end of the channel.
@@ -237,6 +239,9 @@ struct Hub {
 impl Drop for Hub {
     fn drop(&mut self) {
         self.stop_readers.send_replace(true);
+        for (_, task) in self.briefs.drain() {
+            task.abort();
+        }
         self.readers
             .extend(self.pushes.drain().map(|(_, task)| task));
         let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
@@ -448,9 +453,10 @@ impl Hub {
             }
             Out::Sessions(token, accounts, taken, unused) => {
                 let engines = self.engines.clone();
+                let scratch = self.scratch.clone();
                 self.answer(token, move || {
                     Ok(Reply::Sessions(sessions::list(
-                        &engines, &accounts, &taken, &unused,
+                        &engines, &accounts, &taken, &unused, &scratch,
                     )))
                 })
             }
@@ -592,6 +598,25 @@ impl Hub {
                     }
                 });
             }
+            Out::Brief(job) => {
+                self.briefs.retain(|_, task| !task.is_finished());
+                let thread = job.thread;
+                if let Some(before) = self.briefs.remove(&thread) {
+                    before.abort();
+                }
+                let task = self.rt.spawn(crate::brief::run(
+                    self.engines.clone(),
+                    self.scratch.clone(),
+                    job,
+                    self.tx.clone(),
+                ));
+                self.briefs.insert(thread, task);
+            }
+            Out::StopBriefs => {
+                for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
+            }
             Out::CheckBuild => {
                 let (path, build) = (self.exe.clone(), self.build.clone());
                 self.blocking(move || {
@@ -606,10 +631,16 @@ impl Hub {
                 });
             }
             Out::Stopping => {
+                for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
                 self.terminals.stop();
                 self.timer(12, Input::Deadline)
             }
             Out::HandingOver => {
+                for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
                 self.terminals.hand_over();
                 self.timer(12, Input::Deadline)
             }

@@ -73,4 +73,12 @@ mod tests {
             assert!(Assets.load(&path).unwrap().is_some(), "{agent}");
         }
     }
+
+    #[test]
+    fn every_feature_icon_is_there() {
+        for &feature in bc_proto::Feature::ALL {
+            let path = crate::features::about(feature).icon;
+            assert!(Assets.load(path).unwrap().is_some(), "{feature:?}: {path}");
+        }
+    }
 }

@@ -83,13 +83,13 @@ impl Fixture {
         cx.run_until_parked();
     }
 
-    /// Opens the menu of a row and takes its first entry.
+    /// Opens the menu of a row and takes Close/Reopen thread (second entry, after Rename thread).
     fn menu(&self, row: &'static str, cx: &mut VisualTestContext) {
         let at = self.part(row, cx).unwrap();
         cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
         cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
         cx.run_until_parked();
-        key(cx, "down enter");
+        key(cx, "down down enter");
     }
 }
 
@@ -250,4 +250,92 @@ fn only_closed_threads_are_there(cx: &mut TestAppContext) {
     app.presses("closed threads", cx);
     app.presses("row 2", cx);
     assert!(app.shows(TWO, cx));
+}
+
+#[gpui::test]
+fn rename_works_from_sidebar_menu_and_header_double_click(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    assert!(app.shows(ONE, cx));
+
+    // Right-click a non-selected thread and pick the first menu entry (Rename thread).
+    let at = app.part("row 2", cx).unwrap();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    key(cx, "down enter");
+    focused(cx, context::RENAME);
+    key(cx, "N e w enter");
+    let (id, call) = app.call();
+    assert_eq!(
+        call,
+        Call::Rename {
+            thread: TWO,
+            title: "New".into(),
+        }
+    );
+    app.reply(id, Reply::Done, cx);
+    assert!(!app.dialog(cx));
+
+    // Double-click the header title to rename the open thread.
+    let title = cx.debug_bounds("title").unwrap().center();
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: title,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        position: title,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    focused(cx, context::RENAME);
+    key(cx, "O n e enter");
+    let (id, call) = app.call();
+    assert_eq!(
+        call,
+        Call::Rename {
+            thread: ONE,
+            title: "One".into(),
+        }
+    );
+    app.reply(id, Reply::Done, cx);
+    assert!(!app.dialog(cx));
+}
+
+#[gpui::test]
+fn hovering_a_row_shows_highlights_newest_first_until_feature_is_off(cx: &mut TestAppContext) {
+    let mut data = snapshot(2);
+    data.threads[0].highlights = vec![
+        bc_proto::Highlight {
+            at: 2_000,
+            text: "Newest highlight".into(),
+        },
+        bc_proto::Highlight {
+            at: 1_000,
+            text: "Older highlight".into(),
+        },
+    ];
+    data.threads[0].highlights_more = 2;
+    let (app, cx) = setup(cx, data);
+    let at = app.part("row 1", cx).unwrap();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("thread tip 1").is_some());
+    assert!(cx.debug_bounds("highlight 1 0").is_some());
+    let first = cx.debug_bounds("highlight 1 0").unwrap();
+    let second = cx.debug_bounds("highlight 1 1").unwrap();
+    assert!(first.top() < second.top());
+
+    // Turning off Highlights keeps the tip without the highlights list.
+    let mut off = std::collections::BTreeSet::new();
+    off.insert(Feature::Highlights);
+    app.push(ServerMsg::Off(off), cx);
+    cx.simulate_mouse_move(gpui::point(px(0.), px(0.)), None, Modifiers::none());
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("thread tip 1").is_some());
+    assert!(cx.debug_bounds("highlight 1 0").is_none());
 }

@@ -25,7 +25,6 @@ actions!(
         NextThread,
         PreviousThread,
         NextNeedsYou,
-        RenameThread,
         PickAccount,
         PickModel,
         PickEffort,
@@ -91,6 +90,11 @@ pub struct Choose(pub usize);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct OpenTab(pub Tab);
+
+/// The thread to rename. `None` is the open one.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct RenameThread(pub Option<ThreadId>);
 
 /// The thread to close. `None` is the open one.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -281,7 +285,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextThread, always),
         KeyBinding::new("ctrl-shift-tab", PreviousThread, always),
         KeyBinding::new("ctrl-j", NextNeedsYou, global),
-        KeyBinding::new("f2", RenameThread, global),
+        KeyBinding::new("f2", RenameThread(None), global),
         KeyBinding::new("ctrl-w", CloseThread(None), thread),
         KeyBinding::new("ctrl-f", Find, thread),
         KeyBinding::new("ctrl-shift-a", PickAccount, always),

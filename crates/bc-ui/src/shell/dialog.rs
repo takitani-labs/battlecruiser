@@ -328,8 +328,16 @@ impl Shell {
         }
     }
 
-    pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Showing::Thread(thread)) = self.pane.read(cx).showing() else {
+    pub(super) fn rename(
+        &mut self,
+        target: Option<ThreadId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(thread) = target.or_else(|| match self.pane.read(cx).showing() {
+            Some(Showing::Thread(id)) => Some(id),
+            _ => None,
+        }) else {
             return;
         };
         let Some(title) = self.store.read(cx).thread(thread).map(|t| t.title.clone()) else {
