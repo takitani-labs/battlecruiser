@@ -37,8 +37,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/ultracode.sql"),
     include_str!("db/features.sql"),
     include_str!("db/push.sql"),
-    include_str!("db/dictation.sql"),
     include_str!("db/highlights.sql"),
+    include_str!("db/dictation.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
