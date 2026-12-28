@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub const SAMPLE: About = About {
+    feature: None,
     tab: Tab::Sample,
     name: "Sample",
     icon: "bc/branches.svg",
@@ -23,6 +24,7 @@ pub const SAMPLE: About = About {
 };
 
 pub const CONSOLE: About = About {
+    feature: None,
     tab: Tab::Console,
     // More than fits into the narrowest panel.
     name: "Console with a name that is far too long",

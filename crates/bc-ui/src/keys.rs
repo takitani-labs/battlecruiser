@@ -1,9 +1,10 @@
 //! Every key of the window. A key goes to the deepest context that has it, and to the last binding within one context.
 
 use crate::panel::{TABS, Tab};
-use bc_proto::{ItemId, ThreadId};
+use bc_proto::{Feature, ItemId, ThreadId};
 use gpui::{
-    Action, App, Global, KeyBinding, NoAction, SharedString, WeakFocusHandle, Window, actions,
+    Action, App, Global, KeyBinding, KeyUpEvent, NoAction, SharedString, WeakFocusHandle, Window,
+    actions,
 };
 use gpui_component::input;
 use std::time::{Duration, Instant};
@@ -34,7 +35,8 @@ actions!(
         PreviousPart,
         ShowKeys,
         ShowPhone,
-        ChooseAccounts,
+        ShowSettings,
+        ShowFeatures,
         UseAccounts,
         /// Another window takes the place of this one.
         Reload,
@@ -71,6 +73,10 @@ actions!(
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct OpenRow(pub usize);
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct TurnOff(pub Feature);
 
 /// The choice of the card to pick, from 0.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -138,6 +144,7 @@ pub(crate) mod context {
     /// Whether to close a thread in which something runs.
     pub const CLOSE: &str = "Close";
     pub const VERSION: &str = "Version";
+    pub const FEATURES: &str = "Features";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const SESSIONS: &str = "Sessions";
@@ -224,9 +231,17 @@ fn watch(cx: &mut App) {
     watch.detach();
 }
 
-/// For the view that fills the window, which hears of every key.
-pub(crate) fn released(cx: &mut App) {
-    if cx.has_global::<Held>() {
+/// For the view that fills the window, which hears of every key. Enter and Space press the button that has the focus when
+/// they go up. That has to be the one on which they went down, with no other key since then.
+pub(crate) fn released(event: &KeyUpEvent, window: &mut Window, cx: &mut App) {
+    let here = window.focused(cx).map(|focus| focus.downgrade());
+    let last = cx
+        .try_global::<Held>()
+        .filter(|held| held.key == event.keystroke.key);
+    if last.is_none_or(|held| held.focus != here) {
+        window.prevent_default();
+    }
+    if last.is_some() {
         cx.remove_global::<Held>();
     }
 }
@@ -265,7 +280,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
         KeyBinding::new("ctrl-/", ShowKeys, global),
-        KeyBinding::new("ctrl-,", ChooseAccounts, Some("!Terminal")),
+        KeyBinding::new("ctrl-,", ShowSettings, Some("!Terminal")),
         KeyBinding::new("ctrl-shift-p", ShowPhone, Some("!Picker")),
         KeyBinding::new("ctrl-shift-r", Reload, always),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
@@ -297,6 +312,7 @@ pub fn bind(cx: &mut App) {
         context::KEYS,
         "Panel && !Terminal",
         context::PHONES,
+        context::FEATURES,
     ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([
@@ -470,170 +486,198 @@ pub fn bind(cx: &mut App) {
     ]);
 }
 
-pub(crate) type Group = (&'static str, &'static [(&'static str, &'static str)]);
+pub(crate) struct Group {
+    pub title: &'static str,
+    pub of: Option<Feature>,
+    pub keys: &'static [(&'static str, &'static str)],
+}
 
-pub(crate) const SHORTCUTS: &[Group] = &[
-    (
-        "Threads",
-        &[
-            ("Ctrl+N", "New thread"),
-            ("Ctrl+Shift+N", "Choose a project"),
-            ("Ctrl+O", "Add project"),
-            ("Ctrl+Shift+O", "Continue a session"),
-            ("Ctrl+K", "Filter threads"),
-            ("Ctrl+B", "Show or hide the sidebar"),
-            ("Ctrl+Tab", "Next thread"),
-            ("Ctrl+Shift+Tab", "Previous thread"),
-            ("Ctrl+1 to Ctrl+9", "Open that row"),
-            ("Ctrl+J", "Go to the next thread that needs you"),
-            ("F2", "Rename thread"),
-            ("Ctrl+W", "Close thread, but not from a shell"),
-        ],
-    ),
-    (
-        "Window",
-        &[
-            ("F6", "Focus the next part, but not from a shell"),
-            ("Shift+F6", "Focus the previous part, but not from a shell"),
-            ("Ctrl+/", "Show keys"),
-            ("Ctrl+,", "Choose accounts"),
-            ("Ctrl+Shift+P", "Phone"),
-            ("Ctrl+Shift+R", "Reload, and what runs goes on"),
-            ("Delete", "Forget the chosen phone"),
-            ("Esc", "Close or go back"),
-        ],
-    ),
-    (
-        "Composer",
-        &[
-            ("Ctrl+Shift+A", "Choose an account"),
-            ("Ctrl+Shift+M", "Choose a model"),
-            ("Ctrl+Shift+E", "Choose effort"),
-            ("Ctrl+Shift+W", "Project folder or new worktree"),
-            ("Enter", "Send"),
-            ("Shift+Enter", "New line"),
-            ("Up, Down", "Earlier messages and back"),
-            ("Esc twice", "Clear it. Ctrl+Z brings it back"),
-            ("Esc", "Stop when empty"),
-            ("Ctrl+.", "Stop the turn"),
-        ],
-    ),
-    (
-        "Pictures",
-        &[
-            ("Ctrl+V, Shift+Insert", "Paste text or pictures"),
-            (
-                "Up, Backspace",
-                "Go to pictures from the first line or start",
-            ),
-            ("Tab", "Focus the picture row"),
-            ("Left, Right", "Previous or next picture"),
-            ("Delete, Backspace", "Remove a picture"),
-            ("Enter, Space", "Open a picture"),
-            ("Down, Esc", "Return to the composer"),
-            ("Esc", "Cancel a send waiting for pictures"),
-            ("Space", "Whole picture or its real pixels"),
-            ("Up, Down", "Move a picture that is larger"),
-            ("PageUp, PageDown", "Move it by a page"),
-            ("Shift+Left, Shift+Right", "Move it sideways"),
-            ("Enter", "Show the row of an open picture"),
-            ("Ctrl+C", "Copy an open picture"),
-            ("Esc, Ctrl+W", "Close a picture"),
-        ],
-    ),
-    (
-        "Sidebar and transcript",
-        &[
-            ("Up, Down", "Move by row"),
-            ("PageUp, PageDown", "Move by page"),
-            ("Home, End", "First or last row"),
-            ("Enter", "Open or expand"),
-            ("Ctrl+C, Ctrl+Shift+C", "Copy the selection, or the row"),
-        ],
-    ),
-    (
-        "Find",
-        &[
-            ("Ctrl+F", "Find words, but not from a shell"),
-            ("Enter, Down", "Next match"),
-            ("Shift+Enter, Up", "Previous match"),
-            ("PageUp, PageDown", "Move by page"),
-            ("Esc", "Close"),
-        ],
-    ),
-    (
-        "Subagents and background",
-        &[
-            ("Up, Down", "Move by row"),
-            ("PageUp, PageDown", "Move by page"),
-            ("Home, End", "First or last row"),
-            ("Enter", "Open"),
-            ("Esc", "Go back a step"),
-        ],
-    ),
-    (
-        "Terminal",
-        &[
-            ("Ctrl+Shift+L", "Focus the composer beside it"),
-            ("Ctrl+Shift+C", "Copy the selection"),
-            ("Ctrl+Shift+V", "Paste text, as does Shift+Insert"),
-            ("Shift+PageUp", "Scroll up a page"),
-            ("Shift+PageDown", "Scroll down a page"),
-            ("Ctrl+Shift+Q", "End the shell"),
-        ],
-    ),
-    (
-        "All pictures",
-        &[
-            ("Arrows", "Move by picture"),
-            ("PageUp, PageDown", "Move by page"),
-            ("Home, End", "First or last picture"),
-            ("Enter", "Open"),
-            ("Esc", "Clear the filter, or return"),
-        ],
-    ),
-    (
-        "Changes",
-        &[
-            ("Enter", "Show the diff of a file"),
-            ("Left, Right", "Previous or next file"),
-            ("Shift+Left, Shift+Right", "Move along long lines"),
-            ("Esc", "Return to the files"),
-            ("Ctrl+R", "Read the changes again"),
-            ("Ctrl+C", "Copy the path, diff or selection"),
-        ],
-    ),
-    (
-        "Accounts",
-        &[
-            ("Up, Down", "Previous or next row"),
-            ("PageUp, PageDown", "Move one page"),
-            ("Enter", "Tick or untick the row"),
-            ("Tab", "Next control"),
-            ("Space, Enter", "Press the focused button"),
-            ("Ctrl+Enter", "Use the chosen accounts"),
-            ("Esc", "Close without saving"),
-        ],
-    ),
-    (
-        "Add project",
-        &[
-            ("Enter", "Go into the folder, or add the repository"),
-            ("Ctrl+Enter", "Add the folder"),
-            ("Tab", "Go into any folder"),
-            ("Shift+Tab", "Go up one folder"),
-        ],
-    ),
-    (
-        "Questions and approvals",
-        &[
-            ("1 to 9", "Pick a choice"),
-            ("Space", "Toggle a choice"),
-            ("Enter", "Answer"),
-            ("Y, N", "Allow or deny"),
-            ("Up, Down", "Move by choice, or scroll what is asked"),
-            ("PageUp, PageDown", "Scroll by page"),
-            ("Home, End", "Scroll to the start or end"),
-        ],
-    ),
+pub(crate) const SHORTCUTS: [&[Group]; 2] = [
+    &[
+        Group {
+            title: "Threads",
+            of: None,
+            keys: &[
+                ("Ctrl+N", "New thread"),
+                ("Ctrl+Shift+N", "Choose a project"),
+                ("Ctrl+O", "Add project"),
+                ("Ctrl+Shift+O", "Continue a session"),
+                ("Ctrl+K", "Filter threads"),
+                ("Ctrl+B", "Show or hide the sidebar"),
+                ("Ctrl+Tab", "Next thread"),
+                ("Ctrl+Shift+Tab", "Previous thread"),
+                ("Ctrl+1 to Ctrl+9", "Open that row"),
+                ("Ctrl+J", "Go to the next thread that needs you"),
+                ("F2", "Rename thread"),
+                ("Ctrl+W", "Close thread, but not from a shell"),
+            ],
+        },
+        Group {
+            title: "Window",
+            of: None,
+            keys: &[
+                ("F6", "Focus the next part, but not from a shell"),
+                ("Shift+F6", "Focus the previous part, but not from a shell"),
+                ("Ctrl+/", "Show keys"),
+                ("Ctrl+,", "Settings"),
+                ("Ctrl+Shift+R", "Reload, and what runs goes on"),
+                ("Esc", "Close or go back"),
+            ],
+        },
+        Group {
+            title: "Phone",
+            of: Some(Feature::Phone),
+            keys: &[
+                (crate::features::about(Feature::Phone).key, "Phone access"),
+                ("Delete", "Forget the chosen phone"),
+            ],
+        },
+        Group {
+            title: "Composer",
+            of: None,
+            keys: &[
+                ("Ctrl+Shift+A", "Choose an account"),
+                ("Ctrl+Shift+M", "Choose a model"),
+                ("Ctrl+Shift+E", "Choose effort"),
+                ("Ctrl+Shift+W", "Project folder or new worktree"),
+                ("Enter", "Send"),
+                ("Shift+Enter", "New line"),
+                ("Up, Down", "Earlier messages and back"),
+                ("Esc twice", "Clear it. Ctrl+Z brings it back"),
+                ("Esc", "Stop when empty"),
+                ("Ctrl+.", "Stop the turn"),
+            ],
+        },
+        Group {
+            title: "Pictures",
+            of: None,
+            keys: &[
+                ("Ctrl+V, Shift+Insert", "Paste text or pictures"),
+                (
+                    "Up, Backspace",
+                    "Go to pictures from the first line or start",
+                ),
+                ("Tab", "Focus the picture row"),
+                ("Left, Right", "Previous or next picture"),
+                ("Delete, Backspace", "Remove a picture"),
+                ("Enter, Space", "Open a picture"),
+                ("Down, Esc", "Return to the composer"),
+                ("Esc", "Cancel a send waiting for pictures"),
+                ("Space", "Whole picture or its real pixels"),
+                ("Up, Down", "Move a picture that is larger"),
+                ("PageUp, PageDown", "Move it by a page"),
+                ("Shift+Left, Shift+Right", "Move it sideways"),
+                ("Enter", "Show the row of an open picture"),
+                ("Ctrl+C", "Copy an open picture"),
+                ("Esc, Ctrl+W", "Close a picture"),
+            ],
+        },
+    ],
+    &[
+        Group {
+            title: "Sidebar and transcript",
+            of: None,
+            keys: &[
+                ("Up, Down", "Move by row"),
+                ("PageUp, PageDown", "Move by page"),
+                ("Home, End", "First or last row"),
+                ("Enter", "Open or expand"),
+                ("Ctrl+C, Ctrl+Shift+C", "Copy the selection, or the row"),
+            ],
+        },
+        Group {
+            title: "Find",
+            of: None,
+            keys: &[
+                ("Ctrl+F", "Find words, but not from a shell"),
+                ("Enter, Down", "Next match"),
+                ("Shift+Enter, Up", "Previous match"),
+                ("PageUp, PageDown", "Move by page"),
+                ("Esc", "Close"),
+            ],
+        },
+        Group {
+            title: "Subagents and background",
+            of: None,
+            keys: &[
+                ("Up, Down", "Move by row"),
+                ("PageUp, PageDown", "Move by page"),
+                ("Home, End", "First or last row"),
+                ("Enter", "Open"),
+                ("Esc", "Go back a step"),
+            ],
+        },
+        Group {
+            title: "Terminal",
+            of: None,
+            keys: &[
+                ("Ctrl+Shift+L", "Focus the composer beside it"),
+                ("Ctrl+Shift+C", "Copy the selection"),
+                ("Ctrl+Shift+V", "Paste text, as does Shift+Insert"),
+                ("Shift+PageUp", "Scroll up a page"),
+                ("Shift+PageDown", "Scroll down a page"),
+                ("Ctrl+Shift+Q", "End the shell"),
+            ],
+        },
+        Group {
+            title: "All pictures",
+            of: Some(Feature::Pictures),
+            keys: &[
+                ("Arrows", "Move by picture"),
+                ("PageUp, PageDown", "Move by page"),
+                ("Home, End", "First or last picture"),
+                ("Enter", "Open"),
+                ("Esc", "Clear the filter, or return"),
+            ],
+        },
+        Group {
+            title: "Changes",
+            of: None,
+            keys: &[
+                ("Enter", "Show the diff of a file"),
+                ("Left, Right", "Previous or next file"),
+                ("Shift+Left, Shift+Right", "Move along long lines"),
+                ("Esc", "Return to the files"),
+                ("Ctrl+R", "Read the changes again"),
+                ("Ctrl+C", "Copy the path, diff or selection"),
+            ],
+        },
+        Group {
+            title: "Settings",
+            of: None,
+            keys: &[
+                ("Ctrl+,", "Next section"),
+                ("Up, Down", "Previous or next row"),
+                ("PageUp, PageDown", "Move one page"),
+                ("Enter", "Tick or untick the row"),
+                ("Tab", "Next control"),
+                ("Space, Enter", "Press the focused button"),
+                ("Ctrl+Enter", "Use the chosen accounts"),
+                ("Esc", "Close without saving accounts"),
+            ],
+        },
+        Group {
+            title: "Add project",
+            of: None,
+            keys: &[
+                ("Enter", "Go into the folder, or add the repository"),
+                ("Ctrl+Enter", "Add the folder"),
+                ("Tab", "Go into any folder"),
+                ("Shift+Tab", "Go up one folder"),
+            ],
+        },
+        Group {
+            title: "Questions and approvals",
+            of: None,
+            keys: &[
+                ("1 to 9", "Pick a choice"),
+                ("Space", "Toggle a choice"),
+                ("Enter", "Answer"),
+                ("Y, N", "Allow or deny"),
+                ("Up, Down", "Move by choice, or scroll what is asked"),
+                ("PageUp, PageDown", "Scroll by page"),
+                ("Home, End", "Scroll to the start or end"),
+            ],
+        },
+    ],
 ];

@@ -3,6 +3,7 @@
 
 use crate::shell::Keyboard;
 use crate::store::{Conversation, Store};
+use bc_proto::Feature;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Pixels, Render,
     SharedString, StyleRefinement, Styled as _, Subscription, Window,
@@ -33,6 +34,7 @@ pub enum Tab {
 
 pub struct About {
     pub tab: Tab,
+    pub feature: Option<Feature>,
     pub name: &'static str,
     pub icon: &'static str,
     /// Ctrl+Shift and a letter, which reach the window from a terminal too.
@@ -164,7 +166,8 @@ pub struct Panel {
     store: Entity<Store>,
     thread: Option<Entity<Conversation>>,
     pub listening: Option<Subscription>,
-    said: Vec<Says>,
+    /// Of every tab that is not turned off.
+    said: Vec<(Tab, Says)>,
     /// It stays the chosen one while no thread is open.
     tab: Option<Tab>,
     /// Those of this thread that were in sight.
@@ -218,18 +221,35 @@ impl Panel {
         Some(&**made)
     }
 
-    /// Every tab with what it says.
+    /// Every tab that is not turned off, with what it says.
     pub fn tabs(&self) -> impl Iterator<Item = (&'static About, Says)> {
-        let says = |i| self.said.get(i).cloned().unwrap_or_default();
-        TABS.iter().enumerate().map(move |(i, tab)| (tab, says(i)))
+        TABS.iter().filter_map(|about| {
+            let (_, says) = self.said.iter().find(|(tab, _)| *tab == about.tab)?;
+            Some((about, says.clone()))
+        })
+    }
+
+    pub fn has(&self, tab: Tab) -> bool {
+        self.said.iter().any(|(on, _)| *on == tab)
+    }
+
+    /// Drops what it kept of the tabs that are turned off.
+    pub fn forget_off(&mut self) {
+        self.back = self.back.filter(|tab| self.has(*tab));
+        let said = &self.said;
+        self.views
+            .retain(|(tab, _)| said.iter().any(|(on, _)| on == tab));
     }
 
     /// Whether a tab says something else than before.
     pub fn refresh(&mut self, cx: &App) -> bool {
         let store = self.store.read(cx);
         let thread = self.thread.as_ref().map(|thread| thread.read(cx));
-        let said = thread.map(|thread| TABS.iter().map(|tab| (tab.says)(thread, store)).collect());
-        let said = said.unwrap_or_default();
+        let on = TABS
+            .iter()
+            .filter(|tab| tab.feature.is_none_or(|f| store.has(f)));
+        let says = |tab: &About| thread.map_or(Says::Nothing, |t| (tab.says)(t, store));
+        let said: Vec<_> = on.map(|tab| (tab.tab, says(tab))).collect();
         let changed = self.said != said;
         self.said = said;
         changed

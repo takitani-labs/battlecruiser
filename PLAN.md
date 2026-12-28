@@ -43,6 +43,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 5 | Optional worktree per thread, a diff view, and a reader for the `.md` files that the conversation names | I can start a thread in a worktree and read its diff, and read what an agent wrote for me without leaving the app |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
 | 7 | Continuing a session that an agent has on disk | I can pick a session that I had in a terminal with any of the agents, or paste its id, and go on with it in a thread, with the conversation in front of me |
+| 8 | Switches for what not everybody uses, so far the list of pictures and the phone | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
 
 ## Rules for every milestone
 
@@ -102,6 +103,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - On a reload the new window opens first, and the old one closes when the new one shows the same. A build that does not work costs nobody their window.
 - What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.
 - What a command prints that runs on is in a file, whose path only the engine gives. The daemon reads it while somebody looks at it, when the kernel tells of a change, and keeps its end like any other part once the command is over. It has the file open until then, because an agent can delete it first.
+- A part that not everybody uses is built in and has a switch. There are no plugins from outside, which would need a stable interface and a language for their views. Keeping an unused part in the build costs little memory. What gets in the way is clutter.
 - The phone uses a web page that the daemon serves over Tailscale. There is no second native client.
 - Code and docs are in English.
 

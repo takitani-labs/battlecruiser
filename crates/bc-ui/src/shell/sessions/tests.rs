@@ -358,7 +358,7 @@ fn before_an_account_is_in_use_it_asks_for_one(cx: &mut TestAppContext) {
         focused(cx, context::ACCOUNTS);
         app.shell
             .read_with(cx, |s, _| match &s.layer.as_ref().unwrap().content {
-                Dialog::Accounts(view, _) => view.entity_id(),
+                Dialog::Settings(view, _) => view.entity_id(),
                 _ => panic!(),
             })
     };

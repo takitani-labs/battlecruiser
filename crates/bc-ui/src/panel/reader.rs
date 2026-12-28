@@ -16,6 +16,7 @@ use gpui_component::tooltip::Tooltip;
 use std::time::Duration;
 
 pub const ABOUT: About = About {
+    feature: None,
     tab: Tab::File,
     name: "File",
     icon: "icons/book-open.svg",

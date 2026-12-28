@@ -32,6 +32,7 @@ use select::Spot;
 use smol::channel::Sender;
 
 pub const ABOUT: About = About {
+    feature: None,
     tab: Tab::Terminal,
     name: "Terminal",
     icon: "icons/square-terminal.svg",

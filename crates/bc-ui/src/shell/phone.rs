@@ -59,6 +59,10 @@ impl EventEmitter<DismissEvent> for PhoneView {}
 
 impl Shell {
     pub(super) fn phone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).has(Feature::Phone) {
+            cx.propagate();
+            return;
+        }
         let view = cx.new(|cx| PhoneView::new(self.store.clone(), window, cx));
         let closed = cx.subscribe_in(&view, window, |s, _, _: &DismissEvent, w, cx| {
             s.dismiss(w, cx)

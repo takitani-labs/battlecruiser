@@ -511,7 +511,7 @@ impl Render for Sessions {
                 cx.listener(move |s, _: &keys::PageDown, _, cx| s.choose(s.cursor + page, cx)),
             )
             .on_action(cx.listener(|s, _: &keys::Pick, _, cx| s.pick(cx)))
-            .on_action(cx.listener(|_, _: &keys::ChooseAccounts, _, cx| cx.emit(Next::Accounts)))
+            .on_action(cx.listener(|_, _: &keys::ShowSettings, _, cx| cx.emit(Next::Accounts)))
             .child(
                 div()
                     .h(px(44.))

@@ -3,6 +3,7 @@ use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
 use crate::theme::{HEIGHT, SIDEBAR};
+use crate::widgets::beside_menu;
 use bc_proto::ItemId;
 use gpui::{DragMoveEvent, EmptyView, Pixels, SharedString, Stateful, canvas};
 use gpui_component::tooltip::Tooltip;
@@ -74,7 +75,7 @@ impl Shell {
     }
 
     pub(super) fn open_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pane.read(cx).thread().is_none() {
+        if !self.panel.has(tab) || self.pane.read(cx).thread().is_none() {
             return;
         }
         self.show_tab(Some(tab), window, cx);
@@ -145,7 +146,9 @@ impl Shell {
 
     /// Opens the tab, goes to it, or closes it from inside.
     pub(super) fn tab_key(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panel.tab() == Some(tab) && in_part(window, context::PANEL) {
+        if !self.panel.has(tab) {
+            cx.propagate();
+        } else if self.panel.tab() == Some(tab) && in_part(window, context::PANEL) {
             self.close_panel(window, cx);
         } else {
             self.open_tab(tab, window, cx);
@@ -228,12 +231,15 @@ impl Shell {
         let id = format!("{id} {}", about.name);
         action(SharedString::from(id.clone()), Look::Ghost, cx)
             .debug_selector(|| id)
+            .when_some(about.feature, |d, feature| {
+                self.feature_menu(d, feature, cx)
+            })
             .px(px(8.))
             .text_color(ink)
             .when(shown, |d| d.bg(p.selected))
-            .tooltip(move |window, cx| {
+            .tooltip(beside_menu(move |window, cx| {
                 Tooltip::new(format!("{} ({})", about.name, about.key)).build(window, cx)
-            })
+            }))
             .child(icon(about.icon, 16., ink))
             .when(named, |d| {
                 let name = div().cut().child(about.name);

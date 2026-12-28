@@ -50,6 +50,7 @@ const PLACES: &[&[&str]] = &[
     &[SHELL, ADD_PROJECT, "Input"],
     &[SHELL, ACCOUNTS, "Input"],
     &[SHELL, ACCOUNTS, BUTTON],
+    &[SHELL, FEATURES, BUTTON],
     &[SHELL, SESSIONS, "Input"],
     &[SHELL, KEYS],
     &[SHELL, PHONES],

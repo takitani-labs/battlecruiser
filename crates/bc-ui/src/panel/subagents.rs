@@ -39,6 +39,7 @@ fn title(entry: &Subagent, cx: &App) -> AnyElement {
 }
 
 pub const ABOUT: About = About {
+    feature: None,
     tab: Tab::Subagents,
     name: "Subagents",
     icon: "bc/branches.svg",
@@ -48,6 +49,7 @@ pub const ABOUT: About = About {
 };
 
 pub const BACKGROUND: About = About {
+    feature: None,
     tab: Tab::Background,
     name: "Background",
     icon: "bc/background.svg",

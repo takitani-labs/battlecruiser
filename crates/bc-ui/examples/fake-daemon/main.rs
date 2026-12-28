@@ -45,6 +45,7 @@ use std::thread::{self, sleep};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct World {
+    off: BTreeSet<Feature>,
     search: Option<bool>,
     accounts: Vec<Account>,
     /// Somebody tried to.
@@ -292,11 +293,26 @@ impl World {
                     let _ = client.send.send(line);
                 }
                 Ok(Reply::Shell(Shell {
+                    off: self.off.clone(),
                     accounts: self.accounts.clone(),
                     search: self.search,
                     projects: self.projects.clone(),
                     threads: self.threads.values().cloned().collect(),
                 }))
+            }
+            Call::Switch { feature, on } => {
+                let changed = if on {
+                    self.off.remove(&feature)
+                } else {
+                    self.off.insert(feature)
+                };
+                if changed {
+                    if !on && feature == Feature::Phone {
+                        self.allow_phones(false);
+                    }
+                    self.tell(ServerMsg::Off(self.off.clone()), None);
+                }
+                Ok(Reply::Done)
             }
             Call::LookForAccounts => Ok(Reply::Done),
             // The first time nobody goes on in the browser.

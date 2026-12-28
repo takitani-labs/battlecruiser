@@ -73,6 +73,16 @@ impl World {
         }
     }
 
+    pub fn allow_phones(&mut self, open: bool) {
+        self.change_phones(|phones| {
+            phones.code = None;
+            phones.access = if open { Access::Opening } else { Access::Off };
+            for phone in phones.paired.iter_mut().filter(|phone| phone.here) {
+                (phone.here, phone.seen) = (false, now());
+            }
+        });
+    }
+
     fn change_phones(&mut self, change: impl FnOnce(&mut Phones)) {
         change(&mut self.door.now);
         let now = self.door.now.clone();
@@ -110,21 +120,18 @@ pub fn call(world: &Arc<Mutex<World>>, id: u64, call: PhoneCall) {
             Reply::Phones(now)
         }
         PhoneCall::Allow { on: open } => {
-            state.change_phones(|phones| {
-                phones.code = None;
-                phones.access = match open {
-                    true => Access::Opening,
-                    false => Access::Off,
-                };
-                for phone in phones.paired.iter_mut().filter(|phone| phone.here) {
-                    (phone.here, phone.seen) = (false, now());
-                }
-            });
-            later(world, Duration::from_millis(700), |state| {
-                if state.door.now.access == Access::Opening {
-                    state.change_phones(|phones| phones.access = on());
-                }
-            });
+            if open && state.off.contains(&Feature::Phone) {
+                let denied = crate::error(ErrorCode::Denied, "Phone is turned off.");
+                return state.say(client, id, Err(denied));
+            }
+            state.allow_phones(open);
+            if open {
+                later(world, Duration::from_millis(700), |state| {
+                    if state.door.now.access == Access::Opening {
+                        state.change_phones(|phones| phones.access = on());
+                    }
+                });
+            }
             Reply::Done
         }
         PhoneCall::Pair => {
@@ -158,6 +165,9 @@ pub fn visit(world: &Arc<Mutex<World>>, every: Duration) {
 
 /// The one that paired last opens the page.
 fn comes(state: &mut World) {
+    if !matches!(state.door.now.access, Access::On { .. }) {
+        return;
+    }
     let newest = PhoneId(state.door.last_id);
     state.change_phones(|phones| {
         for phone in &mut phones.paired {

@@ -112,7 +112,7 @@ impl Shell {
             .child(icon("bc/folder-plus.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
             .child("Add project")
-            .child(keycap("Ctrl+O", cx))
+            .tooltip(|w, cx| Tooltip::new("Add project, Ctrl+O").build(w, cx))
             .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx)));
         let help = action("keys", Look::Ghost, cx)
             .px(px(8.))
@@ -121,7 +121,18 @@ impl Shell {
             .tooltip(|window, cx| Tooltip::new("Keys").build(window, cx))
             .child(keycap("Ctrl+/", cx))
             .on_click(cx.listener(|s, _, w, cx| s.keys(w, cx)));
-        let phone = self.phone_button(cx).when(centered, |d| d.tab_index(1));
+        let phone = self
+            .store
+            .read(cx)
+            .has(Feature::Phone)
+            .then(|| self.phone_button(cx).when(centered, |d| d.tab_index(1)));
+        let settings = action("settings", Look::Ghost, cx)
+            .debug_selector(|| "settings".into())
+            .px(px(8.))
+            .child(icon("icons/settings.svg", 16., p.text_2))
+            .when(centered, |d| d.tab_index(1))
+            .tooltip(|w, cx| Tooltip::new("Settings, Ctrl+,").build(w, cx))
+            .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx)));
         div()
             .h(px(BAR))
             .flex_none()
@@ -133,7 +144,7 @@ impl Shell {
             .border_t_1()
             .border_color(p.line)
             .child(add)
-            .child(div().flex().child(phone).child(help))
+            .child(div().flex().children(phone).child(settings).child(help))
     }
 
     pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {

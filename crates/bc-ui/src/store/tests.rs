@@ -164,6 +164,39 @@ fn a_new_connection_asks_for_everything_that_is_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_feature_is_there_once_the_daemon_says_so(cx: &mut TestAppContext) {
+    let store = cx.new(|_| Store::fake_connecting().0);
+    let heard = Rc::new(Cell::new(0));
+    let _listening = cx.update(|cx| {
+        let heard = heard.clone();
+        cx.subscribe(&store, move |_, event, _| {
+            heard.set(heard.get() + usize::from(*event == StoreEvent::Features));
+        })
+    });
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |s, cx| {
+        s.receive(vec![Event::Up { send }], cx);
+        assert!(Feature::ALL.iter().all(|&feature| !s.has(feature)));
+        let (id, call) = next_call(&sent);
+        assert_eq!(call, Call::Watch);
+        let shell = Shell {
+            off: BTreeSet::from([Feature::Phone]),
+            ..Shell::default()
+        };
+        s.reply(id, Ok(Reply::Shell(shell)), cx);
+        assert!(s.has(Feature::Pictures) && !s.has(Feature::Phone));
+    });
+    assert_eq!(heard.get(), 1);
+    store.update(cx, |s, cx| {
+        s.push(ServerMsg::Off(BTreeSet::from([Feature::Pictures])), cx);
+        assert!(s.has(Feature::Phone) && !s.has(Feature::Pictures));
+        s.receive(vec![Event::Down(Down::Lost("gone".into()))], cx);
+        assert!(s.has(Feature::Phone) && !s.has(Feature::Pictures));
+    });
+    assert_eq!(heard.get(), 2);
+}
+
+#[gpui::test]
 fn it_watches_phones_once_and_nobody_is_here_without_a_connection(cx: &mut TestAppContext) {
     let (store, mut sent) = setup(cx);
     let phones = |here| Phones {

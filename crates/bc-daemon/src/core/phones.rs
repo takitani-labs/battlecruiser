@@ -130,19 +130,11 @@ impl Core {
                 }
                 Ok(Reply::Phones(phones))
             }
+            PhoneCall::Allow { on: true } if db::off(&self.db)?.contains(&Feature::Phone) => {
+                Err(error(ErrorCode::Denied))
+            }
             PhoneCall::Allow { on } => {
-                let same = match self.door.access {
-                    Access::Off => !on,
-                    Access::Opening | Access::On { .. } => on,
-                    Access::Blocked { .. } => false,
-                };
-                if !same {
-                    self.db.execute("UPDATE phone_access SET allowed=?", [on])?;
-                    self.door.access = if on { Access::Opening } else { Access::Off };
-                    self.door.code = None;
-                    self.close_phones(None);
-                    self.out.push(Out::Phones(on));
-                }
+                self.allow_phones(on)?;
                 Ok(Reply::Done)
             }
             PhoneCall::Pair if !matches!(self.door.access, Access::On { .. }) => {
@@ -177,6 +169,22 @@ impl Core {
         };
         self.tell_of_phones()?;
         self.reply(token, result);
+        Ok(())
+    }
+
+    pub(super) fn allow_phones(&mut self, on: bool) -> Sql<()> {
+        let same = match self.door.access {
+            Access::Off => !on,
+            Access::Opening | Access::On { .. } => on,
+            Access::Blocked { .. } => false,
+        };
+        if !same {
+            self.db.execute("UPDATE phone_access SET allowed=?", [on])?;
+            self.door.access = if on { Access::Opening } else { Access::Off };
+            self.door.code = None;
+            self.close_phones(None);
+            self.out.push(Out::Phones(on));
+        }
         Ok(())
     }
 
@@ -348,7 +356,7 @@ impl Core {
         })
     }
 
-    fn tell_of_phones(&mut self) -> Sql<()> {
+    pub(super) fn tell_of_phones(&mut self) -> Sql<()> {
         if self.door.waiting.is_empty() {
             return Ok(());
         }

@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub enum Call {
     /// `Shell`, then every change to an account, a project, a thread or a draft, until the socket closes.
     Watch,
+    /// `Done`. The choice holds across restarts. Not for a phone.
+    Switch { feature: Feature, on: bool },
     /// `Done`. Accounts left out keep their choice.
     Choose {
         accounts: Vec<(AccountId, bool)>,
@@ -233,6 +235,8 @@ pub enum ErrorCode {
 /// Complete lists, in no particular order.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Shell {
+    /// What the person turned off. Empty for a phone.
+    pub off: BTreeSet<Feature>,
     /// Whether to suggest projects from sessions. None until the first choice.
     pub search: Option<bool>,
     pub accounts: Vec<Account>,

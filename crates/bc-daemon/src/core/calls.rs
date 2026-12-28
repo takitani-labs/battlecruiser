@@ -179,15 +179,15 @@ impl Core {
                     }
                 }
                 let mut accounts = db::accounts(&self.db)?;
-                if self.is_phone(token.0) {
+                let (search, off) = if self.is_phone(token.0) {
                     accounts.iter_mut().for_each(for_phone);
-                }
+                    (None, BTreeSet::new())
+                } else {
+                    (db::search(&self.db)?, db::off(&self.db)?)
+                };
                 let shell = Shell {
-                    search: if self.is_phone(token.0) {
-                        None
-                    } else {
-                        db::search(&self.db)?
-                    },
+                    search,
+                    off,
                     accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,
@@ -201,6 +201,10 @@ impl Core {
                     }
                 }
                 Ok(Reply::Shell(shell))
+            }
+            Call::Switch { feature, on } => {
+                self.switch(feature, on)?;
+                Ok(Reply::Done)
             }
             Call::Choose { accounts, search } => {
                 let choices: HashMap<_, _> = accounts.into_iter().collect();

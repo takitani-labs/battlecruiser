@@ -1,16 +1,17 @@
 //! What the sidebar, the open thread and the dialogs are made of.
 
-use crate::keys::context;
+use crate::keys::{context, in_part};
 use crate::marks::Mark;
 use crate::names::initials;
 pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
-    Anchor, AnyElement, App, AvailableSpace, Bounds, BoxShadow, Context, Div, ElementId, Entity,
-    FocusHandle, Focusable as _, Global, Hsla, Img, InteractiveElement, IntoElement,
-    ParentElement as _, Pixels, Point, ScrollStrategy, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle, WeakEntity, Window,
-    anchored, canvas, deferred, div, img, point, prelude::FluentBuilder as _, px, size, svg,
+    Anchor, AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, BoxShadow, Context,
+    Div, ElementId, EmptyView, Entity, FocusHandle, Focusable as _, Global, Hsla, Img,
+    InteractiveElement, IntoElement, ParentElement as _, Pixels, Point, ScrollStrategy,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle,
+    WeakEntity, Window, anchored, canvas, deferred, div, img, point, prelude::FluentBuilder as _,
+    px, size, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
@@ -51,6 +52,19 @@ pub fn open_menu(
     focus.focus(window, cx);
     window.prevent_default();
     window.defer(cx, move |window, cx| menu.show(at, window, cx));
+}
+
+/// For a button that has a menu too. GPUI shows a tooltip that was due before the press over the menu.
+pub fn beside_menu(
+    tooltip: impl Fn(&mut Window, &mut App) -> AnyView,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        if in_part(window, "PopupMenu") {
+            cx.new(|_| EmptyView).into()
+        } else {
+            tooltip(window, cx)
+        }
+    }
 }
 
 struct UnderMenu(WeakEntity<InputState>);

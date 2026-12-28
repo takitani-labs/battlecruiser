@@ -636,6 +636,76 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
 }
 
 #[test]
+fn a_phone_cannot_see_or_change_the_switches() {
+    let mut c = on();
+    c.paired();
+    assert!(c.hello(50, 1));
+    c.ok(Call::Watch);
+    let switch = Call::Switch {
+        feature: Feature::Pictures,
+        on: false,
+    };
+    let ask = |c: &mut Core, call| reply(c.apply(Input::Call(Token(50, 1), call)), 1);
+    ask(&mut c, Call::Watch).unwrap();
+    assert_eq!(
+        ask(&mut c, switch.clone()).unwrap_err().code,
+        ErrorCode::Denied
+    );
+    let out = c.call_as(2, switch);
+    assert!(
+        matches!(&out[..], [Out::Send(to, msg), _] if to == &[1] && matches!(**msg, ServerMsg::Off(_)))
+    );
+    let Reply::Shell(shell) = ask(&mut c, Call::Watch).unwrap() else {
+        panic!()
+    };
+    assert!(shell.off.is_empty());
+}
+
+#[test]
+fn turning_off_the_phone_closes_the_door_and_keeps_the_phones() {
+    let mut c = on();
+    let [token, _] = c.paired();
+    c.paired();
+    assert!(c.hello(50, 1) && c.hello(51, 2));
+    let code = c.code().code;
+    let known = Some(c.state());
+    assert!(c.ask(PhoneCall::Watch { known }).is_empty());
+    let switch = |on| Call::Switch {
+        feature: Feature::Phone,
+        on,
+    };
+    let out = c.apply(Input::Call(Token(2, 7), switch(false)));
+    assert!(out.iter().any(|o| matches!(o, Out::Phones(false))));
+    let mut gone = dropped(&out);
+    gone.sort();
+    assert_eq!(gone, [50, 51]);
+    let state = c.state();
+    assert_eq!(replies(&out), [(vec![1], 1, state.clone())]);
+    assert_eq!((state.access, state.code), (Access::Off, None));
+    assert_eq!(state.paired.len(), 2);
+    assert!(state.paired.iter().all(|p| !p.here));
+    assert!(matches!(c.try_code(&code), Paired::NoCode));
+    let allow = Call::Phone {
+        call: PhoneCall::Allow { on: true },
+    };
+    assert_eq!(c.err(allow.clone()), ErrorCode::Denied);
+    let mut c = Core::new(c.db, "next".into(), c.now).unwrap();
+    let out = c.apply(Input::Hello(1, PROTO));
+    assert!(!out.iter().any(|o| matches!(o, Out::Phones(_))));
+    assert_eq!(c.err(allow.clone()), ErrorCode::Denied);
+    c.ok(Call::Phone {
+        call: PhoneCall::Forget { phone: PhoneId(2) },
+    });
+    assert_eq!(c.state().paired.len(), 1);
+    let out = c.call_as(2, switch(true));
+    assert!(!out.iter().any(|o| matches!(o, Out::Phones(_))));
+    assert_eq!(c.state().access, Access::Off);
+    assert_eq!(c.who(&token).unwrap().phone, PhoneId(1));
+    assert_eq!(c.ok(allow), Reply::Done);
+    assert_eq!(c.state().access, Access::Opening);
+}
+
+#[test]
 fn only_windows_choose_accounts_or_hear_about_search() {
     let mut c = on();
     let [token, _] = c.paired();

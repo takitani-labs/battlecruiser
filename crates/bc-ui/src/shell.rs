@@ -12,6 +12,7 @@ mod phone;
 mod pictures;
 pub mod reload;
 mod sessions;
+mod settings;
 mod sidebar;
 mod start;
 #[cfg(test)]
@@ -25,7 +26,7 @@ use crate::panel::Panel;
 use crate::store::Store;
 use crate::theme::{BAR, NARROW, Themed as _};
 use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
-use bc_proto::{AskId, ProjectId, ThreadId};
+use bc_proto::{AskId, Feature, ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -189,6 +190,10 @@ impl Shell {
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel.refresh(cx);
+        if self.store.read(cx).is_known() {
+            self.put_away(window, cx);
+        }
         self.check_version(window, cx);
         if self.store.read(cx).is_known() {
             self.delay = None;
@@ -218,8 +223,19 @@ impl Shell {
                 self.add_project(window, cx);
             }
         }
-        self.panel.refresh(cx);
         cx.notify();
+    }
+
+    fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel.tab().is_some_and(|tab| !self.panel.has(tab)) {
+            self.close_panel(window, cx);
+        }
+        self.panel.forget_off();
+        let layer = self.layer.as_ref().map(|layer| &layer.content);
+        let phone = matches!(layer, Some(dialog::Dialog::Phone(..)));
+        if phone && !self.store.read(cx).has(Feature::Phone) {
+            self.dismiss(window, cx);
+        }
     }
 
     pub(crate) fn open(&mut self, what: Showing, window: &mut Window, cx: &mut Context<Self>) {
@@ -540,7 +556,18 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
         .on_action(cx.listener(|s, tab: &keys::OpenTab, w, cx| s.tab_key(tab.0, w, cx)))
-        .on_action(cx.listener(|s, _: &keys::ChooseAccounts, w, cx| s.choose_accounts(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowSettings, w, cx| s.choose_accounts(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowFeatures, w, cx| {
+            s.settings(settings::Section::Features, w, cx)
+        }))
+        .on_action(cx.listener(|s, off: &keys::TurnOff, _, cx| {
+            drop(s.store.update(cx, |store, _| {
+                store.call(bc_proto::Call::Switch {
+                    feature: off.0,
+                    on: false,
+                })
+            }));
+        }))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
         .on_action(
@@ -627,7 +654,7 @@ impl Render for Shell {
             .t13()
             .key_context(context::SHELL)
             .track_focus(&self.focus)
-            .capture_key_up(|_, _, cx| keys::released(cx))
+            .capture_key_up(keys::released)
             .capture_any_mouse_down(|_, _, cx| keys::stay(cx))
             .capture_action(cx.listener(|s, _: &Paste, window, cx| {
                 if in_part(window, context::COMPOSER) || in_part(window, context::CARD) {

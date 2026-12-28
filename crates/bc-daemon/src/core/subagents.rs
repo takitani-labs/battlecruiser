@@ -77,6 +77,7 @@ impl Core {
             | Call::KeepPicture { .. }
             | Call::KeepSmall { .. }
             | Call::ListFolder { .. }
+            | Call::Switch { .. }
             | Call::Choose { .. }
             | Call::LookForAccounts
             | Call::SignIn { .. }

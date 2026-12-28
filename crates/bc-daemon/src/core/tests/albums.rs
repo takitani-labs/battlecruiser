@@ -59,6 +59,26 @@ fn open(c: &mut Core, thread: ThreadId) -> Transcript {
 }
 
 #[test]
+fn the_viewer_still_gets_the_pictures_with_the_tab_off() {
+    let mut c = started();
+    let switch = |on| Call::Switch {
+        feature: Feature::Pictures,
+        on,
+    };
+    c.ok(switch(false));
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    let mut all = vec![];
+    follow(
+        &mut all,
+        &c.ev(read(1, None, Status::Done, &[look(1), look(2)])),
+    );
+    assert_eq!(all[0].looks, [look(1), look(2)]);
+    c.ok(switch(true));
+    assert_eq!(open(&mut c, T).albums, all);
+}
+
+#[test]
 fn the_pictures_of_a_result_belong_to_its_row_and_to_the_list() {
     let mut c = started();
     c.ev(begin());

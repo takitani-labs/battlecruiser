@@ -1,4 +1,3 @@
-use super::dialog::Dialog;
 use super::*;
 use crate::format::{count, counted, short_path};
 use crate::names;
@@ -6,7 +5,7 @@ use crate::rank::{fold, has_words};
 use crate::store::StoreEvent;
 use crate::theme::{CONTROL, GUTTER, SMALL};
 use crate::widgets::{
-    Focusable as _, Move, ROW, button, field, input, keycap, keycap_on_primary, list_row, ship,
+    Focusable as _, Move, ROW, button, field, input, keycap, keycap_on_primary, list_row,
 };
 use bc_proto::{Account, AccountId, Call, Reply};
 use gpui::{
@@ -30,7 +29,7 @@ pub(super) struct Accounts {
     scroll: UniformListScrollHandle,
     error: Option<String>,
     saving: Option<Task<()>>,
-    first_saved: bool,
+    pub(super) first_saved: bool,
     _events: [Subscription; 2],
 }
 
@@ -60,24 +59,10 @@ impl Shell {
             self.choose_accounts(window, cx);
         }
     }
-
-    pub(super) fn choose_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.asked = true;
-        self.pane.update(cx, |p, cx| p.close_picker(window, cx));
-        let view = cx.new(|cx| Accounts::new(self.store.clone(), window, cx));
-        let closed = cx.subscribe_in(&view, window, |s, view, _: &DismissEvent, w, cx| {
-            if view.read(cx).first_saved && s.store.read(cx).projects().next().is_none() {
-                s.add_project(w, cx);
-            } else {
-                s.dismiss(w, cx);
-            }
-        });
-        self.present(Dialog::Accounts(view, closed), window, cx);
-    }
 }
 
 impl Accounts {
-    fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter accounts"));
         let typing = cx.subscribe(&filter, |s, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -90,7 +75,6 @@ impl Accounts {
             StoreEvent::Recent | StoreEvent::Link => cx.notify(),
             _ => {}
         });
-        drop(store.update(cx, |store, _| store.call(Call::LookForAccounts)));
         let mut view = Self {
             store,
             changed: HashMap::new(),
@@ -338,7 +322,7 @@ fn of(chosen: usize, total: usize) -> String {
     format!("{} of {}", count(chosen as u64), count(total as u64))
 }
 
-fn check(chosen: usize, total: usize, cx: &App) -> Div {
+pub(super) fn check(chosen: usize, total: usize, cx: &App) -> Div {
     let p = cx.palette();
     div()
         .size(px(16.))
@@ -364,38 +348,13 @@ impl Render for Accounts {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.read(cx);
         let is_first = store.search().is_none();
-        let (title, text) = if is_first {
-            (
-                "Choose your accounts",
-                "Battlecruiser found these accounts on this computer, and uses only the ones that you choose. So far it has only seen that they are there, and has read nothing in them.",
-            )
+        let text = if is_first {
+            "Battlecruiser found these accounts on this computer, and uses only the ones that you choose. So far it has only seen that they are there, and has read nothing in them."
         } else {
-            (
-                "Accounts",
-                "Battlecruiser uses only the accounts that you choose. Threads of the others stay, and go on with another account.",
-            )
+            "Battlecruiser uses only the accounts that you choose. Threads of the others stay, and go on with another account."
         };
         let p = cx.palette();
-        let title = div()
-            .flex()
-            .gap(px(8.))
-            .items_center()
-            .map(|d| {
-                if is_first {
-                    d.child(ship(40.))
-                } else {
-                    d.child(icon("icons/circle-user.svg", 20., p.text_2))
-                }
-            })
-            .child(div().flex_1().t16().child(title))
-            .child(
-                button("close", "Close", Look::Ghost, cx)
-                    .px(px(6.))
-                    .child(keycap("Esc", cx))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-            );
         let body = div()
-            .p(px(16.))
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -405,8 +364,7 @@ impl Render for Accounts {
                 if !keys::held(cx) {
                     s.save(cx)
                 }
-            }))
-            .child(title);
+            }));
         let filter = field(self.filter.focus_handle(cx).is_focused(window), cx)
             .bg(p.display)
             .px(px(10.))

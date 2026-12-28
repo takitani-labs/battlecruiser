@@ -4,6 +4,7 @@ use std::time::Duration;
 mod accounts;
 mod albums;
 mod closed;
+mod features;
 mod files;
 mod outputs;
 mod past;

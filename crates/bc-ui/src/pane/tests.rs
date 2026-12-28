@@ -95,6 +95,7 @@ pub(super) fn shell() -> Shell {
     };
     Shell {
         search: Some(true),
+        off: Default::default(),
         accounts: vec![
             account(1, "client-max"),
             account(2, "team-max"),
@@ -160,7 +161,7 @@ impl Render for TestShell {
         div()
             .size_full()
             .key_context(keys::context::SHELL)
-            .capture_key_up(|_, _, cx| keys::released(cx))
+            .capture_key_up(keys::released)
             .on_key_down(cx.listener(|s, event, w, cx| {
                 if !keys::in_part(w, "Input") {
                     s.0.update(cx, |p, cx| p.type_in_composer(event, w, cx))

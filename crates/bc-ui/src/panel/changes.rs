@@ -14,6 +14,7 @@ use std::time::Duration;
 use view::ROW;
 
 pub const ABOUT: About = About {
+    feature: None,
     tab: Tab::Changes,
     name: "Changes",
     icon: "bc/changes.svg",

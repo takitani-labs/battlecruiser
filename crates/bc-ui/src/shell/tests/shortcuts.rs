@@ -7,7 +7,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     let (_, cx) = setup(cx, snapshot(1));
     let labels = SHORTCUTS
         .iter()
-        .flat_map(|(_, group)| group.iter())
+        .flat_map(|column| column.iter())
+        .flat_map(|group| group.keys)
         .copied()
         .collect::<Vec<_>>();
     let check = |label: &str, action: &dyn Action| {
@@ -28,7 +29,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("New thread", &NewThread);
     check("Choose a project", &NewThreadIn);
     check("Add project", &AddProject);
-    check("Choose accounts", &ChooseAccounts);
+    check("Settings", &ShowSettings);
+    check("Next section", &ShowSettings);
     check("Use the chosen accounts", &UseAccounts);
     check("Continue a session", &ContinueSession);
     check("Filter threads", &FilterThreads);
@@ -57,7 +59,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
         &PreviousPart,
     );
     check("Show keys", &ShowKeys);
-    check("Phone", &ShowPhone);
+    check("Phone access", &ShowPhone);
     check("Forget the chosen phone", &Remove);
     check("Copy the selection, or the row", &CopyRow);
     check("Toggle a choice", &Toggle);

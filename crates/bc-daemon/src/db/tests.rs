@@ -72,6 +72,13 @@ fn shape(db: &Connection) -> Vec<String> {
 }
 
 #[test]
+fn an_upgrade_leaves_every_feature_on() {
+    let old = Folder::since(14);
+    let db = open(&old.path()).unwrap();
+    assert!(off(&db).unwrap().is_empty());
+}
+
+#[test]
 fn an_upgraded_database_is_like_a_new_one() {
     let new = tempfile::tempdir().unwrap();
     let new = shape(&open(&new.path().join("state.db")).unwrap());
@@ -196,7 +203,7 @@ fn an_upgrade_changes_nothing_that_was_there() {
 
 #[test]
 fn an_upgrade_says_which_models_have_ultracode() {
-    let folder = Folder::since(VERSION - 1);
+    let folder = Folder::since(13);
     let models = |db: &Connection, id: usize| accounts(db).unwrap()[id].models.clone();
     let before = Connection::open(folder.path()).unwrap();
     let old = models(&before, 0);

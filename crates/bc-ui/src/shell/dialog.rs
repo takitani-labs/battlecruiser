@@ -1,13 +1,12 @@
-use super::accounts::Accounts;
 use super::add_project::AddProject;
 use super::closing::Refused;
 use super::folders::Finder;
 use super::phone::PhoneView;
 use super::sessions::{self, Next, Sessions};
+use super::settings::Settings;
 use super::*;
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
-use crate::panel::TABS;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::rank;
 use crate::store::{CallFailed, Link};
@@ -20,6 +19,11 @@ use std::path::{Path, PathBuf};
 
 /// The height of the title over a search.
 const TITLE: f32 = 40.;
+
+pub(super) fn titled_top(window: &Window) -> Pixels {
+    let top = (window.viewport_size().height / 8.).min(px(160.));
+    (top - px(TITLE)).max(px(16.))
+}
 
 pub(super) struct Layer {
     pub content: Dialog,
@@ -38,7 +42,7 @@ pub(super) enum Target {
 pub(super) enum Dialog {
     Projects(Entity<Picker<Target>>, Subscription),
     Add(Entity<AddProject>, Subscription),
-    Accounts(Entity<Accounts>, Subscription),
+    Settings(Entity<Settings>, Subscription),
     Sessions(Entity<Sessions>, Subscription),
     Rename {
         thread: ThreadId,
@@ -74,7 +78,7 @@ impl Shell {
             .or_else(|| self.keyboard(window, cx));
         match &content {
             Dialog::Projects(picker, _) => picker.update(cx, |picker, cx| picker.focus(window, cx)),
-            Dialog::Accounts(view, _) => view.update(cx, |v, cx| v.focus(window, cx)),
+            Dialog::Settings(view, _) => view.update(cx, |v, cx| v.focus(window, cx)),
             Dialog::Add(add, _) => add.update(cx, |add, cx| add.focus(window, cx)),
             Dialog::Sessions(sessions, _) => {
                 sessions.update(cx, |sessions, cx| sessions.focus(window, cx))
@@ -362,7 +366,7 @@ impl Shell {
         let p = cx.palette();
         let (width, content) = match &layer.content {
             Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
-            Dialog::Accounts(view, _sub) => (640., div().child(view.clone())),
+            Dialog::Settings(view, _sub) => (640., div().child(view.clone())),
             Dialog::Add(add, _sub) => (
                 640.,
                 titled("bc/folder-plus.svg", "Add project", cx).child(add.clone()),
@@ -481,11 +485,10 @@ impl Shell {
             .focus_trap("dialog", &layer.focus)
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
-        let top = (window.viewport_size().height / 8.).min(px(160.));
         let top = match layer.content {
-            Dialog::Projects(..) => Some(top),
-            Dialog::Add(..) | Dialog::Accounts(..) | Dialog::Sessions(..) => {
-                Some((top - px(TITLE)).max(px(16.)))
+            Dialog::Projects(..) => Some((window.viewport_size().height / 8.).min(px(160.))),
+            Dialog::Add(..) | Dialog::Settings(..) | Dialog::Sessions(..) => {
+                Some(titled_top(window))
             }
             Dialog::Phone(..) => Some(super::phone::top(window)),
             _ => None,
@@ -497,11 +500,12 @@ impl Shell {
         let p = cx.palette();
         let height = (window.viewport_size().height - px(AROUND)).max(px(96.));
         let wide = !narrow(window);
-        let group = |(title, bindings): &(&'static str, &[(&'static str, &'static str)])| {
+        let group = |title: &'static str, bindings: &[(&'static str, &'static str)]| {
             div()
                 .flex_none()
                 .pb(px(16.))
-                .child(div().t14().bold().mb(px(8.)).child(*title))
+                .debug_selector(|| format!("group {title}"))
+                .child(div().t14().bold().mb(px(8.)).child(title))
                 .children(bindings.iter().map(|(key, label)| {
                     div()
                         .debug_selector(|| format!("key {key}"))
@@ -513,10 +517,19 @@ impl Shell {
                         .child(div().flex_1().child(*label))
                 }))
         };
-        let groups = keys::SHORTCUTS;
-        let (left, right) = groups.split_at(if wide { 4 } else { groups.len() });
-        let tabs: Vec<_> = TABS.iter().map(|about| (about.key, about.name)).collect();
-        let tabs = (!tabs.is_empty()).then(|| group(&("Panel", &tabs)));
+        let store = self.store.read(cx);
+        let groups = |column: &'static [keys::Group]| {
+            column
+                .iter()
+                .filter(|g| g.of.is_none_or(|f| store.has(f)))
+                .map(|g| group(g.title, g.keys))
+        };
+        let [left, right] = keys::SHORTCUTS;
+        let tabs: Vec<_> = self
+            .panel
+            .tabs()
+            .map(|(about, _)| (about.key, about.name))
+            .collect();
         div()
             .key_context(context::KEYS)
             .on_action(cx.listener(|s, _: &keys::Up, _, cx| s.scroll_keys(px(-20.), cx)))
@@ -563,12 +576,11 @@ impl Shell {
                             .child(
                                 div()
                                     .flex_1()
-                                    .children(left.iter().map(group))
-                                    .children(tabs),
+                                    .children(groups(left))
+                                    .when(!wide, |d| d.children(groups(right)))
+                                    .child(group("Panel", &tabs)),
                             )
-                            .when(wide, |d| {
-                                d.child(div().flex_1().children(right.iter().map(group)))
-                            }),
+                            .when(wide, |d| d.child(div().flex_1().children(groups(right)))),
                     )
                     .vertical_scrollbar(scroll),
             )

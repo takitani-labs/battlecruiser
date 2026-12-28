@@ -521,6 +521,7 @@ pub fn world(
         limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
     };
     let mut world = World {
+        off: BTreeSet::new(),
         search: Some(true),
         accounts: names.enumerate().map(account).collect(),
         signed_in: BTreeSet::new(),

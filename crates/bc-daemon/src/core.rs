@@ -1,5 +1,6 @@
 mod albums;
 mod calls;
+mod features;
 mod handover;
 mod items;
 mod messages;

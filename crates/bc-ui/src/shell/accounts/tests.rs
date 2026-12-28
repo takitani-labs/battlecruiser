@@ -1,5 +1,6 @@
 use super::*;
 use crate::link::{Down, Event};
+use crate::shell::dialog::Dialog;
 use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
 use crate::store::{next_call, next_watch};
 use bc_proto::{CallError, ErrorCode, ServerMsg, Shell as Snapshot};
@@ -27,11 +28,11 @@ fn dialog(app: &Fixture, cx: &mut VisualTestContext) -> Entity<Accounts> {
     let (id, call) = app.call();
     assert_eq!(call, Call::LookForAccounts);
     app.reply(id, Reply::Done, cx);
-    app.shell.read_with(cx, |s, _| {
-        let Dialog::Accounts(view, _) = &s.layer.as_ref().unwrap().content else {
+    app.shell.read_with(cx, |s, cx| {
+        let Dialog::Settings(view, _) = &s.layer.as_ref().unwrap().content else {
             panic!()
         };
-        view.clone()
+        view.read(cx).accounts.clone()
     })
 }
 
@@ -393,6 +394,32 @@ fn an_empty_dialog_can_find_the_first_account(cx: &mut TestAppContext) {
             search: false
         }
     );
+}
+
+#[gpui::test]
+fn features_leaves_the_cursor_and_scroll_in_the_accounts(cx: &mut TestAppContext) {
+    let mut data = accounts(500);
+    data.search = Some(false);
+    let (app, cx) = setup(cx, data);
+    key(cx, "ctrl-,");
+    let view = dialog(&app, cx);
+    key(cx, "c o d e x pagedown pagedown pagedown enter");
+    let place = |cx: &VisualTestContext| {
+        view.read_with(cx, |s, cx| {
+            (
+                s.cursor,
+                s.scroll.0.borrow().base_handle.offset(),
+                s.filter.read(cx).value(),
+                s.counts(0..s.rows.len(), cx),
+            )
+        })
+    };
+    let before = place(cx);
+    assert!(before.0 > 1 && before.1.y < px(0.));
+    assert_eq!(before.3, (1, 250));
+    key(cx, "ctrl-, ctrl-,");
+    focused(cx, "Input");
+    assert_eq!(place(cx), before);
 }
 
 #[gpui::test]

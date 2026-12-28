@@ -18,6 +18,7 @@ use grid::To;
 use std::time::Duration;
 
 pub const ABOUT: About = About {
+    feature: Some(bc_proto::Feature::Pictures),
     tab: Tab::Pictures,
     name: "Pictures",
     icon: "bc/picture.svg",

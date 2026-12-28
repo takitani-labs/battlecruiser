@@ -12,6 +12,7 @@ pub(crate) use page::{body, item, page, save_item};
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
 pub(crate) use sent::sent;
 use serde::{Serialize, de::DeserializeOwned};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 pub(crate) use subagents::*;
@@ -32,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/closed.sql"),
     include_str!("db/sent.sql"),
     include_str!("db/ultracode.sql"),
+    include_str!("db/features.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -200,6 +202,19 @@ pub fn read<T: DeserializeOwned>(r: &Row<'_>, i: usize) -> Result<T> {
     serde_json::from_slice(r.get_ref(i)?.as_str()?.as_bytes()).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
     })
+}
+
+pub fn off(db: &Connection) -> Result<BTreeSet<Feature>> {
+    let mut off = BTreeSet::new();
+    let mut names = db.prepare_cached("SELECT name FROM off")?;
+    let mut rows = names.query([])?;
+    while let Some(row) = rows.next()? {
+        // A newer build can know more features and still have the same tables.
+        if let Ok(feature) = serde_json::from_str(row.get_ref(0)?.as_str()?) {
+            off.insert(feature);
+        }
+    }
+    Ok(off)
 }
 
 pub fn search(db: &Connection) -> Result<Option<bool>> {

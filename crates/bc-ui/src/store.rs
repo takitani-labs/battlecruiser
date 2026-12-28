@@ -7,12 +7,13 @@ use crate::output::Output;
 use crate::transcript::SignIn;
 use bc_proto::{
     Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
-    ErrorCode, Follow, Item, ItemId, Page, PhoneCall, Phones, Place, Project, ProjectId, Recent,
-    Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId, Transcript, encode,
+    ErrorCode, Feature, Follow, Item, ItemId, Page, PhoneCall, Phones, Place, Project, ProjectId,
+    Recent, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId, Transcript,
+    encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::time::Duration;
 
@@ -25,6 +26,7 @@ pub struct Store {
     link: Link,
     /// The first snapshot is here. Losing the connection keeps what it said.
     known: bool,
+    off: BTreeSet<Feature>,
     accounts: BTreeMap<AccountId, Account>,
     /// What this window began. Without its task nobody hears the answer.
     sign_ins: HashMap<AccountId, (SignIn, Option<Task<()>>)>,
@@ -68,6 +70,7 @@ pub enum Link {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum StoreEvent {
     Link,
+    Features,
     Accounts,
     /// The person did that from this window.
     SignedIn(AccountId),
@@ -165,6 +168,7 @@ impl Store {
         Self {
             link: Link::Connecting,
             known: false,
+            off: BTreeSet::new(),
             accounts: BTreeMap::new(),
             sign_ins: HashMap::new(),
             projects: BTreeMap::new(),
@@ -209,6 +213,10 @@ impl Store {
 
     pub(crate) fn waiting_for_watch(&self) -> bool {
         self.waiting.values().any(|w| matches!(w, Waiting::Watch))
+    }
+
+    pub fn has(&self, feature: Feature) -> bool {
+        self.known && !self.off.contains(&feature)
     }
 
     pub fn search(&self) -> Option<bool> {
@@ -497,6 +505,7 @@ impl Store {
         }
         for event in [
             StoreEvent::Link,
+            StoreEvent::Features,
             StoreEvent::Accounts,
             StoreEvent::Projects,
             StoreEvent::Threads,
@@ -520,6 +529,10 @@ impl Store {
         cx: &mut Context<Self>,
     ) -> Option<StoreEvent> {
         match msg {
+            ServerMsg::Off(off) => {
+                self.off = off;
+                Some(StoreEvent::Features)
+            }
             ServerMsg::Search(search) => {
                 self.search = Some(search);
                 self.reset_recent();
@@ -654,6 +667,8 @@ impl Store {
             self.reset_recent();
             changed.push(StoreEvent::Recent);
         }
+        self.off = shell.off;
+        changed.push(StoreEvent::Features);
         self.search = shell.search;
         self.accounts = accounts;
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();

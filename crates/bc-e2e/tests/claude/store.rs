@@ -41,6 +41,11 @@ fn compare(
         let mut threads: Vec<_> = s.threads().cloned().collect();
         threads.sort_by_key(|t| t.id);
         Shell {
+            off: Feature::ALL
+                .iter()
+                .copied()
+                .filter(|&f| !s.has(f))
+                .collect(),
             search: s.search(),
             accounts: s.accounts().cloned().collect(),
             projects: s.projects().cloned().collect(),

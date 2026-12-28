@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::format::counted;
-use crate::widgets::{action, dotted, icon};
+use crate::widgets::{action, beside_menu, dotted, icon};
 use gpui::{SharedString, Stateful};
 use gpui_component::tooltip::Tooltip;
 
@@ -18,19 +18,25 @@ fn connected(phones: Option<&Phones>) -> Option<String> {
 
 fn hint(phones: Option<&Phones>) -> SharedString {
     let says = connected(phones).map(|who| format!(". {who}"));
-    format!("Phone, Ctrl+Shift+P{}", says.unwrap_or_default()).into()
+    let phone = crate::features::about(Feature::Phone);
+    format!("{}, {}{}", phone.name, phone.key, says.unwrap_or_default()).into()
 }
 
 impl Shell {
     pub(in crate::shell) fn phone_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         let on = connected(self.store.read(cx).phones()).is_some();
-        let icon = icon("bc/phone.svg", 16., cx.palette().text_2);
+        let icon = icon(
+            crate::features::about(Feature::Phone).icon,
+            16.,
+            cx.palette().text_2,
+        );
         let store = self.store.clone();
         action("phone", Look::Ghost, cx)
             .debug_selector(|| "phone".into())
+            .map(|d| self.feature_menu(d, Feature::Phone, cx))
             .px(px(8.))
             .child(dotted(icon, on, cx).debug_selector(|| "phone icon".into()))
-            .tooltip(move |window, cx| {
+            .tooltip(beside_menu(move |window, cx| {
                 // It can stay open while a phone comes or goes.
                 let store = store.clone();
                 let text = move |_: &mut Window, cx: &mut App| {
@@ -38,7 +44,7 @@ impl Shell {
                     div().debug_selector(|| hint.to_string()).child(hint)
                 };
                 Tooltip::element(text).build(window, cx)
-            })
+            }))
             .on_click(cx.listener(|s, _, w, cx| s.phone(w, cx)))
     }
 }

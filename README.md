@@ -75,7 +75,7 @@ Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer thread
 
 Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecruiser`. Set `BATTLECRUISER_HOME` to use a separate directory for the window and daemon. Accounts come from the folders where the agents keep their sign-in, such as `~/.claude` and `~/.codex`. More accounts of one agent are found in `~/.claude-profiles/*`, `~/.codex-profiles/*` and `~/.kimi-code-profiles/*`.
 
-The first window asks which accounts to use and whether to suggest projects from their sessions. Both choices start empty. Press `Ctrl+,` to open Accounts again. New accounts wait there until you choose them.
+The first window asks which accounts to use and whether to suggest projects from their sessions. Both choices start empty. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Press it again for Features. You can turn off the list of pictures or the phone there, or right-click its button to turn it off or go to Features. Pictures still open in the conversation. Turning off the phone closes access and keeps the paired phones. To let them in again, turn the feature back on and allow access.
 
 Ctrl+W or a right-click in the list closes a thread, which ends its agent and its shell. If something still runs in it, the window asks first. Nothing is deleted: "closed threads" below the list shows them, the filter finds them, and Reopen or a new message brings one back.
 

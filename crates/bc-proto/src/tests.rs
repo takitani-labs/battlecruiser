@@ -317,7 +317,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 14);
+    assert_eq!(PROTO, 15);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -359,6 +359,46 @@ fn account_choices_survive_storage_and_the_wire() {
         serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
         msg
     );
+}
+
+#[test]
+fn every_feature_is_in_settings() {
+    let error = serde_json::from_str::<Feature>(r#""unknown""#)
+        .unwrap_err()
+        .to_string();
+    let mut names: BTreeSet<_> = error.split('`').skip(3).step_by(2).collect();
+    assert_eq!(names.len(), Feature::ALL.len());
+    for &feature in Feature::ALL {
+        assert!(names.remove(serde_json::to_value(feature).unwrap().as_str().unwrap()));
+    }
+}
+
+#[test]
+fn switches_on_the_wire() {
+    let call = Call::Switch {
+        feature: Feature::Phone,
+        on: false,
+    };
+    assert_eq!(
+        serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
+        call
+    );
+    let off = BTreeSet::from([Feature::Phone]);
+    for msg in [
+        ServerMsg::Off(off.clone()),
+        ServerMsg::Reply {
+            id: 1,
+            result: Ok(Reply::Shell(Shell {
+                off,
+                ..Shell::default()
+            })),
+        },
+    ] {
+        assert_eq!(
+            serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
+            msg
+        );
+    }
 }
 
 #[test]

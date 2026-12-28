@@ -256,6 +256,13 @@ fn calls() -> Vec<(Call, bool)> {
     };
     vec![
         (Call::Watch, true),
+        (
+            Call::Switch {
+                feature: Feature::Phone,
+                on: false,
+            },
+            false,
+        ),
         (Call::Open { thread }, true),
         (Call::Close { thread }, true),
         (Call::Older { thread, before: 1 }, true),
@@ -565,6 +572,57 @@ fn ports_and_threads(pid: u32) -> (Vec<String>, usize) {
     }
     let threads = fs::read_dir(format!("/proc/{pid}/task")).unwrap().count();
     (found, threads)
+}
+
+#[test]
+fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
+    let before = phone.open(T);
+    let id = paired(&mut window)[0].id;
+    let switch = |on| Call::Switch {
+        feature: Feature::Phone,
+        on,
+    };
+    assert_eq!(window.call(switch(false)), Reply::Done);
+    phone.is_closed();
+    until(WAIT, || {
+        TcpStream::connect(site.address).is_err().then_some(())
+    });
+    let closed = |home: &Home, window: &mut Window| {
+        let state = phones(window, |_| true);
+        assert_eq!(state.access, Access::Off);
+        assert_eq!(state.paired.len(), 1);
+        assert_eq!(state.paired[0].id, id);
+        assert!(!state.paired[0].here);
+        assert!(ports_and_threads(home.pid()).0.is_empty());
+    };
+    closed(&home, &mut window);
+    home.stop(true);
+
+    let mut window = home.start();
+    let Reply::Shell(shell) = window.call(Call::Watch) else {
+        panic!()
+    };
+    assert_eq!(shell.off, BTreeSet::from([Feature::Phone]));
+    let allow = ask(PhoneCall::Allow { on: true });
+    assert_eq!(window.result(allow).unwrap_err().code, ErrorCode::Denied);
+    closed(&home, &mut window);
+    assert_eq!(window.call(switch(true)), Reply::Done);
+    closed(&home, &mut window);
+
+    let site = Site::open(&mut window);
+    // The test daemon gets a fresh port, which is part of the cookie name.
+    let token = pass.cookie.split_once('=').unwrap().1;
+    let pass = Pass {
+        cookie: format!("battlecruiser-{}={token}", site.address.port()),
+        ..pass
+    };
+    let mut phone = site.talk(&pass);
+    assert_eq!(phone.open(T), before);
+    assert!(paired(&mut window)[0].here);
+    home.stop(true);
 }
 
 #[test]
