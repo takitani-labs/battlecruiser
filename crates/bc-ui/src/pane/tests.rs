@@ -19,6 +19,7 @@ use std::time::Duration;
 mod accounts;
 mod agents;
 mod cards;
+mod clear;
 mod drafts;
 mod pictures;
 mod sending;

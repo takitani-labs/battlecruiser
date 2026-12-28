@@ -38,7 +38,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Go to the next thread that needs you", &NextNeedsYou);
     check("Rename thread", &RenameThread);
     check("Close thread, but not from a shell", &CloseThread(None));
-    check("Find in the conversation, but not from a shell", &Find);
+    check("Find words, but not from a shell", &Find);
     check("Next match", &Down);
     check("Previous match", &Up);
     check("Choose an account", &PickAccount);
@@ -121,6 +121,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     }
     assert!(labels.contains(&("Ctrl+1 to Ctrl+9", "Open that row")));
     assert!(labels.contains(&("1 to 9", "Pick a choice")));
+    assert!(labels.contains(&("Esc twice", "Clear it. Ctrl+Z brings it back")));
     for i in 1..=9 {
         for (name, action) in [
             (format!("ctrl-{i}"), OpenRow(i - 1).boxed_clone()),

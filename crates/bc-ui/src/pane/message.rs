@@ -78,6 +78,10 @@ impl Draft {
         self.tiles.iter().filter_map(Tile::kept)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty() && self.text.len() == 0
+    }
+
     pub fn is_blank(&self) -> bool {
         self.tiles.is_empty() && self.text.chars().all(char::is_whitespace)
     }
@@ -477,6 +481,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         self.local.entry(place).or_default().draft.edit(text);
+        self.clear.first = None;
         self.sync_settings(window, cx);
         self.forget_refusal();
         cx.notify();
@@ -667,6 +672,7 @@ impl Pane {
         }
         if self.place() == Some(place) {
             self.debounce = None;
+            self.clear = Default::default();
             self.sync_status(cx);
         }
     }

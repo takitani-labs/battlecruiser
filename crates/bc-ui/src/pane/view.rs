@@ -15,7 +15,7 @@ use gpui::{
     MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
     Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
+use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste, Undo};
 
 fn setting_ink(what: Setting, quiet: bool, p: &Palette) -> Option<gpui::Hsla> {
     match what {
@@ -241,16 +241,16 @@ impl Pane {
                     cx.stop_propagation();
                 }
             }))
+            .capture_action(cx.listener(|this, _: &Undo, window, cx| this.undo_clear(window, cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 let closed = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                     (this.transcript).update(cx, |view, cx| view.close_find(window, cx))
                 };
                 if this.menu.is_some() {
                     this.focus_composer(window, cx);
-                } else if closed(this, window, cx) {
+                } else if closed(this, window, cx) || this.clear_at_second(window, cx) {
                     keys::stepped(cx);
-                } else if this.field.read(cx).text().len() == 0
-                    && this.current().is_some_and(|s| s.draft.tiles.is_empty())
+                } else if this.current().is_some_and(|s| s.draft.is_empty())
                     && this
                         .conversation(cx)
                         .is_some_and(|t| t.live.asks.is_empty())

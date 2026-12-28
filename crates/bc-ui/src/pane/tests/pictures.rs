@@ -8,7 +8,7 @@ use sending::{disconnect, reconnect};
 
 const HERE: Place = Place::Thread(ONE);
 
-fn prompt(text: &str, pictures: &[u8]) -> Prompt {
+pub(super) fn prompt(text: &str, pictures: &[u8]) -> Prompt {
     Prompt {
         text: text.into(),
         pictures: pictures.iter().copied().map(photo).collect(),
@@ -16,7 +16,7 @@ fn prompt(text: &str, pictures: &[u8]) -> Prompt {
 }
 
 /// Tiles that show these.
-fn shown<const N: usize>(pictures: [u8; N]) -> [Option<Picture>; N] {
+pub(super) fn shown<const N: usize>(pictures: [u8; N]) -> [Option<Picture>; N] {
     pictures.map(|n| Some(photo(n)))
 }
 
@@ -80,7 +80,7 @@ impl Ui<'_> {
         id
     }
 
-    fn save(&self, place: Place, was: Prompt, prompt: Prompt) -> u64 {
+    pub(super) fn save(&self, place: Place, was: Prompt, prompt: Prompt) -> u64 {
         let (id, call) = self.next();
         assert_eq!(
             call,
@@ -119,7 +119,7 @@ impl Ui<'_> {
         })
     }
 
-    fn news(&mut self, prompt: Prompt) {
+    pub(super) fn news(&mut self, prompt: Prompt) {
         self.push(ServerMsg::Draft {
             place: HERE,
             prompt: prompt.into(),

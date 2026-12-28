@@ -162,8 +162,9 @@ struct Held {
 }
 impl Global for Held {}
 
-/// A run of Escapes that began in the panel or in the find bar. Whoever goes back step by step often presses it once more
-/// than there are steps, and that must not stop the agent. Any other key or a click ends the run.
+/// A run of Escapes that began in the panel or in the find bar, or that cleared the composer. Whoever goes back step by
+/// step often presses it once more than there are steps, and that must not stop the agent. Any other key or a click ends
+/// the run.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Leaving {
     /// The last one was for one of them.
@@ -510,6 +511,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Ctrl+Shift+W", "Project folder or new worktree"),
             ("Enter", "Send"),
             ("Shift+Enter", "New line"),
+            ("Esc twice", "Clear it. Ctrl+Z brings it back"),
             ("Esc", "Stop when empty"),
             ("Ctrl+.", "Stop the turn"),
         ],
@@ -550,7 +552,7 @@ pub(crate) const SHORTCUTS: &[Group] = &[
     (
         "Find",
         &[
-            ("Ctrl+F", "Find in the conversation, but not from a shell"),
+            ("Ctrl+F", "Find words, but not from a shell"),
             ("Enter, Down", "Next match"),
             ("Shift+Enter, Up", "Previous match"),
             ("PageUp, PageDown", "Move by page"),

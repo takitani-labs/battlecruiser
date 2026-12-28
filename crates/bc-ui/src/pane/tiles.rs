@@ -364,7 +364,12 @@ impl Pane {
         self.put_text(self.field.clone(), &retag(&text, places), below, window, cx);
     }
 
-    fn tiles_changed(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn tiles_changed(
+        &mut self,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.release_hold(place, cx);
         if self.place() == Some(place) {
             self.check_tile_focus(window, cx);
@@ -373,7 +378,7 @@ impl Pane {
         self.close_if_saved(window, cx);
     }
 
-    fn save_tiles(&mut self, place: Place, cx: &mut Context<Self>) {
+    pub(super) fn save_tiles(&mut self, place: Place, cx: &mut Context<Self>) {
         if self.place() == Some(place) {
             self.debounce = None;
         }

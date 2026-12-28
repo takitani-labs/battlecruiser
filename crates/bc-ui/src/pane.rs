@@ -1,6 +1,7 @@
 //! The open thread: transcript, status line and composer.
 
 mod card;
+mod clear;
 mod knows;
 mod message;
 mod settings;
@@ -131,6 +132,7 @@ pub struct Pane {
     returning: usize,
     asked_back: HashSet<RequestId>,
     debounce: Option<Task<()>>,
+    clear: clear::Clear,
     expiry: Option<(i64, Task<()>)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -247,6 +249,7 @@ impl Pane {
             returning: 0,
             asked_back: HashSet::new(),
             debounce: None,
+            clear: Default::default(),
             expiry: None,
             _subscriptions: subscriptions,
         }
@@ -408,6 +411,7 @@ impl Pane {
             return;
         }
         self.debounce = None;
+        self.clear = Default::default();
         if let Some(place) = self.place() {
             let local = self.local.entry(place).or_default();
             if let Some(stop) = &mut local.stopping {
