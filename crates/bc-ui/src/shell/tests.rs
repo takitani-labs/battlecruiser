@@ -494,6 +494,7 @@ mod panel;
 mod pictures;
 mod reader;
 mod reload;
+mod scribes;
 mod shortcuts;
 mod subagents;
 mod terminal;

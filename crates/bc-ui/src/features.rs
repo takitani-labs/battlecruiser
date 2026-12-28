@@ -66,6 +66,12 @@ pub const fn about(feature: Feature) -> About {
             key: "Ctrl+Shift+P",
             text: "Threads on your phone, over Tailscale, and notifications. Turning it off ends both and keeps the paired phones.",
         },
+        Feature::Dictation => About {
+            name: "Dictation",
+            icon: "bc/microphone.svg",
+            key: "Ctrl+Shift+H",
+            text: "A microphone in the composer and on the phone. A program on this computer writes down what you say.",
+        },
         Feature::BrowserTabs => About {
             name: "Chrome tabs",
             icon: "bc/browser-tabs.svg",

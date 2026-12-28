@@ -294,6 +294,16 @@ impl Draft {
         }
     }
 
+    pub fn append(&mut self, prompt: &Prompt) {
+        if self.sending().is_some() {
+            self.returned = combine(&self.returned, prompt);
+            self.dirty = true;
+        } else {
+            self.text = Rope::from(join(&self.text.to_string(), &prompt.text).as_str());
+            self.changed();
+        }
+    }
+
     fn can_save(&self) -> bool {
         // A lost reply may mean the daemon already accepted and removed the draft.
         self.dirty
@@ -576,13 +586,22 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if prompt.is_empty() {
-            return;
+        if !prompt.is_empty() {
+            self.put_in(place, |draft| draft.prepend(prompt), window, cx);
         }
+    }
+
+    pub(super) fn put_in(
+        &mut self,
+        place: Place,
+        change: impl FnOnce(&mut Draft),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let local = self.local.entry(place).or_default();
         local.put_back();
         let draft = &mut local.draft;
-        draft.prepend(prompt);
+        change(draft);
         if draft.sending().is_none() {
             self.forget_refusal();
             if self.place() == Some(place) {
@@ -599,6 +618,9 @@ impl Pane {
 
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
+        if self.ends_dictation(cx) {
+            return;
+        }
         if let Place::Thread(id) = place
             && self.conversation(cx).is_none()
             && self

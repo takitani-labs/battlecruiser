@@ -12,6 +12,7 @@ mod panel;
 mod phone;
 mod pictures;
 pub mod reload;
+mod scribes;
 mod sessions;
 mod settings;
 mod sidebar;
@@ -106,6 +107,9 @@ impl Shell {
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
                 PaneEvent::ChooseAccounts => this.choose_accounts(window, cx),
+                PaneEvent::ChooseScribe => {
+                    this.settings(settings::Section::Dictation, None, window, cx)
+                }
                 PaneEvent::Refused => {
                     if matches!(this.reload.at, Step::Saving) {
                         this.reload.at = Step::Rest;
@@ -245,6 +249,11 @@ impl Shell {
             Some(dialog::Dialog::Phone(..)) => Feature::Phone,
             Some(dialog::Dialog::BrowserTabs(..)) => Feature::BrowserTabs,
             Some(dialog::Dialog::Sessions(..)) => Feature::Continue,
+            Some(dialog::Dialog::Settings(view, _)) => {
+                return view
+                    .clone()
+                    .update(cx, |view, cx| view.put_away(window, cx));
+            }
             _ => return,
         };
         if !self.store.read(cx).has(feature) {
@@ -577,6 +586,7 @@ impl Shell {
                 cx.propagate();
             }
         }))
+        .on_action(cx.listener(|s, _: &keys::Dictate, w, cx| s.dictate(w, cx)))
         .on_action(cx.listener(|s, _: &keys::NextPart, w, cx| s.cycle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
@@ -592,6 +602,22 @@ impl Shell {
             cx.listener(|s, one: &keys::ShowPicture, w, cx| s.show_picture(one.0, one.1, w, cx)),
         )
         .on_action(cx.listener(|s, one: &keys::OpenFile, w, cx| s.open_file(one.0.clone(), w, cx)))
+    }
+
+    fn dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).has(Feature::Dictation) {
+            return cx.propagate();
+        }
+        if keys::held(cx) {
+            return;
+        }
+        // It ends from anywhere, and the person stays there.
+        if !self.pane.read(cx).is_dictating() {
+            self.overlay = false;
+            self.uncover(window, cx);
+        }
+        self.pane.update(cx, |pane, cx| pane.dictate(window, cx));
+        cx.notify();
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {

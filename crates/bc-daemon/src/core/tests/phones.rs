@@ -665,6 +665,66 @@ fn a_phone_cannot_see_or_change_the_switches() {
 }
 
 #[test]
+fn a_phone_sends_what_was_said_and_hears_when_it_cannot() {
+    let mut c = on();
+    c.paired();
+    assert!(c.hello(50, 1));
+    c.ok(Call::Watch);
+    let ask = |c: &mut Core, call| c.apply(Input::Call(Token(50, 1), call));
+    let samples = String::new;
+    let write = || Call::WriteDown { samples: samples() };
+    let off = |c: &mut Core| match reply(ask(c, Call::Watch), 1) {
+        Ok(Reply::Shell(shell)) => shell.off,
+        other => panic!("{other:?}"),
+    };
+    assert!(off(&mut c).is_empty());
+    assert!(matches!(
+        &ask(&mut c, write())[..],
+        [Out::Dictate(Token(50, 1), _)]
+    ));
+    for call in [
+        Call::Listen,
+        Call::Hear,
+        Call::StopListening { keep: true },
+        Call::Dictation,
+        Call::DictateWith(Dictation::default()),
+    ] {
+        let denied = reply(ask(&mut c, call), 1).unwrap_err();
+        assert_eq!(denied.code, ErrorCode::Denied);
+    }
+    let only = BTreeSet::from([Feature::Dictation]);
+    for on in [false, true] {
+        for feature in [Feature::Pictures, Feature::Dictation] {
+            let out = c.call_as(
+                2,
+                Call::Switch {
+                    feature,
+                    on,
+                    stop: false,
+                },
+            );
+            let heard = out.iter().filter_map(|o| match o {
+                Out::Send(to, msg) if to.contains(&50) => Some((**msg).clone()),
+                _ => None,
+            });
+            let heard: Vec<_> = heard.collect();
+            match feature {
+                Feature::Dictation if on => {
+                    assert_eq!(heard, [ServerMsg::Off(BTreeSet::new())]);
+                }
+                Feature::Dictation => assert_eq!(heard, [ServerMsg::Off(only.clone())]),
+                _ => assert_eq!(heard, []),
+            }
+        }
+        if !on {
+            assert_eq!(off(&mut c), only);
+            let denied = reply(ask(&mut c, write()), 1).unwrap_err();
+            assert_eq!(denied.code, ErrorCode::Denied);
+        }
+    }
+}
+
+#[test]
 fn turning_off_the_phone_closes_the_door_and_keeps_the_phones() {
     let mut c = on();
     let [token, _] = c.paired();

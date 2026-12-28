@@ -51,6 +51,8 @@ const PLACES: &[&[&str]] = &[
     &[SHELL, ACCOUNTS, "Input"],
     &[SHELL, ACCOUNTS, BUTTON],
     &[SHELL, FEATURES, BUTTON],
+    &[SHELL, SCRIBES, BUTTON],
+    &[SHELL, SCRIBES, "Input"],
     &[SHELL, SESSIONS, "Input"],
     &[SHELL, KEYS],
     &[SHELL, PHONES],

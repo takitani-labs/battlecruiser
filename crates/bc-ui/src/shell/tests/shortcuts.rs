@@ -49,6 +49,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Choose a model", &PickModel);
     check("Choose effort", &PickEffort);
     check("Project folder or new worktree", &ToggleWorktree);
+    check("Dictate, and write it down", &Dictate);
     check("Show the diff of a file", &Pick);
     check("Return to the files", &Back);
     check("Read the changes again", &ReadAgain);

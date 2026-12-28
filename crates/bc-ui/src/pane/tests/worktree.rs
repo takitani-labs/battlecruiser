@@ -381,7 +381,7 @@ fn the_mode_of_the_agent_stands_beside_send_and_gives_way_first(cx: &mut TestApp
     assert!(ui.cx.debug_bounds("mode").is_none());
     let mut account = shell().accounts[0].clone();
     account.mode = Some(Mode {
-        name: "bypass permissions".into(),
+        name: "bypass".into(),
         full: true,
     });
     ui.push(ServerMsg::Account(account));
@@ -391,12 +391,14 @@ fn the_mode_of_the_agent_stands_beside_send_and_gives_way_first(cx: &mut TestApp
             .simulate_resize(gpui::size(gpui::px(window as f32), gpui::px(700.)));
         ui.cx.run_until_parked();
         let mut at = |name| ui.cx.debug_bounds(name);
-        let (mode, send, start) = (
+        let (mode, microphone, send, start) = (
             at("mode").unwrap(),
+            at("microphone").unwrap(),
             at("send").unwrap(),
             at("start").unwrap(),
         );
-        assert_eq!(send.left() - mode.right(), gpui::px(8.), "{window}");
+        assert_eq!(microphone.left() - mode.right(), gpui::px(8.), "{window}");
+        assert_eq!(send.left() - microphone.right(), gpui::px(8.), "{window}");
         assert!(start.right() < mode.left(), "{window}");
         let words = ["mode words", "start label"].map(|name| at(name).is_some());
         if seen.last() != Some(&words) {
@@ -414,6 +416,7 @@ fn the_mode_of_the_agent_stands_beside_send_and_gives_way_first(cx: &mut TestApp
 fn the_choice_of_a_place_loses_its_word_before_another_one_is_cut(cx: &mut TestAppContext) {
     let mut s = shell();
     s.threads.clear();
+    s.projects[0].config = Some(config(1));
     let mut ui = Ui::new(cx, s);
     ui.show(NEW);
     ui.repository(true);

@@ -185,7 +185,7 @@ impl Core {
                 let mut accounts = db::accounts(&self.db)?;
                 let (search, off) = if self.is_phone(token.0) {
                     accounts.iter_mut().for_each(for_phone);
-                    (None, BTreeSet::new())
+                    (None, self.off_for_phones()?)
                 } else {
                     (db::search(&self.db)?, db::off(&self.db)?)
                 };
@@ -404,6 +404,37 @@ impl Core {
                 self.out.push(Out::Browser(token, Wish::Keep(id)));
                 return Ok(());
             }
+            Call::Listen
+            | Call::Hear
+            | Call::StopListening { .. }
+            | Call::WriteDown { .. }
+            | Call::Dictation
+                if db::off(&self.db)?.contains(&Feature::Dictation) =>
+            {
+                Err(error(ErrorCode::Denied))
+            }
+            Call::Listen => {
+                let dictation = db::dictation(&self.db)?;
+                return self.dictate(token, dictation::Wish::Listen(dictation));
+            }
+            Call::Hear => return self.dictate(token, dictation::Wish::Hear),
+            Call::StopListening { keep } => {
+                return self.dictate(token, dictation::Wish::Stop { keep });
+            }
+            Call::WriteDown { samples } => {
+                let dictation = db::dictation(&self.db)?;
+                return self.dictate(token, dictation::Wish::WriteDown(dictation, samples));
+            }
+            Call::Dictation => {
+                let dictation = db::dictation(&self.db)?;
+                return self.dictate(token, dictation::Wish::Found(dictation));
+            }
+            Call::DictateWith(Dictation { scribe, command }) => {
+                let scribe = scribe.map(|scribe| db::json(&scribe)).transpose()?;
+                let sql = "UPDATE setup SET scribe=?, command=?";
+                self.db.execute(sql, params![scribe, command])?;
+                Ok(Reply::Done)
+            }
             Call::Sessions => return self.sessions(token),
             Call::Continue { engine, session } => {
                 return self.continue_session(token, (engine, session));
@@ -438,6 +469,11 @@ impl Core {
             _ => Err(error(ErrorCode::Internal)),
         };
         self.reply(token, result);
+        Ok(())
+    }
+
+    fn dictate(&mut self, token: Token, wish: dictation::Wish) -> Sql<()> {
+        self.out.push(Out::Dictate(token, wish));
         Ok(())
     }
 

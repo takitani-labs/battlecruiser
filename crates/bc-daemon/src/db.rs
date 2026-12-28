@@ -35,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/ultracode.sql"),
     include_str!("db/features.sql"),
     include_str!("db/push.sql"),
+    include_str!("db/dictation.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -216,6 +217,17 @@ pub fn off(db: &Connection) -> Result<BTreeSet<Feature>> {
         }
     }
     Ok(off)
+}
+
+pub fn dictation(db: &Connection) -> Result<Dictation> {
+    db.query_row("SELECT scribe, command FROM setup", [], |row| {
+        // A newer build can know more programs and still have the same tables.
+        let scribe: Option<String> = row.get(0)?;
+        Ok(Dictation {
+            scribe: scribe.and_then(|name| serde_json::from_str(&name).ok()),
+            command: row.get(1)?,
+        })
+    })
 }
 
 pub fn search(db: &Connection) -> Result<Option<bool>> {

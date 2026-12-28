@@ -15,6 +15,7 @@ mod tests;
 mod worktree;
 
 use crate::browser::Wish;
+use crate::dictation;
 use crate::files::Wanted;
 use crate::output::Tail;
 use crate::worktree::{Head, Job, Worktree};
@@ -114,6 +115,9 @@ pub enum Out {
     Recent(Token, Homes),
     SignIn(Token, Account),
     Browser(Token, Wish),
+    Dictate(Token, dictation::Wish),
+    /// Whoever listens stops, and what was said is gone.
+    LeaveMicrophone,
     LeaveBrowser,
     /// Of these accounts, without those that threads have.
     Sessions(Token, Vec<Account>, HashSet<past::Which>, Vec<String>),

@@ -60,6 +60,7 @@ impl Core {
             | Call::Draft { .. }
             | Call::SaveDraft { .. }
             | Call::Push { .. }
+            | Call::WriteDown { .. }
             // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
             Call::Start { .. }
@@ -87,6 +88,11 @@ impl Core {
             | Call::RemoveProject { .. }
             | Call::Tabs
             | Call::KeepTab { .. }
+            | Call::Listen
+            | Call::Hear
+            | Call::StopListening { .. }
+            | Call::Dictation
+            | Call::DictateWith(_)
             | Call::Sessions
             | Call::Continue { .. }
             | Call::Terminal { .. }

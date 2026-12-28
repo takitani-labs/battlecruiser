@@ -15,6 +15,8 @@ pub enum Feature {
     Worktree,
     /// The threads on a phone.
     Phone,
+    /// Speaking instead of typing.
+    Dictation,
     /// Pages of Chrome in a message. Without it the marks of saved pages still count.
     BrowserTabs,
     /// Tabs of private and guest windows stay out of the list. The only one that shows more when it is off.
@@ -33,6 +35,7 @@ impl Feature {
         Self::Continue,
         Self::Worktree,
         Self::Phone,
+        Self::Dictation,
         Self::BrowserTabs,
         Self::HidePrivateTabs,
     ];

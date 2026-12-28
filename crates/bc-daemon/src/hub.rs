@@ -2,6 +2,7 @@ use crate::SCRATCH;
 use crate::agent::End;
 use crate::browser::Browser;
 use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token, error, past::News};
+use crate::dictation::Microphone;
 use crate::handover::{Fd, HandOver};
 use crate::output::Outputs;
 use crate::pictures::Pictures;
@@ -10,7 +11,7 @@ use crate::terminal::{Left, Terminals};
 use crate::worktree::Git;
 use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
-use bc_engine::Engine;
+use bc_engine::{Engine, Env};
 use bc_proto::{
     Account, AccountId, Call, CallError, ErrorCode, Failure, Feature, MAX_QUEUED, Millis, PROTO,
     PhoneId, Reply, ServerMsg, ThreadId, encode, home,
@@ -103,7 +104,9 @@ pub async fn serve(
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (tx, rx) = mpsc::channel(1024);
-    let env = std::env::vars_os().collect();
+    let env: Env = std::env::vars_os().collect();
+    let scratch = dir.join(SCRATCH);
+    let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone());
     let terminals = Arc::new(Terminals::new(env, tx.clone(), dir.join("screens")));
     let (kept, listener) = match taken {
         Some(taken) => {
@@ -118,7 +121,8 @@ pub async fn serve(
         engines,
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
         browser: Browser::new(dir, crate::browser::directory()),
-        scratch: dir.join(SCRATCH),
+        microphone,
+        scratch,
         database: dir.join(crate::DATABASE),
         exe,
         build,
@@ -208,6 +212,7 @@ struct Hub {
     engines: Engines,
     pictures: Arc<Pictures>,
     browser: Browser,
+    microphone: Microphone,
     scratch: PathBuf,
     database: PathBuf,
     exe: PathBuf,
@@ -236,6 +241,7 @@ impl Drop for Hub {
             .extend(self.pushes.drain().map(|(_, task)| task));
         let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
         self.readers.extend(sign_ins);
+        self.readers.extend(self.microphone.leave());
         self.terminals.stop();
         self.terminals.wait();
         let until = Instant::now() + 2 * sign_in::GRACE;
@@ -303,6 +309,7 @@ impl Hub {
             for id in gone {
                 self.peers.remove(&id);
                 self.outputs.gone(id);
+                self.microphone.gone(id);
             }
             self.agents.retain(|_, tx| !tx.is_closed());
             if core.phones_due() {
@@ -427,6 +434,14 @@ impl Hub {
             Out::Browser(token, wish) => {
                 let tx = self.tx.clone();
                 let answer = self.browser.call(wish);
+                self.rt.spawn(async move {
+                    let _ = tx.send(Input::Answer(token, answer.await).into()).await;
+                });
+            }
+            Out::LeaveMicrophone => drop(self.microphone.leave()),
+            Out::Dictate(token, wish) => {
+                let tx = self.tx.clone();
+                let answer = self.microphone.call(token.0, wish);
                 self.rt.spawn(async move {
                     let _ = tx.send(Input::Answer(token, answer.await).into()).await;
                 });

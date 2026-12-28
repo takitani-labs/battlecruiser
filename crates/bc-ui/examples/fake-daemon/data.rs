@@ -556,6 +556,7 @@ pub fn world(
         door: Door::new("off", 0, 0, 0),
         past: past::Past::default(),
         tabs: Default::default(),
+        voice: Default::default(),
         clients: HashMap::new(),
     };
     if bare {

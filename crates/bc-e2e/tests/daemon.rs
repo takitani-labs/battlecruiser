@@ -4,6 +4,7 @@ mod browser;
 mod budgets;
 mod claude;
 mod codex;
+mod dictation;
 mod handover;
 mod moves;
 mod outside;

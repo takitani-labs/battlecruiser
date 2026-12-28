@@ -1,5 +1,6 @@
 use super::limits::from_elsewhere;
 use super::*;
+use bc_proto::Dictation;
 use bc_proto::terminal::{Call as Terminal, Colors, Input, Size};
 use std::collections::BTreeSet;
 
@@ -448,6 +449,17 @@ fn calls() -> Vec<(Call, bool)> {
         (ask(PhoneCall::Allow { on: false }), false),
         (ask(PhoneCall::Pair), false),
         (ask(PhoneCall::Forget { phone: PhoneId(1) }), false),
+        (Call::Listen, false),
+        (Call::Hear, false),
+        (Call::StopListening { keep: true }, false),
+        (
+            Call::WriteDown {
+                samples: String::new(),
+            },
+            true,
+        ),
+        (Call::Dictation, false),
+        (Call::DictateWith(Dictation::default()), false),
         (Call::Away { since: None }, false),
         (
             Call::Push {

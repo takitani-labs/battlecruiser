@@ -10,6 +10,7 @@ mod agent;
 mod browser;
 mod core;
 mod db;
+mod dictation;
 mod files;
 mod folders;
 mod handover;

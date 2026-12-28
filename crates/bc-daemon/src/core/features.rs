@@ -32,6 +32,12 @@ impl Core {
         if self.db.execute(sql, [db::json(&feature)?])? != 0 {
             self.turned(feature, on)?;
             self.send(self.windows(), ServerMsg::Off(db::off(&self.db)?));
+            if feature == Feature::Dictation {
+                let phones = self.clients.iter();
+                let phones = phones.filter(|(_, c)| c.watching && c.phone.is_some());
+                let phones = phones.map(|(id, _)| *id).collect();
+                self.send(phones, ServerMsg::Off(self.off_for_phones()?));
+            }
         }
         Ok(Ok(Reply::Done))
     }
@@ -43,6 +49,7 @@ impl Core {
                 self.allow_phones(false)?;
                 self.tell_of_phones()?;
             }
+            Feature::Dictation if !on => self.out.push(Out::LeaveMicrophone),
             Feature::BrowserTabs if !on => self.out.push(Out::LeaveBrowser),
             Feature::Subagents
             | Feature::Background
@@ -52,9 +59,17 @@ impl Core {
             | Feature::Continue
             | Feature::Worktree
             | Feature::Phone
+            | Feature::Dictation
             | Feature::BrowserTabs
             | Feature::HidePrivateTabs => {}
         }
         Ok(())
+    }
+
+    /// The others are for windows only.
+    pub(super) fn off_for_phones(&self) -> Sql<BTreeSet<Feature>> {
+        let mut off = db::off(&self.db)?;
+        off.retain(|feature| *feature == Feature::Dictation);
+        Ok(off)
     }
 }

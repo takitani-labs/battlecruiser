@@ -1,5 +1,6 @@
 use super::accounts::{Accounts, check};
 use super::dialog::{Dialog, titled_top};
+use super::scribes::Scribes;
 use super::*;
 use crate::features::about;
 use crate::store::CallFailed;
@@ -13,11 +14,13 @@ use gpui_component::scroll::ScrollableElement as _;
 pub(super) enum Section {
     Accounts,
     Features,
+    Dictation,
 }
 
 pub(super) struct Settings {
     store: Entity<Store>,
     pub accounts: Entity<Accounts>,
+    scribes: Entity<Scribes>,
     section: Section,
     rows: Vec<FocusHandle>,
     scroll: ScrollHandle,
@@ -50,8 +53,10 @@ impl Shell {
                 s.dismiss(w, cx);
             }
         });
+        let scribes = cx.new(|cx| Scribes::new(self.store.clone(), window, cx));
+        let store = self.store.clone();
         let view = cx.new(|cx| {
-            let mut settings = Settings::new(self.store.clone(), accounts, section, cx);
+            let mut settings = Settings::new(store, accounts, scribes, section, cx);
             if let Some((feature, why)) = question {
                 settings.ask(feature, why);
             }
@@ -91,6 +96,7 @@ impl Settings {
     fn new(
         store: Entity<Store>,
         accounts: Entity<Accounts>,
+        scribes: Entity<Scribes>,
         section: Section,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -101,6 +107,7 @@ impl Settings {
         Self {
             store,
             accounts,
+            scribes,
             section,
             rows,
             scroll: ScrollHandle::new(),
@@ -124,7 +131,26 @@ impl Settings {
                     .and_then(|(f, _)| Feature::ALL.iter().position(|row| row == f));
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
+            Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
         }
+    }
+
+    pub(super) fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let off = !self.store.read(cx).has(Feature::Dictation);
+        if off && self.section == Section::Dictation {
+            self.show(Section::Features, window, cx);
+        }
+    }
+
+    fn sections(&self, cx: &App) -> impl Iterator<Item = (Section, &'static str)> + use<> {
+        let dictation = self.store.read(cx).has(Feature::Dictation);
+        let dictation = dictation.then_some((Section::Dictation, "Dictation"));
+        [
+            (Section::Accounts, "Accounts"),
+            (Section::Features, "Features"),
+        ]
+        .into_iter()
+        .chain(dictation)
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
@@ -184,13 +210,9 @@ impl Settings {
             line.child(ship(40.))
                 .child(div().flex_1().t16().child("Choose your accounts"))
         } else {
-            let sections = [
-                (Section::Accounts, "Accounts"),
-                (Section::Features, "Features"),
-            ];
             line.child(icon("icons/settings.svg", 20., p.text_2))
                 .child(div().flex_1().t16().child("Settings"))
-                .children(sections.map(|(section, name)| {
+                .children(self.sections(cx).map(|(section, name)| {
                     button(name, name, Look::Ghost, cx)
                         .debug_selector(|| format!("section {name}"))
                         .when(section == self.section, |d| {
@@ -283,6 +305,7 @@ impl Render for Settings {
         self.focused = focused;
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
+            Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
             Section::Features => div()
                 .id("features")
                 .debug_selector(|| "features".into())
@@ -301,10 +324,12 @@ impl Render for Settings {
             .gap(px(8.))
             .when(!first, |d| {
                 d.on_action(cx.listener(|s, _: &keys::ShowSettings, w, cx| {
-                    let next = match s.section {
-                        Section::Accounts => Section::Features,
-                        Section::Features => Section::Accounts,
-                    };
+                    let mut after = s
+                        .sections(cx)
+                        .skip_while(|(section, _)| *section != s.section);
+                    let next = after
+                        .nth(1)
+                        .map_or(Section::Accounts, |(section, _)| section);
                     s.show(next, w, cx);
                 }))
             })

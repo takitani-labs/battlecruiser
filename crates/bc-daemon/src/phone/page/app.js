@@ -8,6 +8,7 @@ import { connect } from "./link.js";
 import { append, apply, fold, label, matches, names, order, prepend, reopen } from "./model.js";
 import { notifications } from "./notify.js";
 import { described, hint, piece, pictures as looked, protect, rows, status } from "./rows.js";
+import { voice } from "./voice.js";
 import { writing } from "./writing.js";
 
 const $ = Object.fromEntries([...document.querySelectorAll("[id]")].map((el) => [el.id, el]));
@@ -39,6 +40,8 @@ const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws
 		const all = (await answer)?.Ok?.shell;
 		if (!all) return;
 		connected = true;
+		speech.off(all.off);
+		speech.resume();
 		for (const [name, map] of Object.entries(shell)) {
 			map.clear();
 			for (const one of all[name]) map.set(one.id, one);
@@ -65,6 +68,16 @@ const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws
 });
 
 const write = writing(localStorage, link.call, () => crypto.randomUUID(), () => later());
+const speech = voice(
+	$,
+	link.call,
+	(thread, said) => {
+		const { mine } = write.draft(thread);
+		write.type(thread, { ...mine, text: `${mine.text}${/(^|\s)$/.test(mine.text) ? "" : " "}${said} ` });
+		write.save(thread);
+	},
+	() => later(),
+);
 const go = (id) => {
 	$.large.close();
 	$.notify.close();
@@ -95,6 +108,7 @@ const PUSH = {
 	project_gone: (it) => shell.projects.delete(it),
 	thread: put("threads"),
 	draft: write.news,
+	off: (it) => speech.off(it),
 	// While a thread is opened, its answer already has what comes before it.
 	change: (it) => !opening && it.thread === here && apply(held.get(here), it),
 	append: (it) => !opening && it.thread === here && (append(held.get(here), it) || follow(here)),
@@ -120,7 +134,10 @@ async function follow(thread) {
 function route() {
 	const thread = +location.hash.slice(1) || 0;
 	if (thread === here) return;
-	if (here) link.call({ close: { thread: here } });
+	if (here) {
+		link.call({ close: { thread: here } });
+		speech.leave(here);
+	}
 	here = thread;
 	[$.list.hidden, $.thread.hidden] = [here, !here];
 	[following, trouble] = [true, ""];
@@ -204,7 +221,7 @@ function drawThread(now) {
 	drawAsk(all?.live.asks ?? []);
 	drawDraft(agent(account));
 	see(thread, all?.page.turns.at(-1));
-	return text;
+	return [text, speech.draw(here, now)].join(" ");
 }
 
 const more = (left, onclick) => left && h("button.more", { onclick }, `Show ${left} more`);
@@ -422,10 +439,11 @@ $.text.oninput = () => {
 	clearTimeout(saving);
 	saving = setTimeout(() => write.save(thread), 500);
 };
+$.mic.onclick = () => speech.press(here);
 $.write.onsubmit = (event) => {
 	event.preventDefault();
 	const thread = shell.threads.get(here);
-	if (!thread) return;
+	if (!thread || speech.busy(here)) return;
 	following = true;
 	write.send(here, thread.config.account);
 };

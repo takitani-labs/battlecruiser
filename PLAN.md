@@ -43,8 +43,9 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 5 | Optional worktree per thread, a diff view, and a reader for the `.md` files that the conversation names | I can start a thread in a worktree and read its diff, and read what an agent wrote for me without leaving the app |
 | 6 | Remote access from a phone: a page that can be installed like an app, with notifications | I can follow and answer a thread over Tailscale, and the phone tells me when an agent needs me or is done |
 | 7 | Continuing a session that an agent has on disk | I can pick a session that I had in a terminal with any of the agents, or paste its id, and go on with it in a thread, with the conversation in front of me |
-| 8 | Switches for what not everybody uses: the tabs of the panel, continuing a session, worktrees for new threads, the phone and Chrome tabs | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
+| 8 | Switches for what not everybody uses: the tabs of the panel, continuing a session, worktrees for new threads, the phone, dictation and Chrome tabs | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
 | 9 | Open Chrome tabs as part of a message, read over Chrome's own remote debugging | I can search all my open tabs, pick several, and the agent gets their text and links |
+| 10 | Dictation, in the composer and on the phone, with the program that the person already uses for it | I press a button, speak, and what I said is in the message. What I say to the phone is written down by the computer |
 
 ## Rules for every milestone
 
@@ -57,6 +58,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 - An agent that a command starts, such as `codex exec` or `claude -p`, is a subagent of the thread. The daemon finds it among the processes below the thread's agent and never talks to it. Of Codex and Claude it reads the session file while the agent runs, only of accounts in use. The others show only that they run.
 - When the person opens the list of sessions that can be continued, the daemon reads what the agents keep on disk about their sessions, only of the accounts in use. It reads a conversation only when the person picks that session to continue, and then only that one.
 - The daemon first connects to Chrome when the person asks for open tabs. The list has only titles and addresses, and those of private and guest windows only if the person wants them there. The daemon reads a page only when the person picks it, and only the selection if there is one. If Chrome had unloaded that page, the daemon loads it first, in the background.
+- The microphone is on only after the person asks, and the window or the page says so for as long as it is. A recording is deleted once it is written down. The words go into the message for the person to read, and are never sent by themselves.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.
 
 ## Performance budgets
@@ -85,7 +87,7 @@ Scope comes from daily use of a terminal multiplexer and of T3 Code by one perso
 
 ## Out of scope
 
-Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, voice, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
+Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, spoken answers, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
 
 ## Decisions
 
@@ -99,6 +101,8 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - The daemon keeps the text, address and HTML of each pick. The agent gets the text and address once per number, with the path to the HTML. The pages share 100,000 characters. Where one is cut, the agent gets the path to the rest. A page can say anything, even give orders. Its title and words go between lines with a fresh random code so the page cannot choose where the person's words start again.
 - Chrome asks the person to allow every connection. The daemon keeps one open for as long as both programs run, or until the person turns the feature off.
 - An agent often names a file without its folder, so the daemon looks for it: beside the document that names it, in the folder of the thread, where agents of the thread read or wrote a file of that name, in the repository, and where they had other `.md` files. The window can only read a file, up to 4 MB. A phone cannot ask for one.
+- Battlecruiser has no speech model. Voxtype, Superwhisper or a command of the person writes the words down, and the first of the two that is installed does it until the person chooses. Voxtype also does the recording, because it has its model loaded only there. For the others the daemon records with `pw-record` and gives them a file.
+- The phone sends plain samples, 16,000 a second, so the daemon needs no decoder for what each browser records. That is 2 MB a minute, and a recording ends after 3 minutes. A phone can only have its own recording written down. It cannot turn on the microphone of the computer or choose the program.
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones seen so far. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.
 - Linux and Wayland first. Other platforms only after milestone 6.
@@ -109,7 +113,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - What the window shows and what is in the terminals is kept in plain files beside the database. Losing them loses no conversation.
 - What a command prints that runs on is in a file, whose path only the engine gives. The daemon reads it while somebody looks at it, when the kernel tells of a change, and keeps its end like any other part once the command is over. It has the file open until then, because an agent can delete it first.
 - A part that not everybody uses is built in and has a switch. The conversation, the list of threads, projects, accounts, the questions of the agents, finding words and the reload have none. There are no plugins from outside, which would need a stable interface and a language for their views. Keeping an unused part in the build costs little memory. What gets in the way is clutter.
-- The phone uses a web page that the daemon serves over Tailscale, with the HTTPS certificate that Tailscale gets for the machine's name. Without HTTPS a browser does not install a page and shows no notifications. There is no second native client.
+- The phone uses a web page that the daemon serves over Tailscale, with the HTTPS certificate that Tailscale gets for the machine's name. Without HTTPS a browser does not install a page, shows no notifications and gives it no microphone. There is no second native client.
 - Notifications go through the push service of the phone's browser, which is Google's for Chrome. There is no other way to wake a page. The daemon encrypts them for the phone, so the service learns when one comes and not what it says. Whoever is at the computer is not told on the phone: the window asks the compositor whether somebody touched the mouse or the keyboard in the last two minutes.
 - Code and docs are in English.
 

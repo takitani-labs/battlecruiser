@@ -30,6 +30,8 @@ actions!(
         PickModel,
         PickEffort,
         ToggleWorktree,
+        /// Begins to listen, or ends it.
+        Dictate,
         StopTurn,
         /// Closes the top layer, else stops the turn when the composer is empty.
         Back,
@@ -151,6 +153,8 @@ pub(crate) mod context {
     pub const CLOSE: &str = "Close";
     pub const VERSION: &str = "Version";
     pub const FEATURES: &str = "Features";
+    /// The programs that can write down what the person says.
+    pub const SCRIBES: &str = "Scribes";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const BROWSER_TABS: &str = "BrowserTabs";
@@ -284,6 +288,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-m", PickModel, always),
         KeyBinding::new("ctrl-shift-e", PickEffort, always),
         KeyBinding::new("ctrl-shift-w", ToggleWorktree, global),
+        KeyBinding::new("ctrl-shift-h", Dictate, always),
         KeyBinding::new("ctrl-.", StopTurn, Some("!Terminal")),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
@@ -321,6 +326,7 @@ pub fn bind(cx: &mut App) {
         "Panel && !Terminal",
         context::PHONES,
         context::FEATURES,
+        context::SCRIBES,
     ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([
@@ -457,6 +463,7 @@ pub fn bind(cx: &mut App) {
         context::ACCOUNTS,
         context::SESSIONS,
         context::BROWSER_TABS,
+        context::SCRIBES,
     ] {
         let field = field(around);
         cx.bind_keys([
@@ -676,6 +683,18 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Esc", "Return to the files"),
                 ("Ctrl+R", "Read the changes again"),
                 ("Ctrl+C", "Copy the path, diff or selection"),
+            ],
+        },
+        Group {
+            title: "Dictation",
+            of: &[Feature::Dictation],
+            keys: &[
+                (
+                    crate::features::about(Feature::Dictation).key,
+                    "Dictate, and write it down",
+                ),
+                ("Enter", "Write it down, and send nothing yet"),
+                ("Esc", "Forget what was said"),
             ],
         },
         Group {
