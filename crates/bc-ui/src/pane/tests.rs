@@ -24,6 +24,7 @@ mod dictation;
 mod drafts;
 mod history;
 mod pictures;
+mod replies;
 mod sending;
 mod settings;
 mod stopping;
@@ -61,6 +62,7 @@ fn thread(id: ThreadId) -> Thread {
         closed: None,
         highlights: vec![],
         highlights_more: 0,
+        suggestion: None,
     }
 }
 

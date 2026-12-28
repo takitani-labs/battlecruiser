@@ -21,6 +21,7 @@ actions!(
         ContinueSession,
         ShowBrowserTabs,
         TickTab,
+        AcceptSuggestion,
         FilterThreads,
         /// In the conversation, or in what the panel has open.
         Find,
@@ -544,6 +545,10 @@ fn bind_all(cx: &mut App) {
         KeyBinding::new("pagedown", PageDown, Some(&find)),
         KeyBinding::new("escape", Back, Some(&find)),
     ]);
+    let suggestion = field("NextPrompt");
+    cx.bind_keys(
+        ["tab", "right"].map(|key| KeyBinding::new(key, AcceptSuggestion, Some(&suggestion))),
+    );
     let composer = field(context::COMPOSER);
     cx.bind_keys([
         KeyBinding::new("pageup", PageUp, Some(&composer)),
@@ -669,6 +674,14 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Esc twice", "Clear it. Ctrl+Z brings it back"),
                 ("Esc", "Stop when empty"),
                 ("Ctrl+.", "Stop the turn"),
+            ],
+        },
+        Group {
+            title: "Next prompt",
+            of: &[Feature::NextPrompt],
+            keys: &[
+                ("Tab, Right", "Insert the suggestion"),
+                ("Esc", "Dismiss the suggestion"),
             ],
         },
         Group {

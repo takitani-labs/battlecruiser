@@ -38,10 +38,14 @@ impl File {
                 .replace(";}", "}");
         }
         if self.kind == JS {
-            for sign in ["=", "=>", "===", "!==", "&&", "||", "??"] {
+            for sign in ["=", "=>", "===", "!==", "&&", "||", "??", "?", ":"] {
                 out = out.replace(&format!(" {sign} "), sign);
             }
-            out = out.replace(") {", "){").replace("if (", "if(");
+            out = out
+                .replace(") {", "){")
+                .replace("if (", "if(")
+                .replace("{ ", "{")
+                .replace(" }", "}");
         }
         out.replace("{build}", build)
             .replace("{proto}", &bc_proto::PROTO.to_string())

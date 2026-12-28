@@ -12,6 +12,11 @@ pub(super) fn change(thread: ThreadId) -> Change {
 }
 
 impl Run {
+    pub(super) fn clear_suggestion(&mut self, c: &mut Core) {
+        c.pending_suggestions.remove(&self.row.id);
+        self.row.suggestion = None;
+    }
+
     pub(super) fn load(db: &Connection, id: ThreadId) -> Sql<Option<Self>> {
         let Some(row) = db::thread(db, id)? else {
             return Ok(None);
@@ -212,6 +217,7 @@ impl Run {
                 by_agent
             ])?;
         self.change.turns.push(turn.clone());
+        self.clear_suggestion(c);
         self.turn = Some(turn);
         self.live.activity = Activity::Starting;
         self.changed();
@@ -268,7 +274,9 @@ impl Run {
         self.last = Some((turn.id, turn.account));
         self.row.returned = c.now;
         self.row.unseen = outcome != Outcome::Stopped;
-        c.brief_turn(self.row.id, turn.id, &outcome)?;
+        if turn.account.is_some() {
+            c.brief_turn(self.row.id, turn.id, &outcome)?;
+        }
         turn.end = Some(End { at: c.now, outcome });
         self.change.turns.push(turn);
         self.begun = false;
@@ -344,6 +352,7 @@ impl Run {
         self.release(c, Outcome::Stopped, false)?;
         c.out.push(Out::EndShell(self.row.id));
         self.row.unseen = false;
+        self.clear_suggestion(c);
         self.row.closed.get_or_insert(c.now);
         Ok(())
     }

@@ -132,6 +132,11 @@ em.fault, .call em { font-style: normal; }
 #ask .buttons { position: sticky; bottom: 8px; background: var(--panel); box-shadow: 0 0 0 8px var(--panel); }
 .choice { display: grid; text-align: left; }
 .picked { background: var(--selected); }
+#chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+#chips:empty { display: none; }
+#chips button { flex: none; border-radius: 24px; border-color: var(--line); background: var(--raised); font-size: 14px; white-space: nowrap; }
+#chips .pinned { border-color: var(--focus); }
+#chips .suggestion { background: var(--mine); color: var(--link); }
 #write { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 #write:focus-within { border-color: var(--focus); }
 #text { width: 0; border: 0; outline: 0; background: none; }

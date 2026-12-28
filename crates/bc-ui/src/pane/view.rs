@@ -261,8 +261,19 @@ impl Pane {
                     ),
             );
         let sending = self.current().is_some_and(|s| s.draft.locked());
+        let offered = self.suggestion(cx).is_some();
         let field = div()
-            .key_context(context::COMPOSER)
+            .key_context(if offered {
+                "Composer NextPrompt"
+            } else {
+                context::COMPOSER
+            })
+            .on_action(cx.listener(|this, _: &keys::AcceptSuggestion, window, cx| {
+                if !this.accept_suggestion(window, cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(Self::change_reply))
             .min_h(px(40.))
             .px(px(4.))
             .debug_selector(|| "field".into())
@@ -307,6 +318,9 @@ impl Pane {
                     this.focus_composer(window, cx);
                 } else if closed(this, window, cx) || this.clear_at_second(window, cx) {
                     keys::stepped(cx);
+                } else if this.dismiss_suggestion(cx) {
+                    keys::stepped(cx);
+                    cx.stop_propagation();
                 } else if this.current().is_some_and(|s| s.draft.is_empty())
                     && this
                         .conversation(cx)
@@ -344,16 +358,25 @@ impl Pane {
                 d.child(div().t13().text_color(p.fault).pb(px(4.)).child(error))
             })
             .children(self.strip(window, cx))
-            .child(field)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(field.flex_1().min_w_0())
+                    .when(offered, |d| d.child(self.suggestion_badge(cx))),
+            )
             .child(div().h(px(8.)))
             .child(controls);
         div()
             .flex_none()
             .flex()
-            .justify_center()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
             .px(px(16.))
             .pt(px(8.))
             .pb(px(16.))
+            .children(self.reply_buttons(cx))
             .child(content)
     }
 }
@@ -363,6 +386,7 @@ impl Render for Pane {
         self.previews.update(cx, |cache, cx| {
             cache.begin(crate::previews::View::Composer, window, cx)
         });
+        self.sync_placeholder(window, cx);
         let tiles = self.current().is_some_and(|s| !s.draft.tiles.is_empty());
         let taken = tiles || self.dictates_here();
         if self.status.read(cx).taken != taken {

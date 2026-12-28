@@ -6,6 +6,7 @@ mod dictation;
 mod history;
 mod knows;
 mod message;
+mod replies;
 mod settings;
 mod status;
 mod tiles;
@@ -126,6 +127,10 @@ pub struct Pane {
     status: Entity<StatusLine>,
     field: Entity<InputState>,
     placeholder: String,
+    quick_replies: Vec<bc_proto::QuickReply>,
+    quick_replies_for: Option<(Option<ProjectId>, bool)>,
+    fetching_replies: Option<Task<()>>,
+    dismissed: HashSet<(ThreadId, TurnId)>,
     answer: Entity<InputState>,
     restored: Vec<(Entity<InputState>, usize)>,
     reveal: Option<Entity<InputState>>,
@@ -248,6 +253,10 @@ impl Pane {
             status,
             field,
             placeholder: String::new(),
+            quick_replies: vec![],
+            quick_replies_for: None,
+            fetching_replies: None,
+            dismissed: HashSet::new(),
             answer,
             restored: Vec::new(),
             reveal: None,
@@ -454,6 +463,8 @@ impl Pane {
             Some(Showing::Thread(thread)) => Some(self.open_thread(thread, window, cx)),
             _ => None,
         };
+        self.quick_replies.clear();
+        self.fetch_replies(cx);
         if self.open.is_none() {
             self.previews.update(cx, |cache, cx| {
                 cache.begin(crate::previews::View::Transcript, window, cx)
@@ -526,7 +537,14 @@ impl Pane {
         if let StoreEvent::Draft(place, news) = event {
             return self.draft_news(*place, news, window, cx);
         }
+        if *event == StoreEvent::QuickRepliesChanged
+            || (matches!(event, StoreEvent::Threads | StoreEvent::Features)
+                && self.quick_replies_for != self.reply_scope(cx))
+        {
+            self.fetch_replies(cx);
+        }
         if *event == StoreEvent::Link && self.store.read(cx).link() == &Link::Online {
+            self.fetch_replies(cx);
             self.forget_refusal();
             for local in self.local.values_mut() {
                 // Another window may have changed it while this one was cut off.

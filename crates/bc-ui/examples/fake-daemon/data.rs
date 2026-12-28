@@ -536,6 +536,14 @@ pub fn world(
     };
     let mut world = World {
         off: BTreeSet::new(),
+        replies: ["Run the tests", "Go ahead", "Show the diff", "Commit"]
+            .into_iter()
+            .map(|text| QuickReply {
+                norm: text.to_lowercase(),
+                text: text.into(),
+                pinned: text == "Run the tests",
+            })
+            .collect(),
         search: Some(true),
         accounts: names.enumerate().map(account).collect(),
         signed_in: BTreeSet::new(),
@@ -730,9 +738,19 @@ pub fn world(
             closed: None,
             highlights,
             highlights_more,
+            suggestion: None,
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows, agents);
+        if id == ThreadId(6)
+            && let Some(turn) = world.transcripts[&id].page.turns.last()
+            && let Some(thread) = world.threads.get_mut(&id)
+        {
+            thread.suggestion = Some(Suggestion {
+                turn: turn.id,
+                text: "Test the handshake with an older client".into(),
+            });
+        }
     }
     world
 }

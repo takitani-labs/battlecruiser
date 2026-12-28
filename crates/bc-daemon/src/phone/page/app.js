@@ -30,6 +30,10 @@ let loading = null;
 let following = true;
 let shown = 60;
 let trouble = "";
+let off = [];
+let replies = [];
+let replySequence = 0;
+const dismissed = new Map();
 
 const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws")}/talk`), () => ({ proto: +proto, build, secret: localStorage.getItem("secret") }), {
 	async open() {
@@ -40,12 +44,14 @@ const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws
 		const all = (await answer)?.Ok?.shell;
 		if (!all) return;
 		connected = true;
-		speech.off(all.off);
+		off = all.off;
+		speech.off(off);
 		speech.resume();
 		for (const [name, map] of Object.entries(shell)) {
 			map.clear();
 			for (const one of all[name]) map.set(one.id, one);
 		}
+		quickReplies();
 		notify.sync();
 		later();
 	},
@@ -108,7 +114,15 @@ const PUSH = {
 	project_gone: (it) => shell.projects.delete(it),
 	thread: put("threads"),
 	draft: write.news,
-	off: (it) => speech.off(it),
+	off(features) {
+		const reload = off.includes("quick_replies") && !features.includes("quick_replies");
+		off = features;
+		speech.off(off);
+		if (off.includes("next_prompt")) for (const thread of shell.threads.values()) delete thread.suggestion;
+		if (off.includes("quick_replies")) replies = [];
+		if (reload) quickReplies();
+	},
+	quick_replies_changed: quickReplies,
 	// While a thread is opened, its answer already has what comes before it.
 	change: (it) => !opening && it.thread === here && apply(held.get(here), it),
 	append: (it) => !opening && it.thread === here && (append(held.get(here), it) || follow(here)),
@@ -131,6 +145,16 @@ async function follow(thread) {
 	return !answer;
 }
 
+async function quickReplies() {
+	const sequence = ++replySequence;
+	const thread = shell.threads.get(here);
+	if (!thread || off.includes("quick_replies")) return;
+	const answer = await link.call({ quick_replies: { project: thread.project } });
+	if (sequence !== replySequence || here !== thread.id || off.includes("quick_replies")) return;
+	replies = answer?.Ok?.quick_replies ?? [];
+	later();
+}
+
 function route() {
 	const thread = +location.hash.slice(1) || 0;
 	if (thread === here) return;
@@ -139,11 +163,13 @@ function route() {
 		speech.leave(here);
 	}
 	here = thread;
+	replies = [];
 	[$.list.hidden, $.thread.hidden] = [here, !here];
 	[following, trouble] = [true, ""];
 	fill($.rows, []);
 	if (here) {
 		follow(here);
+		quickReplies();
 		notify.clear(here);
 	}
 	draw();
@@ -219,7 +245,7 @@ function drawThread(now) {
 	fill($.status, [{ key: 0, text, detail, mark }, { key: 1, stop }].slice(0, goes ? 1 + stop : 0), ({ stop, text, detail, mark }) =>
 		stop ? h("button", "Stop", { onclick: () => link.call({ stop: { thread: here, force: false } }) }) : h("div", h(`span.mark.${mark}`, text), h("small", detail)));
 	drawAsk(all?.live.asks ?? []);
-	drawDraft(agent(account));
+	drawDraft(agent(account), thread);
 	see(thread, all?.page.turns.at(-1));
 	return [text, speech.draw(here, now)].join(" ");
 }
@@ -420,18 +446,57 @@ const grow = () => {
 	end();
 };
 let saving = 0;
-function drawDraft(agent) {
+function canReply(thread) {
+	const all = held.get(here);
+	const { mine } = write.draft(here);
+	return connected && !opening && thread?.state === "idle" && all && !all.live.asks.length
+		&& write.loaded(here) && !speech.active(here)
+		&& !mine.text && !mine.pictures.length && !write.waiting(here).length;
+}
+
+function suggested(thread) {
+	const one = thread?.suggestion;
+	return one && !off.includes("next_prompt") && dismissed.get(here) !== one.turn && canReply(thread) ? one : null;
+}
+
+function drawDraft(agent, thread) {
 	const { mine, why } = write.draft(here);
 	// A field has only one kind of line end.
 	if ($.text.value !== mine.text.replace(/\r\n?/g, "\n")) {
 		$.text.value = mine.text;
 		grow();
 	}
-	$.text.placeholder = `Message ${agent}`;
+	const suggestion = suggested(thread);
+	$.text.placeholder = suggestion?.text ?? `Message ${agent}`;
+	const chips = canReply(thread) && !off.includes("quick_replies") ? replies.map((r) => ({ key: `r:${r.norm}`, ...r })) : [];
+	if (suggestion) chips.unshift({ key: `s:${suggestion.turn}`, ...suggestion });
+	fill($.chips, chips, ({ text, turn, pinned }) => {
+		const onclick = () => {
+			const current = shell.threads.get(here);
+			if (!canReply(current)) return;
+			if (turn) {
+				if (suggested(current)?.turn !== turn) return;
+				$.text.value = text;
+				$.text.oninput();
+				$.text.focus();
+			} else if (!off.includes("quick_replies")) {
+				following = true;
+				write.send(here, current.config.account, text);
+			}
+		};
+		return h(turn ? "button.suggestion" : pinned ? "button.pinned" : "button", { onclick }, text);
+	});
 	$.why.textContent = why;
 	$.send.disabled = !mine.text.trim() && !mine.pictures.length;
 	fill($.kept, mine.pictures.map((one) => ({ key: one.id, ...one })), (one) => h("span", images([one])));
 }
+$.text.onkeydown = (event) => {
+	const one = suggested(shell.threads.get(here));
+	if (!one || event.isComposing || event.key !== "Escape") return;
+	dismissed.set(here, one.turn);
+	event.preventDefault();
+	later();
+};
 $.text.oninput = () => {
 	const thread = here;
 	write.type(thread, { ...write.draft(thread).mine, text: $.text.value });

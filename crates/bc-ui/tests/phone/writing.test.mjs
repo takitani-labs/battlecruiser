@@ -84,6 +84,23 @@ const settle = async () => {
 let requests = 0;
 const open = (daemon, store) => writing(store, daemon.call, () => `r${++requests}`, () => {});
 
+test("quick replies require a successful draft load for this thread and connection", async () => {
+  const daemon = new Daemon();
+  const phone = open(daemon, new Storage());
+  await phone.load(7);
+  assert(phone.loaded(7));
+  assert(!phone.loaded(8));
+  phone.send(8, 1, "Go");
+  phone.resume();
+  assert(!phone.loaded(7));
+  daemon.line = "down";
+  await phone.load(7);
+  assert(!phone.loaded(7));
+  phone.send(7, 1, "Go");
+  assert.deepEqual(phone.waiting(7), []);
+  assert.deepEqual(phone.waiting(8), []);
+});
+
 for (const line of ["before", "after"])
   for (const reload of [false, true])
     test(`a message when the line breaks ${line} it arrives${reload ? ", and the page is closed" : ""}`, async () => {

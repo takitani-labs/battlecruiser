@@ -48,7 +48,7 @@ pub fn sent(db: &Connection, place: Place, after: Option<(u8, i64)>) -> Result<S
     Ok(sent)
 }
 
-fn message(db: &Connection, waits: bool, id: i64) -> Result<Option<Prompt>> {
+pub(super) fn message(db: &Connection, waits: bool, id: i64) -> Result<Option<Prompt>> {
     if waits {
         return db
             .prepare_cached("SELECT text,pictures FROM pending WHERE id=?")?

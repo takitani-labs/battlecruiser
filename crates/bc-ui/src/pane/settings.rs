@@ -384,18 +384,13 @@ impl Pane {
         note
     }
 
-    pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.keep_config(cx);
+    pub(super) fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
         let config = self.config(cx);
         let account = config.as_ref().and_then(|c| store.account(c.account));
-        let until = store
-            .accounts()
-            .filter_map(|a| a.limited_until)
-            .filter(|at| *at > now())
-            .min();
         let named = account.map(|a| (&a.agent, store.label(a)));
         let prompt = match (self.showing, named) {
+            _ if let Some(s) = self.suggestion(cx) => s.text.clone(),
             (Some(Showing::New(id)), named) if let Some(project) = store.project(id) => {
                 let who = named.map_or(String::new(), |(_, label)| format!(" as {label}"));
                 format!("Start a thread in {}{who}", project.name)
@@ -410,6 +405,16 @@ impl Pane {
             self.field
                 .update(cx, |input, cx| input.set_placeholder(prompt, window, cx));
         }
+    }
+
+    pub(super) fn sync_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep_config(cx);
+        let store = self.store.read(cx);
+        let until = store
+            .accounts()
+            .filter_map(|a| a.limited_until)
+            .filter(|at| *at > now())
+            .min();
         if self.expiry.as_ref().map(|(at, _)| *at) != until {
             self.expiry = until.map(|at| {
                 let delay =
@@ -427,7 +432,7 @@ impl Pane {
             });
         }
         if let Some(menu) = &self.menu
-            && (menu.config != config
+            && (menu.config != self.config(cx)
                 || menu.disabled
                     != (self.running(cx)
                         || self

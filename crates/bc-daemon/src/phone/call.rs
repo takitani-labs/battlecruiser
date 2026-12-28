@@ -10,6 +10,7 @@ pub fn may(call: &Call) -> bool {
         | Call::Older { .. }
         | Call::Body { .. }
         | Call::Picture { .. }
+        | Call::QuickReplies { .. }
         | Call::Send { .. }
         | Call::TakeBack { .. }
         | Call::Answer { .. }

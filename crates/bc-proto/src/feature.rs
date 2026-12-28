@@ -27,6 +27,8 @@ pub enum Feature {
     AutoName,
     /// Keeps a timeline of what a thread has done, shown on hover in the sidebar, using the thread's account.
     Highlights,
+    QuickReplies,
+    NextPrompt,
 }
 
 impl Feature {
@@ -47,5 +49,7 @@ impl Feature {
         Self::HidePrivateTabs,
         Self::AutoName,
         Self::Highlights,
+        Self::QuickReplies,
+        Self::NextPrompt,
     ];
 }

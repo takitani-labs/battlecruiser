@@ -29,6 +29,12 @@ impl Run {
             db::json(&state)?,
             phone.map(|phone| phone.0)
         ])?;
+        if db::record_quick_reply(&c.db, self.row.project, &prompt, c.now)?
+            && !db::off(&c.db)?.contains(&Feature::QuickReplies)
+        {
+            c.push(None, ServerMsg::QuickRepliesChanged);
+        }
+        self.clear_suggestion(c);
         self.row.returned = c.now;
         self.row.closed = None;
         self.live.pending.push(Pending {

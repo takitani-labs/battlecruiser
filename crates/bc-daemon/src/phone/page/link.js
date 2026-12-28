@@ -38,7 +38,8 @@ export function connect(open, hello, on) {
 		socket.onmessage = ({ data }) => {
 			clearTimeout(timer);
 			heard = Date.now();
-			const [[kind, value]] = Object.entries(JSON.parse(data));
+			const message = JSON.parse(data);
+			const [kind, value] = typeof message === "string" ? [message] : Object.entries(message)[0];
 			// Several messages can come at once. Who waits for an answer goes on before what came after it is heard.
 			if (kind === "reply") {
 				calls.get(value.id)?.(value.result);

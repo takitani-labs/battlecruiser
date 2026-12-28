@@ -86,8 +86,12 @@ pub(crate) fn set_auto_named(db: &Connection, thread: ThreadId, stage: u8) -> Re
     Ok(())
 }
 
-/// Compact summary of what happened in one turn for the auto-naming and highlights model.
-pub(crate) fn turn_digest(db: &Connection, thread: ThreadId, turn: TurnId) -> Result<String> {
+/// Turn summary for the brief and the last user message to check for echoes.
+pub(crate) fn turn_digest(
+    db: &Connection,
+    thread: ThreadId,
+    turn: TurnId,
+) -> Result<(String, String)> {
     let mut rows = db.prepare_cached(
         "SELECT content FROM items WHERE thread=? AND turn=? AND parent IS NULL ORDER BY id",
     )?;
@@ -148,7 +152,7 @@ pub(crate) fn turn_digest(db: &Connection, thread: ThreadId, turn: TurnId) -> Re
         out.push_str(&tail(&answers.join("\n\n"), MAX_ANSWER_CHARS));
         out.push('\n');
     }
-    Ok(out)
+    Ok((out, prompts.pop().unwrap_or_default()))
 }
 
 fn cut(s: &str, max_chars: usize) -> String {

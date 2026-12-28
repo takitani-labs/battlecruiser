@@ -215,6 +215,21 @@ impl Core {
                 }
                 Ok(Reply::Shell(shell))
             }
+            Call::QuickReplies { project } => {
+                let replies = if db::off(&self.db)?.contains(&Feature::QuickReplies) {
+                    vec![]
+                } else {
+                    db::list_quick_replies(&self.db, project, self.now)?
+                };
+                Ok(Reply::QuickReplies(replies))
+            }
+            Call::QuickReply { norm, action } => {
+                db::change_quick_reply(&self.db, &norm, action)?;
+                if !db::off(&self.db)?.contains(&Feature::QuickReplies) {
+                    self.push(None, ServerMsg::QuickRepliesChanged);
+                }
+                Ok(Reply::Done)
+            }
             Call::Switch { feature, on, stop } => self.switch(feature, on, stop)?,
             Call::Choose { accounts, search } => {
                 let choices: HashMap<_, _> = accounts.into_iter().collect();

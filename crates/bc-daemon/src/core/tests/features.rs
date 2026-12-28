@@ -267,3 +267,72 @@ fn translation_settings_persist_and_dictation_hooks_when_enabled() {
         [Out::Translate(_, translation::Wish::Inspect(saved))] if *saved == cfg
     ));
 }
+
+#[test]
+fn start_and_send_learn_once_per_request_and_respect_reply_choices() {
+    let mut c = empty();
+    c.ok(Call::Watch);
+    let list = Call::QuickReplies { project: Some(P) };
+    let changed = |out: &[Out]| {
+        out.iter()
+            .any(|o| matches!(o,Out::Send(_, m) if **m == ServerMsg::QuickRepliesChanged))
+    };
+    let change = |action| Call::QuickReply {
+        norm: "go".into(),
+        action,
+    };
+    let start = Call::Start {
+        request: req(1),
+        project: P,
+        config: config(A),
+        was: Prompt::default(),
+        prompt: "Go".into(),
+        worktree: false,
+    };
+    assert!(changed(&c.call_as(1, start.clone())));
+    assert!(!changed(&c.call_as(2, start)));
+    assert_eq!(c.ok(list.clone()), Reply::QuickReplies(vec![]));
+    let say = |n| Call::Send {
+        request: req(n),
+        thread: T,
+        account: A,
+        was: Prompt::default(),
+        prompt: "GO!".into(),
+    };
+    assert!(changed(&c.call_as(3, say(2))));
+    assert!(!changed(&c.call_as(4, say(2))));
+    let shown = |pinned| {
+        Reply::QuickReplies(vec![bc_proto::QuickReply {
+            norm: "go".into(),
+            text: "GO!".into(),
+            pinned,
+        }])
+    };
+    assert_eq!(c.ok(list.clone()), shown(false));
+    let out = c.call_as(5, change(QuickReplyAction::Pin));
+    assert!(changed(&out));
+    assert_eq!(reply(out, 5), Ok(Reply::Done));
+    c.ok(switch(Feature::QuickReplies, false));
+    assert!(!changed(&c.call_as(6, say(3))));
+    let out = c.call_as(7, change(QuickReplyAction::Unpin));
+    assert!(!changed(&out));
+    assert_eq!(reply(out, 7), Ok(Reply::Done));
+    assert_eq!(c.ok(list.clone()), Reply::QuickReplies(vec![]));
+    c.ok(switch(Feature::QuickReplies, true));
+    assert_eq!(c.ok(list.clone()), shown(false));
+    c.ok(change(QuickReplyAction::Pin));
+    assert_eq!(c.ok(list.clone()), shown(true));
+    c.ok(change(QuickReplyAction::Unpin));
+    assert_eq!(c.ok(list.clone()), shown(false));
+    c.ok(change(QuickReplyAction::Hide));
+    c.ok(say(4));
+    assert_eq!(c.ok(list), Reply::QuickReplies(vec![]));
+    let count =
+        c.db.query_row(
+            "SELECT count FROM quick_replies WHERE norm='go' AND project=0",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap();
+    assert_eq!(count, 4);
+}

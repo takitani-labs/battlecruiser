@@ -1,0 +1,9 @@
+CREATE TABLE quick_replies (
+    norm TEXT NOT NULL, project INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (norm, project)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE quick_replies_meta (seeded INTEGER NOT NULL) STRICT;
+ALTER TABLE threads ADD COLUMN suggestion_turn INTEGER;
+ALTER TABLE threads ADD COLUMN suggestion_text TEXT;

@@ -37,8 +37,8 @@ const sockets = [];
 let drafts = { text: "", pictures: [] };
 let transcript = { page: turns(2000, 20), live };
 let mute = false;
-// Answers about bodies and pictures that wait, while there is such a list. They say what was there when it was asked.
-let held = null;
+// Delayed answers say what was there when the call was made.
+const held = {};
 let hello = null;
 const ANSWERS = {
   watch: () => ({ shell: { accounts: [account], projects: [project], threads, off: [] } }),
@@ -72,7 +72,7 @@ class Socket {
     else if (!mute) {
       const said = ANSWERS[what]?.(value) ?? "done";
       const answer = () => this.hear({ reply: { id: call.id, result: said.Err ? said : { Ok: said } } });
-      if (held && ["body", "picture"].includes(what)) held.push(answer);
+      if (held[what]) held[what].push(answer);
       else answer();
     }
   }
@@ -93,6 +93,7 @@ const trustedTypes = {
   },
 };
 const navigator = {
+  mediaDevices: { async getUserMedia() { return { getTracks: () => [] }; } },
   serviceWorker: {
     register(url) {
       registered.push(url);
@@ -116,6 +117,16 @@ const document = show(html.replaceAll("{build}", "b1").replace("{proto}", "4"), 
   fetch: async () => ({ status: 200 }),
   trustedTypes,
   navigator,
+  MediaRecorder: class {
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      this.onstop();
+    }
+  },
+  OfflineAudioContext: class {
+    async decodeAudioData() { return { numberOfChannels: 1, getChannelData: () => [0] }; }
+  },
 });
 const $ = (id) => document.getElementById(id);
 localStorage.setItem("secret", "s1");
@@ -439,14 +450,14 @@ test("output that grows stays on the screen, and is asked for once at a time", a
   };
   (await grow(100)).click();
   (await until(() => $("rows").find("button.more", "Show 60 lines"))).click();
-  held = [];
+  held.body = [];
   for (let n = 101; n <= 140; n++) {
     await grow(n);
     assert($("rows").find("div.body", "out 0\nout 1\n"), String(n));
   }
   assert.equal(asked("body").length, at + 2);
-  const waiting = held;
-  held = null;
+  const waiting = held.body;
+  delete held.body;
   for (const answer of waiting) answer();
   await until(() => $("rows").find("div.body", "out 139"));
   assert($("rows").find("div.body", "out 0\nout 1\n"), "what somebody asked to see stays too");
@@ -472,12 +483,12 @@ test("pictures come from the daemon", async () => {
   assert.equal(asked("picture").length, 3);
   $("large").click();
   // Somebody closes it before the picture is there.
-  held = [];
+  held.picture = [];
   $("rows").find("button.picture").click();
-  await until(() => held.length);
+  await until(() => held.picture.length);
   $("large").click();
-  held[0]();
-  held = null;
+  held.picture[0]();
+  delete held.picture;
   await pause();
   assert.equal($("large").childNodes.length, 0);
 });
@@ -585,6 +596,123 @@ test("a message goes out once, and is here until then", async () => {
   assert.deepEqual(asked("send")[1], first);
   await until(() => !$("rows").find("div.message", "On its way"));
   assert.deepEqual(Object.keys(localStorage), ["secret"]);
+});
+
+test("reconnecting hides replies and the suggestion until the draft arrives", async () => {
+  const chips = $("chips");
+  const row = { ...threads[6], state: "idle", suggestion: { turn: 41, text: "Run tests" } };
+  ANSWERS.quick_replies = () => ({ quick_replies: [{ norm: "go", text: "Go!" }] });
+  change({ live });
+  push({ thread: row });
+  push("quick_replies_changed");
+  await until(() => chips.children.length === 2);
+  const [suggestion, reply] = chips.children;
+  const before = asked("send").length;
+  held.draft = [];
+  sockets.at(-1).onclose();
+  await until(() => held.draft.length && $("offline").hidden);
+  change({ live });
+  push({ thread: { ...row, title: "Reconnected" } });
+  await until(() => $("title").textContent === "Reconnected");
+  assert.equal(chips.children.length, 0);
+  assert.equal($("text").placeholder, "Message Claude");
+  suggestion.click();
+  reply.click();
+  assert.equal($("text").value, "");
+  assert.equal(asked("send").length, before);
+  held.draft[0]();
+  delete held.draft;
+  await until(() => chips.children.length === 2);
+  delete ANSWERS.quick_replies;
+  push({ thread: threads[6] });
+  await until(() => !chips.children.length);
+});
+
+test("only the newest reply list is shown alongside a suggestion with the same number", async () => {
+  const chips = $("chips");
+  push({ thread: { ...threads[6], state: "idle", suggestion: { turn: 42, text: "Run tests" } } });
+  held.quick_replies = [];
+  for (const [i, text] of ["Old", "42"].entries()) {
+    ANSWERS.quick_replies = () => ({ quick_replies: [{ norm: text, text }] });
+    push("quick_replies_changed");
+    await until(() => held.quick_replies.length === i + 1);
+  }
+  held.quick_replies[1]();
+  await until(() => chips.children[1]?.textContent === "42");
+  held.quick_replies[0]();
+  delete held.quick_replies;
+  await pause();
+  assert.deepEqual(chips.children.map((el) => [el.key, el.textContent]), [["s:42", "Run tests"], ["r:42", "42"]]);
+  delete ANSWERS.quick_replies;
+  push({ thread: threads[6] });
+  await until(() => !chips.children.length);
+});
+
+test("chips stay hidden while the microphone listens and the daemon transcribes", async () => {
+  const chips = $("chips");
+  const mic = $("mic");
+  const before = asked("send").length;
+  ANSWERS.quick_replies = () => ({ quick_replies: [{ norm: "go", text: "Go!" }] });
+  push({ thread: { ...threads[6], state: "idle", suggestion: { turn: 43, text: "Run tests" } } });
+  push("quick_replies_changed");
+  await until(() => chips.children.length === 2 && chips.children[1].textContent === "Go!");
+  const reply = chips.children[1];
+  held.write_down = [];
+  mic.click();
+  await until(() => mic.ariaPressed === "true");
+  assert.equal(chips.children.length, 0);
+  assert.equal($("text").placeholder, "Message Claude");
+  reply.click();
+  await pause();
+  assert.equal(asked("send").length, before);
+  assert.equal(held.write_down.length, 0);
+  mic.click();
+  await until(() => held.write_down.length && $("voice").textContent.includes("Writing it down"));
+  assert.equal(chips.children.length, 0);
+  $("voice").find("button", "Cancel").click();
+  held.write_down[0]();
+  delete held.write_down;
+  await until(() => chips.children.length === 2);
+  delete ANSWERS.quick_replies;
+  push({ thread: threads[6] });
+  await until(() => !chips.children.length);
+});
+
+test("a suggestion fills the draft and a learned reply goes straight to the send queue", async () => {
+  assert.deepEqual(asked("quick_replies").at(-1), { project: 1 });
+  ANSWERS.quick_replies = () => ({ quick_replies: [{ norm: "go", text: "Go!", pinned: true }] });
+  const row = { ...threads[6], state: "idle", suggestion: { turn: 2190, text: "Run the tests" } };
+  change({ live });
+  push({ thread: row });
+  push("quick_replies_changed");
+  const chips = $("chips");
+  const field = $("text");
+  field.focus = () => {};
+  await until(() => chips.children.length === 2);
+  assert.equal(field.placeholder, row.suggestion.text);
+  const before = asked("send").length;
+  chips.children[0].click();
+  await until(() => !chips.children.length);
+  assert.equal(field.value, row.suggestion.text);
+  assert.equal(asked("send").length, before);
+  field.enter("");
+  await until(() => chips.children.length === 2);
+  field.onkeydown({ key: "Escape", preventDefault() {} });
+  await until(() => chips.children.length === 1);
+  assert.equal(field.placeholder, "Message Claude");
+  push({ off: ["quick_replies"] });
+  await until(() => !chips.children.length);
+  push({ off: ["next_prompt"] });
+  push({ thread: { ...row, suggestion: { turn: 2191, text: "Go on" } } });
+  await until(() => chips.children.length === 1);
+  assert.equal(chips.children[0].textContent, "Go!");
+  chips.children[0].click();
+  assert.equal(asked("send").length, before + 1);
+  assert.deepEqual(asked("send").at(-1).prompt, { text: "Go!", pictures: [] });
+  push({ thread: threads[6] });
+  push({ off: [] });
+  delete ANSWERS.quick_replies;
+  await until(() => !chips.children.length);
 });
 
 test("hostile text stays text", async () => {

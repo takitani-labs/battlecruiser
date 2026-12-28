@@ -54,6 +54,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct World {
     off: BTreeSet<Feature>,
+    replies: Vec<QuickReply>,
     search: Option<bool>,
     accounts: Vec<Account>,
     /// Somebody tried to.
@@ -349,11 +350,34 @@ impl World {
                     self.off.insert(feature)
                 };
                 if changed {
+                    if !on && feature == Feature::NextPrompt {
+                        for thread in self.threads.values_mut() {
+                            thread.suggestion = None;
+                        }
+                    }
                     if !on && feature == Feature::Phone {
                         self.allow_phones(false);
                     }
                     self.tell(ServerMsg::Off(self.off.clone()), None);
                 }
+                Ok(Reply::Done)
+            }
+            Call::QuickReplies { .. } => {
+                let replies = if self.off.contains(&Feature::QuickReplies) {
+                    vec![]
+                } else {
+                    self.replies.clone()
+                };
+                Ok(Reply::QuickReplies(replies))
+            }
+            Call::QuickReply { norm, action } => {
+                if action == QuickReplyAction::Hide {
+                    self.replies.retain(|r| r.norm != norm);
+                } else if let Some(r) = self.replies.iter_mut().find(|r| r.norm == norm) {
+                    r.pinned = action == QuickReplyAction::Pin;
+                    self.replies.sort_by_key(|r| !r.pinned);
+                }
+                self.tell(ServerMsg::QuickRepliesChanged, None);
                 Ok(Reply::Done)
             }
             Call::LookForAccounts => Ok(Reply::Done),
@@ -481,6 +505,7 @@ impl World {
                     closed: None,
                     highlights: vec![],
                     highlights_more: 0,
+                    suggestion: None,
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
@@ -860,6 +885,7 @@ impl World {
         };
         thread.unseen &= !closed;
         thread.closed = closed.then(now);
+        thread.suggestion = None;
         let thread = thread.clone();
         self.tell(ServerMsg::Thread(thread), None);
     }
@@ -917,6 +943,7 @@ impl World {
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
             thread.closed = None;
+            thread.suggestion = None;
         }
         self.set_removed(thread, false);
         self.set_state(thread, State::Working);
@@ -924,6 +951,7 @@ impl World {
     }
 
     fn end(&mut self, thread: ThreadId, outcome: Outcome) {
+        let mut completed = None;
         self.change(thread, |t| {
             let end = End {
                 at: now(),
@@ -931,6 +959,9 @@ impl World {
             };
             if let Some(turn) = t.page.turns.last_mut().filter(|t| t.end.is_none()) {
                 turn.end = Some(end);
+                if outcome == Outcome::Completed {
+                    completed = Some(turn.id);
+                }
             }
             for item in t
                 .page
@@ -947,9 +978,25 @@ impl World {
                 pending.state = PendingState::NotSent;
             }
         });
+        let suggestion = completed
+            .filter(|_| !self.off.contains(&Feature::NextPrompt))
+            .map(|turn| {
+                const SAMPLES: [&str; 4] = [
+                    "Run the full test suite",
+                    "Show the git diff",
+                    "Commit and open a PR",
+                    "Test the handshake with an older client",
+                ];
+                let text = SAMPLES[(turn.0.unsigned_abs() as usize) % SAMPLES.len()];
+                Suggestion {
+                    turn,
+                    text: text.into(),
+                }
+            });
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
             thread.unseen = outcome != Outcome::Stopped;
+            thread.suggestion = suggestion;
         }
         self.set_state(thread, State::Idle);
     }

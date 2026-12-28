@@ -52,6 +52,7 @@ impl Core {
             Call::Body { item, .. } => db::is_inside(&self.db, *item),
             Call::Watch
             | Call::Close { .. }
+            | Call::QuickReplies { .. }
             | Call::Send { .. }
             | Call::TakeBack { .. }
             | Call::Stop { .. }
@@ -76,6 +77,7 @@ impl Core {
             | Call::Find { .. }
             | Call::Follow(_)
             | Call::Unfollow(_)
+            | Call::QuickReply { .. }
             | Call::Sent { .. }
             | Call::KeepPicture { .. }
             | Call::KeepSmall { .. }

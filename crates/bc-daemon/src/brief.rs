@@ -1,10 +1,9 @@
-//! One-shot, tool-free helper runs on a thread's own account for auto-naming and session highlights.
+//! One-shot, tool-free helper runs on a thread's own account for titles, highlights and next prompts.
 
 use crate::core::{BriefJob, BriefResult, Input};
 use crate::hub::{Engines, Sender};
 use bc_engine::{BriefSpec, Command, Cx, Event, Key, Launch, Protocol};
 use bc_proto::{Answer, Content, RequestId};
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -43,10 +42,11 @@ pub(crate) async fn run(engines: Engines, scratch: PathBuf, job: BriefJob, hub: 
     let thread = job.thread;
     let turn = job.turn;
     let stage = job.stage;
+    let suggestion_epoch = job.suggestion_epoch;
     let Some(result) = run_job(engines, scratch, job).await else {
         return;
     };
-    if result.title.is_none() && result.highlight.is_none() {
+    if result.title.is_none() && result.highlight.is_none() && result.suggestion.is_none() {
         return;
     }
     let _ = hub
@@ -55,6 +55,7 @@ pub(crate) async fn run(engines: Engines, scratch: PathBuf, job: BriefJob, hub: 
                 thread,
                 turn,
                 stage,
+                suggestion_epoch,
                 result,
             }
             .into(),
@@ -91,7 +92,12 @@ async fn run_job(engines: Engines, scratch: PathBuf, job: BriefJob) -> Option<Br
     let raw = timeout(TIMEOUT, ask_once(session.launch, session.protocol, prompt))
         .await
         .ok()??;
-    parse_result(&raw, job.want_title, job.want_highlight)
+    parse_result(
+        &raw,
+        job.want_title,
+        job.want_highlight,
+        job.want_suggestion.then_some(job.last_user_prompt.as_str()),
+    )
 }
 
 fn spawn(launch: &Launch) -> io::Result<Child> {
@@ -239,18 +245,21 @@ pub(crate) fn is_brief_dir(folder: &Path, scratch: &Path) -> bool {
 }
 
 fn build_prompt(job: &BriefJob) -> String {
-    let schema = match (job.want_title, job.want_highlight) {
-        (true, true) => r#"{"title":"...","highlight":"..."}"#,
-        (true, false) => r#"{"title":"..."}"#,
-        (false, true) => r#"{"highlight":"..."}"#,
-        (false, false) => "{}",
-    };
+    let schema = [
+        job.want_title.then_some(r#""title":"...""#),
+        job.want_highlight.then_some(r#""highlight":"...""#),
+        job.want_suggestion.then_some(r#""suggestion":"...""#),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(",");
     let mut rules = String::new();
     rules.push_str(
-        "You summarize coding-agent threads for a sidebar UI. \
+        "You help a human follow a coding-agent thread. \
          Do not call any tools, do not read files, and reply ONLY with one JSON object matching: ",
     );
-    rules.push_str(schema);
+    rules.push_str(&format!("{{{schema}}}"));
     rules.push_str(
         "\nRules:\n\
          - Write in the SAME language as the user's request.\n",
@@ -271,6 +280,15 @@ fn build_prompt(job: &BriefJob) -> String {
             );
         }
     }
+    if job.want_suggestion {
+        rules.push_str(
+            "- \"suggestion\": Predict the single most likely next message from the human user. \
+             Match their language and tone. Use 2 to 15 words, at most 120 characters, plain text without quotes, markdown or bullets. \
+             Base it on the outcome of this turn. They might approve a proposed plan, ask to implement it, run tests after edits, \
+             commit or open a PR after checks pass, or give a short concrete answer to a question. \
+             Never speak as the assistant or imitate automated notifications. Return \"\" if done or no clear follow-up exists.\n",
+        );
+    }
     if !job.project.is_empty() {
         rules.push_str("\nProject: ");
         rules.push_str(&job.project);
@@ -287,39 +305,100 @@ fn build_prompt(job: &BriefJob) -> String {
     rules
 }
 
-#[derive(Deserialize)]
-struct RawBrief {
-    title: Option<String>,
-    highlight: Option<String>,
-}
-
 pub(crate) fn parse_result(
     raw: &str,
     want_title: bool,
     want_highlight: bool,
+    last_user_prompt: Option<&str>,
 ) -> Option<BriefResult> {
     let json_text = extract_json(raw)?;
-    let parsed: RawBrief = serde_json::from_str(json_text).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(json_text).ok()?;
+    let field = |key: &str| parsed.get(key)?.as_str();
     let title = if want_title {
-        parsed
-            .title
-            .map(|s| clean_line(&s, MAX_TITLE_CHARS))
+        field("title")
+            .map(|s| clean_line(s, MAX_TITLE_CHARS))
             .filter(|s| !s.is_empty())
     } else {
         None
     };
     let highlight = if want_highlight {
-        parsed
-            .highlight
-            .map(|s| clean_line(&s, MAX_HIGHLIGHT_CHARS))
+        field("highlight")
+            .map(|s| clean_line(s, MAX_HIGHLIGHT_CHARS))
             .filter(|s| !s.is_empty())
     } else {
         None
     };
-    if title.is_none() && highlight.is_none() {
+    let suggestion = field("suggestion")
+        .zip(last_user_prompt)
+        .and_then(|(text, last)| clean_suggestion(text, last));
+    if title.is_none() && highlight.is_none() && suggestion.is_none() {
         return None;
     }
-    Some(BriefResult { title, highlight })
+    Some(BriefResult {
+        title,
+        highlight,
+        suggestion,
+    })
+}
+
+fn clean_suggestion(mut raw: &str, last: &str) -> Option<String> {
+    for _ in 0..4 {
+        let before = raw;
+        raw = raw.trim_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’')
+        });
+        if let Some((label, rest)) = raw.split_once(':')
+            && matches!(
+                label.trim().to_ascii_lowercase().as_str(),
+                "suggestion" | "next prompt" | "user"
+            )
+        {
+            raw = rest.trim();
+        }
+        if let Some(inner) = raw.strip_prefix("```").and_then(|s| s.strip_suffix("```")) {
+            raw = match inner.split_once('\n') {
+                Some((lang, rest))
+                    if matches!(
+                        lang.trim().to_ascii_lowercase().as_str(),
+                        "" | "text" | "plaintext" | "markdown" | "plain" | "json"
+                    ) =>
+                {
+                    rest
+                }
+                _ => inner,
+            };
+        } else if let Some(inner) = raw.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
+            raw = inner;
+        }
+        if raw == before {
+            break;
+        }
+    }
+    let text = clean_line(raw, usize::MAX);
+    let lower = text.to_lowercase();
+    if text.is_empty()
+        || text.starts_with(['{', '['])
+        || text.chars().nth(120).is_some()
+        || text.split_whitespace().nth(20).is_some()
+        || matches!(
+            lower.as_str(),
+            "no_prediction" | "none" | "nothing" | "n/a" | "done"
+        )
+        || [
+            "would you like",
+            "shall i",
+            "do you want me to",
+            "i can ",
+            "let me ",
+            "sure",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+        || lower == clean_line(last, usize::MAX).to_lowercase()
+    {
+        return None;
+    }
+    Some(text)
 }
 
 fn extract_json(raw: &str) -> Option<&str> {
@@ -381,7 +460,7 @@ mod tests {
     #[test]
     fn parses_plain_and_fenced_json_and_strips_control_chars() {
         let fenced = "Here is the summary:\n```json\n{\"title\": \"  Auto-naming & highlights  \", \"highlight\": \"Added\\u0007\u{202E} hover\\ntooltip for sidebar\"}\n```";
-        let got = parse_result(fenced, true, true).unwrap();
+        let got = parse_result(fenced, true, true, None).unwrap();
         assert_eq!(got.title.as_deref(), Some("Auto-naming & highlights"));
         assert_eq!(
             got.highlight.as_deref(),
@@ -393,7 +472,7 @@ mod tests {
     fn ignores_unrequested_fields_and_truncates_long_lines() {
         let long = "word ".repeat(40);
         let raw = format!(r#"{{"title":"{long}","highlight":"Done"}}"#);
-        let got = parse_result(&raw, true, false).unwrap();
+        let got = parse_result(&raw, true, false, None).unwrap();
         let title = got.title.unwrap();
         assert!(title.chars().count() <= MAX_TITLE_CHARS);
         assert!(title.ends_with('…'));
@@ -401,8 +480,108 @@ mod tests {
     }
 
     #[test]
+    fn malformed_fields_do_not_discard_the_other_parts_of_a_brief() {
+        let got = parse_result(
+            r#"{"title":"Fix retries","suggestion":{}}"#,
+            true,
+            true,
+            Some("Go"),
+        )
+        .unwrap();
+        assert_eq!(got.title.as_deref(), Some("Fix retries"));
+        assert_eq!(got.suggestion, None);
+        let got = parse_result(
+            r#"{"title":false,"highlight":"Fixed retries","suggestion":[]}"#,
+            true,
+            true,
+            Some("Go"),
+        )
+        .unwrap();
+        assert_eq!(got.highlight.as_deref(), Some("Fixed retries"));
+        assert_eq!(got.suggestion, None);
+    }
+
+    #[test]
     fn rejects_empty_or_invalid_output() {
-        assert!(parse_result("not json at all", true, true).is_none());
-        assert!(parse_result(r#"{"title":"   ","highlight":""}"#, true, true).is_none());
+        assert!(parse_result("not json at all", true, true, None).is_none());
+        assert!(parse_result(r#"{"title":"   ","highlight":""}"#, true, true, None).is_none());
+    }
+
+    #[test]
+    fn asks_for_only_the_selected_fields_in_a_single_request() {
+        let mut job = BriefJob {
+            thread: bc_proto::ThreadId(1),
+            turn: Some(bc_proto::TurnId(2)),
+            stage: 2,
+            engine: "test".into(),
+            home: String::new(),
+            model: None,
+            project: String::new(),
+            current_title: String::new(),
+            digest: "User request:\nFix it\nAssistant response:\nFixed it".into(),
+            want_title: false,
+            want_highlight: false,
+            want_suggestion: true,
+            suggestion_epoch: 1,
+            last_user_prompt: "Fix it".into(),
+        };
+        let prompt = build_prompt(&job);
+        assert!(prompt.contains(r#"{"suggestion":"..."}"#));
+        assert!(prompt.contains("human user") && prompt.contains("no clear follow-up"));
+        job.want_title = true;
+        job.want_highlight = true;
+        assert!(
+            build_prompt(&job).contains(r#"{"title":"...","highlight":"...","suggestion":"..."}"#)
+        );
+        job.want_suggestion = false;
+        assert!(!build_prompt(&job).contains("suggestion"));
+    }
+
+    #[test]
+    fn suggestions_are_human_messages_and_must_add_something() {
+        let parse = |s: &str| {
+            let json = serde_json::json!({"suggestion": s}).to_string();
+            parse_result(&json, false, false, Some("Faça isso")).and_then(|r| r.suggestion)
+        };
+        for text in [
+            "```text\nUser: \"Rode os testes\"\n```",
+            "Suggestion: Rode\t os\u{202e} testes",
+            "Next prompt: 'Rode os testes'",
+            "Suggestion: User: Rode os testes",
+            "\"Suggestion: ```text\nUser: 'Rode os testes'\n```\"",
+        ] {
+            assert_eq!(parse(text).as_deref(), Some("Rode os testes"));
+        }
+        for bad in [
+            "",
+            "No_Prediction",
+            "Suggestion: ```text\nNO_PREDICTION\n```",
+            "Suggestion: ```text\nWould you like me to run tests?\n```",
+            "none",
+            "nothing",
+            "n/a",
+            "Done",
+            "{}",
+            "```json\n{\"message\":\"Do this\"}\n```",
+            "[1]",
+            "Would you like this?",
+            "Shall I run them?",
+            "Do you want me to finish?",
+            "I can help",
+            "Let me see",
+            "Sure!",
+            "FAÇA ISSO",
+            &"x".repeat(121),
+            &"ok ".repeat(21),
+        ] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+        let raw = r#"{"title":"Fix issue","suggestion":"Run the tests"}"#;
+        assert!(
+            parse_result(raw, true, false, None)
+                .unwrap()
+                .suggestion
+                .is_none()
+        );
     }
 }

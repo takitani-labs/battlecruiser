@@ -96,6 +96,18 @@ pub const fn about(feature: Feature) -> About {
             key: "",
             text: "Gives each thread a short title from its conversation, using the thread's own account. A title set by hand stays.",
         },
+        Feature::QuickReplies => About {
+            name: "Quick replies",
+            icon: "bc/continue.svg",
+            key: "",
+            text: "Shows short messages you often send. Click to send or Shift+click to edit. Learned locally from your messages.",
+        },
+        Feature::NextPrompt => About {
+            name: "Next prompt",
+            icon: "bc/keyboard.svg",
+            key: "",
+            text: "Suggests a follow-up after a turn using the thread's account. Press Tab to edit it or Esc to dismiss it.",
+        },
         Feature::Highlights => About {
             name: "Session highlights",
             icon: "icons/gallery-vertical-end.svg",

@@ -92,6 +92,7 @@ impl Core {
         );
         assert!(matches!(&out[..], [Out::Continue(asked, _)] if asked.1 == session));
         let out = self.all_of(&session, &["/one", "/two"], conversation());
+        assert!(!out.iter().any(|o| matches!(o, Out::Brief(_))));
         let Reply::Thread(thread) = reply(out, 1).unwrap() else {
             panic!();
         };
@@ -170,6 +171,7 @@ fn a_session_becomes_a_thread_with_the_times_that_it_had() {
         closed: None,
         highlights: vec![],
         highlights_more: 0,
+        suggestion: None,
     };
     assert_eq!(shell.threads, [row]);
     assert_eq!(shell.projects[0].config, Some(config(A)));

@@ -83,7 +83,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Translation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            HidePrivateTabs | AutoName | Highlights => continue,
+            HidePrivateTabs | AutoName | Highlights | QuickReplies | NextPrompt => continue,
         };
         let (app, cx) = open(cx);
         match feature {
@@ -203,6 +203,14 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             AutoName => (
                 "feature Auto-name threads",
                 ["Auto-name threads false", "Auto-name threads true"],
+            ),
+            QuickReplies => (
+                "feature Quick replies",
+                ["Quick replies false", "Quick replies true"],
+            ),
+            NextPrompt => (
+                "feature Next prompt",
+                ["Next prompt false", "Next prompt true"],
             ),
             Highlights => (
                 "feature Session highlights",
@@ -607,9 +615,9 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             ("up", "feature Subagents"),
             ("down down", "feature Terminal"),
             ("home", "feature Subagents"),
-            ("end", "feature Session highlights"),
-            ("up", "feature Auto-name threads"),
-            ("tab", "feature Session highlights"),
+            ("end", "feature Next prompt"),
+            ("up", "feature Quick replies"),
+            ("tab", "feature Next prompt"),
         ] {
             key(cx, keys);
             focused(cx, context::FEATURES);
@@ -626,14 +634,14 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
         assert_eq!(
             call,
             Call::Switch {
-                feature: Highlights,
+                feature: NextPrompt,
                 on: false,
                 stop: false
             }
         );
         refused(&app, id, cx);
         fits(cx);
-        in_sight("feature Session highlights", cx);
+        in_sight("feature Next prompt", cx);
         key(cx, "tab");
         focused(cx, context::BUTTON);
         key(cx, "shift-tab");

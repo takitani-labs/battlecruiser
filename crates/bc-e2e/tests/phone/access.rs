@@ -314,6 +314,14 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::Draft { place }, true),
         (Call::Draft { place: new }, false),
         (Call::Sent { place, after: None }, false),
+        (Call::QuickReplies { project: None }, true),
+        (
+            Call::QuickReply {
+                norm: "ok".into(),
+                action: bc_proto::QuickReplyAction::Hide,
+            },
+            false,
+        ),
         (save(place), true),
         (save(new), false),
         (Call::TakeBack { thread, request }, true),

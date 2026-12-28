@@ -123,6 +123,14 @@ pub enum Call {
         beside: Option<String>,
     },
 
+    /// `QuickReplies`, ranked for this project or across all projects.
+    QuickReplies { project: Option<ProjectId> },
+    /// `Done`. Applies to all projects. Not for a phone.
+    QuickReply {
+        norm: String,
+        action: QuickReplyAction,
+    },
+
     /// `Draft`: what was not sent yet, one for all clients.
     Draft { place: Place },
     /// `Done`. When the draft is no longer `was`, it stays, and the answer is `Draft` with it.
@@ -244,6 +252,7 @@ pub enum Reply {
     },
     Draft(Draft),
     Sent(Sent),
+    QuickReplies(Vec<QuickReply>),
     Picture(Picture),
     Data(String),
     /// Titles and addresses in no particular order. While `Feature::HidePrivateTabs` is on, those of private windows are
@@ -322,7 +331,7 @@ pub enum ErrorCode {
 /// Complete lists, in no particular order.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Shell {
-    /// What the person turned off. A phone hears only of `Feature::Dictation`.
+    /// What the person turned off. A phone receives only the switches it uses.
     pub off: BTreeSet<Feature>,
     /// Whether dictation and send auto-translate. Default (false) for a phone.
     #[serde(default)]

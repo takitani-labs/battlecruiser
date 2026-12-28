@@ -34,6 +34,10 @@ export function voice($, call, wrote, changed) {
 	let off = true;
 	// What is said in each thread. Only one of them listens. It has `sound` once that is recorded.
 	const all = new Map();
+	const active = (thread) => {
+		const one = all.get(thread);
+		return !!one && one.is !== "failed";
+	};
 
 	const set = (thread, one, more) => {
 		// It was dropped meanwhile.
@@ -94,6 +98,7 @@ export function voice($, call, wrote, changed) {
 	}
 
 	return {
+		active,
 		/** What the person turned off on the computer. */
 		off(features) {
 			off = !able || features.includes("dictation");
@@ -114,7 +119,7 @@ export function voice($, call, wrote, changed) {
 		busy(thread) {
 			const one = all.get(thread);
 			if (one?.is === "listening") one.end();
-			return !!one && one.is !== "failed";
+			return active(thread);
 		},
 		/** The connection is back. */
 		resume() {

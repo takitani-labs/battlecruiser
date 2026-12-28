@@ -76,6 +76,7 @@ pub enum Link {
 pub(crate) enum StoreEvent {
     Link,
     Features,
+    QuickRepliesChanged,
     Accounts,
     /// The person did that from this window.
     SignedIn(AccountId),
@@ -604,6 +605,7 @@ impl Store {
             StoreEvent::Projects,
             StoreEvent::Threads,
             StoreEvent::Programs,
+            StoreEvent::QuickRepliesChanged,
             StoreEvent::Recent,
             StoreEvent::Phones,
         ] {
@@ -623,7 +625,13 @@ impl Store {
         cx: &mut Context<Self>,
     ) -> Option<StoreEvent> {
         match msg {
+            ServerMsg::QuickRepliesChanged => Some(StoreEvent::QuickRepliesChanged),
             ServerMsg::Off(off) => {
+                if off.contains(&Feature::NextPrompt) {
+                    for thread in self.threads.values_mut() {
+                        thread.suggestion = None;
+                    }
+                }
                 self.off = off;
                 Some(StoreEvent::Features)
             }
@@ -1045,11 +1053,12 @@ impl Store {
     }
 }
 
-/// The next call that a `Store::fake` made, apart from the watch of phones that every connection begins with.
+/// The next call that a `Store::fake` made, apart from background requests for phones and quick replies.
 #[cfg(test)]
 pub(crate) fn next_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
     loop {
         match any_call(sent) {
+            (_, Call::QuickReplies { .. }) => {}
             (
                 _,
                 Call::Phone {
@@ -1075,7 +1084,7 @@ pub(crate) fn next_watch(sent: &smol::channel::Receiver<Vec<u8>>) -> Option<Phon
 }
 
 #[cfg(test)]
-fn any_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
+pub(crate) fn any_call(sent: &smol::channel::Receiver<Vec<u8>>) -> (u64, Call) {
     match serde_json::from_slice(&sent.try_recv().unwrap()).unwrap() {
         ClientMsg::Call { id, call } => (id, call),
         other => panic!("not a call: {other:?}"),

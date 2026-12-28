@@ -52,6 +52,7 @@ export function writing(store, call, id, changed) {
 	// Of a draft, `mine` is on the screen, `was` is what the daemon had last, `next` is on its way there, and `why` tells
 	// what went wrong.
 	const drafts = new Map();
+	const loaded = new Set();
 	const draft = (thread) => {
 		if (!drafts.has(thread)) drafts.set(thread, load(`draft${thread}`) ?? { mine: NOTHING, was: NOTHING, next: null, why: "" });
 		return drafts.get(thread);
@@ -105,22 +106,27 @@ export function writing(store, call, id, changed) {
 
 	return {
 		draft,
+		loaded: (thread) => loaded.has(thread),
 		save,
 		// The messages of a thread that are on their way.
 		waiting: (thread) => waiting.filter((one) => one.thread === thread && one.what.send).map(({ what }) => what.send),
 		type: (thread, mine) => put(thread, { mine, why: "" }),
 		// The draft of a thread that is open, now and when the connection is back.
 		async load(thread) {
+			loaded.delete(thread);
 			const answer = await call({ draft: { place: { thread } } });
 			if (!answer?.Ok) return;
+			loaded.add(thread);
 			take(thread, answer.Ok.draft);
 			save(thread);
 		},
 		news({ place: { thread }, prompt }) {
 			if (drafts.has(thread)) take(thread, prompt);
 		},
-		send(thread, account) {
-			const { mine, was, next } = draft(thread);
+		send(thread, account, reply) {
+			const { mine: current, was, next } = draft(thread);
+			if (reply && (!loaded.has(thread) || !same(current, NOTHING))) return;
+			const mine = reply ? { text: reply, pictures: [] } : current;
 			if (!mine.text.trim() && !mine.pictures.length) return;
 			if (new TextEncoder().encode(mine.text).length > LONGEST)
 				return put(thread, { why: "This text is too long to send. Put it in a file and name the file." });
@@ -132,6 +138,7 @@ export function writing(store, call, id, changed) {
 		},
 		// The connection is back: first what was on its way. The daemon knows a message that it already has.
 		resume(lost) {
+			loaded.clear();
 			for (const one of waiting) deliver(Object.assign(one, { again: true }), lost);
 		},
 	};

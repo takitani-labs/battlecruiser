@@ -2,6 +2,7 @@ mod albums;
 mod highlights;
 mod outputs;
 mod page;
+mod quick_replies;
 mod sent;
 mod subagents;
 mod worktree;
@@ -11,6 +12,7 @@ use bc_proto::*;
 pub(crate) use highlights::*;
 pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
+pub(crate) use quick_replies::*;
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
 pub(crate) use sent::sent;
 use serde::{Serialize, de::DeserializeOwned};
@@ -41,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/dictation.sql"),
     include_str!("db/translation.sql"),
     include_str!("db/translation_keep_alive.sql"),
+    include_str!("db/quick_replies.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -174,6 +177,7 @@ pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()>
     let but = json(&but)?;
     let tx = db.transaction()?;
     drop_half(&tx, None)?;
+    seed_quick_replies(&tx)?;
     tx.execute(
         "UPDATE items SET ended=?1,status=?2 WHERE ended IS NULL
                 AND thread NOT IN (SELECT value FROM json_each(?3))",
@@ -357,10 +361,17 @@ fn row(r: &Row<'_>) -> Result<Thread> {
         closed: r.get(12)?,
         highlights: vec![],
         highlights_more: 0,
+        suggestion: r
+            .get::<_, Option<i64>>(14)?
+            .zip(r.get(15)?)
+            .map(|(turn, text)| Suggestion {
+                turn: TurnId(turn),
+                text,
+            }),
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db
@@ -450,7 +461,7 @@ pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
         "UPDATE threads SET title=?,account=?,model=?,effort=?,ultracode=?,
-         outcome_state=?,since=?,returned=?,unseen=?,closed=? WHERE id=?",
+         outcome_state=?,since=?,returned=?,unseen=?,closed=?,suggestion_turn=?,suggestion_text=? WHERE id=?",
     )?
     .execute(params![
         t.title,
@@ -463,6 +474,8 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
         t.returned,
         t.unseen,
         t.closed,
+        t.suggestion.as_ref().map(|s| s.turn.0),
+        t.suggestion.as_ref().map(|s| &s.text),
         t.id.0
     ])?;
     Ok(())

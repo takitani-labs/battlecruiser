@@ -130,6 +130,29 @@ pub struct Thread {
     /// How many older highlights exist beyond `highlights`.
     #[serde(default)]
     pub highlights_more: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggestion>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Suggestion {
+    pub turn: TurnId,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct QuickReply {
+    pub norm: String,
+    pub text: String,
+    pub pinned: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickReplyAction {
+    Pin,
+    Unpin,
+    Hide,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

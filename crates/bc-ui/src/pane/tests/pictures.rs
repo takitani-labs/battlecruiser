@@ -646,6 +646,18 @@ fn a_late_reply_after_removal_or_another_windows_save_cannot_add_a_second_tile(
 }
 
 #[gpui::test]
+fn another_window_finishes_uploading_the_first_picture_then_sends(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let text = "[Image #1] compare [Image #2]";
+    ui.news(prompt(text, &[2]));
+    ui.news(prompt(text, &[1, 2]));
+    assert_eq!(ui.text(), text);
+    ui.news(Prompt::default());
+    assert!(ui.text().is_empty());
+    assert!(ui.tiles().is_empty());
+}
+
+#[gpui::test]
 fn a_picture_only_draft_survives_leaving_and_a_fresh_load(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     let p = prompt("[Image #1] ", &[1]);
@@ -979,6 +991,22 @@ fn a_new_account_does_not_send_the_words_without_their_picture(cx: &mut TestAppC
             );
         }
     }
+}
+
+#[gpui::test]
+fn an_incoming_picture_moves_a_pending_upload_even_when_the_tags_match(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.paste_picture(1, "ctrl-v");
+    let upload = ui.keep(1);
+    let tag = "[Image #1] ";
+    ui.tick(600);
+    let save = ui.save(HERE, Prompt::default(), tag.into());
+    ui.reply(save, Ok(Reply::Done));
+    ui.news(prompt(tag, &[2]));
+    assert_eq!(ui.tiles(), shown([2, 1]));
+    assert_eq!(ui.text(), "[Image #2] ");
+    ui.reply(upload, Ok(Reply::Picture(photo(1))));
+    assert_eq!(ui.text(), "[Image #2] ");
 }
 
 #[gpui::test]

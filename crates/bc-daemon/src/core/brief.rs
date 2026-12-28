@@ -14,12 +14,16 @@ pub struct BriefJob {
     pub digest: String,
     pub want_title: bool,
     pub want_highlight: bool,
+    pub want_suggestion: bool,
+    pub suggestion_epoch: u64,
+    pub last_user_prompt: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BriefResult {
     pub title: Option<String>,
     pub highlight: Option<String>,
+    pub suggestion: Option<String>,
 }
 
 const MIN_FIRST_PROMPT_WORDS: usize = 3;
@@ -32,71 +36,50 @@ impl Core {
         turn: Option<TurnId>,
         prompt: &Prompt,
     ) -> Sql<()> {
-        let off = db::off(&self.db)?;
-        let want_title = !off.contains(&Feature::AutoName);
-        let want_highlight = !off.contains(&Feature::Highlights);
-        if !want_title && !want_highlight {
-            return Ok(());
-        }
         let words = prompt.words();
         let count = words.split_whitespace().count();
         if count < MIN_FIRST_PROMPT_WORDS || (!prompt.pictures.is_empty() && count < 8) {
             return Ok(());
         }
-        let (manual, auto_named) = db::title_flags(&self.db, id)?;
-        let want_title = want_title && !manual && auto_named == 0;
-        if !want_title && !want_highlight {
-            return Ok(());
-        }
-        self.queue_brief(
-            id,
-            turn,
-            1,
-            format!("User request:\n{words}"),
-            want_title,
-            want_highlight,
-        )
+        self.queue_brief(id, turn, Some(words))
     }
 
-    /// Schedules a brief when a turn completes.
     pub(super) fn brief_turn(&mut self, id: ThreadId, turn: TurnId, outcome: &Outcome) -> Sql<()> {
-        if *outcome != Outcome::Completed {
-            return Ok(());
+        if *outcome == Outcome::Completed {
+            self.queue_brief(id, Some(turn), None)?;
         }
-        let off = db::off(&self.db)?;
-        let auto_name = !off.contains(&Feature::AutoName);
-        let want_highlight = !off.contains(&Feature::Highlights);
-        if !auto_name && !want_highlight {
-            return Ok(());
-        }
-        let (manual, auto_named) = db::title_flags(&self.db, id)?;
-        // Refine the title from the full turn if it hasn't been auto-named yet (e.g. picture-only or very short prompt).
-        let want_title = auto_name && !manual && auto_named == 0;
-        if !want_title && !want_highlight {
-            return Ok(());
-        }
-        let digest = db::turn_digest(&self.db, id, turn)?;
-        if digest.trim().is_empty() {
-            return Ok(());
-        }
-        self.queue_brief(id, Some(turn), 2, digest, want_title, want_highlight)
+        Ok(())
     }
 
     fn queue_brief(
         &mut self,
         id: ThreadId,
         turn: Option<TurnId>,
-        stage: u8,
-        digest: String,
-        want_title: bool,
-        want_highlight: bool,
+        first: Option<String>,
     ) -> Sql<()> {
-        let Some(thread) = self
-            .active
-            .get(&id)
-            .map(|r| r.row.clone())
-            .or(db::thread(&self.db, id)?)
-        else {
+        let off = db::off(&self.db)?;
+        let (manual, auto_named) = db::title_flags(&self.db, id)?;
+        let want_title = !off.contains(&Feature::AutoName) && !manual && auto_named == 0;
+        let want_highlight = !off.contains(&Feature::Highlights);
+        let want_suggestion = first.is_none() && !off.contains(&Feature::NextPrompt);
+        if !want_title && !want_highlight && !want_suggestion {
+            return Ok(());
+        }
+        let Some(thread) = db::thread(&self.db, id)? else {
+            return Ok(());
+        };
+        if thread.closed.is_some() {
+            return Ok(());
+        }
+        let (stage, digest, last_user_prompt) = if let Some(words) = first {
+            (1, format!("User request:\n{words}"), words)
+        } else if let Some(turn) = turn {
+            let (digest, last) = db::turn_digest(&self.db, id, turn)?;
+            if digest.is_empty() {
+                return Ok(());
+            }
+            (2, digest, last)
+        } else {
             return Ok(());
         };
         let Some(account) = db::account(&self.db, thread.config.account)? else {
@@ -109,6 +92,10 @@ impl Core {
             .pop()
             .map(|p| p.name)
             .unwrap_or_default();
+        if want_suggestion {
+            self.suggestion_epoch += 1;
+            self.pending_suggestions.insert(id, self.suggestion_epoch);
+        }
         self.out.push(Out::Brief(BriefJob {
             thread: id,
             turn,
@@ -121,6 +108,9 @@ impl Core {
             digest,
             want_title,
             want_highlight,
+            want_suggestion,
+            suggestion_epoch: self.suggestion_epoch,
+            last_user_prompt,
         }));
         Ok(())
     }
@@ -130,6 +120,7 @@ impl Core {
         id: ThreadId,
         turn: Option<TurnId>,
         stage: u8,
+        suggestion_epoch: u64,
         result: BriefResult,
     ) -> Sql<()> {
         if !self.exists(Place::Thread(id))? {
@@ -139,7 +130,13 @@ impl Core {
         let (manual, _) = db::title_flags(&self.db, id)?;
         let apply_title = !off.contains(&Feature::AutoName) && !manual;
         let apply_highlight = !off.contains(&Feature::Highlights);
-        if !apply_title && !apply_highlight {
+        let apply_suggestion = stage == 2
+            && !off.contains(&Feature::NextPrompt)
+            && self.pending_suggestions.get(&id) == Some(&suggestion_epoch);
+        if apply_suggestion {
+            self.pending_suggestions.remove(&id);
+        }
+        if !apply_title && !apply_highlight && !apply_suggestion {
             return Ok(());
         }
         let highlight_id = if apply_highlight && result.highlight.is_some() {
@@ -151,6 +148,15 @@ impl Core {
             if apply_title && let Some(title) = result.title {
                 r.row.title = title;
                 db::set_auto_named(&c.db, id, stage)?;
+            }
+            if apply_suggestion
+                && r.row.closed.is_none()
+                && r.turn.is_none()
+                && r.last.is_some_and(|(t, _)| Some(t) == turn)
+                && !r.row.needs_you()
+                && let (Some(turn), Some(text)) = (turn, result.suggestion)
+            {
+                r.row.suggestion = Some(Suggestion { turn, text });
             }
             if let (Some(hid), Some(text)) = (highlight_id, result.highlight) {
                 db::upsert_highlight(&c.db, hid, id, turn, c.now, &text)?;

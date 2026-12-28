@@ -184,6 +184,7 @@ fn threads_that_need_the_person_come_first() {
         closed: None,
         highlights: vec![],
         highlights_more: 0,
+        suggestion: None,
     };
     let closed = |id, at| Thread {
         closed: Some(at),
@@ -319,7 +320,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 23);
+    assert_eq!(PROTO, 24);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -360,6 +361,57 @@ fn account_choices_survive_storage_and_the_wire() {
     assert_eq!(
         serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
         msg
+    );
+}
+
+#[test]
+fn composer_suggestions_on_the_wire() {
+    for call in [
+        Call::QuickReplies { project: None },
+        Call::QuickReplies {
+            project: Some(ProjectId(3)),
+        },
+    ]
+    .into_iter()
+    .chain(
+        [
+            QuickReplyAction::Pin,
+            QuickReplyAction::Unpin,
+            QuickReplyAction::Hide,
+        ]
+        .map(|action| Call::QuickReply {
+            norm: "go".into(),
+            action,
+        }),
+    ) {
+        assert_eq!(
+            serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
+            call
+        );
+    }
+    for msg in [
+        ServerMsg::QuickRepliesChanged,
+        ServerMsg::Reply {
+            id: 2,
+            result: Ok(Reply::QuickReplies(vec![QuickReply {
+                norm: "go".into(),
+                text: "Go!".into(),
+                pinned: true,
+            }])),
+        },
+    ] {
+        assert_eq!(
+            serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
+            msg
+        );
+    }
+    let suggestion = Suggestion {
+        turn: TurnId(8),
+        text: "Run the tests".into(),
+    };
+    assert_eq!(
+        serde_json::from_slice::<Suggestion>(&encode(&suggestion)).unwrap(),
+        suggestion
     );
 }
 

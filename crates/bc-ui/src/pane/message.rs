@@ -252,7 +252,10 @@ impl Draft {
             self.arrange(|tiles| merge(tiles, &was.prompt.pictures, &news.prompt.pictures));
         }
         let (mine, theirs) = (&before.prompt.text, &news.prompt.text);
-        if !same_text && mine != theirs {
+        if before.prompt == was.prompt && mine == theirs && !self.pending() {
+            // Pictures can finish uploading out of order. Their tags already refer to the new order.
+            self.text = Rope::from(theirs.as_str());
+        } else if !same_text && mine != theirs {
             let pictures = self.tiles.iter().map(Tile::picture);
             let theirs = follow(&news.prompt, pictures);
             self.text = if *mine == was.prompt.text {

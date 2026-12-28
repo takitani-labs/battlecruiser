@@ -108,7 +108,7 @@ impl World {
         if self.peers[by].ui.calls.is_empty() {
             return;
         }
-        let (id, call) = next_call(&self.peers[by].ui.calls);
+        let (id, call) = crate::store::any_call(&self.peers[by].ui.calls);
         let refused = self.pick(4) == 0;
         let result = match call {
             Call::KeepPicture {
@@ -130,6 +130,7 @@ impl World {
             }
             Call::Picture { small: true, .. } => Ok(Reply::Data(BASE64_STANDARD.encode(png(0)))),
             Call::Open { .. } => Ok(Reply::Opened(Default::default())),
+            Call::QuickReplies { .. } => Ok(Reply::QuickReplies(vec![])),
             Call::InRepository { .. } => Ok(Reply::InRepository(true)),
             Call::Draft { place } => Ok(Reply::Draft(self.draft(place))),
             Call::SaveDraft { place, was, prompt } => {

@@ -842,3 +842,46 @@ fn a_phone_hears_of_the_pictures_in_a_row_and_not_of_the_list() {
     let denied = reply(ask(&mut c, Call::KeepSmall { id, small }), 7).unwrap_err();
     assert_eq!(denied.code, ErrorCode::Denied);
 }
+
+#[test]
+fn phones_get_the_composer_switches_and_can_read_but_not_manage_replies() {
+    let mut c = on();
+    c.paired();
+    assert!(c.hello(50, 1));
+    c.ok(Call::Watch);
+    c.apply(Input::Call(Token(50, 1), Call::Watch));
+    let ask = |c: &mut Core, call| reply(c.apply(Input::Call(Token(50, 1), call)), 1);
+    let list = Call::QuickReplies { project: Some(P) };
+    let out = c.call_as(2, send(2, A));
+    assert!(out.iter().any(|o| matches!(o, Out::Send(to, m) if to.contains(&50) && to.contains(&1) && **m == ServerMsg::QuickRepliesChanged)));
+    assert_eq!(ask(&mut c, list.clone()), Ok(Reply::QuickReplies(vec![])));
+    let change = Call::QuickReply {
+        norm: "m2".into(),
+        action: QuickReplyAction::Pin,
+    };
+    assert_eq!(ask(&mut c, change).unwrap_err().code, ErrorCode::Denied);
+    let mut off = BTreeSet::new();
+    for feature in [
+        Feature::NextPrompt,
+        Feature::Dictation,
+        Feature::QuickReplies,
+    ] {
+        off.insert(feature);
+        let out = c.call_as(
+            3,
+            Call::Switch {
+                feature,
+                on: false,
+                stop: false,
+            },
+        );
+        assert!(out.iter().any(
+            |o| matches!(o,Out::Send(to,m) if to == &[50] && **m == ServerMsg::Off(off.clone()))
+        ));
+        let Reply::Shell(shell) = ask(&mut c, Call::Watch).unwrap() else {
+            panic!()
+        };
+        assert_eq!(shell.off, off);
+    }
+    assert_eq!(ask(&mut c, list), Ok(Reply::QuickReplies(vec![])));
+}
