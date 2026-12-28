@@ -1,6 +1,7 @@
 //! Every key of the window. A key goes to the deepest context that has it, and to the last binding within one context.
 
 use crate::panel::{TABS, Tab};
+use crate::transcript::{Named, Wish};
 use bc_proto::{Feature, ItemId, ThreadId};
 use gpui::{
     Action, App, Global, KeyBinding, KeyUpEvent, NoAction, SharedString, WeakFocusHandle, Window,
@@ -114,10 +115,10 @@ pub struct RemoveWorktree(pub ThreadId);
 #[action(namespace = bc, no_json)]
 pub struct ShowPicture(pub ItemId, pub usize);
 
-/// A text to read in the panel, as the conversation names it.
+/// A path and the document that names it, if any.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
-pub struct OpenFile(pub SharedString);
+pub struct OpenFile(pub Named, pub Wish, pub Option<gpui::EntityId>);
 
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]

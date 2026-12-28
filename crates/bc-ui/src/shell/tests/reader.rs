@@ -5,6 +5,7 @@ use super::*;
 use crate::panel::Tab;
 use crate::panel::reader::Reader;
 use crate::previews::tests::photo;
+use crate::transcript::Wish;
 use bc_proto::{
     CallError, Change, Content, ErrorCode, Item, ItemId, Prompt, Tool, ToolKind, Transcript, TurnId,
 };
@@ -178,7 +179,7 @@ fn it_is_read_again_only_in_sight(cx: &mut TestAppContext) {
     resize(cx, WIDE);
     app.opened(ONE, answered("plan.md, other.md"), cx);
     key(cx, "ctrl-shift-f");
-    let nothing = "Click the name of a .md file in the conversation, and it opens here.";
+    let nothing = "Click the name of a file in the conversation, and it opens here.";
     assert!(cx.debug_bounds(nothing).is_some());
     app.push(ServerMsg::Change(command(6000)), cx);
     assert!(app.sent.is_empty());
@@ -326,7 +327,7 @@ fn file_links_follow_the_switch_wherever_the_words_are(cx: &mut TestAppContext) 
         app.push(ServerMsg::Off([Feature::File].into()), cx);
         assert_eq!(top(cx), before);
         cx.simulate_click(at, Modifiers::none());
-        cx.dispatch_action(keys::OpenFile("docs/plan.md".into()));
+        cx.dispatch_action(keys::OpenFile("docs/plan.md".into(), Wish::Open, None));
         cx.run_until_parked();
         assert_eq!(app.tab(cx), was);
         assert!(app.sent.is_empty());
@@ -338,4 +339,318 @@ fn file_links_follow_the_switch_wherever_the_words_are(cx: &mut TestAppContext) 
         assert_eq!(app.tab(cx), Some(Tab::File), "{who} at {at:?}");
         app.asks_for_file("docs/plan.md", None);
     }
+}
+
+impl Fixture {
+    fn asks_to_find(&self, path: &str, beside: Option<&str>) -> u64 {
+        let (id, call) = self.call();
+        assert_eq!(
+            call,
+            Call::Find {
+                thread: ONE,
+                path: path.into(),
+                beside: beside.map(Into::into),
+            }
+        );
+        id
+    }
+
+    fn found_file(
+        &self,
+        id: u64,
+        path: &str,
+        kind: bc_proto::FileKind,
+        cx: &mut VisualTestContext,
+    ) {
+        self.reply(
+            id,
+            Reply::Found {
+                path: path.into(),
+                kind,
+            },
+            cx,
+        );
+    }
+}
+
+#[gpui::test]
+fn only_folders_and_media_go_to_the_desktop(cx: &mut TestAppContext) {
+    use bc_proto::FileKind::*;
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(
+        ONE,
+        answered("`src/` and `doc.pdf` and ./program then `nowhere/`"),
+        cx,
+    );
+    app.click_answer(26, cx);
+    let id = app.asks_to_find("./program", None);
+    assert_eq!(app.tab(cx), None);
+    app.found_file(id, "/tmp/program", Other, cx);
+    assert_eq!(
+        cx.read(|cx| cx.global::<crate::shell::panel::Revealed>().0.clone()),
+        "/tmp/program"
+    );
+    assert_eq!(cx.opened_url(), None);
+    app.click_answer(2, cx);
+    let id = app.asks_to_find("src/", None);
+    app.found_file(id, "/tmp/~foo-._/src", Folder, cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("file:///tmp/~foo-._/src"));
+    app.click_answer(11, cx);
+    let id = app.asks_to_find("doc.pdf", None);
+    app.found_file(id, "/tmp/a b/ç#1?.pdf", Media, cx);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("file:///tmp/a%20b/%C3%A7%231%3F.pdf")
+    );
+    assert_eq!(app.tab(cx), None);
+    app.click_answer(37, cx);
+    let id = app.asks_to_find("nowhere/", None);
+    app.refuse(id, "Lookup failed.", cx);
+    assert_eq!(app.tab(cx), Some(Tab::File));
+    let id = app.asks_for_file("nowhere/", None);
+    app.refuse(id, "The file is missing.", cx);
+    assert!(cx.debug_bounds("here").unwrap().size.width > px(0.));
+    assert!(cx.debug_bounds("The file is missing.").is_some());
+    assert!(app.sent.is_empty());
+    key(cx, "ctrl-shift-f");
+    app.click_answer(26, cx);
+    let id = app.asks_to_find("./program", None);
+    app.refuse(id, "It moved.", cx);
+    assert_eq!(app.tab(cx), Some(Tab::File));
+    let id = app.asks_for_file("./program", None);
+    app.reply(id, file("/work/program", "found"), cx);
+    assert!(cx.debug_bounds("line 1").is_some());
+    assert!(app.sent.is_empty());
+}
+
+#[gpui::test]
+fn the_named_lines_show_once_even_when_the_file_is_read_again(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(
+        ONE,
+        answered("src/a.rs:71-73 src/a.rs src/b.rs#L400 src/b.rs:9999"),
+        cx,
+    );
+    let small = "fn main() {}\r\n".repeat(130);
+    let large = "fn hello() {}\n".repeat(850);
+    for (offset, name, text, line) in [(10, "src/a.rs", &small, 71), (29, "src/b.rs", &large, 400)]
+    {
+        app.click_answer(offset, cx);
+        assert_eq!(app.tab(cx), Some(Tab::File));
+        let id = app.asks_for_file(name, None);
+        let path = format!("/work/{name}");
+        app.reply(id, file(&path, text), cx);
+        assert_eq!(app.read_to(cx), (line - 4, px(0.)));
+        if line == 71 {
+            for (row, named) in [("line 71", "named 71"), ("line 73", "named 73")] {
+                let number = cx.debug_bounds(row).unwrap();
+                assert!(cx.debug_bounds(named).unwrap().left() < number.left());
+            }
+            assert!(cx.debug_bounds("named 70").is_none());
+            assert!(cx.debug_bounds("named 74").is_none());
+        } else {
+            assert!(cx.debug_bounds("named 400").is_some());
+        }
+        key(cx, "home pagedown");
+        let at = app.read_to(cx);
+        assert_ne!(at.0, line - 4);
+        app.push(ServerMsg::Change(command(6000 + line as i64)), cx);
+        let id = app.asks_for_file(&path, None);
+        app.reply(id, file(&path, &format!("{text}last\n")), cx);
+        assert_eq!(app.read_to(cx), at);
+        if line == 71 {
+            app.click_answer(17, cx);
+            app.asks_for_file(&path, None);
+            assert_eq!(app.read_to(cx), at);
+        }
+        app.click_answer(offset, cx);
+        app.asks_for_file(&path, None);
+        assert_eq!(app.read_to(cx), (line - 4, px(0.)));
+    }
+    app.click_answer(47, cx);
+    let id = app.asks_for_file("src/b.rs", None);
+    app.reply(id, file("/work/src/b.rs", &format!("{large}last\n")), cx);
+    assert!(cx.debug_bounds("line 851").is_some());
+}
+
+#[gpui::test]
+fn a_link_reaches_a_new_line_in_an_open_file(cx: &mut TestAppContext) {
+    for width in [5, 50] {
+        let (app, cx) = setup(cx, snapshot(3));
+        resize(cx, WIDE);
+        app.opened(ONE, answered("src/a.rs src/a.rs:150"), cx);
+        let row = format!("{}\n", "x".repeat(width));
+        app.click_answer(2, cx);
+        let id = app.asks_for_file("src/a.rs", None);
+        app.reply(id, file("/work/src/a.rs", &row.repeat(10)), cx);
+        assert!(cx.debug_bounds("line 10").is_some());
+        app.click_answer(12, cx);
+        let id = app.asks_for_file("src/a.rs", None);
+        app.reply(id, file("/work/src/a.rs", &row.repeat(200)), cx);
+        assert_eq!(app.read_to(cx), (146, px(0.)));
+        assert!(cx.debug_bounds("named 150").is_some());
+    }
+}
+
+#[gpui::test]
+fn a_text_found_beside_a_document_is_another_step(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, answered("plan.md"), cx);
+    app.click_answer(2, cx);
+    let id = app.asks_for_file("plan.md", None);
+    app.reply(id, file(PLAN, "./LICENSE:42 and src/a.rs:5"), cx);
+    app.click_document(10, cx);
+    let id = app.asks_to_find("./LICENSE", Some(PLAN));
+    assert!(cx.debug_bounds("back").is_none());
+    app.found_file(id, "/work/LICENSE", bc_proto::FileKind::Text, cx);
+    let id = app.asks_for_file("/work/LICENSE", Some(PLAN));
+    app.reply(id, file("/work/LICENSE", &"text\n".repeat(120)), cx);
+    assert_eq!(app.read_to(cx).0, 38);
+    press(cx, "back");
+    let id = app.asks_for_file(PLAN, None);
+    app.reply(id, file(PLAN, "src/a.rs:5"), cx);
+    app.click_document(3, cx);
+    app.asks_for_file("src/a.rs", Some(PLAN));
+}
+
+#[gpui::test]
+fn another_click_step_or_thread_cancels_a_lookup(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, answered("./x ./y plan.md"), cx);
+    app.click_answer(1, cx);
+    let x = app.asks_to_find("./x", None);
+    app.click_answer(5, cx);
+    let y = app.asks_to_find("./y", None);
+    app.click_answer(11, cx);
+    let id = app.asks_for_file("plan.md", None);
+    app.found_file(x, "/tmp", bc_proto::FileKind::Folder, cx);
+    app.refuse(y, "gone", cx);
+    app.reply(id, file(PLAN, "next.md"), cx);
+    app.click_document(3, cx);
+    let id = app.asks_for_file("next.md", Some(PLAN));
+    let next = "/work/docs/next.md";
+    app.reply(id, file(next, "./z"), cx);
+    app.click_document(1, cx);
+    let z = app.asks_to_find("./z", Some(next));
+    app.push(ServerMsg::Change(command(6000)), cx);
+    let id = app.asks_for_file(next, Some(PLAN));
+    let moved = "/work/moved/next.md";
+    app.reply(id, file(moved, "./z"), cx);
+    app.found_file(z, "/tmp", bc_proto::FileKind::Folder, cx);
+    assert_eq!(cx.opened_url(), None);
+    app.click_document(1, cx);
+    let z = app.asks_to_find("./z", Some(moved));
+    key(cx, "escape");
+    app.asks_for_file(PLAN, None);
+    app.found_file(z, "/tmp", bc_proto::FileKind::Folder, cx);
+    app.click_answer(1, cx);
+    let x = app.asks_to_find("./x", None);
+    app.shell
+        .update_in(cx, |s, w, cx| s.open(Showing::Thread(ThreadId(2)), w, cx));
+    app.found_file(x, "/tmp", bc_proto::FileKind::Folder, cx);
+    assert_eq!(cx.opened_url(), None);
+}
+
+#[gpui::test]
+fn a_path_menu_looks_beside_the_document_and_copies_even_on_failure(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, answered("plan.md"), cx);
+    app.click_answer(2, cx);
+    let id = app.asks_for_file("plan.md", None);
+    app.reply(id, file(PLAN, "src/x.rs:7"), cx);
+    let view = app.reader(cx).read_with(cx, |v, _| v.view().unwrap());
+    let at = view.read_with(cx, |t, _| t.place(ItemId(1), 8));
+    let choose = |keys, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        key(cx, keys);
+        app.asks_to_find("src/x.rs", Some(PLAN))
+    };
+    let copy = "down down down enter";
+    let folder = "down down enter";
+    let id = choose(copy, cx);
+    app.refuse(id, "gone", cx);
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "src/x.rs"
+    );
+    let id = choose(copy, cx);
+    app.found_file(id, "/work/x.rs", bc_proto::FileKind::Text, cx);
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "/work/x.rs"
+    );
+    let id = choose(folder, cx);
+    app.found_file(id, "/work/x.rs", bc_proto::FileKind::Media, cx);
+    assert_eq!(
+        cx.read(|cx| cx.global::<crate::shell::panel::Revealed>().0.clone()),
+        "/work/x.rs"
+    );
+    assert_eq!(cx.opened_url(), None);
+    assert!(cx.debug_bounds("back").is_none());
+    let id = choose(folder, cx);
+    app.refuse(id, "Lookup failed.", cx);
+    let id = app.asks_for_file("src/x.rs", Some(PLAN));
+    app.refuse(id, "gone", cx);
+    assert!(cx.debug_bounds("gone").is_some());
+    assert!(cx.debug_bounds("back").is_some());
+}
+
+#[gpui::test]
+fn the_menu_for_a_tab_mark_or_document_uses_the_whole_path(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    let mut t = long(ONE);
+    t.page.items.push(Item {
+        content: Content::User(Prompt::from("plan.md [Tab #12 The news] ./docs")),
+        ..text(TurnId(1), 5000)
+    });
+    app.opened(ONE, t, cx);
+    let choose = |offset, keys, cx: &mut VisualTestContext| {
+        let at = app.shell.read_with(cx, |s, cx| {
+            s.pane
+                .read(cx)
+                .transcript()
+                .read(cx)
+                .place_in_message(ItemId(5000), offset)
+        });
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        key(cx, keys);
+    };
+    let tab = bc_proto::home::tab(&bc_proto::home::home().unwrap(), 12);
+    for (offset, name) in [(2, "plan.md"), (14, tab.to_str().unwrap())] {
+        choose(offset, "down down down enter", cx);
+        let id = app.asks_to_find(name, None);
+        app.found_file(id, PLAN, bc_proto::FileKind::Text, cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), PLAN);
+        assert_eq!(app.tab(cx), None);
+    }
+    choose(30, "down down enter", cx);
+    let id = app.asks_to_find("./docs", None);
+    app.found_file(id, "/tmp/docs", bc_proto::FileKind::Folder, cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("file:///tmp/docs"));
+    assert_eq!(app.tab(cx), None);
+}
+
+#[gpui::test]
+fn search_skips_the_numbers_in_a_code_file(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, answered("src/page.html"), cx);
+    app.click_answer(2, cx);
+    let id = app.asks_for_file("src/page.html", None);
+    let source = format!("{}<p>123</p>", "<div/>\n".repeat(500));
+    app.reply(id, file("/work/src/page.html", &source), cx);
+    key(cx, "ctrl-f 1 2 3");
+    assert!(cx.debug_bounds("found 1 of 1").is_some());
+    assert!(app.read_to(cx).0 > 400);
+    assert_eq!(cx.opened_url(), None);
 }

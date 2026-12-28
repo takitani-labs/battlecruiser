@@ -301,7 +301,14 @@ impl Subagents {
                 window.dispatch_action(Box::new(keys::ShowPicture(*item, *index)), cx);
             }
             TranscriptEvent::File(named) => {
-                window.dispatch_action(Box::new(keys::OpenFile(named.clone())), cx);
+                window.dispatch_action(
+                    Box::new(keys::OpenFile(
+                        named.clone(),
+                        crate::transcript::Wish::Open,
+                        None,
+                    )),
+                    cx,
+                );
             }
             // Nobody writes to a subagent, and it runs on the account of its thread.
             TranscriptEvent::Leave

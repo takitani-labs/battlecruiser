@@ -1064,7 +1064,7 @@ fn write(
                 0,
             );
             pen.turn("");
-            pen.text("The build finished.");
+            pen.text("The build finished. In `src/`, see `src/code.rs:80-98` for the colours. The license is in `../../LICENSE`. The logo is `assets/logo/icon.svg` and the font is `assets/fonts/Inter-Regular.ttf`. I couldn't find `assets/missing.pdf`.");
             pen.end(Outcome::Completed);
             for state in [PendingState::NotSent, PendingState::Unsure] {
                 let request = RequestId::from_u128(pen.live.pending.len() as u128 + 1);

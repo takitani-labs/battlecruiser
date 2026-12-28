@@ -200,7 +200,7 @@ impl Transcript {
         if matches!(event, ConversationEvent::Reset) && !self.list.is_following_tail() {
             if let Some(item_ix) = anchor.and_then(|key| self.index(key)) {
                 self.list.scroll_to(ListOffset { item_ix, ..top });
-            } else {
+            } else if self.code.is_none() {
                 self.begin(cx);
             }
         }
@@ -224,9 +224,11 @@ impl Transcript {
             start = doc.start(text);
         }
         let is_file = self.document;
-        let parse = move |tail: &str| match is_file {
-            true => Document::file(tail),
-            false => Document::parse(tail, start),
+        let code = self.code;
+        let parse = move |tail: &str| match code {
+            Some(language) => Document::code(tail, language),
+            None if is_file => Document::file(tail),
+            None => Document::parse(tail, start),
         };
         let tail = &text[start.byte..];
         if tail.len() <= 8192 {
@@ -373,6 +375,7 @@ impl Transcript {
         let offset = range.start + pre;
         let mut before = 0;
         let mut after = 0;
+        let mut changed: Vec<Range<usize>> = Vec::new();
         if !old.is_empty() && !new.is_empty() {
             let positions: HashMap<_, _> =
                 old.iter().enumerate().map(|(i, r)| (r.key, i)).collect();
@@ -385,7 +388,14 @@ impl Transcript {
                             .splice(offset + after..offset + after + (j - before), i - after);
                     }
                     if old[j] != *row {
-                        self.list.remeasure_items(offset + i..offset + i + 1);
+                        let ix = offset + i;
+                        if let Some(last) = changed.last_mut()
+                            && last.end == ix
+                        {
+                            last.end += 1;
+                        } else {
+                            changed.push(ix..ix + 1);
+                        }
                     }
                     before = j + 1;
                     after = i + 1;
@@ -398,15 +408,19 @@ impl Transcript {
                 new.len() - after,
             );
         }
-        // The list takes what comes into an empty one for something above its end.
-        if self.document && self.rows.is_empty() {
-            self.list.scroll_to(ListOffset::default());
+        for range in changed {
+            self.list.remeasure_items(range);
         }
+        let opening = self.document && self.rows.is_empty();
         let len = new.len();
         self.rows.splice(
             offset..offset + old.len(),
             next.into_iter().skip(pre).take(len),
         );
+        // The list takes what comes into an empty one for something above its end.
+        if opening {
+            self.file_start();
+        }
         if self.find.is_some() {
             self.look_at(places);
             // Nothing makes room for the bar in it any more.

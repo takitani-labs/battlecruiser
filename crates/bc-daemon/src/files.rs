@@ -6,7 +6,7 @@ mod tests;
 use crate::core::error;
 use crate::folders::failure;
 use crate::worktree::Git;
-use bc_proto::{CallError, ErrorCode, Reply};
+use bc_proto::{CallError, ErrorCode, FileKind, MEDIA, Reply};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
@@ -18,6 +18,7 @@ const MOST: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
 pub struct Wanted {
+    pub find: bool,
     pub path: String,
     pub beside: Option<String>,
     /// Of the thread.
@@ -40,6 +41,14 @@ pub fn read(git: &Git, person: Option<PathBuf>, wanted: &Wanted) -> Result<Reply
         failed(ErrorCode::NotFound, what)
     })?;
     let path = path.canonicalize().map_err(failure)?;
+    if wanted.find {
+        let kind = kind(&path)?;
+        let path = path
+            .into_os_string()
+            .into_string()
+            .map_err(|_| failed(ErrorCode::Denied, "The path is not valid UTF-8.".into()))?;
+        return Ok(Reply::Found { path, kind });
+    }
     let mut data = vec![];
     let file = File::open(&path).map_err(failure)?;
     file.take(MOST + 1)
@@ -58,6 +67,25 @@ pub fn read(git: &Git, person: Option<PathBuf>, wanted: &Wanted) -> Result<Reply
     })
 }
 
+fn kind(path: &Path) -> Result<FileKind, CallError> {
+    if path.is_dir() {
+        return Ok(FileKind::Folder);
+    }
+    let file = File::open(path).map_err(failure)?;
+    if let Some(ext) = path.extension().and_then(OsStr::to_str)
+        && MEDIA.contains(&ext.to_ascii_lowercase().as_str())
+    {
+        return Ok(FileKind::Media);
+    }
+    let mut sample = Vec::new();
+    file.take(8000).read_to_end(&mut sample).map_err(failure)?;
+    Ok(if sample.contains(&0) {
+        FileKind::Other
+    } else {
+        FileKind::Text
+    })
+}
+
 fn failed(code: ErrorCode, message: String) -> CallError {
     CallError {
         message,
@@ -67,6 +95,9 @@ fn failed(code: ErrorCode, message: String) -> CallError {
 
 /// `None` when the path says only where to go from somewhere.
 fn whole(person: Option<&Path>, path: &str) -> Option<PathBuf> {
+    if path == "~" {
+        return person.map(Path::to_path_buf);
+    }
     match path.strip_prefix("~/") {
         Some(rest) => Some(person?.join(rest)),
         None => Path::new(path).is_absolute().then(|| path.into()),
@@ -74,37 +105,42 @@ fn whole(person: Option<&Path>, path: &str) -> Option<PathBuf> {
 }
 
 fn find(git: &Git, person: Option<&Path>, wanted: &Wanted) -> Option<PathBuf> {
+    if wanted.path.is_empty() {
+        return None;
+    }
     // A pipe would never end.
-    let there = |path: &PathBuf| path.metadata().is_ok_and(|meta| meta.is_file());
+    let there = |path: &PathBuf| {
+        path.metadata()
+            .is_ok_and(|meta| meta.is_file() || wanted.find && meta.is_dir())
+    };
     if let Some(path) = whole(person, &wanted.path) {
         return Some(path).filter(there);
     }
     let end = Path::new(&wanted.path);
-    end.file_name()?;
     let folder = Path::new(&wanted.folder);
     let beside = wanted.beside.as_deref().and_then(|p| Path::new(p).parent());
     let near = beside.into_iter().chain([folder]);
     if let Some(path) = near.map(|near| near.join(&wanted.path)).find(there) {
         return Some(path);
     }
+    if wanted.path.ends_with('/') {
+        return None;
+    }
+    end.file_name()?;
     let end = end.strip_prefix(".").unwrap_or(end);
     let within = |folders: &[String]| {
         let folders = folders.iter();
         let folders = folders.map(|at| whole(person, at).unwrap_or_else(|| folder.join(at)));
         let mut paths = folders.flat_map(|at| [at.join(name(&wanted.path)), at.join(end)]);
-        paths.find(|path| path.ends_with(end) && there(path))
+        paths.find(|path| path.ends_with(end) && path.is_file())
     };
     within(&wanted.touched)
-        .or_else(|| in_repository(git, folder, end, there))
+        .or_else(|| in_repository(git, folder, end))
         .or_else(|| within(&wanted.others))
+        .or_else(|| in_worktrees(git, folder, end))
 }
 
-fn in_repository(
-    git: &Git,
-    folder: &Path,
-    end: &Path,
-    there: impl Fn(&PathBuf) -> bool,
-) -> Option<PathBuf> {
+fn in_repository(git: &Git, folder: &Path, end: &Path) -> Option<PathBuf> {
     let all: [&dyn AsRef<OsStr>; 6] = [
         &"ls-files",
         &"-z",
@@ -120,6 +156,24 @@ fn in_repository(
     let same = same
         .filter(|path| path.ends_with(end))
         .map(|path| folder.join(path));
-    same.filter(there)
+    newest(same)
+}
+
+fn in_worktrees(git: &Git, folder: &Path, end: &Path) -> Option<PathBuf> {
+    if end.starts_with("..") {
+        return None;
+    }
+    let trees = crate::worktree::known(git, folder).ok()?;
+    if trees.len() < 2 {
+        return None;
+    }
+    let here = git.root(folder).ok()??;
+    let paths = trees.into_iter().filter(|tree| tree.path != here);
+    newest(paths.map(|tree| tree.path.join(end)))
+}
+
+fn newest(paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    paths
+        .filter(|path| path.is_file())
         .max_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok())
 }

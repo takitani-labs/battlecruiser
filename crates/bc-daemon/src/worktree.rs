@@ -12,6 +12,7 @@ mod tests;
 use crate::core::{Input, Token};
 use bc_proto::{CallError, ErrorCode, FilePath, Reply, RequestId, ThreadId};
 pub use git::Git;
+pub(crate) use make::known;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};

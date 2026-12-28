@@ -1,7 +1,8 @@
 //! What the threads name, and the window can open.
 
 use crate::{error, not_found};
-use bc_proto::{CallError, ErrorCode, Reply};
+use bc_proto::{CallError, ErrorCode, FileKind, Reply};
+use std::path::Path;
 
 const RETRY: &str = "# Retry of the importer
 
@@ -46,7 +47,38 @@ The log has a line for each attempt, and none for the wait. It should read like 
 This belongs to [the retry](retry.md#goals).
 ";
 
+fn sample(path: &str) -> Option<(String, FileKind)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let (relative, kind) = match path.rsplit('/').next()? {
+        "code.rs" => ("src/code.rs", FileKind::Text),
+        "LICENSE" => ("../../LICENSE", FileKind::Text),
+        "icon.svg" => ("assets/logo/icon.svg", FileKind::Media),
+        "Inter-Regular.ttf" => ("assets/fonts/Inter-Regular.ttf", FileKind::Other),
+        _ if path == "src/" => ("src", FileKind::Folder),
+        _ => return None,
+    };
+    let path = root.join(relative).canonicalize().ok()?;
+    Some((path.to_str()?.into(), kind))
+}
+
+pub fn find(path: &str, beside: Option<&str>) -> Result<Reply, CallError> {
+    if let Some((path, kind)) = sample(path) {
+        return Ok(Reply::Found { path, kind });
+    }
+    match read(path, beside)? {
+        Reply::File { path, .. } => Ok(Reply::Found {
+            path,
+            kind: FileKind::Text,
+        }),
+        _ => Err(not_found("file")),
+    }
+}
+
 pub fn read(path: &str, beside: Option<&str>) -> Result<Reply, CallError> {
+    if let Some((path, FileKind::Text)) = sample(path) {
+        let text = std::fs::read_to_string(&path).map_err(|_| not_found("file"))?;
+        return Ok(Reply::File { path, text });
+    }
     let name = path.rsplit('/').next().unwrap_or(path);
     let text = match name {
         "retry.md" => RETRY.to_string(),
@@ -62,4 +94,25 @@ pub fn read(path: &str, beside: Option<&str>) -> Result<Reply, CallError> {
         path: format!("/home/me/shop/docs/{name}"),
         text,
     })
+}
+
+#[test]
+fn every_sample_leads_to_a_real_path() {
+    for (name, expected) in [
+        ("src/", FileKind::Folder),
+        ("src/code.rs", FileKind::Text),
+        ("../../LICENSE", FileKind::Text),
+        ("assets/logo/icon.svg", FileKind::Media),
+        ("assets/fonts/Inter-Regular.ttf", FileKind::Other),
+    ] {
+        let Reply::Found { path, kind } = find(name, None).unwrap() else {
+            panic!()
+        };
+        assert_eq!(kind, expected);
+        assert!(Path::new(&path).is_absolute());
+        if kind == FileKind::Text {
+            assert!(matches!(read(&path, None), Ok(Reply::File { text, .. }) if !text.is_empty()));
+        }
+    }
+    assert!(find("assets/missing.pdf", None).is_err());
 }

@@ -25,6 +25,7 @@
 //!
 //! The microphone always hears the same words. With `--mute` no program is there to write them down.
 //!
+//! Thread 9 names a file of each kind.
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
 
@@ -662,6 +663,16 @@ impl World {
             },
             Call::Tabs => Ok(self.tabs.reply()),
             Call::KeepTab { id } => self.tabs.keep(&id),
+            Call::Find { path, beside, .. } => {
+                if self.tabs.file(&path).is_some() {
+                    Ok(Reply::Found {
+                        path,
+                        kind: FileKind::Text,
+                    })
+                } else {
+                    documents::find(&path, beside.as_deref())
+                }
+            }
             Call::File { path, beside, .. } => self
                 .tabs
                 .file(&path)

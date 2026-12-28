@@ -1,15 +1,48 @@
 //! What a click on a text can open.
 
+mod paths;
+pub use paths::paths;
+
 use bc_proto::{home, tab_marks, tags};
 use gpui::SharedString;
 use percent_encoding::percent_decode_str;
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub path: SharedString,
+    pub lines: Option<(u32, u32)>,
+}
+
+impl From<&str> for Named {
+    fn from(path: &str) -> Self {
+        Self {
+            path: path.into(),
+            lines: None,
+        }
+    }
+}
+
+impl From<String> for Named {
+    fn from(path: String) -> Self {
+        Self {
+            path: path.into(),
+            lines: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wish {
+    Open,
+    Folder,
+    Path,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Link {
     Web(SharedString),
-    /// A text for people, as it was named. The daemon finds out where it is.
-    File(SharedString),
+    File(Named),
     /// By its place in the message.
     Picture(usize),
 }
@@ -32,16 +65,44 @@ impl Link {
         {
             return (!rest.is_empty()).then(|| Self::Web(address.into()));
         }
-        let path = address.strip_prefix("file://").unwrap_or(address);
-        let path = path.split(['#', '?']).next()?;
-        // Agents write the line behind it.
-        let path = path.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, ':' | '-'));
-        let path = percent_decode_str(path).decode_utf8().ok()?;
-        (!path.contains("://") && is_document(&path)).then(|| Self::File(path.into_owned().into()))
+        let address = address.strip_prefix("file://").unwrap_or(address);
+        let path = address.split(['#', '?']).next()?;
+        // Agents write the line behind it, but a formatted text has no lines to go to.
+        let text = path.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, ':' | '-'));
+        if let Ok(text) = percent_decode_str(text).decode_utf8()
+            && is_document(&text)
+        {
+            return (!text.contains("://")).then(|| Self::File(text.into_owned().into()));
+        }
+        let (name, lines) = address
+            .match_indices([':', '#'])
+            .find_map(|(at, mark)| {
+                let (len, lines) = paths::lines(&address[at..])?;
+                // `tel:123` names no file.
+                let file = mark == "#" || address[..at].contains(['/', '.']);
+                (file && at + len == address.len()).then_some((&address[..at], Some(lines)))
+            })
+            .unwrap_or((address, None));
+        let name = name.split(['#', '?']).next()?;
+        let path = percent_decode_str(name).decode_utf8().ok()?;
+        if !path.contains(char::is_alphanumeric)
+            || path.contains(char::is_control)
+            || path.split('/').next()?.contains(':')
+            || path.starts_with("//")
+            || path.starts_with('/') && !paths::rooted(&path)
+            || path.ends_with(".md")
+            || path.ends_with(".markdown")
+        {
+            return None;
+        }
+        Some(Self::File(Named {
+            path: path.into_owned().into(),
+            lines,
+        }))
     }
 }
 
-fn is_document(path: &str) -> bool {
+pub fn is_document(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
     let stem = name
         .strip_suffix(".md")
@@ -53,7 +114,9 @@ fn is_document(path: &str) -> bool {
 pub fn all(text: &str, pictures: usize) -> Vec<Found> {
     let mut all = Vec::new();
     web(text, 0..text.len(), &mut all);
-    add_files(text, &mut all);
+    let mut extra = Vec::new();
+    paths(text, 0..text.len(), false, &mut extra);
+    add_files(text, &mut all, extra);
     let mut marks = Vec::new();
     if pictures > 0 {
         let tags = tags(text).filter(|(_, picture)| *picture < pictures);
@@ -71,15 +134,11 @@ pub fn all(text: &str, pictures: usize) -> Vec<Found> {
         }));
         marks.sort_by_key(|(r, _)| r.start);
     }
-    if !marks.is_empty() {
-        all.retain(|(r, _)| {
-            let next = marks.partition_point(|(t, _)| t.end <= r.start);
-            marks.get(next).is_none_or(|(t, _)| r.end <= t.start)
-        });
-        all.extend(marks);
-        all.sort_by_key(|(r, _)| r.start);
+    if marks.is_empty() {
+        return all;
     }
-    all
+    merge(&mut marks, all);
+    marks
 }
 
 pub fn web(text: &str, part: Range<usize>, links: &mut Vec<Found>) {
@@ -116,7 +175,7 @@ pub fn web(text: &str, part: Range<usize>, links: &mut Vec<Found>) {
     }
 }
 
-pub fn add_files(text: &str, links: &mut Vec<Found>) {
+pub fn add_files(text: &str, links: &mut Vec<Found>, extra: Vec<Found>) {
     let web = links.len();
     let mut end = 0;
     for (dot, _) in text.match_indices(".m") {
@@ -131,6 +190,19 @@ pub fn add_files(text: &str, links: &mut Vec<Found>) {
         }
     }
     if web > 0 && links.len() > web {
+        links.sort_by_key(|(r, _)| r.start);
+    }
+    merge(links, extra);
+}
+
+/// The links already there take precedence.
+fn merge(links: &mut Vec<Found>, mut extra: Vec<Found>) {
+    if !extra.is_empty() {
+        extra.retain(|(r, _)| {
+            let next = links.partition_point(|(t, _)| t.end <= r.start);
+            links.get(next).is_none_or(|(t, _)| r.end <= t.start)
+        });
+        links.extend(extra);
         links.sort_by_key(|(r, _)| r.start);
     }
 }

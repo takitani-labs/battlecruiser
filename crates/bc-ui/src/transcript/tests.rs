@@ -195,7 +195,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
                 TranscriptEvent::PickAccount => "pick".into(),
                 TranscriptEvent::SignIn(id) => format!("sign in to {}", id.0),
                 TranscriptEvent::Subagent(id) => format!("subagent {}", id.0),
-                TranscriptEvent::File(path) => path.to_string(),
+                TranscriptEvent::File(named) => named.path.to_string(),
                 TranscriptEvent::Leave => "leave".into(),
             })
             .unwrap();

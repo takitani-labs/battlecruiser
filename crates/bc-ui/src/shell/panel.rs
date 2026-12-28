@@ -4,10 +4,12 @@ use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
 use crate::theme::{HEIGHT, SIDEBAR};
+use crate::transcript::{Named, Wish};
 use crate::widgets::beside_menu;
-use bc_proto::ItemId;
+use bc_proto::{Call, FileKind, ItemId, Reply};
 use gpui::{DragMoveEvent, EmptyView, Pixels, SharedString, Stateful, canvas};
 use gpui_component::tooltip::Tooltip;
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 /// With less room than this the panel takes the place of the conversation.
 const ROOM: f32 = 960.;
@@ -32,6 +34,30 @@ fn place(focus: FocusHandle) -> impl IntoElement {
         |_, _, _, _| {},
     )
     .absolute()
+}
+
+fn file_url(path: &str) -> String {
+    const ENCODE: &percent_encoding::AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~')
+        .remove(b'/');
+    format!("file://{}", utf8_percent_encode(path, ENCODE))
+}
+
+#[cfg(not(test))]
+fn reveal(path: String, cx: &mut App) {
+    cx.reveal_path(std::path::Path::new(&path));
+}
+
+#[cfg(test)]
+pub(super) struct Revealed(pub String);
+#[cfg(test)]
+impl gpui::Global for Revealed {}
+#[cfg(test)]
+fn reveal(path: String, cx: &mut App) {
+    cx.set_global(Revealed(path));
 }
 
 impl Shell {
@@ -140,28 +166,105 @@ impl Shell {
         open(self, window, cx);
     }
 
+    fn beside_file(&self, from: gpui::EntityId, cx: &App) -> Option<String> {
+        let view = self.panel.made()?.view().downcast::<Reader>().ok()?;
+        view.read(cx).beside(from)
+    }
+
     pub(super) fn open_file(
         &mut self,
-        named: SharedString,
+        action: &keys::OpenFile,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if !self.store.read(cx).has(Feature::File) {
             return;
         }
-        let open = |s: &Self, window: &mut Window, cx: &mut Context<Self>| {
-            let made = s.panel.made_for(Tab::File);
-            let Some(Ok(view)) = made.map(|made| made.view().downcast()) else {
-                return false;
-            };
-            view.update(cx, |view: &mut Reader, cx| view.open(&named, window, cx));
-            true
+        self.finding_file = None;
+        let keys::OpenFile(named, wish, from) = action.clone();
+        let Some(thread) = self.pane.read(cx).thread() else {
+            return;
+        };
+        let beside = match from {
+            Some(id) => {
+                let Some(path) = self.beside_file(id, cx) else {
+                    return;
+                };
+                Some(path)
+            }
+            None => None,
+        };
+        if wish == Wish::Open && named.reads() {
+            self.show_file(named, beside, window, cx);
+            return;
+        }
+        let call = Call::Find {
+            thread: thread.read(cx).thread(),
+            path: named.path.to_string(),
+            beside: beside.clone(),
+        };
+        let answer = self.store.update(cx, |store, _| store.call(call));
+        self.finding_file = Some(cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.pane.read(cx).thread().as_ref() != Some(&thread)
+                    || from.and_then(|id| this.beside_file(id, cx)) != beside
+                {
+                    return;
+                }
+                if wish == Wish::Path {
+                    let path = match answer {
+                        Ok(Reply::Found { path, .. }) => path,
+                        _ => named.path.to_string(),
+                    };
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(path));
+                    return;
+                }
+                match answer {
+                    Ok(Reply::Found { path, kind }) => match (wish, kind) {
+                        (_, FileKind::Folder) | (Wish::Open, FileKind::Media) => {
+                            cx.open_url(&file_url(&path))
+                        }
+                        (Wish::Open, FileKind::Text) => {
+                            let found = Named {
+                                path: path.into(),
+                                ..named
+                            };
+                            this.show_file(found, beside, window, cx);
+                        }
+                        _ => reveal(path, cx),
+                    },
+                    Err(_) => this.show_file(named, beside, window, cx),
+                    Ok(_) => {}
+                }
+            });
+        }));
+    }
+
+    fn show_file(
+        &mut self,
+        named: Named,
+        beside: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let reader = |s: &Self| {
+            s.panel
+                .made_for(Tab::File)?
+                .view()
+                .downcast::<Reader>()
+                .ok()
         };
         // In sight again, the tab would ask for the one that was open.
-        let was = open(self, window, cx);
-        self.open_tab(Tab::File, window, cx);
-        if !was {
-            open(self, window, cx);
+        let existing = reader(self);
+        if existing.is_none() {
+            self.open_tab(Tab::File, window, cx);
+        }
+        if let Some(view) = existing.or_else(|| reader(self)) {
+            view.update(cx, |view, cx| view.open(named, beside, window, cx));
+        }
+        if self.panel.tab() != Some(Tab::File) {
+            self.open_tab(Tab::File, window, cx);
         }
     }
 

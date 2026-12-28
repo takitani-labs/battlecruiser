@@ -62,6 +62,7 @@ pub struct Shell {
     starting: bool,
     delay: Option<Task<()>>,
     copying: Option<Task<()>>,
+    finding_file: Option<Task<()>>,
     bars: Bars,
     /// What to show before anybody chose something.
     first: Option<Showing>,
@@ -129,7 +130,11 @@ impl Shell {
                 }
                 PaneEvent::Picture(item, index) => this.show_picture(*item, *index, window, cx),
                 PaneEvent::Subagent(id) => this.open_subagent(*id, window, cx),
-                PaneEvent::File(named) => this.open_file(named.clone(), window, cx),
+                PaneEvent::File(named) => this.open_file(
+                    &keys::OpenFile(named.clone(), crate::transcript::Wish::Open, None),
+                    window,
+                    cx,
+                ),
             }),
             cx.subscribe(&store, |this, store, event, cx| {
                 if let crate::store::StoreEvent::Removal {
@@ -177,6 +182,7 @@ impl Shell {
             starting: false,
             delay: None,
             copying: None,
+            finding_file: None,
             bars: Bars::new(cx),
             first: None,
             saved: None,
@@ -273,6 +279,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if self.pane.read(cx).showing() != what {
+            self.finding_file = None;
             self.uncover(window, cx);
         }
         self.pane.update(cx, |pane, cx| pane.show(what, window, cx));
@@ -601,7 +608,7 @@ impl Shell {
         .on_action(
             cx.listener(|s, one: &keys::ShowPicture, w, cx| s.show_picture(one.0, one.1, w, cx)),
         )
-        .on_action(cx.listener(|s, one: &keys::OpenFile, w, cx| s.open_file(one.0.clone(), w, cx)))
+        .on_action(cx.listener(Self::open_file))
     }
 
     fn dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -552,22 +552,26 @@ fn copy_link_and_click_use_the_letter_under_the_pointer(cx: &mut TestAppContext)
     let action = |at, cx: &VisualTestContext| f.view.read_with(cx, |v, cx| v.copy_link_at(at, cx));
     let pos = |n, cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.place(ITEM, n));
     assert!(action(pos(1, cx), cx).is_none());
-    for (n, full) in [(6, url), (11, path.as_str()), (17, url)] {
+    for n in [6, 17] {
         let at = pos(n, cx);
         let copy = action(at, cx).unwrap();
-        assert_eq!(copy.0.as_str(), full);
+        assert_eq!(copy.0.as_str(), url);
         cx.dispatch_action(copy);
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
-            Some(full)
+            Some(url)
         );
         cx.simulate_click(at, Modifiers::none());
-        if n == 11 {
-            assert_eq!(f.events.try_recv().unwrap(), path);
-        } else {
-            assert_eq!(cx.opened_url().as_deref(), Some(url));
-        }
+        assert_eq!(cx.opened_url().as_deref(), Some(url));
     }
+    let at = pos(11, cx);
+    assert!(action(at, cx).is_none());
+    let link = f
+        .view
+        .read_with(cx, |v, cx| v.link_at(at, cx).map(|hit| hit.link));
+    assert_eq!(link, Some(links::Link::File(path.as_str().into())));
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(f.events.try_recv().unwrap(), path);
 }
 
 #[gpui::test]
@@ -634,7 +638,7 @@ fn file_names_lose_their_address_and_click_but_web_links_stay(cx: &mut TestAppCo
         advance(150, cx);
         assert_eq!(f.top(cx), top);
         f.view.read_with(cx, |v, cx| {
-            assert_eq!(v.copy_link_at(file, cx).is_some(), on);
+            assert_eq!(v.link_at(file, cx).is_some(), on);
             assert!(v.copy_link_at(web, cx).is_some());
             assert_eq!(v.link.is_some(), on);
             assert_eq!(v.peek.is_some(), on);
@@ -649,4 +653,52 @@ fn file_names_lose_their_address_and_click_but_web_links_stay(cx: &mut TestAppCo
             cx.simulate_mouse_move(file, None, Modifiers::none());
         }
     }
+}
+
+#[gpui::test]
+fn the_end_of_a_line_range_is_part_of_the_link(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, ended("src/main.rs:12-20. [start](main.rs#L1-L3)"));
+    cx.update(|w, _| w.activate_window());
+    let at = f.view.read_with(cx, |v, _| v.place(ITEM, 16));
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(f.events.try_recv().unwrap(), "src/main.rs");
+    let after = f.view.read_with(cx, |v, _| v.place(ITEM, 17));
+    cx.simulate_click(after, Modifiers::none());
+    assert!(f.events.is_empty());
+    let label = f.view.read_with(cx, |v, _| v.place(ITEM, 20));
+    cx.simulate_mouse_move(label, None, Modifiers::none());
+    advance(150, cx);
+    assert!(cx.debug_bounds("link main.rs:1-3").is_some());
+}
+
+#[gpui::test]
+fn numbers_stay_out_of_the_code_and_its_selection(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, ended(""));
+    let document = cx.new(|_| Conversation::document());
+    f.view.update(cx, |view, cx| {
+        view.read(document.clone(), &"main.rs".into(), cx)
+    });
+    let source = "\u{feff}fn main() {\r\n    hello();\r\n}\r\n";
+    document.update(cx, |doc, cx| doc.set_document(source.into(), cx));
+    cx.run_until_parked();
+    let (from, to) = f.view.read_with(cx, |v,_| {
+        assert_eq!(v.rows.len(), 3);
+        assert_eq!(v.rows[0].text(), "fn main() {");
+        assert!(matches!(&v.rows[0].segment().unwrap().shape, document::Shape::Code { tokens, .. } if !tokens.is_empty()));
+        (v.frame.position(Key::Answer(ItemId(1), 0), 0), v.frame.position(Key::Answer(ItemId(1), 1), 9))
+    });
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_keystrokes("ctrl-c");
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "fn main() {\n    hello"
+    );
+    cx.dispatch_action(keys::Back);
+    cx.simulate_keystrokes("home ctrl-c");
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "fn main() {\n    hello();\n}\n"
+    );
 }

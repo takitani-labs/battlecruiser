@@ -20,12 +20,12 @@ use crate::keys::{context, in_part};
 use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
-use crate::transcript::{Transcript, TranscriptEvent};
+use crate::transcript::{Named, Transcript, TranscriptEvent};
 use bc_proto::{Call, Config, Feature, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
-    SharedString, Subscription, Task, Window,
+    Subscription, Task, Window,
 };
 use gpui_component::input::{InputEvent, InputState, RopeExt as _};
 use history::History;
@@ -65,7 +65,7 @@ pub enum PaneEvent {
     Picture(ItemId, usize),
     Subagent(ItemId),
     /// A text that the conversation names.
-    File(SharedString),
+    File(Named),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

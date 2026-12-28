@@ -116,6 +116,13 @@ pub enum Call {
         beside: Option<String>,
     },
 
+    /// `Found`: the same search as `File`, also for folders. Not for a phone.
+    Find {
+        thread: ThreadId,
+        path: String,
+        beside: Option<String>,
+    },
+
     /// `Draft`: what was not sent yet, one for all clients.
     Draft { place: Place },
     /// `Done`. When the draft is no longer `was`, it stays, and the answer is `Draft` with it.
@@ -224,6 +231,10 @@ pub enum Reply {
         path: String,
         text: String,
     },
+    Found {
+        path: String,
+        kind: FileKind,
+    },
     Draft(Draft),
     Sent(Sent),
     Picture(Picture),
@@ -253,6 +264,22 @@ pub enum Reply {
     PairingCode(PairingCode),
     Push(Push),
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    Folder,
+    Text,
+    Media,
+    Other,
+}
+
+/// Only these files can go to the desktop's default program.
+pub const MEDIA: &[&str] = &[
+    "pdf", "epub", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "tsv", "ppt", "pptx",
+    "odp", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "svg",
+    "mp3", "wav", "ogg", "opus", "flac", "m4a", "mp4", "m4v", "webm", "mkv", "mov", "avi",
+];
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct CallError {
