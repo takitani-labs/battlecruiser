@@ -327,10 +327,11 @@ impl Drop for Tree {
 }
 
 /// The end of the daemon is a signal for its child alone, and what git started would go on and write files.
+/// It can come once for each thread of the daemon, so the shell has to survive the next one until it has told the others.
 const ALL_OF_IT: [&str; 3] = [
     "-c",
     // Without `exec`, a function with the name of git that somebody exported runs instead of it.
-    "trap 'trap - TERM; kill 0' TERM; exec \"$@\" & wait $!",
+    "trap 'trap \"\" TERM; kill 0; exit 143' TERM; exec \"$@\" & wait $!",
     "git",
 ];
 
