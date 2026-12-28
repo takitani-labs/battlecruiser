@@ -1,5 +1,9 @@
 use super::*;
 
+fn text_rows(kind: Format, source: &str) -> Vec<Line> {
+    super::text_rows(kind, source, Language::Plain)
+}
+
 #[test]
 fn widths_count_tabs_and_wide_characters_after_the_diff_sign() {
     let line = "123\t界\te\u{301}\t界界";
@@ -162,4 +166,68 @@ fn a_carriage_return_is_told_only_of_lines_that_were_added_or_removed() {
     let columns = |source: &str| Body::new(Format::Diff, source.into()).columns;
     assert_eq!(columns("@@ -1 +1 @@\n+one two three\n"), 13);
     assert_eq!(columns("@@ -1 +1 @@\n+one two three\r\n"), 14);
+}
+
+fn tokens(line: &Line) -> Vec<(&str, crate::code::Token)> {
+    line.tokens
+        .iter()
+        .map(|s| (&line.text[s.range()], s.token))
+        .collect()
+}
+
+#[test]
+fn a_cut_command_is_read_as_one_line() {
+    use crate::code::Token::{Call, Option as Flag, Text};
+    let source = format!("git commit -m \"{}\" && git push", "界".repeat(800));
+    let rows = text_rows(Format::Command, &source);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[1].continued);
+    let start = tokens(&rows[0]);
+    assert_eq!(start[0..2], [("git", Call), ("-m", Flag)]);
+    assert_eq!(start[2].1, Text);
+    let rest = tokens(&rows[1]);
+    assert_eq!(rest[0].1, Text);
+    assert_eq!(rest[2], ("git", Call));
+    assert_eq!(
+        format!("{}{}", start[2].0, rest[0].0),
+        format!("\"{}\"", "界".repeat(800))
+    );
+}
+
+#[test]
+fn source_uses_the_file_language_but_output_stays_plain() {
+    use crate::code::Token::{Call, Word};
+    let source = "fn hello() {}";
+    for kind in [Format::Source { from: 8 }, Format::Output, Format::Plain] {
+        let lines = super::text_rows(kind, source, Language::Rust);
+        if matches!(kind, Format::Source { .. }) {
+            assert_eq!(tokens(&lines[0]), [("fn", Word), ("hello", Call)]);
+        } else {
+            assert!(lines[0].tokens.is_empty());
+        }
+        assert!(text_rows(kind, source)[0].tokens.is_empty());
+    }
+}
+
+#[test]
+fn each_diff_side_has_its_own_comments_and_hunks() {
+    use crate::code::Token::{Comment, Word};
+    let source = "@@\n-/*\n+let a\n let b\n-let c\n+/*\n let d\n-*/\n+let e\n@@\n-let f\n+let g";
+    let rows = super::text_rows(Format::Diff, source, Language::Rust);
+    for i in [2, 3, 10, 11] {
+        assert_eq!(tokens(&rows[i]), [("let", Word)]);
+    }
+    for i in [1, 4, 5, 6, 7, 8] {
+        assert_eq!(tokens(&rows[i]), [(&rows[i].text[1..], Comment)]);
+    }
+    for name in ["src/a.rs", "src/a.rs (new)", "src/my a,b.rs (new)"] {
+        let rows = text_rows(Format::Diff, &format!("{name}\n@@\n+let foo"));
+        assert!(rows[0].tokens.is_empty() && rows[1].tokens.is_empty());
+        assert_eq!(tokens(&rows[2]), [("let", Word)]);
+    }
+    assert!(
+        text_rows(Format::Diff, "a.txt\n@@\n+let x")[2]
+            .tokens
+            .is_empty()
+    );
 }

@@ -159,7 +159,7 @@ fn tree(blocks: &[Block]) -> Vec<Value> {
         Block::Item(task, blocks) => {
             json!({ "kind": "item", "task": task, "blocks": tree(blocks) })
         }
-        Block::Code(text) => json!({ "kind": "code", "text": text }),
+        Block::Code(text, _) => json!({ "kind": "code", "text": text }),
         Block::Table(align, rows) => {
             let align: Vec<_> = align
                 .iter()
@@ -187,7 +187,15 @@ pub fn markdown() -> Value {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(600);
-    let mut sources = vec![include_str!("sample.md").to_string()];
+    let mut sources = vec![
+        include_str!("sample.md").to_string(),
+        "https://e`code` and `cat https://f/x`end".into(),
+        "`curl 'https://a.example/x'` [https://a.example/x] fetch('https://a.example/x').then(f)"
+            .into(),
+        "https://a.example/x_(y) https://a.example/?ids[]=1 http://[::1] https://a.example/it's"
+            .into(),
+        "(see https://a.example/x). https://a.example/x]suffix[".into(),
+    ];
     sources.extend((0..count).map(|_| document(&mut dice)));
     let all = sources.iter().map(|source| {
         let blocks: Vec<_> = parse(source).into_iter().map(|(_, block)| block).collect();

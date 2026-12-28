@@ -101,6 +101,10 @@ pub struct ShowPicture(pub ItemId, pub usize);
 #[action(namespace = bc, no_json)]
 pub struct OpenFile(pub SharedString);
 
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct CopyLink(pub SharedString);
+
 /// To the right, or to the left, in lines that are longer than there is room.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]

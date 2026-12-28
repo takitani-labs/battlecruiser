@@ -293,7 +293,7 @@ impl Threads {
                     .flex_1()
                     .cut()
                     .medium()
-                    .text_color(p.text_2)
+                    .text_color(p.project(names.tint).0)
                     .child(names.project.clone()),
             )
             .children(label.state.map(|(word, sign)| {

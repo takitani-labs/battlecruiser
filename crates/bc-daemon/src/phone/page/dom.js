@@ -49,7 +49,7 @@ const DRAW = {
 	heading: ({ level, runs }) => h(`h${level}`, inline(runs)),
 	quote: ({ blocks }) => h("blockquote", blocks.map(draw)),
 	list: ({ start, blocks }) => (start === null ? h("ul", blocks.map(draw)) : h("ol", { start }, blocks.map(draw))),
-	item: ({ task, blocks }) => h(task === null ? "li" : "li.task", task !== null && (task ? "\u2611 " : "\u2610 "), blocks.map(draw)),
+	item: ({ task, blocks }) => h(task === null ? "li" : "li.task", task !== null && (task ? h("span.check", "\u2611 ") : "\u2610 "), blocks.map(draw)),
 	code: ({ text }) => h("pre", text),
 	rule: () => h("hr"),
 	table: ({ align, rows }) =>

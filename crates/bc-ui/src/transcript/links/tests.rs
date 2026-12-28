@@ -72,6 +72,30 @@ fn an_address_stays_whole() {
 }
 
 #[test]
+fn an_address_ends_at_an_unmatched_closing_sign() {
+    let short = "https://a.example/x";
+    for (text, url) in [
+        ("`curl 'https://a.example/x'`", short),
+        ("[https://a.example/x]", short),
+        ("fetch('https://a.example/x').then(f)", short),
+        ("(see https://a.example/x).", short),
+        ("https://a.example/x.,;:!?' ]", short),
+        ("https://a.example/x]suffix[", short),
+        ("https://a.example/x_(y)", "https://a.example/x_(y)"),
+        ("https://a.example/?ids[]=1", "https://a.example/?ids[]=1"),
+        ("http://[::1]", "http://[::1]"),
+        ("https://a.example/it's", "https://a.example/it's"),
+    ] {
+        let start = text.find(url).unwrap();
+        assert_eq!(
+            all(text, 0),
+            [(start..start + url.len(), Link::Web(url.into()))],
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn a_link_leads_to_the_web_or_to_a_document() {
     for (address, path) in [
         ("plan.md", "plan.md"),

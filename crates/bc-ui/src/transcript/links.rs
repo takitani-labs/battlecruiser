@@ -51,7 +51,8 @@ fn is_document(path: &str) -> bool {
 
 /// All that the text of a message with so many pictures names, in order.
 pub fn all(text: &str, pictures: usize) -> Vec<Found> {
-    let mut all = web(text, &[]);
+    let mut all = Vec::new();
+    web(text, 0..text.len(), &mut all);
     add_files(text, &mut all);
     if pictures > 0 {
         let tags = tags(text).filter(|(_, picture)| *picture < pictures);
@@ -67,52 +68,37 @@ pub fn all(text: &str, pictures: usize) -> Vec<Found> {
     all
 }
 
-/// The addresses that are not in a part with a meaning of its own, such as code.
-pub fn web(text: &str, own: &[Range<usize>]) -> Vec<Found> {
-    let mut links = Vec::new();
-    let mut cursor = 0;
-    let mut own = own.iter().peekable();
+pub fn web(text: &str, part: Range<usize>, links: &mut Vec<Found>) {
+    let text = &text[..part.end];
+    let mut cursor = part.start;
     while let Some(pos) = text[cursor..].find("http") {
         let start = cursor + pos;
-        while own.next_if(|r| r.end <= start).is_some() {}
-        if let Some(r) = own.peek()
-            && r.contains(&start)
-        {
-            cursor = r.end;
-            continue;
-        }
-        let end = own.peek().map_or(text.len(), |r| r.start);
-        let tail = &text[start..end];
-        cursor = (start + 4).min(end);
+        let tail = &text[start..];
+        cursor = start + 4;
         if !(tail.starts_with("https://") || tail.starts_with("http://")) {
             continue;
         }
-        let mut url = tail
-            .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'))
-            .next()
-            .unwrap_or("");
-        cursor = start + url.len();
-        let mut extra = url
-            .matches(')')
-            .count()
-            .saturating_sub(url.matches('(').count());
-        url = url.trim_end_matches(|ch| {
-            if ch == ')' && extra > 0 {
-                extra -= 1;
-                true
-            } else {
-                matches!(ch, '.' | ',' | ';' | ':' | '!' | '?')
-            }
-        });
-        if url.ends_with("://") {
-            continue;
+        let (mut round, mut square) = (0, 0);
+        let end = tail
+            .find(|c: char| {
+                match c {
+                    '(' => round += 1,
+                    ')' => round -= 1,
+                    '[' => square += 1,
+                    ']' => square -= 1,
+                    _ => return c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'),
+                }
+                round < 0 || square < 0
+            })
+            .unwrap_or(tail.len());
+        cursor = start + end;
+        let url = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
+        if !url.ends_with("://") {
+            links.push((start..start + url.len(), Link::Web(url.into())));
         }
-        links.push((start..start + url.len(), Link::Web(url.into())));
     }
-    links
 }
 
-/// Between them those that are no part of an address.
 pub fn add_files(text: &str, links: &mut Vec<Found>) {
     let web = links.len();
     for (dot, _) in text.match_indices(".m") {

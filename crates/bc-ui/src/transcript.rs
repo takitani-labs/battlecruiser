@@ -17,7 +17,7 @@ mod subagents;
 mod update;
 
 pub(crate) use document::chunks;
-pub(crate) use draw::{NUMBER, SIGN, colours, visible_line};
+pub(crate) use draw::{NUMBER, SIGN, Text, colours, command, visible_line};
 pub(crate) use failure::{SignIn, elsewhere};
 pub(crate) use selection::word;
 
@@ -65,6 +65,7 @@ pub struct Transcript {
     selection: Selection,
     frame: Rc<Frame>,
     hovered: Option<Key>,
+    link: Option<selection::LinkHit>,
     /// The pointer left the window.
     away: bool,
     peek: Option<peek::Peek>,
@@ -171,6 +172,7 @@ impl Transcript {
             selection: Selection::default(),
             frame: Rc::default(),
             hovered: None,
+            link: None,
             away: false,
             peek: None,
             seeking: None,
@@ -202,6 +204,7 @@ impl Transcript {
         self.list.splice(0..self.rows.len(), 0);
         self.rows.clear();
         self.hovered = None;
+        self.link = None;
         self.peek = None;
         self.refresh = None;
         self.horizontal.clear();
@@ -250,6 +253,7 @@ impl Transcript {
     /// Nobody looks at it.
     pub fn rest(&mut self, cx: &mut Context<Self>) {
         self.seeing = None;
+        self.link = None;
         self.peek = None;
         self.selection.release();
         self.clock.set(None, cx);
@@ -518,6 +522,9 @@ impl Render for Transcript {
             .on_action(cx.listener(|this, _: &keys::CopyRow, _, cx| this.copy(cx)))
             .on_action(cx.listener(|this, _: &keys::CopyText, _, cx| {
                 this.copy_selected(cx);
+            }))
+            .on_action(cx.listener(|_, action: &keys::CopyLink, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(action.0.to_string()));
             }))
             .on_action(cx.listener(|this, _: &keys::Back, window, cx| this.escape(window, cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))

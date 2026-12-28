@@ -412,13 +412,14 @@ impl Model {
         } else {
             text.strip_suffix('\n').unwrap_or(text)
         };
+        let written = written(visible, prompt.pictures.len());
         for (i, (r, continued)) in chunks(visible, 8).enumerate() {
             let last = r.end == visible.len();
             rows.push(Row {
                 key: key(i),
                 kind: Kind::Message {
                     pictures: std::mem::take(&mut pictures),
-                    text: written(&visible[r], prompt.pictures.len()),
+                    text: written.slice(r),
                     pending,
                     last,
                     lines,
@@ -538,6 +539,7 @@ fn written(text: &str, pictures: usize) -> Rich {
     let link = |(range, link)| {
         let style = Style {
             link: Some(link),
+            literal: true,
             ..Style::default()
         };
         (range, style)

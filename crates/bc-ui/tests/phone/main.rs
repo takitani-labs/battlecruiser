@@ -10,6 +10,7 @@ use std::process::Command;
 #[allow(dead_code)]
 #[path = "../../src"]
 mod window {
+    pub mod code;
     pub mod format;
     pub mod names;
     pub mod rank;
@@ -23,7 +24,7 @@ mod window {
         pub mod rows;
     }
 }
-use window::{format, names, rank, transcript};
+use window::{code, format, names, rank, transcript};
 
 /// What `names` needs besides.
 #[allow(dead_code)]

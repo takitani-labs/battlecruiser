@@ -1,4 +1,5 @@
 use super::links::{self, Link};
+use crate::code::Language;
 use gpui::SharedString;
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
@@ -10,6 +11,8 @@ pub struct Style {
     pub strike: bool,
     pub code: bool,
     pub link: Option<Link>,
+    /// The destination itself, even if a row shows only part of it.
+    pub literal: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,7 +54,7 @@ pub enum Block {
     Quote(Vec<Block>),
     List(Option<u64>, Vec<Block>),
     Item(Option<bool>, Vec<Block>),
-    Code(SharedString),
+    Code(SharedString, Language),
     Table(Vec<Alignment>, Vec<Vec<Rich>>),
     Rule,
 }
@@ -87,10 +90,18 @@ impl Inline {
 
 fn link_addresses(rich: &mut Rich) {
     let text = rich.text.as_str();
-    let own = rich.spans.iter();
-    let own = own.filter(|(_, s)| s.code || s.link.is_some());
-    let own: Vec<_> = own.map(|(r, _)| r.clone()).collect();
-    let mut links = links::web(text, &own);
+    let mut links = Vec::new();
+    let mut from = 0;
+    for (range, style) in &rich.spans {
+        if style.code || style.link.is_some() {
+            links::web(text, from..range.start, &mut links);
+            if style.link.is_none() {
+                links::web(text, range.clone(), &mut links);
+            }
+            from = range.end;
+        }
+    }
+    links::web(text, from..text.len(), &mut links);
     links::add_files(text, &mut links);
     if links.is_empty() {
         return;
@@ -113,6 +124,7 @@ fn link_addresses(rich: &mut Rich) {
             if r.start <= at {
                 if style.link.is_none() {
                     style.link = Some(link.clone());
+                    style.literal = true;
                 }
                 end = end.min(r.end);
             } else {
@@ -138,6 +150,7 @@ struct Blocks {
     stack: Vec<Block>,
     offset: usize,
     inline: Inline,
+    language: Language,
 }
 
 impl Blocks {
@@ -184,6 +197,9 @@ impl Blocks {
             _ => {
                 self.flush();
                 match tag {
+                    Tag::CodeBlock(pulldown_cmark::CodeBlockKind::Fenced(tag)) => {
+                        self.language = Language::of(&tag)
+                    }
                     Tag::List(n) => self.stack.push(Block::List(n, vec![])),
                     Tag::Item => self.stack.push(Block::Item(None, vec![])),
                     Tag::BlockQuote(_) => self.stack.push(Block::Quote(vec![])),
@@ -215,7 +231,8 @@ impl Blocks {
             }
             TagEnd::CodeBlock | TagEnd::MetadataBlock(_) => {
                 let code = std::mem::take(&mut self.inline.text);
-                self.add(Block::Code(code.into()));
+                let language = std::mem::take(&mut self.language);
+                self.add(Block::Code(code.into(), language));
             }
             TagEnd::BlockQuote(_) | TagEnd::Item | TagEnd::List(_) | TagEnd::Table => {
                 self.flush();

@@ -6,9 +6,9 @@ use crate::transcript::rows::{Key, Kind, Row};
 use crate::widgets::Type as _;
 use bc_proto::Format;
 use gpui::{
-    DispatchPhase, Div, HitboxBehavior, Hsla, InteractiveElement as _, ParentElement as _, Pixels,
-    ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _, canvas, div,
-    prelude::FluentBuilder as _, px,
+    DispatchPhase, Div, HitboxBehavior, Hsla, InteractiveElement as _, MouseButton,
+    ParentElement as _, Pixels, ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _,
+    canvas, div, prelude::FluentBuilder as _, px,
 };
 use pulldown_cmark::Alignment;
 
@@ -99,7 +99,7 @@ impl Draw<'_, '_> {
         let indent = (segment.indent.min(5) * 24 + segment.quotes.min(5) * 12) as f32;
         if let Some(marker) = &segment.marker {
             let label = match marker {
-                Marker::Dot => div().size(px(4.)).rounded(px(2.)).bg(p.text_3),
+                Marker::Dot => div().size(px(5.)).rounded_full().bg(p.point),
                 Marker::Number(n) => div().flex_none().child(format!("{n}.")),
                 Marker::Task(checked) => div()
                     .size(px(16.))
@@ -107,7 +107,11 @@ impl Draw<'_, '_> {
                     .border_1()
                     .border_color(p.edge)
                     .when(*checked, |d| {
-                        d.child(crate::widgets::icon("icons/check.svg", 14., p.text))
+                        d.border_color(p.point).child(crate::widgets::icon(
+                            "icons/check.svg",
+                            14.,
+                            p.point,
+                        ))
                     }),
             };
             body = body.child(
@@ -119,7 +123,7 @@ impl Draw<'_, '_> {
                     .flex()
                     .justify_end()
                     .items_center()
-                    .text_color(p.text_2)
+                    .text_color(p.point)
                     .child(label),
             );
         } else {
@@ -195,11 +199,12 @@ impl Draw<'_, '_> {
             .when(last, |d| d.pb(pad).rounded_b(px(CONTROL)));
         well = match line.kind {
             Format::Command => well
-                .text_color(p.text_2)
                 .px(px(12.))
                 .flex()
                 .min_w_0()
-                .when(first, |d| d.child(div().flex_none().child("$ ")))
+                .when(first, |d| {
+                    d.child(div().flex_none().text_color(p.title).child("$ "))
+                })
                 .child(self.plain().flex_1().min_h(px(LINE))),
             Format::Diff | Format::Source { .. } => {
                 let (bg, ink, num) = colours(line.sign, p);
@@ -268,6 +273,10 @@ impl Draw<'_, '_> {
             .bg(self.p.raised)
             .hover(|s| s.text_color(self.p.text))
             .child("Copy")
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
             .on_click(
                 self.cx
                     .listener(move |this, _, _, cx| this.copy_key(group, cx)),

@@ -1,3 +1,4 @@
+use crate::code::Language;
 use crate::theme::{ADVANCE, GUTTER, LINE, MONO, MONO_FONT, Palette};
 use crate::transcript::body::{Body, Content, Line, RETURN};
 use crate::transcript::{NUMBER, SIGN, colours, visible_line};
@@ -45,16 +46,6 @@ fn run(len: usize, color: Hsla) -> TextRun {
     }
 }
 
-/// Cuts this part of a line wherever one of the ranges begins or ends.
-fn pieces(part: &Range<usize>, at: [&Range<usize>; 2]) -> impl Iterator<Item = Range<usize>> {
-    let [a, b] = at.map(|range| [range.start, range.end]);
-    let mut cuts = [part.start, a[0], a[1], b[0], b[1], part.end];
-    cuts = cuts.map(|at| at.clamp(part.start, part.end));
-    cuts.sort_unstable();
-    let pieces = cuts.into_iter().zip(cuts.into_iter().skip(1));
-    pieces.map(|(a, b)| a..b).filter(|piece| !piece.is_empty())
-}
-
 fn shape(text: String, runs: &[TextRun], window: &Window) -> ShapedLine {
     let system = window.text_system();
     system.shape_line(text.into(), px(MONO), runs, None)
@@ -96,8 +87,8 @@ fn only_ends(body: &Body) -> bool {
 
 impl Lines {
     /// Not where the window is drawn: there can be very many.
-    pub fn read(text: String) -> Self {
-        let body = Body::new(Format::Diff, text);
+    pub fn read(text: String, language: Language) -> Self {
+        let body = Body::read(Format::Diff, text, language);
         let numbers = body.rows.iter().flat_map(|row| match row.as_ref() {
             Content::Text(line) => [line.old, line.new],
             Content::Markdown(_) => [None, None],
@@ -181,18 +172,13 @@ impl Lines {
         let room = (window.viewport_size().width / px(ADVANCE)) as usize;
         let (part, column) = visible_line(text, (left / px(ADVANCE)) as usize, room);
         let part = sign + part.start..sign + part.end;
-        let word = line.change.clone().unwrap_or(0..0);
-        let ground = |at| match line.sign {
-            _ if selected.contains(&at) => Some(p.selection),
-            _ if !word.contains(&at) => None,
-            Some('+') => Some(p.add_word),
-            _ => Some(p.del_word),
-        };
-        let runs = pieces(&part, [&word, selected]).map(|piece| TextRun {
-            background_color: ground(piece.start),
-            ..run(piece.len(), p.text)
+        let mut runs = Vec::new();
+        crate::transcript::Text::line(line, p).paint(&part, selected, p, |piece, style, _| {
+            runs.push(TextRun {
+                background_color: style.background_color,
+                ..run(piece.len(), style.color.unwrap_or(p.text))
+            });
         });
-        let mut runs: Vec<_> = runs.collect();
         let mut text = line.text.get(part.clone())?.to_owned();
         if line.returns && part.end == line.text.len() {
             text.push_str(RETURN);
@@ -230,45 +216,36 @@ impl Lines {
     }
 }
 
+#[cfg(test)]
+fn plain(text: String) -> Lines {
+    Lines::read(text, Language::Plain)
+}
+
 #[test]
 fn a_line_is_found_again_in_newer_lines() {
-    let new = |lines: &str| Lines::read(format!("@@ -0,0 +1,9 @@\n{lines}"));
+    let new = |lines: &str| plain(format!("@@ -0,0 +1,9 @@\n{lines}"));
     let (block, more) = ("+a\n+b\n+c\n+d\n", "+e\n+f\n");
     let (long, longer) = (new(block), new(&format!("{block}{more}")));
     // More above.
     assert_eq!(long.place(3, &new(&format!("{more}{block}"))), 5);
     // More below, before a line that both sides have, and less.
-    let before = |lines: &str| Lines::read(format!("@@ -1 +1,9 @@\n{lines} end\n"));
+    let before = |lines: &str| plain(format!("@@ -1 +1,9 @@\n{lines} end\n"));
     let (short, more) = (before(block), before(&format!("{block}{more}")));
     assert_eq!(short.place(3, &more), 3);
     assert_eq!(more.place(3, &short), 3);
     // More on both sides: only the numbers of the old side say where it is.
-    let old = Lines::read("@@ -1,4 +1,4 @@\n one\n two\n three\n four\n".into());
+    let old = plain("@@ -1,4 +1,4 @@\n one\n two\n three\n four\n".into());
     let now = "@@ -1,4 +1,6 @@\n+zero\n one\n two\n three\n four\n+five\n";
-    assert_eq!(old.place(3, &Lines::read(now.into())), 4);
+    assert_eq!(old.place(3, &plain(now.into())), 4);
     // All of it is other than before, or gone.
     assert_eq!(longer.place(6, &new("+x\n")), 2);
-    assert_eq!(longer.place(6, &Lines::read(String::new())), 0);
-    assert_eq!(old.place(3, &Lines::read(String::new())), 0);
-}
-
-#[test]
-fn a_line_is_cut_where_its_ground_changes() {
-    let cut = |part, word, selected| {
-        let pieces = pieces(&part, [&word, &selected]);
-        pieces.map(|piece| piece.len()).collect::<Vec<_>>()
-    };
-    assert_eq!(cut(0..9, 0..0, 0..0), [9]);
-    assert_eq!(cut(0..9, 2..4, 3..7), [2, 1, 1, 3, 2]);
-    // Only a part of a long line is drawn.
-    assert_eq!(cut(5..8, 2..6, 0..100), [1, 2]);
-    assert_eq!(cut(5..8, 0..2, 9..12), [3]);
-    assert!(cut(0..0, 0..0, 0..3).is_empty());
+    assert_eq!(longer.place(6, &plain(String::new())), 0);
+    assert_eq!(old.place(3, &plain(String::new())), 0);
 }
 
 #[test]
 fn only_the_ends_of_lines_are_others() {
-    let only = |lines: &str| Lines::read(format!("@@ -1,9 +1,9 @@\n{lines}")).only_ends;
+    let only = |lines: &str| plain(format!("@@ -1,9 +1,9 @@\n{lines}")).only_ends;
     assert!(only("-a\r\n-b\r\n+a\n+b\n same\n-c\n+c\r\n"));
     for other in [
         " same\r\n",
@@ -280,5 +257,18 @@ fn only_the_ends_of_lines_are_others() {
         "-a\r\n same\n+a\n",
     ] {
         assert!(!only(other), "{other:?}");
+    }
+}
+
+#[test]
+fn changes_use_the_language_of_the_open_file() {
+    let lines = Lines::read(
+        "@@\n-def old():\n+def new():".into(),
+        Language::file("src/my module.py"),
+    );
+    for i in [1, 2] {
+        let line = lines.get(i).unwrap();
+        assert_eq!(line.tokens[0].token, crate::code::Token::Word);
+        assert_eq!(&line.text[line.tokens[0].range()], "def");
     }
 }

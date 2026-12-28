@@ -241,7 +241,11 @@ impl Changes {
             let mut lines = None;
             if let Ok(Reply::Diff { text, .. }) = &mut answer {
                 let text = std::mem::take(text);
-                let read = async move { Lines::read(text) };
+                let language = of
+                    .as_ref()
+                    .map(|path| crate::code::Language::file(&path.to_string()))
+                    .unwrap_or_default();
+                let read = async move { Lines::read(text, language) };
                 lines = Some(cx.background_spawn(read).await);
             }
             drop(slow);

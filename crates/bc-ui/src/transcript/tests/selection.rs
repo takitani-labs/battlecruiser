@@ -38,6 +38,24 @@ fn selection_keys_copy_and_reset(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn double_click_selects_inline_code_across_a_link(cx: &mut TestAppContext) {
+    let code = "curl https://example.org -I";
+    let (f, cx) = setup(cx, ended(&format!("Run `{code}` now")));
+    for offset in [5, 12, 4 + code.len() - 1] {
+        let position = f.view.read_with(cx, |v, _| v.place(ITEM, offset));
+        cx.simulate_event(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+        cx.simulate_keystrokes("ctrl-c");
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
+    }
+}
+
+#[gpui::test]
 fn code_scrolls_together_without_scrolling_the_page(cx: &mut TestAppContext) {
     let code = format!("first line\n{}\n", "test ".repeat(100));
     let source = format!("{}\n```\n{code}```", "earlier\n\n".repeat(24));
@@ -186,6 +204,34 @@ fn copy_in_a_markdown_part_uses_the_code_block(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn copying_a_block_does_not_open_the_link_under_the_button(cx: &mut TestAppContext) {
+    let text = format!("[{}](https://example.org)", "x".repeat(300));
+    let mut t = data("");
+    t.page.items[0] = Item {
+        parts: vec![part(Format::Markdown, &text)],
+        ..call()
+    };
+    let (f, cx) = setup(cx, t);
+    cx.simulate_keystrokes("home enter");
+    f.body(0, &text, cx);
+    let key = Key::Body((ITEM, 0), 0);
+    let start = f.view.read_with(cx, |v, _| v.frame.position(key, 0));
+    let at = point(px(786.), start.y + px(6.));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+    f.view.read_with(cx, |v, _| {
+        assert_eq!(v.hovered, Some(key));
+        assert_eq!(
+            v.copy_link_at(at).unwrap().0.as_str(),
+            "https://example.org"
+        );
+    });
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), text);
+    assert_eq!(cx.opened_url(), None);
+}
+
+#[gpui::test]
 fn horizontal_scroll_reaches_the_end_and_clamps_after_resize_and_replacement(
     cx: &mut TestAppContext,
 ) {
@@ -275,4 +321,245 @@ fn the_middle_button_pastes_what_was_selected_last(cx: &mut TestAppContext) {
     });
     cx.simulate_mouse_up(below, MouseButton::Left, Modifiers::default());
     assert_eq!(primary(cx).unwrap(), "three");
+}
+
+#[gpui::test]
+fn resting_on_a_link_shows_its_destination_only_once(cx: &mut TestAppContext) {
+    let url = "https://example.org/hello?one=two#three";
+    let home = std::env::var("HOME").unwrap();
+    let path = format!("{home}/docs/read.md");
+    let source = format!("[the **site**]({url}) [notes](<{path}>) {url} end");
+    let (f, cx) = setup(cx, ended(&source));
+    let pos = |i| f.view.read_with(cx, |v, _| v.place(ITEM, i));
+    let (first, same, file, bare, off) = (pos(1), pos(5), pos(10), pos(17), pos(16 + url.len()));
+    let over = |cx: &mut VisualTestContext, at| {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let label = "link https://example.org/hello?one=two#three";
+    over(cx, first);
+    advance(160, cx);
+    assert!(cx.debug_bounds(label).is_none());
+    cx.update(|w, _| w.activate_window());
+    over(cx, first);
+    advance(149, cx);
+    assert!(cx.debug_bounds(label).is_none());
+    advance(1, cx);
+    let bounds = cx.debug_bounds(label).unwrap();
+    assert!(bounds.top() > first.y && bounds.left() >= px(8.) && bounds.right() <= px(892.));
+    let notified = Rc::new(std::cell::Cell::new(false));
+    let tell = notified.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&f.view, move |_, _| tell.set(true)));
+    over(cx, same);
+    advance(500, cx);
+    assert!(!notified.get());
+    over(cx, file);
+    let short = "link ~/docs/read.md";
+    assert!(cx.debug_bounds(short).is_some());
+    assert!(cx.debug_bounds(label).is_none());
+    over(cx, bare);
+    advance(200, cx);
+    assert!(cx.debug_bounds(short).is_none());
+    assert!(cx.debug_bounds(label).is_none());
+    over(cx, first);
+    advance(150, cx);
+    assert!(cx.debug_bounds(label).is_some());
+    over(cx, off);
+    assert!(cx.debug_bounds(label).is_none());
+    over(cx, first);
+    advance(150, cx);
+    cx.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(same, MouseButton::Left, Modifiers::none());
+    advance(180, cx);
+    assert!(cx.debug_bounds(label).is_none());
+    cx.simulate_mouse_up(same, MouseButton::Left, Modifiers::none());
+    over(cx, file);
+    advance(150, cx);
+    assert!(cx.debug_bounds(short).is_some());
+    cx.simulate_event(gpui::MouseExitEvent::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(short).is_none());
+    over(cx, file);
+    advance(150, cx);
+    assert!(cx.debug_bounds(short).is_some());
+    cx.simulate_keystrokes("home");
+    assert!(cx.debug_bounds(short).is_none());
+    over(cx, first);
+    advance(150, cx);
+    assert!(cx.debug_bounds(label).is_some());
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(label).is_none());
+}
+
+#[gpui::test]
+fn a_wrapped_link_keeps_its_box_until_the_text_moves(cx: &mut TestAppContext) {
+    let words = "link ".repeat(60);
+    let source = format!(
+        "[{words}end](https://example.org)\n\n{}",
+        "next\n\n".repeat(30)
+    );
+    let (f, cx) = setup(cx, ended(&source));
+    cx.update(|w, _| w.activate_window());
+    cx.simulate_keystrokes("home");
+    let (first, same, last) = f.view.read_with(cx, |v, _| {
+        (
+            v.place(ITEM, 2),
+            v.place(ITEM, 42),
+            v.place(ITEM, words.len() + 1),
+        )
+    });
+    assert!(last.y > first.y && first.y == same.y && same.x > first.x + px(100.));
+    let label = "link https://example.org";
+    cx.simulate_mouse_move(first, None, Modifiers::none());
+    advance(150, cx);
+    let bounds = cx.debug_bounds(label).unwrap();
+    assert!(bounds.top() > last.y + px(16.));
+    let notified = Rc::new(std::cell::Cell::new(false));
+    let tell = notified.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&f.view, move |_, _| tell.set(true)));
+    cx.simulate_mouse_move(same, None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!notified.get());
+    f.view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds(label).unwrap(), bounds);
+    cx.simulate_event(ScrollWheelEvent {
+        position: same,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-4.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let moved = cx.debug_bounds(label).unwrap();
+    assert_eq!(moved.left(), bounds.left());
+    assert_eq!(moved.top(), bounds.top() - px(4.));
+}
+
+#[gpui::test]
+fn the_box_above_a_link_starts_from_its_first_visible_line(cx: &mut TestAppContext) {
+    let label = concat!(
+        "link https://example.org/",
+        "one/two/three/four/five/six/seven/eight/nine/ten/",
+        "one/two/three/four/five/six/seven/eight/nine/ten/",
+        "one/two/three/four/five/six/seven/eight/nine/ten/",
+        "one/two/three/four/five/six/seven/eight/nine/ten/",
+        "one/two/three/four/five/six/seven/eight/nine/ten/",
+    );
+    let word = "W".repeat(44);
+    let url = &label[5..];
+    let source = format!("{}{word} [é{word} {word}]({url})", "earlier\n\n".repeat(20));
+    let (f, cx) = setup(cx, ended(&source));
+    cx.update(|w, _| w.activate_window());
+    let (before, first, last) = f.view.read_with(cx, |v, _| {
+        let at = |i| v.frame.position(Key::Answer(ITEM, 20), i);
+        (
+            at(word.len() + 1),
+            at(word.len() + 3),
+            at(2 * word.len() + 5),
+        )
+    });
+    assert!(
+        before.y < first.y && first.y < last.y,
+        "{before:?} {first:?} {last:?}"
+    );
+    cx.simulate_mouse_move(last, None, Modifiers::none());
+    advance(150, cx);
+    let bounds = cx.debug_bounds(label).unwrap();
+    assert!(
+        bounds.bottom() > before.y && bounds.bottom() < first.y,
+        "{bounds:?} {before:?} {first:?}"
+    );
+}
+
+#[gpui::test]
+fn every_row_of_a_long_message_link_opens_and_copies_the_whole_address(cx: &mut TestAppContext) {
+    let url = format!("https://example.org/{}", "x".repeat(3100));
+    let mut t = ended("");
+    t.page.items[0].content = Content::User(Prompt {
+        text: url.clone(),
+        pictures: vec![],
+    });
+    let (f, cx) = setup(cx, t);
+    cx.simulate_resize(size(px(900.), px(1600.)));
+    cx.run_until_parked();
+    for row in 0..3 {
+        let at = f
+            .view
+            .read_with(cx, |v, _| v.frame.position(Key::Message(ITEM, row), 3));
+        let copy = f.view.read_with(cx, |v, _| v.copy_link_at(at)).unwrap();
+        cx.dispatch_action(copy);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), url);
+        cx.simulate_click(at, Modifiers::none());
+        assert_eq!(cx.opened_url().as_deref(), Some(url.as_str()));
+    }
+}
+
+#[gpui::test]
+fn copy_link_and_click_use_the_letter_under_the_pointer(cx: &mut TestAppContext) {
+    let url = "https://example.org/notes?q=x&y=1#result";
+    let path = format!("{}/file.md", std::env::var("HOME").unwrap());
+    let source = format!("plain [link]({url}) [file](<{path}>) `{url}`");
+    let (f, cx) = setup(cx, ended(&source));
+    cx.update(|w, _| w.activate_window());
+    let action = |at, cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.copy_link_at(at));
+    let pos = |n, cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.place(ITEM, n));
+    assert!(action(pos(1, cx), cx).is_none());
+    for (n, full) in [(6, url), (11, path.as_str()), (17, url)] {
+        let at = pos(n, cx);
+        let copy = action(at, cx).unwrap();
+        assert_eq!(copy.0.as_str(), full);
+        cx.dispatch_action(copy);
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some(full)
+        );
+        cx.simulate_click(at, Modifiers::none());
+        if n == 11 {
+            assert_eq!(f.events.try_recv().unwrap(), path);
+        } else {
+            assert_eq!(cx.opened_url().as_deref(), Some(url));
+        }
+    }
+}
+
+#[gpui::test]
+fn the_empty_end_of_a_wrapped_link_is_plain(cx: &mut TestAppContext) {
+    let word = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+    let source = format!("[{word} {word} {word} {word} {word}](https://example.org)");
+    let (f, cx) = setup(cx, ended(&source));
+    cx.update(|w, _| w.activate_window());
+    let (at, below) = f.view.read_with(cx, |v, _| {
+        (v.place(ITEM, 0), v.place(ITEM, word.len() * 4 + 10))
+    });
+    assert!(below.y > at.y);
+    let blank = at + point(px(695.), px(0.));
+    cx.simulate_mouse_move(blank, None, Modifiers::none());
+    advance(150, cx);
+    f.view.read_with(cx, |v, _| {
+        assert!(v.copy_link_at(blank).is_none());
+        assert!(v.link.is_none());
+    });
+    cx.simulate_click(blank, Modifiers::none());
+    assert_eq!(cx.opened_url(), None);
+}
+
+#[gpui::test]
+fn a_picture_tag_opens_without_an_address_or_copy_link(cx: &mut TestAppContext) {
+    let mut t = ended("");
+    t.page.items[0].content = Content::User(Prompt {
+        text: "[Image #1]".into(),
+        pictures: vec![crate::previews::tests::photo(1)],
+    });
+    let (f, cx) = setup(cx, t);
+    cx.update(|w, _| w.activate_window());
+    let at = f.view.read_with(cx, |v, _| v.place_in_message(ITEM, 2));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    advance(150, cx);
+    f.view.read_with(cx, |v, _| {
+        assert!(v.link.is_some());
+        assert!(v.peek.is_none());
+        assert!(v.copy_link_at(at).is_none());
+    });
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(f.events.try_recv().unwrap(), "photo 0 of 11");
 }

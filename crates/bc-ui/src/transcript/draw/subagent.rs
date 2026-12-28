@@ -18,7 +18,7 @@ impl Draw<'_, '_> {
         let words = div()
             .flex_1()
             .min_w_0()
-            .child(title.child(self.marked(s.title.clone().into(), 0)))
+            .child(title.child(self.marked(s.title.clone().into(), 0, &[])))
             .when(!is_bare(s), |d| {
                 d.child(
                     div()

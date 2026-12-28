@@ -1,4 +1,5 @@
 use super::document::{Checkpoint, Document, Segment, chunks, columns};
+use crate::code::{Language, Reader, Span};
 use crate::format;
 use bc_proto::{Format, Part};
 use gpui::SharedString;
@@ -19,6 +20,7 @@ pub enum Content {
 #[derive(Debug, PartialEq)]
 pub struct Line {
     pub text: SharedString,
+    pub tokens: Box<[Span]>,
     pub kind: Format,
     pub old: Option<u64>,
     pub new: Option<u64>,
@@ -49,6 +51,10 @@ pub struct Body {
 
 impl Body {
     pub fn new(kind: Format, source: String) -> Self {
+        Self::read(kind, source, Language::Plain)
+    }
+
+    pub fn read(kind: Format, source: String, language: Language) -> Self {
         let lines = source.lines().count();
         let mut width = 0;
         let mut numbers = false;
@@ -70,7 +76,7 @@ impl Body {
             }
             markdown(&source)
         } else {
-            text_rows(kind, &source)
+            text_rows(kind, &source, language)
                 .into_iter()
                 .map(|line| {
                     let text = &line.text[usize::from(line.sign.is_some())..];
@@ -168,7 +174,13 @@ fn with_file(mut text: String, part: &Part) -> String {
     text
 }
 
-fn text_rows(kind: Format, source: &str) -> Vec<Line> {
+fn text_rows(kind: Format, source: &str, mut language: Language) -> Vec<Line> {
+    let mut reader = Reader::new(match kind {
+        Format::Command => Language::Shell,
+        Format::Source { .. } => language,
+        _ => Language::Plain,
+    });
+    let mut removed = Reader::default();
     let mut rows = Vec::new();
     let mut hunk = false;
     let mut old = None;
@@ -185,6 +197,8 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
                 (line.strip_prefix("@@")).filter(|rest| rest.is_empty() || rest.starts_with(' '))
             {
                 hunk = true;
+                reader = Reader::new(language);
+                removed = Reader::new(language);
                 let mut words = rest.split_whitespace();
                 let number = |s: &str| s.split(',').next()?.parse::<u64>().ok();
                 old = words.next().and_then(|s| number(s.strip_prefix('-')?));
@@ -193,13 +207,42 @@ fn text_rows(kind: Format, source: &str) -> Vec<Line> {
                 sign = line.chars().next().filter(|c| matches!(c, '+' | '-' | ' '));
             } else {
                 // What stands before the first hunk is about the file and not in it.
+                let name = line.strip_suffix(" (new)").unwrap_or(line);
+                let named = Language::file(name);
+                if named != Language::Plain {
+                    language = named;
+                }
                 kind = Format::Plain;
             }
         }
+        let mut tokens = match sign {
+            Some('-') => removed.line(&line[1..]),
+            Some(' ') => {
+                removed.line(&line[1..]);
+                reader.line(&line[1..])
+            }
+            Some('+') => reader.line(&line[1..]),
+            None if matches!(kind, Format::Command | Format::Source { .. }) => reader.line(line),
+            _ => Box::default(),
+        };
+        if sign.is_some() {
+            for span in &mut tokens {
+                span.after_sign();
+            }
+        }
         let mut emit = |(range, continued): (Range<usize>, bool)| {
+            let tokens = if range.len() == line.len() {
+                std::mem::take(&mut tokens)
+            } else {
+                tokens
+                    .iter()
+                    .filter_map(|span| span.within(&range))
+                    .collect()
+            };
             rows.push(Line {
                 kind,
                 text: line[range].into(),
+                tokens,
                 sign,
                 change: None,
                 continued,

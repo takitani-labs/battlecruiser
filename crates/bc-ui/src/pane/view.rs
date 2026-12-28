@@ -7,7 +7,7 @@ use super::{
 use crate::format::short_path;
 use crate::keys::{self, context};
 use crate::names::logo;
-use crate::theme::{CARD, COLUMN, HEIGHT, Themed as _};
+use crate::theme::{CARD, COLUMN, HEIGHT, Palette, Themed as _};
 use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
 use bc_proto::{Call, Place, ProjectId};
 use gpui::{
@@ -16,6 +16,15 @@ use gpui::{
     Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveUp, Paste};
+
+fn setting_ink(what: Setting, quiet: bool, p: &Palette) -> Option<gpui::Hsla> {
+    match what {
+        _ if quiet => Some(p.text_3),
+        Setting::Model => Some(p.sort),
+        Setting::Effort => Some(p.title),
+        Setting::Account => None,
+    }
+}
 
 impl Pane {
     fn new_thread(&self, id: ProjectId, cx: &Context<Self>) -> Div {
@@ -94,7 +103,9 @@ impl Pane {
             .max_w_full()
             .overflow_hidden()
             .whitespace_nowrap()
-            .when(quiet, |d| d.text_color(cx.palette().text_3))
+            .when_some(setting_ink(what, quiet, cx.palette()), |d, ink| {
+                d.text_color(ink)
+            })
             .when(open, |d| d.bg(cx.palette().selected))
             .on_mouse_down(
                 MouseButton::Left,
@@ -321,5 +332,16 @@ impl Render for Pane {
         })
         .child(self.status.clone())
         .child(self.deck(window, cx))
+    }
+}
+
+#[test]
+fn only_live_model_and_effort_get_their_inks() {
+    use gpui_component::theme::ThemeMode;
+    let p = Palette::new(ThemeMode::Dark);
+    assert_eq!(setting_ink(Setting::Account, false, &p), None);
+    for (what, ink) in [(Setting::Model, p.sort), (Setting::Effort, p.title)] {
+        assert_eq!(setting_ink(what, false, &p), Some(ink));
+        assert_eq!(setting_ink(what, true, &p), Some(p.text_3));
     }
 }

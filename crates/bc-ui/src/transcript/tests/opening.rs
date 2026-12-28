@@ -309,3 +309,76 @@ fn a_reconnection_leaves_an_open_question_in_its_place(cx: &mut TestAppContext) 
     f.body(0, &choices.replacen("[ ]", "[x]", 1), cx);
     assert_eq!(f.top(cx), place);
 }
+
+#[gpui::test]
+fn an_open_call_reads_the_last_word_of_its_label(cx: &mut TestAppContext) {
+    use crate::code::Token;
+    use crate::transcript::body::Content as BodyContent;
+
+    for (kind, label, format, source, want) in [
+        (
+            ToolKind::Read,
+            "Read retry.py",
+            Format::Source { from: 2 },
+            "def retry():",
+            Some(Token::Word),
+        ),
+        (
+            ToolKind::Read,
+            "Read src/my a,b.rs",
+            Format::Source { from: 1 },
+            "fn retry() {}",
+            Some(Token::Word),
+        ),
+        (
+            ToolKind::Edit,
+            "Edit importer.rs",
+            Format::Diff,
+            "@@\n+fn go() {}",
+            Some(Token::Word),
+        ),
+        (
+            ToolKind::Command,
+            "Run",
+            Format::Command,
+            "git status -s",
+            Some(Token::Call),
+        ),
+        (
+            ToolKind::Command,
+            "Run",
+            Format::Output,
+            "git status -s",
+            None,
+        ),
+    ] {
+        let mut t = data("");
+        let mut item = call();
+        let Content::Tool(tool) = &mut item.content else {
+            panic!()
+        };
+        tool.kind = kind;
+        tool.label = label.into();
+        item.parts = vec![part(format, source)];
+        t.page.items[0] = item;
+        let (f, cx) = setup(cx, t);
+        cx.simulate_keystrokes("home enter");
+        f.body(0, source, cx);
+        f.view.read_with(cx, |v, _| {
+            let text = v
+                .rows
+                .iter()
+                .rev()
+                .find_map(|row| {
+                    if let Kind::Part { content, .. } = &row.kind
+                        && let BodyContent::Text(line) = content.as_ref()
+                    {
+                        return Some(line);
+                    }
+                    None
+                })
+                .unwrap();
+            assert_eq!(text.tokens.first().map(|s| s.token), want, "{label}");
+        });
+    }
+}

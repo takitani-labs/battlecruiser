@@ -278,7 +278,9 @@ impl List {
         let printed = printed.and_then(|output| output.printed.as_deref());
         let line = printed.unwrap_or(&s.line);
         let account = s.account.and_then(|id| self.store.read(cx).account(id));
-        let command = div().ml(px(8.)).children(typed(s).map(str::to_owned));
+        let command = div()
+            .ml(px(8.))
+            .children(typed(s).map(|text| crate::transcript::command(text.into(), p)));
         // The subagent that left it running has its place in the other list.
         let by = s.parent.filter(|_| s.work.is_some());
         let by = by.and_then(|id| Subagent::find(&self.all, id)).map(|by| {
@@ -313,7 +315,7 @@ impl List {
                     .flex()
                     .items_center()
                     .child(icon(picture(s, account), 16., p.text_3).mr(px(8.)))
-                    .child(div().cut().t13().medium().child(s.title.clone()))
+                    .child(div().cut().t13().medium().child(super::title(s, cx)))
                     .child(command.flex_1().cut().mono().text_color(p.text_3))
                     .children(state(s, now, cx)),
             )

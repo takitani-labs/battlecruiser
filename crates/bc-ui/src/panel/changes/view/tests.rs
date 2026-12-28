@@ -124,7 +124,7 @@ fn what_is_cut_or_empty_is_said(cx: &mut gpui::TestAppContext) {
             file: None,
             picture: None,
         };
-        let diff = cx.new(|_| Diff::new(Lines::read(String::new())));
+        let diff = cx.new(|_| Diff::new(Lines::read(String::new(), Default::default())));
         super::notes(&Open {
             file: file(kind, "a"),
             gone: false,

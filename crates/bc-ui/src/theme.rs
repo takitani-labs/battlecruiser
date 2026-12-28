@@ -77,10 +77,24 @@ pub struct Palette {
     pub sidebar: Hsla,
     /// Under the conversation.
     pub display: Hsla,
-    /// What lies deeper than the text around it: code, output, a key cap.
+    /// Behind a block of code, output or a key cap.
     pub well: Hsla,
-    /// Behind code within a sentence.
-    pub code: Hsla,
+    /// Links, calls, programs and keys.
+    pub link: Hsla,
+    /// Inline code, paths and strings.
+    pub name: Hsla,
+    /// Strong words, numbers, constants and shell variables.
+    pub strong: Hsla,
+    /// Headings, keywords, the command prompt and effort.
+    pub title: Hsla,
+    /// List marks, shell operators and the branch.
+    pub point: Hsla,
+    /// Types, attributes and the model.
+    pub sort: Hsla,
+    /// Options of a command.
+    pub option: Hsla,
+    /// Behind a message from the person.
+    pub mine: Hsla,
     /// A card in the conversation.
     pub panel: Hsla,
     /// What floats: the composer, popovers, dialogs.
@@ -141,25 +155,32 @@ impl Palette {
         let dark = mode.is_dark();
         let pair = |night, day| Hsla::from(rgb(if dark { night } else { day }));
         let focus = pair(0x7aa2f7, 0x185cd5);
-        let text_3 = pair(0xa1a7ba, 0x606060);
+        let text_3 = pair(0x9ca3b9, 0x5c5c5c);
         let green = pair(0x70d7ac, 0x076945);
         let red = pair(0xff908b, 0xae2927);
         Self {
-            sidebar: pair(0x101116, 0xf8f8f8),
-            display: pair(0x191b22, 0xffffff),
-            well: pair(0x111218, 0xf6f6f6),
-            code: pair(0x282b36, 0xececec),
-            panel: pair(0x23252f, 0xeeeeee),
-            raised: pair(0x23252f, 0xffffff),
-            fill: pair(0x2e313d, 0xe6e6e6),
-            fill_hover: pair(0x3a3e4c, 0xdadada),
-            selected: pair(0x222c45, 0xe2edff),
-            line: pair(0x363944, 0xdedede),
-            edge: pair(0x83889a, 0x808080),
-            thumb: pair(0x6b7082, 0x888888),
+            sidebar: pair(0x08090d, 0xf8f8f8),
+            display: pair(0x0d0e13, 0xffffff),
+            well: pair(0x14161d, 0xf6f6f6),
+            link: pair(0x7aa2f7, 0x1550b8),
+            name: pair(0xa3d78f, 0x2c651d),
+            strong: pair(0xffbe98, 0x8f3f0c),
+            title: pair(0xc8a9ff, 0x6a3bb0),
+            point: pair(0x6fd3c3, 0x0a635b),
+            sort: pair(0xe8cf85, 0x6a5200),
+            option: pair(0xeaa4cf, 0x9c3056),
+            mine: pair(0x15203c, 0xe8f0ff),
+            panel: pair(0x1a1c25, 0xeeeeee),
+            raised: pair(0x1a1c25, 0xffffff),
+            fill: pair(0x252833, 0xe6e6e6),
+            fill_hover: pair(0x31343f, 0xdadada),
+            selected: pair(0x1a2645, 0xe2edff),
+            line: pair(0x292c37, 0xdedede),
+            edge: pair(0x7d8296, 0x808080),
+            thumb: pair(0x686e83, 0x888888),
             scrim: pair(0x07080c, 0x000000).opacity(if dark { 0.60 } else { 0.30 }),
-            text: pair(0xedeef4, 0x191919),
-            text_2: pair(0xb8bdcc, 0x505050),
+            text: pair(0xdde2f1, 0x191919),
+            text_2: pair(0xaeb5ca, 0x505050),
             text_3,
             focus,
             primary: pair(0x3a70e2, 0x205fd7),
@@ -167,8 +188,8 @@ impl Palette {
             primary_press: pair(0x2b59bd, 0x1a4eb0),
             on_primary: rgb(0xffffff).into(),
             on_primary_2: pair(0xccd9f8, 0xb4c8f0),
-            selection: pair(0x203876, 0xc5ddff),
-            found: pair(0x453a12, 0xffdd55),
+            selection: pair(0x1c3064, 0xc5ddff),
+            found: pair(0x443912, 0xffdd55),
             found_here: pair(0x7a4a08, 0xffb84d),
             ask: pair(0xf1bd61, 0x885100),
             working: pair(0x7dcfff, 0x0b6280),
@@ -176,13 +197,13 @@ impl Palette {
             done: green,
             limit: pair(0xc6afff, 0x6741a6),
             fault: red,
-            fault_ground: pair(0x38212c, 0xffedec),
+            fault_ground: pair(0x301b25, 0xffedec),
             add: green,
-            add_ground: pair(0x15332e, 0xe1f6eb),
-            add_word: pair(0x225044, 0xb7e9cd),
+            add_ground: pair(0x0f2a24, 0xe1f6eb),
+            add_word: pair(0x163f37, 0xb7e9cd),
             del: red,
-            del_ground: pair(0x40232e, 0xffedec),
-            del_word: pair(0x612a39, 0xffc9c6),
+            del_ground: pair(0x351c26, 0xffedec),
+            del_word: pair(0x552338, 0xffc9c6),
             scan: rgb(0x000000).into(),
             scan_ground: rgb(0xffffff).into(),
             projects: [
@@ -215,7 +236,7 @@ impl Palette {
             ],
             // Black and white can both be read on the six in the middle.
             grounds: [
-                pair(0x111218, 0x191919),
+                pair(0x08090d, 0x191919),
                 pair(0xc7403d, 0xc7403d),
                 pair(0x1f8056, 0x1f8056),
                 pair(0x946410, 0x946410),
@@ -232,6 +253,22 @@ impl Palette {
                 pair(0x127a94, 0x127a94),
                 pair(0xffffff, 0xffffff),
             ],
+        }
+    }
+
+    pub(crate) fn ink(&self, token: crate::code::Token) -> Hsla {
+        use crate::code::Token::*;
+        match token {
+            Comment => self.text_3,
+            Text => self.name,
+            Word => self.title,
+            Number => self.strong,
+            Call => self.link,
+            Type => self.sort,
+            Option => self.option,
+            Sign => self.point,
+            Added => self.add,
+            Removed => self.del,
         }
     }
 
@@ -317,11 +354,48 @@ mod tests {
     }
 
     #[test]
+    fn code_uses_the_same_inks_as_prose() {
+        use crate::code::Token::*;
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::new(mode);
+            let inks = [
+                Comment, Text, Word, Number, Call, Type, Option, Sign, Added, Removed,
+            ]
+            .map(|token| p.ink(token));
+            assert_eq!(
+                inks,
+                [
+                    p.text_3, p.name, p.title, p.strong, p.link, p.sort, p.option, p.point, p.add,
+                    p.del
+                ]
+            );
+        }
+    }
+
+    fn inks(p: &Palette) -> [Hsla; 7] {
+        [p.link, p.name, p.strong, p.title, p.point, p.sort, p.option]
+    }
+
+    #[test]
+    fn each_ink_has_its_own_hue() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::new(mode);
+            let inks = inks(&p);
+            for (i, a) in inks.iter().enumerate() {
+                for b in inks[..i].iter().chain([&p.fault]) {
+                    let turn = (a.h - b.h).abs();
+                    assert!(turn.min(1. - turn) * 360. > 15., "{a:?} and {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn contrast_in_both_modes() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = Palette::new(mode);
             let grounds = [
-                p.sidebar, p.display, p.well, p.code, p.panel, p.raised, p.fill, p.selected,
+                p.sidebar, p.display, p.well, p.panel, p.raised, p.fill, p.selected,
             ];
             // The states are words too, not only marks.
             let states = [p.ask, p.working, p.background, p.done, p.limit, p.fault];
@@ -351,25 +425,35 @@ mod tests {
                 }
                 check(p.text, word, 4.5);
             }
-            for text in [p.text, p.text_2, p.text_3] {
-                check(text, p.selection, 4.5);
+            for ground in grounds.into_iter().chain([
+                p.fill_hover,
+                p.mine,
+                p.fault_ground,
+                p.add_ground,
+                p.add_word,
+                p.del_ground,
+                p.del_word,
+                p.selection,
+                p.found,
+            ]) {
+                for ink in inks(&p).into_iter().chain([p.text, p.text_2, p.text_3]) {
+                    check(ink, ground, 4.5);
+                }
             }
             for ground in [
                 p.display,
                 p.well,
                 p.panel,
                 p.raised,
+                p.mine,
                 p.add_ground,
                 p.del_ground,
             ] {
                 check(p.selection, ground, 1.15);
             }
-            for text in [p.text, p.text_2, p.text_3] {
-                check(text, p.found, 4.5);
-            }
             check(p.text, p.found_here, 4.5);
             check(p.found, p.found_here, 1.25);
-            for ground in [p.display, p.well, p.panel, p.raised] {
+            for ground in [p.display, p.well, p.panel, p.raised, p.mine] {
                 check(p.found, ground, 1.15);
                 check(p.found_here, ground, 1.4);
             }
@@ -381,7 +465,9 @@ mod tests {
                 check(p.primary, ground, 3.);
             }
             for (ink, ground) in p.projects {
-                check(ink, ground, 4.5);
+                for surface in [ground, p.sidebar, p.display, p.panel, p.selected, p.fill] {
+                    check(ink, surface, 4.5);
+                }
             }
             for ink in p.inks {
                 check(ink, p.display, 4.5);
@@ -402,11 +488,16 @@ mod tests {
                 format!("#{r:02x}{g:02x}{b:02x}")
             })
         };
-        let all: [(&str, Of); 25] = [
+        let all: [(&str, Of); 30] = [
             ("sidebar", |p| p.sidebar),
             ("display", |p| p.display),
             ("well", |p| p.well),
-            ("code", |p| p.code),
+            ("link", |p| p.link),
+            ("name", |p| p.name),
+            ("strong", |p| p.strong),
+            ("title", |p| p.title),
+            ("point", |p| p.point),
+            ("mine", |p| p.mine),
             ("panel", |p| p.panel),
             ("raised", |p| p.raised),
             ("fill", |p| p.fill),
@@ -434,6 +525,7 @@ mod tests {
             let line = format!("--{name}: light-dark({day}, {night});");
             assert!(page.contains(&line), "{line}");
         }
+        assert!(!page.contains("--code"));
         assert_eq!(page.matches("light-dark(").count(), all.len() - 1);
     }
 

@@ -4,6 +4,7 @@ pub mod assets;
 pub mod bench;
 pub mod builds;
 pub mod clipboard;
+mod code;
 mod format;
 mod keys;
 pub mod link;

@@ -77,7 +77,7 @@ fn nested_blocks_and_inlines() {
         [
             Block::Paragraph(_),
             Block::Quote(_),
-            Block::Code(_),
+            Block::Code(..),
             Block::Table(..)
         ]
     ));
@@ -130,6 +130,7 @@ fn links_have_safe_schemes_and_balanced_trailing_parentheses() {
             "http://c/d(e)",
             "https://d",
             "https://e",
+            "https://no",
             "mailto:a@b"
         ]
     );
@@ -177,8 +178,32 @@ fn a_document_is_a_link_also_in_code_and_under_other_words() {
             ("docs/plan.md", file("docs/plan.md"), true, false),
             ("a.md", file("a.md"), false, true),
             ("the b", file("sub/b.md"), false, false),
+            (
+                "https://c.org/c.md",
+                Link::Web("https://c.org/c.md".into()),
+                false,
+                true
+            ),
             ("d.md", file("d.md"), false, false),
             ("https://e.org/e.md", file("f.md"), false, false),
+        ]
+    );
+}
+
+#[test]
+fn a_file_name_can_cross_the_edge_of_inline_code() {
+    let doc = Document::file("`<repo>`/README.md `docs`/plan.md `cat docs/plan.md`");
+    let text = &doc.rows[0].text;
+    let files = text.spans.iter().filter_map(|(range, style)| {
+        Some((&text.text[range.clone()], style.link.as_ref()?, style.code))
+    });
+    let plan = Link::File("docs/plan.md".into());
+    assert_eq!(
+        files.collect::<Vec<_>>(),
+        [
+            ("docs", &plan, true),
+            ("/plan.md", &plan, false),
+            ("docs/plan.md", &plan, true)
         ]
     );
 }
@@ -187,6 +212,7 @@ fn a_document_is_a_link_also_in_code_and_under_other_words() {
 fn every_prefix_can_be_extended() {
     for source in [
         RICH,
+        "hello\n\n```rust,ignore\n/*\n */ fn hello() {}\n```\n\nlast",
         "one\r\rtwo\r\rthree\r\nfour\r\r\nlast",
         "α\n\nβ\n\n一\n\nmore\n===\n\n    indented\n\n    again\n\nend\n",
         "intro\n\n[a][b]\n\nmore\n\nlast\n\n[b]: https://a\n\n[a][b]",
@@ -249,4 +275,64 @@ fn restarts_near_the_end_and_bounds_hostile_input() {
         doc.rows.iter().map(|r| r.text.text.len()).sum::<usize>(),
         text.len()
     );
+}
+
+#[test]
+fn only_known_fences_colour_code_in_answers_and_files() {
+    use crate::code::Token::{Comment, Text, Word};
+    for (tag, source, expected) in [
+        ("rust", "/* x\n y */", vec![Comment, Comment]),
+        ("rust,ignore", "let x", vec![Word]),
+        ("src/main.rs", "let x", vec![Word]),
+        ("python", "\"\"\"hello\n42\"\"\"", vec![Text, Text]),
+        ("", "let x", vec![]),
+        ("unknown", "let x", vec![]),
+    ] {
+        let source = format!("```{tag}\n{source}\n```");
+        for doc in [
+            Document::parse(&source, Checkpoint::default()),
+            Document::file(&source),
+        ] {
+            let mut actual = vec![];
+            for row in doc.rows {
+                let Shape::Code { tokens, .. } = &row.shape else {
+                    panic!("{row:?}")
+                };
+                assert!(row.text.spans.is_empty());
+                actual.extend(tokens.iter().map(|s| s.token));
+            }
+            assert_eq!(actual, expected, "{tag}");
+        }
+    }
+    let doc = Document::file("---\nkey: true\n---\n\n    fn code()\n");
+    assert_eq!(doc.rows.len(), 2);
+    for row in doc.rows {
+        assert!(matches!(&row.shape, Shape::Code { tokens, .. } if tokens.is_empty()));
+    }
+}
+
+#[test]
+fn an_address_in_code_stays_within_its_piece() {
+    let doc = Document::file("https://a`https://b`c [`https://d`](https://elsewhere)");
+    let rich = &doc.rows[0].text;
+    let found = rich
+        .spans
+        .iter()
+        .filter_map(|(r, s)| Some((&rich.text[r.clone()], web(s)?, s.code)));
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [
+            ("https://a", "https://a", false),
+            ("https://b", "https://b", true),
+            ("https://d", "https://elsewhere", true)
+        ]
+    );
+    let url = format!("https://example.com/{}", "a".repeat(3000));
+    let doc = Document::file(&url);
+    assert!(doc.rows.len() > 1);
+    for row in doc.rows {
+        let style = &row.text.spans[0].1;
+        assert!(style.literal);
+        assert_eq!(web(style), Some(url.as_str()));
+    }
 }

@@ -1,3 +1,4 @@
+use super::text::shell;
 use super::{Draw, Key, Kind, now};
 use crate::format::{age, call_time, count};
 use crate::marks::{Mark, mark};
@@ -5,9 +6,22 @@ use crate::theme::{CONTROL, Palette, Type as _};
 use crate::widgets::icon;
 use bc_proto::{Status, Tool, ToolKind};
 use gpui::{
-    Div, InteractiveElement as _, ParentElement as _, SharedString,
+    Div, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
+
+fn symbol(kind: ToolKind, p: &Palette) -> (&'static str, Hsla) {
+    match kind {
+        ToolKind::Command => ("icons/square-terminal.svg", p.title),
+        ToolKind::Read => ("icons/file.svg", p.link),
+        ToolKind::Edit => ("bc/compose.svg", p.strong),
+        ToolKind::Search => ("icons/search.svg", p.point),
+        ToolKind::Fetch => ("icons/globe.svg", p.point),
+        ToolKind::Agent => ("bc/branches.svg", p.text_2),
+        ToolKind::Question => ("bc/question.svg", p.ask),
+        ToolKind::Other => ("icons/settings-2.svg", p.text_2),
+    }
+}
 
 impl Draw<'_, '_> {
     pub(super) fn call(&self) -> Div {
@@ -23,7 +37,8 @@ impl Draw<'_, '_> {
             .text_color(p.text_3);
         let mut sign = None;
         let mut failures = 0;
-        let (label, detail, path) = match &self.row.kind {
+        let mut tokens = Box::default();
+        let (label, detail, path, ink) = match &self.row.kind {
             Kind::Fold {
                 label,
                 detail,
@@ -34,6 +49,7 @@ impl Draw<'_, '_> {
                     label.clone(),
                     detail.clone(),
                     "icons/gallery-vertical-end.svg",
+                    p.text_3,
                 )
             }
             Kind::Call {
@@ -44,16 +60,7 @@ impl Draw<'_, '_> {
                 ended,
                 ..
             } => {
-                let path = match tool.kind {
-                    ToolKind::Command => "icons/square-terminal.svg",
-                    ToolKind::Read => "icons/file.svg",
-                    ToolKind::Edit => "bc/compose.svg",
-                    ToolKind::Search => "icons/search.svg",
-                    ToolKind::Fetch => "icons/globe.svg",
-                    ToolKind::Agent => "bc/branches.svg",
-                    ToolKind::Question => "bc/question.svg",
-                    ToolKind::Other => "icons/settings-2.svg",
-                };
+                let (path, ink) = symbol(tool.kind, p);
                 let failed = *status == Status::Failed;
                 let running_call = *status == Status::Running;
                 let left = running_call && self.view.left_running(key, self.cx);
@@ -89,7 +96,10 @@ impl Draw<'_, '_> {
                     right = right.children(call_time(*at, *ended, now(), running_call));
                 }
                 let [label, detail] = line(tool);
-                (label, detail, path)
+                if tool.kind == ToolKind::Command {
+                    tokens = shell(&detail);
+                }
+                (label, detail, path, if failed { p.fault } else { ink })
             }
             _ => return div(),
         };
@@ -100,7 +110,6 @@ impl Draw<'_, '_> {
         };
         let peeks = matches!(&self.row.kind, Kind::Call { looks, .. } if !looks.is_empty());
         let failed = sign == Some(Mark::Failed);
-        let ink = if failed { p.fault } else { p.text_2 };
         let group = matches!(key, Key::Group(_));
         let counted = failures > 0 && !group;
         let failures = || {
@@ -136,7 +145,7 @@ impl Draw<'_, '_> {
                         .cut()
                         .medium()
                         .when(failed, |d| d.text_color(p.text))
-                        .child(self.marked(label.clone(), 0)),
+                        .child(self.marked(label.clone(), 0, &[])),
                 )
                 .when(group, |d| d.children(failures()))
                 .child(
@@ -149,7 +158,7 @@ impl Draw<'_, '_> {
                         })
                         .when(matches!(self.row.kind, Kind::Call { .. }), |d| d.mono())
                         .text_color(p.text_3)
-                        .child(self.marked(detail, label.len() + 1)),
+                        .child(self.marked(detail, label.len() + 1, &tokens)),
                 )
                 .when(!group, |d| d.children(failures()))
                 .child(right.ml_auto().items_center())
@@ -182,5 +191,22 @@ fn short(s: &str) -> SharedString {
         format!("{first}...").into()
     } else {
         first.into()
+    }
+}
+
+#[test]
+fn call_icons_follow_the_kind_of_work() {
+    use gpui_component::theme::ThemeMode;
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let p = Palette::new(mode);
+        use ToolKind::*;
+        let inks =
+            [Command, Read, Edit, Search, Fetch, Question, Agent, Other].map(|k| symbol(k, &p).1);
+        assert_eq!(
+            inks,
+            [
+                p.title, p.link, p.strong, p.point, p.point, p.ask, p.text_2, p.text_2
+            ]
+        );
     }
 }

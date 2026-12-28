@@ -1,10 +1,12 @@
-//! The pictures of a closed call: beside the pointer that rests on it, or below it while the keyboard is on it.
+//! Links under the pointer and pictures of closed calls.
 
 use super::Transcript;
 use super::draw::room;
+use super::links::Link;
 use super::rows::{Key, Kind};
 use crate::format::count;
 use crate::previews::{View, words};
+use crate::theme::{ADVANCE, LINE};
 use crate::widgets::{Type as _, floating};
 use gpui::{
     App, Bounds, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
@@ -31,6 +33,7 @@ enum By {
     /// Where it came onto the row.
     Pointer(Point<Pixels>),
     Keyboard(Bounds<Pixels>),
+    Address(usize, Bounds<Pixels>),
 }
 
 impl By {
@@ -43,10 +46,15 @@ impl By {
                 let x = if right <= end.width { right } else { left };
                 (x, at.y - of.height / 2.)
             }
-            Self::Keyboard(row) => {
+            Self::Address(_, row) | Self::Keyboard(row) => {
                 let (below, above) = (row.bottom() + px(4.), row.top() - px(4.) - of.height);
                 let y = if below <= end.height { below } else { above };
-                (row.left() + px(40.), y)
+                let x = if matches!(self, Self::Keyboard(_)) {
+                    row.left() + px(40.)
+                } else {
+                    row.left()
+                };
+                (x, y)
             }
         };
         point(x.min(end.width).max(MARGIN), y.min(end.height).max(MARGIN))
@@ -56,6 +64,9 @@ impl By {
 impl Transcript {
     /// The row to show something of.
     fn rested_on(&self, window: &Window) -> Option<(Key, By)> {
+        if let Some(hit) = &self.link {
+            return Some((hit.key, By::Address(hit.start, hit.lines?)));
+        }
         let keyboard = window.last_input_was_keyboard();
         let key = match keyboard {
             true => self.cursor.filter(|_| self.focus.is_focused(window))?,
@@ -80,10 +91,13 @@ impl Transcript {
         let next = self.rested_on(window);
         if let (Some(peek), Some((key, by))) = (&mut self.peek, next)
             && peek.key == key
+            && !matches!((peek.by, by), (By::Address(i, _), By::Address(j, _)) if i != j)
         {
-            if matches!(by, By::Keyboard(_)) && peek.by != by {
+            if !matches!(by, By::Pointer(_)) && peek.by != by {
                 peek.by = by;
-                cx.notify();
+                if peek.shown {
+                    cx.notify();
+                }
             }
             return;
         }
@@ -111,6 +125,32 @@ impl Transcript {
 
     pub(super) fn peeked(&self, window: &Window, cx: &App) -> Option<impl IntoElement> {
         let peek = self.peek.as_ref().filter(|peek| peek.shown)?;
+        if let By::Address(_, line) = peek.by {
+            let hit = self.link.as_ref()?;
+            let address = match &hit.link {
+                Link::Web(url) => url.clone(),
+                Link::File(path) => crate::format::short_path(path).into(),
+                Link::Picture(_) => return None,
+            };
+            let window_size = window.viewport_size();
+            let width = (window_size.width - MARGIN * 2.).min(px(480.));
+            let room = ((width - px(10.)) / px(ADVANCE)) as usize;
+            let height = line.top().max(window_size.height - line.bottom()) - MARGIN - px(14.);
+            let rows = (height / px(LINE)) as usize;
+            let (label, columns, lines) = wrap(&address, room.max(1), rows.max(1));
+            let all = size(
+                px(columns as f32 * ADVANCE + 10.),
+                px(lines as f32 * LINE + 10.),
+            );
+            let at = peek.by.place(all, window_size);
+            let content = div()
+                .debug_selector(|| format!("link {address}"))
+                .mono()
+                .max_w(width - px(10.))
+                .whitespace_nowrap()
+                .child(label);
+            return Some(floating(at, content, cx));
+        }
         let row = &self.rows[self.index(peek.key)?];
         let Kind::Call { looks, .. } = &row.kind else {
             return None;
@@ -141,4 +181,87 @@ impl Transcript {
         let content = div().debug_selector(|| "peek".into()).child(picture);
         Some(floating(at, content.children(more), cx))
     }
+}
+
+fn wrap(address: &str, room: usize, rows: usize) -> (String, usize, usize) {
+    use unicode_width::UnicodeWidthChar as _;
+    let mut label = String::new();
+    let (mut column, mut widest, mut lines) = (0, 0, 1);
+    let total = address.chars().count();
+    let mut shown = 0;
+    for c in address.chars().take(1000) {
+        let width = c.width().unwrap_or(0);
+        if column > 0 && column + width > room {
+            if lines == rows {
+                break;
+            }
+            label.push('\n');
+            lines += 1;
+            column = 0;
+        }
+        label.push(c);
+        shown += 1;
+        column += width;
+        widest = widest.max(column);
+    }
+    if shown < total {
+        if lines < rows {
+            label.push('\n');
+            lines += 1;
+            column = 0;
+        }
+        // On a small window the line under the pointer can leave less room than 1,000 characters need.
+        loop {
+            let n = total - shown;
+            let more = if n == 1 {
+                "... (1 more character)".to_owned()
+            } else {
+                format!("... ({n} more characters)")
+            };
+            if column + more.len() <= room || column == 0 {
+                widest = widest.max(column + more.len());
+                label.push_str(&more);
+                break;
+            }
+            let Some(last) = label.pop() else { break };
+            column -= last.width().unwrap_or(0);
+            shown -= 1;
+        }
+    }
+    (label, widest, lines)
+}
+
+#[test]
+fn long_destinations_wrap_and_count_the_omitted_characters() {
+    let address = "界ab".repeat(400);
+    let (label, width, lines) = wrap(&address, 65, 40);
+    assert!(width <= 65 && lines > 1);
+    assert_eq!(label.lines().count(), lines);
+    let shown = address.chars().take(1000).collect::<String>();
+    assert_eq!(
+        label.replace('\n', ""),
+        format!("{shown}... (200 more characters)")
+    );
+}
+
+#[test]
+fn the_box_fits_above_or_below_all_visible_lines_and_stays_inside_the_edges() {
+    let window = size(px(500.), px(400.));
+    let of = size(px(478.), px(100.));
+    for y in [10., 240.] {
+        let line = Bounds::new(point(px(499.), px(y)), size(px(0.), px(96.)));
+        let at = By::Address(0, line).place(of, window);
+        let b = Bounds::new(at, of);
+        assert!(b.left() >= MARGIN && b.right() <= window.width - MARGIN);
+        assert!(b.top() >= MARGIN && b.bottom() <= window.height - MARGIN);
+        if y < 50. {
+            assert_eq!(b.top(), line.bottom() + px(4.));
+        } else {
+            assert_eq!(b.bottom(), line.top() - px(4.));
+        }
+    }
+    let (label, width, lines) = wrap(&"x".repeat(1000), 60, 6);
+    assert!(width <= 60 && lines <= 6);
+    let shown = label.matches('x').count();
+    assert!(label.ends_with(&format!("({} more characters)", 1000 - shown)));
 }

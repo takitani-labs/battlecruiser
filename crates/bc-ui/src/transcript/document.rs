@@ -1,4 +1,5 @@
 use super::markdown::{self, Block, Rich};
+use crate::code::{Reader, Span};
 use gpui::SharedString;
 use pulldown_cmark::Alignment;
 use std::ops::Range;
@@ -22,6 +23,7 @@ pub enum Shape {
     Prose(u8),
     Code {
         source: Option<SharedString>,
+        tokens: Box<[Span]>,
         columns: usize,
     },
     Table {
@@ -197,7 +199,8 @@ impl Layout {
                     out.push(Arc::new(line));
                 }
             }
-            Block::Code(source) => {
+            Block::Code(source, language) => {
+                let mut reader = Reader::new(language);
                 let columns = source
                     .lines()
                     .flat_map(columns)
@@ -207,6 +210,7 @@ impl Layout {
                 let code = source.strip_suffix('\n').unwrap_or(&source);
                 for (i, line) in code.split('\n').enumerate() {
                     let shape = Shape::Code {
+                        tokens: reader.line(line),
                         source: (i == 0).then(|| source.clone()),
                         columns,
                     };

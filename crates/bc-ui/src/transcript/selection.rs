@@ -1,7 +1,8 @@
 use super::links::Link;
+use super::markdown::{Rich, Style};
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent};
-use crate::keys::CopyText;
+use crate::keys::{CopyLink, CopyText};
 use crate::widgets::open_menu;
 use gpui::{
     Bounds, ClipboardItem, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement,
@@ -22,8 +23,23 @@ pub(super) struct Frame {
     clear: Cell<Option<HitboxId>>,
 }
 
+pub(super) struct LinkHit {
+    pub key: Key,
+    pub start: usize,
+    pub link: Link,
+    pub lines: Option<Bounds<Pixels>>,
+}
+
+impl LinkHit {
+    fn identity(&self) -> (Key, usize, &Link, bool) {
+        (self.key, self.start, &self.link, self.lines.is_some())
+    }
+}
+
 struct Hit {
     key: Key,
+    row: usize,
+    clip: Bounds<Pixels>,
     base: usize,
     layout: TextLayout,
 }
@@ -48,6 +64,7 @@ impl Frame {
     pub fn register(
         self: &Rc<Self>,
         key: Key,
+        row: usize,
         base: usize,
         layout: TextLayout,
     ) -> impl IntoElement + use<> {
@@ -55,7 +72,15 @@ impl Frame {
         // Only painted text has a layout. The list also requests rows just to measure them.
         canvas(
             |_, _, _| {},
-            move |_, _, _, _| frame.hits.borrow_mut().push(Hit { key, base, layout }),
+            move |_, _, window, _| {
+                frame.hits.borrow_mut().push(Hit {
+                    key,
+                    row,
+                    clip: window.content_mask().bounds,
+                    base,
+                    layout,
+                })
+            },
         )
         .absolute()
         .inset_0()
@@ -92,13 +117,14 @@ pub(super) struct Selection {
     ends: Option<(Anchor, Anchor)>,
     range: Option<Range<(usize, usize)>>,
     dragging: Option<Point<Pixels>>,
-    pressed_text: bool,
+    pressed_link: Option<Link>,
     scroll: Option<Task<()>>,
 }
 
 impl Selection {
     pub fn release(&mut self) {
         self.dragging = None;
+        self.pressed_link = None;
         self.scroll = None;
     }
 
@@ -190,15 +216,32 @@ impl Selection {
     }
 }
 
+fn touching(text: &Rich, i: usize, same: impl Fn(&Style) -> bool) -> Range<usize> {
+    let mut whole = text.spans[i].0.clone();
+    for (r, s) in text.spans[..i].iter().rev() {
+        if r.end != whole.start || !same(s) {
+            break;
+        }
+        whole.start = r.start;
+    }
+    for (r, s) in &text.spans[i + 1..] {
+        if r.start != whole.end || !same(s) {
+            break;
+        }
+        whole.end = r.end;
+    }
+    whole
+}
+
 fn extent(row: &Row, offset: usize, line: bool) -> Range<usize> {
     if !line
         && let Some(text) = row.rich()
-        && let Some((range, _)) = text
+        && let Some(i) = text
             .spans
             .iter()
-            .find(|(r, s)| s.code && r.contains(&offset))
+            .position(|(r, s)| s.code && r.contains(&offset))
     {
-        return range.clone();
+        return touching(text, i, |s| s.code);
     }
     word(row.text(), offset, line)
 }
@@ -237,6 +280,59 @@ impl Transcript {
         }
     }
 
+    fn link_at(&self, point: Point<Pixels>) -> Option<LinkHit> {
+        let hits = self.frame.hits.borrow();
+        let hit = hits
+            .iter()
+            .find(|hit| hit.clip.contains(&point) && hit.layout.bounds().contains(&point))?;
+        // An Err still has an index for selection, even beyond the end of a wrapped line.
+        let index = hit.layout.index_for_position(point).ok()?;
+        let row = self.rows.get(hit.row).filter(|row| row.key == hit.key)?;
+        let text = row.rich()?;
+        let at = hit.base + index;
+        let i = text.spans.partition_point(|(r, _)| r.end <= at);
+        let (range, style) = text.spans.get(i)?;
+        let link = style.link.as_ref().filter(|_| range.contains(&at))?;
+        let whole = touching(text, i, |s| s.link.as_ref() == Some(link));
+        let bare = style.literal
+            || match link {
+                Link::Web(address) | Link::File(address) => {
+                    text.text.get(whole.clone()) == Some(address.as_str())
+                }
+                Link::Picture(_) => true,
+            };
+        let lines = if bare {
+            None
+        } else {
+            // At a soft wrap GPUI places the index at the end of the preceding line.
+            let first = text.text.ceil_char_boundary(whole.start + 1);
+            let top = hit
+                .layout
+                .position_for_index(first - hit.base)?
+                .y
+                .max(hit.clip.top());
+            let last = hit.layout.position_for_index(whole.end - hit.base)?.y;
+            let bottom = (last + hit.layout.line_height()).min(hit.clip.bottom());
+            Some(Bounds::new(
+                gpui::point(point.x, top),
+                gpui::size(px(0.), bottom - top),
+            ))
+        };
+        Some(LinkHit {
+            key: hit.key,
+            start: whole.start,
+            link: link.clone(),
+            lines,
+        })
+    }
+
+    pub(super) fn copy_link_at(&self, point: Point<Pixels>) -> Option<CopyLink> {
+        match self.link_at(point)?.link {
+            Link::Web(address) | Link::File(address) => Some(CopyLink(address)),
+            Link::Picture(_) => None,
+        }
+    }
+
     pub(super) fn menu(
         &mut self,
         event: &MouseDownEvent,
@@ -244,7 +340,10 @@ impl Transcript {
         cx: &mut Context<Self>,
     ) {
         let none = self.selected_text().is_none();
-        let menu = NativeMenu::new().menu_with_disabled("Copy", none, Box::new(CopyText));
+        let mut menu = NativeMenu::new().menu_with_disabled("Copy", none, Box::new(CopyText));
+        if let Some(action) = self.copy_link_at(event.position) {
+            menu = menu.menu("Copy link", Box::new(action));
+        }
         open_menu(menu, &self.focus, event.position, window, cx);
     }
 
@@ -295,7 +394,7 @@ impl Transcript {
         if event.click_count == 1
             && let Some(at) = hit.or_else(|| self.frame.hit(event.position, true))
         {
-            self.selection.pressed_text = hit.is_some();
+            self.selection.pressed_link = self.link_at(event.position).map(|hit| hit.link);
             self.selection.ends = Some((at, at));
             self.selection.dragging = Some(event.position);
         }
@@ -311,18 +410,16 @@ impl Transcript {
         if self.selection.dragging.is_some() {
             self.extend(event.position, cx);
             self.offer(cx);
-            if let Some((a @ Anchor(key, pos), b)) = self.selection.ends
+            if let Some((a, b)) = self.selection.ends
                 && a == b
-                && self.selection.pressed_text
                 && self.frame.hit(event.position, false) == Some(a)
-                && let Some(text) = self.index(key).and_then(|ix| self.rows[ix].rich())
-                && let Some((_, style)) = text.spans.iter().find(|(r, _)| r.contains(&pos))
+                && let Some(hit) = self.link_at(event.position)
+                && self.selection.pressed_link.as_ref() == Some(&hit.link)
             {
-                match style.link.clone() {
-                    Some(Link::Web(url)) => cx.open_url(&url),
-                    Some(Link::File(path)) => cx.emit(TranscriptEvent::File(path)),
-                    Some(Link::Picture(index)) => self.open_picture(key, index, cx),
-                    None => {}
+                match hit.link {
+                    Link::Web(url) => cx.open_url(&url),
+                    Link::File(path) => cx.emit(TranscriptEvent::File(path)),
+                    Link::Picture(index) => self.open_picture(hit.key, index, cx),
                 }
             }
         }
@@ -392,6 +489,24 @@ impl Transcript {
                 .iter()
                 .find_map(|(key, b)| b.contains(&point).then_some(*key))
         };
+        let mut link = if self.away
+            || covered
+            || window.last_input_was_keyboard()
+            || self.selection.is_dragged()
+            || !window.is_window_active()
+        {
+            None
+        } else {
+            self.link_at(point)
+        };
+        if self.link.as_ref().map(LinkHit::identity) != link.as_ref().map(LinkHit::identity) {
+            cx.notify();
+        } else if let Some(old) = self.link.as_ref().and_then(|hit| hit.lines)
+            && let Some(new) = link.as_mut().and_then(|hit| hit.lines.as_mut())
+        {
+            new.origin.x = old.left();
+        }
+        self.link = link;
         if self.hovered != key {
             self.hovered = key;
             cx.notify();

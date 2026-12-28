@@ -350,7 +350,7 @@ function inline(text, refs, out) {
 		if (text) {
 			const own = { ...style, ...(code && { code }), ...(link !== undefined && { link }) };
 			const last = all.at(-1);
-			if (last && STYLES.every((name) => last[name] === own[name])) last.parts.push(text);
+			if (!code && last && STYLES.every((name) => last[name] === own[name])) last.parts.push(text);
 			else all.push({ ...own, parts: [text] });
 		}
 		for (const mark of begin.reverse()) styles.push({ ...styles.at(-1), ...mark });
@@ -399,17 +399,26 @@ function addresses(runs, out) {
 			const { parts, ...style } = runs[i];
 			some.push({ ...style, text: parts.join("") });
 		} while (free(runs[i++]) && i < runs.length && free(runs[i]));
-		if (!free(some[0])) {
+		if (some[0].link) {
 			out.push(some[0]);
 			continue;
 		}
 		const cuts = [];
-		for (const { 0: found, index } of some.map(({ text }) => text).join("").matchAll(/https?:\/\/[^\s<>"`]*/g)) {
-			let extra = found.split(")").length - found.split("(").length;
-			let end = found.length;
-			while (".,;:!?".includes(found[end - 1]) || (found[end - 1] === ")" && extra-- > 0)) end--;
-			const link = found.slice(0, end);
-			if (!link.endsWith("://") && address(link)) cuts.push({ to: index }, { to: index + end, link });
+		const text = some.map((r) => r.text).join("");
+		const web = /https?:\/\//g;
+		for (let m; (m = web.exec(text)); ) {
+			let end = web.lastIndex, round = 0, square = 0;
+			for (; end < text.length; end++) {
+				const c = text[end];
+				if (/[\s<>"`]/.test(c)) break;
+				if (c === "(") round++;
+				if (c === "[") square++;
+				if ((c === ")" && !round--) || (c === "]" && !square--)) break;
+			}
+			web.lastIndex = end;
+			while (".,;:!?'".includes(text[end - 1])) end--;
+			const link = text.slice(m.index, end);
+			if (!link.endsWith("://") && address(link)) cuts.push({ to: m.index }, { to: end, link });
 		}
 		cuts.push({ to: Infinity });
 		let [at, next] = [0, 0];

@@ -4,6 +4,7 @@ use super::find::Place;
 use super::rows::{Key, Kind, PartId, Row, markdown_rows, missing, thinking_detail};
 use super::subagents::agent;
 use super::{Transcript, now};
+use crate::code::Language;
 use crate::store::{CallFailed, ConversationEvent};
 use bc_proto::{Call, Content, Format, Item, ItemId, Page, Part, Reply, Status, ToolKind};
 use gpui::{AppContext as _, Context, ListOffset};
@@ -444,6 +445,15 @@ impl Transcript {
     }
 
     pub(super) fn request_part(&mut self, id: PartId, part: Part, cx: &mut Context<Self>) {
+        let language = self
+            .conversation()
+            .and_then(|open| open.read(cx).transcript())
+            .and_then(|data| item(&data.page, id.0))
+            .and_then(|item| match &item.content {
+                Content::Tool(tool) => Some(Language::file(&tool.label)),
+                _ => None,
+            })
+            .unwrap_or_default();
         let call = Call::Body {
             item: id.0,
             part: id.1,
@@ -464,7 +474,7 @@ impl Transcript {
                     let body = cx.background_spawn(async move {
                         match tail {
                             true => Body::tail(text, before),
-                            false => Body::new(format, text),
+                            false => Body::read(format, text, language),
                         }
                     });
                     Ok(body.await)

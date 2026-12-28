@@ -60,7 +60,7 @@ impl Shell {
                             .cut()
                             .t13()
                             .medium()
-                            .text_color(p.text_2)
+                            .text_color(p.project(store.tint(project.id)).0)
                             .child(project.name.clone()),
                     )
                     .child(icon("icons/chevron-right.svg", 14., p.text_3))
@@ -86,8 +86,8 @@ impl Shell {
                     .items_center()
                     .gap(px(4.))
                     .t12()
-                    .text_color(p.text_2)
-                    .child(icon("bc/worktree.svg", 14., p.text_2))
+                    .text_color(p.point)
+                    .child(icon("bc/worktree.svg", 14., p.point))
                     .child(ends(StyledText::new(name.clone())))
                     .tooltip(move |window, cx| whole(name.clone()).build(window, cx))
             }));
@@ -111,7 +111,7 @@ impl Shell {
                     .items_center()
                     .justify_end()
                     .t12()
-                    .text_color(p.text_3)
+                    .text_color(p.name)
                     .child(div().cut().child(path))
             }));
         let buttons: Vec<_> = self.tab_buttons(cx).collect();

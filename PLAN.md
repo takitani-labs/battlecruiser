@@ -88,6 +88,8 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 ## Decisions
 
 - GPUI comes from the Zed revision that the `takitani-labs/gpui-component` fork uses. Fallback: the `gpui-pre` crate, as monocode does.
+- One table holds every colour for a dark and a light desktop. There is no choice of themes. Blue marks links, calls and keys, green names and strings, orange strong words and numbers, purple headings, keywords and effort, teal list marks, shell operators and the branch, gold types and the model, and pink command options. Red is only for what failed or is gone.
+- The window has a small reader of code of its own. A grammar for each language would cost memory, space in the build and time at startup. A wrong colour in a rare case costs nothing.
 - Persistence is SQLite through `rusqlite`.
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Where a person puts a picture into a message, the text has `[Image #N]`, which the agents know from their own programs. N is the place of the picture in that message. The pictures count, not the marks: a mark can be deleted and its picture is still sent, and one that is removed takes its mark along.

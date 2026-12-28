@@ -8,6 +8,7 @@ pub(super) use blocks::aside;
 pub(crate) use blocks::{NUMBER, SIGN, colours, visible_line};
 pub(super) use call::line;
 pub(super) use pictures::room;
+pub(crate) use text::{Text, command};
 
 use super::body::Content;
 use super::find::{ABOVE, Marks};
@@ -436,7 +437,7 @@ impl Draw<'_, '_> {
                 );
             }
         } else {
-            block = block.bg(p.panel);
+            block = block.bg(p.mine);
         }
         div()
             .flex()

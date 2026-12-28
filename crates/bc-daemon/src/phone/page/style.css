@@ -1,18 +1,23 @@
 :root {
 	color-scheme: light dark;
-	--sidebar: light-dark(#f8f8f8, #101116);
-	--display: light-dark(#ffffff, #191b22);
-	--well: light-dark(#f6f6f6, #111218);
-	--code: light-dark(#ececec, #282b36);
-	--panel: light-dark(#eeeeee, #23252f);
-	--raised: light-dark(#ffffff, #23252f);
-	--fill: light-dark(#e6e6e6, #2e313d);
-	--selected: light-dark(#e2edff, #222c45);
-	--line: light-dark(#dedede, #363944);
-	--edge: light-dark(#808080, #83889a);
-	--text: light-dark(#191919, #edeef4);
-	--text-2: light-dark(#505050, #b8bdcc);
-	--text-3: light-dark(#606060, #a1a7ba);
+	--sidebar: light-dark(#f8f8f8, #08090d);
+	--display: light-dark(#ffffff, #0d0e13);
+	--well: light-dark(#f6f6f6, #14161d);
+	--link: light-dark(#1550b8, #7aa2f7);
+	--name: light-dark(#2c651d, #a3d78f);
+	--strong: light-dark(#8f3f0c, #ffbe98);
+	--title: light-dark(#6a3bb0, #c8a9ff);
+	--point: light-dark(#0a635b, #6fd3c3);
+	--mine: light-dark(#e8f0ff, #15203c);
+	--panel: light-dark(#eeeeee, #1a1c25);
+	--raised: light-dark(#ffffff, #1a1c25);
+	--fill: light-dark(#e6e6e6, #252833);
+	--selected: light-dark(#e2edff, #1a2645);
+	--line: light-dark(#dedede, #292c37);
+	--edge: light-dark(#808080, #7d8296);
+	--text: light-dark(#191919, #dde2f1);
+	--text-2: light-dark(#505050, #aeb5ca);
+	--text-3: light-dark(#5c5c5c, #9ca3b9);
 	--focus: light-dark(#185cd5, #7aa2f7);
 	--primary: light-dark(#205fd7, #3a70e2);
 	--press: light-dark(#1a4eb0, #2b59bd);
@@ -21,9 +26,9 @@
 	--done: light-dark(#076945, #70d7ac);
 	--limit: light-dark(#6741a6, #c6afff);
 	--fault: light-dark(#ae2927, #ff908b);
-	--fault-ground: light-dark(#ffedec, #38212c);
-	--add-ground: light-dark(#e1f6eb, #15332e);
-	--del-ground: light-dark(#ffedec, #40232e);
+	--fault-ground: light-dark(#ffedec, #301b25);
+	--add-ground: light-dark(#e1f6eb, #0f2a24);
+	--del-ground: light-dark(#ffedec, #351c26);
 	--mono: ui-monospace, monospace;
 }
 * { box-sizing: border-box; margin: 0; font-size: inherit; }
@@ -53,8 +58,11 @@ input, textarea, .more { width: 100%; }
 input, textarea, .choice { border-color: var(--line); background: var(--display); }
 textarea { max-height: 30vh; resize: none; }
 pre { padding: 8px; overflow: auto; border-radius: 8px; background: var(--well); font: 13px/1.5 var(--mono); tab-size: 4; white-space: pre-wrap; }
-code { padding: 1px 4px; border-radius: 4px; background: var(--code); font: 0.9em var(--mono); }
-a { color: inherit; }
+code { color: var(--name); font: 0.9em var(--mono); }
+.answer strong { color: var(--strong); }
+.answer :is(h1,h2,h3,h4,h5,h6) { --strong: var(--title); color: var(--title); }
+.answer a { --strong: var(--link); --name: var(--link); color: var(--link); }
+li::marker, .check { color: var(--point); }
 p { white-space: pre-wrap; }
 img { max-width: 100%; height: auto; }
 .wide { overflow: auto; }
@@ -66,7 +74,7 @@ hr { border: 0; border-top: 1px solid var(--line); }
 blockquote { padding-left: 12px; border-left: 2px solid var(--edge); color: var(--text-2); }
 ul, ol { padding-left: 24px; }
 .task { list-style: none; }
-.task > p:first-child { display: inline; }
+.task > p:first-of-type { display: inline; }
 a, small { unicode-bidi: isolate; }
 summary { padding: 11px 0; }
 
@@ -94,6 +102,7 @@ summary { padding: 11px 0; }
 #rest, #older, .divider, #ask > small { display: block; text-align: center; }
 #rows > * { margin-top: 12px; }
 .message, .failure, #ask > div { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--panel); }
+.message { background: var(--mine); }
 .pending { border: 1px solid var(--line); background: none; }
 .answer, .answer > div:not(.wide), blockquote, li { display: flex; flex-direction: column; gap: 10px; }
 li { display: list-item; }

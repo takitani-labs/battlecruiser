@@ -16,7 +16,7 @@ use crate::transcript::{Transcript, TranscriptEvent};
 use crate::widgets::{Clock, Look, Move, Type as _, action, icon};
 use bc_proto::{ItemId, Status, Subagent};
 use gpui::{
-    AnyView, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Task, Window, div,
     prelude::FluentBuilder as _, px,
@@ -24,6 +24,19 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use list::List;
 use std::time::Duration;
+
+fn title(entry: &Subagent, cx: &App) -> AnyElement {
+    let title = SharedString::from(entry.title.clone());
+    if entry
+        .work
+        .as_ref()
+        .is_some_and(|work| work.command == entry.title)
+    {
+        crate::transcript::command(title, cx.palette()).into_any_element()
+    } else {
+        title.into_any_element()
+    }
+}
 
 pub const ABOUT: About = About {
     tab: Tab::Subagents,
@@ -385,11 +398,11 @@ impl Subagents {
                     .px(px(8.))
                     .t13()
                     .bold()
-                    .child(step.entry.title.clone()),
+                    .child(title(&step.entry, cx)),
             )
             .children(command.map(|command| {
                 let line = div().flex_1().cut().mono().text_color(p.text_3);
-                line.child(command.to_owned())
+                line.child(crate::transcript::command(command.into(), p))
             }));
         let state = (!step.gone).then(|| state(&step.entry, now(), cx));
         div()
