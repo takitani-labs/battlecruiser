@@ -13,6 +13,7 @@ const SCANS: Duration = Duration::from_secs(12);
 
 pub struct Door {
     now: Phones,
+    pub wants: Wants,
     /// How long a code works.
     lasts: Millis,
     last_id: i64,
@@ -21,7 +22,7 @@ pub struct Door {
 }
 
 fn on() -> Access {
-    let url = "http://100.101.102.103:7447".into();
+    let url = "https://desk.tail1234.ts.net:7447".into();
     Access::On { url }
 }
 
@@ -59,6 +60,7 @@ impl Door {
                 paired: (1..=count).map(phone).collect(),
                 reached: false,
             },
+            wants: Wants::default(),
             lasts,
             last_id: count,
             waiting: HashMap::new(),

@@ -46,6 +46,8 @@ pub fn gone(pid: i32) -> bool {
 
 pub struct Home {
     pub root: tempfile::TempDir,
+    pub tailscale: Option<crate::phone::fake::Tailscale>,
+    pub ssl_cert_file: Option<PathBuf>,
     child: Option<Child>,
 }
 
@@ -59,7 +61,12 @@ impl Home {
         for name in ["a", "b", "project"] {
             fs::create_dir(root.path().join(name)).unwrap();
         }
-        let home = Self { root, child: None };
+        let home = Self {
+            root,
+            tailscale: None,
+            ssl_cert_file: None,
+            child: None,
+        };
         home.write("a/script", script);
         home
     }
@@ -100,6 +107,12 @@ impl Home {
                     .open(self.path("log"))
                     .unwrap(),
             );
+        if let Some(tailscale) = &self.tailscale {
+            cmd.env("TEST_TAILSCALE", tailscale.path());
+        }
+        if let Some(cert) = &self.ssl_cert_file {
+            cmd.env("SSL_CERT_FILE", cert);
+        }
         cmd
     }
     pub fn spawn(&mut self, cmd: Command) -> Window {

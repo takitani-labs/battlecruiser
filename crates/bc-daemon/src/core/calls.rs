@@ -158,7 +158,11 @@ impl Core {
                     },
                     Call::ReopenThread { .. } => r.row.closed = None,
                     Call::Seen { turn, .. } if r.last.is_some_and(|(t, _)| t == turn) => {
-                        r.row.unseen = false
+                        r.row.unseen = false;
+                        if c.is_phone(token.0) && r.turn.is_none() {
+                            c.db.prepare_cached("DELETE FROM phone_alerts WHERE thread=?")?
+                                .execute([id.0])?;
+                        }
                     }
                     Call::RemoveWorktree { .. } => result = r.remove_worktree(c, token)?,
                     _ => {}
@@ -432,6 +436,8 @@ impl Core {
                 }
             }
             Call::Phone { call } => return self.phone_call(token, call),
+            Call::Away { since } => return self.away(token, since),
+            Call::Push { call } => return self.push_call(token, call),
             _ => Err(error(ErrorCode::Internal)),
         };
         self.reply(token, result);

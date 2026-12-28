@@ -75,7 +75,12 @@ impl PhoneView {
                      Whoever has a paired phone can use your agents, which run commands on this computer without asking.",
                 )
                 .child(buttons().child(self.main("Turn on", on(), cx))),
-            Stage::Opening => body.child(buttons().child("Turning on").child(self.off(cx))),
+            Stage::Opening => body
+                .child(buttons().child("Turning on").child(self.off(cx)))
+                .child(quiet(
+                    "The first time, Tailscale gets a certificate for this computer, which can take a minute.",
+                    cx,
+                )),
             Stage::Blocked(why) => body
                 .child(
                     notice(Mark::Failed, why.clone(), cx)
@@ -92,8 +97,15 @@ impl PhoneView {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(div().text_color(p.text_2).child("Address"))
-                        .child(div().cut().medium().child(self.url())),
+                        .child(div().flex_none().text_color(p.text_2).child("Address"))
+                        .child(
+                            div()
+                                .debug_selector(|| "url".into())
+                                .flex_1()
+                                .min_w_0()
+                                .medium()
+                                .child(self.url()),
+                        ),
                 )
                 .child(
                     buttons()
@@ -114,8 +126,8 @@ impl PhoneView {
                             d.child(quiet("No phone is paired yet.", cx))
                         })
                         .child(quiet(
-                            "Keep Tailscale on while you use the page. Without it, the address can lead to another \
-                             computer, which could then read what the phone sends.",
+                            "Install the page from the menu of the phone's browser: it then has an icon of its own and \
+                             opens like an app. Its bell turns on notifications for when nobody is at this computer.",
                             cx,
                         ))
                         .child(quiet(
@@ -180,11 +192,17 @@ impl PhoneView {
         let url = self.url();
         let port = url.rsplit(':').next().unwrap_or_default();
         let firewall = format!(
-            "If the page does not open, allow TCP port {port} on the Tailscale interface in the firewall of this computer."
+            "If the page does not open, check that the phone uses Tailscale's DNS, and allow TCP port {port} on the \
+             Tailscale interface in the firewall of this computer."
         );
         let reached = self.phones.as_ref().is_some_and(|phones| phones.reached);
         let left = running(code.until.saturating_sub(now).saturating_add(999));
-        let square = window.pixel_snap(px(SQUARE));
+        let square = qr.as_ref().map_or(px(SQUARE), |qr| {
+            let room = (window.viewport_size().height - super::top(window) - px(200.))
+                .clamp(px(160.), px(288.));
+            let side = (room / qr.side as f32).floor().clamp(px(4.), px(SQUARE));
+            window.pixel_snap(side)
+        });
         let both = div()
             .flex()
             .items_start()
@@ -199,13 +217,12 @@ impl PhoneView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(12.))
+                    .gap(px(6.))
                     .child(
                         "Turn on Tailscale on the phone and scan this. Or open the address there and type the code.",
                     )
                     .child(
                         div()
-                            .child(div().medium().child(url.clone()))
                             .child(
                                 div()
                                     .flex()
@@ -218,7 +235,7 @@ impl PhoneView {
                                             .child(code.code.clone()),
                                     ),
                             )
-                            .child(div().figures().text_color(p.text_2).child(format!("Good for {left}"))),
+                            .child(div().t12().figures().text_color(p.text_2).child(format!("Good for {left}"))),
                     )
                     .child("The phone then shows up here by itself.")
                     .child(div().flex().child(back(Look::Secondary).track_focus(&self.main))),
@@ -226,8 +243,15 @@ impl PhoneView {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(px(6.))
             .child(both)
+            .child(
+                div()
+                    .debug_selector(|| "url".into())
+                    .t12()
+                    .medium()
+                    .child(url),
+            )
             .when(!reached, |d| {
                 d.child(quiet(firewall, cx).debug_selector(|| "firewall".into()))
             })
@@ -236,7 +260,7 @@ impl PhoneView {
 
     fn paired(&self, count: usize, window: &Window, now: Millis, cx: &mut Context<Self>) -> Div {
         let p = cx.palette();
-        let room = window.viewport_size().height - px(340.);
+        let room = window.viewport_size().height - super::top(window) - px(340.);
         let page = ((room / px(ROW)) as usize).clamp(1, 8);
         let rows = uniform_list(
             "phones",

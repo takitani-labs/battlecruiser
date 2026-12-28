@@ -73,10 +73,14 @@ class Element {
     this.parentNode.insertBefore(node, this);
     this.remove();
   }
+  toggleAttribute(name, on) {
+    this.set = { ...this.set, [name]: on };
+  }
   showModal() {
     this.open = true;
   }
   close() {
+    if (!this.open) return;
     this.open = false;
     this.onclose?.();
   }

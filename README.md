@@ -71,7 +71,7 @@ In a git repository, a new thread can start in a worktree of its own, in a folde
 
 Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in use. Its filter also takes an id, or a whole command with one in it, such as `agy --conversation=<id>`. Picking one opens a new thread with the conversation so far in it. The session itself stays as it was, except with Gemini and Muse, which can't make a copy.
 
-Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads. While one is connected, the phone icon below the list of threads has a dot.
+Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot.
 
 ## Data and shutdown
 
@@ -79,7 +79,7 @@ Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecru
 
 The daemon keeps each page or selection in `tabs` as Markdown and HTML, readable only by you. The copies stay there even if you delete a mark. If Chrome keeps its data elsewhere, set `BATTLECRUISER_CHROME` to the directory that contains `DevToolsActivePort` before starting the daemon.
 
-The first window asks which accounts to use and whether to suggest projects from their sessions. Both choices start empty. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Press it again for Features. You can turn off the list of pictures, the phone or Chrome tabs there. The pictures and the phone have a button that you can right-click to turn it off or go to Features. Pictures still open in the conversation. Turning off the phone closes access and keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages.
+The first window asks which accounts to use and whether to suggest projects from their sessions. Both choices start empty. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Press it again for Features. You can turn off the list of pictures, the phone or Chrome tabs there. The pictures and the phone have a button that you can right-click to turn it off or go to Features. Pictures still open in the conversation. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages.
 
 Ctrl+W or a right-click in the list closes a thread, which ends its agent and its shell. If something still runs in it, the window asks first. Nothing is deleted: "closed threads" below the list shows them, the filter finds them, and Reopen or a new message brings one back.
 

@@ -713,6 +713,18 @@ impl World {
             Call::Terminal { .. } => Err(error(ErrorCode::Gone, "There are no shells here.")),
             // It may be answered later, so it never comes here.
             Call::Phone { .. } => Err(not_found("phone")),
+            Call::Away { .. } => Ok(Reply::Done),
+            Call::Push { call } => match call {
+                PushCall::Read => Ok(Reply::Push(Push {
+                    key: "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8".into(),
+                    wants: self.door.wants,
+                    lost: false,
+                })),
+                PushCall::Set { wants, .. } => {
+                    self.door.wants = wants;
+                    Ok(Reply::Done)
+                }
+            },
         };
         (result, then)
     }

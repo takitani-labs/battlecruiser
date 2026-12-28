@@ -44,7 +44,7 @@ const SCRATCH: &str = "scratch";
 const DATABASE: &str = "state.db";
 
 pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
-    main_with(engines, phone::Place::Tailnet)
+    main_with(engines, phone::Place::default())
 }
 
 pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<()> {

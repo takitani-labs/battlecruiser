@@ -7,6 +7,7 @@ mod messages;
 mod outputs;
 pub mod past;
 pub mod phones;
+pub mod push;
 mod run;
 mod subagents;
 #[cfg(test)]
@@ -58,6 +59,7 @@ pub enum Input {
     /// The shell of the thread has started one, or has the terminal for itself again.
     Program(ThreadId, bool),
     Phone(phones::AtDoor),
+    PushDead(PhoneId, Address),
     Printed(Client, Printed),
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
@@ -148,6 +150,7 @@ pub enum Out {
     EndShell(ThreadId),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
+    Push(push::Delivery),
     Known(
         oneshot::Sender<Option<phones::Known>>,
         Option<phones::Known>,
@@ -166,6 +169,7 @@ struct ClientState {
     /// With the file that it comes from.
     follows: HashMap<Follow, Option<String>>,
     phone: Option<PhoneId>,
+    here: bool,
 }
 
 pub struct Core {
@@ -406,6 +410,7 @@ impl Core {
             Input::Hello(id, _) => self.refuse(id),
             Input::Gone(id) => self.gone(id)?,
             Input::Phone(news) => self.at_door(news)?,
+            Input::PushDead(phone, address) => self.push_dead(phone, &address)?,
             Input::Past(session, news) => self.news(session, news)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),

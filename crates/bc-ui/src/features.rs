@@ -21,7 +21,7 @@ pub const fn about(feature: Feature) -> About {
             name: "Phone",
             icon: "bc/phone.svg",
             key: "Ctrl+Shift+P",
-            text: "Threads on your phone, over Tailscale. Turning it off closes the way in and keeps the paired phones.",
+            text: "Threads on your phone, over Tailscale, and notifications. Turning it off ends both and keeps the paired phones.",
         },
         Feature::BrowserTabs => About {
             name: "Chrome tabs",

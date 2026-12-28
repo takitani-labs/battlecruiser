@@ -6,13 +6,13 @@ use crate::names;
 use crate::output::Output;
 use crate::transcript::SignIn;
 use bc_proto::{
-    Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
-    ErrorCode, Feature, Follow, Item, ItemId, Page, PhoneCall, Phones, Place, Project, ProjectId,
-    Recent, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId, Transcript,
-    encode,
+    Access, Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
+    ErrorCode, Feature, Follow, Item, ItemId, Millis, Page, PhoneCall, Phones, Place, Project,
+    ProjectId, Recent, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId,
+    Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
-use smol::channel::{Sender, bounded};
+use smol::channel::{Receiver, Sender, bounded};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::time::Duration;
@@ -54,9 +54,12 @@ pub struct Store {
     /// They are asked for as soon as there is room.
     wanted: VecDeque<pictures::Wanted>,
     last_call: u64,
+    away: Option<Option<Millis>>,
+    lookout: Option<Lookout>,
     restart: Sender<()>,
     _link: Task<()>,
     _apply: Task<()>,
+    _away: Option<Task<()>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +113,9 @@ enum Waiting {
 }
 
 pub type Answered = Result<Reply, CallFailed>;
+
+/// Begins to look and says `None` when somebody is at the computer, or since when nobody is.
+pub type Lookout = Box<dyn Fn() -> Receiver<Option<Millis>>>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallFailed {
@@ -187,9 +193,50 @@ impl Store {
             waiting: BTreeMap::new(),
             wanted: VecDeque::new(),
             last_call: 0,
+            away: None,
+            lookout: None,
             restart,
             _link: link,
             _apply: apply,
+            _away: None,
+        }
+    }
+
+    /// Looks for the person only while phones may come in, because nothing else depends on it.
+    pub fn watch_away(&mut self, lookout: Lookout, cx: &mut Context<Self>) {
+        self.lookout = Some(lookout);
+        self.check_away(cx);
+    }
+
+    fn check_away(&mut self, cx: &mut Context<Self>) {
+        let Some(phones) = &self.phones else {
+            return;
+        };
+        if phones.access == Access::Off {
+            (self.away, self._away) = (None, None);
+        } else if self._away.is_none()
+            && let Some(lookout) = &self.lookout
+        {
+            let incoming = lookout();
+            self._away = Some(cx.spawn(async move |this, cx| {
+                while let Ok(since) = incoming.recv().await {
+                    if this.update(cx, |this, _| this.set_away(since)).is_err() {
+                        return;
+                    }
+                }
+                let _ = this.update(cx, |this, _| {
+                    if this.away == Some(None) {
+                        this.set_away(Some(now()));
+                    }
+                });
+            }));
+        }
+    }
+
+    fn set_away(&mut self, since: Option<Millis>) {
+        if self.away != Some(since) {
+            self.away = Some(since);
+            drop(self.call(Call::Away { since }));
         }
     }
 
@@ -457,6 +504,9 @@ impl Store {
                     self.programs.clear();
                     self.ask(Call::Watch, Waiting::Watch);
                     self.watch_phones();
+                    if let Some(since) = self.away {
+                        drop(self.call(Call::Away { since }));
+                    }
                     let open: Vec<ThreadId> = self.open.keys().copied().collect();
                     for thread in open {
                         self.ask(Call::Open { thread }, Waiting::Open(thread));
@@ -616,6 +666,7 @@ impl Store {
                     (Waiting::Phones, Ok(Reply::Phones(phones))) => {
                         self.phones = Some(phones);
                         self.watch_phones();
+                        self.check_away(cx);
                         return Some(StoreEvent::Phones);
                     }
                     (Waiting::Open(thread), Ok(Reply::Opened(transcript))) => {

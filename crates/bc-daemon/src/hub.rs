@@ -12,8 +12,8 @@ use crate::{agent, db, files, folders, phone, recent, sessions, sign_in, socket}
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, Call, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, Reply,
-    ServerMsg, ThreadId, encode, home,
+    Account, AccountId, Call, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, PhoneId,
+    Reply, ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -130,6 +130,7 @@ pub async fn serve(
         tick: false,
         phones_at,
         phones: None,
+        pushes: HashMap::new(),
         sign_ins: HashMap::new(),
         readers: vec![],
         stop_readers: watch::Sender::default(),
@@ -219,6 +220,7 @@ struct Hub {
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
+    pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
     stop_readers: watch::Sender<bool>,
     /// They end when nobody holds the other end of the channel.
@@ -229,6 +231,8 @@ struct Hub {
 impl Drop for Hub {
     fn drop(&mut self) {
         self.stop_readers.send_replace(true);
+        self.readers
+            .extend(self.pushes.drain().map(|(_, task)| task));
         let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
         self.readers.extend(sign_ins);
         self.terminals.stop();
@@ -508,11 +512,16 @@ impl Hub {
                 })
             }
             Out::Phones(on) => {
+                if !on {
+                    for (_, task) in self.pushes.drain() {
+                        task.abort();
+                    }
+                }
                 let before = self.phones.take();
                 if let Some(before) = &before {
                     before.abort();
                 }
-                let door = phone::run(self.phones_at, self.tx.clone(), self.build.clone());
+                let door = phone::run(self.phones_at.clone(), self.tx.clone(), self.build.clone());
                 self.phones = on.then(|| {
                     self.rt.spawn(async move {
                         // The port is free only when the last one is gone.
@@ -522,6 +531,16 @@ impl Hub {
                         door.await;
                     })
                 });
+            }
+            Out::Push(delivery) => {
+                self.pushes.retain(|_, task| !task.is_finished());
+                let key = (delivery.phone, delivery.thread);
+                if let Some(before) = self.pushes.remove(&key) {
+                    before.abort();
+                }
+                let (hub, stop) = (self.tx.clone(), self.stop_readers.subscribe());
+                let task = self.rt.spawn(phone::push::send(delivery, hub, stop));
+                self.pushes.insert(key, task);
             }
             Out::Known(answer, phone) => {
                 let _ = answer.send(phone);

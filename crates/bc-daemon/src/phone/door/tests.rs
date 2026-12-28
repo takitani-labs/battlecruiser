@@ -1,4 +1,25 @@
 use super::*;
+use crate::phone::fake;
+use rustls_pki_types::ServerName;
+use tokio_rustls::TlsConnector;
+
+fn acceptor() -> TlsAcceptor {
+    TlsAcceptor::from(tailnet::tls(&fake::localhost().pem).unwrap())
+}
+
+/// The answer to a request, with the lines after its host. The connection closes after it.
+async fn said(address: SocketAddr, first: &str, rest: &str) -> String {
+    let stream = TcpStream::connect(address).await.unwrap();
+    let connector = TlsConnector::from(Arc::new(fake::client_config(&fake::localhost().cert_der)));
+    let name = ServerName::try_from("localhost").unwrap();
+    let mut stream = connector.connect(name, stream).await.unwrap();
+    let host = format!("localhost:{}", address.port());
+    let request = format!("{first} HTTP/1.1\r\nHost: {host}\r\nOrigin: https://{host}\r\n{rest}");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut said = String::new();
+    stream.read_to_string(&mut said).await.unwrap();
+    said
+}
 
 #[test]
 fn a_phone_is_called_by_what_it_is() {
@@ -16,31 +37,40 @@ fn a_phone_is_called_by_what_it_is() {
 }
 
 #[test]
-fn only_the_name_in_the_tailnet_is_this_machine() {
-    let name = "desk.tail1234.ts.net";
-    for asked in [
-        "desk",
-        "Desk",
+fn only_the_exact_host_counts() {
+    let (hub, _) = mpsc::channel(1);
+    let address: SocketAddr = "100.64.0.1:7447".parse().unwrap();
+    let door = Door::new(
+        hub,
+        "b1".into(),
+        address,
+        "desk.tail1234.ts.net".into(),
+        acceptor(),
+        true,
+    );
+    let check = |value: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, HeaderValue::from_str(value).unwrap());
+        door.host(&headers)
+    };
+    assert!(check("desk.tail1234.ts.net:7447"));
+    assert!(check("DESK.tail1234.TS.net:7447"));
+    for bad in [
+        "100.64.0.1:7447",
+        "desk:7447",
+        "desk.tail1234.ts.net.:7447",
+        "desk.tail1234.ts.net:7448",
         "desk.tail1234.ts.net",
-        "DESK.tail1234.TS.net.",
-    ] {
-        assert!(is(asked, name), "{asked}");
-    }
-    for asked in [
         "",
-        "des",
-        "desk.example.org",
-        "tail1234.ts.net",
-        "desk.tail1234.ts.net.example.org",
-        "a.desk",
+        "desk.example.org:7447",
     ] {
-        assert!(!is(asked, name), "{asked}");
+        assert!(!check(bad), "{bad}");
     }
 }
 
 #[test]
 fn only_the_tailnet_may_come() {
-    let from = |ip: &str| may_come(Place::Tailnet, ip.parse().unwrap());
+    let from = |ip: &str| may_come(true, ip.parse().unwrap());
     for ip in ["100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::5"] {
         assert!(from(ip), "{ip}");
     }
@@ -62,7 +92,14 @@ async fn a_code_that_was_read_gets_its_answer() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (hub, mut heard) = mpsc::channel(1);
-    let door = Door::new(hub, "b1".into(), address, Place::At(address));
+    let door = Door::new(
+        hub,
+        "b1".into(),
+        address,
+        "localhost".into(),
+        acceptor(),
+        false,
+    );
     let strangers = door.strangers.clone();
     let hub = async {
         let asked = heard.recv().await.unwrap().input;
@@ -75,17 +112,7 @@ async fn a_code_that_was_read_gets_its_answer() {
         let (token, secret) = ("the token".into(), "the secret".into());
         assert!(answer.send(Paired::In { token, secret }).is_ok());
     };
-    let phone = async {
-        let mut stream = TcpStream::connect(address).await.unwrap();
-        let request = format!(
-            "POST /pair HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\n\
-             Content-Length: 9\r\n\r\n2222-2222"
-        );
-        stream.write_all(request.as_bytes()).await.unwrap();
-        let mut said = String::new();
-        stream.read_to_string(&mut said).await.unwrap();
-        said
-    };
+    let phone = said(address, "POST /pair", "Content-Length: 9\r\n\r\n2222-2222");
     let mut guests = JoinSet::new();
     tokio::select! {
         () = door.open(&listener, &mut guests) => {}
@@ -95,6 +122,33 @@ async fn a_code_that_was_read_gets_its_answer() {
         }
     }
     assert!(lock(&strangers).is_empty());
+}
+
+#[tokio::test]
+async fn a_daemon_that_ends_does_not_say_that_a_phone_is_unknown() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (hub, _) = mpsc::channel(1);
+    let door = Door::new(
+        hub,
+        "b1".into(),
+        address,
+        "localhost".into(),
+        acceptor(),
+        false,
+    );
+    let cookie = format!("Cookie: {}=token\r\n\r\n", door.cookie());
+    let phone = async {
+        for path in ["/", "/pair", "/talk", "/b1/app.js"] {
+            let said = said(address, &format!("GET {path}"), &cookie).await;
+            assert!(said.starts_with("HTTP/1.1 503"), "{path}: {said}");
+        }
+    };
+    let mut guests = JoinSet::new();
+    tokio::select! {
+        () = door.open(&listener, &mut guests) => {}
+        () = phone => {}
+    }
 }
 
 #[tokio::test]

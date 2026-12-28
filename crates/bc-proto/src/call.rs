@@ -168,6 +168,11 @@ pub enum Call {
     },
     /// What `PhoneCall` says.
     Phone { call: PhoneCall },
+    /// `Done`. Since when nobody has touched this computer, or `None` while somebody does. It holds until the window says
+    /// something else or is gone. Not for a phone.
+    Away { since: Option<Millis> },
+    /// What `PushCall` says. Only for a phone.
+    Push { call: PushCall },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -219,6 +224,7 @@ pub enum Reply {
     Lines(terminal::Lines),
     Phones(Phones),
     PairingCode(PairingCode),
+    Push(Push),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

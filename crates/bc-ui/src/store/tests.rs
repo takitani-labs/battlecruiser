@@ -2,7 +2,7 @@ use super::*;
 use bc_proto::{Access, Content, ErrorCode, Item, ItemId, Phone, PhoneId, Printed, Status};
 use gpui::TestAppContext;
 use smol::channel::Receiver;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 const ONE: ThreadId = ThreadId(1);
@@ -521,5 +521,135 @@ fn an_output_is_followed_once_for_as_long_as_somebody_holds_it(cx: &mut TestAppC
     assert_eq!(next_call(&sent).1, Call::Follow(of));
     cx.update(|_| drop(again));
     assert_eq!(next_call(&sent).1, Call::Unfollow(of));
+    assert!(sent.is_empty());
+}
+
+type Lookouts = Rc<RefCell<Vec<Sender<Option<Millis>>>>>;
+
+/// One for each time that the store began to look.
+fn lookouts(store: &Entity<Store>, cx: &mut TestAppContext) -> Lookouts {
+    let all = Lookouts::default();
+    let kept = all.clone();
+    let lookout = move || {
+        let (tell, heard) = smol::channel::unbounded();
+        kept.borrow_mut().push(tell);
+        heard
+    };
+    store.update(cx, |s, cx| s.watch_away(Box::new(lookout), cx));
+    all
+}
+
+fn say_access(store: &Entity<Store>, access: Access, cx: &mut TestAppContext) {
+    let phones = Phones {
+        access,
+        code: None,
+        paired: vec![],
+        reached: false,
+    };
+    store.update(cx, |s, cx| s.say_phones(phones, cx));
+}
+
+fn on() -> Access {
+    Access::On { url: "u".into() }
+}
+
+/// What it says to a new daemon after it asked for the lists and the phones.
+fn reconnect(store: &Entity<Store>, cx: &mut TestAppContext) -> Receiver<Vec<u8>> {
+    let (send, sent) = smol::channel::unbounded();
+    let down = Event::Down(Down::Lost("gone".into()));
+    store.update(cx, |s, cx| s.receive(vec![down, Event::Up { send }], cx));
+    assert_eq!(next_call(&sent).1, Call::Watch);
+    assert_eq!(next_watch(&sent), None);
+    sent
+}
+
+#[gpui::test]
+fn it_says_when_the_person_comes_or_goes_and_tells_a_new_daemon(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    // The daemon can be faster than the first frame.
+    say_access(&store, on(), cx);
+    let all = lookouts(&store, cx);
+    assert_eq!(next_watch(&sent).unwrap().access, on());
+    let tell = |since, cx: &mut TestAppContext| {
+        all.borrow()[0].send_blocking(since).unwrap();
+        cx.run_until_parked();
+    };
+    let heard = Rc::new(Cell::new(0));
+    let _listening = cx.update(|cx| {
+        let (events, draws) = (heard.clone(), heard.clone());
+        [
+            cx.subscribe(&store, move |_, _, _| events.set(events.get() + 1)),
+            cx.observe(&store, move |_, _| draws.set(draws.get() + 1)),
+        ]
+    });
+    for since in [None, Some(42_000)] {
+        tell(since, cx);
+        assert_eq!(next_call(&sent).1, Call::Away { since });
+        tell(since, cx);
+        assert!(sent.is_empty());
+    }
+    assert_eq!(heard.get(), 0);
+
+    let since = Some(42_000);
+    let sent = reconnect(&store, cx);
+    assert_eq!(next_call(&sent).1, Call::Away { since });
+    say_access(&store, on(), cx);
+    assert_eq!(all.borrow().len(), 1);
+    tell(None, cx);
+    assert_eq!(next_call(&sent).1, Call::Away { since: None });
+
+    // Without it nobody would hear of the end of a turn again.
+    let before = now();
+    all.borrow_mut().clear();
+    cx.run_until_parked();
+    let (_, gone) = next_call(&sent);
+    assert!(
+        matches!(gone, Call::Away { since: Some(at) } if (before..=now()).contains(&at)),
+        "{gone:?}"
+    );
+    assert_eq!(next_call(&reconnect(&store, cx)).1, gone);
+}
+
+#[gpui::test]
+fn a_desktop_that_cannot_tell_is_asked_once(cx: &mut TestAppContext) {
+    let (store, sent) = setup(cx);
+    let all = lookouts(&store, cx);
+    say_access(&store, on(), cx);
+    assert_eq!(all.borrow_mut().drain(..).count(), 1);
+    cx.run_until_parked();
+    next_watch(&sent);
+    assert!(sent.is_empty());
+    let sent = reconnect(&store, cx);
+    say_access(&store, on(), cx);
+    next_watch(&sent);
+    assert!(sent.is_empty() && all.borrow().is_empty());
+}
+
+#[gpui::test]
+fn nobody_looks_for_the_person_while_phones_may_not_come_in(cx: &mut TestAppContext) {
+    let (store, _) = setup(cx);
+    let all = lookouts(&store, cx);
+    let sent = reconnect(&store, cx);
+    assert!(all.borrow().is_empty());
+    say_access(&store, Access::Off, cx);
+    assert!(all.borrow().is_empty());
+    let blocked = Access::Blocked { why: "w".into() };
+    for time in 0..2 {
+        for access in [Access::Opening, on(), blocked.clone()] {
+            say_access(&store, access, cx);
+            assert_eq!(all.borrow().len(), time + 1);
+        }
+        let tell = all.borrow()[time].clone();
+        tell.send_blocking(None).unwrap();
+        cx.run_until_parked();
+        assert_eq!(next_call(&sent).1, Call::Away { since: None });
+        say_access(&store, Access::Off, cx);
+        cx.run_until_parked();
+        assert!(tell.is_closed());
+        while !sent.is_empty() {
+            next_watch(&sent);
+        }
+    }
+    let sent = reconnect(&store, cx);
     assert!(sent.is_empty());
 }

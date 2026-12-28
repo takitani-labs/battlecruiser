@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn a_phone_follows_answers_and_sends_a_message_once() {
-    let mut home = Home::new(
+    let mut home = home(
         "in m1\nout begin\nout read\nout ask\nin answer\nout text\nout olá\nin from the phone\ngate take\nout read\n\
          gate go\nout  mundo\nout finish\nout done\neof",
     );
@@ -69,7 +69,7 @@ fn a_phone_follows_answers_and_sends_a_message_once() {
 
 #[test]
 fn the_page_itself_answers_and_sends_each_message_once() {
-    let mut home = Home::new(
+    let mut home = home(
         "in m1\nout begin\nout read\nout choose\nin answer\nout text\nout olá\nin from the phone\nout read\n\
          in once more\nout read\nout  **mundo**\nout finish\nout done\neof",
     );
@@ -78,10 +78,13 @@ fn the_page_itself_answers_and_sends_each_message_once() {
     let mut seen = window.open(T);
     window.fold(&mut seen, |t| !t.live.asks.is_empty());
     let site = Site::open(&mut window);
+    let ca = tempfile::NamedTempFile::new().unwrap();
+    fs::write(ca.path(), &fake::localhost().cert_pem).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/phone/page.mjs");
     let mut node = Command::new("node");
-    node.arg(script).arg(site.address.to_string());
+    node.arg(script).arg(site.origin());
     node.arg(code(&mut window));
+    node.env("NODE_EXTRA_CA_CERTS", ca.path());
     node.stdin(Stdio::piped()).stdout(Stdio::piped());
     let log = fs::File::options().append(true).open(home.path("log"));
     let mut node = node.stderr(log.unwrap()).spawn().unwrap();

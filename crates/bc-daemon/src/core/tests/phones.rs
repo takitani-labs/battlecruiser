@@ -7,7 +7,7 @@ const MINUTE: Millis = 60_000;
 
 fn url() -> Access {
     Access::On {
-        url: "http://100.64.0.1:7447".into(),
+        url: "https://desk.tail1234.ts.net:7447".into(),
     }
 }
 

@@ -57,7 +57,7 @@ fn two_windows_know_who_is_connected_also_after_a_restart(cx: &mut TestAppContex
     // This daemon has another port, and the name of the cookie has it too.
     let token = passes[1].cookie.split_once('=').unwrap().1;
     let pass = Pass {
-        cookie: format!("battlecruiser-{}={token}", site.address.port()),
+        cookie: format!("__Host-battlecruiser-{}={token}", site.port),
         secret: passes[1].secret.clone(),
     };
     let _second = site.talk(&pass);

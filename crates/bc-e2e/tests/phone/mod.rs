@@ -1,23 +1,109 @@
-//! What a phone can do, over real sockets. The daemon of these tests listens on 127.0.0.1 instead of a tailnet.
+//! What a phone can do, over real TLS sockets. The daemon of these tests listens on 127.0.0.1 instead of a tailnet.
 
 mod access;
 mod agents;
 mod disk;
+#[path = "../../../bc-daemon/src/phone/fake.rs"]
+pub mod fake;
 mod follow;
 mod here;
 mod limits;
+mod push;
 mod secrets;
 
 use super::*;
-use std::io::Read;
+use rustls_pki_types::ServerName;
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
+use std::sync::Arc;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket};
 
+pub type TlsStream = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
+
+pub trait Stream: Read + Write {
+    fn handshake(&mut self) {}
+    fn nonblocking(&self, on: bool) -> io::Result<()>;
+    fn write_part(&mut self, buf: &[u8]) -> io::Result<usize>;
+    fn read_part(&mut self, buf: &mut [u8]) -> io::Result<usize>;
+}
+
+impl Stream for TcpStream {
+    fn nonblocking(&self, on: bool) -> io::Result<()> {
+        self.set_nonblocking(on)
+    }
+
+    fn write_part(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.write(buf)
+    }
+
+    fn read_part(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.read(buf)
+    }
+}
+
+impl Stream for TlsStream {
+    fn handshake(&mut self) {
+        let _ = self.conn.complete_io(&mut self.sock);
+    }
+
+    fn nonblocking(&self, on: bool) -> io::Result<()> {
+        self.sock.set_nonblocking(on)
+    }
+
+    fn write_part(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = if self.conn.wants_write() {
+            0
+        } else {
+            self.conn.writer().write(buf)?
+        };
+        let _ = self.conn.write_tls(&mut self.sock)?;
+        Ok(n)
+    }
+
+    fn read_part(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.conn.reader().read(buf) {
+                Ok(n) => return Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+            match self.conn.read_tls(&mut self.sock) {
+                Ok(0) => return Ok(0),
+                Ok(_) => {
+                    self.conn
+                        .process_new_packets()
+                        .map_err(|e| io::Error::other(e.to_string()))?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+pub fn home(script: &str) -> Home {
+    let mut home = Home::new(script);
+    home.tailscale = Some(fake::Tailscale::start());
+    home
+}
+
+#[test]
+fn home_drops_its_tailscale_socket() {
+    let home = home("");
+    let socket = home.tailscale.as_ref().unwrap().path().to_owned();
+    let dir = socket.parent().unwrap().to_owned();
+    assert!(socket.exists());
+    drop(home);
+    assert!(!dir.exists(), "left {dir:?} behind");
+}
+
 pub struct Site {
+    pub name: String,
+    pub port: u16,
     pub address: SocketAddr,
     build: String,
+    tls: Arc<rustls::ClientConfig>,
 }
 
 /// An answer of the web server.
@@ -25,6 +111,7 @@ pub struct Page {
     pub status: u16,
     pub head: String,
     pub body: String,
+    pub bytes: Vec<u8>,
 }
 
 impl Page {
@@ -49,6 +136,25 @@ impl Page {
 pub struct Pass {
     pub cookie: String,
     pub secret: String,
+}
+
+/// One whole answer on a connection that stays open.
+pub fn one_answer(stream: &mut impl Read) {
+    let mut all = vec![];
+    loop {
+        let mut part = [0; 4096];
+        let n = read(stream, &mut part).unwrap();
+        assert!(n > 0, "{}", String::from_utf8_lossy(&all));
+        all.extend_from_slice(&part[..n]);
+        let text = String::from_utf8_lossy(&all);
+        if let Some((head, _)) = text.split_once("\r\n\r\n") {
+            let mut lines = head.lines();
+            let length = lines.find_map(|line| line.strip_prefix("content-length: "));
+            if all.len() == head.len() + 4 + length.unwrap().parse::<usize>().unwrap() {
+                return;
+            }
+        }
+    }
 }
 
 pub fn ask(call: PhoneCall) -> Call {
@@ -82,17 +188,43 @@ impl Site {
         let Access::On { url } = phones.access else {
             panic!()
         };
+        let rest = url.strip_prefix("https://").unwrap();
+        let (name, port) = rest.rsplit_once(':').unwrap();
+        let port: u16 = port.parse().unwrap();
         Self {
-            address: url.strip_prefix("http://").unwrap().parse().unwrap(),
+            name: name.into(),
+            port,
+            address: SocketAddr::from(([127, 0, 0, 1], port)),
             build: home::build_of(Path::new(DAEMON)).unwrap(),
+            tls: Arc::new(fake::client_config(&fake::localhost().cert_der)),
         }
     }
 
-    pub fn stream(&self) -> TcpStream {
+    pub fn host(&self) -> String {
+        format!("{}:{}", self.name, self.port)
+    }
+
+    pub fn origin(&self) -> String {
+        format!("https://{}", self.host())
+    }
+
+    pub fn raw(&self) -> TcpStream {
         let stream = TcpStream::connect(self.address).unwrap();
         stream.set_read_timeout(Some(WAIT)).unwrap();
         stream.set_write_timeout(Some(WAIT)).unwrap();
         stream
+    }
+
+    pub fn tls_over(&self, stream: TcpStream) -> TlsStream {
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        stream.set_write_timeout(Some(WAIT)).unwrap();
+        let name = ServerName::try_from(self.name.clone()).unwrap();
+        let conn = rustls::ClientConnection::new(self.tls.clone(), name).unwrap();
+        rustls::StreamOwned::new(conn, stream)
+    }
+
+    pub fn stream(&self) -> TlsStream {
+        self.tls_over(self.raw())
     }
 
     /// `head` holds whole lines. A request without a host gets the right one.
@@ -100,25 +232,66 @@ impl Site {
         self.ask_over(self.stream(), first, head, body)
     }
 
-    fn ask_over(&self, mut stream: TcpStream, first: &str, head: &str, body: &str) -> Page {
-        let host = match head.to_ascii_lowercase().contains("host:") {
+    pub fn ask_over(&self, mut stream: impl Stream, first: &str, head: &str, body: &str) -> Page {
+        let has_host = head
+            .lines()
+            .any(|line| line.to_ascii_lowercase().starts_with("host:"));
+        let host = match has_host {
             true => String::new(),
-            false => format!("Host: {}\r\n", self.address),
+            false => format!("Host: {}\r\n", self.host()),
         };
         let length = body.len();
         let request = format!(
             "{first} HTTP/1.1\r\n{host}{head}Connection: close\r\nContent-Length: {length}\r\n\r\n{body}"
         );
-        // A server that has heard enough may close before all of it is written.
-        let _ = stream.write_all(request.as_bytes());
+        stream.handshake();
+        stream.nonblocking(true).unwrap();
+        let bytes = request.as_bytes();
+        let mut written = 0;
         let mut answer = vec![];
-        let _ = stream.read_to_end(&mut answer);
-        let answer = String::from_utf8(answer).unwrap();
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let deadline = Instant::now() + WAIT;
+        // Read while writing so a server that refuses a large request early does not reset before we read its answer.
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for answer: {:?}",
+                String::from_utf8_lossy(&answer)
+            );
+            if written < bytes.len() {
+                let end = (written + 4096).min(bytes.len());
+                match stream.write_part(&bytes[written..end]) {
+                    Ok(n) => written += n,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                        ) => {}
+                    Err(_) => written = bytes.len(),
+                }
+            }
+            let mut buf = [0u8; 4096];
+            match stream.read_part(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => answer.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        let end = answer
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .unwrap_or_else(|| panic!("no headers in {:?}", String::from_utf8_lossy(&answer)));
+        let head = String::from_utf8(answer[..end].to_vec()).unwrap();
+        let bytes = answer[end + 4..].to_vec();
+        let body = String::from_utf8_lossy(&bytes).into_owned();
         Page {
             status: head.split(' ').nth(1).unwrap().parse().unwrap(),
-            head: head.into(),
-            body: body.into(),
+            head,
+            body,
+            bytes,
         }
     }
 
@@ -139,8 +312,8 @@ impl Site {
         self.try_code_over(self.stream(), code)
     }
 
-    pub fn try_code_over(&self, stream: TcpStream, code: &str) -> Page {
-        let origin = format!("Origin: http://{}\r\n", self.address);
+    pub fn try_code_over(&self, stream: impl Stream, code: &str) -> Page {
+        let origin = format!("Origin: {}\r\n", self.origin());
         self.ask_over(stream, "POST /pair", &origin, code)
     }
 
@@ -153,7 +326,7 @@ impl Site {
     }
 
     pub fn try_talk(&self, head: &[(&'static str, &str)]) -> Result<Phone, Option<u16>> {
-        let mut request = format!("ws://{}/talk", self.address)
+        let mut request = format!("wss://{}/talk", self.host())
             .into_client_request()
             .unwrap();
         for (name, value) in head {
@@ -166,10 +339,6 @@ impl Site {
             }
             Err(_) => Err(None),
         }
-    }
-
-    pub fn origin(&self) -> String {
-        format!("http://{}", self.address)
     }
 
     /// A phone that said hello, whatever comes of it.
@@ -212,7 +381,7 @@ pub fn code(window: &mut Window) -> String {
 }
 
 pub struct Phone {
-    pub socket: WebSocket<TcpStream>,
+    pub socket: WebSocket<TlsStream>,
     next: u64,
 }
 

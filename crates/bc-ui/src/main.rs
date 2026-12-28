@@ -1,6 +1,7 @@
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use bc_proto::home;
 use bc_ui::assets::{Assets, add_fonts};
+use bc_ui::away;
 use bc_ui::builds::Builds;
 use bc_ui::clipboard::Direct;
 use bc_ui::link::Daemon;
@@ -72,7 +73,9 @@ fn main() -> ExitCode {
                 ..WindowOptions::default()
             };
             let window = cx.open_window(options, |window, cx| {
+                let away_store = store.clone();
                 window.on_next_frame(move |window, cx| {
+                    away_store.update(cx, |store, cx| store.watch_away(Box::new(away::watch), cx));
                     follow_desktop(mode, path.clone(), window, cx);
                     window
                         .observe_window_appearance(move |window, cx| {

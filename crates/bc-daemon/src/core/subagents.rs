@@ -59,6 +59,7 @@ impl Core {
             | Call::Seen { .. }
             | Call::Draft { .. }
             | Call::SaveDraft { .. }
+            | Call::Push { .. }
             // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
             Call::Start { .. }
@@ -89,7 +90,8 @@ impl Core {
             | Call::Sessions
             | Call::Continue { .. }
             | Call::Terminal { .. }
-            | Call::Phone { .. } => Ok(true),
+            | Call::Phone { .. }
+            | Call::Away { .. } => Ok(true),
         }
     }
 

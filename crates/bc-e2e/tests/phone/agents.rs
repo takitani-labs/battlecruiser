@@ -7,7 +7,7 @@ const CLAUDE: &str = env!("CARGO_BIN_EXE_fake-claude");
 
 /// Two threads, each with an account and a recording of its own. The first one is `T`.
 fn start(engine: &str, fixtures: [&str; 2]) -> (Home, Window, Site, ThreadId) {
-    let mut home = Home::new("");
+    let mut home = home("");
     for (n, fixture) in (1..).zip(fixtures) {
         let account = format!(".{engine}-profiles/client-{n}");
         fs::create_dir_all(home.path(&account)).unwrap();
