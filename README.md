@@ -2,28 +2,74 @@
 
 # Battlecruiser
 
-Battlecruiser is a native Linux app for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. A Rust daemon runs the agents and stores conversations in SQLite, and a GPUI window connects to it over a Unix socket.
+Battlecruiser is a native Linux app for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. One window shows all your projects, with as many agents at work as you like, on several accounts.
+
+## Get started
+
+You need Linux with Wayland and a Vulkan driver, and at least one of the agents installed and signed in.
+
+1. Install what the build needs. On Ubuntu:
+
+   ```sh
+   sudo apt install build-essential curl git pkg-config libfontconfig-dev libxkbcommon-x11-dev
+   ```
+
+   On Arch Linux:
+
+   ```sh
+   sudo pacman -S --needed base-devel curl git fontconfig libxkbcommon-x11
+   ```
+
+2. Install Rust, unless you have `rustup` already. Then open a new terminal.
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+3. Build and install the two programs. The first build takes about 7 minutes on 10 cores, and 3 GB of disk.
+
+   ```sh
+   git clone https://github.com/takitani-labs/battlecruiser.git
+   cd battlecruiser
+   cargo install --locked --path crates/bc-daemon
+   cargo install --locked --path crates/bc-ui
+   ```
+
+4. Start it:
+
+   ```sh
+   battlecruiser
+   ```
+
+The window asks for the rest:
+
+1. Choose the accounts to use. It finds the agents that you are signed in to. If it finds none, sign in to one in a terminal, for example with `claude` or `codex`, and open the window again.
+2. Add a project, which is any folder. Enter goes into a folder and adds a repository. Ctrl+Enter adds the folder that you are in.
+3. Write what you want done and press Enter.
+
+Agents run with full permissions where they allow that: they change files and run commands without asking. Start with a folder that is under version control.
+
+Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys.
+
+To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build).
+
+## What it does
+
+A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket.
 
 Commands, code and changes have colours on a dark or light ground to match the desktop. Pointing at a link shows where it leads, and a right-click offers to copy the address.
 
-A thread can move to another account and go on with the same conversation. It can also move to another agent, which sees only its own part. A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that they or the agent left running, with what they print (Ctrl+Shift+B), a terminal (Ctrl+Shift+T), the changes in its folder (Ctrl+Shift+D) and its pictures: the ones that its agents looked at and the ones that you sent (Ctrl+Shift+G). A click on the name of a `.md` file in the conversation opens it there too, formatted (Ctrl+Shift+F). A picture that you paste into a message leaves a mark like `[Image #1]` where the caret was, so that the words around it can refer to it. In a git repository, a new thread can start in a worktree of its own, in a folder called `<repository>--worktrees` beside the repository. Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in use. Its filter also takes an id, or a whole command with one in it, such as `agy --conversation=<id>`. Picking one opens a new thread with the conversation so far in it. The session itself stays as it was, except with Gemini and Muse, which can't make a copy. Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads. While one is connected, the phone icon below the list of threads has a dot. Ctrl+/ lists all keys.
+A thread can move to another account and go on with the same conversation. It can also move to another agent, which sees only its own part.
 
-## Build and run
+A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that they or the agent left running, with what they print (Ctrl+Shift+B), a terminal (Ctrl+Shift+T), the changes in its folder (Ctrl+Shift+D) and its pictures: the ones that its agents looked at and the ones that you sent (Ctrl+Shift+G). A click on the name of a `.md` file in the conversation opens it there too, formatted (Ctrl+Shift+F).
 
-Use a Wayland session with Vulkan, Rust via rustup, and at least one of the agents signed in. Building on Ubuntu requires a C compiler, pkg-config, libfontconfig-dev and libxkbcommon-x11-dev.
+A picture that you paste into a message leaves a mark like `[Image #1]` where the caret was, so that the words around it can refer to it.
 
-```sh
-cargo build --release --locked -p bc-daemon -p bc-ui
-target/release/battlecruiser
-```
+In a git repository, a new thread can start in a worktree of its own, in a folder called `<repository>--worktrees` beside the repository.
 
-The window starts the daemon beside it. Agents run with full permissions where they allow that. To install both programs in the same bin directory, run
+Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in use. Its filter also takes an id, or a whole command with one in it, such as `agy --conversation=<id>`. Picking one opens a new thread with the conversation so far in it. The session itself stays as it was, except with Gemini and Muse, which can't make a copy.
 
-```sh
-cargo install --locked --path crates/bc-daemon
-cargo install --locked --path crates/bc-ui
-battlecruiser
-```
+Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads. While one is connected, the phone icon below the list of threads has a dot.
 
 ## Data and shutdown
 
@@ -49,9 +95,10 @@ Daemons from before this was there cannot hand over. The window then waits until
 
 ## Trying a build beside the installed one
 
-Give the build a directory of its own:
+Build without installing, and give the build a directory of its own:
 
 ```sh
+cargo build --release --locked -p bc-daemon -p bc-ui
 BATTLECRUISER_HOME=$HOME/battlecruiser-trial target/release/battlecruiser
 ```
 
@@ -63,4 +110,10 @@ BATTLECRUISER_HOME=$HOME/battlecruiser-trial target/release/battlecruiserd stop
 
 Without the variable the build replaces the installed daemon and uses its data. If that data is from an older version, the window asks before upgrading it, and a copy such as `state.v2.bak` stays beside `state.db`. The older version cannot open upgraded data. To go back to it, close all windows, stop the daemon, delete `state.db-wal` and `state.db-shm`, and copy the backup over `state.db`. Everything since the upgrade is lost.
 
-See [PLAN.md](PLAN.md) for scope and [AGENTS.md](AGENTS.md) for development and testing.
+## Development
+
+[PLAN.md](PLAN.md) has the scope and the decisions, and [AGENTS.md](AGENTS.md) how to work on the code and test it.
+
+## License
+
+[Apache 2.0](LICENSE). The fonts and the icons of the agents have licenses of their own, which are beside the files. The marks of the agents belong to their owners.

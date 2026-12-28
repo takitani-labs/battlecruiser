@@ -184,7 +184,7 @@ fn folders_lead_to_a_repository_by_enter_and_by_clicks(cx: &mut TestAppContext) 
                 key(cx, "down enter");
             }
         };
-        for (path, inside) in [("/work/repos", "exato"), ("/work/repos/exato", "mantis*")] {
+        for (path, inside) in [("/work/repos", "fruit"), ("/work/repos/fruit", "mango*")] {
             next(cx);
             let (id, call) = app.call();
             assert_eq!(call, list(path));
@@ -195,7 +195,7 @@ fn folders_lead_to_a_repository_by_enter_and_by_clicks(cx: &mut TestAppContext) 
             focused(cx, "Input");
         }
         next(cx);
-        assert_eq!(app.call().1, adds("/work/repos/exato/mantis"));
+        assert_eq!(app.call().1, adds("/work/repos/fruit/mango"));
     }
 }
 
@@ -512,9 +512,9 @@ fn shown(app: &Fixture, cx: &mut VisualTestContext) -> (Vec<String>, Option<usiz
 #[gpui::test]
 fn it_opens_with_where_agents_worked_and_enter_adds_the_first(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(6));
-    app.worked_in(&["/work/new", "/work/café", "/lab/mantis"], cx);
+    app.worked_in(&["/work/new", "/work/café", "/lab/mango"], cx);
     key(cx, "ctrl-o");
-    let all = ["new", "mantis", "café", "empty", "zebra"].map(String::from);
+    let all = ["new", "mango", "café", "empty", "zebra"].map(String::from);
     let lately = "Where your agents worked lately".into();
     assert_eq!(shown(&app, cx), (all.to_vec(), Some(0), lately));
     key(cx, "enter enter");
@@ -530,22 +530,18 @@ fn it_opens_with_where_agents_worked_and_enter_adds_the_first(cx: &mut TestAppCo
 #[gpui::test]
 fn a_word_finds_a_project_and_a_path_shows_its_folders(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(6));
-    app.worked_in(&["/work/new", "/lab/mantis", "/lab/other"], cx);
+    app.worked_in(&["/work/new", "/lab/mango", "/lab/other"], cx);
     key(cx, "ctrl-o m a n");
-    let one = (
-        vec!["mantis".into()],
-        Some(0),
-        "1 of 6 projects".to_string(),
-    );
+    let one = (vec!["mango".into()], Some(0), "1 of 6 projects".to_string());
     assert_eq!(shown(&app, cx), one);
     key(cx, "tab");
     let (id, call) = app.call();
-    assert_eq!(call, list("/lab/mantis"));
-    app.reply(id, folder("/lab/mantis*", &["src"]), cx);
+    assert_eq!(call, list("/lab/mango"));
+    app.reply(id, folder("/lab/mango*", &["src"]), cx);
     key(cx, "shift-tab");
     let (id, call) = app.call();
     assert_eq!(call, list("/lab"));
-    app.reply(id, folder("/lab", &["mantis*", "other*"]), cx);
+    app.reply(id, folder("/lab", &["mango*", "other*"]), cx);
     // The words of a path, then nothing, then a project that is there already.
     key(cx, "ctrl-a l a b space o t");
     assert_eq!(shown(&app, cx).0, ["other"]);
@@ -559,7 +555,7 @@ fn a_word_finds_a_project_and_a_path_shows_its_folders(cx: &mut TestAppContext) 
 #[gpui::test]
 fn buttons_lead_to_the_folders_and_back(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(0));
-    app.worked_in(&["/lab/mantis"], cx);
+    app.worked_in(&["/lab/mango"], cx);
     let press = |name, cx: &mut VisualTestContext| {
         let at = cx.debug_bounds(name).unwrap().center();
         cx.simulate_click(at, gpui::Modifiers::none());
@@ -573,9 +569,9 @@ fn buttons_lead_to_the_folders_and_back(cx: &mut TestAppContext) {
     focused(cx, "Input");
     press("recent", cx);
     focused(cx, "Input");
-    assert_eq!(shown(&app, cx).0[0], "mantis");
+    assert_eq!(shown(&app, cx).0[0], "mango");
     click(cx, 460., 182.);
-    assert_eq!(app.call().1, adds("/lab/mantis"));
+    assert_eq!(app.call().1, adds("/lab/mango"));
 }
 
 #[gpui::test]
@@ -602,12 +598,12 @@ fn a_later_look_moves_no_choice(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_new_thread_can_start_where_an_agent_worked(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(6));
-    app.worked_in(&["/lab/mantis", "/work/zebra", "/lab/gone"], cx);
+    app.worked_in(&["/lab/mango", "/work/zebra", "/lab/gone"], cx);
     key(cx, "ctrl-shift-n m a n enter");
     focused(cx, context::COMPOSER);
     let (id, call) = app.call();
-    assert_eq!(call, adds("/lab/mantis"));
-    app.push(ServerMsg::Project(project(9, "mantis")), cx);
+    assert_eq!(call, adds("/lab/mango"));
+    app.push(ServerMsg::Project(project(9, "mango")), cx);
     app.reply(id, Reply::Project(ProjectId(9)), cx);
     assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(9))));
     focused(cx, context::COMPOSER);

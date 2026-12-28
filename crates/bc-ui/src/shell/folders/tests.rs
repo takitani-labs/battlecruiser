@@ -178,10 +178,10 @@ fn a_word_finds_what_is_new_before_what_is_a_project() {
         repo: true,
     };
     let recent = [
-        found("/work/exato/mantis", 90),
+        found("/work/fruit/mango", 90),
         found("/work/known", 80),
         found("/work/lab/Café", 70),
-        found("/other/mantis-web", 60),
+        found("/other/mango-web", 60),
         found("/", 50),
     ];
     let mut projects = [
@@ -201,20 +201,20 @@ fn a_word_finds_what_is_new_before_what_is_a_project() {
     assert_eq!(
         named(""),
         [
-            "mantis",
+            "mango",
             "Café",
-            "mantis-web",
+            "mango-web",
             "/",
             "renamed",
             "apple",
             "zebra"
         ]
     );
-    assert_eq!(named(" MANTIS "), ["mantis", "mantis-web"]);
-    assert_eq!(named("web"), ["mantis-web"]);
+    assert_eq!(named(" MANGO "), ["mango", "mango-web"]);
+    assert_eq!(named("web"), ["mango-web"]);
     assert_eq!(named("cafe"), ["Café"]);
     // Words from the path, in any order. The name wins.
-    assert_eq!(named("mantis exato"), ["mantis"]);
+    assert_eq!(named("mango fruit"), ["mango"]);
     assert_eq!(named("lab"), ["Café"]);
     assert_eq!(named("known"), ["renamed"]);
     assert!(named("nothing").is_empty());

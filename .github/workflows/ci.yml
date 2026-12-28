@@ -4,8 +4,6 @@ on:
   push:
     branches: [master]
     paths-ignore: ["**.md"]
-  pull_request:
-    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:
@@ -18,6 +16,7 @@ concurrency:
 jobs:
   check:
     # Our own machines, because they keep the build directory: a run compiles only what changed.
+    # So nothing here runs for a pull request: that is code that nobody has read yet.
     runs-on: [self-hosted, Linux, X64, ubuntu-24.04]
     timeout-minutes: 20
     steps:

@@ -6,7 +6,7 @@ Written 2026-12-24. This file is the source of truth for scope. When a milestone
 
 A fast native app for driving coding agents (Claude Code, Codex, Kimi, Grok, Antigravity, Gemini and others) on one machine, for one person. It follows the model of T3 Code (projects, threads, structured chat) with a fraction of the features and a fraction of the weight.
 
-This is a new codebase. The previous Battlecruiser (Next.js, Go agent, Postgres, team platform) is archived as `battlecruiser-legacy` and nothing is carried over from it except the name.
+This is a new codebase. Nothing is carried over from the previous Battlecruiser, a web platform for teams, except the name.
 
 ## Shape
 
@@ -70,14 +70,13 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 
 The medians use 20 launches after two warmups. Sway reports the first frame. RSS is sampled one second later. The sidebar has 1,000 threads and the open transcript loads at least 10,000 items. Every measured action must draw, and the streamed turn must append text and complete.
 
-Baselines measured on the development workstation on 2026-12-23: T3 Code used 1,415 MB across 11 processes and wrote about 100 MB of trace logs in 90 minutes; herdr used 228 MB across 3 processes.
-
 ## What drives the scope
 
-Scope comes from how the tools are used today, read from the herdr session and the T3 Code database on 2026-12-23:
+Scope comes from daily use of a terminal multiplexer and of T3 Code by one person:
 
-- herdr: 26 workspaces, 198 tabs, no splits. 127 agent panes and 71 plain shells. The largest project has 62 tabs.
-- T3 Code: 13 provider instances (5 Claude profiles, 2 Codex, 2 Kimi, Grok, OpenCode, Muse, Antigravity). 47 threads run in two days, all in full access mode, 18 of them in a worktree. 64 subagents.
+- Many projects at once, each with several agents and some plain shells.
+- Several accounts of the same agent.
+- Agents with full access, often in a worktree of their own, and with subagents.
 - Used in T3 Code and worth keeping: the project sidebar, the subagent display, remote access.
 - Never used in T3 Code: scheduled tasks, workflows, issue trackers, in-app pull requests, widgets, provider handoffs, notifications, voice.
 
@@ -95,7 +94,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - Where a person puts a picture into a message, the text has `[Image #N]`, which the agents know from their own programs. N is the place of the picture in that message. The pictures count, not the marks: a mark can be deleted and its picture is still sent, and one that is removed takes its mark along.
 - An agent often names a file without its folder, so the daemon looks for it: beside the document that names it, in the folder of the thread, where agents of the thread read or wrote a file of that name, in the repository, and where they had other `.md` files. The window can only read a file, up to 4 MB. A phone cannot ask for one.
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
-- The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones of the development workstation. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.
+- The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones seen so far. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.
 - Linux and Wayland first. Other platforms only after milestone 6.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
 - The list of sessions that can be continued comes from the files of the agents. To ask the agents would take a process per account, up to half a minute and more than a gigabyte, and some leave sessions out. The conversation of a picked session comes from the file with Claude Code. The others tell it over their own protocol, in a process that ends after that and asks no model for anything.
@@ -109,7 +108,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 ## Risks
 
 - `stream-json` and `app-server` are the vendors' protocols and can change between CLI releases. Each engine needs recorded-session tests so a CLI upgrade that breaks parsing fails in CI.
-- GPUI is pre-1.0 and renders through Vulkan on Linux. The development workstation has a history of amdgpu hangs, so a freeze is a driver suspect before it is an app bug.
+- GPUI is pre-1.0 and renders through Vulkan on Linux. A freeze can come from the graphics driver, so rule that out before looking for a bug in the app.
 
 ## References
 
