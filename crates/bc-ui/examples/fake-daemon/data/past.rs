@@ -182,6 +182,7 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
             account,
             model: None,
             effort: None,
+            ultracode: false,
         },
         state: State::Idle,
         since: now(),

@@ -318,6 +318,8 @@ fn a_thread_opens_accounts_from_each_picker_and_returns_to_the_composer(cx: &mut
         name: "One".into(),
         efforts: vec!["high".into()],
         efforts_later: false,
+        effort: None,
+        ultracode: false,
     });
     let mut other = accounts(2).accounts.remove(1);
     other.used = Some(false);

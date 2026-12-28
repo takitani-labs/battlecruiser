@@ -531,6 +531,8 @@ fn a_phone_is_not_told_the_models() {
         name: "m".into(),
         efforts: vec![],
         efforts_later: true,
+        effort: None,
+        ultracode: false,
     };
     c.ok(send(2, A));
     let mut heard = vec![];

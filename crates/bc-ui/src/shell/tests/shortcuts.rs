@@ -183,6 +183,8 @@ fn settings() -> Snapshot {
         name: "Opus".into(),
         efforts: vec!["high".into()],
         efforts_later: false,
+        effort: None,
+        ultracode: false,
     });
     s.accounts.push(Account {
         id: AccountId(2),

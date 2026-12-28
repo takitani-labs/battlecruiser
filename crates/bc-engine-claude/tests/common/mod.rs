@@ -22,6 +22,8 @@ pub fn wire() -> Box<dyn Protocol> {
                     std::env::current_exe().unwrap().into_os_string(),
                 ),
             ],
+            ultracode: false,
+            own_effort: None,
         })
         .unwrap();
     Handed::each_step(Box::new(Claude), session.protocol)

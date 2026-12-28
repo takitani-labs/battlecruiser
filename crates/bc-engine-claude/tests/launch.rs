@@ -1,8 +1,9 @@
 #![cfg(test)]
 
-use bc_engine::{Cx, Engine, Spec};
+use bc_engine::{Cx, Engine, Event, Spec};
 use bc_engine_claude::Claude;
 use bc_proto::{Failure, Outcome};
+use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -88,7 +89,7 @@ fn discovery_includes_links_and_unreadable_settings_in_account_order() {
     assert!(
         models
             .iter()
-            .all(|m| m.efforts == ["low", "medium", "high", "xhigh", "max"])
+            .all(|m| m.ultracode && m.efforts == ["low", "medium", "high", "xhigh", "max"])
     );
     fs::remove_file(default.join("settings.json")).unwrap();
     assert_eq!(Claude.accounts(person).len(), 6);
@@ -112,6 +113,8 @@ fn spec(person: &Path) -> Spec {
         model: None,
         effort: None,
         first_model: None,
+        ultracode: false,
+        own_effort: None,
     }
 }
 
@@ -158,13 +161,17 @@ fn new_resume_and_switch_with_clean_environment() {
     executable(&person.join(".local/bin/claude"));
     let base = "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-mode bypassPermissions --permission-prompt-tool stdio --disallowedTools EnterPlanMode,ExitPlanMode";
     for (account, resume, options) in [
-        ("default", None, ""),
-        ("work", None, ""),
-        ("work", Some("abc"), " --resume abc --allow-account-switch"),
+        ("default", None, " --settings {\"ultracode\":false}"),
+        ("work", None, " --settings {\"ultracode\":false}"),
+        (
+            "work",
+            Some("abc"),
+            " --settings {\"ultracode\":false} --resume abc --allow-account-switch",
+        ),
         (
             "other",
             Some("abc"),
-            " --model opus --effort max --resume abc --allow-account-switch",
+            " --model opus --effort max --settings {\"ultracode\":true} --resume abc --allow-account-switch",
         ),
     ] {
         let mut s = spec(person);
@@ -177,6 +184,7 @@ fn new_resume_and_switch_with_clean_environment() {
         if account == "other" {
             s.model = Some("opus".into());
             s.effort = Some("max".into());
+            s.ultracode = true;
         }
         s.env.push(("DEBUGGER".into(), "keep".into()));
         let mut expected = s.env.clone();
@@ -217,6 +225,55 @@ fn new_resume_and_switch_with_clean_environment() {
         assert_eq!(launch.cwd, person.join("repo"));
         assert_eq!(launch.env, expected);
     }
+}
+
+#[test]
+fn the_account_names_its_model_and_an_effort_for_each() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    let spec = spec(person);
+    fs::create_dir_all(&spec.home).unwrap();
+    let write = |settings: Value| {
+        fs::write(spec.home.join("settings.json"), settings.to_string()).unwrap();
+    };
+    write(json!({"model":"opus","env":{"ANTHROPIC_MODEL":"other-1","TOKEN":"secret"}}));
+    assert_eq!(Claude.settings(&spec.home).0.as_deref(), Some("other-1"));
+    for env in [json!({"ANTHROPIC_MODEL":""}), json!({}), json!(4)] {
+        write(json!({"model":"opus","env":env}));
+        assert_eq!(Claude.settings(&spec.home).0.as_deref(), Some("opus"));
+    }
+
+    write(json!({"effortLevel":"xhigh","modelSettings":{
+        "model-b":{"effortLevel":"low"}, "model-a":{"effortLevel":7}, "model-c":3
+    }}));
+    let mut wire = Claude.session(spec).unwrap().protocol;
+    let mut cx = Cx::default();
+    let entry = |id: &str, resolved: &str, efforts: &[&str]| json!({"value":id,"displayName":id,"resolvedModel":resolved,"supportedEffortLevels":efforts});
+    let models = json!([
+        entry("default", "model-b", &[]),
+        entry("a", "model-a", &["low", "xhigh"]),
+        entry("b", "model-b", &["low", "high"]),
+        entry("c", "model-c", &[]),
+    ]);
+    let answer = json!({"type":"control_response","response":{
+        "subtype":"success","request_id":"1","response":{"models":models}
+    }});
+    wire.open(&mut cx);
+    wire.line(answer.to_string().as_bytes(), &mut cx);
+    let [Event::Models(models)] = &cx.events[..] else {
+        panic!("{:?}", cx.events)
+    };
+    let models: Vec<_> = (models.iter())
+        .map(|m| (&*m.id, m.effort.as_deref(), m.ultracode))
+        .collect();
+    // The one that is the default comes first.
+    let expected = [
+        ("b", Some("low"), false),
+        ("a", None, true),
+        ("c", None, false),
+    ];
+    assert_eq!(models, expected);
 }
 
 #[test]

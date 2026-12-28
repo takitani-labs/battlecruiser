@@ -262,6 +262,8 @@ fn the_composer_is_as_wide_as_the_card_of_a_long_command(cx: &mut TestAppContext
         name: "Plain".into(),
         efforts: vec![],
         efforts_later: false,
+        effort: None,
+        ultracode: false,
     }];
     let (app, cx) = setup(cx, world);
     let mut t = asking(ONE);

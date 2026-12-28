@@ -174,6 +174,7 @@ fn threads_that_need_the_person_come_first() {
             account: AccountId(1),
             model: None,
             effort: None,
+            ultracode: false,
         },
         state,
         since: 0,

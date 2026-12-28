@@ -395,6 +395,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
             account: AccountId(2),
             model: Some("opus".into()),
             effort: Some("high".into()),
+            ultracode: true,
         };
         assert_eq!(w.call(Call::Configure { thread: T, config }), Reply::Done);
         assert_eq!(w.call(send(2, 2)), Reply::Done);
@@ -422,6 +423,8 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
                 "opus",
                 "--effort",
                 "high",
+                "--settings",
+                r#"{"ultracode":true}"#,
                 "--resume",
                 "12a530d5-0056-4587-adad-c716ae14d3e9",
                 "--allow-account-switch"

@@ -157,8 +157,10 @@ fn upgraded(version: usize) -> Connection {
         let is = rows(&db, table, columns);
         // The reports of its subagents become items, with the next ids.
         let grows = version == 2 && matches!(&**table, "items" | "ids");
-        assert!(grows || is == was, "{table}");
-        assert!(table == "ids" || was.iter().all(|row| is.contains(row)));
+        // The models of its accounts say whether they have ultracode.
+        let says_more = table == "accounts";
+        assert!(grows || says_more || is == was, "{table}");
+        assert!(table == "ids" || says_more || was.iter().all(|row| is.contains(row)));
     }
     db
 }
@@ -172,6 +174,7 @@ fn an_upgrade_changes_nothing_that_was_there() {
             account: AccountId(account),
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
+            ultracode: false,
         };
         assert_eq!(config(1), chosen(Some("opus"), Some("high"), 2));
         assert_eq!(config(12), chosen(Some("sonnet"), Some("low"), 1));
@@ -188,6 +191,45 @@ fn an_upgrade_changes_nothing_that_was_there() {
         assert_eq!(projects(&db, None).unwrap().len(), 2);
         let agents = |id| subagents(&db, ThreadId(id)).unwrap().len();
         assert_eq!([1, 8, 12, 15].map(agents), [3, 0, 0, 1]);
+    }
+}
+
+#[test]
+fn an_upgrade_says_which_models_have_ultracode() {
+    let folder = Folder::since(VERSION - 1);
+    let models = |db: &Connection, id: usize| accounts(db).unwrap()[id].models.clone();
+    let before = Connection::open(folder.path()).unwrap();
+    let old = models(&before, 0);
+    assert_eq!(old.len(), 4);
+    assert!(old.iter().all(|m| !m.ultracode));
+    let set = |engine: &str, models: &str| {
+        let sql = "UPDATE accounts SET engine=?,data=json_set(data,'$.models',json(?)) WHERE id=2";
+        before.execute(sql, [engine, models]).unwrap();
+    };
+    let two = r#"[{"id":"a","name":"A","efforts":["high","max"]},{"id":"b","name":"B","efforts":["xhigh"]}]"#;
+    for (engine, list, has) in [
+        ("claude", two, &[false, true][..]),
+        ("claude", "[]", &[]),
+        ("codex", two, &[false, false]),
+    ] {
+        set(engine, list);
+        let copy = Folder {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        before
+            .execute("VACUUM INTO ?1", [copy.path().to_string_lossy()])
+            .unwrap();
+        let db = open(&copy.path()).unwrap();
+        let expected = old.iter().cloned().map(|m| Model {
+            ultracode: true,
+            ..m
+        });
+        assert_eq!(models(&db, 0), expected.collect::<Vec<_>>());
+        let found: Vec<_> = models(&db, 1).iter().map(|m| m.ultracode).collect();
+        assert_eq!(found, has, "{engine} {list}");
+        let ids: Vec<_> = models(&db, 1).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["a", "b"][..has.len()]);
+        assert!(threads(&db).unwrap().iter().all(|t| !t.config.ultracode));
     }
 }
 

@@ -57,6 +57,19 @@ impl Agent {
     }
 }
 
+/// "gpt-6.3-astra · low".
+pub(crate) fn on_model(model: &str, effort: &str) -> String {
+    let both = [model, effort].into_iter().filter(|word| !word.is_empty());
+    both.collect::<Vec<_>>().join(" · ")
+}
+
+fn runs_on(item: &Value) -> String {
+    match string(item, "model") {
+        "" => String::new(),
+        model => on_model(model, string(item, "reasoningEffort")),
+    }
+}
+
 fn called(name: &str, task: &str) -> String {
     if name.is_empty() {
         line(task)
@@ -75,7 +88,7 @@ impl Items {
         let path = string(item, "agentPath");
         let name = path.rsplit('/').next().unwrap_or(path);
         match string(item, "kind") {
-            "started" => self.agent(thread, child, name, "", string(item, "model"), cx),
+            "started" => self.agent(thread, child, name, "", &runs_on(item), cx),
             "interacted" => self.message(thread, child, name, "", cx),
             _ => {}
         }
@@ -95,7 +108,7 @@ impl Items {
         let words = string(item, "prompt");
         match (string(item, "tool"), child) {
             ("spawnAgent", Some(child)) => {
-                self.agent(thread, child, "", words, string(item, "model"), cx);
+                self.agent(thread, child, "", words, &runs_on(item), cx);
             }
             ("spawnAgent", None) => {
                 let label = agent_label(&line(words));

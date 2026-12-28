@@ -21,6 +21,8 @@ pub fn wire() -> Box<dyn Protocol> {
                 std::env::current_exe().unwrap().into_os_string(),
             ),
         ],
+        ultracode: false,
+        own_effort: None,
     };
     Claude.session(spec).unwrap().protocol
 }

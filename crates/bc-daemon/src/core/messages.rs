@@ -60,6 +60,8 @@ impl Run {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
         let (_, worktree) = db::worktree(&c.db, self.row.id)?;
+        let named = |m: &&Model| config.model.as_ref().is_none_or(|id| m.id == *id);
+        let own_effort = (account.models.iter().find(named)).and_then(|m| m.effort.clone());
         self.process = Process::Up;
         c.out.push(Out::Start(
             self.row.id,
@@ -71,6 +73,7 @@ impl Run {
                 copy_of,
                 config,
                 first_model: account.models.into_iter().next().map(|m| m.id),
+                own_effort,
                 worktree,
             },
         ));

@@ -41,6 +41,7 @@ pub(super) fn config(account: i64) -> Config {
         account: AccountId(account),
         model: Some("opus".into()),
         effort: Some("high".into()),
+        ultracode: false,
     }
 }
 
@@ -76,12 +77,16 @@ pub(super) fn shell() -> Shell {
                 name: "Opus 5.6".into(),
                 efforts: vec!["low".into(), "high".into()],
                 efforts_later: false,
+                effort: None,
+                ultracode: false,
             },
             Model {
                 id: "haiku".into(),
                 name: "Haiku".into(),
                 efforts: vec![],
                 efforts_later: false,
+                effort: None,
+                ultracode: false,
             },
         ],
         model: Some("opus".into()),

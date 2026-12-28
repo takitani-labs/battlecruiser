@@ -444,6 +444,8 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
         name: name.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
         efforts_later: false,
+        effort: None,
+        ultracode: false,
     }
 }
 
@@ -454,6 +456,7 @@ fn config(accounts: &[Account], at: usize) -> Config {
         account: account.id,
         model: account.models.first().map(|m| m.id.clone()),
         effort: account.effort.clone(),
+        ultracode: false,
     }
 }
 
@@ -494,7 +497,10 @@ pub fn world(
     let models = |agent: &str| match agent {
         "Codex" => codex::models(),
         _ => vec![
-            model("opus", "Opus 5.6", &efforts),
+            Model {
+                ultracode: true,
+                ..model("opus", "Opus 5.6", &efforts)
+            },
             model("sonnet", "Sonnet 5.6", &efforts[..4]),
             model("haiku", "Haiku 5.5", &[]),
         ],

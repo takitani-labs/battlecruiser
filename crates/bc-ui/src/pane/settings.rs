@@ -21,16 +21,43 @@ fn default_config(account: &Account) -> Config {
         account: account.id,
         model: None,
         effort: None,
+        ultracode: false,
     }
 }
 
-pub(super) fn model<'a>(account: &'a Account, config: &Config) -> Option<&'a Model> {
+fn model<'a>(account: &'a Account, config: &Config) -> Option<&'a Model> {
     let named = |id: &String| account.models.iter().find(|m| m.id == *id);
     match &config.model {
         Some(id) => named(id),
         // An account can name its model as the list does not. The first is the agent's own default.
         None => (account.model.as_ref().and_then(named)).or(account.models.first()),
     }
+}
+
+/// What it runs on when nobody chooses. One that the list lacks has only its id.
+fn default_model(account: &Account) -> Option<&String> {
+    let first = account.models.first().map(|m| &m.name);
+    let Some(id) = &account.model else {
+        return first;
+    };
+    let named = account.models.iter().find(|m| m.id == *id);
+    Some(named.map_or(id, |m| &m.name))
+}
+
+fn default_effort<'a>(account: &'a Account, config: &Config) -> Option<&'a String> {
+    let model = model(account, config)?;
+    // An agent takes another one when the model lacks what the account is set to, and does not say which.
+    let has = |effort: &&String| model.efforts.contains(effort);
+    model
+        .effort
+        .as_ref()
+        .or(account.effort.as_ref())
+        .filter(has)
+}
+
+/// It does nothing on the other models, also when it is on.
+fn ultracode(account: &Account, config: &Config) -> bool {
+    config.ultracode && model(account, config).is_some_and(|m| m.ultracode)
 }
 
 #[derive(PartialEq, Debug)]
@@ -49,6 +76,42 @@ pub(super) fn efforts(account: &Account, config: &Config) -> Efforts {
         Some(model) if model.efforts.is_empty() => Efforts::None,
         None if account.models.is_empty() => Efforts::Later,
         _ => Efforts::Offered,
+    }
+}
+
+/// What runs when nobody chose, by its name where that is known.
+fn default_label(name: Option<&String>, what: &str) -> String {
+    match name {
+        Some(name) => format!("{name} (default)"),
+        None => format!("Default {what}"),
+    }
+}
+
+/// An account can be gone, and its thread still names the model.
+pub(super) fn model_label(account: Option<&Account>, config: Option<&Config>) -> String {
+    let chosen = config.and_then(|config| {
+        let id = config.model.as_ref()?;
+        let known = account.and_then(|a| model(a, config));
+        Some(known.map_or(id, |m| &m.name).clone())
+    });
+    chosen.unwrap_or_else(|| default_label(account.and_then(default_model), "model"))
+}
+
+pub(super) fn effort_label(account: Option<&Account>, config: Option<&Config>) -> String {
+    let set = account.zip(config);
+    let chosen = config.and_then(|c| c.effort.as_ref());
+    let default = set.and_then(|(a, c)| default_effort(a, c));
+    if set.is_some_and(|(a, c)| ultracode(a, c)) {
+        // There is no room for more words in a small window.
+        let effort = chosen.or(default).map_or("Default effort", |e| e);
+        return format!("{effort}, ultracode");
+    }
+    match chosen {
+        Some(effort) => effort.clone(),
+        None if set.is_some_and(|(a, c)| efforts(a, c) == Efforts::Later) => {
+            "Default effort for now".into()
+        }
+        None => default_label(default, "effort"),
     }
 }
 
@@ -91,6 +154,13 @@ fn normalize(
         };
         fallback
             .get_or_insert_with(|| format!("{why} The next message runs on its default effort."));
+    }
+    if config.ultracode && !ultracode(account, config) {
+        config.ultracode = false;
+        let name = model.map_or(label, |m| &m.name);
+        fallback.get_or_insert_with(|| {
+            format!("{name} has no ultracode. The next message runs without it.")
+        });
     }
     fallback
 }
@@ -151,7 +221,7 @@ fn choices(
                 value.clone(),
                 Symbol::None,
                 "Default",
-                account.model.clone().unwrap_or_default(),
+                default_model(account).cloned().unwrap_or_default(),
             );
             for m in &account.models {
                 value.model = Some(m.id.clone());
@@ -163,11 +233,23 @@ fn choices(
                 value.clone(),
                 Symbol::None,
                 "Default",
-                account.effort.clone().unwrap_or_default(),
+                default_effort(account, config).cloned().unwrap_or_default(),
             );
-            for effort in model(account, config).into_iter().flat_map(|m| &m.efforts) {
+            let model = model(account, config);
+            for effort in model.into_iter().flat_map(|m| &m.efforts) {
                 value.effort = Some(effort.clone());
                 add(value.clone(), Symbol::None, effort, String::new());
+            }
+            if model.is_some_and(|m| m.ultracode) {
+                let (label, detail) = match config.ultracode {
+                    true => ("Turn off ultracode", ""),
+                    false => ("Turn on ultracode", "many agents, at any effort"),
+                };
+                value = Config {
+                    ultracode: !config.ultracode,
+                    ..config.clone()
+                };
+                add(value, Symbol::None, label, detail.into());
             }
         }
     }

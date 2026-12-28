@@ -198,8 +198,11 @@ pub struct Spec {
     pub copy_of: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub ultracode: bool,
     /// The first of the account's models, for an agent that has no other way back to its default.
     pub first_model: Option<String>,
+    /// What the model runs at by itself, for the same reason.
+    pub own_effort: Option<String>,
     /// The daemon's own environment, to build the agent's from.
     pub env: Vec<(OsString, OsString)>,
 }

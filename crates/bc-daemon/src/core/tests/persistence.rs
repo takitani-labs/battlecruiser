@@ -81,6 +81,8 @@ fn a_start_says_the_first_model_of_the_account() {
         name: id.into(),
         efforts: vec![],
         efforts_later: false,
+        effort: None,
+        ultracode: false,
     };
     let mut c = done();
     c.exit();
@@ -90,6 +92,56 @@ fn a_start_says_the_first_model_of_the_account() {
     c.exit();
     let out = c.call_as(1, send(3, A));
     assert_eq!(launches(&out)[0].first_model.as_deref(), Some("m"));
+    assert_eq!(launches(&out)[0].own_effort, None);
+    // And the effort that the model of the thread has by itself.
+    let at = |id: &str, effort: &str| Model {
+        effort: Some(effort.into()),
+        ..model(id)
+    };
+    c.ev(Event::Models(vec![at("m", "low"), at("a", "high")]));
+    for (request, chosen, own) in [(4, None, "low"), (5, Some("a"), "high")] {
+        c.exit();
+        c.ok(Call::Configure {
+            thread: T,
+            config: Config {
+                model: chosen.map(str::to_owned),
+                ..config(A)
+            },
+        });
+        let out = c.call_as(1, send(request, A));
+        assert_eq!(launches(&out)[0].own_effort.as_deref(), Some(own));
+    }
+}
+
+#[test]
+fn ultracode_stays_with_the_thread_and_its_project() {
+    let mut c = done();
+    c.exit();
+    let on = Config {
+        ultracode: true,
+        ..config(A)
+    };
+    c.ok(Call::Configure {
+        thread: T,
+        config: on.clone(),
+    });
+    assert_eq!(db::thread(&c.db, T).unwrap().unwrap().config, on);
+    let project = |c: &Core| db::projects(&c.db, None).unwrap()[0].config.clone();
+    assert_eq!(project(&c), Some(on.clone()));
+    let out = c.call_as(1, send(2, A));
+    assert!(launches(&out)[0].config.ultracode);
+    // Also in a new thread, from its first message on.
+    c.ok(Call::Start {
+        project: P,
+        request: req(3),
+        config: on.clone(),
+        was: Prompt::default(),
+        prompt: "second".into(),
+        worktree: false,
+    });
+    let threads = db::threads(&c.db).unwrap();
+    assert_eq!(threads.len(), 2);
+    assert!(threads.iter().all(|t| t.config == on));
 }
 
 #[test]
@@ -101,6 +153,8 @@ fn the_efforts_of_a_model_are_kept_once_they_are_known() {
             .map(|e| (*e).into())
             .collect(),
         efforts_later: efforts.is_none(),
+        effort: None,
+        ultracode: false,
     };
     let mut c = started();
     c.ok(Call::Watch);
@@ -127,7 +181,20 @@ fn the_efforts_of_a_model_are_kept_once_they_are_known() {
             list(Some(&["high"]))
         );
     }
-    c.ev(Event::Model(model("b", Some(&[]))));
+    // An old conversation does not say which one the model has by itself.
+    let own = Model {
+        effort: Some("high".into()),
+        ..model("b", Some(&["high"]))
+    };
+    c.ev(Event::Model(own.clone()));
+    for says_less in [
+        Event::Model(model("b", Some(&["high"]))),
+        Event::Models(list(None)),
+    ] {
+        assert!(c.ev(says_less).is_empty());
+        assert_eq!(db::accounts(&c.db).unwrap()[0].models[1], own);
+    }
+    c.ev(Event::Models(list(Some(&[]))));
     c.ev(Event::Models(list(None)));
     assert_eq!(db::accounts(&c.db).unwrap()[0].models, list(Some(&[])));
 }
@@ -158,6 +225,8 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
         name: "model".into(),
         efforts: vec![],
         efforts_later: false,
+        effort: None,
+        ultracode: false,
     }];
     c.ev(Event::Models(models.clone()));
     assert!(db::accounts(&c.db).unwrap()[0].models.is_empty());
@@ -183,6 +252,8 @@ fn a_scan_brings_the_models_of_an_account_that_has_none_yet() {
             name: "model".into(),
             efforts: vec!["high".into()],
             efforts_later: false,
+            effort: None,
+            ultracode: false,
         }];
         found
     };

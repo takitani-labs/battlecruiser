@@ -45,6 +45,9 @@ pub(crate) struct Start {
     pub model: Option<String>,
     /// Of the account.
     pub provider: String,
+    /// The account sets one effort for all models.
+    #[serde(default)]
+    pub sets_effort: bool,
     pub config: Value,
 }
 
@@ -52,6 +55,7 @@ pub(crate) fn shown<'a>(
     id: &Value,
     name: &Value,
     efforts: impl Iterator<Item = &'a Value>,
+    own: Option<&Value>,
 ) -> Option<Model> {
     let id = nonempty(id)?;
     Some(Model {
@@ -59,6 +63,8 @@ pub(crate) fn shown<'a>(
         name: nonempty(name).unwrap_or(id).into(),
         efforts: efforts.filter_map(nonempty).map(str::to_owned).collect(),
         efforts_later: false,
+        effort: own.and_then(nonempty).map(str::to_owned),
+        ultracode: false,
     })
 }
 
@@ -225,7 +231,8 @@ impl Wire {
         for model in new.iter().filter(|m| m["hidden"] != true) {
             let efforts = list(&model["supportedReasoningEfforts"]).iter();
             let efforts = efforts.map(|e| &e["reasoningEffort"]);
-            let Some(shown) = shown(&model["model"], &model["displayName"], efforts) else {
+            let own = (!self.start.sets_effort).then_some(&model["defaultReasoningEffort"]);
+            let Some(shown) = shown(&model["model"], &model["displayName"], efforts, own) else {
                 continue;
             };
             let at = if model["isDefault"] == true {

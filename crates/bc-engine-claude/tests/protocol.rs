@@ -71,12 +71,16 @@ fn messages_can_precede_the_model_list_and_overflow_models_stay() {
                 name: "New 1.2".into(),
                 efforts: vec!["low".into(), "high".into()],
                 efforts_later: false,
+                effort: None,
+                ultracode: false,
             },
             Model {
                 id: "old".into(),
                 name: "Old".into(),
                 efforts: vec![],
                 efforts_later: false,
+                effort: None,
+                ultracode: false,
             },
         ])]
     );

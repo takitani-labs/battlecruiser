@@ -15,6 +15,8 @@ pub(crate) enum Setting {
     /// Back to it. An agent can go on with what an old conversation was set to.
     DefaultModel(String),
     DefaultEffort,
+    /// The same with an agent that has no word for it, only this effort.
+    OwnEffort(String),
 }
 
 /// What it offers. The efforts are those of the model that it runs on now.
@@ -22,6 +24,9 @@ pub(crate) enum Setting {
 pub(crate) struct Offer {
     models: Choice,
     efforts: Choice,
+    /// The effort that the model has by itself. An old conversation does not say it.
+    #[serde(default)]
+    own: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -86,7 +91,14 @@ impl Offer {
                 Choice::new(None, current, &models["availableModels"], "modelId")
             }),
             efforts: option("thought_level").unwrap_or_default(),
+            own: None,
         }
+    }
+
+    /// In a new conversation nobody has set anything yet.
+    pub fn is_new(&mut self) {
+        let now = Some(&self.efforts.current);
+        self.own = now.filter(|id| !id.is_empty() && *id != DEFAULT).cloned();
     }
 
     /// The one it runs on.
@@ -100,6 +112,8 @@ impl Offer {
             // No choice says the same.
             efforts: efforts.filter(|id| id != DEFAULT).collect(),
             efforts_later: false,
+            effort: self.own.clone(),
+            ultracode: false,
         })
     }
 
@@ -112,6 +126,8 @@ impl Offer {
             name: name.clone(),
             efforts: Vec::new(),
             efforts_later: efforts,
+            effort: None,
+            ultracode: false,
         });
         self.model().into_iter().chain(others).collect()
     }
@@ -126,15 +142,22 @@ impl Offer {
             }
             Setting::DefaultModel(id) => Ok(self.models.set(id).flatten()),
             Setting::DefaultEffort => Ok(self.efforts.set(DEFAULT).flatten()),
+            Setting::OwnEffort(id) => Ok(self.efforts.set(id).flatten()),
         }
     }
 
     /// The agent answered a request. What it offers can depend on the model, and is said anew then.
-    pub fn answered(&mut self, answer: &Value) -> Option<Model> {
+    pub fn answered(&mut self, answer: &Value, setting: &Setting) -> Option<Model> {
         if !answer["configOptions"].is_array() {
             return None;
         }
+        let own = self.own.take();
         *self = Self::read(answer);
+        match setting {
+            // The efforts are set after the model, so this is still its own.
+            Setting::Model(_) if own.is_some() => self.is_new(),
+            _ => self.own = own,
+        }
         self.model()
     }
 }

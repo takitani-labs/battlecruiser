@@ -2,6 +2,7 @@
 //! `app-server`, written another way.
 
 use crate::{
+    agents::on_model,
     items::Items,
     list, nonempty, string,
     tools::{self, Shown},
@@ -199,9 +200,7 @@ impl Reader for Rollout {
     }
 
     fn model(&self) -> String {
-        let both = [&*self.model, &*self.effort].into_iter();
-        let both: Vec<_> = both.filter(|word| !word.is_empty()).collect();
-        rows::line(&both.join(" · "))
+        rows::line(&on_model(&self.model, &self.effort))
     }
 
     fn save(&self) -> serde_json::Result<Value> {

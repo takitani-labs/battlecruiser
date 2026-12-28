@@ -53,6 +53,7 @@ fn config(account: AccountId) -> Config {
         account,
         model: None,
         effort: None,
+        ultracode: false,
     }
 }
 fn start() -> Call {

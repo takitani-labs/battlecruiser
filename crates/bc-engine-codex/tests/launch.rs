@@ -56,6 +56,7 @@ fn an_account_has_the_models_that_codex_kept() {
         json!({
             "slug":slug, "display_name":name, "visibility":visibility, "priority":priority,
             "supported_reasoning_levels":levels.collect::<Vec<_>>(),
+            "default_reasoning_level":efforts.last(),
         })
     };
     let kept = json!({"etag":"x", "models":[
@@ -73,6 +74,8 @@ fn an_account_has_the_models_that_codex_kept() {
         name: name.into(),
         efforts: efforts.iter().map(|e| (*e).into()).collect(),
         efforts_later: false,
+        effort: efforts.last().map(|e| (*e).into()),
+        ultracode: false,
     };
     let expected = [
         model("first", "First", &["low", "max"]),
@@ -80,6 +83,11 @@ fn an_account_has_the_models_that_codex_kept() {
         model("unplaced", "unplaced", &[]),
     ];
     assert_eq!(models(), expected);
+    // The effort of the account counts for all of them.
+    let config = home.join("config.toml");
+    fs::write(&config, "model_reasoning_effort = \"high\"").unwrap();
+    assert!(models().iter().all(|m| m.effort.is_none()));
+    fs::remove_file(config).unwrap();
 
     for broken in ["", "[]", "{\"models\":4}", "{\"models\":[{"] {
         fs::write(&path, broken).unwrap();

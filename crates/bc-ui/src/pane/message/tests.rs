@@ -7,6 +7,7 @@ fn draft_and_delivery_transitions() {
         account: AccountId(1),
         model: None,
         effort: None,
+        ultracode: false,
     };
     for place in [Place::Thread(ThreadId(1)), Place::NewIn(ProjectId(2))] {
         let mut d = Draft::default();
@@ -70,6 +71,7 @@ fn text_bound_is_in_bytes() {
             account: AccountId(1),
             model: None,
             effort: None,
+            ultracode: false,
         };
         assert_eq!(
             d.begin(Place::Thread(ThreadId(1)), config, false).is_some(),

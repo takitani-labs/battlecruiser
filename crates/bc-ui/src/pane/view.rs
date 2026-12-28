@@ -2,7 +2,7 @@ use super::{
     Local, Pane, Setting, Showing,
     message::composing,
     now,
-    settings::{Efforts, efforts, limit, model},
+    settings::{Efforts, effort_label, efforts, limit, model_label},
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
@@ -154,30 +154,11 @@ impl Pane {
             Some(a) => store.label(a),
             None => "Choose an account".into(),
         };
-        let model = config
-            .as_ref()
-            .and_then(|c| {
-                c.model.as_ref().map(|id| {
-                    account
-                        .and_then(|a| model(a, c))
-                        .map_or(id, |m| &m.name)
-                        .clone()
-                })
-            })
-            .unwrap_or_else(|| "Default model".into());
-        let efforts = match (account, &config) {
-            (Some(account), Some(config)) => efforts(account, config),
-            _ => Efforts::Offered,
-        };
+        let model = model_label(account, config.as_ref());
+        let efforts =
+            (account.zip(config.as_ref())).map_or(Efforts::Offered, |(a, c)| efforts(a, c));
         let later = efforts == Efforts::Later;
-        let effort = config.and_then(|c| c.effort).unwrap_or_else(|| {
-            let default = if later {
-                "Default effort for now"
-            } else {
-                "Default effort"
-            };
-            default.into()
-        });
+        let effort = effort_label(account, config.as_ref());
         let look = self.send_look();
         let ink = if look == Look::Primary {
             p.on_primary

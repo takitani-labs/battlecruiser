@@ -123,7 +123,9 @@ impl Engine for Acp {
             copy_of: None,
             model: None,
             effort: None,
+            ultracode: false,
             first_model: None,
+            own_effort: None,
             env: env.to_vec(),
         };
         let (launch, wire) = self.prepare(spec).map_err(|error| {
@@ -184,7 +186,10 @@ impl Acp {
             model => model.map(Setting::Model),
         };
         let effort = match spec.effort {
-            None => resumed.then_some(Setting::DefaultEffort),
+            None if resumed => Some(match spec.own_effort {
+                Some(own) => Setting::OwnEffort(own),
+                None => Setting::DefaultEffort,
+            }),
             effort => effort.map(Setting::Effort),
         };
         let mode = agent.mode.map(|mode| Setting::Mode(mode.into()));

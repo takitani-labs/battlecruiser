@@ -8,18 +8,18 @@ Session("01a2ab2e-d3ab-7021-93d4-7a28d45f1976")
 #1 Done Notice(Said { warning: true, text: "Model metadata for `gpt-5.4` not found. Defaulting to fallback metadata; this can degrade performance and cause issues." })
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
-#2 Running spawn_agent Agent ("Agent: Count the lines", "gpt-5.4", "") | Markdown "Count the lines"
+#2 Running spawn_agent Agent ("Agent: Count the lines", "gpt-5.4 · medium", "") | Markdown "Count the lines"
 #3 in #2 Running Text("There are 3 ")
 +3 "lines."
 #3 in #2 Done Text("There are 3 lines.")
-#2 Done spawn_agent Agent ("Agent: Count the lines", "gpt-5.4", "") | Markdown "Count the lines" Markdown "There are 3 lines."
+#2 Done spawn_agent Agent ("Agent: Count the lines", "gpt-5.4 · medium", "") | Markdown "Count the lines" Markdown "There are 3 lines."
 #4 Done send_message Other ("Message", "Count the lines", "") | Markdown "And the words"
 #5 in #2 Done User(Prompt { text: "And the words", pictures: [] })
-#2 Running spawn_agent Agent ("Agent: Count the lines", "gpt-5.4", "")
+#2 Running spawn_agent Agent ("Agent: Count the lines", "gpt-5.4 · medium", "")
 #6 in #2 Running Text("There are 3 ")
 +6 "lines."
 #6 in #2 Done Text("There are 3 lines.")
-#2 Done spawn_agent Agent ("Agent: Count the lines", "gpt-5.4", "") | Markdown "Count the lines" Markdown "There are 3 lines."
+#2 Done spawn_agent Agent ("Agent: Count the lines", "gpt-5.4 · medium", "") | Markdown "Count the lines" Markdown "There are 3 lines."
 #7 Running Text("Done.")
 #7 Done Text("Done.")
 TurnEnded(Completed)

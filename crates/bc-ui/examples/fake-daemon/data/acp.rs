@@ -16,6 +16,8 @@ fn model(id: &str, name: &str, efforts: Option<&[&str]>) -> Model {
             .map(|e| e.to_string())
             .collect(),
         efforts_later: efforts.is_none(),
+        effort: efforts.and_then(|e| e.last()).map(|e| e.to_string()),
+        ultracode: false,
     }
 }
 
@@ -69,6 +71,7 @@ pub fn add(world: &mut World, rows: usize) {
             account: account.id,
             model: None,
             effort: None,
+            ultracode: false,
         };
         own.insert(account.id, config);
     }
@@ -419,6 +422,7 @@ pub fn runs(world: &mut World, thread: ThreadId) {
     if let Some(model) = (account.models.iter_mut().find(named)).filter(|m| m.efforts_later) {
         model.efforts = ["low", "high"].map(String::from).into();
         model.efforts_later = false;
+        model.effort = model.efforts.last().cloned();
     }
     let account = account.clone();
     world.tell(ServerMsg::Account(account), None);

@@ -12,6 +12,8 @@ fn model(id: &str, name: &str, efforts: Option<&[&str]>) -> Model {
             .map(|e| (*e).into())
             .collect(),
         efforts_later: efforts.is_none(),
+        effort: None,
+        ultracode: false,
     }
 }
 

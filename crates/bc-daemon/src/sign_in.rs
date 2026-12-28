@@ -72,7 +72,9 @@ fn start(engines: &Engines, account: Account) -> Result<(Child, File), CallError
         copy_of: None,
         model: None,
         effort: None,
+        ultracode: false,
         first_model: None,
+        own_effort: None,
         env: std::env::vars_os().collect(),
     });
     let launch = session

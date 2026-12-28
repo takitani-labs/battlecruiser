@@ -235,6 +235,7 @@ pub fn config(account: i64) -> Config {
         account: AccountId(account),
         model: None,
         effort: None,
+        ultracode: false,
     }
 }
 pub fn send(n: u128, account: i64) -> Call {

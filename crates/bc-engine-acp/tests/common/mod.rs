@@ -27,6 +27,8 @@ pub fn wire(open: &Value) -> Box<dyn Protocol> {
                 std::env::current_exe().unwrap().into_os_string(),
             ),
         ],
+        ultracode: false,
+        own_effort: given("own_effort"),
     });
     Handed::each_step(engine, session.ok().unwrap().protocol)
 }

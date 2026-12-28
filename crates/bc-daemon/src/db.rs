@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/continue.sql"),
     include_str!("db/closed.sql"),
     include_str!("db/sent.sql"),
+    include_str!("db/ultracode.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -240,7 +241,7 @@ pub fn store_account(db: &Connection, a: &Account) -> Result<()> {
 
 pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> {
     db.prepare_cached(
-        "SELECT p.id,p.path,p.name,t.account,t.model,t.effort FROM projects p
+        "SELECT p.id,p.path,p.name,t.account,t.model,t.effort,t.ultracode FROM projects p
       LEFT JOIN threads t ON t.id=(
         SELECT max(id) FROM threads WHERE project=p.id AND NOT arriving)
       WHERE ?1 IS NULL OR p.id=?1",
@@ -251,6 +252,7 @@ pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> 
                 account: AccountId(account),
                 model: r.get(4)?,
                 effort: r.get(5)?,
+                ultracode: r.get(6)?,
             }),
             None => None,
         };
@@ -273,6 +275,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
             account: AccountId(r.get(3)?),
             model: r.get(4)?,
             effort: r.get(5)?,
+            ultracode: r.get(13)?,
         },
         state: read(r, 6)?,
         since: r.get(7)?,
@@ -283,7 +286,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     db.prepare_cached(&format!("{ROWS} WHERE NOT arriving"))?
@@ -326,7 +329,7 @@ pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>
 
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
-        "UPDATE threads SET title=?,account=?,model=?,effort=?,
+        "UPDATE threads SET title=?,account=?,model=?,effort=?,ultracode=?,
          outcome_state=?,since=?,returned=?,unseen=?,closed=? WHERE id=?",
     )?
     .execute(params![
@@ -334,6 +337,7 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
         t.config.account.0,
         t.config.model,
         t.config.effort,
+        t.config.ultracode,
         json(&rest)?,
         t.since,
         t.returned,

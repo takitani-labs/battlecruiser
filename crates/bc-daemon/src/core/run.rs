@@ -421,6 +421,7 @@ impl Run {
                         if let Some(model) = later.find(|m| m.id == known.id) {
                             model.efforts.clone_from(&known.efforts);
                             model.efforts_later = false;
+                            model.effort.clone_from(&known.effort);
                         }
                     }
                     if account.models != models {
@@ -429,13 +430,16 @@ impl Run {
                     }
                 }
             }
-            Event::Model(model) => {
+            Event::Model(mut model) => {
                 if let Some(mut account) = db::account(&c.db, self.row.config.account)?
                     && let Some(known) = account.models.iter_mut().find(|m| m.id == model.id)
-                    && *known != model
                 {
-                    *known = model;
-                    c.update(account)?;
+                    // An old conversation runs on what it was set to, and does not say what it would be.
+                    model.effort = model.effort.or(known.effort.clone());
+                    if *known != model {
+                        *known = model;
+                        c.update(account)?;
+                    }
                 }
             }
             Event::Session(session) => {

@@ -10,7 +10,7 @@ use bc_engine::{Command, Cx, Event, Protocol, frame, rows::Paths};
 use bc_proto::{Failure, Notice, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 /// The turn goes on without it, and Claude's own words are about files.
 const DROPPED: &str = "Claude could not use a picture in this conversation and dropped it. It may no longer see the other pictures that came with it.";
@@ -31,11 +31,16 @@ pub(crate) struct Wire {
 }
 
 impl Wire {
-    pub fn new(paths: Paths, tasks: Tasks, login: String) -> Self {
+    pub fn new(
+        paths: Paths,
+        tasks: Tasks,
+        login: String,
+        efforts: HashMap<String, String>,
+    ) -> Self {
         Self {
             paths,
             login,
-            control: Control::default(),
+            control: Control::new(efforts),
             session: None,
             turn: false,
             paused: false,

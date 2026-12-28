@@ -9,22 +9,22 @@ TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("Two at once.")
 #1 Done Text("Two at once.")
-#2 Running spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra", "") |
-#3 Running spawn_agent Agent ("Agent: list_files", "gpt-6.3-astra", "") |
+#2 Running spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra · low", "") |
+#3 Running spawn_agent Agent ("Agent: list_files", "gpt-6.3-astra · low", "") |
 #4 in #3 Running commandExecution Command ("Run", "echo a; sleep 1", "") | Command "echo a; sleep 1"
 #5 in #2 Running commandExecution Command ("Run", "sleep 0.5; wc -l notes.txt", "") | Command "sleep 0.5; wc -l notes.txt"
 #5 in #2 Done commandExecution Command ("Run", "sleep 0.5; wc -l notes.txt", "") | Command "sleep 0.5; wc -l notes.txt" Output "3 notes.txt\n"
 #6 in #2 Running Text("There are 3 ")
 +6 "lines."
 #6 in #2 Done Text("There are 3 lines.")
-#2 Done spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra", "") |
+#2 Done spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra · low", "") |
 #4 in #3 Done commandExecution Command ("Run", "echo a; sleep 1", "") | Command "echo a; sleep 1" Output "a\n"
 #7 in #3 Running commandExecution Search ("List files", "src", "") | Command "ls src"
 #7 in #3 Done commandExecution Search ("List files", "src", "") | Command "ls src" Output "retry.rs\n"
 #8 in #3 Running Text("One file: re")
 +8 "try.rs"
 #8 in #3 Done Text("One file: retry.rs")
-#3 Done spawn_agent Agent ("Agent: list_files", "gpt-6.3-astra", "") |
+#3 Done spawn_agent Agent ("Agent: list_files", "gpt-6.3-astra · low", "") |
 #9 Running Text("Both are don")
 +9 "e."
 #9 Done Text("Both are done.")
@@ -33,10 +33,10 @@ TurnEnded(Completed)
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #10 Done send_message Other ("Message", "count_lines", "") |
-#2 Running spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra", "")
+#2 Running spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra · low", "")
 #11 in #2 Running Text("Still 3.")
 #11 in #2 Done Text("Still 3.")
-#2 Done spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra", "") |
+#2 Done spawn_agent Agent ("Agent: count_lines", "gpt-6.3-astra · low", "") |
 #12 Running Text("It answered.")
 #12 Done Text("It answered.")
 TurnEnded(Completed)

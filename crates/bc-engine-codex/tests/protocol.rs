@@ -618,7 +618,8 @@ fn models_come_in_pages_with_the_default_first() {
     w.open(&mut Cx::default());
     line(w, json!({"id":1,"result":{}}));
     let first = json!({"nextCursor":"2","data":[
-        {"model":"a","displayName":"A","supportedReasoningEfforts":[{"reasoningEffort":"low"},{}]},
+        {"model":"a","displayName":"A","supportedReasoningEfforts":[{"reasoningEffort":"low"},{}],
+            "defaultReasoningEffort":"low"},
         {"model":"old","displayName":"Old","hidden":true},
         {"displayName":"No id"}
     ]});
@@ -632,9 +633,9 @@ fn models_come_in_pages_with_the_default_first() {
     };
     let shown: Vec<_> = models
         .iter()
-        .map(|m| (&*m.id, &*m.name, m.efforts.len()))
+        .map(|m| (&*m.id, &*m.name, m.efforts.len(), m.effort.as_deref()))
         .collect();
-    assert_eq!(shown, [("b", "b", 0), ("a", "A", 1)]);
+    assert_eq!(shown, [("b", "b", 0, None), ("a", "A", 1, Some("low"))]);
 }
 
 fn failed(info: Value, message: &str) -> Value {
@@ -1118,13 +1119,13 @@ fn an_agent_says_which_model_it_runs_on() {
         let children = if done { json!(["second"]) } else { json!([]) };
         let call = json!({
             "type":"collabAgentToolCall","id":"s","tool":"spawnAgent","status":"completed",
-            "receiverThreadIds":children,"prompt":"look","model":"gpt-5.4"
+            "receiverThreadIds":children,"prompt":"look","model":"gpt-5.4","reasoningEffort":"low"
         });
         item(done, call)
     };
     hear(w, spawn(false));
     assert_eq!(details(hear(w, of("second", started("two")))), [""]);
-    assert_eq!(details(hear(w, spawn(true))), ["gpt-5.4"]);
+    assert_eq!(details(hear(w, spawn(true))), ["gpt-5.4 · low"]);
 
     // A name that comes later, without the model, leaves the model as it is.
     let nameless = json!({

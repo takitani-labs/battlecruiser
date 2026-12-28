@@ -68,6 +68,12 @@ pub struct Model {
     /// The agent says them only once it runs on this model.
     #[serde(default)]
     pub efforts_later: bool,
+    /// The one that it runs at when nobody chose. `None` when that is what the account is set to, or not known.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// `Config::ultracode` does something on it.
+    #[serde(default)]
+    pub ultracode: bool,
 }
 
 /// What the next message of a thread runs with. `None` leaves the choice to the account.
@@ -76,6 +82,9 @@ pub struct Config {
     pub account: AccountId,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Claude hands work to workflows of many agents without being asked, at any effort.
+    #[serde(default)]
+    pub ultracode: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

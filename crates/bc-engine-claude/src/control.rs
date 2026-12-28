@@ -8,12 +8,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+const DEFAULT: &str = "default";
+
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Control {
     next: u64,
     pending: HashSet<RequestId>,
     asks: HashMap<String, Open>,
     pub external_login: bool,
+    /// What the account sets for single models, by the full name of each.
+    #[serde(default)]
+    efforts: HashMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -23,6 +28,13 @@ struct Open {
 }
 
 impl Control {
+    pub fn new(efforts: HashMap<String, String>) -> Self {
+        Self {
+            efforts,
+            ..Self::default()
+        }
+    }
+
     pub fn open(&mut self, cx: &mut Cx) {
         self.send(json!({"subtype":"initialize"}), cx);
     }
@@ -107,8 +119,21 @@ impl Control {
             });
         }
         if let Some(models) = body["models"].as_array() {
-            cx.events
-                .push(Event::Models(models.iter().filter_map(model).collect()));
+            let resolved = |model: &Value| nonempty(&model["resolvedModel"]).map(str::to_owned);
+            let default = models.iter().find(|model| model["value"] == DEFAULT);
+            let default = default.and_then(resolved);
+            let mut shown: Vec<_> = models
+                .iter()
+                .filter_map(|value| {
+                    let (resolved, mut model) = (resolved(value), model(value)?);
+                    model.effort = resolved.as_ref().and_then(|r| self.efforts.get(r)).cloned();
+                    Some((default.is_none() || resolved != default, model))
+                })
+                .collect();
+            // The default comes first.
+            shown.sort_by_key(|(other, _)| *other);
+            let shown = shown.into_iter().map(|(_, model)| model).collect();
+            cx.events.push(Event::Models(shown));
         }
         for id in list(&body["cancelled"]).iter().filter_map(uuid) {
             self.unread(id, cx);
@@ -223,7 +248,7 @@ pub(crate) fn uuid(value: &Value) -> Option<RequestId> {
 
 fn model(value: &Value) -> Option<Model> {
     let id = nonempty(&value["value"])?;
-    if id == "default" {
+    if id == DEFAULT {
         return None;
     }
     let display = nonempty(&value["displayName"])?;
@@ -235,13 +260,23 @@ fn model(value: &Value) -> Option<Model> {
         .unwrap_or(display);
     let efforts = list(&value["supportedEffortLevels"])
         .iter()
-        .filter_map(nonempty)
-        .map(str::to_owned)
-        .collect();
-    Some(Model {
+        .filter_map(nonempty);
+    Some(with_efforts(id, name, efforts))
+}
+
+pub(crate) fn with_efforts<'a>(
+    id: &str,
+    name: &str,
+    efforts: impl Iterator<Item = &'a str>,
+) -> Model {
+    let efforts: Vec<_> = efforts.map(str::to_owned).collect();
+    Model {
         id: id.into(),
         name: name.into(),
+        // Claude says it only about the model of a session. It is so for those that have this effort.
+        ultracode: efforts.iter().any(|effort| effort == "xhigh"),
         efforts,
         efforts_later: false,
-    })
+        effort: None,
+    }
 }

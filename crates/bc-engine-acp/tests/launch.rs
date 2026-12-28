@@ -102,6 +102,8 @@ fn spec(person: &Path, home: &str) -> Spec {
             ("PATH".into(), person.join("bin").into()),
             ("GITHUB_TOKEN".into(), "keep".into()),
         ],
+        ultracode: false,
+        own_effort: None,
     }
 }
 

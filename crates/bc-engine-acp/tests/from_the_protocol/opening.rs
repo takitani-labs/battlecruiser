@@ -91,6 +91,8 @@ fn models_and_efforts_come_from_what_the_session_offers() {
             .map(|e| (*e).into())
             .collect(),
         efforts_later: efforts.is_none(),
+        effort: None,
+        ultracode: false,
     };
     let mut talk = Talk::new(json!({"agent":"opencode","model":"c","effort":"high"}));
     talk.hello(json!({}));
@@ -107,11 +109,15 @@ fn models_and_efforts_come_from_what_the_session_offers() {
     let events = talk.answer(json!({
         "sessionId":"s","configOptions":[models("b"),efforts(&["default","low"])]
     }));
+    let at = |effort: &str, model: Model| Model {
+        effort: Some(effort.into()),
+        ..model
+    };
     // It says nothing about the efforts of the others.
     assert_eq!(
         events,
         [Event::Models(vec![
-            model("b", "b", Some(&["low"])),
+            at("low", model("b", "b", Some(&["low"]))),
             model("a", "A", None),
             model("c", "C", None),
         ])]
@@ -128,7 +134,10 @@ fn models_and_efforts_come_from_what_the_session_offers() {
     // The other model has the effort.
     assert_eq!(
         talk.answer(json!({"configOptions":[models("c"),efforts(&["low","high"])]})),
-        [Event::Model(model("c", "C", Some(&["low", "high"])))]
+        [Event::Model(at(
+            "low",
+            model("c", "C", Some(&["low", "high"]))
+        ))]
     );
     assert_eq!(
         set(talk.lines.last().unwrap()),
@@ -143,6 +152,18 @@ fn models_and_efforts_come_from_what_the_session_offers() {
         [said(1, true, "OpenCode did not take \"high\": not today")]
     );
     assert_eq!(talk.message(1), read(1));
+
+    // What it was set to is not what it has by itself.
+    let mut talk = Talk::new(json!({"agent":"opencode","effort":"high"}));
+    talk.hello(json!({}));
+    let all = &["low", "high"];
+    talk.answer(json!({"sessionId":"s","configOptions":[models("b"),efforts(all)]}));
+    let mut set = efforts(all);
+    set["currentValue"] = "high".into();
+    assert_eq!(
+        talk.answer(json!({"configOptions":[models("b"),set]})),
+        [Event::Model(at("low", model("b", "b", Some(all))))]
+    );
 
     // One that never has any does not promise them.
     let mut talk = Talk::new(json!({"agent":"gemini"}));
@@ -168,6 +189,8 @@ fn an_old_conversation_tells_only_about_the_model_that_it_runs_on() {
             name: "b".into(),
             efforts: vec!["off".into(), "on".into()],
             efforts_later: false,
+            effort: None,
+            ultracode: false,
         })]
     );
     // This answer says nothing new.
@@ -291,6 +314,13 @@ fn an_old_conversation_goes_back_to_the_default() {
     }
     let open = json!({"resume":"s","first_model":"a"});
     assert_eq!(set_back(open, &["high", "low"]), ["a"]);
+    // Many have no word for the default, only the effort that it is.
+    for (own, set) in [("low", &["low"][..]), ("high", &[]), ("gone", &[])] {
+        let open = json!({"resume":"s","own_effort":own});
+        assert_eq!(set_back(open, &["high", "low"]), set, "{own}");
+    }
+    let open = json!({"resume":"s","own_effort":"low","effort":"high"});
+    assert_eq!(set_back(open, &["high", "low"]), [""; 0]);
 }
 
 #[test]

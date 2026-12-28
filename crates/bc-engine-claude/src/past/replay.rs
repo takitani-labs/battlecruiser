@@ -46,7 +46,7 @@ impl Replay {
         let mut tasks = Tasks::new(&vec![]);
         tasks.works_in(&paths.cwd.to_string_lossy(), None);
         Self {
-            wire: Wire::new(paths, tasks, String::new()),
+            wire: Wire::new(paths, tasks, String::new(), HashMap::new()),
             cx: Cx::default(),
             out: VecDeque::new(),
             at: 0,

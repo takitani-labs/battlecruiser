@@ -217,7 +217,7 @@ impl Wire {
             (Step::Setting(setting), answer) => {
                 match answer {
                     Ok(answer) => {
-                        let model = self.offer.answered(answer);
+                        let model = self.offer.answered(answer, &setting);
                         cx.events.extend(model.map(Event::Model));
                     }
                     Err(error) => {
@@ -232,7 +232,7 @@ impl Wire {
                             | Setting::Effort(id) => {
                                 format!("{title} did not take \"{id}\": {why}")
                             }
-                            Setting::DefaultEffort => {
+                            Setting::DefaultEffort | Setting::OwnEffort(_) => {
                                 format!("{title} did not go back to its default effort: {why}")
                             }
                         };
@@ -306,6 +306,7 @@ impl Wire {
                 return self.give_up(Failure::Agent { message }, cx);
             };
             self.session = Some(id.into());
+            self.offer.is_new();
             let models = self.offer.models(self.agent.efforts);
             (!models.is_empty()).then_some(Event::Models(models))
         } else {

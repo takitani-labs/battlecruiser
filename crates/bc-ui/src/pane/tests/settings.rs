@@ -72,6 +72,7 @@ fn switching_after_a_limit_offers_continue_and_reports_fallback(cx: &mut TestApp
         account: AccountId(2),
         model: None,
         effort: None,
+        ultracode: false,
     };
     assert_eq!(
         call,
@@ -171,7 +172,8 @@ fn a_new_project_needs_an_explicit_choice(cx: &mut TestAppContext) {
         Config {
             account: AccountId(2),
             model: Some("opus".into()),
-            effort: Some("low".into())
+            effort: Some("low".into()),
+            ultracode: false,
         }
     );
     assert_eq!(project, PROJECT);
@@ -359,6 +361,7 @@ fn project_choices_stay_with_the_draft(cx: &mut TestAppContext) {
             account: AccountId(2),
             model: Some("haiku".into()),
             effort: None,
+            ultracode: false,
         })
     );
 }
@@ -468,6 +471,7 @@ fn a_project_without_threads_does_not_start_on_an_account_that_is_gone(cx: &mut 
         account: AccountId(1),
         model: None,
         effort: None,
+        ultracode: false,
     };
     for (shell, expected) in [(one, Some(only)), (several, None)] {
         let mut ui = Ui::new(cx, shell);

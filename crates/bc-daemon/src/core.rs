@@ -77,6 +77,7 @@ pub struct Start {
     pub copy_of: Option<String>,
     pub config: Config,
     pub first_model: Option<String>,
+    pub own_effort: Option<String>,
     pub worktree: Option<Worktree>,
 }
 

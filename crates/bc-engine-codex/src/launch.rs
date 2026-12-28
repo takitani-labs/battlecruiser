@@ -60,10 +60,12 @@ impl Engine for Codex {
         let listed = |model: &&Value| model["visibility"] == "list";
         let mut models: Vec<_> = list(&kept["models"]).iter().filter(listed).collect();
         models.sort_by_key(|model| model["priority"].as_i64().unwrap_or(i64::MAX));
+        let sets_effort = text(settings(home).model_reasoning_effort).is_some();
         let models = models.into_iter().filter_map(|model| {
             let efforts = list(&model["supported_reasoning_levels"]).iter();
             let efforts = efforts.map(|level| &level["effort"]);
-            shown(&model["slug"], &model["display_name"], efforts)
+            let own = (!sets_effort).then_some(&model["default_reasoning_level"]);
+            shown(&model["slug"], &model["display_name"], efforts, own)
         });
         models.collect()
     }
@@ -174,6 +176,7 @@ impl Engine for Codex {
                 path: elsewhere.map(|path| path.to_string_lossy().into_owned()),
                 model: spec.model,
                 provider: text(settings.model_provider).unwrap_or("openai".into()),
+                sets_effort: text(settings.model_reasoning_effort).is_some(),
                 config: Value::Object(config),
             },
         );

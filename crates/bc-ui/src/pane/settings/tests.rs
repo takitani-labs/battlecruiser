@@ -31,7 +31,7 @@ fn choices_and_defaults(cx: &mut TestAppContext) {
                             .detail
                             .starts_with("2 threads working, limit until ")
                     ),
-                    Setting::Model => assert_eq!(rows[0].detail, "opus"),
+                    Setting::Model => assert_eq!(rows[0].detail, "Opus 5.6"),
                     Setting::Effort => assert_eq!(rows[0].detail, "low"),
                 }
             }
@@ -79,6 +79,104 @@ fn picker_warnings_and_effort_fallback() {
         "Haiku has no high effort. The next message runs on its default effort."
     );
     assert!(c.effort.is_none());
+}
+
+#[test]
+fn what_nobody_chose_is_called_by_its_name() {
+    let known = shell().accounts.remove(0);
+    let config = Config {
+        model: None,
+        effort: None,
+        ..config(1)
+    };
+    let labels = |account: &Account, config: &Config| {
+        let set = (Some(account), Some(config));
+        (model_label(set.0, set.1), effort_label(set.0, set.1))
+    };
+    let are = |model: &str, effort: &str| (model.to_owned(), effort.to_owned());
+    let is = are("Opus 5.6 (default)", "low (default)");
+    assert_eq!(labels(&known, &config), is);
+
+    // An agent that says nothing about its account: the first model is the one, and has an effort of its own.
+    let mut account = Account {
+        model: None,
+        effort: None,
+        ..known.clone()
+    };
+    let is = are("Opus 5.6 (default)", "Default effort");
+    assert_eq!(labels(&account, &config), is);
+    account.models[0].effort = Some("high".into());
+    let is = are("Opus 5.6 (default)", "high (default)");
+    assert_eq!(labels(&account, &config), is);
+    // What is set for one model counts more than what is set for all.
+    account.effort = Some("low".into());
+    assert_eq!(labels(&account, &config), is);
+    // The model has no such effort, so it runs at another one.
+    account.models[0].effort = None;
+    account.effort = Some("max".into());
+    assert_eq!(labels(&account, &config).1, "Default effort");
+
+    account.model = Some("not-in-the-list".into());
+    assert_eq!(labels(&account, &config).0, "not-in-the-list (default)");
+    account.models[0].efforts_later = true;
+    assert_eq!(labels(&account, &config).1, "Default effort for now");
+    (account.model, account.models) = (None, vec![]);
+    let is = are("Default model", "Default effort for now");
+    assert_eq!(labels(&account, &config), is);
+
+    let chosen = super::super::tests::config(1);
+    let is = are("Opus 5.6", "high");
+    assert_eq!(labels(&known, &chosen), is);
+    assert_eq!(model_label(None, Some(&chosen)), "opus");
+    assert_eq!(effort_label(None, Some(&chosen)), "high");
+    let nothing = (model_label(None, None), effort_label(None, None));
+    assert_eq!(nothing, are("Default model", "Default effort"));
+}
+
+#[gpui::test]
+fn ultracode_is_beside_the_efforts_of_the_models_that_have_it(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    shell.accounts[0].models[0].ultracode = true;
+    let account = shell.accounts[0].clone();
+    let store = cx.new(|cx| Store::fake(shell, cx).0);
+    let off = config(1);
+    let on = Config {
+        ultracode: true,
+        ..off.clone()
+    };
+    store.read_with(cx, |store, _| {
+        for (is, other, label) in [
+            (&off, &on, "Turn on ultracode"),
+            (&on, &off, "Turn off ultracode"),
+        ] {
+            let rows = choices(store, Setting::Effort, Some(is), false, 0);
+            let labels: Vec<_> = rows.iter().map(|c| c.label.as_str()).collect();
+            assert_eq!(labels, ["Default", "low", "high", label]);
+            assert_eq!(&rows[3].value, other);
+            // Another effort leaves it as it is.
+            assert!(rows[..3].iter().all(|c| c.value.ultracode == is.ultracode));
+            let current: Vec<_> = rows.iter().map(|c| c.current).collect();
+            assert_eq!(current, [false, false, true, false]);
+        }
+    });
+    let label = |config: &Config| effort_label(Some(&account), Some(config));
+    assert_eq!(label(&off), "high");
+    assert_eq!(label(&on), "high, ultracode");
+    let mut default = on.clone();
+    default.effort = None;
+    assert_eq!(label(&default), "low, ultracode");
+
+    let mut lacks = account.clone();
+    lacks.models[0].ultracode = false;
+    assert_eq!(effort_label(Some(&lacks), Some(&on)), "high");
+    let mut config = on.clone();
+    assert_eq!(normalize(&mut config, &account, "client", None), None);
+    assert_eq!(config, on);
+    assert_eq!(
+        normalize(&mut config, &lacks, "client", None).unwrap(),
+        "Opus 5.6 has no ultracode. The next message runs without it."
+    );
+    assert_eq!(config, off);
 }
 
 #[gpui::test]

@@ -22,6 +22,8 @@ pub fn spec(person: &Path) -> Spec {
                 std::env::current_exe().unwrap().into_os_string(),
             ),
         ],
+        ultracode: false,
+        own_effort: None,
     }
 }
 
@@ -52,5 +54,7 @@ pub fn copy(spec: &Spec) -> Spec {
         effort: spec.effort.clone(),
         first_model: spec.first_model.clone(),
         env: spec.env.clone(),
+        ultracode: false,
+        own_effort: None,
     }
 }

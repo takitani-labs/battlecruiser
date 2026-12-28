@@ -1,5 +1,7 @@
 use crate::{
     Claude,
+    control::with_efforts,
+    nonempty,
     past::{self, Conversation, Transcript},
     protocol::Wire,
     tasks::Tasks,
@@ -11,6 +13,7 @@ use bc_engine::{
 use bc_proto::{Failure, Model};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -46,29 +49,19 @@ impl Engine for Claude {
     }
 
     fn settings(&self, home: &Path) -> (Option<String>, Option<String>) {
-        let path = home.join("settings.json");
-        if !path.is_file() {
-            return (None, None);
-        }
-        let settings: Settings = fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let settings = settings(home);
+        // Claude puts the variable first.
+        let model = nonempty(&settings.env["ANTHROPIC_MODEL"]).or(settings.model.as_str());
         (
-            settings.model.as_str().map(str::to_owned),
+            model.map(str::to_owned),
             settings.effort_level.as_str().map(str::to_owned),
         )
     }
 
     fn models(&self, _home: &Path) -> Vec<Model> {
-        let model = |name: &str| Model {
-            id: name.to_ascii_lowercase(),
-            name: name.into(),
-            efforts: ["low", "medium", "high", "xhigh", "max"]
-                .map(String::from)
-                .into(),
-            efforts_later: false,
-        };
+        let efforts = ["low", "medium", "high", "xhigh", "max"];
+        let model =
+            |name: &str| with_efforts(&name.to_ascii_lowercase(), name, efforts.into_iter());
         ["Opus", "Fable", "Sonnet", "Haiku"].map(model).into()
     }
 
@@ -147,6 +140,7 @@ impl Engine for Claude {
             } else {
                 sign_in("CLAUDE_CONFIG_DIR", &spec.home, person, "claude auth login")
             },
+            settings(&spec.home).efforts(),
         );
 
         let mut args: Vec<OsString> = [
@@ -172,6 +166,9 @@ impl Engine for Claude {
                 args.extend([flag.into(), value.into()]);
             }
         }
+        // Said also when it is off, because the account can have it on.
+        let ultracode = format!(r#"{{"ultracode":{}}}"#, spec.ultracode);
+        args.extend(["--settings".into(), ultracode.into()]);
         if let Some(id) = spec.resume {
             let source = spec
                 .copy_of
@@ -217,11 +214,33 @@ impl Engine for Claude {
     }
 }
 
+/// The variables can hold tokens.
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Settings {
     model: Value,
     effort_level: Value,
+    model_settings: Value,
+    env: Value,
+}
+
+fn settings(home: &Path) -> Settings {
+    let path = home.join("settings.json");
+    let bytes = path.is_file().then(|| fs::read(path).ok()).flatten();
+    bytes
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+impl Settings {
+    fn efforts(&self) -> HashMap<String, String> {
+        let models = self.model_settings.as_object().into_iter().flatten();
+        let efforts = models.filter_map(|(model, settings)| {
+            let effort = nonempty(&settings["effortLevel"])?;
+            Some((model.clone(), effort.to_owned()))
+        });
+        efforts.collect()
+    }
 }
 
 fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {

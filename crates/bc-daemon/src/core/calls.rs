@@ -434,8 +434,8 @@ impl Core {
         self.db
             .prepare_cached(
                 "INSERT INTO threads
-            (id,project,cwd,title,account,model,effort,outcome_state,since,returned,unseen,worktree)
-            VALUES(?,?,?,?,?,?,?,?,?,?,0,?)",
+            (id,project,cwd,title,account,model,effort,ultracode,outcome_state,since,returned,unseen,worktree)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?)",
             )?
             .execute(params![
                 id.0,
@@ -445,6 +445,7 @@ impl Core {
                 config.account.0,
                 config.model,
                 config.effort,
+                config.ultracode,
                 db::json(&State::Idle)?,
                 self.now,
                 self.now,

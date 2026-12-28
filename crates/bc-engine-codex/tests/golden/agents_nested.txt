@@ -7,17 +7,17 @@ Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent
 Session("01a2ab2f-c307-7542-ad94-99c66217eb0d")
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
-#1 Running spawn_agent Agent ("Agent: outer", "gpt-6.3-astra", "") |
-#2 in #1 Running spawn_agent Agent ("Agent: inner", "gpt-6.3-astra", "") |
+#1 Running spawn_agent Agent ("Agent: outer", "gpt-6.3-astra · low", "") |
+#2 in #1 Running spawn_agent Agent ("Agent: inner", "gpt-6.3-astra · low", "") |
 #3 in #2 Running commandExecution Command ("Run", "wc -l notes.txt", "") | Command "wc -l notes.txt"
 #3 in #2 Done commandExecution Command ("Run", "wc -l notes.txt", "") | Command "wc -l notes.txt" Output "3 notes.txt\n"
 #4 in #2 Running Text("3")
 #4 in #2 Done Text("3")
-#2 in #1 Done spawn_agent Agent ("Agent: inner", "gpt-6.3-astra", "") |
+#2 in #1 Done spawn_agent Agent ("Agent: inner", "gpt-6.3-astra · low", "") |
 #5 in #1 Running Text("Inner says 3")
 +5 "."
 #5 in #1 Done Text("Inner says 3.")
-#1 Done spawn_agent Agent ("Agent: outer", "gpt-6.3-astra", "") |
+#1 Done spawn_agent Agent ("Agent: outer", "gpt-6.3-astra · low", "") |
 #6 Running Text("Good.")
 #6 Done Text("Good.")
 TurnEnded(Completed)
@@ -25,15 +25,15 @@ TurnEnded(Completed)
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
 #7 Done send_message Other ("Message", "outer", "") |
-#1 Running spawn_agent Agent ("Agent: outer", "gpt-6.3-astra", "")
+#1 Running spawn_agent Agent ("Agent: outer", "gpt-6.3-astra · low", "")
 #8 in #1 Done send_message Other ("Message", "inner", "") |
-#2 in #1 Running spawn_agent Agent ("Agent: inner", "gpt-6.3-astra", "")
+#2 in #1 Running spawn_agent Agent ("Agent: inner", "gpt-6.3-astra · low", "")
 #9 in #2 Running Text("3 again")
 #9 in #2 Done Text("3 again")
-#2 in #1 Done spawn_agent Agent ("Agent: inner", "gpt-6.3-astra", "") |
+#2 in #1 Done spawn_agent Agent ("Agent: inner", "gpt-6.3-astra · low", "") |
 #10 in #1 Running Text("Still 3.")
 #10 in #1 Done Text("Still 3.")
-#1 Done spawn_agent Agent ("Agent: outer", "gpt-6.3-astra", "") |
+#1 Done spawn_agent Agent ("Agent: outer", "gpt-6.3-astra · low", "") |
 #11 Running Text("Good again.")
 #11 Done Text("Good again.")
 TurnEnded(Completed)
@@ -41,10 +41,10 @@ TurnEnded(Completed)
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000003)
 #12 Done send_message Other ("Message", "inner", "") |
-#2 in #1 Running spawn_agent Agent ("Agent: inner", "gpt-6.3-astra", "")
+#2 in #1 Running spawn_agent Agent ("Agent: inner", "gpt-6.3-astra · low", "")
 #13 in #2 Running Text("Me alone: 3")
 #13 in #2 Done Text("Me alone: 3")
-#2 in #1 Done spawn_agent Agent ("Agent: inner", "gpt-6.3-astra", "") |
+#2 in #1 Done spawn_agent Agent ("Agent: inner", "gpt-6.3-astra · low", "") |
 #14 Running Text("All good.")
 #14 Done Text("All good.")
 TurnEnded(Completed)
