@@ -199,7 +199,7 @@ impl Transcript {
             if let Some(item_ix) = anchor.and_then(|key| self.index(key)) {
                 self.list.scroll_to(ListOffset { item_ix, ..top });
             } else {
-                self.go_to_end(cx);
+                self.begin(cx);
             }
         }
     }
@@ -221,9 +221,14 @@ impl Transcript {
             }
             start = doc.start(text);
         }
+        let is_file = self.document;
+        let parse = move |tail: &str| match is_file {
+            true => Document::file(tail),
+            false => Document::parse(tail, start),
+        };
         let tail = &text[start.byte..];
         if tail.len() <= 8192 {
-            let doc = Document::parse(tail, start);
+            let doc = parse(tail);
             if append {
                 self.apply_tail(id, thinking, start, doc, cx);
             } else {
@@ -232,7 +237,7 @@ impl Transcript {
             return;
         }
         let tail = tail.to_owned();
-        let parse = cx.background_spawn(async move { Document::parse(&tail, start) });
+        let parse = cx.background_spawn(async move { parse(&tail) });
         let finish = cx.spawn(async move |view, cx| {
             let doc = parse.await;
             let _ = view.update(cx, |this, cx| {
@@ -383,6 +388,10 @@ impl Transcript {
                 offset + after..offset + after + (old.len() - before),
                 new.len() - after,
             );
+        }
+        // The list takes what comes into an empty one for something above its end.
+        if self.document && self.rows.is_empty() {
+            self.list.scroll_to(ListOffset::default());
         }
         let len = new.len();
         self.rows.splice(

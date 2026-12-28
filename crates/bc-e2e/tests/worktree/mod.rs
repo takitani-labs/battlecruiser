@@ -53,6 +53,74 @@ fn shell(w: &mut Window) -> Shell {
     shell
 }
 
+/// Where it is, seen from the home, and what is in it.
+fn file(
+    w: &mut Window,
+    home: &Home,
+    path: &str,
+    beside: Option<&str>,
+) -> Result<(String, String), String> {
+    let call = Call::File {
+        thread: T,
+        path: path.into(),
+        beside: beside.map(|name| home.path(name).display().to_string()),
+    };
+    match w.result(call) {
+        Ok(Reply::File { path, text }) => {
+            let top = home.path("").canonicalize().unwrap();
+            let path = std::path::Path::new(&path).strip_prefix(top).unwrap();
+            Ok((path.display().to_string(), text))
+        }
+        Ok(other) => panic!("{other:?}"),
+        Err(error) => Err(error.message),
+    }
+}
+
+#[test]
+fn a_file_that_the_conversation_names_can_be_read() {
+    let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
+    fs::create_dir_all(home.path("project/docs/deep")).unwrap();
+    home.write("project/docs/plan.md", "a plan");
+    home.write("project/docs/deep/later.md", "later");
+    home.write("notes.md", "in the home");
+    let mut w = home.start();
+    let project = w.project(&home);
+    let worktree = false;
+    let Call::Start {
+        request,
+        config,
+        was,
+        prompt,
+        ..
+    } = start(1, project)
+    else {
+        panic!()
+    };
+    let call = Call::Start {
+        request,
+        project,
+        config,
+        was,
+        prompt,
+        worktree,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    w.ended();
+    let found = |path: &str, text: &str| Ok((path.to_owned(), text.to_owned()));
+    let plan = found("project/docs/plan.md", "a plan");
+    assert_eq!(file(&mut w, &home, "docs/plan.md", None), plan);
+    // Nobody said which folder.
+    assert_eq!(file(&mut w, &home, "plan.md", None), plan);
+    let later = found("project/docs/deep/later.md", "later");
+    let beside = Some("project/docs/plan.md");
+    assert_eq!(file(&mut w, &home, "deep/later.md", beside), later);
+    let notes = found("notes.md", "in the home");
+    assert_eq!(file(&mut w, &home, "~/notes.md", None), notes);
+    let error = file(&mut w, &home, "none.md", None).unwrap_err();
+    assert!(error.starts_with("There is no none.md in "), "{error}");
+    home.stop(true);
+}
+
 /// What happened to each file, and all lines added.
 fn changes(w: &mut Window) -> (Vec<(String, ChangeKind)>, u32) {
     let Reply::Changes(Some(changes)) = w.call(Call::Changes { thread: T }) else {

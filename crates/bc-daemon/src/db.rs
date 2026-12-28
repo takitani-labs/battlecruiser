@@ -300,6 +300,27 @@ pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {
         .optional()
 }
 
+/// The folders where agents of this thread read or wrote a document, the latest first, as their calls show them: first
+/// those of documents with this name, then those of all others.
+pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>; 2]> {
+    let mut calls = db.prepare_cached(
+        "SELECT content->>'$.tool.detail',substr(content->>'$.tool.label',-length(?2)-1)=' '||?2
+         FROM items WHERE thread=?1 AND instr(content,'.m') AND content LIKE '{\"tool\":%'
+         AND content->>'$.tool.kind' IN ('read','edit')
+         AND (content->>'$.tool.label' LIKE '%.md' OR content->>'$.tool.label' LIKE '%.markdown') ORDER BY id DESC",
+    )?;
+    let folders = calls.query_map(params![id.0, name], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut all = [vec![], vec![]];
+    for folder in folders {
+        let (folder, same): (String, bool) = folder?;
+        let all = &mut all[usize::from(!same)];
+        if !all.contains(&folder) {
+            all.push(folder);
+        }
+    }
+    Ok(all)
+}
+
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
         "UPDATE threads SET title=?,account=?,model=?,effort=?,

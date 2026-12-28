@@ -487,6 +487,7 @@ mod copying;
 mod grid;
 mod panel;
 mod pictures;
+mod reader;
 mod reload;
 mod shortcuts;
 mod subagents;

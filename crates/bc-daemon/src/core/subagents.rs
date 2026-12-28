@@ -70,6 +70,7 @@ impl Core {
             | Call::InRepository { .. }
             | Call::Changes { .. }
             | Call::Diff { .. }
+            | Call::File { .. }
             | Call::Follow(_)
             | Call::Unfollow(_)
             | Call::KeepPicture { .. }

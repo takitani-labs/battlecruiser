@@ -6,7 +6,8 @@ use crate::output::Outputs;
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
-use crate::{agent, db, folders, phone, recent, sessions, sign_in, socket};
+use crate::worktree::Git;
+use crate::{agent, db, files, folders, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
@@ -470,6 +471,13 @@ impl Hub {
             Out::Git(job) => {
                 let (scratch, terminals) = (self.scratch.clone(), self.terminals.clone());
                 self.blocking(move || job.run(scratch, |threads| terminals.clear(threads)))
+            }
+            Out::File(token, wanted) => {
+                let git = Git {
+                    scratch: self.scratch.clone(),
+                    ..Git::new()
+                };
+                self.answer(token, move || files::read(&git, person(), &wanted));
             }
             Out::Follow(client, of, path) => {
                 if let Some(Peer::Window { queued, .. }) = self.peers.get(&client) {

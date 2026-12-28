@@ -11,6 +11,7 @@ use gpui::{
 pub mod changes;
 mod listed;
 pub mod pictures;
+pub mod reader;
 pub mod subagents;
 pub mod terminal;
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub enum Tab {
     Background,
     Terminal,
     Changes,
+    File,
     Pictures,
     #[cfg(test)]
     Sample,
@@ -70,6 +72,7 @@ pub const TABS: &[About] = &[
     subagents::BACKGROUND,
     terminal::ABOUT,
     changes::ABOUT,
+    reader::ABOUT,
     pictures::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,

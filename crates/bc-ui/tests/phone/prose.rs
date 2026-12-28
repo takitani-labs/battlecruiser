@@ -1,3 +1,4 @@
+use super::transcript::links::Link;
 use super::transcript::markdown::{Block, Rich, Style, parse};
 use super::*;
 
@@ -130,8 +131,8 @@ fn runs(rich: &Rich) -> Value {
                 run[key] = true.into();
             }
         }
-        if let Some(link) = &style.link {
-            run["link"] = link.as_str().into();
+        if let Some(Link::Web(address)) = &style.link {
+            run["link"] = address.as_str().into();
         }
         out.push(run);
     };

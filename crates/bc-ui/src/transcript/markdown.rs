@@ -1,3 +1,4 @@
+use super::links::{self, Link};
 use gpui::SharedString;
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
@@ -8,7 +9,7 @@ pub struct Style {
     pub italic: bool,
     pub strike: bool,
     pub code: bool,
-    pub link: Option<SharedString>,
+    pub link: Option<Link>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -84,67 +85,13 @@ impl Inline {
     }
 }
 
-fn address(text: &str) -> Option<SharedString> {
-    let (scheme, rest) = text.split_once(':')?;
-    (!rest.is_empty()
-        && !text.contains(char::is_control)
-        && ["http", "https", "mailto"]
-            .iter()
-            .any(|s| scheme.eq_ignore_ascii_case(s)))
-    .then(|| text.into())
-}
-
 fn link_addresses(rich: &mut Rich) {
-    if !rich.text.contains("http") {
-        return;
-    }
     let text = rich.text.as_str();
-    let mut links = Vec::new();
-    let mut cursor = 0;
-    let mut protected = rich
-        .spans
-        .iter()
-        .filter(|(_, s)| s.code || s.link.is_some())
-        .peekable();
-    while let Some(pos) = text[cursor..].find("http") {
-        let start = cursor + pos;
-        while protected.peek().is_some_and(|(r, _)| r.end <= start) {
-            protected.next();
-        }
-        if let Some((r, _)) = protected.peek()
-            && r.contains(&start)
-        {
-            cursor = r.end;
-            continue;
-        }
-        let end = protected.peek().map_or(text.len(), |(r, _)| r.start);
-        let tail = &text[start..end];
-        cursor = (start + 4).min(end);
-        if !(tail.starts_with("https://") || tail.starts_with("http://")) {
-            continue;
-        }
-        let mut url = tail
-            .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'))
-            .next()
-            .unwrap_or("");
-        cursor = start + url.len();
-        let mut extra = url
-            .matches(')')
-            .count()
-            .saturating_sub(url.matches('(').count());
-        url = url.trim_end_matches(|ch| {
-            if ch == ')' && extra > 0 {
-                extra -= 1;
-                true
-            } else {
-                matches!(ch, '.' | ',' | ';' | ':' | '!' | '?')
-            }
-        });
-        if url.ends_with("://") {
-            continue;
-        }
-        links.push((start..start + url.len(), SharedString::from(url)));
-    }
+    let own = rich.spans.iter();
+    let own = own.filter(|(_, s)| s.code || s.link.is_some());
+    let own: Vec<_> = own.map(|(r, _)| r.clone()).collect();
+    let mut links = links::web(text, &own);
+    links::add_files(text, &mut links);
     if links.is_empty() {
         return;
     }
@@ -162,10 +109,10 @@ fn link_addresses(rich: &mut Rich) {
                 end = r.start;
             }
         }
-        if let Some((r, url)) = links.peek() {
+        if let Some((r, link)) = links.peek() {
             if r.start <= at {
-                if !style.code && style.link.is_none() {
-                    style.link = Some(url.clone());
+                if style.link.is_none() {
+                    style.link = Some(link.clone());
                 }
                 end = end.min(r.end);
             } else {
@@ -224,7 +171,7 @@ impl Blocks {
                     Tag::Strong => inline.style.bold = true,
                     Tag::Strikethrough => inline.style.strike = true,
                     Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
-                        inline.style.link = address(&dest_url)
+                        inline.style.link = Link::to(&dest_url)
                     }
                     _ => {}
                 }
@@ -266,7 +213,7 @@ impl Blocks {
                 let text = self.inline.take();
                 self.add(Block::Heading(level as u8, text));
             }
-            TagEnd::CodeBlock => {
+            TagEnd::CodeBlock | TagEnd::MetadataBlock(_) => {
                 let code = std::mem::take(&mut self.inline.text);
                 self.add(Block::Code(code.into()));
             }
@@ -281,9 +228,19 @@ impl Blocks {
     }
 }
 
+/// What an agent says. When it breaks a line it means it: numbers one per line, `key: value` pairs, a poem.
 pub fn parse(source: &str) -> Vec<(usize, Block)> {
+    blocks(source, "\n", Options::empty())
+}
+
+/// A file. Its lines often end only because there was no more room, and it can begin with settings.
+pub fn parse_file(source: &str) -> Vec<(usize, Block)> {
+    blocks(source, " ", Options::ENABLE_YAML_STYLE_METADATA_BLOCKS)
+}
+
+fn blocks(source: &str, line_end: &str, more: Options) -> Vec<(usize, Block)> {
     let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | more;
     let mut blocks = Blocks::default();
     let mut depth = 0usize;
     for (event, span) in Parser::new_ext(source, options).into_offset_iter() {
@@ -316,8 +273,8 @@ pub fn parse(source: &str) -> Vec<(usize, Block)> {
                 blocks.inline.push(&text, false)
             }
             Event::Code(code) => blocks.inline.push(&code, true),
-            // An agent that breaks a line means it: numbers one per line, `key: value` pairs, a poem.
-            Event::HardBreak | Event::SoftBreak => blocks.inline.push("\n", false),
+            Event::HardBreak => blocks.inline.push("\n", false),
+            Event::SoftBreak => blocks.inline.push(line_end, false),
             Event::TaskListMarker(checked) => {
                 for block in blocks.stack.iter_mut().rev() {
                     if let Block::Item(task, _) = block {

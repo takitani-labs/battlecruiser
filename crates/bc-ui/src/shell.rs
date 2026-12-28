@@ -123,6 +123,7 @@ impl Shell {
                 }
                 PaneEvent::Picture(item, index) => this.show_picture(*item, *index, window, cx),
                 PaneEvent::Subagent(id) => this.open_subagent(*id, window, cx),
+                PaneEvent::File(named) => this.open_file(named.clone(), window, cx),
             }),
             cx.subscribe(&store, |this, store, event, cx| {
                 if *event == crate::store::StoreEvent::Link
@@ -530,6 +531,7 @@ impl Shell {
         .on_action(
             cx.listener(|s, one: &keys::ShowPicture, w, cx| s.show_picture(one.0, one.1, w, cx)),
         )
+        .on_action(cx.listener(|s, one: &keys::OpenFile, w, cx| s.open_file(one.0.clone(), w, cx)))
     }
 
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {

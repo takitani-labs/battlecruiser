@@ -1,0 +1,123 @@
+use super::*;
+
+fn files(text: &str) -> Vec<&str> {
+    let all = all(text, 0).into_iter();
+    let files = all.filter(|(_, link)| matches!(link, Link::File(_)));
+    files.map(|(r, _)| &text[r]).collect()
+}
+
+#[test]
+fn a_file_is_found_wherever_a_text_names_it() {
+    for (text, named) in [
+        ("See docs/plan.md.", "docs/plan.md"),
+        ("(~/notes/café.md)", "~/notes/café.md"),
+        ("\"../a b/plan.markdown\"", "b/plan.markdown"),
+        ("Leia o plano.md: está lá", "plano.md"),
+        ("plan.md:12 and more", "plan.md"),
+        ("plan.md#goals", "plan.md"),
+        ("read @docs/plan.md", "docs/plan.md"),
+        ("**/tmp/plan.md", ""),
+        ("/tmp/plan.md", "/tmp/plan.md"),
+        ("file=/tmp/plan.md", "/tmp/plan.md"),
+        ("plan.md's end", "plan.md"),
+        ("CHANGELOG-1.2.md…", "CHANGELOG-1.2.md"),
+    ] {
+        let wanted = Some(named).filter(|named| !named.is_empty());
+        assert_eq!(files(text), Vec::from_iter(wanted), "{text}");
+    }
+    assert_eq!(files("a.md, b.md\nc.md"), ["a.md", "b.md", "c.md"]);
+}
+
+#[test]
+fn what_only_looks_like_a_file_is_none() {
+    for text in [
+        "a .md file",
+        "*.md",
+        "docs/*.md",
+        "plan.mdx",
+        "plan.md.bak",
+        "plan.md/index",
+        "plan.md-old",
+        "$HOME/plan.md",
+        "<name>/README.md",
+        "{one,two}/README.md",
+        "docs/**/README.md",
+        "ssh://host/plan.md",
+        "main.rs",
+        ".md",
+        "../.md",
+    ] {
+        assert_eq!(files(text), [""; 0], "{text}");
+    }
+}
+
+#[test]
+fn an_address_stays_whole() {
+    let text = "https://a.org/README.md then b.md, http://c.org/d.md?raw and e.md";
+    let all: Vec<_> = all(text, 0)
+        .into_iter()
+        .map(|(r, link)| (&text[r], link))
+        .collect();
+    let web = |s: &'static str| (s, Link::Web(s.into()));
+    let file = |s: &'static str| (s, Link::File(s.into()));
+    assert_eq!(
+        all,
+        [
+            web("https://a.org/README.md"),
+            file("b.md"),
+            web("http://c.org/d.md?raw"),
+            file("e.md"),
+        ]
+    );
+}
+
+#[test]
+fn a_link_leads_to_the_web_or_to_a_document() {
+    for (address, path) in [
+        ("plan.md", "plan.md"),
+        ("../plan.md#goals", "../plan.md"),
+        ("/tmp/my%20plan.md", "/tmp/my plan.md"),
+        ("file:///tmp/plan.md", "/tmp/plan.md"),
+        ("plan.md:12-20", "plan.md"),
+        ("plan.md:12:4", "plan.md"),
+        ("my plan.markdown", "my plan.markdown"),
+    ] {
+        assert_eq!(
+            Link::to(address),
+            Some(Link::File(path.into())),
+            "{address}"
+        );
+    }
+    for address in ["https://a.org/plan.md", "HTTP://a.org", "mailto:a@b"] {
+        assert_eq!(Link::to(address), Some(Link::Web(address.into())));
+    }
+    for address in [
+        "",
+        "#goals",
+        "main.rs",
+        "http:",
+        "javascript:a.md//",
+        "ftp://a.org/plan.md",
+        ".md",
+        "a\nb.md",
+        "%ff.md",
+    ] {
+        assert_eq!(Link::to(address), None, "{address}");
+    }
+}
+
+#[test]
+fn a_tag_leads_to_a_picture_that_the_message_has() {
+    let text = "[Image #2] is https://a.org/[Image #1] and [Image #3] a.md";
+    let links = |pictures| {
+        let all = all(text, pictures).into_iter();
+        all.map(|(r, link)| (r.start, link)).collect::<Vec<_>>()
+    };
+    let file = (text.len() - 4, Link::File("a.md".into()));
+    let address = (14, Link::Web("https://a.org/[Image".into()));
+    assert_eq!(links(0), [address.clone(), file.clone()]);
+    assert_eq!(
+        links(2),
+        [(0, Link::Picture(1)), (28, Link::Picture(0)), file]
+    );
+}

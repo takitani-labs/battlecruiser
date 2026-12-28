@@ -100,6 +100,14 @@ pub enum Call {
         path: FilePath,
         from: Option<FilePath>,
     },
+    /// `File`: a text that the conversation names, or that the one at `beside` does. A path that is not whole is looked for
+    /// beside that one, in the folder of the thread, among the files that its agents read or wrote, in the repository, and
+    /// at last beside other documents of the agents. Not for a phone.
+    File {
+        thread: ThreadId,
+        path: String,
+        beside: Option<String>,
+    },
 
     /// `Draft`: what was not sent yet, one for all clients.
     Draft { place: Place },
@@ -171,6 +179,11 @@ pub enum Reply {
     /// `part` says how much of it is in `text`.
     Diff {
         part: Part,
+        text: String,
+    },
+    /// Its whole path, with links resolved.
+    File {
+        path: String,
         text: String,
     },
     Draft(Draft),

@@ -27,6 +27,7 @@ mod albums;
 mod busy;
 mod changes;
 mod data;
+mod documents;
 mod phones;
 mod pictures;
 mod shells;
@@ -599,6 +600,7 @@ impl World {
                 None => Err(not_found("thread")),
                 Some(known) => changes::diff(known, self.turns(thread), &path),
             },
+            Call::File { path, beside, .. } => documents::read(&path, beside.as_deref()),
             Call::Sessions => {
                 let mut sessions = self.past.left();
                 sessions.retain(|s| {

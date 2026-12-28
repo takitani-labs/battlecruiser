@@ -18,6 +18,7 @@ mod window {
         pub mod body;
         pub mod document;
         pub mod failure;
+        pub mod links;
         pub mod markdown;
         pub mod rows;
     }

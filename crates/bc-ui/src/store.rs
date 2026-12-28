@@ -6,9 +6,9 @@ use crate::names;
 use crate::output::Output;
 use crate::transcript::SignIn;
 use bc_proto::{
-    Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Draft, ErrorCode,
-    Follow, Page, PhoneCall, Phones, Place, Project, ProjectId, Recent, Reply, ServerMsg, Shell,
-    Subagent, Subagents, Thread, ThreadId, Transcript, encode,
+    Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
+    ErrorCode, Follow, Item, ItemId, Page, PhoneCall, Phones, Place, Project, ProjectId, Recent,
+    Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId, Transcript, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Sender, bounded};
@@ -691,7 +691,8 @@ pub struct Conversation {
     asked_older: bool,
     missing: Option<String>,
     store: WeakEntity<Store>,
-    _closed: Subscription,
+    /// `None` for a document.
+    _closed: Option<Subscription>,
 }
 
 pub(crate) enum Loaded {
@@ -732,8 +733,41 @@ impl Conversation {
             asked_older: false,
             missing: None,
             store,
-            _closed: closed,
+            _closed: Some(closed),
         }
+    }
+
+    /// No thread, but a text that reads as an answer does.
+    pub fn document() -> Self {
+        Self {
+            thread: ThreadId(0),
+            loaded: Loaded::Not,
+            asked_older: false,
+            missing: None,
+            store: WeakEntity::new_invalid(),
+            _closed: None,
+        }
+    }
+
+    pub fn set_document(&mut self, text: String, cx: &mut Context<Self>) {
+        let item = Item {
+            id: ItemId(1),
+            turn: None,
+            at: 0,
+            ended: None,
+            status: Status::Done,
+            content: Content::Text(text),
+            parts: vec![],
+        };
+        if self
+            .transcript()
+            .is_some_and(|old| old.page.items == [item.clone()])
+        {
+            return;
+        }
+        let mut document = Transcript::default();
+        document.page.items.push(item);
+        self.opened(Ok(document), cx);
     }
 
     pub fn thread(&self) -> ThreadId {

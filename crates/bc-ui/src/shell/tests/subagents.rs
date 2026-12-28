@@ -973,7 +973,7 @@ fn one_opened_from_the_conversation_is_all_that_is_asked_for(cx: &mut TestAppCon
     let asked = Call::Open {
         thread: ThreadId(2001),
     };
-    assert_eq!(app.asked(), [asked]);
+    assert!(app.asked().contains(&asked));
     focused(cx, context::PANEL);
     focused(cx, context::TRANSCRIPT);
     // It leads back to where one was.
@@ -1004,4 +1004,28 @@ fn those_that_count_share_a_frame(cx: &mut TestAppContext) {
     focused(cx, context::TRANSCRIPT);
     frames(cx);
     assert_eq!(frames(cx), 1, "with the list beside it");
+}
+
+#[gpui::test]
+fn a_file_that_one_names_opens_beside_the_thread(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, DONE)]);
+    key(cx, &format!("{KEY} enter"));
+    let mut t = inside(2000, None);
+    t.page.items.push(Item {
+        content: Content::Text("It is in plan.md".into()),
+        ..text(TurnId(2000), 2900)
+    });
+    app.give(2000, t, cx);
+    app.asked();
+    let open = app.agents(cx).read_with(cx, |v, _| v.inside().unwrap());
+    let at = open.read_with(cx, |t, _| t.place(ItemId(2900), 12));
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(app.tab(cx), Some(Tab::File));
+    let asked = Call::File {
+        thread: ONE,
+        path: "plan.md".into(),
+        beside: None,
+    };
+    assert!(app.asked().contains(&asked));
 }

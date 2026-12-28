@@ -1,4 +1,5 @@
 use super::*;
+use crate::files;
 
 pub(super) fn thread(call: &Call) -> Option<ThreadId> {
     match call {
@@ -310,7 +311,7 @@ impl Core {
                 }
                 None => Err(error(ErrorCode::NotFound)),
             },
-            Call::Changes { thread } | Call::Diff { thread, .. }
+            Call::Changes { thread } | Call::Diff { thread, .. } | Call::File { thread, .. }
                 if !self.exists(Place::Thread(thread))? =>
             {
                 Err(error(ErrorCode::NotFound))
@@ -318,6 +319,23 @@ impl Core {
             Call::Changes { thread } => return self.look(token, thread, None),
             Call::Diff { thread, path, from } => {
                 return self.look(token, thread, Some((path, from)));
+            }
+            Call::File {
+                thread,
+                path,
+                beside,
+            } => {
+                let folder = db::cwd(&self.db, thread)?.unwrap_or_default();
+                let [touched, others] = db::touched(&self.db, thread, files::name(&path))?;
+                let wanted = Wanted {
+                    path,
+                    beside,
+                    folder,
+                    touched,
+                    others,
+                };
+                self.out.push(Out::File(token, wanted));
+                return Ok(());
             }
             Call::SaveDraft { place, .. } | Call::Draft { place } if !self.exists(place)? => {
                 Err(error(ErrorCode::NotFound))

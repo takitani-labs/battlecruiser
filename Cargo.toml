@@ -28,6 +28,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 # No format of its own beyond these: GPUI turns all of them on for the whole graph.
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 libc = "0.2"
+percent-encoding = "2"
 pulldown-cmark = { version = "0.13", default-features = false }
 qrcodegen = "1.8"
 rqrr = { version = "0.11", default-features = false }

@@ -3,6 +3,8 @@ mod folds;
 use super::body::{self, Body};
 use super::document::{Document, Segment, chunks};
 use super::failure::{SignIn, explain};
+use super::links;
+use super::markdown::{Rich, Style};
 use crate::format::{count, counted, tokens, took};
 use bc_proto::*;
 use gpui::SharedString;
@@ -41,7 +43,7 @@ pub struct Row {
 pub enum Kind {
     Message {
         pictures: Box<[Picture]>,
-        text: SharedString,
+        text: Rich,
         pending: Option<PendingState>,
         last: bool,
         lines: usize,
@@ -146,10 +148,18 @@ impl Row {
         }
     }
 
+    /// Its text, when parts of that look different or lead somewhere.
+    pub fn rich(&self) -> Option<&Rich> {
+        match &self.kind {
+            Kind::Message { text, .. } => Some(text),
+            _ => self.segment().map(|segment| &segment.text),
+        }
+    }
+
     pub fn text(&self) -> &str {
         match &self.kind {
-            Kind::Message { text, .. }
-            | Kind::Failure { text, .. }
+            Kind::Message { text, .. } => &text.text,
+            Kind::Failure { text, .. }
             | Kind::Said { text, .. }
             | Kind::Divider { text, .. }
             | Kind::Hint(text) => text,
@@ -379,7 +389,7 @@ impl Model {
                 key: key(i),
                 kind: Kind::Message {
                     pictures: std::mem::take(&mut pictures),
-                    text: visible[r].into(),
+                    text: written(&visible[r], prompt.pictures.len()),
                     pending,
                     last,
                     lines,
@@ -491,6 +501,21 @@ impl Model {
             }
         }
         rows.extend(below.map(hint));
+    }
+}
+
+/// What a person wrote is no Markdown.
+fn written(text: &str, pictures: usize) -> Rich {
+    let link = |(range, link)| {
+        let style = Style {
+            link: Some(link),
+            ..Style::default()
+        };
+        (range, style)
+    };
+    Rich {
+        spans: links::all(text, pictures).into_iter().map(link).collect(),
+        ..Rich::plain(text)
     }
 }
 

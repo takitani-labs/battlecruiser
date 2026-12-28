@@ -824,7 +824,7 @@ fn write(
             pen.read("retry.py", 220);
             pen.failed_test();
             pen.edit();
-            pen.text("The retry never counts a 429 as an attempt, so the budget is never spent. It counts now, and the wait is capped at 90 s.\n\n- `retry.py` adds the attempt before it looks at the status code.\n- The server sends `Retry-After` as seconds and as a date. Both are read.");
+            pen.text("The retry never counts a 429 as an attempt, so the budget is never spent. It counts now, and the wait is capped at 90 s.\n\n- `retry.py` adds the attempt before it looks at the status code.\n- The server sends `Retry-After` as seconds and as a date. Both are read.\n\nThe rules are in docs/retry.md, and `docs/later.md` has what is left.");
             pen.end(Outcome::Completed);
             let switched = Notice::Switched {
                 from: AccountId(1),

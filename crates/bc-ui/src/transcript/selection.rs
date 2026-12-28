@@ -1,5 +1,6 @@
-use super::Transcript;
+use super::links::Link;
 use super::rows::{Key, Kind, Row};
+use super::{Transcript, TranscriptEvent};
 use crate::keys::CopyText;
 use crate::widgets::open_menu;
 use gpui::{
@@ -164,7 +165,7 @@ impl Selection {
             ) {
                 continue;
             }
-            if matches!(&row.kind, Kind::Message { pictures, text, .. } if !pictures.is_empty() && text.is_empty())
+            if matches!(&row.kind, Kind::Message { pictures, .. } if !pictures.is_empty() && row.text().is_empty())
             {
                 continue;
             }
@@ -181,9 +182,8 @@ impl Selection {
 
 fn extent(row: &Row, offset: usize, line: bool) -> Range<usize> {
     if !line
-        && let Some(segment) = row.segment()
-        && let Some((range, _)) = segment
-            .text
+        && let Some(text) = row.rich()
+        && let Some((range, _)) = text
             .spans
             .iter()
             .find(|(r, s)| s.code && r.contains(&offset))
@@ -305,14 +305,15 @@ impl Transcript {
                 && a == b
                 && self.selection.pressed_text
                 && self.frame.hit(event.position, false) == Some(a)
-                && let Some(segment) = self.index(key).and_then(|ix| self.rows[ix].segment())
-                && let Some(url) = segment
-                    .text
-                    .spans
-                    .iter()
-                    .find_map(|(r, s)| r.contains(&pos).then_some(s.link.as_ref()).flatten())
+                && let Some(text) = self.index(key).and_then(|ix| self.rows[ix].rich())
+                && let Some((_, style)) = text.spans.iter().find(|(r, _)| r.contains(&pos))
             {
-                cx.open_url(url);
+                match style.link.clone() {
+                    Some(Link::Web(url)) => cx.open_url(&url),
+                    Some(Link::File(path)) => cx.emit(TranscriptEvent::File(path)),
+                    Some(Link::Picture(index)) => self.open_picture(key, index, cx),
+                    None => {}
+                }
             }
         }
         self.selection.release();
@@ -443,6 +444,10 @@ impl Frame {
 
 #[cfg(test)]
 impl Transcript {
+    pub fn place_in_message(&self, item: bc_proto::ItemId, offset: usize) -> Point<Pixels> {
+        self.frame.position(Key::Message(item, 0), offset)
+    }
+
     /// Where a character of the first part of an answer is.
     pub fn place(&self, item: bc_proto::ItemId, offset: usize) -> Point<Pixels> {
         self.frame.position(Key::Answer(item, 0), offset)

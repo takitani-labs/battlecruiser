@@ -93,9 +93,17 @@ fn has_reference(text: &str, from: usize) -> bool {
 
 impl Document {
     pub fn parse(tail: &str, start: Checkpoint) -> Self {
+        Self::new(tail, start, markdown::parse(tail))
+    }
+
+    /// Nothing is ever added to it.
+    pub fn file(text: &str) -> Self {
+        Self::new(text, Checkpoint::default(), markdown::parse_file(text))
+    }
+
+    fn new(tail: &str, start: Checkpoint, blocks: Vec<(usize, Block)>) -> Self {
         let mut rows = Vec::new();
         let mut resume = start;
-        let blocks = markdown::parse(tail);
         // The last line may still become a setext heading, a table, or part of the preceding list.
         let keep = blocks.len().saturating_sub(2);
         for (i, (offset, block)) in blocks.into_iter().enumerate() {

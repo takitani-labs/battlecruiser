@@ -40,7 +40,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 2 | Codex over `app-server` and the generic ACP engine | Codex, Kimi, Grok, Antigravity and Gemini run in the same window |
 | 3 | A panel per thread with its subagents, the agents of any program that its commands start, and the other work that its agent left running | The tree updates live, and what a command prints can be followed there and read after its end |
 | 4 | Terminal tab built on `alacritty_terminal` | A persistent shell sits next to a thread |
-| 5 | Optional worktree per thread, and a diff view | I can start a thread in a worktree and read its diff |
+| 5 | Optional worktree per thread, a diff view, and a reader for the `.md` files that the conversation names | I can start a thread in a worktree and read its diff, and read what an agent wrote for me without leaving the app |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
 | 7 | Continuing a session that an agent has on disk | I can pick a session that I had in a terminal with any of the agents, or paste its id, and go on with it in a thread, with the conversation in front of me |
 
@@ -91,6 +91,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - Persistence is SQLite through `rusqlite`.
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Where a person puts a picture into a message, the text has `[Image #N]`, which the agents know from their own programs. N is the place of the picture in that message. The pictures count, not the marks: a mark can be deleted and its picture is still sent, and one that is removed takes its mark along.
+- An agent often names a file without its folder, so the daemon looks for it: beside the document that names it, in the folder of the thread, where agents of the thread read or wrote a file of that name, in the repository, and where they had other `.md` files. The window can only read a file, up to 4 MB. A phone cannot ask for one.
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - Linux and Wayland first. Other platforms only after milestone 6.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.

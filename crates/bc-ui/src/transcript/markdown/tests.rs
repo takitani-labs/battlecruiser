@@ -1,5 +1,12 @@
 use super::*;
-use crate::transcript::document::{Checkpoint, Document, Marker, Shape};
+use crate::transcript::document::{Checkpoint, Document, Marker, Segment, Shape};
+
+fn web(style: &Style) -> Option<&str> {
+    match style.link.as_ref()? {
+        Link::Web(address) => Some(address),
+        _ => None,
+    }
+}
 
 const RICH: &str = r#"# Title
 
@@ -52,8 +59,7 @@ fn nested_blocks_and_inlines() {
     assert!(has("and italic", |s| s.bold && s.italic));
     assert!(has("word", |s| s.strike));
     assert!(has("a b", |s| s.code));
-    assert!(has("the docs", |s| s.link.as_deref()
-        == Some("https://example.org")));
+    assert!(has("the docs", |s| web(s) == Some("https://example.org")));
     let Block::List(Some(3), items) = &blocks[2].1 else {
         panic!("{blocks:?}")
     };
@@ -103,15 +109,9 @@ fn nested_blocks_and_inlines() {
     );
     let last = &rows.last().unwrap().text;
     assert_eq!(last.text, "photo later and https://a.org/a(b)).");
-    assert_eq!(
-        last.spans[0].1.link.as_deref(),
-        Some("https://example.org/image")
-    );
-    assert_eq!(
-        last.spans[1].1.link.as_deref(),
-        Some("mailto:hello@example.org")
-    );
-    assert_eq!(last.spans[2].1.link.as_deref(), Some("https://a.org/a(b)"));
+    assert_eq!(web(&last.spans[0].1), Some("https://example.org/image"));
+    assert_eq!(web(&last.spans[1].1), Some("mailto:hello@example.org"));
+    assert_eq!(web(&last.spans[2].1), Some("https://a.org/a(b)"));
 }
 
 #[test]
@@ -121,11 +121,7 @@ fn links_have_safe_schemes_and_balanced_trailing_parentheses() {
     let doc = Document::parse(input, Checkpoint::default());
     let text = &doc.rows[0].text;
     assert!(text.text.contains("<b>x</b>"));
-    let urls: Vec<_> = text
-        .spans
-        .iter()
-        .filter_map(|(_, s)| s.link.as_deref())
-        .collect();
+    let urls: Vec<_> = text.spans.iter().filter_map(|(_, s)| web(s)).collect();
     assert_eq!(
         urls,
         [
@@ -137,8 +133,54 @@ fn links_have_safe_schemes_and_balanced_trailing_parentheses() {
             "mailto:a@b"
         ]
     );
-    assert!(address("file:///home").is_none());
-    assert!(address("HtTpS://example.com").is_some());
+}
+
+#[test]
+fn the_lines_of_a_file_end_only_where_it_says_so() {
+    let input =
+        "---\nname: retry\nkind: plan\n---\n# Retry\n\nOne\ntwo  \nthree\n\n- four\n  five\n";
+    let rows = |doc: Document| {
+        let code = |row: &Segment| matches!(row.shape, Shape::Code { .. });
+        let rows = doc.rows.iter();
+        rows.map(|row| (row.text.text.to_string(), code(row)))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        ("name: retry", true),
+        ("kind: plan", true),
+        ("Retry", false),
+        ("One two\nthree", false),
+        ("four five", false),
+    ];
+    assert_eq!(
+        rows(Document::file(input)),
+        expected.map(|(text, code)| (text.to_owned(), code))
+    );
+    let answer = rows(Document::parse(input, Checkpoint::default()));
+    assert!(answer.contains(&("One\ntwo\nthree".into(), false)));
+}
+
+#[test]
+fn a_document_is_a_link_also_in_code_and_under_other_words() {
+    let input = "Read **docs/plan.md**, `cat a.md` and [the b](sub/b.md#x) or `https://c.org/c.md`. \
+        [d.md](main.rs) [https://e.org/e.md](f.md)";
+    let doc = Document::parse(input, Checkpoint::default());
+    let text = &doc.rows[0].text;
+    let links = text.spans.iter().filter_map(|(r, s)| {
+        let link = s.link.clone()?;
+        Some((&text.text[r.clone()], link, s.bold, s.code))
+    });
+    let file = |path: &'static str| Link::File(path.into());
+    assert_eq!(
+        links.collect::<Vec<_>>(),
+        [
+            ("docs/plan.md", file("docs/plan.md"), true, false),
+            ("a.md", file("a.md"), false, true),
+            ("the b", file("sub/b.md"), false, false),
+            ("d.md", file("d.md"), false, false),
+            ("https://e.org/e.md", file("f.md"), false, false),
+        ]
+    );
 }
 
 #[test]

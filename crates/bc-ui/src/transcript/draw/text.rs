@@ -44,8 +44,8 @@ impl Draw<'_, '_> {
             }
         };
         let mut at = 0;
-        if let Some(segment) = self.row.segment() {
-            for (range, s) in &segment.text.spans {
+        if let Some(rich) = self.row.rich() {
+            for (range, s) in &rich.spans {
                 paint(at..range.start, HighlightStyle::default());
                 let start = range.start.max(part.start);
                 let end = range.end.min(part.end);

@@ -782,6 +782,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "libc",
+ "percent-encoding",
  "pulldown-cmark",
  "qrcodegen",
  "rqrr",

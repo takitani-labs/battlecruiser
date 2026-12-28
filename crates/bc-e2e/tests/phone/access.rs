@@ -394,6 +394,14 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
+        (
+            Call::File {
+                thread,
+                path: "README.md".into(),
+                beside: None,
+            },
+            false,
+        ),
         (shell(Terminal::Open(size)), false),
         (shell(Terminal::Show(size)), false),
         (shell(Terminal::Next), false),

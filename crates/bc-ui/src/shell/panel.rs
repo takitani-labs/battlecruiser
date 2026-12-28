@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
 use crate::theme::{HEIGHT, SIDEBAR};
@@ -103,6 +104,28 @@ impl Shell {
         }
         self.open_tab(Tab::Subagents, window, cx);
         open(self, window, cx);
+    }
+
+    pub(super) fn open_file(
+        &mut self,
+        named: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = |s: &Self, window: &mut Window, cx: &mut Context<Self>| {
+            let made = s.panel.made_for(Tab::File);
+            let Some(Ok(view)) = made.map(|made| made.view().downcast()) else {
+                return false;
+            };
+            view.update(cx, |view: &mut Reader, cx| view.open(&named, window, cx));
+            true
+        };
+        // In sight again, the tab would ask for the one that was open.
+        let was = open(self, window, cx);
+        self.open_tab(Tab::File, window, cx);
+        if !was {
+            open(self, window, cx);
+        }
     }
 
     /// This call in the conversation of a subagent.

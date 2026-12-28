@@ -9,6 +9,7 @@ macro_rules! log {
 mod agent;
 mod core;
 mod db;
+mod files;
 mod folders;
 mod handover;
 mod hub;

@@ -5,6 +5,7 @@ mod document;
 mod draw;
 mod failure;
 mod interaction;
+mod links;
 mod markdown;
 mod peek;
 mod printing;
@@ -45,6 +46,8 @@ pub struct Transcript {
     open: Option<(Entity<Conversation>, Subscription)>,
     /// The thread, when this is one of its subagents.
     within: Option<(Entity<Conversation>, Subscription)>,
+    /// It is no conversation: it begins at its start, and nothing comes after its end.
+    document: bool,
     /// It was out of sight and shows what it had then, until the same pages are here again.
     returning: bool,
     previews: Entity<Previews>,
@@ -99,6 +102,8 @@ pub enum TranscriptEvent {
     /// One of a message that is not in the thread yet.
     Pending(Vec<bc_proto::Picture>, usize),
     Subagent(ItemId),
+    /// A text that one of the rows names, with as much of its path as it has.
+    File(gpui::SharedString),
     /// Escape: back to the composer.
     Leave,
 }
@@ -143,6 +148,7 @@ impl Transcript {
             store,
             open: None,
             within: None,
+            document: false,
             returning: false,
             _subscriptions: [
                 active,
@@ -201,7 +207,7 @@ impl Transcript {
         self.printing.clear();
         self.account_info(cx);
         self.thread_info(cx);
-        self.go_to_end(cx);
+        self.begin(cx);
         if let Some(open) = self.conversation() {
             if matches!(open.read(cx).loaded(), Loaded::Not) {
                 self.loading = Some(cx.spawn(async move |view, cx| {
@@ -216,6 +222,21 @@ impl Transcript {
             } else {
                 self.changed(&ConversationEvent::Reset, cx);
             }
+        }
+    }
+
+    /// Before `show`, of a `Conversation::document`.
+    pub fn read(&mut self, document: Entity<Conversation>, cx: &mut Context<Self>) {
+        self.document = true;
+        self.list.set_follow_mode(FollowMode::Normal);
+        self.show(Some(document), cx);
+    }
+
+    /// Where whoever opens it wants to be.
+    fn begin(&mut self, cx: &mut Context<Self>) {
+        match self.document {
+            true => self.home(cx),
+            false => self.go_to_end(cx),
         }
     }
 
@@ -272,7 +293,10 @@ impl Transcript {
 
     pub fn go_to_end(&mut self, cx: &mut Context<Self>) {
         self.seeking = None;
-        self.list.set_follow_mode(FollowMode::Tail);
+        match self.document {
+            true => self.list.scroll_to_end(),
+            false => self.list.set_follow_mode(FollowMode::Tail),
+        }
         self.cursor = None;
         cx.notify();
     }
@@ -501,7 +525,9 @@ impl Render for Transcript {
                 let label = div().debug_selector(|| "label".into());
                 d.child(label.absolute().top(px(16.)).left(px(16.)).child(text))
             })
-            .when(!self.following, |d| d.child(self.jump(cx)))
+            .when(!self.following && !self.document, |d| {
+                d.child(self.jump(cx))
+            })
             .children(self.peeked(window, cx))
     }
 }

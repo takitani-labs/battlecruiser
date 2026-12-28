@@ -2,7 +2,9 @@
 
 use crate::panel::{TABS, Tab};
 use bc_proto::{ItemId, ThreadId};
-use gpui::{Action, App, Global, KeyBinding, NoAction, WeakFocusHandle, Window, actions};
+use gpui::{
+    Action, App, Global, KeyBinding, NoAction, SharedString, WeakFocusHandle, Window, actions,
+};
 use gpui_component::input;
 use std::time::{Duration, Instant};
 
@@ -91,6 +93,11 @@ pub struct ReopenThread(pub ThreadId);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct ShowPicture(pub ItemId, pub usize);
+
+/// A text to read in the panel, as the conversation names it.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct OpenFile(pub SharedString);
 
 /// To the right, or to the left, in lines that are longer than there is room.
 #[derive(Clone, PartialEq, Debug, Action)]

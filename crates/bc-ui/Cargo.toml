@@ -24,6 +24,7 @@ gpui-component.workspace = true
 gpui-component-assets.workspace = true
 image.workspace = true
 libc.workspace = true
+percent-encoding.workspace = true
 pulldown-cmark.workspace = true
 qrcodegen.workspace = true
 rustc-hash.workspace = true

@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-fn failure(err: io::Error) -> CallError {
+pub fn failure(err: io::Error) -> CallError {
     error(match err.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::InvalidInput => ErrorCode::NotFound,
         io::ErrorKind::NotADirectory => ErrorCode::NotAFolder,

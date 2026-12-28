@@ -352,6 +352,8 @@ impl Transcript {
     pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
         if self.selection.clear() {
             cx.notify();
+        } else if self.document {
+            cx.propagate();
         } else {
             cx.emit(TranscriptEvent::Leave);
         }

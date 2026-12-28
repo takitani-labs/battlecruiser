@@ -12,6 +12,7 @@ mod subagents;
 mod tests;
 mod worktree;
 
+use crate::files::Wanted;
 use crate::output::Tail;
 use crate::worktree::{Head, Job, Worktree};
 use crate::{agent, db, output};
@@ -127,6 +128,7 @@ pub enum Out {
         sent: bool,
     },
     Git(Job),
+    File(Token, Wanted),
     /// Brings what the file has and gets to a client. Another file takes the place of the first one.
     Follow(Client, Follow, String),
     Unfollow(Client, Follow),

@@ -21,7 +21,7 @@ use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, Turn
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
-    Subscription, Task, Window,
+    SharedString, Subscription, Task, Window,
 };
 use gpui_component::input::{InputEvent, InputState, RopeExt as _};
 use message::Draft;
@@ -57,6 +57,8 @@ pub enum PaneEvent {
     /// One of those that this item of the thread has.
     Picture(ItemId, usize),
     Subagent(ItemId),
+    /// A text that the conversation names.
+    File(SharedString),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +170,7 @@ impl Pane {
                         cx.emit(PaneEvent::Pictures(shots, *index));
                     }
                     TranscriptEvent::Subagent(id) => cx.emit(PaneEvent::Subagent(*id)),
+                    TranscriptEvent::File(named) => cx.emit(PaneEvent::File(named.clone())),
                     TranscriptEvent::Leave => this.focus_composer(window, cx),
                     TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
                     TranscriptEvent::SignIn(account) => {
