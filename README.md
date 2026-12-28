@@ -1,6 +1,6 @@
-<img src="crates/bc-ui/assets/logo/icon.svg" width="96" alt="">
+<p align="center"><img src="crates/bc-ui/assets/logo/icon.svg" width="128" alt=""></p>
 
-# Battlecruiser
+<h1 align="center">Battlecruiser</h1>
 
 Battlecruiser is a native Linux app for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. One window shows all your projects, with as many agents at work as you like, on several accounts.
 
