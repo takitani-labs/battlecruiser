@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 
 /// Set it to run a second, separate Battlecruiser, for example in tests.
 pub const HOME_VAR: &str = "BATTLECRUISER_HOME";
+pub const CHROME_VAR: &str = "BATTLECRUISER_CHROME";
 
 /// The one directory with everything the daemon keeps. `None` without a home directory.
 pub fn home() -> Option<PathBuf> {
@@ -30,4 +31,10 @@ pub fn build_of(daemon: &Path) -> io::Result<String> {
     let changed = file.modified()?.duration_since(UNIX_EPOCH);
     let changed = changed.map_or(0, |since| since.as_nanos());
     Ok(format!("{changed:x}-{:x}", file.len()))
+}
+
+/// The copy that both the person and the agent can read.
+pub fn tab(home: &Path, number: u64) -> PathBuf {
+    let path = home.join("tabs").join(format!("{number}.md"));
+    std::path::absolute(&path).unwrap_or(path)
 }

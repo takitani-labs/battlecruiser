@@ -140,6 +140,11 @@ pub enum Call {
     /// the first client that draws the picture does.
     KeepSmall { id: PictureId, small: String },
 
+    /// `Tabs`: the open pages in Chrome, without reading their contents.
+    Tabs,
+    /// `Tab`: read this page or its selection and keep a copy.
+    KeepTab { id: String },
+
     /// `Folder`: every folder inside `path`.
     ListFolder { path: String },
     /// `Recent`: where agents worked lately, and the repositories beside those, the latest first.
@@ -198,6 +203,14 @@ pub enum Reply {
     Sent(Sent),
     Picture(Picture),
     Data(String),
+    /// Titles and addresses in no particular order. While `Feature::HidePrivateTabs` is on, those of private windows are
+    /// not there, and `unsure` more did not say whether they are private.
+    Tabs {
+        list: Vec<BrowserTab>,
+        unsure: usize,
+    },
+    /// The mark to put in the message for the copy on disk.
+    Tab(String),
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
@@ -271,4 +284,12 @@ pub struct Entry {
     /// It has a `.git`. Any other folder is rather a place to look for projects than one itself.
     #[serde(default)]
     pub repo: bool,
+}
+
+/// A page that Chrome lists. Its id is good only while the tab is there.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct BrowserTab {
+    pub id: String,
+    pub title: String,
+    pub address: String,
 }

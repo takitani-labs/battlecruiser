@@ -205,7 +205,7 @@ impl Settings {
                             .child(text),
                     ),
             )
-            .child(keycap(info.key, cx))
+            .when(!info.key.is_empty(), |d| d.child(keycap(info.key, cx)))
             .on_click(cx.listener(move |s, _, w, cx| s.switch(at, w, cx)))
             .on_action(
                 cx.listener(move |s, _: &keys::Up, w, cx| {

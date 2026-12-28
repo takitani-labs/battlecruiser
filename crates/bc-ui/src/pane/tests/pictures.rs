@@ -460,6 +460,42 @@ fn questions_take_only_the_words(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_answer_leaves_the_tabs_in_the_composer(cx: &mut TestAppContext) {
+    let ask = OpenAsk {
+        id: AskId(3),
+        ask: Ask::Questions(vec![Question {
+            header: "Why".into(),
+            text: "Why?".into(),
+            multi: false,
+            choices_only: false,
+            choices: vec![],
+        }]),
+    };
+    let mut ui = Ui::open(
+        cx,
+        running(Live {
+            asks: vec![ask],
+            ..Default::default()
+        }),
+    );
+    ui.news(prompt(
+        "[Tab #2 News] yes [Image #1] [Tab #1 Post] now",
+        &[1],
+    ));
+    ui.keys("enter");
+    assert_eq!(
+        ui.update(|p, _, cx| p.answer.read(cx).value().to_string()),
+        "yes now"
+    );
+    assert_eq!(ui.text(), "[Tab #2 News] [Tab #1 Post]");
+    assert_eq!(ui.tiles(), vec![Some(photo(1))]);
+    assert_eq!(
+        ui.fault().as_deref(),
+        Some("An answer can't hold pictures or tabs. They stay here for your next message.")
+    );
+}
+
+#[gpui::test]
 fn the_picture_row_has_one_tab_stop_and_preserves_the_caret(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.news(prompt("ab", &[1, 2, 3]));

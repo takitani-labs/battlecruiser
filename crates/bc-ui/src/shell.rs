@@ -2,6 +2,7 @@
 
 mod accounts;
 mod add_project;
+mod browser_tabs;
 mod closing;
 mod dialog;
 mod folders;
@@ -232,8 +233,12 @@ impl Shell {
         }
         self.panel.forget_off();
         let layer = self.layer.as_ref().map(|layer| &layer.content);
-        let phone = matches!(layer, Some(dialog::Dialog::Phone(..)));
-        if phone && !self.store.read(cx).has(Feature::Phone) {
+        let feature = match layer {
+            Some(dialog::Dialog::Phone(..)) => Feature::Phone,
+            Some(dialog::Dialog::BrowserTabs(..)) => Feature::BrowserTabs,
+            _ => return,
+        };
+        if !self.store.read(cx).has(feature) {
             self.dismiss(window, cx);
         }
     }
@@ -529,6 +534,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::NewThread, w, cx| s.new_thread(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::NewThreadIn, w, cx| s.new_thread(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::AddProject, w, cx| s.add_project(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowBrowserTabs, w, cx| s.browser_tabs(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ContinueSession, w, cx| s.sessions(w, cx)))
         .on_action(cx.listener(|s, _: &keys::FilterThreads, w, cx| s.toggle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::Find, w, cx| s.find(w, cx)))

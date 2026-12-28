@@ -387,6 +387,8 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (Call::AddProject { path }, false),
         (Call::RemoveProject { project }, false),
+        (Call::Tabs, false),
+        (Call::KeepTab { id: "tab".into() }, false),
         (Call::Sessions, false),
         (
             Call::Continue {

@@ -15,7 +15,7 @@ use std::time::Duration;
 /// Of a message and of a draft. A call holds two such texts at most.
 pub(super) const MAX_TEXT: usize = 1024 * 1024;
 pub(super) const ANSWER: &str =
-    "An answer can't hold pictures. They stay here for your next message.";
+    "An answer can't hold pictures or tabs. They stay here for your next message.";
 pub(super) const CHANGED: &str = "The message changed before it was sent. Press Enter to send it.";
 
 #[derive(Default, Clone, Copy)]

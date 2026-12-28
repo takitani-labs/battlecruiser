@@ -541,6 +541,7 @@ pub fn world(
         hurry: false,
         door: Door::new("off", 0, 0, 0),
         past: past::Past::default(),
+        tabs: Default::default(),
         clients: HashMap::new(),
     };
     if bare {

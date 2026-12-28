@@ -134,7 +134,7 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
             );
         }
     }
-    let everywhere: [(&str, &dyn Action); 13] = [
+    let everywhere: [(&str, &dyn Action); 14] = [
         ("ctrl-shift-s", &keys::OpenTab(Tab::Subagents)),
         ("ctrl-shift-b", &keys::OpenTab(Tab::Background)),
         ("ctrl-shift-t", &keys::OpenTab(Tab::Terminal)),
@@ -143,6 +143,7 @@ fn a_shell_leaves_the_window_only_what_leads_out_of_it(cx: &mut TestAppContext) 
         ("ctrl-shift-p", &keys::ShowPhone),
         ("ctrl-shift-n", &keys::NewThreadIn),
         ("ctrl-shift-o", &keys::ContinueSession),
+        ("ctrl-shift-i", &keys::ShowBrowserTabs),
         ("ctrl-shift-a", &keys::PickAccount),
         ("ctrl-shift-m", &keys::PickModel),
         ("ctrl-shift-e", &keys::PickEffort),

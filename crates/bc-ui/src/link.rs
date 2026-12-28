@@ -408,29 +408,38 @@ impl fmt::Display for Log {
     }
 }
 
+fn systemd_command(exe: &Path, home_dir: &Path, chrome: Option<OsString>) -> Command {
+    let set = |name: &str, value: &OsStr| {
+        let mut arg = OsString::from(format!("--setenv={name}="));
+        arg.push(value);
+        arg
+    };
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut command = Command::new("systemd-run");
+    command
+        .args(["--user", "--quiet", "--collect", "--unit=battlecruiserd"])
+        .args([
+            "-p",
+            "Delegate=yes",
+            "-p",
+            "KillMode=mixed",
+            "-p",
+            "TimeoutStopSec=15",
+        ])
+        .arg(format!("--setenv=PATH={path}"))
+        // systemd's own environment may name another data directory than ours does.
+        .arg(set(home::HOME_VAR, home_dir.as_os_str()));
+    if let Some(dir) = chrome.filter(|dir| !dir.is_empty()) {
+        command.arg(set(home::CHROME_VAR, &dir));
+    }
+    command.arg(exe).arg("serve").stdin(Stdio::null());
+    command
+}
+
 /// Starts a daemon that outlives the window. One too many ends by itself.
 fn start(exe: &Path, home_dir: &Path) -> io::Result<Log> {
     if SYSTEMD && !is_apart() {
-        // systemd's own environment may name another data directory than ours does.
-        let mut same_home = OsString::from(format!("--setenv={}=", home::HOME_VAR));
-        same_home.push(home_dir);
-        let path = std::env::var("PATH").unwrap_or_default();
-        let unit = Command::new("systemd-run")
-            .args(["--user", "--quiet", "--collect", "--unit=battlecruiserd"])
-            .args([
-                "-p",
-                "Delegate=yes",
-                "-p",
-                "KillMode=mixed",
-                "-p",
-                "TimeoutStopSec=15",
-            ])
-            .arg(format!("--setenv=PATH={path}"))
-            .arg(same_home)
-            .arg(exe)
-            .arg("serve")
-            .stdin(Stdio::null())
-            .output();
+        let unit = systemd_command(exe, home_dir, std::env::var_os(home::CHROME_VAR)).output();
         match unit {
             Ok(unit) if unit.status.success() => return Ok(Log::Journal),
             Ok(unit) => {

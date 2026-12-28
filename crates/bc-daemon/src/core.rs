@@ -13,6 +13,7 @@ mod subagents;
 mod tests;
 mod worktree;
 
+use crate::browser::Wish;
 use crate::files::Wanted;
 use crate::output::Tail;
 use crate::worktree::{Head, Job, Worktree};
@@ -108,6 +109,8 @@ pub enum Out {
     List(Token, String),
     Recent(Token, Homes),
     SignIn(Token, Account),
+    Browser(Token, Wish),
+    LeaveBrowser,
     /// Of these accounts, without those that threads have.
     Sessions(Token, Vec<Account>, HashSet<past::Which>, Vec<String>),
     Continue(past::Which, Vec<Account>),

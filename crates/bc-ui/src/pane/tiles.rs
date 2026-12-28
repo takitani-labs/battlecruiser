@@ -328,7 +328,7 @@ impl Pane {
     }
 
     /// Behind what is selected, which a picture that can't be read must not cost anybody. The next word comes after them.
-    fn write_tags(&mut self, tags: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn write_tags(&mut self, tags: &str, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.field.read(cx);
         let text = input.value();
         let (before, after) = text.split_at(input.selected_range().end);

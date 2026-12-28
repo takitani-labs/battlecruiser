@@ -1,6 +1,6 @@
 //! What a click on a text can open.
 
-use bc_proto::tags;
+use bc_proto::{home, tab_marks, tags};
 use gpui::SharedString;
 use percent_encoding::percent_decode_str;
 use std::ops::Range;
@@ -54,15 +54,29 @@ pub fn all(text: &str, pictures: usize) -> Vec<Found> {
     let mut all = Vec::new();
     web(text, 0..text.len(), &mut all);
     add_files(text, &mut all);
+    let mut marks = Vec::new();
     if pictures > 0 {
         let tags = tags(text).filter(|(_, picture)| *picture < pictures);
-        let tags = tags.map(|(range, picture)| (range, Link::Picture(picture)));
-        let tags: Vec<_> = tags.collect();
+        marks.extend(tags.map(|(range, picture)| (range, Link::Picture(picture))));
+    }
+    if text.contains("[Tab #")
+        && let Some(dir) = home::home()
+    {
+        marks.extend(tab_marks(text).map(|(range, number, _)| {
+            let path = home::tab(&dir, number);
+            (
+                range,
+                Link::File(path.to_string_lossy().into_owned().into()),
+            )
+        }));
+        marks.sort_by_key(|(r, _)| r.start);
+    }
+    if !marks.is_empty() {
         all.retain(|(r, _)| {
-            let next = tags.partition_point(|(t, _)| t.end <= r.start);
-            tags.get(next).is_none_or(|(t, _)| r.end <= t.start)
+            let next = marks.partition_point(|(t, _)| t.end <= r.start);
+            marks.get(next).is_none_or(|(t, _)| r.end <= t.start)
         });
-        all.extend(tags);
+        all.extend(marks);
         all.sort_by_key(|(r, _)| r.start);
     }
     all

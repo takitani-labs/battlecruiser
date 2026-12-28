@@ -389,6 +389,20 @@ impl Core {
                 self.out.push(Out::Recent(token, self.homes()?));
                 return Ok(());
             }
+            Call::Tabs | Call::KeepTab { .. }
+                if db::off(&self.db)?.contains(&Feature::BrowserTabs) =>
+            {
+                Err(error(ErrorCode::Denied))
+            }
+            Call::Tabs => {
+                let private = db::off(&self.db)?.contains(&Feature::HidePrivateTabs);
+                self.out.push(Out::Browser(token, Wish::Tabs { private }));
+                return Ok(());
+            }
+            Call::KeepTab { id } => {
+                self.out.push(Out::Browser(token, Wish::Keep(id)));
+                return Ok(());
+            }
             Call::Sessions => return self.sessions(token),
             Call::Continue { engine, session } => {
                 return self.continue_session(token, (engine, session));

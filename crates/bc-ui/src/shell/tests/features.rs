@@ -35,10 +35,20 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Phone",
                 "phones",
             ),
+            BrowserTabs => (
+                "",
+                "ctrl-shift-i",
+                "key Ctrl+Shift+I",
+                "group Chrome tabs",
+                "Chrome tabs",
+            ),
+            HidePrivateTabs => continue,
         };
         let (app, cx) = open(cx);
         for on in [true, false, true] {
-            assert_eq!(cx.debug_bounds(button).is_some(), on, "{button}");
+            if !button.is_empty() {
+                assert_eq!(cx.debug_bounds(button).is_some(), on, "{button}");
+            }
             assert!(!app.dialog(cx) && app.tab(cx).is_none());
             key(cx, "ctrl-/");
             for name in [line, group] {
@@ -72,6 +82,14 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
         let (row, ticks) = match feature {
             Pictures => ("feature Pictures", ["Pictures false", "Pictures true"]),
             Phone => ("feature Phone", ["Phone false", "Phone true"]),
+            BrowserTabs => (
+                "feature Chrome tabs",
+                ["Chrome tabs false", "Chrome tabs true"],
+            ),
+            HidePrivateTabs => (
+                "feature Hide private tabs",
+                ["Hide private tabs false", "Hide private tabs true"],
+            ),
         };
         for on in [false, true] {
             press(cx, row);
@@ -107,7 +125,7 @@ fn a_saved_tab_waits_for_the_snapshot_and_stays_closed_when_off(cx: &mut TestApp
             app.reply(id, Reply::Shell(data), cx);
             app.opened(ONE, many(1, 1), cx);
         }
-        key(cx, "ctrl-shift-g ctrl-shift-p");
+        key(cx, "ctrl-shift-g ctrl-shift-p ctrl-shift-i");
         assert!(!app.dialog(cx) && app.tab(cx).is_none());
         assert!(cx.debug_bounds("phone").is_none());
         assert!(cx.debug_bounds("show Pictures").is_none());
@@ -115,8 +133,10 @@ fn a_saved_tab_waits_for_the_snapshot_and_stays_closed_when_off(cx: &mut TestApp
         for name in [
             "group Phone",
             "group All pictures",
+            "group Chrome tabs",
             "key Ctrl+Shift+G",
             "key Ctrl+Shift+P",
+            "key Ctrl+Shift+I",
         ] {
             assert!(cx.debug_bounds(name).is_none(), "{name}");
         }
@@ -137,6 +157,7 @@ fn the_keys_of_what_is_off_go_on_to_the_part_with_the_focus(cx: &mut TestAppCont
     cx.update(|cx| cx.set_global(log.clone()));
     let (app, cx) = open(cx);
     app.push(off(Feature::ALL), cx);
+    // Not Ctrl+Shift+I, which opens the inspector of gpui-component in a debug build.
     key(cx, "ctrl-shift-y ctrl-shift-g ctrl-shift-p");
     assert_eq!(log.take(), ["key g", "key p"]);
     focused(cx, context::TERMINAL);
@@ -434,30 +455,36 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
         key(cx, "ctrl-,");
         fits(cx);
         let first = cx.update(|w, cx| w.focused(cx).unwrap());
-        for (keys, phone) in [
-            ("up", false),
-            ("down down", true),
-            ("home", false),
-            ("end", true),
-            ("up", false),
-            ("tab", true),
+        for (keys, row) in [
+            ("up", "feature Pictures"),
+            ("down down down down", "feature Hide private tabs"),
+            ("home", "feature Pictures"),
+            ("end", "feature Hide private tabs"),
+            ("up", "feature Chrome tabs"),
+            ("tab", "feature Hide private tabs"),
         ] {
             key(cx, keys);
             focused(cx, context::FEATURES);
-            assert_eq!(cx.update(|w, _| first.is_focused(w)), !phone, "{keys}");
-            let row = if phone {
-                "feature Phone"
-            } else {
-                "feature Pictures"
-            };
+            assert_eq!(
+                cx.update(|w, _| first.is_focused(w)),
+                row == "feature Pictures",
+                "{keys}"
+            );
             in_sight(row, cx);
         }
         key(cx, "space");
         assert_eq!(app.call().1, Call::LookForAccounts);
-        let (id, _) = app.call();
+        let (id, call) = app.call();
+        assert_eq!(
+            call,
+            Call::Switch {
+                feature: HidePrivateTabs,
+                on: false
+            }
+        );
         refused(&app, id, cx);
         fits(cx);
-        in_sight("feature Phone", cx);
+        in_sight("feature Hide private tabs", cx);
         key(cx, "tab");
         focused(cx, context::BUTTON);
         key(cx, "shift-tab");

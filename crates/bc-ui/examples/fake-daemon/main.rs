@@ -4,7 +4,7 @@
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
-//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N]
+//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--tabs N] [--tabs-take SECONDS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -20,6 +20,8 @@
 //! There are 40 sessions to continue, or as many as `--sessions` says, and to list them or to read one takes as long as
 //! `--sessions-take` says. `--closed` threads were closed, the ones used longest ago.
 //!
+//! Chrome lists 24 tabs or `--tabs N`, after `--tabs-take SECONDS`. The archive is slow and the blank tab has no text.
+//!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
 
@@ -32,6 +34,7 @@ mod phones;
 mod pictures;
 mod sent;
 mod shells;
+mod tabs;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::*;
@@ -74,6 +77,7 @@ struct World {
     clients: HashMap<thread::ThreadId, Client>,
     door: phones::Door,
     past: data::past::Past,
+    tabs: tabs::Tabs,
 }
 
 struct Client {
@@ -127,6 +131,10 @@ fn main() -> std::io::Result<()> {
     if has("--agents") && !world.threads.is_empty() {
         data::acp::add(&mut world, number("--rows").unwrap_or(400));
     }
+    world.tabs = tabs::Tabs::new(
+        number("--tabs").unwrap_or(24),
+        number("--tabs-take").unwrap_or(0) as u64,
+    );
     world.past = data::past::Past::new(
         &world.accounts,
         number("--sessions").unwrap_or(40),
@@ -239,6 +247,7 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
             ClientMsg::Call { id, call } => {
                 let (world, send) = (world.clone(), send.clone());
                 let pause = match &call {
+                    Call::Tabs => lock(&world).tabs.delay,
                     Call::Sessions | Call::Continue { .. } => lock(&world).past.takes,
                     Call::SignIn { .. } => Duration::from_secs(4),
                     _ => changes::pause(&call),
@@ -246,8 +255,17 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 let work = move || {
                     sleep(pause);
                     let mut state = lock(&world);
+                    let slow = matches!(&call,Call::KeepTab {id} if id == tabs::ARCHIVE);
                     let (result, then) = state.call(client, call);
-                    let _ = send.send(encode(&ServerMsg::Reply { id, result }));
+                    let line = encode(&ServerMsg::Reply { id, result });
+                    if slow {
+                        thread::spawn(move || {
+                            sleep(Duration::from_secs(4));
+                            let _ = send.send(line);
+                        });
+                    } else {
+                        let _ = send.send(line);
+                    }
                     drop(state);
                     if let Some((thread, prompt)) = then {
                         thread::spawn(move || answer(&world, thread, &prompt));
@@ -424,7 +442,8 @@ impl World {
                 let known = known.clone();
                 self.save(Place::NewIn(project), was, Draft::default());
                 let id = ThreadId(self.next_id());
-                let title = prompt.text.trim().lines().next().unwrap_or("Picture");
+                let words = prompt.words();
+                let title = words.trim().lines().next().unwrap_or("Picture");
                 let thread = Thread {
                     id,
                     project,
@@ -618,7 +637,13 @@ impl World {
                 None => Err(not_found("thread")),
                 Some(known) => changes::diff(known, self.turns(thread), &path),
             },
-            Call::File { path, beside, .. } => documents::read(&path, beside.as_deref()),
+            Call::Tabs => Ok(self.tabs.reply()),
+            Call::KeepTab { id } => self.tabs.keep(&id),
+            Call::File { path, beside, .. } => self
+                .tabs
+                .file(&path)
+                .map(Ok)
+                .unwrap_or_else(|| documents::read(&path, beside.as_deref())),
             Call::Sessions => {
                 let mut sessions = self.past.left();
                 sessions.retain(|s| {

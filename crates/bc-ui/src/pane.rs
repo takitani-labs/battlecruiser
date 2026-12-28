@@ -543,6 +543,10 @@ impl Pane {
         }
     }
 
+    pub(crate) fn can_add_tabs(&self) -> bool {
+        self.current().is_some_and(|local| !local.draft.locked())
+    }
+
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         window.focus(&self.field.focus_handle(cx), cx);

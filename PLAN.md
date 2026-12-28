@@ -43,8 +43,9 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 5 | Optional worktree per thread, a diff view, and a reader for the `.md` files that the conversation names | I can start a thread in a worktree and read its diff, and read what an agent wrote for me without leaving the app |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
 | 7 | Continuing a session that an agent has on disk | I can pick a session that I had in a terminal with any of the agents, or paste its id, and go on with it in a thread, with the conversation in front of me |
-| 8 | The same app on a Mac with Apple silicon, built from source | I can do on a Mac what milestones 1 to 7 deliver, and its tests pass there |
-| 8 | Switches for what not everybody uses, so far the list of pictures and the phone | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
+| 8 | Switches for what not everybody uses, so far the list of pictures, the phone and Chrome tabs | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
+| 9 | Open Chrome tabs as part of a message, read over Chrome's own remote debugging | I can search all my open tabs, pick several, and the agent gets their text and links |
+| 10 | The same app on a Mac with Apple silicon, built from source | I can do on a Mac what milestones 1 to 9 deliver, and its tests pass there |
 
 ## Rules for every milestone
 
@@ -56,6 +57,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 - Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use.
 - An agent that a command starts, such as `codex exec` or `claude -p`, is a subagent of the thread. The daemon finds it among the processes below the thread's agent and never talks to it. Of Codex and Claude it reads the session file while the agent runs, only of accounts in use. The others show only that they run.
 - When the person opens the list of sessions that can be continued, the daemon reads what the agents keep on disk about their sessions, only of the accounts in use. It reads a conversation only when the person picks that session to continue, and then only that one.
+- The daemon first connects to Chrome when the person asks for open tabs. The list has only titles and addresses, and those of private and guest windows only if the person wants them there. The daemon reads a page only when the person picks it, and only the selection if there is one. If Chrome had unloaded that page, the daemon loads it first, in the background.
 - A feature that is not in this file does not get built. Cutting scope is always allowed.
 
 ## Performance budgets
@@ -94,6 +96,9 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - Persistence is SQLite through `rusqlite`.
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - Where a person puts a picture into a message, the text has `[Image #N]`, which the agents know from their own programs. N is the place of the picture in that message. The pictures count, not the marks: a mark can be deleted and its picture is still sent, and one that is removed takes its mark along.
+- A tab leaves a mark such as `[Tab #12 Weekly report]`. The number names one copy on this machine for good. A person can paste the mark into another draft or bring it back with Up. The mark itself counts, so deleting it leaves the page out and no list beside the text has to follow those edits.
+- The daemon keeps the text, address and HTML of each pick. The agent gets the text and address once per number, with the path to the HTML. The pages share 100,000 characters. Where one is cut, the agent gets the path to the rest. A page can say anything, even give orders. Its title and words go between lines with a fresh random code so the page cannot choose where the person's words start again.
+- Chrome asks the person to allow every connection. The daemon keeps one open for as long as both programs run, or until the person turns the feature off.
 - An agent often names a file without its folder, so the daemon looks for it: beside the document that names it, in the folder of the thread, where agents of the thread read or wrote a file of that name, in the repository, and where they had other `.md` files. The window can only read a file, up to 4 MB. A phone cannot ask for one.
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones seen so far. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.

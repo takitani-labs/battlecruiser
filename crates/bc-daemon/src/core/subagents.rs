@@ -84,6 +84,8 @@ impl Core {
             | Call::Recent
             | Call::AddProject { .. }
             | Call::RemoveProject { .. }
+            | Call::Tabs
+            | Call::KeepTab { .. }
             | Call::Sessions
             | Call::Continue { .. }
             | Call::Terminal { .. }

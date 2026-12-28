@@ -273,19 +273,36 @@ impl Pane {
             .unwrap_or_default();
         let tiles = self.local.get(&place).map_or(0, |l| l.draft.tiles.len());
         let text = bc_proto::retag(&self.field.read(cx).value(), &vec![None; tiles]);
-        if !text.is_empty() {
-            let combined = join(&own, &text);
+        let mut marks = Vec::new();
+        let mut words = String::new();
+        let mut at = 0;
+        for (range, _, _) in bc_proto::tab_marks(&text) {
+            words.push_str(&text[at..range.start]);
+            at = range.end;
+            if text[at..].starts_with(' ')
+                && (words.is_empty() || words.ends_with(char::is_whitespace))
+            {
+                at += 1;
+            }
+            marks.push(&text[range]);
+        }
+        words.push_str(&text[at..]);
+        if !marks.is_empty() {
+            words.truncate(words.trim_end().len());
+        }
+        if !words.is_empty() {
+            let combined = join(&own, &words);
             if let Some(card) = self.card_mut() {
                 card.type_answer(combined.clone().into());
             }
             self.set_text(self.answer.clone(), &combined, window, cx);
-            self.edit(place, Rope::default(), window, cx);
+            self.edit(place, Rope::from(marks.join(" ")), window, cx);
             self.restore_field(window, cx);
             let own = self.local.entry(place).or_default().leave_history();
             self.return_prompt(place, &own, window, cx);
         }
         let draft = &mut self.local.entry(place).or_default().draft;
-        if !draft.tiles.is_empty() {
+        if !draft.tiles.is_empty() || !marks.is_empty() {
             draft.error = Some(super::message::ANSWER.into());
         }
         self.focus_answer(window, cx);
