@@ -7,15 +7,19 @@ use super::{
 use crate::format::short_path;
 use crate::keys::{self, context};
 use crate::names::logo;
-use crate::theme::{CARD, COLUMN, HEIGHT, Palette, Themed as _};
-use crate::widgets::{Look, Type as _, avatar, button, chip, field as frame, icon, input, popover};
-use bc_proto::{Call, Place, ProjectId};
+use crate::theme::{CARD, COLUMN, HEIGHT, LOW, Palette, Themed as _};
+use crate::widgets::{
+    Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input, popover,
+};
+use bc_proto::{Account, Call, Mode, Place, ProjectId};
 use gpui::{
-    Anchor, AnyView, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyView, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveDown, MoveUp, Paste, Undo};
+use gpui_component::tooltip::Tooltip;
 
 fn setting_ink(what: Setting, quiet: bool, p: &Palette) -> Option<gpui::Hsla> {
     match what {
@@ -24,6 +28,44 @@ fn setting_ink(what: Setting, quiet: bool, p: &Palette) -> Option<gpui::Hsla> {
         Setting::Effort => Some(p.title),
         Setting::Account => None,
     }
+}
+
+/// What the agent may do, in words or as an icon. Nothing changes it here.
+fn mode(account: &Account) -> Option<impl Fn(bool, &App) -> Stateful<Div> + use<>> {
+    let Mode { name, full } = account.mode.clone()?;
+    let agent = &account.agent;
+    let (path, does) = if full {
+        let does = "changes files and runs commands, and hardly ever asks before";
+        ("bc/unlocked.svg", does)
+    } else {
+        let does = "has no full access: it may stop to ask you, or be kept from something";
+        ("bc/approval.svg", does)
+    };
+    let told = format!("Mode: {name}. {agent} {does}.");
+    let (name, told) = (SharedString::from(name), SharedString::from(told));
+    Some(move |whole: bool, cx: &App| {
+        let (ink, told) = (cx.palette().text_3, told.clone());
+        let words = || {
+            div()
+                .debug_selector(|| "mode words".into())
+                .child(name.clone())
+        };
+        div()
+            .id("mode")
+            .debug_selector(|| "mode".into())
+            .h(px(LOW))
+            .px(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .t13()
+            .text_color(ink)
+            .whitespace_nowrap()
+            .child(icon(path, 14., ink))
+            .children(whole.then(words))
+            .tooltip(move |window, cx| Tooltip::new(told.clone()).build(window, cx))
+    })
 }
 
 impl Pane {
@@ -134,6 +176,31 @@ impl Pane {
             })
     }
 
+    /// Where the next message runs, and the mode of the agent, which loses its words first.
+    fn beside_settings(&self, account: Option<&Account>, cx: &Context<Self>) -> Option<Div> {
+        let (start, mode) = (self.start(cx), account.and_then(mode));
+        let (starts, some) = (start.is_some(), mode.is_some());
+        let least = match u8::from(starts) + u8::from(some) {
+            0 => return None,
+            1 => 30.,
+            _ => 68.,
+        };
+        let pane = cx.weak_entity();
+        let told = move |step, cx: &mut App| {
+            if starts {
+                Self::cut_start(&pane, step == 2, cx);
+            }
+        };
+        let row = move |step, cx: &mut App| {
+            div()
+                .flex()
+                .gap(px(8.))
+                .children(start.as_ref().map(|start| start(step < 2, cx)))
+                .children(mode.as_ref().map(|mode| mode(step < 1, cx).ml_auto()))
+        };
+        Some(fitted(2, told, row).min_w(px(least)))
+    }
+
     /// Quiet while it would do nothing.
     pub(super) fn send_look(&self) -> Look {
         let ready = |s: &Local| !s.draft.is_blank() && !s.draft.locked() && !s.configuring;
@@ -175,7 +242,7 @@ impl Pane {
             .when(efforts != Efforts::None, |d| {
                 d.child(self.setting(Setting::Effort, effort, later, cx))
             })
-            .children(self.start(cx))
+            .children(self.beside_settings(account, cx))
             .child(
                 button("send", "Send", look, cx)
                     .child(icon("icons/arrow-up.svg", 16., ink))

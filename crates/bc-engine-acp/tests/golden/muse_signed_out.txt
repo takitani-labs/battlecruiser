@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa5c-e163-78f1-98e6-de9e8f53f28c"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa5c-e163-78f1-98e6-de9e8f53f28c","prompt":[{"type":"text","text":"SCENE AUTH please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2aa5c-e163-78f1-98e6-de9e8f53f28c")
 TurnStarted { by_agent: false }
 Read(4d6fa427-3e36-4a09-a4f9-6fc78c985938)

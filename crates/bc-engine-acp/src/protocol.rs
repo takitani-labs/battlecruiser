@@ -215,6 +215,10 @@ impl Wire {
                 self.give_up(failure, cx);
             }
             (Step::Setting(setting), answer) => {
+                if let Setting::Mode(_) = setting {
+                    let mode = self.agent.runs_in(answer.is_ok());
+                    cx.events.push(Event::Mode(mode));
+                }
                 match answer {
                     Ok(answer) => {
                         let model = self.offer.answered(answer, &setting);

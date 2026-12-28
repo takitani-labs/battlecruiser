@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(91474d59-af81-4ab1-ae33-ceaac4ac2fb0)
 Session("12a530d5-0056-4587-adad-c716ae14d3e9")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Done Notice(Said { warning: true, text: "Claude can't use thinking from another organization\nClaude's earlier thinking was written while you were signed in to another organization, so Claude can't use it now. It isn't deleted: resume this session signed in to that organization to use it again. Claude's next responses may be slower and use more tokens because it has to reread this session and generate new thinking. See docs for more: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking" })
 #2 Running Text("pong")
 #2 Done Text("pong")

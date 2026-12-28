@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8","prompt":[{"type":"text","text":"SCENE BACKSLOW please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_d3c8bb54-375b-476b-8780-b11d19c919a8")
 TurnStarted { by_agent: false }
 Read(25aa177d-42f0-4ea4-b610-12d1fa239706)
@@ -28,6 +29,7 @@ Background([])
 > {"jsonrpc":"2.0","id":7,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8"}}
 Model scripted "scripted-1" [off on]
 > {"jsonrpc":"2.0","id":8,"method":"session/prompt","params":{"sessionId":"session_d3c8bb54-375b-476b-8780-b11d19c919a8","prompt":[{"type":"text","text":"SCENE HELLO second"}]}}
+Mode(Mode { name: "auto", full: true })
 TurnStarted { by_agent: false }
 Read(e44a0a24-74d0-423c-a59a-c5cb4008a78a)
 #4 Running Text("Hello ")

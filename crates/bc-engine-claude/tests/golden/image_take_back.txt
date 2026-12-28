@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(95a260b9-2d66-493c-8f5a-061f9b002253)
 Session("dee2e1de-5239-4df9-8ebe-55d9a5acf451")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "sleep" "sleep 2; echo slept" "" | Command "sleep 2; echo slept"
 > {"type":"user","uuid":"d624acc4-5833-4782-aebb-fd1b301028d8","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"… (116 bytes)"}},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"… (384 bytes)"}},{"type":"text","text":"Compare the two pictures"}]}}

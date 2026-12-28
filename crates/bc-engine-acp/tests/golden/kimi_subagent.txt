@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_4d4230ae-09d5-4eae-b10b-a25211eada13"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_4d4230ae-09d5-4eae-b10b-a25211eada13","prompt":[{"type":"text","text":"SCENE SUB please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_4d4230ae-09d5-4eae-b10b-a25211eada13")
 TurnStarted { by_agent: false }
 Read(9a5daffc-4b6f-4218-92df-74d23ebd5100)

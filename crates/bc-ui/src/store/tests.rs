@@ -318,6 +318,7 @@ fn account(id: i64, agent: &str) -> Account {
         model: None,
         effort: None,
         limited_until: None,
+        mode: None,
     }
 }
 

@@ -5,6 +5,7 @@
 Session("session_93789d9f-a891-4e5e-9c05-f86e30f110ec")
 Model scripted "scripted-1" [off on]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_93789d9f-a891-4e5e-9c05-f86e30f110ec","prompt":[{"type":"text","text":"SCENE RUN again"}]}}
+Mode(Mode { name: "auto", full: true })
 TurnStarted { by_agent: false }
 Read(4cc3350f-38a7-4c17-b2f6-7fae0e88024b)
 #1 Running Thinking("I ")

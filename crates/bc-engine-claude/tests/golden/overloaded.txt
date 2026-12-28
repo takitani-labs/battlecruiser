@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(7e8e7c2e-1bb5-4f7d-b56d-17d78e029f1d)
 Session("2e07a82c-c767-49ce-a579-aaf968b12eea")
+Mode(Mode { name: "bypass permissions", full: true })
 Retrying { attempt: 1, of: 2, after: 602ms, why: "Claude's API is busy" }
 Retrying { attempt: 2, of: 2, after: 1.037s, why: "Claude's API is busy" }
 Working

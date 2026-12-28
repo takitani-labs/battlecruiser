@@ -48,6 +48,17 @@ pub struct Account {
     pub effort: Option<String>,
     /// It hit a usage limit, which resets then.
     pub limited_until: Option<Millis>,
+    #[serde(default)]
+    pub mode: Option<Mode>,
+}
+
+/// What the agent may do.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Mode {
+    /// In the words of its vendor, as in "bypass permissions".
+    pub name: String,
+    /// It acts without asking. The agent can refuse to run that way.
+    pub full: bool,
 }
 
 fn previously_used() -> Option<bool> {

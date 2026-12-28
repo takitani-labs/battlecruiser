@@ -1,6 +1,6 @@
 use crate::common;
 use bc_engine::{Command, Cx, Event, Protocol};
-use bc_proto::RequestId;
+use bc_proto::{Mode, RequestId};
 use serde_json::{Value, json};
 
 /// A conversation with an agent that says what the test wants.
@@ -12,6 +12,8 @@ pub struct Talk {
     pub id: Value,
     /// The conversation, once the engine named it.
     pub session: Option<String>,
+    /// The last one that the engine told.
+    pub mode: Option<Mode>,
 }
 
 impl Talk {
@@ -22,6 +24,7 @@ impl Talk {
             lines: Vec::new(),
             id: Value::Null,
             session: None,
+            mode: None,
         };
         let mut cx = Cx::default();
         talk.wire.open(&mut cx);
@@ -61,6 +64,10 @@ impl Talk {
         events.retain(|event| match event {
             Event::Session(id) => {
                 assert_eq!(self.session.replace(id.clone()), None);
+                false
+            }
+            Event::Mode(mode) => {
+                self.mode = Some(mode.clone());
                 false
             }
             _ => true,

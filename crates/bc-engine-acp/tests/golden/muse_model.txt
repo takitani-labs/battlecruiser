@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2aa58-ff78-7390-905e-c329c5ac44d2"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa58-ff78-7390-905e-c329c5ac44d2","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
+Mode(Mode { name: "allow all", full: true })
 #1 Done Notice(Said { warning: true, text: "Muse has no effort \"high\" for this model, so it runs on its own." })
 Session("01a2aa58-ff78-7390-905e-c329c5ac44d2")
 TurnStarted { by_agent: false }

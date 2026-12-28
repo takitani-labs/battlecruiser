@@ -60,6 +60,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             model: None,
             effort: None,
             limited_until: None,
+            mode: None,
         }],
     }
 }

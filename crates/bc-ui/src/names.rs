@@ -89,6 +89,7 @@ mod tests {
             model: None,
             effort: None,
             limited_until: None,
+            mode: None,
         }
     }
 

@@ -3,6 +3,7 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/fork","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"threadId":"01a2b9c2-13df-76b2-8f88-1ebcf860b8af","excludeTurns":true,"modelProvider":"openai"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Mode(Mode { name: "danger full access", full: true })
 > {"id":4,"method":"turn/start","params":{"threadId":"01a2b9c2-6cbd-72e1-86d1-48108935fb0c","input":[{"type":"text","text":"The second hello"}],"clientUserMessageId":"90407f0e-1af4-4d1a-ad39-c7f75d087e28"}}
 Session("01a2b9c2-6cbd-72e1-86d1-48108935fb0c")
 TurnStarted { by_agent: false }

@@ -27,6 +27,7 @@ impl AssetSource for Assets {
             "bc/changes.svg" => include_bytes!("../assets/icons/changes.svg"),
             "bc/reload.svg" => include_bytes!("../assets/icons/reload.svg"),
             "bc/worktree.svg" => include_bytes!("../assets/icons/worktree.svg"),
+            "bc/unlocked.svg" => include_bytes!("../assets/icons/unlocked.svg"),
             "bc/agents/claude.svg" => include_bytes!("../assets/icons/agents/claude.svg"),
             "bc/agents/codex.svg" => include_bytes!("../assets/icons/agents/codex.svg"),
             "bc/agents/kimi.svg" => include_bytes!("../assets/icons/agents/kimi.svg"),

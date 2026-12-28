@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(f964bfad-a9d6-4a9e-bdad-cbf8e9a032b2)
 Session("c843a75f-0585-4f7b-b17b-98adcfa902d9")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("reply ")
 +1 "1, saw 2 messages"
 #1 Done Text("reply 1, saw 2 messages")

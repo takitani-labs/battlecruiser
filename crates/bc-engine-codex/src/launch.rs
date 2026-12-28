@@ -2,13 +2,13 @@ use crate::{
     Codex, list, nonempty,
     outside::Rollout,
     past::{self, Turns},
-    protocol::{Start, Wire, shown},
+    protocol::{FULL, Start, Wire, shown},
 };
 use bc_engine::{
     Engine, Env, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec, Telling,
     clean, entries, find_program, rows::Paths, sign_in, small_json, var,
 };
-use bc_proto::{Failure, Model};
+use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::ffi::OsString;
@@ -31,6 +31,10 @@ impl Engine for Codex {
     /// The service may refuse the reasoning, which is encrypted. The turn fails then.
     fn shares(&self) -> bool {
         true
+    }
+
+    fn mode(&self) -> Mode {
+        bc_engine::mode_in_words(FULL, FULL)
     }
 
     fn accounts(&self, person: &Path) -> Vec<Found> {

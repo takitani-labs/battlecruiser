@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_eb7cbcf4-7a1b-41d5-b58a-f3defb4014e1"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_eb7cbcf4-7a1b-41d5-b58a-f3defb4014e1","prompt":[{"type":"text","text":"SCENE JSONOUT please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_eb7cbcf4-7a1b-41d5-b58a-f3defb4014e1")
 TurnStarted { by_agent: false }
 Read(3d10603d-d5bd-4c76-af81-9d12fc67f4ff)

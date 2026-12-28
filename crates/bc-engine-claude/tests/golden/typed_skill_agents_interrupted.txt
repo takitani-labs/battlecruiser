@@ -11,6 +11,7 @@ Read(adf29c3f-6f5b-41c6-9a51-3a020b4d0cee)
 #2 in #1 Stopped Agent Agent "Agent: Look at one" "general-purpose" ""
 #3 in #1 Stopped Agent Agent "Agent: Look at two" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000022")
+Mode(Mode { name: "bypass permissions", full: true })
 #4 in #3 Done Text("I look at two.")
 #5 in #2 Done Text("I look at one.")
 #6 in #3 Running Bash Command "Look at two" "sleep 20; echo two" "" | Command "sleep 20; echo two"

@@ -1,6 +1,6 @@
 use super::sending::{disconnect, reconnect};
 use super::*;
-use bc_proto::Draft;
+use bc_proto::{Draft, Mode};
 
 impl Ui<'_> {
     /// Whether the project is in a repository.
@@ -370,6 +370,43 @@ fn it_asks_again_when_the_connection_is_back(cx: &mut TestAppContext) {
     reconnect(&mut ui);
     ui.repository(true);
     assert_eq!(ui.choice(), Some(false));
+}
+
+#[gpui::test]
+fn the_mode_of_the_agent_stands_beside_send_and_gives_way_first(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(cx, shell());
+    ui.show(NEW);
+    ui.repository(true);
+    ui.draft("");
+    assert!(ui.cx.debug_bounds("mode").is_none());
+    let mut account = shell().accounts[0].clone();
+    account.mode = Some(Mode {
+        name: "bypass permissions".into(),
+        full: true,
+    });
+    ui.push(ServerMsg::Account(account));
+    let mut seen = vec![];
+    for window in (300..1200).rev().step_by(4) {
+        ui.cx
+            .simulate_resize(gpui::size(gpui::px(window as f32), gpui::px(700.)));
+        ui.cx.run_until_parked();
+        let mut at = |name| ui.cx.debug_bounds(name);
+        let (mode, send, start) = (
+            at("mode").unwrap(),
+            at("send").unwrap(),
+            at("start").unwrap(),
+        );
+        assert_eq!(send.left() - mode.right(), gpui::px(8.), "{window}");
+        assert!(start.right() < mode.left(), "{window}");
+        let words = ["mode words", "start label"].map(|name| at(name).is_some());
+        if seen.last() != Some(&words) {
+            seen.push(words);
+        }
+    }
+    assert_eq!(seen, [[true, true], [false, true], [false, false]]);
+    // It is there in a thread that runs too.
+    ui.show(Showing::Thread(TWO));
+    assert!(ui.cx.debug_bounds("mode").is_some());
 }
 
 /// The words of the others say what the thread will run with.

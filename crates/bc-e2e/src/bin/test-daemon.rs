@@ -20,6 +20,9 @@ impl Engine for Test {
     fn shares(&self) -> bool {
         true
     }
+    fn mode(&self) -> bc_proto::Mode {
+        bc_engine::mode_in_words("all", "all")
+    }
     fn accounts(&self, person: &Path) -> Vec<Found> {
         ["a", "b"]
             .into_iter()

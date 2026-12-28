@@ -225,6 +225,15 @@ fn what_is_not_offered_is_skipped_with_a_word_about_it() {
         talk.refuse(json!({"code":-32602,"message":"no such mode"})),
         expected
     );
+    let mode = |name: &str, full| {
+        let name = name.into();
+        Some(Mode { name, full })
+    };
+    assert_eq!(talk.mode, mode("may ask", false));
+    assert_eq!(Talk::open("kimi").mode, mode("auto", true));
+    assert_eq!(Talk::open("muse").mode, mode("allow all", true));
+    // Nobody asked this one, and it cannot tell.
+    assert_eq!(Talk::open("antigravity").mode, None);
 }
 
 #[test]

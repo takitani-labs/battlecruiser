@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(a09b3348-c29b-4a02-8548-cc0be55d449d)
 Session("716861f0-cc1a-4d8b-8170-77bdb56484cb")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Done Notice(Said { warning: false, text: "Switched to Opus 5.5 because Opus 5.6 returned an error that could not be retried (400 messages.0: bad thing)" })
 #2 Done Notice(Said { warning: false, text: "Switched to Opus 5 because Opus 5.5 returned an error that could not be retried (400 messages.0: bad thing)" })
 TurnEnded(Failed(Agent { message: "API Error: 400 messages.0: bad thing" }))

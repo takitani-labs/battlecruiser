@@ -7,7 +7,7 @@ use bc_engine::{
     Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program, rows::Paths,
     sign_in, var,
 };
-use bc_proto::Failure;
+use bc_proto::{Failure, Mode};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,10 @@ impl Engine for Acp {
 
     fn shares(&self) -> bool {
         false
+    }
+
+    fn mode(&self) -> Mode {
+        self.0.runs_in(true)
     }
 
     fn past(&self, homes: &[PathBuf]) -> Option<bc_engine::Listing> {

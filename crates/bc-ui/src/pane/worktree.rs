@@ -2,11 +2,11 @@ use super::{Local, Pane, Showing};
 use crate::keys;
 use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{beside_menu, fitted, icon, pill};
+use crate::widgets::{beside_menu, icon, pill};
 use bc_proto::{Call, Feature, Place, Reply};
 use gpui::{
-    App, Context, Div, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
+    App, Context, Div, InteractiveElement as _, ParentElement as _, Stateful,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, div, prelude::FluentBuilder as _,
 };
 use gpui_component::tooltip::Tooltip;
 
@@ -99,27 +99,17 @@ impl Pane {
         elsewhere.then(|| "The next message will run in a new worktree.".into())
     }
 
-    pub(super) fn start(&self, cx: &Context<Self>) -> Option<Div> {
+    /// What the button for the place looks like, with its word and without.
+    pub(super) fn start(
+        &self,
+        cx: &Context<Self>,
+    ) -> Option<impl Fn(bool, &App) -> Stateful<Div> + use<>> {
         let (path, label) = match self.current()?.in_worktree(self.store.read(cx))? {
             true => ("bc/worktree.svg", "New worktree"),
             false => ("icons/folder.svg", "Project folder"),
         };
         let pane = cx.weak_entity();
-        let this = pane.clone();
-        let told = move |cut: bool, cx: &mut App| {
-            let known = this.read_with(cx, |this, _| this.start_is_cut);
-            if known.is_ok_and(|known| known != cut) {
-                let this = this.clone();
-                // The status line is over it, and this frame has that already.
-                cx.defer(move |cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.start_is_cut = cut;
-                        this.sync_status(cx);
-                    });
-                });
-            }
-        };
-        Some(fitted(told, move |whole, cx| {
+        Some(move |whole, cx: &App| {
             let pane = pane.clone();
             pill("start", false, cx)
                 .map(|d| crate::features::menu(d, Feature::Worktree))
@@ -139,6 +129,21 @@ impl Pane {
                         this.focus_composer(window, cx);
                     });
                 })
-        }))
+        })
+    }
+
+    /// Whether that button is there without its word.
+    pub(super) fn cut_start(pane: &WeakEntity<Self>, cut: bool, cx: &mut App) {
+        let known = pane.read_with(cx, |this, _| this.start_is_cut);
+        if known.is_ok_and(|known| known != cut) {
+            let pane = pane.clone();
+            // The status line is over it, and this frame has that already.
+            cx.defer(move |cx| {
+                let _ = pane.update(cx, |this, cx| {
+                    this.start_is_cut = cut;
+                    this.sync_status(cx);
+                });
+            });
+        }
     }
 }

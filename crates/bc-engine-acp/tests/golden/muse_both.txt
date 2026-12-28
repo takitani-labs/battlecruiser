@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"allowAll","sessionId":"01a2ac17-95c4-7271-b1ce-6a797295b4ed"}}
 Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2ac17-95c4-7271-b1ce-6a797295b4ed","prompt":[{"type":"text","text":"SCENE BACKTWO please"}]}}
+Mode(Mode { name: "allow all", full: true })
 Session("01a2ac17-95c4-7271-b1ce-6a797295b4ed")
 TurnStarted { by_agent: false }
 Read(c626dbe9-6db6-46ff-914d-5a796391a841)

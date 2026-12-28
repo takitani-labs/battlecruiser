@@ -6,7 +6,7 @@ use crate::{
     tasks::Tasks,
     texts,
 };
-use bc_engine::{Command, Cx, Event, Protocol, frame, rows::Paths};
+use bc_engine::{Command, Cx, Event, Protocol, frame, mode_in_words, rows::Paths};
 use bc_proto::{Failure, Notice, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,12 +15,18 @@ use std::{collections::HashMap, time::Duration};
 /// The turn goes on without it, and Claude's own words are about files.
 const DROPPED: &str = "Claude could not use a picture in this conversation and dropped it. It may no longer see the other pictures that came with it.";
 
+/// The mode in which it acts without asking. An organization can forbid it, and then Claude starts in another one.
+pub(crate) const FULL: &str = "bypassPermissions";
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Wire {
     paths: Paths,
     login: String,
     control: Control,
     session: Option<String>,
+    /// The mode it said last.
+    #[serde(default)]
+    mode: Option<String>,
     turn: bool,
     paused: bool,
     /// Said once: some refusals come back whenever the conversation is resumed.
@@ -42,6 +48,7 @@ impl Wire {
             login,
             control: Control::new(efforts),
             session: None,
+            mode: None,
             turn: false,
             paused: false,
             dropped_picture: false,
@@ -71,6 +78,11 @@ impl Wire {
                 if self.session.as_deref() != Some(id) {
                     self.session = Some(id.into());
                     cx.events.push(Event::Session(id.into()));
+                }
+                let mode = nonempty(&frame["permissionMode"]);
+                if let Some(mode) = mode.filter(|mode| self.mode.as_deref() != Some(mode)) {
+                    self.mode = Some(mode.into());
+                    cx.events.push(Event::Mode(mode_in_words(mode, FULL)));
                 }
             }
             // It runs a program, and Claude needs a file for that before it goes back into a worktree.

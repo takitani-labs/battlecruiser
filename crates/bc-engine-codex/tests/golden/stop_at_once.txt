@@ -3,6 +3,7 @@
 > {"id":2,"method":"model/list","params":{}}
 > {"id":3,"method":"thread/start","params":{"cwd":"/home/me/demo","approvalPolicy":{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,"mcp_elicitations":true}},"sandbox":"danger-full-access","config":{"model_reasoning_summary":"auto"},"historyMode":"legacy"}}
 Models gpt-6.3-astra "GPT-6.3-Astra" [low medium high xhigh max ultra persistent] gpt-6.2-sol "GPT-6.2-Sol" [low medium high xhigh max ultra]
+Mode(Mode { name: "danger full access", full: true })
 > {"id":4,"method":"turn/start","params":{"threadId":"01a2ab30-80cf-7b82-927f-d68ab5a9d230","input":[{"type":"text","text":"One"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000001"}}
 Session("01a2ab30-80cf-7b82-927f-d68ab5a9d230")
 > {"id":5,"method":"turn/interrupt","params":{"threadId":"01a2ab30-80cf-7b82-927f-d68ab5a9d230","turnId":""}}

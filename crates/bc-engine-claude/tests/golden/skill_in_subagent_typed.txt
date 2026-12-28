@@ -8,6 +8,7 @@ Read(b6272b54-c310-442b-b574-9cdcea9fedfc)
 #2 in #1 Done Agent Agent "Agent: Inner of fork" "general-purpose" ""
 #1 Done Skill Agent "Agent: /forky" "general-purpose" ""
 Session("00000000-0000-4000-8000-000000000019")
+Mode(Mode { name: "bypass permissions", full: true })
 #3 in #1 Running Bash Command "Say forked" "echo forked" "" | Command "echo forked"
 #3 in #1 Done Bash Command "Say forked" "echo forked" "" | Command "echo forked" Output "forked"
 #4 in #2 Running Bash Command "Say leaf" "echo leaf" "" | Command "echo leaf"

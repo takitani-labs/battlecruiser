@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(eb491631-30ab-43a4-8482-107375b4ca5d)
 Session("00000000-0000-4000-8000-000000000020")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Look around" "general-purpose" "" | Markdown "CHILD:thenfails go"
 #1 Running Agent Agent "Agent: Look around" "general-purpose · Haiku 5.5" ""

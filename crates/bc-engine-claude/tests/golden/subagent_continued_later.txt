@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(c28c49b7-23f5-4493-98fc-0b51a018dcfd)
 Session("00000000-0000-4000-8000-000000000016")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running ToolSearch Other "Load tools" "" ""
 #1 Running ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}"
 #1 Done ToolSearch Other "Load tools" "select:SendMessage" "" | Plain "{\n  \"query\": \"select:SendMessage\"\n}" Plain "SendMessage"

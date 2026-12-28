@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(f1e2eb89-18b2-42b0-8a6d-451b73fa95c9)
 Session("8138a343-a28c-4e28-89eb-56331d178040")
+Mode(Mode { name: "bypass permissions", full: true })
 Retrying { attempt: 1, of: 2, after: 505ms, why: "There is no connection to Claude's API" }
 Retrying { attempt: 2, of: 2, after: 1.217s, why: "There is no connection to Claude's API" }
 Working

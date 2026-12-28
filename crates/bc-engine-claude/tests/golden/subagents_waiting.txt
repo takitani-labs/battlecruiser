@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(72d76b97-46d6-4ae6-bed6-7ed3996e1c9f)
 Session("00000000-0000-4000-8000-000000000008")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("Starting ")
 +1 "two."
 #1 Done Text("Starting two.")

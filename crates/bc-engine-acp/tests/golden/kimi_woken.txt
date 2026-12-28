@@ -4,6 +4,7 @@
 > {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"modeId":"auto","sessionId":"session_61405ee2-2fd1-4bb9-9bbc-8db54c2c5e6f"}}
 Models scripted "scripted-1" [off on] other "scripted-2" [later]
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"session_61405ee2-2fd1-4bb9-9bbc-8db54c2c5e6f","prompt":[{"type":"text","text":"SCENE BACK please"}]}}
+Mode(Mode { name: "auto", full: true })
 Session("session_61405ee2-2fd1-4bb9-9bbc-8db54c2c5e6f")
 TurnStarted { by_agent: false }
 Read(fe32b94d-f6aa-432c-9363-c8af56489502)

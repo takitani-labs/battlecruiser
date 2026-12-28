@@ -6,5 +6,6 @@ Read(d1d937ae-8dd2-4bea-9429-89ced767b12f)
 #1 Running Skill Agent "Agent: /forky" "general-purpose" "" | Markdown "Base directory for this skill: /home/dev/demo/.claude/skills/forky\n\nFORKED SKILL go now\n"
 #1 Failed Skill Agent "Agent: /forky" "general-purpose" "failed"
 Session("00000000-0000-4000-8000-000000000025")
+Mode(Mode { name: "bypass permissions", full: true })
 #2 Done Notice(Said { warning: false, text: "API Error: 400 fork bad" })
 TurnEnded(Completed)

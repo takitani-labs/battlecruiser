@@ -226,6 +226,7 @@ pub fn accounts() -> Value {
         model: None,
         effort: None,
         limited_until: None,
+        mode: None,
     };
     let all: [&[(&str, &str)]; 5] = [
         &[],

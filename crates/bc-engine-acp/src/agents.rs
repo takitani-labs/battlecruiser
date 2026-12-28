@@ -1,4 +1,5 @@
 use crate::past::Store;
+use bc_proto::Mode;
 
 /// How a thread gets its own copy of a session.
 #[derive(Clone, Copy, PartialEq)]
@@ -65,6 +66,8 @@ pub(crate) struct Agent {
     pub browser: bool,
     /// The mode of a session that asks for nothing, where no argument says so.
     pub mode: Option<&'static str>,
+    /// What it calls that.
+    pub mode_name: &'static str,
     /// A session offers the efforts of the model that it runs on.
     pub efforts: bool,
     /// The changes that it shows are only the parts of a file, and do not say where they are.
@@ -147,6 +150,7 @@ pub(crate) static ALL: [Agent; 6] = [
         browser: true,
         // Its "yolo" still asks about what it finds dangerous.
         mode: Some("auto"),
+        mode_name: "auto",
         efforts: true,
         excerpts: true,
         names_first: true,
@@ -194,6 +198,7 @@ pub(crate) static ALL: [Agent; 6] = [
         login: "grok login",
         browser: true,
         mode: None,
+        mode_name: "always approve",
         efforts: false,
         excerpts: true,
         names_first: true,
@@ -255,6 +260,7 @@ pub(crate) static ALL: [Agent; 6] = [
         login: "agy login",
         browser: true,
         mode: None,
+        mode_name: "skip permissions",
         efforts: true,
         excerpts: false,
         names_first: false,
@@ -305,6 +311,7 @@ pub(crate) static ALL: [Agent; 6] = [
         login: "gemini",
         browser: false,
         mode: None,
+        mode_name: "yolo",
         efforts: false,
         excerpts: false,
         names_first: false,
@@ -360,6 +367,7 @@ pub(crate) static ALL: [Agent; 6] = [
         login: "opencode auth login",
         browser: false,
         mode: None,
+        mode_name: "allow all",
         efforts: true,
         excerpts: false,
         names_first: false,
@@ -402,6 +410,7 @@ pub(crate) static ALL: [Agent; 6] = [
         login: "muse login",
         browser: false,
         mode: Some("allowAll"),
+        mode_name: "allow all",
         efforts: false,
         excerpts: false,
         names_first: false,
@@ -420,6 +429,14 @@ pub(crate) static ALL: [Agent; 6] = [
         meanwhile: Meanwhile::Queues,
     },
 ];
+
+impl Agent {
+    pub fn runs_in(&self, full: bool) -> Mode {
+        let name = if full { self.mode_name } else { "may ask" };
+        let name = name.into();
+        Mode { name, full }
+    }
+}
 
 /// An agent in what is saved of a session.
 pub(crate) mod by_name {

@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(92163e84-c7fb-4adc-9ea0-e516b0226481)
 Session("1483baa8-f947-4d2d-b34b-8282128924ef")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running ToolSearch Other "Load tools" "" ""
 #1 Running ToolSearch Other "Load tools" "select:AskUserQuestion" "" | Plain "{\n  \"query\": \"select:AskUserQuestion\"\n}"
 #1 Done ToolSearch Other "Load tools" "select:AskUserQuestion" "" | Plain "{\n  \"query\": \"select:AskUserQuestion\"\n}"

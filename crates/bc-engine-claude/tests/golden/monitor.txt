@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(45459b7c-1aa9-4d75-b8d9-693690bf46d8)
 Session("d8dc7454-f32d-4eaf-adbf-d1c358d739f0")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Monitor Other "Monitor" "" ""
 #1 Running Monitor Command "Watch the count" "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3" "" | Command "for i in 1 2 3 4; do echo line $i; sleep 1; done; exit 3"
 Background(["Watch the count"])

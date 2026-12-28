@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(ea687931-f0aa-422c-9493-828818f42544)
 Session("1c567a35-c28e-4f42-96b4-bda18eac8902")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Monitor Other "Monitor" "" ""
 #1 Running Monitor Command "Watch the server" "echo up; sleep 60" "" | Command "echo up; sleep 60"
 Background(["Watch the server"])

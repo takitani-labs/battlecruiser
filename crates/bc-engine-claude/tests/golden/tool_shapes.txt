@@ -4,6 +4,7 @@ Models opus "Opus 5.6" [low medium high xhigh max] fable "Fable 5.2" [low medium
 TurnStarted { by_agent: false }
 Read(0efce054-e1c6-4ed7-84f1-e98faed2d43b)
 Session("0bb104ba-b61e-4a0d-84f3-2b7dc3bd5e51")
+Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "fail" "echo out; echo err >&2; exit 3" "" | Command "echo out; echo err >&2; exit 3"
 #1 Failed Bash Command "fail" "echo out; echo err >&2; exit 3" "exit 3" | Command "echo out; echo err >&2; exit 3" Output "out\nerr"

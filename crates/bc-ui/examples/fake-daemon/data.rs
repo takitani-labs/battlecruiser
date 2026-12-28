@@ -519,6 +519,20 @@ pub fn world(
         model: (*name != "client-max").then(|| models(agent)[0].id.clone()),
         effort: Some("xhigh".into()),
         limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
+        mode: Some(Mode {
+            name: match *agent {
+                _ if *name == "client-max" => "default",
+                "Claude" => "bypass permissions",
+                "Codex" => "danger full access",
+                "Kimi" => "auto",
+                "Grok" => "always approve",
+                "Antigravity" => "skip permissions",
+                "Gemini" => "yolo",
+                _ => "allow all",
+            }
+            .into(),
+            full: *name != "client-max",
+        }),
     };
     let mut world = World {
         off: BTreeSet::new(),

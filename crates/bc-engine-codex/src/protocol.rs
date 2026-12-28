@@ -8,11 +8,14 @@ use crate::{
     rpc::{Rpc, Sent},
     string,
 };
-use bc_engine::{Command, Cx, Event, Image, Protocol, rows::Paths};
+use bc_engine::{Command, Cx, Event, Image, Protocol, mode_in_words, rows::Paths};
 use bc_proto::{Failure, Model, Notice, Outcome, RequestId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+
+/// How it answers to "danger-full-access". The rules of an organization can put another one in its place.
+pub(crate) const FULL: &str = "dangerFullAccess";
 
 /// Long, and said again at the end of the item.
 const UNHEARD: [&str; 4] = [
@@ -194,6 +197,9 @@ impl Wire {
                     return;
                 };
                 self.items.main = id.into();
+                let mode = nonempty(&result["sandbox"]["type"]);
+                cx.events
+                    .extend(mode.map(|mode| Event::Mode(mode_in_words(mode, FULL))));
                 for (request, input) in std::mem::take(&mut self.waiting) {
                     self.message(id, Some(request), input, cx);
                 }
