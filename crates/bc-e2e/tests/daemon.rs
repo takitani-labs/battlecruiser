@@ -692,6 +692,8 @@ fn auto_naming_and_highlights_update_and_survive_restart() {
             && t.id == T
             && t.title == "Auto-naming and highlights"
             && !t.highlights.is_empty()
+            // The first name comes while the turn still runs, and a daemon that works does not stop.
+            && t.state == bc_proto::State::Idle
         {
             named = Some(t);
             break;

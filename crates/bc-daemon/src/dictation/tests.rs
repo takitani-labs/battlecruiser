@@ -1,12 +1,12 @@
 use super::*;
-use std::fs::{File, OpenOptions};
-use std::io::Write as _;
 use tempfile::tempdir;
 
+/// Whoever follows has a pipe of their own. One that is about to end would take a line from the next.
 const VOXTYPE: &str = r#"
 echo "$1 $2" >> "$HOME/calls"
 case "$1 $2" in
-"status --follow") echo idle; exec /bin/cat "$HOME/states" ;;
+"status --follow") /bin/rm -f "$HOME/states"; /usr/bin/mkfifo "$HOME/states"
+    exec 3<> "$HOME/states"; echo idle; exec /bin/cat <&3 ;;
 "record start") echo "${3#--file=}" > "$HOME/file"; echo recording > "$HOME/states" ;;
 "record stop") echo transcribing > "$HOME/states"
     read -r file < "$HOME/file"; echo " Hello there. " > "$file"
@@ -20,8 +20,6 @@ const DROP: Wish = Wish::Stop { keep: false };
 /// `PATH` has nothing but fakes. A real program would turn on the microphone of whoever runs the tests.
 struct Desk {
     home: TempDir,
-    /// Open, so that nobody waits for the other end.
-    states: File,
     microphone: Microphone,
 }
 
@@ -41,20 +39,12 @@ impl Desk {
             assert!(install.arg(script).status().unwrap().success());
         }
         fs::write(at("sound"), SOUND).unwrap();
-        let states = at("states");
-        let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
-        rustix::fs::mkfifoat(rustix::fs::CWD, &states, mode).unwrap();
-        let states = OpenOptions::new().read(true).write(true).open(states);
         let env = vec![
             ("HOME".into(), home.path().into()),
             ("PATH".into(), at("bin").into()),
         ];
         let microphone = Microphone::new(Handle::current(), env, at("scratch"));
-        Self {
-            home,
-            states: states.unwrap(),
-            microphone,
-        }
+        Self { home, microphone }
     }
 
     async fn ask(&mut self, wish: Wish) -> Answer<Reply> {
@@ -68,6 +58,10 @@ impl Desk {
     async fn write_down(&mut self, dictation: Dictation, samples: &[u8]) -> Answer<Reply> {
         let samples = BASE64_STANDARD.encode(samples);
         self.ask(Wish::WriteDown(dictation, samples)).await
+    }
+
+    fn says(&self, states: &str) {
+        fs::write(self.home.path().join("states"), states).unwrap();
     }
 
     fn read(&self, name: &str) -> String {
@@ -127,11 +121,11 @@ async fn text_comes_back_when_voxtype_ends_the_recording() {
     let mut desk = Desk::new(&[("voxtype", VOXTYPE)]);
     assert_eq!(desk.listen().await, Ok(Reply::Done));
     fs::write(desk.read("file").trim(), "Too long").unwrap();
-    desk.states.write_all(b"transcribing\nidle\n").unwrap();
+    desk.says("transcribing\nidle\n");
     assert_eq!(desk.ask(Wish::Hear).await, heard("Too long"));
     // Without words there is no file.
     assert_eq!(desk.listen().await, Ok(Reply::Done));
-    desk.states.write_all(b"transcribing\nidle\n").unwrap();
+    desk.says("transcribing\nidle\n");
     assert_eq!(why(desk.ask(Wish::Hear).await), "No words were heard.");
 }
 
