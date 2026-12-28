@@ -1,13 +1,15 @@
 use crate::process::Process;
+use crate::system;
 use bc_engine::Env;
+use bc_engine::system::{all, terminal};
 use bc_proto::terminal::Size;
 use bc_proto::{CallError, ErrorCode};
 use rustix::io::ioctl_fionbio;
 use rustix::process::test_kill_process_group;
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process, kill_process_group, setsid};
-use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, ptsname, unlockpt};
+use rustix::pty::ptsname;
 use rustix::termios::{
-    InputModes, OptionalActions, Winsize, tcgetattr, tcgetpgrp, tcgetsid, tcsetattr, tcsetwinsize,
+    InputModes, OptionalActions, Winsize, tcgetattr, tcgetpgrp, tcsetattr, tcsetwinsize,
 };
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -59,14 +61,11 @@ pub struct Shell {
 
 /// Both sides of a new one. No other child of the daemon inherits them.
 pub fn open(size: Size) -> io::Result<(Pty, OwnedFd)> {
-    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
-    let pty = openpt(flags)?;
-    unlockpt(&pty)?;
+    let (pty, inside) = system::terminal()?;
     ioctl_fionbio(&pty, true)?;
     let mut modes = tcgetattr(&pty)?;
     modes.input_modes |= InputModes::IUTF8;
     tcsetattr(&pty, OptionalActions::Now, &modes)?;
-    let inside = ioctl_tiocgptpeer(&pty, flags)?;
     let pty = File::from(pty);
     resize(&pty, size)?;
     Ok((Arc::new(pty), inside))
@@ -95,13 +94,10 @@ thread_local!(pub static PASSES: std::cell::Cell<u32> = const { std::cell::Cell:
 pub fn connected() -> Vec<(Pid, Place)> {
     #[cfg(test)]
     PASSES.set(PASSES.get() + 1);
-    let all = fs::read_dir("/proc").into_iter().flatten().flatten();
-    let all = all.filter_map(|process| process.file_name().to_str()?.parse().ok());
-    let files = all.flat_map(|pid| (0..2).map(move |fd| (pid, format!("/proc/{pid}/fd/{fd}"))));
-    let connected = files.filter_map(|(pid, file)| {
-        // To ask any other file for its place can take forever, for example over a network.
-        let is_terminal = fs::read_link(&file).is_ok_and(|to| to.starts_with("/dev/pts"));
-        Some((Pid::from_raw(pid)?, place(file).filter(|_| is_terminal)?))
+    let files = all().into_iter().flat_map(|pid| [(pid, 0), (pid, 1)]);
+    let connected = files.filter_map(|(pid, fd)| {
+        let terminal = terminal(pid, fd)?;
+        Some((Pid::from_raw(pid)?, place(terminal)?))
     });
     connected.collect()
 }
@@ -109,7 +105,7 @@ pub fn connected() -> Vec<(Pid, Place)> {
 /// Whether something besides the shell runs in the terminal, whoever started it. The helpers that a shell starts for
 /// itself are not connected to it.
 pub fn is_busy(pty: &File, connected: &[(Pid, Place)]) -> bool {
-    let (Ok(shell), Ok(name)) = (tcgetsid(pty), ptsname(pty, vec![])) else {
+    let (Some(shell), Ok(name)) = (system::shell_of(pty), ptsname(pty, vec![])) else {
         return false;
     };
     let here = place(OsStr::from_bytes(name.as_bytes()));
@@ -118,8 +114,8 @@ pub fn is_busy(pty: &File, connected: &[(Pid, Place)]) -> bool {
 
 /// Whether something is in front of the shell. That costs next to nothing to know.
 pub fn has_program(pty: &File) -> bool {
-    let (shell, front) = (tcgetsid(pty), tcgetpgrp(pty));
-    shell.is_ok() && front.is_ok() && shell != front
+    let (shell, front) = (system::shell_of(pty), tcgetpgrp(pty).ok());
+    shell.is_some() && front.is_some() && shell != front
 }
 
 /// Whether systemd started this daemon itself, and not something that started it.

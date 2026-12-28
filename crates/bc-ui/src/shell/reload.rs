@@ -136,7 +136,7 @@ impl Shell {
                 .on_click(cx.listener(|s, _, window, cx| s.reload(window, cx)))
                 .tooltip(|window, cx| {
                     let what = "Reload the window and the daemon, Ctrl+Shift+R. What runs goes on.";
-                    Tooltip::new(what).build(window, cx)
+                    Tooltip::new(keys::called(what)).build(window, cx)
                 }),
         };
         let row = div()

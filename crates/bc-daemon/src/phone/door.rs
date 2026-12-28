@@ -7,6 +7,7 @@ use crate::core::phones::{AtDoor, Known, Paired, hash, hash_code};
 use crate::core::{Client, Input, Token, error};
 use crate::hub::{Incoming, Sender};
 use crate::socket::Peer;
+use crate::system;
 use bc_proto::{ClientMsg, ErrorCode, PROTO, PhoneMsg, ServerMsg, WRONG_SECRET, encode};
 use futures_util::{SinkExt as _, Stream, StreamExt as _};
 use http_body_util::{BodyExt as _, Full, Limited};
@@ -502,10 +503,10 @@ fn called(agent: &str) -> &'static str {
 /// nobody uses is asked after a minute whether it is still there, and has the same time to answer.
 fn set_up(stream: &TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
-    let silence = SILENCE.as_millis() as i32;
-    set(stream, libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, silence)?;
+    let (unanswered, silence) = system::unanswered(SILENCE);
+    set(stream, libc::IPPROTO_TCP, unanswered, silence)?;
     set(stream, libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1)?;
-    set(stream, libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60)?;
+    set(stream, libc::IPPROTO_TCP, system::TCP_IDLE, 60)?;
     let seconds = SILENCE.as_secs() as i32;
     set(stream, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, seconds)
 }

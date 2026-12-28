@@ -70,25 +70,39 @@ fn window(home: &Home, role: &str) -> Command {
     window
         .args(["--exact", "window::plays_a_window"])
         .env(ROLE, role);
-    unsafe {
-        window.pre_exec(|| {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
-        });
-    }
+    end_with_the_test(&mut window);
     window
 }
 
-/// The program is what the terminal runs, and nobody else has the other end.
-fn in_a_terminal(mut program: Command) -> (Child, File) {
+#[cfg(target_os = "linux")]
+fn terminal() -> (File, File) {
     let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
-    let (pty, tty) = unsafe {
+    unsafe {
         let pty = libc::posix_openpt(flags);
         assert!(pty >= 0 && libc::unlockpt(pty) == 0);
         let tty = libc::ioctl(pty, libc::TIOCGPTPEER, flags);
         assert!(tty >= 0);
         (File::from_raw_fd(pty), File::from_raw_fd(tty))
-    };
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn terminal() -> (File, File) {
+    use std::ptr::null_mut;
+    let (mut pty, mut tty) = (-1, -1);
+    unsafe {
+        let made = libc::openpty(&mut pty, &mut tty, null_mut(), null_mut(), null_mut());
+        assert_eq!(made, 0);
+        for fd in [pty, tty] {
+            assert_eq!(libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC), 0);
+        }
+        (File::from_raw_fd(pty), File::from_raw_fd(tty))
+    }
+}
+
+/// The program is what the terminal runs, and nobody else has the other end.
+fn in_a_terminal(mut program: Command) -> (Child, File) {
+    let (pty, tty) = terminal();
     let fd = tty.as_raw_fd();
     unsafe {
         program.pre_exec(move || {
@@ -98,7 +112,7 @@ fn in_a_terminal(mut program: Command) -> (Child, File) {
             }
             match libc::setsid() {
                 -1 => Err(std::io::Error::last_os_error()),
-                _ if libc::ioctl(fd, libc::TIOCSCTTY, 0) != 0 => {
+                _ if libc::ioctl(fd, libc::TIOCSCTTY as _, 0) != 0 => {
                     Err(std::io::Error::last_os_error())
                 }
                 _ => Ok(()),
@@ -113,24 +127,16 @@ struct Pid(i32);
 
 impl Pid {
     fn of(home: &Home) -> Self {
-        let mut peer = libc::ucred {
-            pid: 0,
-            uid: 0,
-            gid: 0,
-        };
-        let mut size = size_of::<libc::ucred>() as libc::socklen_t;
-        let socket = home.socket();
-        let failed = unsafe {
-            libc::getsockopt(
-                socket.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                (&raw mut peer).cast(),
-                &mut size,
-            )
-        };
-        assert!(failed == 0 && peer.pid > 1);
-        Self(peer.pid)
+        // The process is the first thing in what Linux says, and all that a Mac says.
+        #[cfg(target_os = "linux")]
+        let (level, name, mut peer) = (libc::SOL_SOCKET, libc::SO_PEERCRED, [0; 3]);
+        #[cfg(target_os = "macos")]
+        let (level, name, mut peer) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID, [0; 1]);
+        let mut size = size_of_val(&peer) as libc::socklen_t;
+        let (socket, to) = (home.socket(), peer.as_mut_ptr().cast());
+        let failed = unsafe { libc::getsockopt(socket.as_raw_fd(), level, name, to, &mut size) };
+        assert!(failed == 0 && peer[0] > 1);
+        Self(peer[0])
     }
 
     fn stop(self, home: &Home) {

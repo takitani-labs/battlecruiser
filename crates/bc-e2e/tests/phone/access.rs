@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use super::limits::from_elsewhere;
 use super::*;
 use bc_proto::terminal::{Call as Terminal, Colors, Input, Size};
@@ -130,12 +131,17 @@ fn a_code_lets_one_phone_in() {
     assert_eq!(site.try_code(&"2".repeat(65)).status, 413);
     assert_eq!(paired(&mut window).len(), 1);
     // Another device did not guess.
-    let page = site.try_code_over(from_elsewhere(site.address), &right);
-    assert_eq!(page.status, 200);
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        site.try_code_over(from_elsewhere(site.address), &right)
+            .status,
+        200
+    );
     home.stop(true);
 }
 
 /// The whole way, as the window asks for it.
+#[cfg(target_os = "linux")]
 #[test]
 fn from_off_to_a_phone_that_is_paired_and_forgotten() {
     let mut home = Home::new(DONE);
@@ -549,6 +555,7 @@ fn a_forgotten_phone_is_out_at_once() {
 }
 
 /// The ports that this process listens on, and how many threads it has.
+#[cfg(target_os = "linux")]
 fn ports_and_threads(pid: u32) -> (Vec<String>, usize) {
     let tables = ["tcp", "tcp6", "udp", "udp6"]
         .map(|table| fs::read_to_string(format!("/proc/{pid}/net/{table}")).unwrap_or_default());
@@ -574,6 +581,7 @@ fn ports_and_threads(pid: u32) -> (Vec<String>, usize) {
     (found, threads)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
     let (mut home, mut window, site) = open(DONE);
@@ -625,6 +633,7 @@ fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
     home.stop(true);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn off_is_off_and_on_stays_on() {
     let mut home = Home::new(DONE);

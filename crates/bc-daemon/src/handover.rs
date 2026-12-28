@@ -3,7 +3,7 @@
 //! It is the same process: `execve` keeps the children, and what is open. All else that is not in the database goes along
 //! in a file without a name. Every struct in there is read by another build than the one that wrote it.
 
-use crate::{DATABASE, core, db, terminal};
+use crate::{DATABASE, core, db, system, terminal};
 use anyhow::{Context, Result, bail, ensure};
 use bc_engine::Engine;
 use bc_proto::home;
@@ -68,8 +68,8 @@ impl HandOver {
             .chain(shells)
     }
 
-    /// Goes on as `program`, or as what runs now if that one can't. Returns only when both fail.
-    pub fn send(mut self, program: &Path) -> anyhow::Error {
+    /// Goes on as `program`, or as what runs now if that one can't. `runs` leads to it. Returns only when both fail.
+    pub fn send(mut self, program: &Path, runs: &Path) -> anyhow::Error {
         let own = (self.exe, self.build);
         (self.exe, self.build) = (program.into(), String::new());
         let refused = match self.rehearse() {
@@ -78,17 +78,14 @@ impl HandOver {
         };
         log!("{} can't take over: {refused:#}", program.display());
         (self.exe, self.build) = own;
-        // The file can be gone, but not what the kernel runs.
         match self.write() {
-            Ok(file) => self.exec("/proc/self/exe".as_ref(), file),
+            Ok(file) => self.exec(runs, file),
             Err(error) => error,
         }
     }
 
     fn write(&self) -> Result<File> {
-        let file = unsafe { libc::memfd_create(c"handover".as_ptr(), libc::MFD_CLOEXEC) };
-        ensure!(file >= 0, std::io::Error::last_os_error());
-        let mut file = unsafe { File::from_raw_fd(file) };
+        let mut file = system::nameless("handover")?;
         file.write_all(&serde_json::to_vec(self)?)?;
         file.rewind()?;
         Ok(file)

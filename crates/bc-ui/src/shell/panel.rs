@@ -238,7 +238,8 @@ impl Shell {
             .text_color(ink)
             .when(shown, |d| d.bg(p.selected))
             .tooltip(beside_menu(move |window, cx| {
-                Tooltip::new(format!("{} ({})", about.name, about.key)).build(window, cx)
+                Tooltip::new(format!("{} ({})", about.name, keys::called(about.key)))
+                    .build(window, cx)
             }))
             .child(icon(about.icon, 16., ink))
             .when(named, |d| {

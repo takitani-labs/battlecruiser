@@ -1,11 +1,15 @@
 //! Whether another build lies where this window came from.
 
+#[cfg(target_os = "linux")]
+#[path = "builds/linux.rs"]
+mod news;
+#[cfg(target_os = "macos")]
+#[path = "builds/macos.rs"]
+mod news;
+
 use bc_proto::home;
-use rustix::fs::inotify::{CreateFlags, WatchFlags, add_watch, init};
-use smol::Async;
+use news::News;
 use std::future::pending;
-use std::io;
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 type Build = Option<String>;
@@ -15,17 +19,16 @@ pub struct Builds {
     /// Of the window and of the daemon, when the window started.
     first: [Build; 2],
     /// `None` when the system does not tell what happens to files.
-    news: Option<Async<OwnedFd>>,
+    news: Option<News>,
 }
 
 impl Builds {
     /// `exe` is what this process was started from. Ask for its name at the start: once another file is there, the system
     /// has none for it.
     pub fn new(exe: PathBuf) -> Self {
-        let news = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK);
         Self {
             first: lying(&exe),
-            news: news.ok().and_then(|news| Async::new(news).ok()),
+            news: News::new().ok(),
             exe,
         }
     }
@@ -48,22 +51,15 @@ impl Builds {
 impl Builds {
     /// Again each time: whoever starts over puts another folder there.
     fn watch(&self) {
-        let flags = WatchFlags::CREATE
-            | WatchFlags::CLOSE_WRITE
-            | WatchFlags::DELETE
-            | WatchFlags::MOVED_FROM
-            | WatchFlags::MOVED_TO;
         if let (Some(news), Some(folder)) = (&self.news, self.exe.parent()) {
-            let _ = add_watch(news, folder, flags);
+            news.watch(folder);
         }
     }
 
     /// Once something happened beside the program since the last look.
     pub async fn changed(&self) {
-        let mut what = [0; 4096];
-        let read = |news: &OwnedFd| Ok::<_, io::Error>(rustix::io::read(news, &mut what)?);
         let told = match &self.news {
-            Some(news) => news.read_with(read).await.is_ok(),
+            Some(news) => news.next().await.is_ok(),
             None => false,
         };
         if !told {

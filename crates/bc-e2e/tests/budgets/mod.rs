@@ -77,6 +77,21 @@ fn disk(home: &Home) -> u64 {
         .sum()
 }
 
+/// The most memory that it had.
+#[cfg(target_os = "linux")]
+fn peak(pid: u32) -> u64 {
+    let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+    let peak = peak.unwrap().split_whitespace().next().unwrap();
+    peak.parse::<u64>().unwrap() * 1024
+}
+
+/// A Mac tells only what it has now.
+#[cfg(target_os = "macos")]
+fn peak(pid: u32) -> u64 {
+    kilobytes(pid) * 1024
+}
+
 #[test]
 fn ten_thousand_small_appends() {
     let word = "word and a space ";
@@ -98,17 +113,7 @@ fn ten_thousand_small_appends() {
     let bytes = text(&t).len() as u64;
     assert_eq!(text(&t), expected);
     let growth = disk(&home).saturating_sub(disk_before);
-    let status = fs::read_to_string(format!("/proc/{}/status", home.pid())).unwrap();
-    let peak = status
-        .lines()
-        .find(|s| s.starts_with("VmHWM:"))
-        .unwrap()
-        .split_whitespace()
-        .nth(1)
-        .unwrap()
-        .parse::<u64>()
-        .unwrap()
-        * 1024;
+    let peak = peak(home.pid());
     eprintln!(
         "10000 appends, {bytes} text bytes, {growth} database and WAL bytes, {peak} peak RSS bytes, {}",
         pressure()

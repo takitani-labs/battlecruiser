@@ -14,6 +14,11 @@ fn file(content: impl AsRef<[u8]>) -> (TempDir, PathBuf) {
     (dir, path)
 }
 
+fn make_pipe(path: &Path) {
+    let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+}
+
 fn end(path: &Path, room: usize, from: Option<u64>) -> Option<Tail> {
     tail(&open(path)?, room, from)
 }
@@ -47,8 +52,7 @@ fn only_a_plain_file_is_read() {
     symlink(at("loop"), at("loop")).unwrap();
     let _socket = UnixListener::bind(at("socket")).unwrap();
     let pipe = at("pipe");
-    let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
-    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, mode).unwrap();
+    make_pipe(&pipe);
     for name in [
         "",
         "link",
@@ -91,6 +95,7 @@ fn what_may_not_be_read_is_not_there() {
 }
 
 /// Of these the kernel says that they are empty, and it writes them while they are read.
+#[cfg(target_os = "linux")]
 #[test]
 fn it_reads_no_more_than_there_was_when_it_began() {
     let empty = Tail::default();

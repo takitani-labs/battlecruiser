@@ -2,9 +2,10 @@ use super::*;
 use crate::core::{Client, Input};
 use crate::hub::Incoming;
 use crate::output::Outputs;
-use crate::output::follow::{BLIND, Followed, GAP, sees_all};
+use crate::output::follow::{BLIND, Followed, GAP};
 use crate::output::held::MOST;
 use bc_proto::{Follow, ItemId, Printed};
+#[cfg(target_os = "linux")]
 use rustix::fs::inotify::{self, WatchFlags};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -103,9 +104,11 @@ fn append(path: &Path, text: &str) {
     file.write_all(text.as_bytes()).unwrap();
 }
 
-/// Whether somebody opened or read a file.
+/// Whether somebody opened or read a file. A Mac does not tell.
+#[cfg(target_os = "linux")]
 struct Reads(rustix::fd::OwnedFd);
 
+#[cfg(target_os = "linux")]
 impl Reads {
     fn of(path: &Path, what: WatchFlags) -> Self {
         let fd = inotify::init(inotify::CreateFlags::NONBLOCK).unwrap();
@@ -149,6 +152,7 @@ async fn the_last_line_comes_only_when_it_is_another_one() {
     assert_eq!(trial.text().await, (0, "two"));
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(start_paused = true)]
 async fn nobody_reads_when_nothing_changes_or_nobody_looks() {
     let (_dir, path) = file("one\n");
@@ -262,12 +266,6 @@ async fn the_file_can_come_later_and_be_another_one() {
 
 #[tokio::test(start_paused = true)]
 async fn it_looks_again_by_itself_where_another_machine_can_write() {
-    let (ext4, tmpfs, btrfs, xfs, overlay) =
-        (0xEF53, 0x0102_1994, 0x9123_683E, 0x5846_5342, 0x794C_7630);
-    assert!([ext4, tmpfs, btrfs, xfs, overlay].into_iter().all(sees_all));
-    let (nfs, cifs, fuse, nine_p) = (0x6969, 0xFF53_4D42, 0x6573_5546, 0x0102_1997);
-    assert!(![nfs, cifs, fuse, nine_p].into_iter().any(sees_all));
-
     let (_dir, path) = file("one\n");
     let mut file = Followed::new(whole(7), path);
     file.look();
@@ -348,14 +346,16 @@ async fn what_is_over_is_read_once_for_the_daemon() {
 
 /// How often this program has the file open.
 fn open_here(path: &Path) -> usize {
-    let all = fs::read_dir("/proc/self/fd").unwrap();
-    let all = all.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
-    all.filter(|open| open == path).count()
+    // A Mac has its temporary folder behind a link.
+    let path = fs::canonicalize(path).unwrap();
+    let all = bc_engine::system::files(std::process::id() as i32);
+    all.into_iter().filter(|open| *open == path).count()
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_file_that_the_agent_deletes_is_read_all_the_same() {
     let (_dir, path) = file("one\n");
+    #[cfg(target_os = "linux")]
     let reads = Reads::of(&path, WatchFlags::ACCESS);
     let mut trial = Trial::new();
     trial.hold(7, &path);
@@ -364,6 +364,7 @@ async fn a_file_that_the_agent_deletes_is_read_all_the_same() {
     assert_eq!(open_here(&path), 1);
     let mut writes = File::options().append(true).open(&path).unwrap();
     writes.write_all(b"two\n").unwrap();
+    #[cfg(target_os = "linux")]
     assert!(!reads.any(), "nobody looks");
     fs::remove_file(&path).unwrap();
     writes.write_all(b"three\n").unwrap();
@@ -413,8 +414,7 @@ async fn only_so_many_files_are_open_and_only_as_long_as_they_have_to() {
 
     // Whoever writes to a pipe goes on when somebody opens it.
     let pipe = dir.path().join("pipe");
-    let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
-    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, mode).unwrap();
+    make_pipe(&pipe);
     trial.hold(1, &pipe);
     sleep(GAP).await;
     assert_eq!(open_here(&pipe), 0);

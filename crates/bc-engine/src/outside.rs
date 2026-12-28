@@ -1,12 +1,10 @@
 //! An agent that a command of another agent started. It does not talk to the daemon, but it writes its session down.
 
-use crate::{Cx, var};
+use crate::{Cx, system, var};
 use bc_proto::Millis;
 use serde::Deserialize;
 use serde_json::Value;
 use std::borrow::Cow;
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -19,13 +17,8 @@ pub struct Program {
 
 impl Program {
     pub fn running(pid: i32) -> Option<Self> {
-        let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-        let line = line.strip_suffix(b"\0").unwrap_or(&line);
-        let words = line.split(|byte| *byte == 0);
-        let words: Vec<_> = words
-            .map(|word| String::from_utf8_lossy(word).into_owned())
-            .collect();
-        (!words[0].is_empty()).then_some(Self { pid, words })
+        let words = system::words(pid)?;
+        Some(Self { pid, words })
     }
 
     /// Where its own name stands. An interpreter comes before the script that it runs.
@@ -57,42 +50,19 @@ impl Program {
     }
 
     pub fn var(&self, name: &str) -> Option<PathBuf> {
-        let all = fs::read(format!("/proc/{}/environ", self.pid)).ok()?;
-        let all = all.split(|byte| *byte == 0).filter_map(|set| {
-            let at = set.iter().position(|byte| *byte == b'=')?;
-            let text = |bytes: &[u8]| OsString::from_vec(bytes.to_vec());
-            Some((text(&set[..at]), text(&set[at + 1..])))
-        });
-        var(&all.collect::<Vec<_>>(), name).map(PathBuf::from)
+        var(&system::vars(self.pid), name).map(PathBuf::from)
     }
 
     pub fn cwd(&self) -> Option<PathBuf> {
-        fs::read_link(format!("/proc/{}/cwd", self.pid)).ok()
+        system::cwd(self.pid)
     }
 
     /// What it has open that has a path.
     pub fn files(&self) -> Vec<PathBuf> {
-        let open = fs::read_dir(format!("/proc/{}/fd", self.pid));
-        let open = open.into_iter().flatten().flatten();
-        let mut files: Vec<_> = open
-            .filter_map(|entry| fs::read_link(entry.path()).ok())
-            .filter(|path| path.is_absolute())
-            .collect();
+        let mut files = system::files(self.pid);
         files.sort_unstable();
         files.dedup();
         files
-    }
-
-    /// In ticks since the machine started. A later program with the same number has another one.
-    pub fn started(pid: i32) -> Option<u64> {
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        let (_, after) = stat.rsplit_once(')')?;
-        let mut fields = after.split_whitespace();
-        // It is over, and only its parent has not asked how that ended.
-        if matches!(fields.next()?, "Z" | "X") {
-            return None;
-        }
-        fields.nth(18)?.parse().ok()
     }
 }
 
@@ -211,10 +181,10 @@ mod tests {
         assert_eq!((program.var("NOTHING"), program.var("NONE")), (None, None));
         assert!(program.files().contains(&file));
         assert_eq!(program.cwd(), std::env::current_dir().ok());
-        assert!(Program::started(pid).is_some());
+        assert!(system::started(pid).is_some());
         child.kill().unwrap();
         // Nobody has asked yet how it ended.
-        while Program::started(pid).is_some() {
+        while system::started(pid).is_some() {
             std::thread::yield_now();
         }
         assert!(Program::running(pid).is_none());

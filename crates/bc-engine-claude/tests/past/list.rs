@@ -1,5 +1,5 @@
 use super::{ID, Rows};
-use bc_engine::{Engine, Past};
+use bc_engine::{Engine, Past, system};
 use bc_engine_claude::Claude;
 use serde_json::json;
 use std::collections::HashSet;
@@ -283,14 +283,7 @@ fn a_session_says_whether_a_person_wrote_and_whether_it_runs() {
     person.write(DEMO, 4, &old.bytes());
 
     let pid = std::process::id();
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    let start = stat
-        .rsplit_once(')')
-        .unwrap()
-        .1
-        .split_whitespace()
-        .nth(19)
-        .unwrap();
+    let start = &system::started(pid as i32).unwrap().to_string();
     let open = person.path(".claude/sessions");
     fs::create_dir_all(&open).unwrap();
     let file =
@@ -298,6 +291,8 @@ fn a_session_says_whether_a_person_wrote_and_whether_it_runs() {
     fs::write(open.join(format!("{pid}.json")), file(3, start)).unwrap();
     // Another process has its number now, or none has.
     fs::write(open.join("1.json"), file(1, "7")).unwrap();
+    let old = fs::File::options().write(true).open(open.join("1.json"));
+    old.unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
     fs::write(open.join("4194999.json"), file(1, start)).unwrap();
     fs::write(open.join(format!("{pid}.key")), "secret").unwrap();
     let found: Vec<_> = person

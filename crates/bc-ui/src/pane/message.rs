@@ -828,10 +828,15 @@ impl Pane {
         {
             return;
         }
-        if ((key.modifiers.control && key.key == "v")
-            || (key.modifiers.shift && key.key == "insert"))
-            && !key.modifiers.alt
-            && !key.modifiers.platform
+        let held = key.modifiers;
+        let other = if cfg!(target_os = "macos") {
+            held.control
+        } else {
+            held.platform
+        };
+        if ((held.secondary() && key.key == "v") || (held.shift && key.key == "insert"))
+            && !held.alt
+            && !other
         {
             self.focus_composer(window, cx);
             self.paste(window, cx);

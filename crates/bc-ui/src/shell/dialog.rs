@@ -514,7 +514,7 @@ impl Shell {
                         .py(px(3.))
                         .items_start()
                         .child(div().flex_none().w(px(136.)).flex().child(keycap(key, cx)))
-                        .child(div().flex_1().child(*label))
+                        .child(div().flex_1().child(keys::called(label)))
                 }))
         };
         let store = self.store.read(cx);

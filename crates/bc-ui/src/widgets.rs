@@ -1,6 +1,6 @@
 //! What the sidebar, the open thread and the dialogs are made of.
 
-use crate::keys::{context, in_part};
+use crate::keys::{self, context, in_part};
 use crate::marks::Mark;
 use crate::names::initials;
 pub use crate::theme::Type;
@@ -131,7 +131,7 @@ pub fn keycap(label: &'static str, cx: &App) -> Div {
         .text_color(p.text_2)
         .t12()
         .whitespace_nowrap()
-        .child(label)
+        .child(keys::called(label))
 }
 
 /// A key cap in a main button, drawn in the button's own ink. Quiet while the key does nothing.

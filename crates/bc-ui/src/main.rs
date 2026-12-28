@@ -1,7 +1,9 @@
+#[cfg(target_os = "linux")]
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use bc_proto::home;
 use bc_ui::assets::{Assets, add_fonts};
 use bc_ui::builds::Builds;
+#[cfg(target_os = "linux")]
 use bc_ui::clipboard::Direct;
 use bc_ui::link::Daemon;
 use bc_ui::shell::view::View;
@@ -9,7 +11,8 @@ use bc_ui::shell::{Shell, reload};
 use bc_ui::store::Store;
 use bc_ui::{bench, bind_keys, theme};
 use gpui::{
-    App, AppContext as _, TitlebarOptions, Window, WindowDecorations, WindowOptions, px, size,
+    App, AppContext as _, QuitMode, TitlebarOptions, Window, WindowDecorations, WindowOptions, px,
+    size,
 };
 use gpui_component::Root;
 use gpui_component::theme::{Theme, ThemeMode};
@@ -20,6 +23,7 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     // Or each of GPUI's threads keeps what it freed, and long conversations add up.
+    #[cfg(target_os = "linux")]
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 1);
         libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
@@ -37,6 +41,8 @@ fn main() -> ExitCode {
     let mode = last_mode(&path);
     gpui_platform::application()
         .with_assets(Assets)
+        // Also on a Mac, where a program can go on without one.
+        .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             if let Err(error) = add_fonts(cx) {
                 eprintln!("battlecruiser: cannot load its fonts: {error:#}");
@@ -44,6 +50,7 @@ fn main() -> ExitCode {
             gpui_component::init(cx);
             theme::apply(mode, cx);
             bind_keys(cx);
+            #[cfg(target_os = "linux")]
             cx.set_global(Direct);
             let own = exe.as_ref().ok().cloned();
             let store = cx.new(|cx| {
@@ -103,6 +110,12 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[cfg(target_os = "macos")]
+fn follow_desktop(_saved: ThemeMode, path: PathBuf, window: &mut Window, cx: &mut App) {
+    follow(window.appearance().into(), &path, window, cx);
+}
+
+#[cfg(target_os = "linux")]
 fn follow_desktop(saved: ThemeMode, path: PathBuf, window: &mut Window, cx: &App) {
     let scheme = cx.background_spawn(async { Settings::new().await?.color_scheme().await });
     window
@@ -118,6 +131,7 @@ fn follow_desktop(saved: ThemeMode, path: PathBuf, window: &mut Window, cx: &App
 }
 
 // GPUI can report Light for NoPreference as well as before the portal answers.
+#[cfg(target_os = "linux")]
 fn desktop_mode(scheme: Result<ColorScheme, ashpd::Error>, saved: ThemeMode) -> ThemeMode {
     match scheme {
         Ok(ColorScheme::PreferDark) => ThemeMode::Dark,
@@ -154,6 +168,7 @@ mod tests {
     use gpui::TestAppContext;
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn only_an_explicit_desktop_preference_overrides_the_saved_mode() {
         use ThemeMode::{Dark, Light};
         for saved in [Dark, Light] {

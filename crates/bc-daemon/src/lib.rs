@@ -21,6 +21,7 @@ mod recent;
 mod sessions;
 mod sign_in;
 mod socket;
+mod system;
 mod terminal;
 mod worktree;
 
@@ -50,8 +51,9 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
     let dir = home::home().context("There is no home directory")?;
     let path = home::socket(&dir);
     ensure!(
-        path.as_os_str().len() <= 107,
-        "The socket path is longer than 107 bytes"
+        path.as_os_str().len() <= system::SOCKET_PATH,
+        "The socket path is longer than {} bytes",
+        system::SOCKET_PATH
     );
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
@@ -136,6 +138,7 @@ fn serve(
             (guard, exe, build)
         }
     };
+    let runs = system::own_program(dir);
     let scratch = dir.join(SCRATCH);
     // A daemon that was killed left it.
     let _ = fs::remove_dir_all(&scratch);
@@ -180,7 +183,7 @@ fn serve(
                 core: next.core,
                 shells: next.shells,
             };
-            return Err(this.send(&next.program));
+            return Err(this.send(&next.program, &runs));
         }
         Ok(None) => Ok(()),
         Err(error) => Err(error),

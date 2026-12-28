@@ -2,13 +2,13 @@
 
 use crate::core::error;
 use crate::hub::Engines;
+use crate::system::{self, Other};
 use bc_engine::Spec;
+use bc_engine::system::{children, words};
 use bc_proto::{Account, CallError, ErrorCode, Failure, Reply};
-use rustix::fs::{MemfdFlags, memfd_create};
-use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open, pidfd_send_signal};
-use std::fs::{self, File};
+use rustix::process::{Pid, Signal, kill_process};
+use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
-use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -86,7 +86,7 @@ fn start(engines: &Engines, account: Account) -> Result<(Child, File), CallError
     let spawn = || {
         // A browser that this starts can keep it for as long as it runs. The end of a pipe would never come then, and
         // to write to a closed one would end the browser.
-        let said = File::from(memfd_create("sign-in", MemfdFlags::CLOEXEC)?);
+        let said = system::nameless("sign-in")?;
         let child = Command::new(&launch.program)
             .args(args)
             .current_dir(&launch.cwd)
@@ -106,33 +106,24 @@ fn start(engines: &Engines, account: Account) -> Result<(Child, File), CallError
 async fn end(child: &mut Child) {
     let mut real = None;
     if let Some(pid) = child.id().and_then(|pid| Pid::from_raw(pid as i32)) {
-        real = behind_launcher(pid);
+        real = behind_launcher(pid.as_raw_nonzero().get());
         let _ = kill_process(pid, Signal::TERM);
     }
     if timeout(GRACE, child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
     if let Some(real) = real {
-        let _ = pidfd_send_signal(real, Signal::TERM);
+        real.signal(libc::SIGTERM);
     }
 }
 
 /// A launcher can end without the program that it started, which has the same arguments after its name.
-fn behind_launcher(launcher: Pid) -> Option<OwnedFd> {
-    let words = |pid: Pid| {
-        let line = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        let words = line.strip_suffix(b"\0").unwrap_or(&line).split(|b| *b == 0);
-        words.map(<[u8]>::to_vec).collect::<Vec<_>>()
-    };
-    let own = words(launcher);
-    let children = fs::read_to_string(format!("/proc/{launcher}/task/{launcher}/children")).ok()?;
-    let children = children
-        .split_whitespace()
-        .filter_map(|pid| pid.parse().ok());
-    children.filter_map(Pid::from_raw).find_map(|child| {
-        let fd = pidfd_open(child, PidfdFlags::empty()).ok()?;
-        let words = words(child);
-        (words.len() > 1 && own.ends_with(&words[1..])).then_some(fd)
+fn behind_launcher(launcher: i32) -> Option<Other> {
+    let own = words(launcher)?;
+    children(launcher).into_iter().find_map(|child| {
+        let found = Other::find(child)?;
+        let words = words(child)?;
+        (words.len() > 1 && own.ends_with(&words[1..])).then_some(found)
     })
 }
 

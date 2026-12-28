@@ -1,9 +1,10 @@
 use crate::core::error;
+use crate::system::mounts;
 use bc_proto::{CallError, Entry, ErrorCode, Folder};
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub fn failure(err: io::Error) -> CallError {
     error(match err.kind() {
@@ -31,29 +32,6 @@ pub fn project(path: &str) -> Result<(String, String), CallError> {
         .into_string()
         .map_err(|_| error(ErrorCode::NotFound))?;
     Ok((path, name))
-}
-
-pub struct Mount {
-    pub path: PathBuf,
-    /// Over a network, or by a program. A look into it takes for ever when that is gone.
-    pub far: bool,
-}
-
-pub fn mounts() -> Vec<Mount> {
-    let all = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    all.lines().filter_map(mount).collect()
-}
-
-fn mount(line: &str) -> Option<Mount> {
-    let (place, source) = line.split_once(" - ")?;
-    let kind = source.split(' ').next()?;
-    let far = ["nfs", "cifs", "smb", "fuse.", "9p", "ceph", "afs", "autofs"];
-    // The kernel writes a space in a name as its number.
-    let path = place.split(' ').nth(4)?.replace("\\040", " ");
-    Some(Mount {
-        path: path.into(),
-        far: far.iter().any(|far| kind.starts_with(far)),
-    })
 }
 
 fn repo(path: &Path) -> bool {

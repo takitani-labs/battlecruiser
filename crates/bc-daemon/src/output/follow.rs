@@ -2,16 +2,13 @@ use super::held::Held;
 use super::{PART, Tail, last_line, open, tail};
 use crate::core::{Client, Input};
 use crate::hub::Sender;
+use crate::system::Watch;
 use bc_proto::{Follow, ItemId, Printed};
-use rustix::fd::OwnedFd;
-use rustix::fs::{self, inotify};
 use std::collections::HashMap;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex, Semaphore, oneshot};
 use tokio::task::spawn_blocking;
@@ -176,80 +173,12 @@ impl Followed {
     pub(super) async fn changed(&self) {
         let blind = tokio::time::sleep(BLIND);
         match &self.watch {
-            Some(watch) if watch.on.is_some() && watch.sees_all => watch.news().await,
-            Some(watch) if watch.on.is_some() => tokio::select! {
+            Some(watch) if watch.is_on() && watch.sees_all => watch.news().await,
+            Some(watch) if watch.is_on() => tokio::select! {
                 () = watch.news() => {}
                 () = blind => {}
             },
             _ => blind.await,
         }
     }
-}
-
-pub(super) struct Watch {
-    events: AsyncFd<OwnedFd>,
-    /// The file, or its folder as long as there is no file.
-    on: Option<i32>,
-    /// Whether everybody who changes the file does that on this machine.
-    pub(super) sees_all: bool,
-}
-
-impl Watch {
-    fn new() -> io::Result<Self> {
-        use inotify::CreateFlags;
-        let events = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
-        Ok(Self {
-            events: AsyncFd::new(events)?,
-            on: None,
-            sees_all: false,
-        })
-    }
-
-    /// Another file can have taken its place.
-    fn set(&mut self, path: &Path) {
-        use inotify::WatchFlags as On;
-        let events = self.events.get_ref();
-        let file = On::MODIFY | On::ATTRIB | On::MOVE_SELF | On::DELETE_SELF | On::DONT_FOLLOW;
-        let file = || inotify::add_watch(events, path, file).ok();
-        let folder = || {
-            let folder = path.parent()?;
-            inotify::add_watch(events, folder, On::CREATE | On::MOVED_TO | On::ONLYDIR).ok()
-        };
-        // It can come between the two.
-        let on = file().or_else(|| {
-            let folder = folder();
-            file().or(folder)
-        });
-        if let Some(old) = self.on.filter(|old| Some(*old) != on) {
-            let _ = inotify::remove_watch(events, old);
-        }
-        self.on = on;
-        let place = [Some(path), path.parent()].into_iter().flatten();
-        let place = place.filter_map(|path| fs::statfs(path).ok()).next();
-        self.sees_all = place.is_some_and(|found| sees_all(found.f_type as u32));
-    }
-
-    async fn news(&self) {
-        let Ok(mut ready) = self.events.readable().await else {
-            return std::future::pending().await;
-        };
-        let mut events = [0; 4096];
-        while rustix::io::read(self.events.get_ref(), &mut events).is_ok_and(|n| n > 0) {}
-        ready.clear_ready();
-    }
-}
-
-/// Of these file systems another machine can hold the files, and says nothing: NFS, SMB, CIFS, SMB 2, FUSE, 9P, Ceph, AFS.
-pub(super) fn sees_all(kind: u32) -> bool {
-    !matches!(
-        kind,
-        0x6969
-            | 0x517B
-            | 0xFF53_4D42
-            | 0xFE53_4D42
-            | 0x6573_5546
-            | 0x0102_1997
-            | 0x00C3_6400
-            | 0x5346_414F
-    )
 }

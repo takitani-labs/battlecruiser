@@ -23,10 +23,7 @@ fn dies(pid: &Path) {
     let pid = number(pid).unwrap();
     let start = Instant::now();
     loop {
-        // A dead one stays in the list until its parent asks.
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let state = stat.rsplit(") ").next().and_then(|s| s.chars().next());
-        if matches!(state, None | Some('Z' | 'X')) {
+        if bc_engine::system::started(pid).is_none() {
             return;
         }
         assert!(

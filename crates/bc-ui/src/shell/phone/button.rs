@@ -19,7 +19,13 @@ fn connected(phones: Option<&Phones>) -> Option<String> {
 fn hint(phones: Option<&Phones>) -> SharedString {
     let says = connected(phones).map(|who| format!(". {who}"));
     let phone = crate::features::about(Feature::Phone);
-    format!("{}, {}{}", phone.name, phone.key, says.unwrap_or_default()).into()
+    format!(
+        "{}, {}{}",
+        phone.name,
+        keys::called(phone.key),
+        says.unwrap_or_default()
+    )
+    .into()
 }
 
 impl Shell {

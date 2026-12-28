@@ -1,11 +1,12 @@
 //! The agents that the commands of an agent start. Nobody tells the daemon of them. It looks for their programs below
 //! the agent, and reads the sessions that they write.
 
-use super::{Known, children};
+use super::Known;
 use crate::hub::{Engines, InUse};
 use bc_engine::{
     Cx, Engine, Event, Key, Program, Reader,
     rows::{self, Paths},
+    system::{self, children, second, started},
     written,
 };
 use bc_proto::{Content, Failure, Format, Millis, Outcome, Sort, Status, Tool, ToolKind};
@@ -152,7 +153,7 @@ impl Outside {
                     label: tool.label.clone(),
                     command: tool.detail.clone(),
                     file,
-                    began: ticks(),
+                    began: system::now(),
                     left: None,
                 };
                 self.calls.insert(*key, call);
@@ -294,7 +295,7 @@ impl Watch {
         // that is there before anybody hears of the command.
         if let Some(oldest) = calls.values().map(|call| call.began).min() {
             for pid in children(self.pid) {
-                let start = Program::started(pid);
+                let start = started(pid);
                 if start.is_some_and(|start| start + 5 * second() >= oldest) {
                     self.place(pid, None, calls, &mut tree);
                 }
@@ -360,7 +361,7 @@ impl Watch {
                     (Some(outer), None) => outer.label.clone(),
                     (None, None) => return,
                 };
-                let (Some(call), Some(start)) = (call, Program::started(pid)) else {
+                let (Some(call), Some(start)) = (call, started(pid)) else {
                     return;
                 };
                 let one = One {
@@ -532,7 +533,7 @@ impl One {
     /// False when it is over.
     fn go_on(&mut self, news: &mut Vec<Event>) -> bool {
         // What it wrote before its end is in the file by now.
-        let runs = Program::started(self.pid) == Some(self.start);
+        let runs = started(self.pid) == Some(self.start);
         let mut cx = Cx::default();
         if let Err(error) = self.read(&mut cx) {
             log!("Could not read the session of an agent: {error}");
@@ -543,7 +544,7 @@ impl One {
         let shown = news.len();
         self.tell(cx, news);
         if runs || self.more {
-            let is_old = ticks().saturating_sub(self.start) >= SHORT.as_secs() * second();
+            let is_old = system::now().saturating_sub(self.start) >= SHORT.as_secs() * second();
             let is_new = self.model != before && news.len() == shown;
             if (is_old && !self.is_shown) || (is_new && self.is_shown) {
                 self.show(Status::Running, news);
@@ -713,27 +714,14 @@ fn words(failure: &Failure) -> String {
     }
 }
 
-fn second() -> u64 {
-    let hertz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    u64::try_from(hertz).unwrap_or(100).max(1)
-}
-
-/// Now, as `Program::started` says it.
-fn ticks() -> u64 {
-    let mut now = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut now) };
-    let (seconds, nanos) = (now.tv_sec.max(0) as u64, now.tv_nsec.max(0) as u64);
-    seconds * second() + nanos * second() / 1_000_000_000
-}
-
 /// When it was `start`. Rather a bit before than after, because both ends of the time between are rounded down.
 fn since(start: u64) -> Millis {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |now| now.as_millis() as Millis);
-    let age = (ticks() + 2).saturating_sub(start).saturating_mul(1000) / second();
+    let age = (system::now() + 2)
+        .saturating_sub(start)
+        .saturating_mul(1000)
+        / second();
     now.saturating_sub(age as Millis)
 }
 
@@ -788,7 +776,7 @@ mod tests {
             label: "Ask".into(),
             command: "sleep 60".into(),
             file: None,
-            began: ticks(),
+            began: system::now(),
             left: None,
         };
         let calls = BTreeMap::from([(Key(1), call)]);
@@ -833,7 +821,7 @@ mod tests {
             let mut program = Command::new("sleep").arg("60").spawn()?;
             let there = SystemTime::now().duration_since(UNIX_EPOCH);
             let there = there.map_or(0, |now| now.as_millis() as Millis);
-            let began = Program::started(program.id() as i32).map(since);
+            let began = started(program.id() as i32).map(since);
             program.kill()?;
             program.wait()?;
             assert!(began.is_some_and(|began| began <= there && began + 1000 > there));

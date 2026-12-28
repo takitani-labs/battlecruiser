@@ -1,6 +1,6 @@
 use super::words::Words;
 use crate::texts;
-use bc_engine::{Listing, Past, Program, entries, frame, in_parallel, nonempty, rows, small_json};
+use bc_engine::{Listing, Past, entries, frame, in_parallel, nonempty, rows, small_json, system};
 use bc_proto::{Millis, RequestId};
 use serde::Deserialize;
 use serde_json::Value;
@@ -129,17 +129,31 @@ pub(crate) fn find(homes: &[PathBuf], id: &str) -> Option<(PathBuf, Past)> {
 #[serde(rename_all = "camelCase")]
 struct Open {
     session_id: String,
+    #[cfg(target_os = "linux")]
     proc_start: Value,
 }
 
 impl Open {
     fn of(pid: i32, file: &Path) -> Option<Self> {
         // The number of a process that is over can belong to another one.
-        let start = Program::started(pid)?;
+        let start = system::started(pid)?;
         let open: Self = serde_json::from_value(small_json(file).ok()?).ok()?;
-        let began = &open.proc_start;
+        open.is_since(start, file).then_some(open)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn is_since(&self, start: u64, _: &Path) -> bool {
+        let began = &self.proc_start;
         let began = began.as_u64().or_else(|| began.as_str()?.parse().ok());
-        (began == Some(start)).then_some(open)
+        began == Some(start)
+    }
+
+    /// Nobody says how Claude writes the start of a process here. What an earlier one left is older than this one.
+    #[cfg(target_os = "macos")]
+    fn is_since(&self, start: u64, file: &Path) -> bool {
+        let written = file.metadata().and_then(|file| file.modified()).ok();
+        let written = written.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+        written.is_some_and(|at| at.as_micros() >= start.into())
     }
 }
 

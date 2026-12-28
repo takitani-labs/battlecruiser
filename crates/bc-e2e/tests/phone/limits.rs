@@ -2,9 +2,11 @@
 
 use super::access::{DONE, open};
 use super::*;
+#[cfg(target_os = "linux")]
 use std::os::fd::FromRawFd;
 
-/// From 127.0.0.2, which is another machine as far as the daemon can tell.
+/// From 127.0.0.2, which is another machine as far as the daemon can tell. A Mac does not have that address.
+#[cfg(target_os = "linux")]
 pub fn from_elsewhere(to: SocketAddr) -> TcpStream {
     let address = |ip: [u8; 4], port: u16| libc::sockaddr_in {
         sin_family: libc::AF_INET as u16,
@@ -27,6 +29,7 @@ pub fn from_elsewhere(to: SocketAddr) -> TcpStream {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn strangers_who_waste_time_do_not_keep_a_phone_out() {
     let (mut home, mut window, site) = open(DONE);

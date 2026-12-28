@@ -570,6 +570,7 @@ impl Shell {
         }))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::Quit, w, cx| s.quit(w, cx)))
         .on_action(
             cx.listener(|s, one: &keys::ShowPicture, w, cx| s.show_picture(one.0, one.1, w, cx)),
         )

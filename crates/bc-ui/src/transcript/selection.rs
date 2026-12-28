@@ -5,9 +5,9 @@ use super::{Transcript, TranscriptEvent};
 use crate::keys::{CopyLink, CopyText};
 use crate::widgets::open_menu;
 use gpui::{
-    Bounds, ClipboardItem, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement,
-    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    Styled as _, Task, TextLayout, Window, canvas, px,
+    Bounds, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement, MouseButton,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Styled as _, Task,
+    TextLayout, Window, canvas, px,
 };
 use gpui_component::native_menu::NativeMenu;
 use std::cell::{Cell, RefCell};
@@ -284,11 +284,16 @@ impl Transcript {
     }
 
     /// The middle button pastes what was selected last.
+    #[cfg(target_os = "linux")]
     fn offer(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.selected_text() {
-            cx.write_to_primary(ClipboardItem::new_string(text));
+            cx.write_to_primary(gpui::ClipboardItem::new_string(text));
         }
     }
+
+    /// On a Mac it does not.
+    #[cfg(target_os = "macos")]
+    fn offer(&mut self, _: &mut Context<Self>) {}
 
     fn link_at(&self, point: Point<Pixels>) -> Option<LinkHit> {
         let hits = self.frame.hits.borrow();

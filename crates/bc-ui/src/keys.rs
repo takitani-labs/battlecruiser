@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 actions!(
     bc,
     [
+        /// A Mac asks for it. Elsewhere the window is closed.
+        Quit,
         NewThread,
         NewThreadIn,
         AddProject,
@@ -251,6 +253,16 @@ pub(crate) fn held(cx: &App) -> bool {
     cx.try_global::<Held>().is_some_and(|h| h.again)
 }
 
+/// What the person reads for a key, or in a sentence with one in it. A Mac has Command where the others have Control,
+/// except where the system wants Command for itself.
+pub(crate) fn called(label: &'static str) -> SharedString {
+    let own = ["Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Shift+Q"];
+    match cfg!(target_os = "macos") && !own.contains(&label) {
+        true => label.replace("Ctrl", "Cmd").into(),
+        false => label.into(),
+    }
+}
+
 /// Once, after `gpui_component::init`: at equal depth the later binding wins.
 pub fn bind(cx: &mut App) {
     watch(cx);
@@ -260,43 +272,48 @@ pub fn bind(cx: &mut App) {
     // There it closes the picture.
     let thread = Some("!Terminal && !Picker && !Photo");
     cx.bind_keys([
-        KeyBinding::new("ctrl-n", NewThread, global),
-        KeyBinding::new("ctrl-shift-n", NewThreadIn, always),
-        KeyBinding::new("ctrl-o", AddProject, global),
-        KeyBinding::new("ctrl-shift-o", ContinueSession, always),
-        KeyBinding::new("ctrl-k", FilterThreads, global),
-        KeyBinding::new("ctrl-b", ToggleSidebar, global),
+        KeyBinding::new("secondary-n", NewThread, global),
+        KeyBinding::new("secondary-shift-n", NewThreadIn, always),
+        KeyBinding::new("secondary-o", AddProject, global),
+        KeyBinding::new("secondary-shift-o", ContinueSession, always),
+        KeyBinding::new("secondary-k", FilterThreads, global),
+        KeyBinding::new("secondary-b", ToggleSidebar, global),
         KeyBinding::new("ctrl-tab", NextThread, always),
         KeyBinding::new("ctrl-shift-tab", PreviousThread, always),
-        KeyBinding::new("ctrl-j", NextNeedsYou, global),
+        KeyBinding::new("secondary-j", NextNeedsYou, global),
         KeyBinding::new("f2", RenameThread, global),
-        KeyBinding::new("ctrl-w", CloseThread(None), thread),
-        KeyBinding::new("ctrl-f", Find, thread),
-        KeyBinding::new("ctrl-shift-a", PickAccount, always),
-        KeyBinding::new("ctrl-shift-m", PickModel, always),
-        KeyBinding::new("ctrl-shift-e", PickEffort, always),
-        KeyBinding::new("ctrl-shift-w", ToggleWorktree, global),
-        KeyBinding::new("ctrl-.", StopTurn, Some("!Terminal")),
+        KeyBinding::new("secondary-w", CloseThread(None), thread),
+        KeyBinding::new("secondary-f", Find, thread),
+        KeyBinding::new("secondary-shift-a", PickAccount, always),
+        KeyBinding::new("secondary-shift-m", PickModel, always),
+        KeyBinding::new("secondary-shift-e", PickEffort, always),
+        KeyBinding::new("secondary-shift-w", ToggleWorktree, global),
+        KeyBinding::new("secondary-.", StopTurn, Some("!Terminal")),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
-        KeyBinding::new("ctrl-/", ShowKeys, global),
-        KeyBinding::new("ctrl-,", ShowSettings, Some("!Terminal")),
-        KeyBinding::new("ctrl-shift-p", ShowPhone, Some("!Picker")),
-        KeyBinding::new("ctrl-shift-r", Reload, always),
+        KeyBinding::new("secondary-/", ShowKeys, global),
+        KeyBinding::new("secondary-,", ShowSettings, Some("!Terminal")),
+        KeyBinding::new("secondary-shift-p", ShowPhone, Some("!Picker")),
+        KeyBinding::new("secondary-shift-r", Reload, always),
         KeyBinding::new("escape", Back, Some(context::SHELL)),
     ]);
     // The second is what a terminal has.
-    cx.bind_keys(["ctrl-c", "ctrl-shift-c"].into_iter().flat_map(|key| {
-        [
-            KeyBinding::new(key, input::Copy, Some(context::SHELL)),
-            KeyBinding::new(key, CopyRow, Some(context::TRANSCRIPT)),
-            KeyBinding::new(key, CopyRow, Some(context::CARD)),
-            KeyBinding::new(key, CopyRow, Some(context::CHANGES)),
-            KeyBinding::new(key, CopyRow, Some(context::PHOTO)),
-        ]
-    }));
+    cx.bind_keys(
+        ["secondary-c", "secondary-shift-c"]
+            .into_iter()
+            .flat_map(|key| {
+                [
+                    KeyBinding::new(key, input::Copy, Some(context::SHELL)),
+                    KeyBinding::new(key, CopyRow, Some(context::TRANSCRIPT)),
+                    KeyBinding::new(key, CopyRow, Some(context::CARD)),
+                    KeyBinding::new(key, CopyRow, Some(context::CHANGES)),
+                    KeyBinding::new(key, CopyRow, Some(context::PHOTO)),
+                ]
+            }),
+    );
     cx.bind_keys(TABS.iter().map(|about| {
         let key = about.key.to_ascii_lowercase().replace('+', "-");
+        let key = key.replace("ctrl-", "secondary-");
         KeyBinding::new(&key, OpenTab(about.tab), always)
     }));
     // This window and the component library have these everywhere.
@@ -304,7 +321,9 @@ pub fn bind(cx: &mut App) {
         ["escape", "tab", "shift-tab", "ctrl-c"]
             .map(|key| KeyBinding::new(key, NoAction, Some(context::TERMINAL))),
     );
-    cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), OpenRow(n - 1), global)));
+    cx.bind_keys(
+        (1..=9).map(|n| KeyBinding::new(&format!("secondary-{n}"), OpenRow(n - 1), global)),
+    );
 
     for list in [
         context::SIDEBAR,
@@ -329,19 +348,30 @@ pub fn bind(cx: &mut App) {
 
     let screen = Some(context::SCREEN);
     cx.bind_keys([
-        KeyBinding::new("ctrl-shift-c", CopyText, screen),
+        KeyBinding::new("secondary-shift-c", CopyText, screen),
         KeyBinding::new("shift-insert", PasteText, screen),
-        KeyBinding::new("ctrl-shift-v", PasteText, screen),
+        KeyBinding::new("secondary-shift-v", PasteText, screen),
         KeyBinding::new("ctrl-shift-q", EndShell, screen),
         // Before the panel is the composer. F6 is the program's.
-        KeyBinding::new("ctrl-shift-l", PreviousPart, screen),
+        KeyBinding::new("secondary-shift-l", PreviousPart, screen),
         KeyBinding::new("shift-pageup", PageUp, screen),
         KeyBinding::new("shift-pagedown", PageDown, screen),
     ]);
 
+    // What every program on a Mac has. No program in a terminal can hear Command.
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("cmd-c", CopyText, screen),
+        KeyBinding::new("cmd-v", PasteText, screen),
+        KeyBinding::new("cmd-q", Quit, None),
+    ]);
+    #[cfg(target_os = "macos")]
+    cx.set_menus([gpui::Menu::new("Battlecruiser")
+        .items([gpui::MenuItem::action("Quit Battlecruiser", Quit)])]);
+
     let changes = Some(context::CHANGES);
     cx.bind_keys([
-        KeyBinding::new("ctrl-r", ReadAgain, changes),
+        KeyBinding::new("secondary-r", ReadAgain, changes),
         KeyBinding::new("left", Left, changes),
         KeyBinding::new("right", Right, changes),
         KeyBinding::new("shift-left", Aside(false), changes),
@@ -396,7 +426,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pagedown", PageDown, photo),
         KeyBinding::new("shift-left", Aside(false), photo),
         KeyBinding::new("shift-right", Aside(true), photo),
-        KeyBinding::new("ctrl-w", Back, photo),
+        KeyBinding::new("secondary-w", Back, photo),
     ]);
     let photo = format!("{} && !{}", context::PHOTO, context::BUTTON);
     cx.bind_keys([
@@ -409,12 +439,12 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("shift-insert", input::Paste, text),
         // Again, for the menu names the last key of an action.
-        KeyBinding::new("ctrl-v", input::Paste, text),
-        KeyBinding::new("ctrl-home", input::MoveToStart, text),
-        KeyBinding::new("ctrl-end", input::MoveToEnd, text),
-        KeyBinding::new("ctrl-shift-home", input::SelectToStart, text),
-        KeyBinding::new("ctrl-shift-end", input::SelectToEnd, text),
-        KeyBinding::new("ctrl-shift-z", input::Redo, text),
+        KeyBinding::new("secondary-v", input::Paste, text),
+        KeyBinding::new("secondary-home", input::MoveToStart, text),
+        KeyBinding::new("secondary-end", input::MoveToEnd, text),
+        KeyBinding::new("secondary-shift-home", input::SelectToStart, text),
+        KeyBinding::new("secondary-shift-end", input::SelectToEnd, text),
+        KeyBinding::new("secondary-shift-z", input::Redo, text),
     ]);
 
     // A text field has these keys too, and it is deeper than the view around it.
@@ -476,13 +506,13 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", Back, Some(&rename)),
     ]);
     for part in [context::ACCOUNTS, &field(context::ACCOUNTS)] {
-        cx.bind_keys([KeyBinding::new("ctrl-enter", UseAccounts, Some(part))]);
+        cx.bind_keys([KeyBinding::new("secondary-enter", UseAccounts, Some(part))]);
     }
     let path = field(context::ADD_PROJECT);
     cx.bind_keys([
         KeyBinding::new("tab", Descend, Some(&path)),
         KeyBinding::new("shift-tab", Ascend, Some(&path)),
-        KeyBinding::new("ctrl-enter", AddFolder, Some(&path)),
+        KeyBinding::new("secondary-enter", AddFolder, Some(&path)),
     ]);
 }
 

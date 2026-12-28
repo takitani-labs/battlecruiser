@@ -4,13 +4,16 @@ use bc_proto::{Content, Format};
 use serde_json::Value;
 use std::fmt::Write;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// Where Claude writes for the person who runs the tests. The recordings are of another one.
 fn root() -> String {
-    let person = fs::metadata("/proc/self").unwrap();
-    format!("/tmp/claude-{}/", person.uid())
+    let folder = if cfg!(target_os = "macos") {
+        "/private/tmp"
+    } else {
+        "/tmp"
+    };
+    format!("{folder}/claude-{}/", bc_engine::system::uid())
 }
 
 fn preview(text: &str) -> String {

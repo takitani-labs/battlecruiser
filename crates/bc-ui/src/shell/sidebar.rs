@@ -36,7 +36,7 @@ impl Shell {
                             .px(px(8.))
                             .child("Continue")
                             .tooltip(|window, cx| {
-                                let text = "Continue a session, Ctrl+Shift+O";
+                                let text = keys::called("Continue a session, Ctrl+Shift+O");
                                 Tooltip::new(text).build(window, cx)
                             })
                             .on_click(cx.listener(|s, _, w, cx| s.sessions(w, cx))),
@@ -112,7 +112,7 @@ impl Shell {
             .child(icon("bc/folder-plus.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
             .child("Add project")
-            .tooltip(|w, cx| Tooltip::new("Add project, Ctrl+O").build(w, cx))
+            .tooltip(|w, cx| Tooltip::new(keys::called("Add project, Ctrl+O")).build(w, cx))
             .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx)));
         let help = action("keys", Look::Ghost, cx)
             .px(px(8.))
@@ -131,7 +131,7 @@ impl Shell {
             .px(px(8.))
             .child(icon("icons/settings.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
-            .tooltip(|w, cx| Tooltip::new("Settings, Ctrl+,").build(w, cx))
+            .tooltip(|w, cx| Tooltip::new(keys::called("Settings, Ctrl+,")).build(w, cx))
             .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx)));
         div()
             .h(px(BAR))

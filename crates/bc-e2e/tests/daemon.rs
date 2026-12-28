@@ -5,6 +5,8 @@ mod claude;
 mod codex;
 mod handover;
 mod moves;
+/// The system hides the variables of its own programs there, so a script cannot play an agent that somebody else started.
+#[cfg(target_os = "linux")]
 mod outside;
 mod phone;
 mod pictures;

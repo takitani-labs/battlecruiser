@@ -15,12 +15,11 @@ name = "fake-daemon"
 test = true
 
 [dependencies]
-ashpd.workspace = true
 base64.workspace = true
 bc-proto.workspace = true
 chrono.workspace = true
 gpui.workspace = true
-gpui_platform = { workspace = true, features = ["wayland"] }
+gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-component-assets.workspace = true
 image.workspace = true
@@ -35,8 +34,15 @@ serde_json.workspace = true
 sha2.workspace = true
 smol.workspace = true
 unicode-width.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+gpui_platform = { workspace = true, features = ["wayland"] }
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { workspace = true, features = ["font-kit"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

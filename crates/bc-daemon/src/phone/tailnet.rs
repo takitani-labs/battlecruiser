@@ -1,14 +1,15 @@
 //! What Tailscale gave this machine. All of it comes from the kernel and from Tailscale's own socket.
 
+use crate::system;
 use serde::Deserialize;
 use std::ffi::{CStr, CString};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::unix::AsyncFd;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, Interest};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
 use tokio::time::timeout;
@@ -78,20 +79,8 @@ pub struct News(AsyncFd<OwnedFd>);
 
 impl News {
     pub fn new() -> io::Result<Self> {
-        let kind = libc::SOCK_RAW | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
-        let fd = unsafe { libc::socket(libc::AF_NETLINK, kind, libc::NETLINK_ROUTE) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        let mut to: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
-        to.nl_family = libc::AF_NETLINK as u16;
-        to.nl_groups = (libc::RTMGRP_IPV4_IFADDR | libc::RTMGRP_IPV6_IFADDR) as u32;
-        let size = size_of_val(&to) as libc::socklen_t;
-        if unsafe { libc::bind(fd.as_raw_fd(), (&raw const to).cast(), size) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(AsyncFd::new(fd)?))
+        let news = AsyncFd::with_interest(system::address_news()?, Interest::READABLE)?;
+        Ok(Self(news))
     }
 
     /// All that came until now is one piece of news. What it says does not matter: `address` looks again.
@@ -160,9 +149,7 @@ pub async fn name() -> Option<String> {
         #[serde(rename = "DNSName")]
         name: String,
     }
-    let mut socket = UnixStream::connect("/run/tailscale/tailscaled.sock")
-        .await
-        .ok()?;
+    let mut socket = UnixStream::connect(system::TAILSCALE).await.ok()?;
     // In this version of HTTP an answer ends with its connection.
     let ask = "GET /localapi/v0/status?peers=false HTTP/1.0\r\nHost: local-tailscaled.sock\r\n\r\n";
     socket.write_all(ask.as_bytes()).await.ok()?;
@@ -261,7 +248,7 @@ mod tests {
     fn this_machine_has_a_loopback_address() {
         let all = addresses().unwrap();
         assert!(
-            all.contains(&("lo".into(), Ipv4Addr::LOCALHOST.into())),
+            all.iter().any(|(_, ip)| *ip == Ipv4Addr::LOCALHOST),
             "{all:?}"
         );
     }

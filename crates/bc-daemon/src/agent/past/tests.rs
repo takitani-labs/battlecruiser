@@ -47,8 +47,9 @@ fn read(folder: &Path, script: &str) -> (watch::Sender<bool>, Reader, u32) {
 }
 
 fn gone(pid: u32) {
-    assert!(
-        !Path::new(&format!("/proc/{pid}")).exists(),
+    assert_ne!(
+        unsafe { libc::kill(pid as i32, 0) },
+        0,
         "still there: {pid}"
     );
 }
@@ -141,10 +142,10 @@ fn helper_gone(folder: &Path, start: Instant) {
         .trim()
         .parse()
         .unwrap();
-    while bc_engine::Program::started(child).is_some() && start.elapsed() < Duration::from_secs(5) {
+    while bc_engine::system::started(child).is_some() && start.elapsed() < Duration::from_secs(5) {
         thread::sleep(Duration::from_millis(5));
     }
-    assert!(bc_engine::Program::started(child).is_none());
+    assert!(bc_engine::system::started(child).is_none());
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 
@@ -172,6 +173,8 @@ async fn helpers_cannot_keep_the_reader_waiting_after_the_agent_exits() {
     .unwrap();
 }
 
+/// A Mac has no `setsid`.
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn kills_on_drop_on_shutdown_and_after_grace() {
     tokio::task::spawn_blocking(|| {
@@ -191,7 +194,7 @@ async fn kills_on_drop_on_shutdown_and_after_grace() {
                 "end" => {
                     assert!(reader.next().is_none());
                     // It tells all of it before it is over.
-                    assert!(bc_engine::Program::started(pid as i32).is_some());
+                    assert!(bc_engine::system::started(pid as i32).is_some());
                     drop(reader);
                 }
                 "stop after the end" => {

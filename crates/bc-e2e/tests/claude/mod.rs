@@ -454,6 +454,8 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
     }
 }
 
+/// Only Linux tells who has a file open and who looked at it.
+#[cfg(target_os = "linux")]
 pub mod output;
 pub mod past;
 mod pictures;

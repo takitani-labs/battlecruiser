@@ -2,6 +2,7 @@ use bc_proto::*;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -44,6 +45,34 @@ pub fn gone(pid: i32) -> bool {
     }
 }
 
+/// An interrupted test runs no destructor.
+#[cfg(target_os = "linux")]
+pub fn end_with_the_test(cmd: &mut Command) {
+    let test = std::process::id();
+    unsafe {
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            match std::os::unix::process::parent_id() == test {
+                true => Ok(()),
+                false => Err(io::ErrorKind::NotFound.into()),
+            }
+        });
+    }
+}
+
+/// Nothing does that on a Mac.
+#[cfg(target_os = "macos")]
+pub fn end_with_the_test(_: &mut Command) {}
+
+/// How much memory a process has.
+pub fn kilobytes(pid: u32) -> u64 {
+    let ps = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid.to_string()])
+        .output();
+    let said = String::from_utf8(ps.unwrap().stdout).unwrap();
+    said.trim().parse().unwrap()
+}
+
 pub struct Home {
     pub root: tempfile::TempDir,
     child: Option<Child>,
@@ -51,6 +80,8 @@ pub struct Home {
 
 impl Home {
     pub fn new(script: &str) -> Self {
+        // On a Mac the system asks how those ended that nobody is left for.
+        #[cfg(target_os = "linux")]
         assert_eq!(
             unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) },
             0
@@ -111,17 +142,7 @@ impl Home {
         assert!(self.child.is_none());
         let path = PathBuf::from(cmd.get_program());
         cmd.arg("serve");
-        // An interrupted test runs no destructor.
-        let test = std::process::id();
-        unsafe {
-            cmd.pre_exec(move || {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                match std::os::unix::process::parent_id() == test {
-                    true => Ok(()),
-                    false => Err(std::io::ErrorKind::NotFound.into()),
-                }
-            });
-        }
+        end_with_the_test(&mut cmd);
         self.child = Some(until(WAIT, || match cmd.spawn() {
             Ok(child) => Some(child),
             Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => None,

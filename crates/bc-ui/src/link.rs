@@ -23,6 +23,8 @@ const MAX_LINE: u64 = 256 * 1024 * 1024;
 /// How long a daemon that was started may take before the person is told.
 const PATIENCE: Duration = Duration::from_secs(5);
 const SLOWEST_RETRY: Duration = Duration::from_secs(2);
+/// Whether it can be there to start the daemon.
+const SYSTEMD: bool = cfg!(target_os = "linux");
 /// Of a daemon without systemd, in its directory.
 const LOG: &str = "daemon.log";
 
@@ -75,7 +77,7 @@ impl Daemon {
 
     /// Where a daemon writes that ran before this window.
     fn log(&self) -> Log {
-        match is_apart() {
+        match is_apart() || !SYSTEMD {
             true => Log::File(self.socket.with_file_name(LOG)),
             false => Log::Journal,
         }
@@ -408,7 +410,7 @@ impl fmt::Display for Log {
 
 /// Starts a daemon that outlives the window. One too many ends by itself.
 fn start(exe: &Path, home_dir: &Path) -> io::Result<Log> {
-    if !is_apart() {
+    if SYSTEMD && !is_apart() {
         // systemd's own environment may name another data directory than ours does.
         let mut same_home = OsString::from(format!("--setenv={}=", home::HOME_VAR));
         same_home.push(home_dir);

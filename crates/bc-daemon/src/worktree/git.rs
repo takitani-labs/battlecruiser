@@ -1,9 +1,10 @@
 //! Runs `git`, for as long as it may take and not longer. What goes wrong is a sentence for the person.
 
+use crate::system;
 use bc_engine::rows::line;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -203,7 +204,7 @@ impl Git {
         let daemon = std::process::id();
         unsafe {
             command.pre_exec(move || {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                let _ = system::end_with_parent();
                 match std::os::unix::process::parent_id() == daemon {
                     true => Ok(()),
                     false => Err(io::Error::from_raw_os_error(libc::ESRCH)),
@@ -238,10 +239,9 @@ fn follow(
 ) -> io::Result<Option<(bool, String)>> {
     let pid = child.id() as i32;
     let kill = |signal| unsafe { libc::kill(-pid, signal) };
-    let exit = match unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } {
-        fd if fd >= 0 => unsafe { OwnedFd::from_raw_fd(fd as i32) },
-        _ => {
-            let error = io::Error::last_os_error();
+    let exit = match system::end_of(pid) {
+        Ok(exit) => exit,
+        Err(error) => {
             kill(libc::SIGKILL);
             child.wait()?;
             return Err(error);

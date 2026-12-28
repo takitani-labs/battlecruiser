@@ -254,7 +254,7 @@ fn a_shell_in_a_worktree_keeps_it_while_it_runs_something_and_ends_with_it_other
     let folder = home.path("project--worktrees/arruma-o-login-ja");
     let mut t = Terminal::open(&home);
     let old = t.number("shell", "echo shell=$$");
-    let works_in = |shell: i32| fs::read_link(format!("/proc/{shell}/cwd")).unwrap();
+    let works_in = |shell: i32| bc_engine::system::cwd(shell).unwrap();
     assert_eq!(works_in(old), folder);
 
     // An agent that waits for a message leaves, but a program does not.

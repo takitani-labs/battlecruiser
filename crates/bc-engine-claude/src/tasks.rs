@@ -1,7 +1,6 @@
-use bc_engine::{Env, string, var};
+use bc_engine::{Env, string, system, var};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 /// Where a program writes that Claude started, by the names that its frames give. Claude itself names the file only when
@@ -20,13 +19,16 @@ pub(crate) struct Tasks {
 
 impl Tasks {
     pub fn new(env: &Env) -> Self {
-        let set = ["TMPDIR", "TMP", "TEMP"];
-        let folder = set.iter().find_map(|name| var(env, name));
-        let folder = folder.map_or_else(|| "/tmp".into(), PathBuf::from);
-        let person = std::fs::metadata("/proc/self").ok();
-        let root = person.map(|p| folder.join(format!("claude-{}", p.uid())));
+        // On a Mac, Claude does not go by the folder that the system gives to each person.
+        let (set, folder) = match cfg!(target_os = "macos") {
+            true => (&[][..], "/private/tmp"),
+            false => (&["TMPDIR", "TMP", "TEMP"][..], "/tmp"),
+        };
+        let set = set.iter().find_map(|name| var(env, name));
+        let folder = set.map_or_else(|| folder.into(), PathBuf::from);
+        let root = folder.join(format!("claude-{}", system::uid()));
         Self {
-            root: root.filter(|root| root.is_absolute()),
+            root: root.is_absolute().then_some(root),
             project: None,
             session: None,
             used: false,
@@ -84,8 +86,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_file_has_the_names_that_the_frames_gave() {
-        let uid = std::fs::metadata("/proc/self").unwrap().uid();
+        let uid = system::uid();
         let frame = json!({"session_id":"5dbb-1","task_id":"b_7"});
         for (env, cwd, folder) in [
             (vec![], "/home/me/a.b_c", "/tmp/claude-U/-home-me-a-b-c"),
@@ -120,7 +123,9 @@ mod tests {
         let frame = json!({"session_id":"5dbb","task_id":"b1"});
         assert!(tasks(&[], &"/a".repeat(100)).file(&frame).is_some());
         assert_eq!(tasks(&[], &"/a".repeat(101)).file(&frame), None);
-        assert_eq!(tasks(&[("TMPDIR", "tmp")], "/home/me").file(&frame), None);
+        if cfg!(target_os = "linux") {
+            assert_eq!(tasks(&[("TMPDIR", "tmp")], "/home/me").file(&frame), None);
+        }
         assert_eq!(Tasks::new(&vec![]).file(&frame), None);
     }
 }

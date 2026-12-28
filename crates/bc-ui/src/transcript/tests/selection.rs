@@ -336,6 +336,7 @@ fn a_carriage_return_is_drawn_and_not_copied(cx: &mut TestAppContext) {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[gpui::test]
 fn the_middle_button_pastes_what_was_selected_last(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, data("one two\n\nthree"));

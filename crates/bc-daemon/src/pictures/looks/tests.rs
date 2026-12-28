@@ -299,8 +299,10 @@ fn only_a_file_is_opened_whatever_an_agent_names() {
         );
     }
     // This one says that it has nothing, and has something.
-    let words = store.why(NewPicture::Named("/proc/self/status".into()));
-    assert!(words.starts_with("A picture of a kind"), "{words}");
+    if cfg!(target_os = "linux") {
+        let words = store.why(NewPicture::Named("/proc/self/status".into()));
+        assert!(words.starts_with("A picture of a kind"), "{words}");
+    }
     let secret = store.path("secret.png");
     fs::write(&secret, png(1, 1)).unwrap();
     fs::set_permissions(&secret, fs::Permissions::from_mode(0o0)).unwrap();

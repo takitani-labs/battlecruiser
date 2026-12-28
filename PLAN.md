@@ -31,7 +31,7 @@ Cargo workspace:
 
 ## Milestones
 
-Each milestone ends with something usable. Milestones 0 to 6 have landed.
+Each milestone ends with something usable. Milestones 0 to 6 have landed. Milestone 8 is under way: the code compiles for a Mac and has not run on one yet.
 
 | # | Delivers | Done when |
 |---|---|---|
@@ -43,6 +43,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed.
 | 5 | Optional worktree per thread, a diff view, and a reader for the `.md` files that the conversation names | I can start a thread in a worktree and read its diff, and read what an agent wrote for me without leaving the app |
 | 6 | Remote access from a phone | I can follow and answer a thread over Tailscale |
 | 7 | Continuing a session that an agent has on disk | I can pick a session that I had in a terminal with any of the agents, or paste its id, and go on with it in a thread, with the conversation in front of me |
+| 8 | The same app on a Mac with Apple silicon, built from source | I can do on a Mac what milestones 1 to 7 deliver, and its tests pass there |
 | 8 | Switches for what not everybody uses, so far the list of pictures and the phone | What I do not use is out of the window with its keys. When I turn it on again it comes back as it was |
 
 ## Rules for every milestone
@@ -96,7 +97,10 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - An agent often names a file without its folder, so the daemon looks for it: beside the document that names it, in the folder of the thread, where agents of the thread read or wrote a file of that name, in the repository, and where they had other `.md` files. The window can only read a file, up to 4 MB. A phone cannot ask for one.
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones seen so far. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.
-- Linux and Wayland first. Other platforms only after milestone 6.
+- Linux with Wayland and the Mac. Windows would come after the Mac, as a milestone of its own.
+- What differs between the systems is in one module for each system, with the same names in both: `system` in `bc-engine` and `bc-daemon`, `builds` in `bc-ui`. On a Mac the shortcuts of the window have Command where Linux has Control.
+- `xtask` runs on Linux only, so the performance budgets are checked there. The tests of the window press Control and run there too.
+- When the daemon dies on Linux, the kernel ends its agents. A Mac does not do that. There they end when they find that nobody reads what they write.
 - OpenCode and Muse run through `bc-engine-acp`, like Kimi, Grok, Antigravity and Gemini. No agent has an engine of its own besides Claude and Codex.
 - The list of sessions that can be continued comes from the files of the agents. To ask the agents would take a process per account, up to half a minute and more than a gigabyte, and some leave sessions out. The conversation of a picked session comes from the file with Claude Code. The others tell it over their own protocol, in a process that ends after that and asks no model for anything.
 - A reload keeps the process of the daemon. It hands its children, their pipes and what it knows of them to the new program and becomes that program, so an agent never notices. The new program says first whether it can do that. If it cannot, the old one goes on.
@@ -110,7 +114,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 ## Risks
 
 - `stream-json` and `app-server` are the vendors' protocols and can change between CLI releases. Each engine needs recorded-session tests so a CLI upgrade that breaks parsing fails in CI.
-- GPUI is pre-1.0 and renders through Vulkan on Linux. A freeze can come from the graphics driver, so rule that out before looking for a bug in the app.
+- GPUI is pre-1.0 and renders through Vulkan on Linux and Metal on a Mac. A freeze can come from the graphics driver, so rule that out before looking for a bug in the app.
 
 ## References
 

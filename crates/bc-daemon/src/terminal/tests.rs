@@ -692,7 +692,13 @@ fn a_shell_at_its_prompt_is_not_busy() {
     w.run("kill -9 %1; wait");
     wait_for(|| home.busy().is_empty());
     // What a script leaves behind has another parent, or even a session of its own.
-    for start in ["", "setsid "] {
+    // A Mac has no program for the second.
+    let starts = if cfg!(target_os = "linux") {
+        &["", "setsid "][..]
+    } else {
+        &[""]
+    };
+    for start in starts {
         let left = w.number(&format!("({start}sh -c 'echo =$$; exec sleep 1000' &)"));
         w.number("echo =1");
         assert_eq!(home.busy(), [T]);

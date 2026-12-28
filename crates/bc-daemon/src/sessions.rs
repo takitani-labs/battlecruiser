@@ -3,6 +3,7 @@
 use crate::core::past::{Found, News, Which};
 use crate::hub::Engines;
 use crate::pictures::Pictures;
+use crate::system::mounts;
 use crate::{db, folders};
 use bc_engine::{Engine, Event, NewPart, Telling, Told};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session, Sessions};
@@ -33,7 +34,7 @@ pub fn list(
     taken: &HashSet<Which>,
     unused: &[String],
 ) -> Sessions {
-    let far = folders::mounts().into_iter().filter(|m| m.far);
+    let far = mounts().into_iter().filter(|m| m.far);
     let far: Vec<_> = far.map(|m| m.path).collect();
     let is_there = |folder: &Path| {
         // Nobody waits for a server that is gone.

@@ -714,6 +714,7 @@ version = "0.1.0"
 dependencies = [
  "bc-proto",
  "chrono",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2706,6 +2707,7 @@ dependencies = [
  "strum",
  "util",
  "uuid",
+ "zed-font-kit",
 ]
 
 [[package]]

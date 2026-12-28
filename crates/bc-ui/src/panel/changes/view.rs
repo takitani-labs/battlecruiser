@@ -168,7 +168,9 @@ impl Changes {
         let reload = action("read-again", Look::Ghost, cx)
             .debug_selector(|| "read again".into())
             .px(px(8.))
-            .tooltip(|window, cx| Tooltip::new("Read again (Ctrl+R)").build(window, cx))
+            .tooltip(|window, cx| {
+                Tooltip::new(keys::called("Read again (Ctrl+R)")).build(window, cx)
+            })
             .child(icon("bc/reload.svg", 16., p.text_2))
             .on_click(cx.listener(|this, _, _, cx| this.read_again(cx)));
         div()

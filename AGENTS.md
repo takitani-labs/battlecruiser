@@ -69,6 +69,7 @@ cargo xtask perf --daemon fake
 ```
 
 - Run the checks on what you changed. CI owns the full run, including both performance checks. Those need sway, wtype, Vulkan and a fallback font. Their limits are in `PLAN.md`.
+- On a Mac, run clippy with `--exclude xtask`, and the tests with `--exclude xtask --exclude bc-ui`. The others need Linux.
 - A user-visible change needs one pass in the running app: open the window, walk the flow, look at the result. `cargo run --locked -p bc-ui --example fake-daemon` plays a daemon with a thread for every kind of row, so that UI work needs no agent. Build the window separately so GPUI test support stays out of it.
 - To run the daemon with recorded Claude sessions, build `cargo build --locked -p bc-e2e --bin fake-claude` and set `BATTLECRUISER_CLAUDE` to its absolute path. Put the name of a recording from `crates/bc-engine-claude/tests/fixtures`, without the extension, in each test account's `fixture` file.
 - When you add a list, test it with far more items than seem reasonable (thousands of threads, hundreds of folders).

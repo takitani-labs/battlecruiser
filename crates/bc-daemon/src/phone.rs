@@ -9,6 +9,7 @@ mod tailnet;
 use crate::core::Input;
 use crate::core::phones::AtDoor;
 use crate::hub::Sender;
+use crate::system;
 use bc_proto::Access;
 use door::Door;
 use std::future::pending;
@@ -92,7 +93,7 @@ fn blocked(why: &str) -> Access {
     Access::Blocked { why: why.into() }
 }
 
-/// Linux takes what comes in anywhere for any address it has, unless the socket belongs to one interface. 0 is all.
+/// The system takes what comes in anywhere for any address it has, unless the socket belongs to one interface. 0 is all.
 fn listen(address: SocketAddr, interface: u32) -> Result<(TcpListener, SocketAddr), String> {
     let open = || {
         let socket = match address {
@@ -101,7 +102,8 @@ fn listen(address: SocketAddr, interface: u32) -> Result<(TcpListener, SocketAdd
         }?;
         socket.set_reuseaddr(true)?;
         let only = interface as i32;
-        set(&socket, libc::SOL_SOCKET, libc::SO_BINDTOIFINDEX, only)?;
+        let (level, name) = system::one_interface(address.ip());
+        set(&socket, level, name, only)?;
         socket.bind(address)?;
         let listener = socket.listen(128)?;
         let address = listener.local_addr()?;
@@ -138,6 +140,25 @@ fn read(socket: &impl AsRawFd, level: i32, name: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
+
+    #[tokio::test]
+    async fn the_port_is_open_on_one_interface_only() {
+        let lo = [c"lo", c"lo0"].map(|name| unsafe { libc::if_nametoindex(name.as_ptr()) });
+        let lo = lo.into_iter().max().filter(|lo| *lo > 0).unwrap();
+        let (level, name) = system::one_interface(Ipv4Addr::LOCALHOST.into());
+        for interface in [lo, 0] {
+            let (listener, _) = listen("127.0.0.1:0".parse().unwrap(), interface).unwrap();
+            let bound = read(&listener, level, name);
+            assert_eq!(bound, interface as i32);
+        }
+    }
+}
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod own_network {
+    use super::*;
     use crate::hub::Incoming;
     use std::path::Path;
     use std::process::Command;
@@ -146,18 +167,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::time::timeout;
 
-    #[tokio::test]
-    async fn the_port_is_open_on_one_interface_only() {
-        let lo = unsafe { libc::if_nametoindex(c"lo".as_ptr()) };
-        assert!(lo > 0);
-        for interface in [lo, 0] {
-            let (listener, _) = listen("127.0.0.1:0".parse().unwrap(), interface).unwrap();
-            let bound = read(&listener, libc::SOL_SOCKET, libc::SO_BINDTOIFINDEX);
-            assert_eq!(bound, interface as i32);
-        }
-    }
-
-    const NAME: &str = "phone::tests::the_door_follows_the_address";
+    const NAME: &str = "phone::own_network::the_door_follows_the_address";
     const INSIDE: &str = "BATTLECRUISER_TEST_OWN_NETWORK";
 
     fn ip(what: &str) {

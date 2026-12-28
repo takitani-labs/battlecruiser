@@ -9,8 +9,10 @@ use crate::handover::{Fd, base64};
 use crate::hub::{Engines, InUse, Sender};
 use crate::pictures::{Pictures, looks};
 use crate::process::Process;
+use crate::system::{self, Other};
 use crate::worktree;
 use anyhow::{Context as _, Result as Checked};
+use bc_engine::system::children;
 use bc_engine::{Command, Cx, Engine, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
@@ -18,7 +20,6 @@ use outside::Outside;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
@@ -193,13 +194,7 @@ fn spawn(l: &Launch) -> io::Result<Child> {
                 libc::signal(sig, libc::SIG_DFL);
             }
             if libc::sigprocmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut()) != 0
-                || libc::prctl(
-                    libc::PR_SET_PDEATHSIG,
-                    libc::SIGTERM as libc::c_ulong,
-                    0,
-                    0,
-                    0,
-                ) != 0
+                || system::end_with_parent().is_err()
             {
                 return Err(io::Error::last_os_error());
             }
@@ -458,21 +453,10 @@ fn signal(pid: i32, sig: i32) {
     }
 }
 
-fn children(pid: i32) -> Vec<i32> {
-    let threads = std::fs::read_dir(format!("/proc/{pid}/task"));
-    let mut all = vec![];
-    for thread in threads.into_iter().flatten().flatten() {
-        let children = std::fs::read_to_string(thread.path().join("children"));
-        let children = children.unwrap_or_default();
-        all.extend(children.split_whitespace().flat_map(str::parse::<i32>));
-    }
-    all
-}
-
 /// What is left of an agent and its commands when this drops is killed.
 struct Agent {
     pid: i32,
-    commands: Vec<(i32, OwnedFd)>,
+    commands: Vec<(i32, Other)>,
 }
 
 impl Agent {
@@ -486,7 +470,7 @@ impl Agent {
     /// Commands run in groups of their own, and only a living parent leads to them: the agent, or a command that is
     /// known already.
     fn find_commands(&mut self) {
-        self.commands.retain(|(_, command)| kill(command, 0));
+        self.commands.retain(|(_, command)| command.signal(0));
         let mut tree = vec![self.pid];
         tree.extend(self.commands.iter().map(|(pid, _)| pid));
         let known = tree.len();
@@ -499,10 +483,9 @@ impl Agent {
                 }
             }
         }
-        self.commands.extend(tree.drain(known..).filter_map(|pid| {
-            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-            (fd >= 0).then(|| (pid, unsafe { OwnedFd::from_raw_fd(fd as i32) }))
-        }));
+        let found = tree.drain(known..);
+        self.commands
+            .extend(found.filter_map(|pid| Some((pid, Other::find(pid)?))));
     }
 }
 
@@ -511,15 +494,9 @@ impl Drop for Agent {
         self.find_commands();
         signal(-self.pid, libc::SIGKILL);
         for (_, command) in &self.commands {
-            kill(command, libc::SIGKILL);
+            command.signal(libc::SIGKILL);
         }
     }
-}
-
-/// Whether the process was still there. Signal 0 only asks.
-fn kill(process: &OwnedFd, sig: i32) -> bool {
-    let (fd, info) = (process.as_raw_fd(), std::ptr::null::<libc::siginfo_t>());
-    unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, sig, info, 0) == 0 }
 }
 
 /// Writes until there are no more lines, or the agent does not read any more. When `stop` comes it returns what it has

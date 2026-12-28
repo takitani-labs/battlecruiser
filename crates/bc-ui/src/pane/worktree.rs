@@ -1,4 +1,5 @@
 use super::{Local, Pane, Showing};
+use crate::keys;
 use crate::theme::Themed as _;
 use crate::widgets::{fitted, icon, pill};
 use bc_proto::{Call, Place, Reply};
@@ -119,7 +120,8 @@ impl Pane {
                     d.child(div().debug_selector(|| "start label".into()).child(label))
                 })
                 .tooltip(move |window, cx| {
-                    Tooltip::new(format!("{label} (Ctrl+Shift+W)")).build(window, cx)
+                    Tooltip::new(format!("{label} ({})", keys::called("Ctrl+Shift+W")))
+                        .build(window, cx)
                 })
                 .on_click(move |_, window, cx| {
                     let _ = pane.update(cx, |this, cx| {

@@ -104,10 +104,11 @@ async fn a_guest_that_falls_silent_is_noticed() {
     let (one, two) = tokio::join!(TcpStream::connect(to), listener.accept());
     let (_one, (stream, _)) = (one.unwrap(), two.unwrap());
     set_up(&stream).unwrap();
+    let (unanswered, after) = system::unanswered(Duration::from_secs(30));
     for (level, name, value) in [
-        (libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, 30_000),
+        (libc::IPPROTO_TCP, unanswered, after),
         (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
-        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60),
+        (libc::IPPROTO_TCP, system::TCP_IDLE, 60),
         (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 30),
     ] {
         assert_eq!(crate::phone::read(&stream, level, name), value);

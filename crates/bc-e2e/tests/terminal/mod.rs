@@ -50,13 +50,6 @@ fn stubborn() -> String {
     format!("sh -c 'trap \"\" HUP; echo front=$$; while kill -0 {test}; do sleep 1; done'")
 }
 
-fn kilobytes(home: &Home) -> u64 {
-    let status = fs::read_to_string(format!("/proc/{}/status", home.pid())).unwrap();
-    let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
-    let number = line.and_then(|line| line.split_whitespace().next());
-    number.unwrap().parse().unwrap()
-}
-
 fn refused(home: &Home, message: ClientMsg) {
     let answer = home.greet(message).message();
     assert!(
@@ -288,13 +281,13 @@ fn what_is_over_takes_no_memory() {
     home.write("project/marks", &"\u{301}".repeat(8_000_000));
     home.write("project/questions", &"\x1b[6n".repeat(8_000_000));
     w.number("ready", "stty -echo; echo ready=1");
-    let before = kilobytes(&home);
+    let before = kilobytes(home.pid());
     let check = |w: &mut Terminal, what: &str| {
         w.number(
             what,
             &format!("cat {what}; printf '\\007\\n'; echo {what}=1"),
         );
-        let more = kilobytes(&home).saturating_sub(before);
+        let more = kilobytes(home.pid()).saturating_sub(before);
         assert!(more < 8_000, "{more} KB for {what}");
     };
     check(&mut w, "title");

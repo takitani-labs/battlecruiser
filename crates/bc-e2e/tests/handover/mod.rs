@@ -1,3 +1,5 @@
+/// Only Linux tells who has a file open and who looked at it.
+#[cfg(target_os = "linux")]
 mod output;
 mod pictures;
 

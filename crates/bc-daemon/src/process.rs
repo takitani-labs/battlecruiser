@@ -1,25 +1,21 @@
-use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use rustix::process::Pid;
 use std::io;
-use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::ExitStatus;
-use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 use tokio::process::Child;
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 /// A child of this process.
 pub enum Process {
     Started(Child),
-    /// The daemon before this one started it.
-    Taken(Pid, AsyncFd<OwnedFd>),
+    /// The daemon before this one started it. The signal comes when any child is over.
+    Taken(Pid, Signal),
 }
 
 impl Process {
     pub fn take(pid: i32) -> io::Result<Self> {
         let pid = Pid::from_raw(pid).ok_or(io::ErrorKind::InvalidInput)?;
-        let fd = pidfd_open(pid, PidfdFlags::empty())?;
-        let fd = AsyncFd::with_interest(fd, Interest::READABLE)?;
-        Ok(Self::Taken(pid, fd))
+        Ok(Self::Taken(pid, signal(SignalKind::child())?))
     }
 
     /// For the daemon that takes over. If it was dropped, something else would wait for its end.
@@ -43,8 +39,8 @@ impl Process {
             if let Some(status) = self.try_wait()? {
                 return Ok(status);
             }
-            if let Self::Taken(_, fd) = self {
-                fd.readable().await?.clear_ready();
+            if let Self::Taken(_, ended) = self {
+                ended.recv().await;
             }
         }
     }

@@ -2,7 +2,7 @@
 //! from those.
 
 use crate::core::Homes;
-use crate::folders::mounts;
+use crate::system::mounts;
 use bc_proto::{Millis, Recent};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};

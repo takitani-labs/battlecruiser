@@ -1,12 +1,9 @@
 //! The clipboard over a connection of our own, through ext-data-control. That needs neither focus nor a window, so any
 //! thread may read.
 
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::io::retry_on_intr;
-use std::io::{self, PipeReader, Read as _};
+use std::io::{self, PipeReader};
 use std::os::fd::AsFd as _;
 use std::sync::Mutex;
-use std::time::Instant;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::WlSeat;
@@ -64,28 +61,6 @@ impl Offer {
         self.offer.receive(kind.into(), writer.as_fd());
         self.connection.roundtrip().map_err(io::Error::other)?;
         Ok(pipe)
-    }
-}
-
-/// Waits until `end` for whoever writes.
-pub fn drain(mut pipe: PipeReader, max: usize, end: Instant) -> io::Result<Vec<u8>> {
-    let mut bytes = vec![];
-    let mut piece = vec![0; 64 * 1024];
-    loop {
-        let left = end.saturating_duration_since(Instant::now());
-        let left = Timespec::try_from(left).map_err(io::Error::other)?;
-        let mut ready = [PollFd::new(&pipe, PollFlags::IN)];
-        if retry_on_intr(|| poll(&mut ready, Some(&left)))? == 0 {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        let count = pipe.read(&mut piece)?;
-        if count == 0 {
-            return Ok(bytes);
-        }
-        bytes.extend_from_slice(&piece[..count]);
-        if bytes.len() > max {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
     }
 }
 
