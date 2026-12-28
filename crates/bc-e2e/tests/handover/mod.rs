@@ -69,6 +69,21 @@ fn an_agent_goes_on_in_the_next_daemon_in_the_middle_of_a_turn() {
 }
 
 #[test]
+fn a_signal_ends_the_next_daemon_as_it_does_the_first() {
+    let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
+    let mut w = home.start();
+    w.start(&home);
+    w.ended();
+    let agent = home.agent_pid("pid-a");
+    for _ in 0..2 {
+        drop(home.hand_over(daemon(), daemon()));
+    }
+    assert_eq!(unsafe { libc::kill(home.pid() as i32, libc::SIGTERM) }, 0);
+    home.wait();
+    until(WAIT, || gone(agent).then_some(()));
+}
+
+#[test]
 fn what_an_agent_has_not_read_comes_from_the_next_daemon() {
     let long = "x".repeat(1024 * 1024);
     let mut home = Home::new(&format!(

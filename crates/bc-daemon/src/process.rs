@@ -12,6 +12,21 @@ pub enum Process {
     Taken(Pid, Signal),
 }
 
+/// What starts the daemon can have blocked them: a window on a Mac does it from a thread of the system, which blocks
+/// nearly all. Without them the daemon can't be asked to end, and does not hear that an agent did. To be called before
+/// any thread starts.
+pub fn hear_signals() -> io::Result<()> {
+    let done = unsafe {
+        let mut none = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut())
+    };
+    match done {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
 impl Process {
     pub fn take(pid: i32) -> io::Result<Self> {
         let pid = Pid::from_raw(pid).ok_or(io::ErrorKind::InvalidInput)?;

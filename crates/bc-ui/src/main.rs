@@ -29,6 +29,14 @@ fn main() -> ExitCode {
         libc::mallopt(libc::M_ARENA_MAX, 1);
         libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
     }
+    // The window before this one starts it from a thread of the system, which blocks nearly all signals. Ctrl+C in the
+    // terminal would do nothing.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let mut none = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+    }
     let Some(home) = home::home() else {
         eprintln!("battlecruiser: there is no home directory to work in");
         return ExitCode::FAILURE;

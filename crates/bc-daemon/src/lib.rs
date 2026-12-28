@@ -49,6 +49,7 @@ pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
 }
 
 pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<()> {
+    process::hear_signals()?;
     let dir = home::home().context("There is no home directory")?;
     let path = home::socket(&dir);
     ensure!(

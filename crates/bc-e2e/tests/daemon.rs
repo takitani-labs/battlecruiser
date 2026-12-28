@@ -19,6 +19,7 @@ use bc_proto::*;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::process::CommandExt as _;
 use std::time::{Duration, Instant};
 use support::*;
 
@@ -601,6 +602,29 @@ fn daemon_signals_are_orderly_stops() {
         );
         home.stop(true);
     }
+}
+
+/// As when a window on a Mac starts it: the threads of the system that run its work block nearly all of them.
+#[test]
+fn signals_that_were_blocked_at_the_start_are_heard() {
+    let mut home = Home::new("in m1\nout begin\nout read\nexit 17");
+    let mut command = home.command();
+    unsafe {
+        command.pre_exec(|| {
+            let mut all = std::mem::zeroed();
+            libc::sigfillset(&mut all);
+            libc::sigprocmask(libc::SIG_SETMASK, &all, std::ptr::null_mut());
+            Ok(())
+        });
+    }
+    let mut w = home.spawn(command);
+    w.start(&home);
+    assert!(matches!(
+        w.ended().page.turns[0].end.as_ref().unwrap().outcome,
+        Outcome::Failed(Failure::Exited { code: Some(17), .. })
+    ));
+    assert_eq!(unsafe { libc::kill(home.pid() as i32, libc::SIGTERM) }, 0);
+    home.wait();
 }
 
 #[test]
