@@ -193,6 +193,19 @@ impl Render for TestShell {
             .on_action(
                 cx.listener(|s, _: &keys::Dictate, w, cx| s.0.update(cx, |p, cx| p.dictate(w, cx))),
             )
+            .on_action(cx.listener(|s, _: &keys::Translate, w, cx| {
+                s.0.update(cx, |p, cx| p.translate_draft(w, cx))
+            }))
+            .on_action(cx.listener(|s, _: &keys::ToggleTranslateDictation, w, cx| {
+                s.0.update(cx, |p, cx| {
+                    p.toggle_translation(TranslationMode::Dictation, w, cx)
+                })
+            }))
+            .on_action(cx.listener(|s, _: &keys::ToggleTranslateOnSend, w, cx| {
+                s.0.update(cx, |p, cx| {
+                    p.toggle_translation(TranslationMode::Send, w, cx)
+                })
+            }))
             .on_action(cx.listener(|s, _: &keys::ToggleWorktree, _, cx| {
                 s.0.update(cx, |p, cx| p.toggle_worktree(cx))
             }))

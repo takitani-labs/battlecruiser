@@ -22,17 +22,101 @@ impl Ui<'_> {
 }
 
 #[gpui::test]
-fn shortcut_and_click_translate_in_place_without_sending(cx: &mut TestAppContext) {
+fn shortcut_translates_in_place_without_sending_and_button_cancels(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.cx.simulate_input("arruma esse bug");
-    ui.click(TRANSLATE);
+    ui.keys("ctrl-shift-k");
     let call = ui.asks_translate("arruma esse bug");
     assert_eq!(ui.update(|pane, _, _| pane.send_look()), Look::Off);
     ui.reply(call, Ok(Reply::Translated("fix this bug".into())));
     assert_eq!(ui.text(), "fix this bug");
     assert_eq!(ui.update(|pane, _, _| pane.send_look()), Look::Primary);
     ui.keys("enter");
-    ui.sent("fix this bug");
+    let (sent, _) = ui.sent("fix this bug");
+    ui.reply(sent, Ok(Reply::Done));
+
+    // Clicking the button while translating cancels it.
+    ui.cx.simulate_input("outra frase");
+    ui.keys("ctrl-shift-k");
+    let _call = ui.asks_translate("outra frase");
+    assert_eq!(ui.update(|pane, _, _| pane.send_look()), Look::Off);
+    ui.click(TRANSLATE);
+    assert_eq!(ui.update(|pane, _, _| pane.send_look()), Look::Primary);
+}
+
+#[gpui::test]
+fn empty_and_unchanged_translations_give_feedback(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("ctrl-shift-k");
+    assert_eq!(
+        ui.update(|pane, _, _| pane.current().and_then(|s| s.draft.error.clone())),
+        Some("Write something to translate first.".into())
+    );
+    ui.cx.simulate_input("already in English");
+    assert_eq!(
+        ui.update(|pane, _, _| pane.current().and_then(|s| s.draft.error.clone())),
+        None
+    );
+    ui.keys("ctrl-shift-k");
+    let call = ui.asks_translate("already in English");
+    ui.reply(call, Ok(Reply::Translated("already in English".into())));
+    assert_eq!(
+        ui.update(|pane, _, _| pane.current().and_then(|s| s.draft.error.clone())),
+        Some("Prompt did not change (it may already be in the target language).".into())
+    );
+}
+
+#[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+fn button_menu_toggles_dictation_and_send_modes(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.click(TRANSLATE);
+    // First item is disabled (empty draft); down x2 picks Auto-translate dictation.
+    ui.keys("down down enter");
+    let (id, call) = ui.next();
+    assert_eq!(call, Call::Translation);
+    ui.reply(
+        id,
+        Ok(Reply::Translation {
+            translation: bc_proto::Translation::default(),
+            models: vec![],
+        }),
+    );
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::TranslateWith(bc_proto::Translation {
+            on_dictation: true,
+            ..Default::default()
+        })
+    );
+    ui.reply(id, Ok(Reply::Done));
+
+    ui.click(TRANSLATE);
+    // Down x3 picks Auto-translate on send.
+    ui.keys("down down down enter");
+    let (id, call) = ui.next();
+    assert_eq!(call, Call::Translation);
+    ui.reply(
+        id,
+        Ok(Reply::Translation {
+            translation: bc_proto::Translation {
+                on_dictation: true,
+                ..Default::default()
+            },
+            models: vec![],
+        }),
+    );
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::TranslateWith(bc_proto::Translation {
+            on_dictation: true,
+            on_send: true,
+            ..Default::default()
+        })
+    );
+    ui.reply(id, Ok(Reply::Done));
 }
 
 #[gpui::test]

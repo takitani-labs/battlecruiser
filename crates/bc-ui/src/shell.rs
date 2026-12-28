@@ -600,6 +600,16 @@ impl Shell {
         }))
         .on_action(cx.listener(|s, _: &keys::Dictate, w, cx| s.dictate(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Translate, w, cx| s.translate(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ToggleTranslateDictation, w, cx| {
+            s.pane.update(cx, |p, cx| {
+                p.toggle_translation(crate::pane::TranslationMode::Dictation, w, cx)
+            })
+        }))
+        .on_action(cx.listener(|s, _: &keys::ToggleTranslateOnSend, w, cx| {
+            s.pane.update(cx, |p, cx| {
+                p.toggle_translation(crate::pane::TranslationMode::Send, w, cx)
+            })
+        }))
         .on_action(cx.listener(|s, _: &keys::ShowTranslation, w, cx| {
             s.settings(settings::Section::Translation, None, w, cx)
         }))

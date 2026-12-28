@@ -37,6 +37,8 @@ actions!(
         Dictate,
         /// Translates the composer draft in place.
         Translate,
+        ToggleTranslateDictation,
+        ToggleTranslateOnSend,
         ShowTranslation,
         StopTurn,
         /// Closes the top layer, else stops the turn when the composer is empty.

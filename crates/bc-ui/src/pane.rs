@@ -14,6 +14,8 @@ mod translation;
 mod view;
 mod worktree;
 
+pub(crate) use translation::TranslationMode;
+
 #[cfg(test)]
 mod tests;
 
@@ -151,6 +153,7 @@ pub struct Pane {
     clear: clear::Clear,
     dictation: Option<dictation::Dictation>,
     translation: Option<translation::Translating>,
+    translation_toggle: Option<Task<()>>,
     expiry: Option<(i64, Task<()>)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -274,6 +277,7 @@ impl Pane {
             clear: Default::default(),
             dictation: None,
             translation: None,
+            translation_toggle: None,
             expiry: None,
             _subscriptions: subscriptions,
         }
