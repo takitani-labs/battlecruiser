@@ -146,7 +146,10 @@ impl Core {
                             r.row.config = config;
                         }
                     }
-                    Call::Rename { title, .. } => r.row.title = title,
+                    Call::Rename { title, .. } => {
+                        r.row.title = title;
+                        db::set_manual_title(&c.db, id)?;
+                    }
                     Call::CloseThread { stop, .. } => match r.still_runs(c) {
                         Some(what) if !stop => {
                             result = Some(Err(CallError {
@@ -185,7 +188,7 @@ impl Core {
                 let mut accounts = db::accounts(&self.db)?;
                 let (search, off) = if self.is_phone(token.0) {
                     accounts.iter_mut().for_each(for_phone);
-                    (None, BTreeSet::new())
+                    (None, self.off_for_phones()?)
                 } else {
                     (db::search(&self.db)?, db::off(&self.db)?)
                 };
@@ -404,6 +407,37 @@ impl Core {
                 self.out.push(Out::Browser(token, Wish::Keep(id)));
                 return Ok(());
             }
+            Call::Listen
+            | Call::Hear
+            | Call::StopListening { .. }
+            | Call::WriteDown { .. }
+            | Call::Dictation
+                if db::off(&self.db)?.contains(&Feature::Dictation) =>
+            {
+                Err(error(ErrorCode::Denied))
+            }
+            Call::Listen => {
+                let dictation = db::dictation(&self.db)?;
+                return self.dictate(token, dictation::Wish::Listen(dictation));
+            }
+            Call::Hear => return self.dictate(token, dictation::Wish::Hear),
+            Call::StopListening { keep } => {
+                return self.dictate(token, dictation::Wish::Stop { keep });
+            }
+            Call::WriteDown { samples } => {
+                let dictation = db::dictation(&self.db)?;
+                return self.dictate(token, dictation::Wish::WriteDown(dictation, samples));
+            }
+            Call::Dictation => {
+                let dictation = db::dictation(&self.db)?;
+                return self.dictate(token, dictation::Wish::Found(dictation));
+            }
+            Call::DictateWith(Dictation { scribe, command }) => {
+                let scribe = scribe.map(|scribe| db::json(&scribe)).transpose()?;
+                let sql = "UPDATE setup SET scribe=?, command=?";
+                self.db.execute(sql, params![scribe, command])?;
+                Ok(Reply::Done)
+            }
             Call::Sessions => return self.sessions(token),
             Call::Continue { engine, session } => {
                 return self.continue_session(token, (engine, session));
@@ -441,6 +475,11 @@ impl Core {
         Ok(())
     }
 
+    fn dictate(&mut self, token: Token, wish: dictation::Wish) -> Sql<()> {
+        self.out.push(Out::Dictate(token, wish));
+        Ok(())
+    }
+
     /// `project` with the folder to work in, and what was in the draft with the message.
     pub(super) fn begin(
         &mut self,
@@ -474,7 +513,13 @@ impl Core {
             ])?;
         self.draft(by, Place::NewIn(project), &was, Draft::default())?;
         self.push_project(project)?;
+        let for_brief = prompt.clone();
         self.edit(id, |r, c| r.send(c, by, request, prompt))?;
+        let turn = self
+            .active
+            .get(&id)
+            .and_then(|r| r.turn.as_ref().map(|t| t.id));
+        self.brief_start(id, turn, &for_brief)?;
         Ok(id)
     }
 

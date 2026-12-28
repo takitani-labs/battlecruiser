@@ -7,9 +7,11 @@ macro_rules! log {
 }
 
 mod agent;
+mod brief;
 mod browser;
 mod core;
 mod db;
+mod dictation;
 mod files;
 mod folders;
 mod handover;

@@ -2,6 +2,7 @@
 
 mod card;
 mod clear;
+mod dictation;
 mod history;
 mod knows;
 mod message;
@@ -51,6 +52,8 @@ impl Showing {
 
 pub enum PaneEvent {
     ChooseAccounts,
+    /// Nothing writes down what the person says.
+    ChooseScribe,
     /// The window did not close. The reason stands in the composer.
     Refused,
     /// All of it, as `save_all` was to do.
@@ -136,6 +139,7 @@ pub struct Pane {
     asked_back: HashSet<RequestId>,
     debounce: Option<Task<()>>,
     clear: clear::Clear,
+    dictation: Option<dictation::Dictation>,
     expiry: Option<(i64, Task<()>)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -253,6 +257,7 @@ impl Pane {
             asked_back: HashSet::new(),
             debounce: None,
             clear: Default::default(),
+            dictation: None,
             expiry: None,
             _subscriptions: subscriptions,
         }

@@ -4,6 +4,7 @@ mod browser;
 mod budgets;
 mod claude;
 mod codex;
+mod dictation;
 mod handover;
 mod moves;
 /// The system hides the variables of its own programs there, so a script cannot play an agent that somebody else started.
@@ -689,5 +690,67 @@ fn a_full_log_does_not_stop_the_daemon_or_agent() {
     let mut w = home.spawn(cmd);
     w.start(&home);
     assert_eq!(w.ended().page.items.len(), 1);
+    home.stop(true);
+}
+
+#[test]
+fn auto_naming_and_highlights_update_and_survive_restart() {
+    let mut home = Home::new(
+        "in Add auto naming and highlights settings\nout begin\nout read\nout text\nout Implemented both.\nout finish\nout done\neof",
+    );
+    home.write(
+        "a/brief_script",
+        "out begin\nout text\nout {\"title\":\"Auto-naming and highlights\",\"highlight\":\"Implemented auto-naming and highlights settings\"}\nout finish\nout done\neof",
+    );
+    let mut w = home.start();
+    assert!(matches!(w.call(Call::Watch), Reply::Shell(_)));
+    let project = match w.call(Call::AddProject {
+        path: home.path("project").to_str().unwrap().into(),
+    }) {
+        Reply::Project(id) => id,
+        other => panic!("{other:?}"),
+    };
+    let reply = w.call(Call::Start {
+        request: RequestId::from_u128(1),
+        project,
+        config: config(1),
+        was: Prompt::default(),
+        prompt: "Add auto naming and highlights settings".into(),
+        worktree: false,
+    });
+    assert_eq!(reply, Reply::Thread(T));
+
+    let mut named = None;
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        if let ServerMsg::Thread(t) = w.message()
+            && t.id == T
+            && t.title == "Auto-naming and highlights"
+            && !t.highlights.is_empty()
+            // The first name comes while the turn still runs, and a daemon that works does not stop.
+            && t.state == bc_proto::State::Idle
+        {
+            named = Some(t);
+            break;
+        }
+    }
+    let named = named.expect("thread was auto-named with a highlight");
+    assert_eq!(
+        named.highlights[0].text,
+        "Implemented auto-naming and highlights settings"
+    );
+
+    home.stop(true);
+    let mut w = home.start();
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    let stored = shell.threads.iter().find(|t| t.id == T).unwrap();
+    assert_eq!(stored.title, "Auto-naming and highlights");
+    assert_eq!(stored.highlights.len(), 1);
+    assert_eq!(
+        stored.highlights[0].text,
+        "Implemented auto-naming and highlights settings"
+    );
     home.stop(true);
 }

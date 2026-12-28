@@ -182,6 +182,8 @@ fn threads_that_need_the_person_come_first() {
         unseen: false,
         worktree: None,
         closed: None,
+        highlights: vec![],
+        highlights_more: 0,
     };
     let closed = |id, at| Thread {
         closed: Some(at),
@@ -317,7 +319,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 18);
+    assert_eq!(PROTO, 20);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

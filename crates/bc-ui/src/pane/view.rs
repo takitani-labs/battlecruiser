@@ -204,7 +204,7 @@ impl Pane {
     /// Quiet while it would do nothing.
     pub(super) fn send_look(&self) -> Look {
         let ready = |s: &Local| !s.draft.is_blank() && !s.draft.locked() && !s.configuring;
-        if self.current().is_some_and(ready) {
+        if self.current().is_some_and(ready) && !self.waits_for_words() {
             Look::Primary
         } else {
             Look::Off
@@ -244,13 +244,20 @@ impl Pane {
             })
             .children(self.beside_settings(account, cx))
             .child(
-                button("send", "Send", look, cx)
-                    .child(icon("icons/arrow-up.svg", 16., ink))
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(8.))
                     .ml_auto()
-                    .debug_selector(|| "send".into())
-                    .when(look != Look::Off, |d| {
-                        d.on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
-                    }),
+                    .children(self.microphone(cx))
+                    .child(
+                        button("send", "Send", look, cx)
+                            .child(icon("icons/arrow-up.svg", 16., ink))
+                            .debug_selector(|| "send".into())
+                            .when(look != Look::Off, |d| {
+                                d.on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+                            }),
+                    ),
             );
         let sending = self.current().is_some_and(|s| s.draft.locked());
         let field = div()
@@ -285,6 +292,8 @@ impl Pane {
                     cx.notify();
                 } else if composing(&this.field, window, cx) {
                     this.restore_field(window, cx);
+                    cx.stop_propagation();
+                } else if this.leaves_dictation(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -354,8 +363,9 @@ impl Render for Pane {
             cache.begin(crate::previews::View::Composer, window, cx)
         });
         let tiles = self.current().is_some_and(|s| !s.draft.tiles.is_empty());
-        if self.status.read(cx).tiles != tiles {
-            self.status.update(cx, |status, _| status.tiles = tiles);
+        let taken = tiles || self.dictates_here();
+        if self.status.read(cx).taken != taken {
+            self.status.update(cx, |status, _| status.taken = taken);
         }
         crate::widgets::reveal_caret(self.reveal.take(), window, cx);
         let Some(showing) = self.showing else {

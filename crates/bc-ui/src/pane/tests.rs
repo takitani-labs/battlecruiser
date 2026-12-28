@@ -20,6 +20,7 @@ mod accounts;
 mod agents;
 mod cards;
 mod clear;
+mod dictation;
 mod drafts;
 mod history;
 mod pictures;
@@ -57,6 +58,8 @@ fn thread(id: ThreadId) -> Thread {
         unseen: false,
         worktree: None,
         closed: None,
+        highlights: vec![],
+        highlights_more: 0,
     }
 }
 
@@ -183,6 +186,9 @@ impl Render for TestShell {
             .on_action(cx.listener(|s, _: &keys::PickEffort, w, cx| {
                 s.0.update(cx, |p, cx| p.pick(Setting::Effort, w, cx))
             }))
+            .on_action(
+                cx.listener(|s, _: &keys::Dictate, w, cx| s.0.update(cx, |p, cx| p.dictate(w, cx))),
+            )
             .on_action(cx.listener(|s, _: &keys::ToggleWorktree, _, cx| {
                 s.0.update(cx, |p, cx| p.toggle_worktree(cx))
             }))

@@ -107,6 +107,12 @@ pub trait Engine: Send + Sync {
     /// How to start or resume a session, and the translator for it.
     fn session(&self, spec: Spec) -> Result<Session, Failure>;
 
+    /// A short, tool-free, ephemeral session on the same account for auto-naming and highlights.
+    /// `None` if this engine does not support one.
+    fn brief(&self, _spec: BriefSpec) -> Result<Option<Session>, Failure> {
+        Ok(None)
+    }
+
     /// The translator that `Protocol::save` was called on, maybe in an older build.
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>>;
 }
@@ -207,6 +213,18 @@ pub struct Spec {
     pub first_model: Option<String>,
     /// What the model runs at by itself, for the same reason.
     pub own_effort: Option<String>,
+    /// The daemon's own environment, to build the agent's from.
+    pub env: Vec<(OsString, OsString)>,
+}
+
+/// No `Debug` here: the environment can hold tokens.
+pub struct BriefSpec {
+    /// The account's home directory.
+    pub home: PathBuf,
+    /// An empty folder owned by the daemon so project files are not loaded.
+    pub cwd: PathBuf,
+    /// The thread's model, when the engine has no dedicated fast model of its own.
+    pub model: Option<String>,
     /// The daemon's own environment, to build the agent's from.
     pub env: Vec<(OsString, OsString)>,
 }

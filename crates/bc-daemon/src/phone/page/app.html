@@ -13,6 +13,7 @@
 <link rel="modulepreload" href="/{build}/markdown.js">
 <link rel="modulepreload" href="/{build}/model.js">
 <link rel="modulepreload" href="/{build}/rows.js">
+<link rel="modulepreload" href="/{build}/voice.js">
 <link rel="modulepreload" href="/{build}/writing.js">
 <script type="module" src="/{build}/app.js"></script>
 <body data-build="{build}" data-proto="{proto}">
@@ -35,7 +36,8 @@
 		<form id="write">
 			<p id="why" role="alert"></p>
 			<div id="kept"></div>
-			<textarea id="text" rows="1"></textarea><button id="send" class="primary">Send</button>
+			<div id="voice" role="status"></div>
+			<textarea id="text" rows="1"></textarea><button id="mic" aria-label="Dictate" aria-pressed="false" type="button" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"></path></svg></button><button id="send" class="primary">Send</button>
 		</form>
 	</footer>
 </section>

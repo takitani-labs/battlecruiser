@@ -153,3 +153,58 @@ fn ending_open_shells_needs_a_second_press() {
     assert!(matches!(out.first(), Some(Out::Terminal(false))));
     assert_eq!(reply(out, 9), Ok(Reply::Done));
 }
+
+#[test]
+fn without_dictation_the_microphone_is_off_and_no_words_are_written_down() {
+    let mut c = fresh();
+    let calls = [
+        Call::Listen,
+        Call::Hear,
+        Call::StopListening { keep: true },
+        Call::WriteDown {
+            samples: String::new(),
+        },
+        Call::Dictation,
+    ];
+    for on in [true, false, true] {
+        for call in calls.clone() {
+            let out = c.call_as(1, call.clone());
+            if on {
+                assert!(matches!(&out[..], [Out::Dictate(Token(1, 1), _)]));
+            } else {
+                assert_eq!(reply(out, 1).unwrap_err().code, ErrorCode::Denied);
+            }
+        }
+        let out = c.call_as(1, switch(Dictation, !on));
+        let leaves = out.iter().filter(|o| matches!(o, Out::LeaveMicrophone));
+        assert_eq!(leaves.count(), usize::from(on));
+    }
+}
+
+#[test]
+fn the_chosen_program_is_kept_and_an_unknown_one_is_no_choice() {
+    use bc_proto::{Dictation, Scribe};
+    let chosen = |c: &mut Core| {
+        let out = c.call_as(1, Call::Dictation);
+        let Some(Out::Dictate(_, dictation::Wish::Found(chosen))) = out.into_iter().next() else {
+            panic!()
+        };
+        chosen
+    };
+    let mut c = fresh();
+    assert_eq!(chosen(&mut c), Dictation::default());
+    let mine = Dictation {
+        scribe: Some(Scribe::Command),
+        command: "whisper $AUDIO".into(),
+    };
+    c.ok(Call::DictateWith(mine.clone()));
+    let mut c = Core::new(c.db, "next".into(), c.now).unwrap();
+    c.apply(Input::Hello(1, PROTO));
+    assert_eq!(chosen(&mut c), mine);
+    let out = c.call_as(1, Call::Listen);
+    assert!(matches!(&out[..], [Out::Dictate(_, dictation::Wish::Listen(d))] if *d == mine));
+    c.db.execute(r#"UPDATE setup SET scribe='"later"'"#, [])
+        .unwrap();
+    let scribe = None;
+    assert_eq!(chosen(&mut c), Dictation { scribe, ..mine });
+}

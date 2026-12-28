@@ -66,6 +66,12 @@ pub const fn about(feature: Feature) -> About {
             key: "Ctrl+Shift+P",
             text: "Threads on your phone, over Tailscale, and notifications. Turning it off ends both and keeps the paired phones.",
         },
+        Feature::Dictation => About {
+            name: "Dictation",
+            icon: "bc/microphone.svg",
+            key: "Ctrl+Shift+H",
+            text: "A microphone in the composer and on the phone. A program on this computer writes down what you say.",
+        },
         Feature::BrowserTabs => About {
             name: "Chrome tabs",
             icon: "bc/browser-tabs.svg",
@@ -77,6 +83,18 @@ pub const fn about(feature: Feature) -> About {
             icon: "icons/eye-off.svg",
             key: "",
             text: "The list of Chrome tabs leaves out those of private and guest windows.",
+        },
+        Feature::AutoName => About {
+            name: "Auto-name threads",
+            icon: "bc/compose.svg",
+            key: "",
+            text: "Gives each thread a short title from its conversation, using the thread's own account. A title set by hand stays.",
+        },
+        Feature::Highlights => About {
+            name: "Session highlights",
+            icon: "icons/gallery-vertical-end.svg",
+            key: "",
+            text: "Keeps a timeline of what a thread has done, shown on hover in the sidebar. Uses the thread's own account.",
         },
     }
 }

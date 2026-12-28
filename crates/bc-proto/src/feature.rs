@@ -15,10 +15,16 @@ pub enum Feature {
     Worktree,
     /// The threads on a phone.
     Phone,
+    /// Speaking instead of typing.
+    Dictation,
     /// Pages of Chrome in a message. Without it the marks of saved pages still count.
     BrowserTabs,
     /// Tabs of private and guest windows stay out of the list. The only one that shows more when it is off.
     HidePrivateTabs,
+    /// Gives a thread a short title from its conversation, using the thread's account.
+    AutoName,
+    /// Keeps a timeline of what a thread has done, shown on hover in the sidebar, using the thread's account.
+    Highlights,
 }
 
 impl Feature {
@@ -33,7 +39,10 @@ impl Feature {
         Self::Continue,
         Self::Worktree,
         Self::Phone,
+        Self::Dictation,
         Self::BrowserTabs,
         Self::HidePrivateTabs,
+        Self::AutoName,
+        Self::Highlights,
     ];
 }

@@ -2,6 +2,7 @@ use crate::SCRATCH;
 use crate::agent::End;
 use crate::browser::Browser;
 use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token, error, past::News};
+use crate::dictation::Microphone;
 use crate::handover::{Fd, HandOver};
 use crate::output::Outputs;
 use crate::pictures::Pictures;
@@ -10,7 +11,7 @@ use crate::terminal::{Left, Terminals};
 use crate::worktree::Git;
 use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
-use bc_engine::Engine;
+use bc_engine::{Engine, Env};
 use bc_proto::{
     Account, AccountId, Call, CallError, ErrorCode, Failure, Feature, MAX_QUEUED, Millis, PROTO,
     PhoneId, Reply, ServerMsg, ThreadId, encode, home,
@@ -103,7 +104,9 @@ pub async fn serve(
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (tx, rx) = mpsc::channel(1024);
-    let env = std::env::vars_os().collect();
+    let env: Env = std::env::vars_os().collect();
+    let scratch = dir.join(SCRATCH);
+    let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone());
     let terminals = Arc::new(Terminals::new(env, tx.clone(), dir.join("screens")));
     let (kept, listener) = match taken {
         Some(taken) => {
@@ -118,7 +121,8 @@ pub async fn serve(
         engines,
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
         browser: Browser::new(dir, crate::browser::directory()),
-        scratch: dir.join(SCRATCH),
+        microphone,
+        scratch,
         database: dir.join(crate::DATABASE),
         exe,
         build,
@@ -132,6 +136,7 @@ pub async fn serve(
         phones_at,
         phones: None,
         pushes: HashMap::new(),
+        briefs: HashMap::new(),
         sign_ins: HashMap::new(),
         readers: vec![],
         stop_readers: watch::Sender::default(),
@@ -208,6 +213,7 @@ struct Hub {
     engines: Engines,
     pictures: Arc<Pictures>,
     browser: Browser,
+    microphone: Microphone,
     scratch: PathBuf,
     database: PathBuf,
     exe: PathBuf,
@@ -222,6 +228,7 @@ struct Hub {
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
     pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
+    briefs: HashMap<ThreadId, JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
     stop_readers: watch::Sender<bool>,
     /// They end when nobody holds the other end of the channel.
@@ -232,10 +239,14 @@ struct Hub {
 impl Drop for Hub {
     fn drop(&mut self) {
         self.stop_readers.send_replace(true);
+        for (_, task) in self.briefs.drain() {
+            task.abort();
+        }
         self.readers
             .extend(self.pushes.drain().map(|(_, task)| task));
         let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
         self.readers.extend(sign_ins);
+        self.readers.extend(self.microphone.leave());
         self.terminals.stop();
         self.terminals.wait();
         let until = Instant::now() + 2 * sign_in::GRACE;
@@ -303,6 +314,7 @@ impl Hub {
             for id in gone {
                 self.peers.remove(&id);
                 self.outputs.gone(id);
+                self.microphone.gone(id);
             }
             self.agents.retain(|_, tx| !tx.is_closed());
             if core.phones_due() {
@@ -431,11 +443,20 @@ impl Hub {
                     let _ = tx.send(Input::Answer(token, answer.await).into()).await;
                 });
             }
+            Out::LeaveMicrophone => drop(self.microphone.leave()),
+            Out::Dictate(token, wish) => {
+                let tx = self.tx.clone();
+                let answer = self.microphone.call(token.0, wish);
+                self.rt.spawn(async move {
+                    let _ = tx.send(Input::Answer(token, answer.await).into()).await;
+                });
+            }
             Out::Sessions(token, accounts, taken, unused) => {
                 let engines = self.engines.clone();
+                let scratch = self.scratch.clone();
                 self.answer(token, move || {
                     Ok(Reply::Sessions(sessions::list(
-                        &engines, &accounts, &taken, &unused,
+                        &engines, &accounts, &taken, &unused, &scratch,
                     )))
                 })
             }
@@ -577,6 +598,25 @@ impl Hub {
                     }
                 });
             }
+            Out::Brief(job) => {
+                self.briefs.retain(|_, task| !task.is_finished());
+                let thread = job.thread;
+                if let Some(before) = self.briefs.remove(&thread) {
+                    before.abort();
+                }
+                let task = self.rt.spawn(crate::brief::run(
+                    self.engines.clone(),
+                    self.scratch.clone(),
+                    job,
+                    self.tx.clone(),
+                ));
+                self.briefs.insert(thread, task);
+            }
+            Out::StopBriefs => {
+                for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
+            }
             Out::CheckBuild => {
                 let (path, build) = (self.exe.clone(), self.build.clone());
                 self.blocking(move || {
@@ -591,10 +631,16 @@ impl Hub {
                 });
             }
             Out::Stopping => {
+                for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
                 self.terminals.stop();
                 self.timer(12, Input::Deadline)
             }
             Out::HandingOver => {
+                for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
                 self.terminals.hand_over();
                 self.timer(12, Input::Deadline)
             }

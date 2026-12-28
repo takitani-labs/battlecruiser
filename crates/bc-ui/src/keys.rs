@@ -27,11 +27,12 @@ actions!(
         NextThread,
         PreviousThread,
         NextNeedsYou,
-        RenameThread,
         PickAccount,
         PickModel,
         PickEffort,
         ToggleWorktree,
+        /// Begins to listen, or ends it.
+        Dictate,
         StopTurn,
         /// Closes the top layer, else stops the turn when the composer is empty.
         Back,
@@ -91,6 +92,11 @@ pub struct Choose(pub usize);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct OpenTab(pub Tab);
+
+/// The thread to rename. `None` is the open one.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct RenameThread(pub Option<ThreadId>);
 
 /// The thread to close. `None` is the open one.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -153,6 +159,8 @@ pub(crate) mod context {
     pub const CLOSE: &str = "Close";
     pub const VERSION: &str = "Version";
     pub const FEATURES: &str = "Features";
+    /// The programs that can write down what the person says.
+    pub const SCRIBES: &str = "Scribes";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const BROWSER_TABS: &str = "BrowserTabs";
@@ -300,13 +308,14 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextThread, always),
         KeyBinding::new("ctrl-shift-tab", PreviousThread, always),
         KeyBinding::new("secondary-j", NextNeedsYou, global),
-        KeyBinding::new("f2", RenameThread, global),
+        KeyBinding::new("f2", RenameThread(None), global),
         KeyBinding::new("secondary-w", CloseThread(None), thread),
         KeyBinding::new("secondary-f", Find, thread),
         KeyBinding::new("secondary-shift-a", PickAccount, always),
         KeyBinding::new("secondary-shift-m", PickModel, always),
         KeyBinding::new("secondary-shift-e", PickEffort, always),
         KeyBinding::new("secondary-shift-w", ToggleWorktree, global),
+        KeyBinding::new("secondary-shift-h", Dictate, always),
         KeyBinding::new("secondary-.", StopTurn, Some("!Terminal")),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
@@ -351,6 +360,7 @@ pub fn bind(cx: &mut App) {
         "Panel && !Terminal",
         context::PHONES,
         context::FEATURES,
+        context::SCRIBES,
     ] {
         let row = format!("{list} && !{}", context::BUTTON);
         cx.bind_keys([
@@ -498,6 +508,7 @@ pub fn bind(cx: &mut App) {
         context::ACCOUNTS,
         context::SESSIONS,
         context::BROWSER_TABS,
+        context::SCRIBES,
     ] {
         let field = field(around);
         cx.bind_keys([
@@ -717,6 +728,18 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Esc", "Return to the files"),
                 ("Ctrl+R", "Read the changes again"),
                 ("Ctrl+C", "Copy the path, diff or selection"),
+            ],
+        },
+        Group {
+            title: "Dictation",
+            of: &[Feature::Dictation],
+            keys: &[
+                (
+                    crate::features::about(Feature::Dictation).key,
+                    "Dictate, and write it down",
+                ),
+                ("Enter", "Write it down, and send nothing yet"),
+                ("Esc", "Forget what was said"),
             ],
         },
         Group {

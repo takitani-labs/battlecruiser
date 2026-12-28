@@ -8,6 +8,7 @@ pub mod clipboard;
 #[cfg(test)]
 mod clock;
 mod code;
+mod conflicts;
 mod features;
 mod format;
 mod keys;

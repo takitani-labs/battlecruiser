@@ -124,6 +124,18 @@ pub struct Thread {
     pub worktree: Option<Worktree>,
     /// When the person closed it. Nothing runs in it since.
     pub closed: Option<Millis>,
+    /// Newest highlights of what this thread has done, newest first.
+    #[serde(default)]
+    pub highlights: Vec<Highlight>,
+    /// How many older highlights exist beyond `highlights`.
+    #[serde(default)]
+    pub highlights_more: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Highlight {
+    pub at: Millis,
+    pub text: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]

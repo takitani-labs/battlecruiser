@@ -82,6 +82,7 @@ pub const FILES: &[File] = &[
     file!("model.js", JS, false),
     file!("notify.js", JS, false),
     file!("rows.js", JS, false),
+    file!("voice.js", JS, false),
     file!("writing.js", JS, false),
 ];
 
@@ -159,7 +160,7 @@ mod tests {
         // What a phone that is paired loads.
         let files = FILES.iter().filter(|file| file.name != "pair.js");
         let all = files.map(size).sum::<usize>() + size(&APP);
-        assert!(all < 69_632, "{all}");
+        assert!(all < 76_800, "{all}");
     }
 
     #[test]

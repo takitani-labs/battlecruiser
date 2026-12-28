@@ -556,6 +556,7 @@ pub fn world(
         door: Door::new("off", 0, 0, 0),
         past: past::Past::default(),
         tabs: Default::default(),
+        voice: Default::default(),
         clients: HashMap::new(),
     };
     if bare {
@@ -714,6 +715,7 @@ pub fn world(
             ProjectId(project as i64 + 1),
             config(&world.accounts, account),
         );
+        let (highlights, highlights_more) = sample_highlights(id, since);
         let thread = Thread {
             id,
             project,
@@ -725,11 +727,62 @@ pub fn world(
             unseen,
             worktree,
             closed: None,
+            highlights,
+            highlights_more,
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows, agents);
     }
     world
+}
+
+fn sample_highlights(id: ThreadId, since: Millis) -> (Vec<Highlight>, u32) {
+    match id.0 {
+        1 => (
+            vec![
+                Highlight {
+                    at: since,
+                    text: "Added Retry-After date header parsing and 90s cap".into(),
+                },
+                Highlight {
+                    at: since - 12 * MINUTE,
+                    text: "Found 429 responses were skipped from the attempt counter".into(),
+                },
+                Highlight {
+                    at: since - 28 * MINUTE,
+                    text: "Reproduced infinite retry loop on /v2/bulk endpoint".into(),
+                },
+            ],
+            0,
+        ),
+        2 => (
+            vec![
+                Highlight {
+                    at: since,
+                    text: "Waiting for approval to run database migration on staging".into(),
+                },
+                Highlight {
+                    at: since - 18 * MINUTE,
+                    text: "Drafted index migration for slow tenant queries".into(),
+                },
+            ],
+            2,
+        ),
+        _ if id.0 <= 12 => (
+            vec![
+                Highlight {
+                    at: since,
+                    text: "Updated tests and verified green workspace build".into(),
+                },
+                Highlight {
+                    at: since - 15 * MINUTE,
+                    text: "Investigated failing edge case and patched handler".into(),
+                },
+            ],
+            0,
+        ),
+        _ => (vec![], 0),
+    }
 }
 
 fn write(

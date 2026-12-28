@@ -150,6 +150,21 @@ pub enum Call {
     /// `Tab`: read this page or its selection and keep a copy.
     KeepTab { id: String },
 
+    /// `Done` once the microphone of this computer is on. `Busy` while somebody else has it, and `NotFound` when there is
+    /// nothing that writes. Not for a phone.
+    Listen,
+    /// `Heard`, for who listens: what the person said until `StopListening`, or until the program stopped by itself, as
+    /// some do after a minute. `Gone` when it was dropped. Not for a phone.
+    Hear,
+    /// `Done`. What was said since `Listen` is written down, or dropped without `keep`. Not for a phone.
+    StopListening { keep: bool },
+    /// `Heard`: what somebody says in this recording, samples as `SAMPLE_RATE` says in base64.
+    WriteDown { samples: String },
+    /// `Dictation`. Not for a phone.
+    Dictation,
+    /// `Done`. It holds from the next recording on. Not for a phone.
+    DictateWith(Dictation),
+
     /// `Folder`: every folder inside `path`.
     ListFolder { path: String },
     /// `Recent`: where agents worked lately, and the repositories beside those, the latest first.
@@ -221,6 +236,13 @@ pub enum Reply {
     },
     /// The mark to put in the message for the copy on disk.
     Tab(String),
+    /// Never blank.
+    Heard(String),
+    /// `found` are those that are installed, the first choice first. `Scribe::Command` is not among them.
+    Dictation {
+        dictation: Dictation,
+        found: Vec<Scribe>,
+    },
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
@@ -259,7 +281,7 @@ pub enum ErrorCode {
 /// Complete lists, in no particular order.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Shell {
-    /// What the person turned off. Empty for a phone.
+    /// What the person turned off. A phone hears only of `Feature::Dictation`.
     pub off: BTreeSet<Feature>,
     /// Whether to suggest projects from sessions. None until the first choice.
     pub search: Option<bool>,

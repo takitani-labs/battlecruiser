@@ -268,6 +268,7 @@ impl Run {
         self.last = Some((turn.id, turn.account));
         self.row.returned = c.now;
         self.row.unseen = outcome != Outcome::Stopped;
+        c.brief_turn(self.row.id, turn.id, &outcome)?;
         turn.end = Some(End { at: c.now, outcome });
         self.change.turns.push(turn);
         self.begun = false;

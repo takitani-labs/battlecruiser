@@ -49,7 +49,7 @@ class Socket {
 		const [what, value] = typeof call.call === "string" ? [call.call] : Object.entries(call.call)[0];
 		calls.push([what, value]);
 		const reply = (result) => this.hear({ reply: { id: call.id, result } });
-		if (what === "watch") return reply({ Ok: { shell: { accounts: [account], projects: [project], threads } } });
+		if (what === "watch") return reply({ Ok: { shell: { accounts: [account], projects: [project], threads, off: [] } } });
 		if (what === "open") return reply({ Ok: { opened: { page: { turns: [], items: [], more: null }, live } } });
 		if (what === "draft") return reply({ Ok: { draft: { text: "", pictures: [], worktree: false } } });
 		if (what === "push") {

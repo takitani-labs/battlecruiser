@@ -5,6 +5,7 @@
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
 //!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--tabs N] [--tabs-take SECONDS]
+//!     [--mute]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -22,6 +23,8 @@
 //!
 //! Chrome lists 24 tabs or `--tabs N`, after `--tabs-take SECONDS`. The archive is slow and the blank tab has no text.
 //!
+//! The microphone always hears the same words. With `--mute` no program is there to write them down.
+//!
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
 //! `vim`, `flood`, which draws all the time until Ctrl+C, and `exit`.
 
@@ -35,6 +38,7 @@ mod pictures;
 mod sent;
 mod shells;
 mod tabs;
+mod voice;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_proto::*;
@@ -78,6 +82,7 @@ struct World {
     door: phones::Door,
     past: data::past::Past,
     tabs: tabs::Tabs,
+    voice: voice::Voice,
 }
 
 struct Client {
@@ -154,6 +159,7 @@ fn main() -> std::io::Result<()> {
         thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
     }
     world.hurry = has("--hurry");
+    world.voice.mute = has("--mute");
     let access = args.iter().skip_while(|a| *a != "--phone").nth(1);
     world.door = phones::Door::new(
         access.map_or("off", String::as_str),
@@ -244,6 +250,14 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                 id,
                 call: Call::Phone { call },
             } => phones::call(world, id, call),
+            ClientMsg::Call {
+                id,
+                call:
+                    call @ (Call::Listen
+                    | Call::Hear
+                    | Call::StopListening { .. }
+                    | Call::WriteDown { .. }),
+            } => voice::call(world, &send, id, call),
             ClientMsg::Call { id, call } => {
                 let (world, send) = (world.clone(), send.clone());
                 let pause = match &call {
@@ -462,6 +476,8 @@ impl World {
                     unseen: false,
                     worktree: worktree.then(|| changes::new(title, &known.path)),
                     closed: None,
+                    highlights: vec![],
+                    highlights_more: 0,
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
@@ -720,6 +736,15 @@ impl World {
             Call::Terminal { .. } => Err(error(ErrorCode::Gone, "There are no shells here.")),
             // It may be answered later, so it never comes here.
             Call::Phone { .. } => Err(not_found("phone")),
+            Call::Listen
+            | Call::Hear
+            | Call::StopListening { .. }
+            | Call::WriteDown { .. } => Err(not_found("microphone")),
+            Call::Dictation => Ok(self.voice.found()),
+            Call::DictateWith(dictation) => {
+                self.voice.choose(dictation);
+                Ok(Reply::Done)
+            }
             Call::Away { .. } => Ok(Reply::Done),
             Call::Push { call } => match call {
                 PushCall::Read => Ok(Reply::Push(Push {

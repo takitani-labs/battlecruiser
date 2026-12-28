@@ -51,6 +51,9 @@ pub(crate) struct Start {
     /// The account sets one effort for all models.
     #[serde(default)]
     pub sets_effort: bool,
+    /// One-shot helper session: do not save to disk and keep read-only.
+    #[serde(default)]
+    pub ephemeral: bool,
     pub config: Value,
 }
 
@@ -122,15 +125,25 @@ impl Wire {
     }
 
     fn open_thread(&mut self, cx: &mut Cx) {
-        // Codex runs everything without asking, except what it takes for dangerous: that it would refuse under "never",
-        // and with it every question from an MCP server.
-        let approvals = json!({"granular":{
-            "sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,
-            "mcp_elicitations":true
-        }});
-        let mut params = json!({
-            "cwd":self.cwd,"approvalPolicy":approvals,"sandbox":"danger-full-access","config":self.start.config
-        });
+        let mut params = if self.start.ephemeral {
+            json!({
+                "cwd":self.cwd,
+                "approvalPolicy":"never",
+                "sandbox":"read-only",
+                "ephemeral":true,
+                "config":self.start.config
+            })
+        } else {
+            // Codex runs everything without asking, except what it takes for dangerous: that it would refuse under "never",
+            // and with it every question from an MCP server.
+            let approvals = json!({"granular":{
+                "sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":false,
+                "mcp_elicitations":true
+            }});
+            json!({
+                "cwd":self.cwd,"approvalPolicy":approvals,"sandbox":"danger-full-access","config":self.start.config
+            })
+        };
         if let Some(model) = &self.start.model {
             params["model"] = model.as_str().into();
         }
@@ -148,8 +161,10 @@ impl Wire {
                 "thread/resume"
             }
         } else {
-            // Another account can only go on with a conversation that is kept this way.
-            params["historyMode"] = "legacy".into();
+            if !self.start.ephemeral {
+                // Another account can only go on with a conversation that is kept this way.
+                params["historyMode"] = "legacy".into();
+            }
             "thread/start"
         };
         self.rpc.ask(Sent::Thread, method, params, cx);

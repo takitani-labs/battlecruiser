@@ -70,8 +70,14 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Composer",
             ),
             Phone => ("phone", "ctrl-shift-p", "key Ctrl+Shift+P", "group Phone"),
+            Dictation => (
+                "microphone",
+                "ctrl-shift-h",
+                "key Ctrl+Shift+H",
+                "group Dictation",
+            ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            HidePrivateTabs => continue,
+            HidePrivateTabs | AutoName | Highlights => continue,
         };
         let (app, cx) = open(cx);
         match feature {
@@ -124,6 +130,8 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 Phone => assert_eq!(place(cx, "phones").is_some(), on),
                 Continue => assert_eq!(place(cx, "sessions dialog").is_some(), on),
                 BrowserTabs => assert_eq!(place(cx, "Chrome tabs").is_some(), on),
+                // This one opens nothing.
+                Dictation => {}
                 _ => assert_eq!(place(cx, "panel").is_some(), on, "{chord}"),
             }
             if on {
@@ -156,7 +164,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(1200.)));
+    cx.simulate_resize(size(px(WIDE), px(1500.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -177,9 +185,18 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
                 "feature Chrome tabs",
                 ["Chrome tabs false", "Chrome tabs true"],
             ),
+            Dictation => ("feature Dictation", ["Dictation false", "Dictation true"]),
             HidePrivateTabs => (
                 "feature Hide private tabs",
                 ["Hide private tabs false", "Hide private tabs true"],
+            ),
+            AutoName => (
+                "feature Auto-name threads",
+                ["Auto-name threads false", "Auto-name threads true"],
+            ),
+            Highlights => (
+                "feature Session highlights",
+                ["Session highlights false", "Session highlights true"],
             ),
         };
         for on in [false, true] {
@@ -230,13 +247,16 @@ fn a_saved_tab_waits_for_the_snapshot_and_stays_closed_when_off(cx: &mut TestApp
         key(cx, "ctrl-shift-g ctrl-shift-p ctrl-shift-i");
         assert!(!app.dialog(cx) && app.tab(cx).is_none());
         assert!(cx.debug_bounds("phone").is_none());
+        assert!(cx.debug_bounds("microphone").is_none());
         assert!(cx.debug_bounds("show Pictures").is_none());
         key(cx, "ctrl-/");
         for name in [
             "group Phone",
             "group All pictures",
             "group Chrome tabs",
+            "group Dictation",
             "key Ctrl+Shift+G",
+            "key Ctrl+Shift+H",
             "key Ctrl+Shift+P",
             "key Ctrl+Shift+I",
         ] {
@@ -523,6 +543,9 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     key(cx, "ctrl-,");
     focused(cx, context::FEATURES);
     key(cx, "ctrl-,");
+    focused(cx, context::SCRIBES);
+    assert_eq!(app.call().1, Call::Dictation);
+    key(cx, "ctrl-,");
     focused(cx, "Input");
     assert_eq!(app.call().1, Call::LookForAccounts);
     assert!(cx.debug_bounds("account row 2").is_none());
@@ -569,9 +592,9 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             ("up", "feature Subagents"),
             ("down down", "feature Terminal"),
             ("home", "feature Subagents"),
-            ("end", "feature Hide private tabs"),
-            ("up", "feature Chrome tabs"),
-            ("tab", "feature Hide private tabs"),
+            ("end", "feature Session highlights"),
+            ("up", "feature Auto-name threads"),
+            ("tab", "feature Session highlights"),
         ] {
             key(cx, keys);
             focused(cx, context::FEATURES);
@@ -588,14 +611,14 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
         assert_eq!(
             call,
             Call::Switch {
-                feature: HidePrivateTabs,
+                feature: Highlights,
                 on: false,
                 stop: false
             }
         );
         refused(&app, id, cx);
         fits(cx);
-        in_sight("feature Hide private tabs", cx);
+        in_sight("feature Session highlights", cx);
         key(cx, "tab");
         focused(cx, context::BUTTON);
         key(cx, "shift-tab");
@@ -639,6 +662,7 @@ fn the_button_menu_keeps_the_focus_and_can_open_features(cx: &mut TestAppContext
     let (app, cx) = open(cx);
     for (button, feature) in [
         ("phone", Phone),
+        ("microphone", Dictation),
         ("show Pictures", Pictures),
         ("tab Pictures", Pictures),
     ] {
@@ -677,7 +701,7 @@ fn the_conversation_and_the_composer_work_with_every_switch_off(cx: &mut TestApp
     app.push(off(Feature::ALL), cx);
     key(
         cx,
-        "ctrl-shift-s ctrl-shift-b ctrl-shift-t ctrl-shift-d ctrl-shift-f ctrl-shift-g ctrl-shift-o ctrl-shift-p ctrl-shift-w",
+        "ctrl-shift-s ctrl-shift-b ctrl-shift-t ctrl-shift-d ctrl-shift-f ctrl-shift-g ctrl-shift-o ctrl-shift-p ctrl-shift-w ctrl-shift-h",
     );
     assert!(!app.dialog(cx) && app.tab(cx).is_none());
     key(cx, "ctrl-/");
@@ -687,6 +711,7 @@ fn the_conversation_and_the_composer_work_with_every_switch_off(cx: &mut TestApp
         "Changes",
         "Terminal",
         "All pictures",
+        "Dictation",
         "Chrome tabs",
     ] {
         assert!(place(cx, format!("group {group}")).is_none());
@@ -760,6 +785,9 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
             "section" | "close" => {
                 if leave == "close" {
                     key(cx, "escape");
+                } else {
+                    key(cx, "ctrl-,");
+                    assert_eq!(app.call().1, Call::Dictation);
                 }
                 key(cx, "ctrl-, ctrl-,");
                 assert_eq!(app.call().1, Call::LookForAccounts);

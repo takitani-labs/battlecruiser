@@ -124,8 +124,10 @@ fn the_page_says_what_the_window_says() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     serde_json::to_writer(&mut file, &vectors).unwrap();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tests = ["vectors", "hostile", "writing", "page", "notify", "worker"]
-        .map(|name| here.join(format!("tests/phone/{name}.test.mjs")));
+    let tests = [
+        "vectors", "hostile", "writing", "page", "notify", "voice", "worker",
+    ]
+    .map(|name| here.join(format!("tests/phone/{name}.test.mjs")));
     let out = Command::new("node")
         .args(["--test", "--test-force-exit"])
         .args(tests)

@@ -168,6 +168,8 @@ fn a_session_becomes_a_thread_with_the_times_that_it_had() {
         unseen: false,
         worktree: None,
         closed: None,
+        highlights: vec![],
+        highlights_more: 0,
     };
     assert_eq!(shell.threads, [row]);
     assert_eq!(shell.projects[0].config, Some(config(A)));

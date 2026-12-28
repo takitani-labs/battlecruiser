@@ -9,8 +9,13 @@ use std::{env, fs};
 
 fn main() -> Result<()> {
     let program = PathBuf::from(env::args_os().next().context("started without a name")?);
-    let name = fs::read_to_string(program.with_extension("fixture"))?;
     let cwd = env::current_dir()?;
+    if cwd.ends_with(Path::new("scratch").join("brief"))
+        && !program.with_extension("brief_fixture").is_file()
+    {
+        return Ok(());
+    }
+    let name = fs::read_to_string(program.with_extension("fixture"))?;
     fs::write(
         program.with_extension("cwd"),
         cwd.to_str().context("invalid working directory")?,

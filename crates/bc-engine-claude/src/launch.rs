@@ -7,8 +7,8 @@ use crate::{
     tasks::Tasks,
 };
 use bc_engine::{
-    Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec, Telling, clean,
-    find_program, rows::Paths, sign_in, var,
+    BriefSpec, Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
+    Telling, clean, find_program, rows::Paths, sign_in, var,
 };
 use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
@@ -215,6 +215,72 @@ impl Engine for Claude {
             },
             protocol: Box::new(protocol),
         })
+    }
+
+    fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
+        let person = var(&spec.env, "HOME").map(Path::new);
+        let first = [".local/bin/claude"];
+        let program = find_program("claude", "BATTLECRUISER_CLAUDE", &first, &spec.env)?;
+        let default = person.is_some_and(|p| spec.home == p.join(".claude"));
+        let protocol = Wire::new(
+            Paths {
+                cwd: spec.cwd.clone(),
+                person: person.map(Path::to_owned),
+            },
+            Tasks::new(&spec.env),
+            if default {
+                "env -u CLAUDE_CONFIG_DIR claude auth login".into()
+            } else {
+                sign_in("CLAUDE_CONFIG_DIR", &spec.home, person, "claude auth login")
+            },
+            HashMap::new(),
+        );
+        let args: Vec<OsString> = [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--mcp-config",
+            r#"{"mcpServers":{}}"#,
+            "--model",
+            "haiku",
+            "--settings",
+            r#"{"ultracode":false}"#,
+        ]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+        let own = [
+            "CLAUDE",
+            "ANTHROPIC",
+            "DISABLE_UPDATES",
+            "DISABLE_INSTALLATION_CHECKS",
+        ];
+        let mut env = clean(spec.env, &own);
+        if !default {
+            env.push(("CLAUDE_CONFIG_DIR".into(), spec.home.into_os_string()));
+        }
+        env.extend([
+            ("CLAUDE_CODE_ENTRYPOINT".into(), "battlecruiser".into()),
+            ("DISABLE_UPDATES".into(), "1".into()),
+            ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
+            ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
+        ]);
+        Ok(Some(Session {
+            launch: Launch {
+                program,
+                args,
+                cwd: spec.cwd,
+                env,
+            },
+            protocol: Box::new(protocol),
+        }))
     }
 }
 

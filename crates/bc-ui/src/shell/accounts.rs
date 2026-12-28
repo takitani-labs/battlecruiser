@@ -1,4 +1,5 @@
 use super::*;
+use crate::conflicts::{self, Conflict};
 use crate::format::{count, counted, short_path};
 use crate::names;
 use crate::rank::{fold, has_words};
@@ -29,6 +30,8 @@ pub(super) struct Accounts {
     scroll: UniformListScrollHandle,
     error: Option<String>,
     saving: Option<Task<()>>,
+    conflicts: Vec<Conflict>,
+    _checking: Option<Task<()>>,
     pub(super) first_saved: bool,
     _events: [Subscription; 2],
 }
@@ -75,6 +78,18 @@ impl Accounts {
             StoreEvent::Recent | StoreEvent::Link => cx.notify(),
             _ => {}
         });
+        let first = store.read(cx).search().is_none();
+        let checking = first.then(|| {
+            let off = conflicts::off_features(store.read(cx));
+            let task = conflicts::detect_for(off, cx);
+            cx.spawn(async move |this, cx| {
+                let found = task.await;
+                let _ = this.update(cx, |s, cx| {
+                    s.conflicts = found;
+                    cx.notify();
+                });
+            })
+        });
         let mut view = Self {
             store,
             changed: HashMap::new(),
@@ -86,6 +101,8 @@ impl Accounts {
             scroll: UniformListScrollHandle::new(),
             error: None,
             saving: None,
+            conflicts: vec![],
+            _checking: checking,
             first_saved: false,
             _events: [typing, news],
         };
@@ -534,6 +551,11 @@ impl Render for Accounts {
                 }
             })
             .child(search)
+            .children({
+                let off = conflicts::off_features(self.store.read(cx));
+                let active = conflicts::filter_active(&self.conflicts, &off);
+                conflicts::banner(&active, Some(4), cx)
+            })
             .child(save)
     }
 }

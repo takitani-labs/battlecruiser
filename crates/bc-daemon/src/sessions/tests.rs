@@ -282,13 +282,16 @@ fn what_does_not_fit_on_the_disk_or_says_nothing_is_refused_before_anything_is_w
 #[test]
 fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     let folder = tempfile::tempdir().unwrap();
+    let scratch = folder.path().join("scratch");
     let engines = engines(folder.path());
     let listed = |accounts: &[Account], taken: &[&str]| -> Vec<_> {
         let taken = taken
             .iter()
             .map(|id| ("old".into(), id.to_string()))
             .collect();
-        let list = list(&engines, accounts, &taken, &[]).sessions.into_iter();
+        let list = list(&engines, accounts, &taken, &[], &scratch)
+            .sessions
+            .into_iter();
         list.map(|session| (session.id, session.blocked)).collect()
     };
     let found = |id: &str, blocked| (id.to_owned(), blocked);

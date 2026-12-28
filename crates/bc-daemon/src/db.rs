@@ -1,4 +1,5 @@
 mod albums;
+mod highlights;
 mod outputs;
 mod page;
 mod sent;
@@ -7,6 +8,7 @@ mod worktree;
 
 pub(crate) use albums::*;
 use bc_proto::*;
+pub(crate) use highlights::*;
 pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
@@ -35,6 +37,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/ultracode.sql"),
     include_str!("db/features.sql"),
     include_str!("db/push.sql"),
+    include_str!("db/highlights.sql"),
+    include_str!("db/dictation.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -149,6 +153,7 @@ pub fn migrate(db: &mut Connection, from: usize, to: usize) -> Result<()> {
 /// Deletes the conversations that did not arrive whole, or only that of one thread.
 pub fn drop_half(db: &Connection, thread: Option<ThreadId>) -> Result<()> {
     for of in [
+        "highlights WHERE thread",
         "items WHERE thread",
         "turns WHERE thread",
         "threads WHERE id",
@@ -216,6 +221,17 @@ pub fn off(db: &Connection) -> Result<BTreeSet<Feature>> {
         }
     }
     Ok(off)
+}
+
+pub fn dictation(db: &Connection) -> Result<Dictation> {
+    db.query_row("SELECT scribe, command FROM setup", [], |row| {
+        // A newer build can know more programs and still have the same tables.
+        let scribe: Option<String> = row.get(0)?;
+        Ok(Dictation {
+            scribe: scribe.and_then(|name| serde_json::from_str(&name).ok()),
+            command: row.get(1)?,
+        })
+    })
 }
 
 pub fn search(db: &Connection) -> Result<Option<bool>> {
@@ -299,21 +315,40 @@ fn row(r: &Row<'_>) -> Result<Thread> {
         unseen: r.get(9)?,
         worktree: worktree::shown(r, 10)?,
         closed: r.get(12)?,
+        highlights: vec![],
+        highlights_more: 0,
     })
 }
 
 const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
-    db.prepare_cached(&format!("{ROWS} WHERE NOT arriving"))?
+    let mut rows: Vec<Thread> = db
+        .prepare_cached(&format!("{ROWS} WHERE NOT arriving"))?
         .query_map([], row)?
-        .collect()
+        .collect::<Result<_>>()?;
+    let mut by_thread = all_highlights(db)?;
+    for t in &mut rows {
+        if let Some((list, more)) = by_thread.remove(&t.id) {
+            t.highlights = list;
+            t.highlights_more = more;
+        }
+    }
+    Ok(rows)
 }
 
 pub fn thread(db: &Connection, id: ThreadId) -> Result<Option<Thread>> {
-    db.prepare_cached(&format!("{ROWS} WHERE id=?"))?
+    let Some(mut t) = db
+        .prepare_cached(&format!("{ROWS} WHERE id=?"))?
         .query_row([id.0], row)
-        .optional()
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let (list, more) = highlights(db, id)?;
+    t.highlights = list;
+    t.highlights_more = more;
+    Ok(Some(t))
 }
 
 pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {

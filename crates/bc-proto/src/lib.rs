@@ -4,6 +4,7 @@
 
 mod album;
 mod call;
+mod dictation;
 mod feature;
 pub mod home;
 mod model;
@@ -18,6 +19,7 @@ mod worktree;
 
 pub use album::*;
 pub use call::*;
+pub use dictation::*;
 pub use feature::*;
 pub use model::*;
 pub use output::*;
@@ -32,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 18;
+pub const PROTO: u32 = 20;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -90,7 +92,7 @@ pub enum ServerMsg {
     // After `Call::Watch`, whole rows that replace the one with the same id.
     Account(Account),
     Search(bool),
-    /// The whole set, only for windows.
+    /// The whole set. A phone hears only of `Feature::Dictation`.
     Off(BTreeSet<Feature>),
     Project(Project),
     ProjectGone(ProjectId),

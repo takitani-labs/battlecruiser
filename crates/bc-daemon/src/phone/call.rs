@@ -14,6 +14,7 @@ pub fn may(call: &Call) -> bool {
         | Call::TakeBack { .. }
         | Call::Answer { .. }
         | Call::Seen { .. }
+        | Call::WriteDown { .. }
         | Call::Push { .. } => true,
         Call::Stop { force, .. } => !force,
         Call::Draft { place } | Call::SaveDraft { place, .. } => matches!(place, Place::Thread(_)),

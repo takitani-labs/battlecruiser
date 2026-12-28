@@ -168,7 +168,8 @@ pub(super) struct StatusLine {
     field: Entity<InputState>,
     card: FocusHandle,
     line: Line,
-    pub tiles: bool,
+    /// Escape is for something in the composer first.
+    pub taken: bool,
     clock: Clock,
 }
 
@@ -181,7 +182,7 @@ impl StatusLine {
             card,
             clock: Clock::default(),
             line: Line::Idle,
-            tiles: false,
+            taken: false,
         }
     }
 
@@ -208,7 +209,7 @@ impl Render for StatusLine {
         let waiting = matches!(self.line, Line::Waiting(..));
         // Whoever reads the field is drawn again with its caret, and a question shows no Esc.
         let empty = !waiting
-            && !self.tiles
+            && !self.taken
             && self.field.focus_handle(cx).is_focused(window)
             && self.field.read(cx).text().len() == 0;
         let p = cx.palette();

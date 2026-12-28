@@ -899,7 +899,7 @@ fn remove_from(row: &'static str, cx: &mut VisualTestContext) {
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
-    key(cx, "down down enter");
+    key(cx, "down down down enter");
 }
 
 #[gpui::test]

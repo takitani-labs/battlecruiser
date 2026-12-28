@@ -33,6 +33,7 @@ pub fn list(
     accounts: &[Account],
     taken: &HashSet<Which>,
     unused: &[String],
+    scratch: &Path,
 ) -> Sessions {
     let far = mounts().into_iter().filter(|m| m.far);
     let far: Vec<_> = far.map(|m| m.path).collect();
@@ -65,6 +66,9 @@ pub fn list(
                 continue;
             }
             let folder = past.folder.unwrap_or_default();
+            if crate::brief::is_brief_dir(&folder, scratch) {
+                continue;
+            }
             let blocked = if !is_there(&folder) {
                 Some(Blocked::NoFolder)
             } else if !past.homes.iter().any(can) {

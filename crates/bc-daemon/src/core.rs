@@ -1,4 +1,5 @@
 mod albums;
+mod brief;
 mod calls;
 mod features;
 mod handover;
@@ -15,12 +16,14 @@ mod tests;
 mod worktree;
 
 use crate::browser::Wish;
+use crate::dictation;
 use crate::files::Wanted;
 use crate::output::Tail;
 use crate::worktree::{Head, Job, Worktree};
 use crate::{agent, db, output};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
+pub use brief::{BriefJob, BriefResult};
 pub use handover::Kept;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -65,6 +68,13 @@ pub enum Input {
     Read(ItemId, Option<Tail>),
     /// Of the session that somebody continues.
     Past(past::Which, past::News),
+    /// Answer from an auto-naming or highlight helper run.
+    Briefed {
+        thread: ThreadId,
+        turn: Option<TurnId>,
+        stage: u8,
+        result: BriefResult,
+    },
     Tick,
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
@@ -114,6 +124,9 @@ pub enum Out {
     Recent(Token, Homes),
     SignIn(Token, Account),
     Browser(Token, Wish),
+    Dictate(Token, dictation::Wish),
+    /// Whoever listens stops, and what was said is gone.
+    LeaveMicrophone,
     LeaveBrowser,
     /// Of these accounts, without those that threads have.
     Sessions(Token, Vec<Account>, HashSet<past::Which>, Vec<String>),
@@ -160,6 +173,8 @@ pub enum Out {
     ),
     Paired(oneshot::Sender<phones::Paired>, phones::Paired),
     Scan(Homes),
+    Brief(BriefJob),
+    StopBriefs,
     CheckBuild,
     Stopping,
     HandingOver,
@@ -338,7 +353,8 @@ impl Core {
             | Input::Exit(t, _)
             | Input::Head(t, ..)
             | Input::Looked(t, ..)
-            | Input::Removed(t, ..) => Some(*t),
+            | Input::Removed(t, ..)
+            | Input::Briefed { thread: t, .. } => Some(*t),
             Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
                 self.next.checked_add(1).map(ThreadId)
             }
@@ -420,6 +436,12 @@ impl Core {
             Input::Phone(news) => self.at_door(news)?,
             Input::PushDead(phone, address) => self.push_dead(phone, &address)?,
             Input::Past(session, news) => self.news(session, news)?,
+            Input::Briefed {
+                thread,
+                turn,
+                stage,
+                result,
+            } if !self.stopping => self.briefed(thread, turn, stage, result)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
             Input::SignedIn(token, result) => {

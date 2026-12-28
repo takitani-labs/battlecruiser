@@ -67,11 +67,17 @@ impl Shell {
             })
             .children(thread.map(|t| {
                 div()
+                    .id("header-title")
                     .debug_selector(|| "title".into())
                     .cut()
                     .t14()
                     .bold()
                     .child(t.title.clone())
+                    .on_click(move |event, window, cx| {
+                        if event.click_count() == 2 {
+                            window.dispatch_action(Box::new(keys::RenameThread(Some(id))), cx);
+                        }
+                    })
             }))
             .children(worktree.map(|worktree| {
                 let name = SharedString::from(branch(worktree).to_owned());
