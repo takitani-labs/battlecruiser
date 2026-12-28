@@ -1,3 +1,4 @@
+mod finding;
 mod opening;
 mod pictures;
 mod printing;
@@ -13,7 +14,7 @@ use gpui::{
     AppContext as _, Modifiers, MouseDownEvent, Point, ScrollDelta, ScrollWheelEvent,
     TestAppContext, VisualTestContext, point, size,
 };
-use gpui_component::theme::ThemeMode;
+use gpui_component::{Root, theme::ThemeMode};
 use smol::channel::Receiver;
 
 const THREAD: ThreadId = ThreadId(1);
@@ -165,10 +166,14 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
         store
     });
     let sent = sent.unwrap();
-    let (view, cx) = cx.add_window_view(|window, cx| {
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
         let previews = cx.new(|cx| Previews::new(store.clone(), crate::previews::FEW, window, cx));
-        Transcript::new(store.clone(), previews, window, cx)
+        let new = cx.new(|cx| Transcript::new(store.clone(), previews, window, cx));
+        view = Some(new.clone());
+        Root::new(new, window, cx).bordered(false)
     });
+    let view = view.unwrap();
     cx.simulate_resize(size(px(900.), px(400.)));
     let open = store.update(cx, |s, cx| s.conversation(THREAD, cx));
     view.update_in(cx, |v, window, cx| {

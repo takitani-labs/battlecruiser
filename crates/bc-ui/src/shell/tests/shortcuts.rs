@@ -38,6 +38,9 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Go to the next thread that needs you", &NextNeedsYou);
     check("Rename thread", &RenameThread);
     check("Close thread, but not from a shell", &CloseThread(None));
+    check("Find in the conversation, but not from a shell", &Find);
+    check("Next match", &Down);
+    check("Previous match", &Up);
     check("Choose an account", &PickAccount);
     check("Choose a model", &PickModel);
     check("Choose effort", &PickEffort);

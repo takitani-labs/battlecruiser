@@ -1,5 +1,6 @@
 use super::body::{Body, is_tail};
 use super::document::{Checkpoint, Document};
+use super::find::Place;
 use super::rows::{Key, Kind, PartId, Row, markdown_rows, missing, thinking_detail};
 use super::subagents::agent;
 use super::{Transcript, now};
@@ -264,6 +265,7 @@ impl Transcript {
         tail: Document,
         cx: &Context<Self>,
     ) {
+        self.look_at([id.into()]);
         let doc = self.model.documents.entry(id).or_default();
         let old = doc.rows.len();
         doc.replace(start, tail);
@@ -327,7 +329,7 @@ impl Transcript {
         self.model.sessions.clone_from(&data.live.sessions);
         let rows = self.model.page(page, turns, items, now());
         let mut rows = self.with_subagents(rows, cx);
-        self.model.pending(data, &mut rows);
+        self.model.pending(data, false, &mut rows);
         if start == 0
             && let Some(why) = open.missing()
         {
@@ -361,6 +363,12 @@ impl Transcript {
         {
             self.cursor = None;
         }
+        let mut places = vec![];
+        if self.find.is_some() {
+            places.extend(old.iter().chain(new).filter_map(|row| Place::of(row.key)));
+            places.dedup();
+        }
+        let first = self.rows.first().map(|row| row.key);
         let offset = range.start + pre;
         let mut before = 0;
         let mut after = 0;
@@ -398,6 +406,13 @@ impl Transcript {
             offset..offset + old.len(),
             next.into_iter().skip(pre).take(len),
         );
+        if self.find.is_some() {
+            self.look_at(places);
+            // Nothing makes room for the bar in it any more.
+            if let Some(ix) = first.and_then(|key| self.index(key)).filter(|ix| *ix > 0) {
+                self.list.remeasure_items(ix..ix + 1);
+            }
+        }
     }
 
     pub(super) fn fetch(&mut self, id: ItemId, retry: bool, cx: &mut Context<Self>) {

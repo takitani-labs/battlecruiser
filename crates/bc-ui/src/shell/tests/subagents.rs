@@ -1029,3 +1029,27 @@ fn a_file_that_one_names_opens_beside_the_thread(cx: &mut TestAppContext) {
     };
     assert!(app.asked().contains(&asked));
 }
+
+#[gpui::test]
+fn ctrl_f_filters_the_list_and_finds_in_an_open_one(cx: &mut TestAppContext) {
+    let nested = agent(700, 500, Status::Done);
+    let all = [agent(500, 0, Status::Running), nested.clone()];
+    let (app, cx) = open(cx, WIDE, &all);
+    key(cx, &format!("{KEY} ctrl-f"));
+    focused(cx, "Input");
+    assert!(place(cx, "find").is_none());
+    key(cx, "enter");
+    app.give(500, inside(500, Some(&nested)), cx);
+    key(cx, "ctrl-f l e t t e r");
+    focused(cx, context::FIND);
+    // The name of the one that it started, as its row has it.
+    assert!(place(cx, "found 1 of 1").is_some());
+    let mut named = nested;
+    named.title = "Letter to a letter".into();
+    app.news(vec![named], vec![], cx);
+    assert!(place(cx, "found 1 of 2").is_some());
+    key(cx, "escape");
+    assert!(place(cx, "find").is_none());
+    focused(cx, context::PANEL);
+    focused(cx, context::TRANSCRIPT);
+}

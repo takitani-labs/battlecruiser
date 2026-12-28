@@ -181,7 +181,7 @@ fn escape_does_not_lead_to_a_question_that_nobody_saw(cx: &mut TestAppContext) {
     }
 }
 
-const WHY: &str = "Esc led out of the tab. Ctrl+. stops.";
+const WHY: &str = "That Esc stopped nothing. Ctrl+. stops.";
 
 #[gpui::test]
 fn escapes_out_of_a_tab_stop_no_turn(cx: &mut TestAppContext) {

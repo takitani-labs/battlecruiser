@@ -21,7 +21,10 @@ impl Transcript {
         cx: &mut Context<Self>,
     ) {
         let changed = cx.subscribe(thread, |this, _, event, cx| match event {
-            ConversationEvent::Subagents(news) => this.subagents_changed(news, cx),
+            ConversationEvent::Subagents(news) => {
+                this.subagents_changed(news, cx);
+                this.look_again(event, cx);
+            }
             ConversationEvent::Reset => this.rebuild(cx),
             _ => {}
         });
@@ -42,6 +45,7 @@ impl Transcript {
     /// Out of sight nothing is asked or computed for it. It keeps its rows.
     pub fn let_go(&mut self, cx: &mut Context<Self>) {
         self.rest(cx);
+        self.forget_find(cx);
         self.open = None;
         self.within = None;
         self.printing.clear();
@@ -58,6 +62,7 @@ impl Transcript {
     fn heard(&mut self, event: &ConversationEvent, cx: &mut Context<Self>) {
         if !self.returning {
             self.changed(event, cx);
+            self.look_again(event, cx);
             return self.seek(cx);
         }
         if self.behind(cx) {

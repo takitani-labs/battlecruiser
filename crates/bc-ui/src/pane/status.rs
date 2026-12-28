@@ -228,7 +228,7 @@ impl Render for StatusLine {
         let stop = self.line.stop(now, empty && leaving.is_none());
         let text = match stop {
             Some((_, Some(key), _)) if empty && leaving == Some(Leaving::Nothing) => {
-                format!("Esc led out of the tab. {key} stops.")
+                format!("That Esc stopped nothing. {key} stops.")
             }
             _ => self.line.text(now),
         };

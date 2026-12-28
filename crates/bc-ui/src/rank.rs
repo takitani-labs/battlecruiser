@@ -1,14 +1,17 @@
-//! Finding a name in a list by typing some of it. Case and accents do not matter.
+//! Finding a name in a list by typing some of it, and words in a text. Case and accents do not matter.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
 /// What to compare. Fold a list once, not at every key press.
 pub fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
+    text.chars().flat_map(letters).collect()
+}
+
+fn letters(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase()
         .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .map(plain)
-        .collect()
 }
 
 fn plain(c: char) -> char {
@@ -64,6 +67,48 @@ pub fn rank(query: &str, names: &[String]) -> Vec<usize> {
 /// Both the words and the text come from `fold`.
 pub fn has_words(words: &[&str], text: &str) -> bool {
     words.iter().all(|word| text.contains(*word))
+}
+
+/// What to find in a text. A line can end where a space was typed.
+#[derive(Debug, PartialEq)]
+pub struct Needle(String);
+
+impl Needle {
+    /// `None` when there is nothing to find.
+    pub fn new(typed: &str) -> Option<Self> {
+        let folded = fold(typed).replace(char::is_whitespace, " ");
+        (!folded.trim().is_empty()).then_some(Self(folded))
+    }
+
+    /// The bytes of each match.
+    pub fn find(&self, text: &str) -> Vec<Range<usize>> {
+        if text.is_ascii() {
+            let mut plain = text.to_ascii_lowercase();
+            if plain.contains(['\n', '\t', '\r']) {
+                plain = plain.replace(char::is_whitespace, " ");
+            }
+            let found = plain.match_indices(&self.0);
+            return found.map(|(at, m)| at..at + m.len()).collect();
+        }
+        let mut plain = String::with_capacity(text.len());
+        // The place in `text` of each byte of `plain`.
+        let mut places = Vec::with_capacity(text.len());
+        for (at, c) in text.char_indices() {
+            for c in letters(c) {
+                plain.push(if c.is_whitespace() { ' ' } else { c });
+                places.resize(plain.len(), at);
+            }
+        }
+        let found = plain.match_indices(&self.0);
+        let found = found.filter_map(|(at, m)| {
+            let end = at + m.len();
+            let last = *places.get(end.checked_sub(1)?)?;
+            // An accent can follow its letter as a character of its own.
+            let next = places[end..].iter().find(|place| **place != last);
+            Some(*places.get(at)?..next.copied().unwrap_or(text.len()))
+        });
+        found.collect()
+    }
 }
 
 /// The order people expect of names with numbers in them: `v2` before `v10`. Both come from `fold`.
@@ -149,6 +194,28 @@ mod tests {
             &["retry", "orbit"],
             &fold("Fix the retry loop importer")
         ));
+    }
+
+    #[test]
+    fn words_are_found_as_somebody_types_them() {
+        let find = |typed: &str, text: &str| -> Vec<String> {
+            let found = Needle::new(typed).unwrap().find(text);
+            found.into_iter().map(|r| text[r].to_string()).collect()
+        };
+        assert_eq!(find("LOG", "log Logger, catalogue"), ["log", "Log", "log"]);
+        assert_eq!(find("acao", "Ação, AÇÃO"), ["Ação", "AÇÃO"]);
+        assert_eq!(find("ação", "acao"), ["acao"]);
+        let apart = "a licitac\u{327}a\u{303}o\u{301} x";
+        assert_eq!(find("licitacao", apart), ["licitac\u{327}a\u{303}o\u{301}"]);
+        assert_eq!(find("two words", "Two\nwords, two\u{a0}words").len(), 2);
+        assert_eq!(find("two words", "Two\nwords é").len(), 1);
+        assert_eq!(find("界", "a界界b"), ["界", "界"]);
+        // One letter can be two when it is small.
+        assert_eq!(find("i", "İx"), ["İ"]);
+        assert_eq!(find("aa", "aaaa").len(), 2);
+        assert_eq!(find("no", ""), [""; 0]);
+        assert_eq!(Needle::new(" \n"), None);
+        assert_eq!(Needle::new(""), None);
     }
 
     #[test]

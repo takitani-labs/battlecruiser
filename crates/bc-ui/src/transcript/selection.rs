@@ -61,6 +61,16 @@ impl Frame {
         .inset_0()
     }
 
+    /// How far down this place of a row was drawn, and the height of its line.
+    pub fn line(&self, key: Key, at: usize) -> Option<(Pixels, Pixels)> {
+        let hits = self.hits.borrow();
+        let has =
+            |hit: &&Hit| hit.key == key && (hit.base..=hit.base + hit.layout.len()).contains(&at);
+        let hit = hits.iter().find(has)?;
+        let place = hit.layout.position_for_index(at - hit.base)?;
+        Some((place.y, hit.layout.line_height()))
+    }
+
     fn hit(&self, point: Point<Pixels>, drag: bool) -> Option<Anchor> {
         let hits = self.hits.borrow();
         let hit = hits.iter().min_by_key(|hit| {

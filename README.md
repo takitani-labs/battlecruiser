@@ -31,6 +31,8 @@ The first window asks which accounts to use and whether to suggest projects from
 
 Ctrl+W or a right-click in the list closes a thread, which ends its agent and its shell. If something still runs in it, the window asks first. Nothing is deleted: "closed threads" below the list shows them, the filter finds them, and Reopen or a new message brings one back.
 
+Ctrl+F finds words in the open conversation, also in what is folded or was not loaded yet. In the panel it does the same for the subagent or the file that is open there. What a command printed is searched only while its row is open. In a shell, Ctrl+F belongs to the program that runs there.
+
 Closing the window leaves the agents running. The next one shows the same thread and the same panel. After the computer was off, a terminal that somebody used shows what was in it, and a new shell starts below that. For this the last 5,000 lines of each terminal are kept in `screens` in the data directory, readable only by you. Ending a shell with `exit` deletes them.
 
 To stop the daemon, close all windows before running `battlecruiserd stop`, or they start it again. Use `battlecruiserd stop --if-idle` to leave active work alone.

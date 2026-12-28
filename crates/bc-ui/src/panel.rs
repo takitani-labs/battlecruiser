@@ -111,6 +111,9 @@ pub trait View: Render + Focusable {
     fn copy_selected(&mut self, _: &mut Window, _: &mut Context<Self>) -> bool {
         false
     }
+
+    /// Somebody who is in it wants to find something.
+    fn find(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 }
 
 pub fn make<V: View>(
@@ -129,6 +132,7 @@ pub trait Made {
     fn shown(&self, shown: bool, window: &mut Window, cx: &mut App);
     fn opened(&self, window: &mut Window, cx: &mut App);
     fn copy_selected(&self, window: &mut Window, cx: &mut App) -> bool;
+    fn find(&self, window: &mut Window, cx: &mut App);
 }
 
 impl<V: View> Made for Entity<V> {
@@ -150,6 +154,9 @@ impl<V: View> Made for Entity<V> {
     }
     fn copy_selected(&self, window: &mut Window, cx: &mut App) -> bool {
         self.update(cx, |view, cx| view.copy_selected(window, cx))
+    }
+    fn find(&self, window: &mut Window, cx: &mut App) {
+        self.update(cx, |view, cx| view.find(window, cx));
     }
 }
 

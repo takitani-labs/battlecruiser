@@ -28,7 +28,7 @@ impl Model {
                 },
             });
         }
-        let told = items.iter().any(|i| !notice(i));
+        let all = items;
         let mut items: Vec<_> = items.iter().filter(|i| !empty(i)).collect();
         let before = items.iter().take_while(|i| notice(i) || message(i)).count();
         if !turn.by_agent && items[..before].iter().any(|i| message(i)) {
@@ -152,69 +152,79 @@ impl Model {
                     },
                 });
             }
-            if let Outcome::Failed(failure) = &end.outcome {
-                let [agent, name] = self.who(turn.account);
-                let mut others = (self.sessions.iter()).filter(|id| Some(**id) != turn.account);
-                let had = others.find(|id| self.agent(**id) == agent);
-                let had = had.map_or("Another account", |id| self.name(*id));
-                let sign_in = turn.account.and_then(|id| self.sign_ins.get(&id));
-                let sign_in = match sign_in {
-                    // It ran out again since.
-                    Some(SignIn::Done(at)) if *at < end.at => &SignIn::Here,
-                    other => other.unwrap_or(&SignIn::InTerminal),
+        }
+        self.failure(page, n, all, now, rows);
+    }
+
+    /// Why a turn failed, which is always in sight.
+    pub fn failure(&self, page: &Page, n: usize, items: &[Item], now: Millis, rows: &mut Vec<Row>) {
+        let turn = &page.turns[n];
+        let Some(end) = &turn.end else {
+            return;
+        };
+        let Outcome::Failed(failure) = &end.outcome else {
+            return;
+        };
+        let [agent, name] = self.who(turn.account);
+        let mut others = (self.sessions.iter()).filter(|id| Some(**id) != turn.account);
+        let had = others.find(|id| self.agent(**id) == agent);
+        let had = had.map_or("Another account", |id| self.name(*id));
+        let sign_in = turn.account.and_then(|id| self.sign_ins.get(&id));
+        let sign_in = match sign_in {
+            // It ran out again since.
+            Some(SignIn::Done(at)) if *at < end.at => &SignIn::Here,
+            other => other.unwrap_or(&SignIn::InTerminal),
+        };
+        let info = explain(
+            failure,
+            sign_in,
+            [agent, name, had],
+            (turn.at != 0 && end.at != 0).then(|| end.at.saturating_sub(turn.at)),
+            now,
+            n + 1 == page.turns.len(),
+            items.iter().any(|i| !notice(i)),
+        );
+        let refresh = match failure {
+            Failure::Limit {
+                until: Some(at), ..
+            } if *at > now => {
+                let remaining = at.saturating_sub(now);
+                let unit = match remaining {
+                    86_400_000.. => 3_600_000,
+                    3_600_000.. => 60_000,
+                    _ => 1_000,
                 };
-                let info = explain(
-                    failure,
-                    sign_in,
-                    [agent, name, had],
-                    (turn.at != 0 && end.at != 0).then(|| end.at.saturating_sub(turn.at)),
-                    now,
-                    n + 1 == page.turns.len(),
-                    told,
-                );
-                let refresh = match failure {
-                    Failure::Limit {
-                        until: Some(at), ..
-                    } if *at > now => {
-                        let remaining = at.saturating_sub(now);
-                        let unit = match remaining {
-                            86_400_000.. => 3_600_000,
-                            3_600_000.. => 60_000,
-                            _ => 1_000,
-                        };
-                        Some((now.saturating_add(remaining % unit + 1)).min(*at))
-                    }
-                    _ => None,
-                };
-                let title = info.title.len();
-                let mut full = format!("{}\n{}", info.title, info.text);
-                let mono = full.len() + 1;
-                if !info.detail.is_empty() {
-                    full.push('\n');
-                    full.push_str(&info.detail);
-                }
-                for (i, (r, continued)) in chunks(&full, 12).enumerate() {
-                    let last = r.end == full.len();
-                    rows.push(Row {
-                        key: Key::Failure(id, i),
-                        kind: Kind::Failure {
-                            title: title.saturating_sub(r.start).min(r.len()),
-                            mono: mono.saturating_sub(r.start).min(r.len()),
-                            text: full[r].into(),
-                            limit: info.limit,
-                            refresh,
-                            last,
-                            choose: info.choose && last,
-                            command: info.command.clone(),
-                            sign_in: turn
-                                .account
-                                .filter(|_| info.sign_in)
-                                .map(|id| (id, matches!(sign_in, SignIn::Waiting))),
-                            continued,
-                        },
-                    });
-                }
+                Some((now.saturating_add(remaining % unit + 1)).min(*at))
             }
+            _ => None,
+        };
+        let title = info.title.len();
+        let mut full = format!("{}\n{}", info.title, info.text);
+        let mono = full.len() + 1;
+        if !info.detail.is_empty() {
+            full.push('\n');
+            full.push_str(&info.detail);
+        }
+        for (i, (r, continued)) in chunks(&full, 12).enumerate() {
+            let last = r.end == full.len();
+            rows.push(Row {
+                key: Key::Failure(turn.id, i),
+                kind: Kind::Failure {
+                    title: title.saturating_sub(r.start).min(r.len()),
+                    mono: mono.saturating_sub(r.start).min(r.len()),
+                    text: full[r].into(),
+                    limit: info.limit,
+                    refresh,
+                    last,
+                    choose: info.choose && last,
+                    command: info.command.clone(),
+                    sign_in: turn
+                        .account
+                        .filter(|_| info.sign_in)
+                        .map(|id| (id, matches!(sign_in, SignIn::Waiting))),
+                    continued,
+                },
+            });
         }
     }
 }
@@ -305,6 +315,10 @@ impl Model {
         if matches!(item.content, Content::Tool(_)) {
             self.open.insert(Key::Call(item.id));
         }
+        self.unfold_around(page, item);
+    }
+
+    pub fn unfold_around(&mut self, page: &Page, item: &Item) {
         let Some(turn) = item.turn else {
             return;
         };

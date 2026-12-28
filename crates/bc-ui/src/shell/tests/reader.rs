@@ -239,3 +239,31 @@ fn what_a_person_wrote_leads_to_files_and_to_its_pictures(cx: &mut TestAppContex
     focused(cx, context::PHOTO);
     assert!(cx.debug_bounds("number 2 of 2").is_some());
 }
+
+#[gpui::test]
+fn it_has_a_find_bar_of_its_own(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, answered("See docs/plan.md for the end."), cx);
+    app.click_answer(6, cx);
+    let id = app.asks_for_file("docs/plan.md", None);
+    // There is nothing to look through yet.
+    key(cx, "ctrl-f");
+    focused(cx, context::PANEL);
+    assert!(cx.debug_bounds("find").is_none());
+    let text = format!("{}The end.", "One line.\n\n".repeat(300));
+    app.reply(id, file(PLAN, &text), cx);
+    key(cx, "ctrl-f t h e space e n d");
+    focused(cx, context::PANEL);
+    focused(cx, context::FIND);
+    assert!(cx.debug_bounds("found 1 of 1").is_some());
+    assert!(app.read_to(cx).0 > 100);
+    let (bar, panel) = (cx.debug_bounds("find"), cx.debug_bounds("edge"));
+    assert!(bar.unwrap().left() > panel.unwrap().left());
+    key(cx, "escape");
+    focused(cx, context::PANEL);
+    assert!(cx.debug_bounds("find").is_none());
+    assert!(app.read_to(cx).0 > 100);
+    key(cx, "escape");
+    focused(cx, context::COMPOSER);
+}

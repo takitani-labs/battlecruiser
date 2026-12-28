@@ -106,6 +106,9 @@ pub struct Palette {
     pub on_primary_2: Hsla,
     /// Behind selected text.
     pub selection: Hsla,
+    /// Behind the words that somebody looks for, and behind those where they are.
+    pub found: Hsla,
+    pub found_here: Hsla,
     pub ask: Hsla,
     pub working: Hsla,
     pub background: Hsla,
@@ -165,6 +168,8 @@ impl Palette {
             on_primary: rgb(0xffffff).into(),
             on_primary_2: pair(0xccd9f8, 0xb4c8f0),
             selection: pair(0x203876, 0xc5ddff),
+            found: pair(0x453a12, 0xffdd55),
+            found_here: pair(0x7a4a08, 0xffb84d),
             ask: pair(0xf1bd61, 0x885100),
             working: pair(0x7dcfff, 0x0b6280),
             background: text_3,
@@ -358,6 +363,15 @@ mod tests {
                 p.del_ground,
             ] {
                 check(p.selection, ground, 1.15);
+            }
+            for text in [p.text, p.text_2, p.text_3] {
+                check(text, p.found, 4.5);
+            }
+            check(p.text, p.found_here, 4.5);
+            check(p.found, p.found_here, 1.25);
+            for ground in [p.display, p.well, p.panel, p.raised] {
+                check(p.found, ground, 1.15);
+                check(p.found_here, ground, 1.4);
             }
             check(p.on_primary_2, p.primary_press, 4.5);
             for ground in [p.primary, p.primary_hover, p.primary_press] {

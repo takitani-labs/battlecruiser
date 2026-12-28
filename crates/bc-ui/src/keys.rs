@@ -16,6 +16,8 @@ actions!(
         AddProject,
         ContinueSession,
         FilterThreads,
+        /// In the conversation, or in what the panel has open.
+        Find,
         ToggleSidebar,
         NextThread,
         PreviousThread,
@@ -109,6 +111,8 @@ pub(crate) mod context {
     pub const SHELL: &str = "Shell";
     pub const SIDEBAR: &str = "Sidebar";
     pub const TRANSCRIPT: &str = "Transcript";
+    /// The bar over a transcript with the words to look for in it.
+    pub const FIND: &str = "Find";
     pub const COMPOSER: &str = "Composer";
     /// An open question or approval.
     pub const CARD: &str = "Card";
@@ -154,12 +158,12 @@ struct Held {
 }
 impl Global for Held {}
 
-/// A run of Escapes that went through the panel. Whoever goes back step by step often presses it once more than there are
-/// steps, and that must not stop the agent. Any other key or a click ends the run.
+/// A run of Escapes that began in the panel or in the find bar. Whoever goes back step by step often presses it once more
+/// than there are steps, and that must not stop the agent. Any other key or a click ends the run.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Leaving {
-    /// The last one was for the panel.
-    Panel,
+    /// The last one was for one of them.
+    Step,
     /// The last one came after it, and stopped nothing.
     Nothing,
 }
@@ -167,6 +171,11 @@ impl Global for Leaving {}
 
 pub(crate) fn leaving(cx: &App) -> Option<Leaving> {
     cx.try_global().copied()
+}
+
+/// An Escape closed something from outside of it.
+pub(crate) fn stepped(cx: &mut App) {
+    cx.set_global(Leaving::Step);
 }
 
 /// Another key, or a click.
@@ -194,8 +203,8 @@ fn watch(cx: &mut App) {
         }
         if key != "escape" {
             stay(cx);
-        } else if in_part(window, context::PANEL) {
-            cx.set_global(Leaving::Panel);
+        } else if in_part(window, context::PANEL) || in_part(window, context::FIND) {
+            cx.set_global(Leaving::Step);
         } else if !again && leaving(cx).is_some() {
             cx.set_global(Leaving::Nothing);
             window.refresh();
@@ -242,6 +251,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-j", NextNeedsYou, global),
         KeyBinding::new("f2", RenameThread, global),
         KeyBinding::new("ctrl-w", CloseThread(None), thread),
+        KeyBinding::new("ctrl-f", Find, thread),
         KeyBinding::new("ctrl-shift-a", PickAccount, always),
         KeyBinding::new("ctrl-shift-m", PickModel, always),
         KeyBinding::new("ctrl-shift-e", PickEffort, always),
@@ -392,15 +402,26 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", Pick, Some(&own)),
         KeyBinding::new("up", Up, Some(&own)),
     ]);
+    let find = field(context::FIND);
+    cx.bind_keys([
+        KeyBinding::new("enter", Down, Some(&find)),
+        KeyBinding::new("shift-enter", Up, Some(&find)),
+        KeyBinding::new("down", Down, Some(&find)),
+        KeyBinding::new("up", Up, Some(&find)),
+        KeyBinding::new("pageup", PageUp, Some(&find)),
+        KeyBinding::new("pagedown", PageDown, Some(&find)),
+        KeyBinding::new("escape", Back, Some(&find)),
+    ]);
     let composer = field(context::COMPOSER);
     cx.bind_keys([
         KeyBinding::new("pageup", PageUp, Some(&composer)),
         KeyBinding::new("pagedown", PageDown, Some(&composer)),
     ]);
     // A filter moves the cursor of its list.
+    let panel = format!("{} && !{}", context::PANEL, context::FIND);
     for around in [
         context::SIDEBAR,
-        context::PANEL,
+        &panel,
         context::PICKER,
         context::ADD_PROJECT,
         context::ACCOUNTS,
@@ -416,7 +437,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("escape", Back, Some(&field)),
         ]);
     }
-    for around in [context::SIDEBAR, context::PANEL] {
+    for around in [context::SIDEBAR, &panel] {
         let field = field(around);
         cx.bind_keys([
             KeyBinding::new("home", First, Some(&field)),
@@ -520,6 +541,16 @@ pub(crate) const SHORTCUTS: &[Group] = &[
             ("Home, End", "First or last row"),
             ("Enter", "Open or expand"),
             ("Ctrl+C, Ctrl+Shift+C", "Copy the selection, or the row"),
+        ],
+    ),
+    (
+        "Find",
+        &[
+            ("Ctrl+F", "Find in the conversation, but not from a shell"),
+            ("Enter, Down", "Next match"),
+            ("Shift+Enter, Up", "Previous match"),
+            ("PageUp, PageDown", "Move by page"),
+            ("Esc", "Close"),
         ],
     ),
     (

@@ -3,12 +3,54 @@ use crate::theme::MONO_FONT;
 use crate::transcript::body::Content;
 use crate::transcript::rows::Kind;
 use gpui::{
-    Div, FontStyle, FontWeight, HighlightStyle, ParentElement as _, StrikethroughStyle,
-    Styled as _, StyledText, UnderlineStyle, div, px,
+    Div, FontStyle, FontWeight, HighlightStyle, Hsla, ParentElement as _, SharedString,
+    StrikethroughStyle, Styled as _, StyledText, UnderlineStyle, div, px,
 };
 use std::ops::Range;
 
 impl Draw<'_, '_> {
+    /// The ground of what is marked at this place in the text of the row, and where another one begins.
+    fn ground(&self, at: usize, end: usize, selected: &Range<usize>) -> (Option<Hsla>, usize) {
+        let marks = &self.marks;
+        let n = marks.all.partition_point(|mark| mark.end <= at);
+        let found = marks.all.get(n).cloned().unwrap_or_default();
+        let mut ground = None;
+        let mut next = end;
+        // The last one lies above the others.
+        for (range, colour) in [
+            (&found, self.p.found),
+            (&marks.here, self.p.found_here),
+            (selected, self.p.selection),
+        ] {
+            if range.contains(&at) {
+                ground = Some(colour);
+                next = next.min(range.end);
+            } else if range.start > at {
+                next = next.min(range.start);
+            }
+        }
+        (ground, next)
+    }
+
+    /// A piece of a line that nobody can select, which begins at this place of what `words` says of the row.
+    pub(super) fn marked(&self, text: SharedString, start: usize) -> StyledText {
+        let mut spans = vec![];
+        let end = start + text.len();
+        let mut at = start;
+        while at < end {
+            let (ground, next) = self.ground(at, end, &(0..0));
+            if ground.is_some() {
+                let style = HighlightStyle {
+                    background_color: ground,
+                    ..HighlightStyle::default()
+                };
+                spans.push((at - start..next - start, style));
+            }
+            at = next;
+        }
+        StyledText::new(text).with_highlights(spans)
+    }
+
     pub(super) fn plain(&self) -> Div {
         self.range(0..self.row.text().len())
     }
@@ -24,23 +66,17 @@ impl Draw<'_, '_> {
             if end <= start {
                 return;
             }
-            let a = selected.start.clamp(start, end);
-            let b = selected.end.clamp(a, end);
-            let normal = style != HighlightStyle::default();
-            if normal && start < a {
-                spans.push((start - part.start..a - part.start, style));
-            }
-            if a < b {
-                spans.push((
-                    a - part.start..b - part.start,
-                    HighlightStyle {
-                        background_color: Some(self.p.selection),
-                        ..style
-                    },
-                ));
-            }
-            if normal && b < end {
-                spans.push((b - part.start..end - part.start, style));
+            let mut at = start;
+            while at < end {
+                let (ground, next) = self.ground(at, end, &selected);
+                let style = HighlightStyle {
+                    background_color: ground.or(style.background_color),
+                    ..style
+                };
+                if style != HighlightStyle::default() {
+                    spans.push((at - part.start..next - part.start, style));
+                }
+                at = next;
             }
         };
         let mut at = 0;

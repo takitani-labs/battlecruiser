@@ -4,6 +4,7 @@ pub(crate) mod body;
 mod document;
 mod draw;
 mod failure;
+mod find;
 mod interaction;
 mod links;
 mod markdown;
@@ -30,8 +31,8 @@ use bc_proto::{AccountId, Call, ItemId, Outcome, Reply, RequestId, Status, Threa
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, FollowMode, InteractiveElement as _,
     IntoElement, ListAlignment, ListState, MouseButton, ParentElement as _, Pixels, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, list,
-    prelude::FluentBuilder as _, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    list, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{scroll::ScrollableElement as _, tooltip::Tooltip};
 use printing::Printing;
@@ -69,6 +70,9 @@ pub struct Transcript {
     peek: Option<peek::Peek>,
     /// Somebody wants to see this one, and it is not here yet.
     seeking: Option<ItemId>,
+    find: Option<find::Find>,
+    /// What was typed there last.
+    sought: SharedString,
     refresh: Option<(i64, Task<()>)>,
     horizontal: HashMap<Key, Pixels>,
     parsing: HashMap<ItemId, Task<()>>,
@@ -170,6 +174,8 @@ impl Transcript {
             away: false,
             peek: None,
             seeking: None,
+            find: None,
+            sought: SharedString::default(),
             refresh: None,
             horizontal: HashMap::new(),
             parsing: HashMap::new(),
@@ -186,6 +192,7 @@ impl Transcript {
         if self.conversation() == conversation.as_ref() {
             return;
         }
+        self.forget_find(cx);
         self.open = None;
         self.returning = false;
         if let Some(open) = conversation {
@@ -320,6 +327,8 @@ impl Transcript {
         }
         self.reveal_opened(cx);
         self.look_at_output(cx);
+        self.look(cx);
+        self.bring_into_sight(cx);
         if self.cursor.is_none()
             && self.focus.is_focused(window)
             && let Some(key) = self.visible_cursor(true)
@@ -510,7 +519,7 @@ impl Render for Transcript {
             .on_action(cx.listener(|this, _: &keys::CopyText, _, cx| {
                 this.copy_selected(cx);
             }))
-            .on_action(cx.listener(|this, _: &keys::Back, _, cx| this.escape(cx)))
+            .on_action(cx.listener(|this, _: &keys::Back, window, cx| this.escape(window, cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::menu))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
@@ -528,6 +537,7 @@ impl Render for Transcript {
             .when(!self.following && !self.document, |d| {
                 d.child(self.jump(cx))
             })
+            .children(self.find_bar(window, cx))
             .children(self.peeked(window, cx))
     }
 }

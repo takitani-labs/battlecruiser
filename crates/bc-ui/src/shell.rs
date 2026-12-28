@@ -478,6 +478,20 @@ impl Shell {
         }
     }
 
+    /// In what the panel shows for whoever is in it, and otherwise in the conversation.
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if in_part(window, context::PANEL) {
+            if let Some(made) = self.panel.made() {
+                made.find(window, cx);
+            }
+        } else if self.pane.read(cx).thread().is_some() {
+            self.overlay = false;
+            self.uncover(window, cx);
+            self.pane.update(cx, |pane, cx| pane.find(window, cx));
+            cx.notify();
+        }
+    }
+
     fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = false;
         self.focus_main(window, cx);
@@ -501,6 +515,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::AddProject, w, cx| s.add_project(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ContinueSession, w, cx| s.sessions(w, cx)))
         .on_action(cx.listener(|s, _: &keys::FilterThreads, w, cx| s.toggle(true, w, cx)))
+        .on_action(cx.listener(|s, _: &keys::Find, w, cx| s.find(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ToggleSidebar, w, cx| s.toggle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::NextThread, w, cx| {
             s.open_row(s.threads.read(cx).neighbour(true), w, cx)

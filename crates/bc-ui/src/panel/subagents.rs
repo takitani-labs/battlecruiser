@@ -133,6 +133,16 @@ impl View for Subagents {
                 .update(cx, |inside, cx| inside.copy_selected(cx))
         })
     }
+
+    /// In the list that is what the filter does.
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.steps.last().filter(|step| !step.gone) {
+            Some(step) => step
+                .inside
+                .update(cx, |inside, cx| inside.find(false, window, cx)),
+            None => self.focus_handle(cx).focus(window, cx),
+        }
+    }
 }
 
 impl Subagents {

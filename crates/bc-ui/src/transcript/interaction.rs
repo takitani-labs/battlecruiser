@@ -3,7 +3,7 @@ use super::rows::{Key, Kind, Row};
 use super::{Opened, Transcript, TranscriptEvent};
 use crate::theme::LINE;
 use bc_proto::{Content, Format};
-use gpui::{Bounds, ClipboardItem, Context, ListOffset, Pixels, px};
+use gpui::{Bounds, ClipboardItem, Context, ListOffset, Pixels, Window, px};
 
 impl Transcript {
     pub(super) fn index(&self, key: Key) -> Option<usize> {
@@ -349,9 +349,11 @@ impl Transcript {
         }
     }
 
-    pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.selection.clear() {
             cx.notify();
+        } else if self.close_find(window, cx) {
+            // The keyboard is in the transcript and stays there.
         } else if self.document {
             cx.propagate();
         } else {

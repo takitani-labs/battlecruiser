@@ -484,6 +484,7 @@ mod changes;
 mod chords;
 mod closing;
 mod copying;
+mod finding;
 mod grid;
 mod panel;
 mod pictures;

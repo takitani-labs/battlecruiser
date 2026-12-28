@@ -33,6 +33,23 @@ pub enum Key {
     Pictures(PartId),
 }
 
+impl Key {
+    pub fn item(self) -> Option<ItemId> {
+        match self {
+            Self::Message(id, _)
+            | Self::Answer(id, _)
+            | Self::Notice(id, _)
+            | Self::Thinking(id)
+            | Self::Call(id)
+            | Self::Body((id, _), _)
+            | Self::More((id, _), _)
+            | Self::Pictures((id, _))
+            | Self::Hint((id, _)) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Row {
     pub key: Key,
@@ -122,18 +139,9 @@ impl Row {
 
     pub fn before(&self, id: i64) -> bool {
         match self.key {
-            Key::Pending(..) => false,
-            Key::Call(i)
-            | Key::Group(i)
-            | Key::Thinking(i)
-            | Key::Answer(i, _)
-            | Key::Message(i, _)
-            | Key::Notice(i, _)
-            | Key::Body((i, _), _)
-            | Key::More((i, _), _)
-            | Key::Pictures((i, _))
-            | Key::Hint((i, _)) => i.0 < id,
+            Key::Group(i) => i.0 < id,
             Key::Work(t) | Key::Agent(t) | Key::Footer(t) | Key::Failure(t, _) => t.0 < id,
+            key => key.item().is_some_and(|i| i.0 < id),
         }
     }
 
@@ -261,21 +269,41 @@ impl Model {
         rows
     }
 
-    pub fn pending(&self, transcript: &Transcript, rows: &mut Vec<Row>) {
+    /// `whole`: however long they are.
+    pub fn pending(&self, transcript: &Transcript, whole: bool, rows: &mut Vec<Row>) {
         for p in &transcript.live.pending {
-            self.message(
-                |i| Key::Pending(p.request, i),
-                &p.prompt,
-                Some(p.state),
-                rows,
-            );
+            let key = |i| Key::Pending(p.request, i);
+            let whole = whole || self.open.contains(&key(0));
+            self.message(key, &p.prompt, Some(p.state), whole, rows);
         }
+    }
+
+    /// All that it shows when nothing around it is folded. A call that is closed has only its line.
+    pub fn unfolded(&self, item: &Item) -> Vec<Row> {
+        let mut rows = vec![];
+        let id = item.id;
+        match &item.content {
+            Content::User(prompt) => {
+                self.message(|i| Key::Message(id, i), prompt, None, true, &mut rows);
+            }
+            Content::Text(_) | Content::Thinking(_) => {
+                let thinking = matches!(item.content, Content::Thinking(_));
+                let document = self.documents.get(&id);
+                let segments = document.map_or(&[][..], |document| &document.rows);
+                rows.extend(markdown_rows(id, thinking, 0, segments));
+            }
+            Content::Tool(_) | Content::Notice(_) => self.item(item, &mut rows),
+        }
+        rows
     }
 
     fn item(&self, item: &Item, rows: &mut Vec<Row>) {
         let id = item.id;
         match &item.content {
-            Content::User(prompt) => self.message(|i| Key::Message(id, i), prompt, None, rows),
+            Content::User(prompt) => {
+                let key = |i| Key::Message(id, i);
+                self.message(key, prompt, None, self.open.contains(&key(0)), rows);
+            }
             Content::Text(_) | Content::Thinking(_) => {
                 let thinking = matches!(item.content, Content::Thinking(_));
                 if let Content::Thinking(text) = &item.content {
@@ -371,12 +399,13 @@ impl Model {
         key: impl Fn(usize) -> Key,
         prompt: &Prompt,
         pending: Option<PendingState>,
+        whole: bool,
         rows: &mut Vec<Row>,
     ) {
         let text = prompt.text.as_str();
         let mut pictures = prompt.pictures.clone().into_boxed_slice();
         let lines = text.lines().count();
-        let visible = if lines > 8 && !self.open.contains(&key(0)) {
+        let visible = if lines > 8 && !whole {
             text.match_indices('\n')
                 .nth(7)
                 .map_or(text, |(i, _)| &text[..i])

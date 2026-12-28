@@ -76,7 +76,7 @@ fn build(model: &mut Model, t: &Transcript) -> Vec<Row> {
 fn rows(model: &Model, t: &Transcript) -> Vec<Row> {
     let (turns, items) = (t.page.turns.len(), t.page.items.len());
     let mut rows = model.page(&t.page, 0..turns, 0..items, 2000);
-    model.pending(t, &mut rows);
+    model.pending(t, false, &mut rows);
     rows
 }
 

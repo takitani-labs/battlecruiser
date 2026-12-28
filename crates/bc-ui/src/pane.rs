@@ -13,6 +13,7 @@ mod worktree;
 mod tests;
 
 use crate::format::now;
+use crate::keys::{context, in_part};
 use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
@@ -546,6 +547,15 @@ impl Pane {
             self.transcript
                 .update(cx, |view, cx| view.focus(window, cx));
         }
+    }
+
+    /// Somewhere in the conversation.
+    pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let leaves = !in_part(window, context::TRANSCRIPT);
+        self.transcript
+            .update(cx, |view, cx| view.find(leaves, window, cx));
+        cx.notify();
     }
 
     pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {

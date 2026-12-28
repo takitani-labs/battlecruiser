@@ -120,6 +120,14 @@ impl View for Reader {
         let step = self.steps.last();
         step.is_some_and(|step| step.view.update(cx, |view, cx| view.copy_selected(cx)))
     }
+
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let step = self.steps.last().filter(|step| step.path.is_some());
+        if let Some(step) = step {
+            step.view
+                .update(cx, |view, cx| view.find(false, window, cx));
+        }
+    }
 }
 
 impl Reader {

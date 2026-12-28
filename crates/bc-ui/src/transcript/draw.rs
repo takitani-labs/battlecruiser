@@ -4,10 +4,13 @@ mod pictures;
 mod subagent;
 mod text;
 
+pub(super) use blocks::aside;
 pub(crate) use blocks::{NUMBER, SIGN, colours, visible_line};
+pub(super) use call::line;
 pub(super) use pictures::room;
 
 use super::body::Content;
+use super::find::{ABOVE, Marks};
 use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count};
@@ -30,6 +33,7 @@ struct Draw<'a, 'b> {
     p: &'a Palette,
     ix: usize,
     row: &'a Row,
+    marks: Marks,
 }
 
 impl Transcript {
@@ -44,6 +48,7 @@ impl Transcript {
             p,
             ix,
             row,
+            marks: self.marks(ix),
         };
         let focus = self.cursor == Some(row.key)
             && self.focus.is_focused(window)
@@ -64,10 +69,15 @@ impl Transcript {
                         .border_color(p.focus),
                 )
             });
+        let above = match ix {
+            0 if self.find.is_some() => ABOVE,
+            0 if self.begins_without_words(cx) => 16.,
+            _ => 0.,
+        };
         div()
             .w_full()
             .px(px(16.))
-            .when(ix == 0 && self.begins_without_words(cx), |d| d.pt(px(16.)))
+            .pt(px(above))
             .flex()
             .justify_center()
             .child(row)

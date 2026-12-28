@@ -2,7 +2,7 @@ use super::{AGENT, Draw};
 use crate::theme::{ADVANCE, COLUMN, CONTROL, LINE, Palette, SMALL, UI_FONT};
 use crate::transcript::body::{Content, Line, RETURN};
 use crate::transcript::document::{Marker, Segment, Shape, columns};
-use crate::transcript::rows::{Key, Kind};
+use crate::transcript::rows::{Key, Kind, Row};
 use crate::widgets::Type as _;
 use bc_proto::Format;
 use gpui::{
@@ -15,6 +15,8 @@ use pulldown_cmark::Alignment;
 /// The width of the numbers of lines up to 99,999, and of the sign of a line.
 pub(crate) const NUMBER: f32 = 36.;
 pub(crate) const SIGN: f32 = 26.;
+/// How wide each letter of code in an answer is.
+const CODE: f32 = 7.8;
 
 impl Draw<'_, '_> {
     pub(super) fn markdown(&self, segment: &Segment, thinking: bool, last: bool) -> Div {
@@ -48,11 +50,10 @@ impl Draw<'_, '_> {
                 .t13()
                 .when(first, |d| d.pt(px(12.)).rounded_t(px(CONTROL)))
                 .when(segment.last, |d| d.pb(px(12.)).rounded_b(px(CONTROL)))
-                .child(self.mono_line(key, *columns, 0, 7.8, 20.)),
+                .child(self.mono_line(key, *columns, 0, CODE, 20.)),
             Shape::Table { columns, cells } => {
                 let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
                 // Wide columns share what there is and wrap. The table scrolls when that leaves them too narrow.
-                let least = |natural: usize| px(natural.min(160) as f32);
                 let (mut origin, mut left, mut natural) = (px(0.), px(0.), px(0.));
                 let mut line = div()
                     .flex()
@@ -355,6 +356,45 @@ impl Draw<'_, '_> {
                 .inset_0(),
             )
     }
+}
+
+/// The block that can move sideways around this place of a row, and how far in it that is.
+pub(crate) fn aside(row: &Row, at: usize) -> Option<(Key, Pixels)> {
+    let after = |advance: f32| {
+        let before = row.text().get(..at).unwrap_or_default();
+        let column = columns(before).last().map_or(0, |(_, column)| column);
+        px(column as f32 * advance)
+    };
+    if let Some(segment) = row.segment() {
+        let block = match row.key {
+            Key::Answer(id, _) => Key::Answer(id, segment.block),
+            Key::Body(id, _) => Key::Body(id, segment.block),
+            _ => return None,
+        };
+        return match &segment.shape {
+            Shape::Code { .. } => Some((block, after(CODE))),
+            Shape::Table { columns, cells } => {
+                let before = cells.iter().take_while(|cell| cell.end < at).count();
+                let widths = columns.iter().take(before).map(|(width, _)| least(*width));
+                Some((block, widths.sum()))
+            }
+            Shape::Prose(_) | Shape::Rule => None,
+        };
+    }
+    match (&row.kind, row.key) {
+        (Kind::Part { content, .. }, Key::Body(id, _)) => match content.as_ref() {
+            Content::Text(line) if line.kind != Format::Command => {
+                Some((Key::Body(id, 0), after(ADVANCE)))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The least width of a column in a table.
+fn least(natural: usize) -> Pixels {
+    px(natural.min(160) as f32)
 }
 
 /// The ground, the sign and the numbers of a line in a diff.

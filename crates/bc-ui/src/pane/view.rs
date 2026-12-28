@@ -231,8 +231,13 @@ impl Pane {
                 }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                let closed = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                    (this.transcript).update(cx, |view, cx| view.close_find(window, cx))
+                };
                 if this.menu.is_some() {
                     this.focus_composer(window, cx);
+                } else if closed(this, window, cx) {
+                    keys::stepped(cx);
                 } else if this.field.read(cx).text().len() == 0
                     && this.current().is_some_and(|s| s.draft.tiles.is_empty())
                     && this

@@ -3,7 +3,7 @@ use crate::format::{age, call_time, count};
 use crate::marks::{Mark, mark};
 use crate::theme::{CONTROL, Palette, Type as _};
 use crate::widgets::icon;
-use bc_proto::{Status, ToolKind};
+use bc_proto::{Status, Tool, ToolKind};
 use gpui::{
     Div, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -88,7 +88,8 @@ impl Draw<'_, '_> {
                 } else {
                     right = right.children(call_time(*at, *ended, now(), running_call));
                 }
-                (short(&tool.label), short(&tool.detail), path)
+                let [label, detail] = line(tool);
+                (label, detail, path)
             }
             _ => return div(),
         };
@@ -135,7 +136,7 @@ impl Draw<'_, '_> {
                         .cut()
                         .medium()
                         .when(failed, |d| d.text_color(p.text))
-                        .child(label),
+                        .child(self.marked(label.clone(), 0)),
                 )
                 .when(group, |d| d.children(failures()))
                 .child(
@@ -148,7 +149,7 @@ impl Draw<'_, '_> {
                         })
                         .when(matches!(self.row.kind, Kind::Call { .. }), |d| d.mono())
                         .text_color(p.text_3)
-                        .child(detail),
+                        .child(self.marked(detail, label.len() + 1)),
                 )
                 .when(!group, |d| d.children(failures()))
                 .child(right.ml_auto().items_center())
@@ -167,6 +168,11 @@ fn pictures(n: usize, p: &Palette) -> Option<Div> {
     let sign = sign.child(icon("bc/picture.svg", 16., p.text_2));
     let many = (n > 1).then(|| count(n as u64));
     (n > 0).then(|| sign.children(many))
+}
+
+/// What a call does, and with what.
+pub(crate) fn line(tool: &Tool) -> [SharedString; 2] {
+    [short(&tool.label), short(&tool.detail)]
 }
 
 fn short(s: &str) -> SharedString {

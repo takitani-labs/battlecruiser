@@ -426,7 +426,7 @@ fn after_a_shell_escape_does_what_the_status_line_says(cx: &mut TestAppContext) 
             focused(cx, context::COMPOSER);
             assert_eq!(button(cx) == esc, runs);
             key(cx, "escape");
-            let why = cx.debug_bounds("Esc led out of the tab. Ctrl+. stops.");
+            let why = cx.debug_bounds("That Esc stopped nothing. Ctrl+. stops.");
             if runs {
                 let stop = Call::Stop {
                     thread: ONE,
