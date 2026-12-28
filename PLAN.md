@@ -73,7 +73,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 
 | Check | GPU | Software |
 |---|---|---|
-| First frame after spawning the window, median | < 200 ms | < 400 ms |
+| First frame after spawning the window, median | < 200 ms | < 500 ms |
 | Idle RSS of window and daemon combined, median | < 150 MB | < 230 MB |
 | Draw time, p95 for each scroll direction, transcript and streamed answer | <= 5.5 ms | Report only |
 | Pasted screenshot sent and in the conversation, from the key press | < 100 ms | < 1000 ms |

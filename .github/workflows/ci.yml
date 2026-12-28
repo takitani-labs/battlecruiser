@@ -15,9 +15,9 @@ concurrency:
 
 jobs:
   check:
-    # Our own machines, because they keep the build directory: a run compiles only what changed.
-    # So nothing here runs for a pull request: that is code that nobody has read yet.
-    runs-on: [self-hosted, Linux, X64, ubuntu-24.04]
+    # A machine of our own that keeps the build directory: a run compiles only what changed. It has nothing
+    # else on it, and refuses the job of a pull request, because that is code that nobody has read yet.
+    runs-on: [self-hosted, gums]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,16 +29,9 @@ jobs:
           echo "IMAGE=$image" >> "$GITHUB_ENV"
           docker image inspect "$image" >/dev/null 2>&1 \
             || docker build --quiet --file .github/ci/Dockerfile --tag "$image" .
-          # Other jobs on these runners remove every image that no container uses, and building this
-          # one takes two minutes. So one container of it sleeps here.
-          keeps=$(docker inspect --format '{{.Config.Image}} {{.State.Running}}' battlecruiser-ci-keep 2>/dev/null || true)
-          if [ "$keeps" != "$image true" ]; then
-            docker rm --force battlecruiser-ci-keep >/dev/null 2>&1 || true
-            docker run --detach --init --name battlecruiser-ci-keep --restart unless-stopped "$image" sleep infinity
-            # What an older Dockerfile made.
-            docker images --format '{{.Repository}}:{{.Tag}}' battlecruiser-ci \
-              | grep --invert-match --line-regexp "$image" | xargs --no-run-if-empty docker rmi || true
-          fi
+          # What an older Dockerfile made.
+          docker images --format '{{.Repository}}:{{.Tag}}' battlecruiser-ci \
+            | grep --invert-match --line-regexp "$image" | xargs --no-run-if-empty docker rmi || true
 
       - name: Check
         env:

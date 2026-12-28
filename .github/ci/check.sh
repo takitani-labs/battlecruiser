@@ -8,6 +8,9 @@ bin=$(mktemp -d)
 # Beside the directory of the tests, so that they outlive the container too.
 kept=${CARGO_TARGET_DIR%/*}
 declare -A running
+# Of each program. Some thirty of them run side by side, and with a thread for each core in every one, tests wait for
+# the processor longer than they give each other.
+export RUST_TEST_THREADS=4
 
 start() {
     local name=$1

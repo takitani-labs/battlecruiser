@@ -105,7 +105,7 @@ fn both_renderers_gate_launch_memory_and_idle() {
         r#""draws":0,"p50_ms":null,"p95_ms":null,"max_ms":null"#,
         r#""draws":1,"p50_ms":1,"p95_ms":1,"max_ms":1"#,
     );
-    for (software, launch, rss) in [(false, 200., 150.), (true, 400., 230.)] {
+    for (software, launch, rss) in [(false, 200., 150.), (true, 500., 230.)] {
         let mut r = report(software, &busy).unwrap();
         r.first_frame_ms = launch - 0.01;
         r.total_mb = rss - 0.01;

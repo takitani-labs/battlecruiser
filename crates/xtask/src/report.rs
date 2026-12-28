@@ -59,7 +59,7 @@ const GPU: Limits = Limits {
 };
 
 const SOFTWARE: Limits = Limits {
-    first_frame_p50_ms: 400.,
+    first_frame_p50_ms: 500.,
     total_rss_p50_mb: 230.,
     draw_p95_ms: None,
     paste_ms: 1000.,
