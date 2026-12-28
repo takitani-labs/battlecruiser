@@ -3,6 +3,7 @@ use crate::code::{Language, Reader, Span};
 use crate::theme::{MONO_FONT, Palette};
 use crate::transcript::body::{Content, Line};
 use crate::transcript::document::Shape;
+use crate::transcript::links::Link;
 use crate::transcript::markdown::Style;
 use crate::transcript::rows::{Kind, Row};
 use gpui::{
@@ -30,6 +31,7 @@ pub(crate) fn command(text: SharedString, p: &Palette) -> StyledText {
 pub(crate) struct Text<'a> {
     prose: &'a [(Range<usize>, Style)],
     heading: bool,
+    plain_files: bool,
     tokens: &'a [Span],
     mark: Option<(Range<usize>, Hsla)>,
     found: &'a [Range<usize>],
@@ -139,7 +141,12 @@ impl<'a> Text<'a> {
             .iter()
             .take_while(|(r, _)| r.start < part.end)
         {
-            let color = if s.link.is_some() {
+            let link = match &s.link {
+                Some(Link::File(_)) => !self.plain_files,
+                Some(_) => true,
+                None => false,
+            };
+            let color = if link {
                 Some(p.link)
             } else if s.code {
                 Some(p.name)
@@ -154,7 +161,7 @@ impl<'a> Text<'a> {
                     color,
                     font_weight: s.bold.then_some(FontWeight::SEMIBOLD),
                     font_style: s.italic.then_some(FontStyle::Italic),
-                    underline: s.link.is_some().then_some(UnderlineStyle {
+                    underline: link.then_some(UnderlineStyle {
                         thickness: px(1.),
                         color: Some(p.link),
                         wavy: false,
@@ -219,6 +226,7 @@ impl Draw<'_, '_> {
         let runs = Text {
             found: &self.marks.all,
             here: self.marks.here.clone(),
+            plain_files: !self.view.store.read(self.cx).has(bc_proto::Feature::File),
             ..Text::row(self.row, self.p)
         };
         runs.paint(&part, &selected, self.p, |range, style, mono| {
@@ -316,6 +324,33 @@ mod tests {
                 ("s", None, Some(p.found)),
             ]
         );
+    }
+
+    #[test]
+    fn without_file_links_the_name_keeps_the_style_of_its_words() {
+        let p = Palette::new(ThemeMode::Dark);
+        let paint = |style| {
+            let text = Text {
+                prose: &[(0..4, style)],
+                plain_files: true,
+                ..Text::default()
+            };
+            let mut seen = Vec::new();
+            text.paint(&(0..4), &(0..0), &p, |r, style, mono| {
+                seen.push((r, style, mono))
+            });
+            seen
+        };
+        for (bold, code) in [(false, false), (true, false), (false, true)] {
+            let mut style = Style {
+                bold,
+                code,
+                ..Style::default()
+            };
+            let plain = paint(style.clone());
+            style.link = Some(Link::File("a.md".into()));
+            assert_eq!(paint(style), plain);
+        }
     }
 
     #[test]

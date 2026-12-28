@@ -1,5 +1,5 @@
 use crate::format::{age, clock, now};
-use crate::keys::{CloseThread, ReopenThread};
+use crate::keys::{CloseThread, RemoveWorktree, ReopenThread};
 use crate::marks::{Mark, mark};
 use crate::names::logo;
 use crate::rank;
@@ -228,6 +228,15 @@ impl Threads {
             // Then the menu names the key.
             let other = (self.selected != Some(id)).then_some(id);
             NativeMenu::new().menu("Close thread", Box::new(CloseThread(other)))
+        };
+        let menu = if thread.worktree.as_ref().is_some_and(|w| !w.removed) {
+            menu.separator().menu_with_disabled(
+                "Remove worktree",
+                self.store.read(cx).removing(id),
+                Box::new(RemoveWorktree(id)),
+            )
+        } else {
+            menu
         };
         self.cursor = Some(id);
         cx.notify();

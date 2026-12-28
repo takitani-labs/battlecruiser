@@ -516,7 +516,9 @@ impl Pane {
     pub(super) fn sync_draft(&mut self, place: Place, cx: &mut Context<Self>) {
         let here = self.place() == Some(place);
         let local = self.local.entry(place).or_default();
-        let seen = local.in_worktree().filter(|_| !local.draft.is_blank());
+        let seen = local
+            .in_worktree(self.store.read(cx))
+            .filter(|_| !local.draft.is_blank());
         let recalled = local.is_recalled();
         let draft = &mut local.draft;
         if matches!(self.close, Close::Waiting { .. }) {
@@ -675,7 +677,7 @@ impl Pane {
 
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
         let local = self.local.entry(place).or_default();
-        let worktree = local.in_worktree() == Some(true);
+        let worktree = local.in_worktree(self.store.read(cx)) == Some(true);
         let draft = &mut local.draft;
         let previous = draft.delivery;
         let Some(call) = draft.begin(place, config, worktree) else {

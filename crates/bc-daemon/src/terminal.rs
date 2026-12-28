@@ -151,6 +151,7 @@ pub struct Terminals {
 
 #[derive(Default)]
 struct Inner {
+    off: bool,
     stopped: bool,
     all: HashMap<ThreadId, Terminal>,
     /// Also of shells that were told to end.
@@ -183,6 +184,14 @@ impl Inner {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn tell_all(&self, command: impl Fn() -> Command) {
+        for terminal in self.all.values() {
+            if let Terminal::Up { tell, .. } = terminal {
+                let _ = tell.send(command());
+            }
         }
     }
 
@@ -249,6 +258,9 @@ impl Terminals {
         cwd: &Path,
         size: Size,
     ) {
+        if inner.off {
+            return;
+        }
         if inner.stopped {
             return caller.reply(Err(error(ErrorCode::Stopping)));
         }
@@ -340,15 +352,35 @@ impl Terminals {
                 Command::Call(caller, Call::Open(size)) => {
                     self.open(&mut inner, caller, thread, cwd, size);
                 }
+                Command::Call(caller, Call::Show(size)) if self.screen(thread).exists() => {
+                    self.open(&mut inner, caller, thread, cwd, size);
+                }
                 Command::Call(caller, call) => inner.tell(caller, thread, call),
                 Command::Leave(client) => inner.leave(client),
-                Command::End | Command::Stop | Command::HandOver => {}
+                Command::End => inner.end(&[thread]),
+                Command::Stop | Command::HandOver => {}
             }
         }
     }
 
     pub fn leave(&self, client: Client) {
         self.lock().leave(client);
+    }
+
+    pub fn count(&self) -> usize {
+        self.lock()
+            .all
+            .values()
+            .filter(|shell| matches!(shell, Terminal::Up { .. }))
+            .count()
+    }
+
+    pub fn switch(&self, on: bool) {
+        let mut inner = self.lock();
+        inner.off = !on;
+        if !on {
+            inner.tell_all(|| Command::Stop);
+        }
     }
 
     /// The threads whose shell runs something.
@@ -374,11 +406,7 @@ impl Terminals {
     fn tell_all(&self, command: impl Fn() -> Command) {
         let mut inner = self.lock();
         inner.stopped = true;
-        for terminal in inner.all.values() {
-            if let Terminal::Up { tell, .. } = terminal {
-                let _ = tell.send(command());
-            }
-        }
+        inner.tell_all(command);
     }
 
     fn screen(&self, thread: ThreadId) -> PathBuf {
@@ -401,7 +429,8 @@ impl Terminals {
 
     /// It ran when the daemon stopped, and nobody has looked at it since.
     fn comes_back(&self, thread: ThreadId) -> bool {
-        !self.lock().all.contains_key(&thread) && self.screen(thread).exists()
+        !matches!(self.lock().all.get(&thread), Some(Terminal::Up { .. }))
+            && self.screen(thread).exists()
     }
 
     fn kept(&self, thread: ThreadId) -> Option<Kept> {

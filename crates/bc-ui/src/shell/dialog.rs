@@ -267,6 +267,10 @@ impl Shell {
     /// To go on with one that an agent has on disk. Nobody reads them before the person chose an account.
     pub(super) fn sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
+        if !store.has(Feature::Continue) {
+            cx.propagate();
+            return;
+        }
         if store.accounts().any(|a| a.present) && !store.accounts().any(|a| a.in_use()) {
             return self.choose_accounts(window, cx);
         }
@@ -538,28 +542,38 @@ impl Shell {
         let p = cx.palette();
         let height = (window.viewport_size().height - px(AROUND)).max(px(96.));
         let wide = !narrow(window);
+        let store = self.store.read(cx);
+        let shown = |key| {
+            !Feature::ALL
+                .iter()
+                .any(|&f| crate::features::about(f).key == key && !store.has(f))
+        };
         let group = |title: &'static str, bindings: &[(&'static str, &'static str)]| {
             div()
                 .flex_none()
                 .pb(px(16.))
                 .debug_selector(|| format!("group {title}"))
                 .child(div().t14().bold().mb(px(8.)).child(title))
-                .children(bindings.iter().map(|(key, label)| {
-                    div()
-                        .debug_selector(|| format!("key {key}"))
-                        .flex()
-                        .gap(px(12.))
-                        .py(px(3.))
-                        .items_start()
-                        .child(div().flex_none().w(px(136.)).flex().child(keycap(key, cx)))
-                        .child(div().flex_1().child(keys::called(label)))
-                }))
+                .children(
+                    bindings
+                        .iter()
+                        .filter(|(key, _)| shown(*key))
+                        .map(|(key, label)| {
+                            div()
+                                .debug_selector(|| format!("key {key}"))
+                                .flex()
+                                .gap(px(12.))
+                                .py(px(3.))
+                                .items_start()
+                                .child(div().flex_none().w(px(136.)).flex().child(keycap(key, cx)))
+                                .child(div().flex_1().child(keys::called(label)))
+                        }),
+                )
         };
-        let store = self.store.read(cx);
         let groups = |column: &'static [keys::Group]| {
             column
                 .iter()
-                .filter(|g| g.of.is_none_or(|f| store.has(f)))
+                .filter(|g| g.of.is_empty() || g.of.iter().any(|&f| store.has(f)))
                 .map(|g| group(g.title, g.keys))
         };
         let [left, right] = keys::SHORTCUTS;
@@ -616,7 +630,7 @@ impl Shell {
                                     .flex_1()
                                     .children(groups(left))
                                     .when(!wide, |d| d.children(groups(right)))
-                                    .child(group("Panel", &tabs)),
+                                    .when(!tabs.is_empty(), |d| d.child(group("Panel", &tabs))),
                             )
                             .when(wide, |d| d.child(div().flex_1().children(groups(right)))),
                     )

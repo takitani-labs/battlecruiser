@@ -8,7 +8,7 @@ use crate::previews::tests::photo;
 use bc_proto::{
     CallError, Change, Content, ErrorCode, Item, ItemId, Prompt, Tool, ToolKind, Transcript, TurnId,
 };
-use gpui::Pixels;
+use gpui::{Pixels, ScrollDelta, ScrollWheelEvent};
 
 const PLAN: &str = "/work/docs/plan.md";
 
@@ -266,4 +266,76 @@ fn it_has_a_find_bar_of_its_own(cx: &mut TestAppContext) {
     assert!(app.read_to(cx).0 > 100);
     key(cx, "escape");
     focused(cx, context::COMPOSER);
+}
+
+#[gpui::test]
+fn file_links_follow_the_switch_wherever_the_words_are(cx: &mut TestAppContext) {
+    for who in ["agent", "person", "subagent"] {
+        let (app, cx) = setup(cx, snapshot(1));
+        resize(cx, WIDE);
+        let mut t = long(ONE);
+        let mut inside = super::subagents::inside(2000, None);
+        let page = if who == "subagent" {
+            &mut inside.page
+        } else {
+            &mut t.page
+        };
+        let line = page.items.iter_mut().nth_back(6).unwrap();
+        let item = line.id;
+        let words = "See docs/plan.md";
+        line.content = if who == "person" {
+            Content::User(words.into())
+        } else {
+            Content::Text(words.into())
+        };
+        let agent = super::subagents::agent(2000, 0, bc_proto::Status::Running);
+        t.subagents = vec![agent];
+        app.opened(ONE, t, cx);
+        let view = if who == "subagent" {
+            cx.update(|w, cx| {
+                app.shell
+                    .update(cx, |s, cx| s.open_subagent(ItemId(2000), w, cx))
+            });
+            app.give(2000, inside, cx);
+            app.agents(cx).read_with(cx, |v, _| v.inside().unwrap())
+        } else {
+            app.shell
+                .read_with(cx, |s, cx| s.pane.read(cx).transcript().clone())
+        };
+        let top = |cx: &VisualTestContext| view.read_with(cx, |v, _| v.at());
+        let link = |cx: &VisualTestContext| {
+            view.read_with(cx, |v, _| {
+                if who == "person" {
+                    v.place_in_message(item, 6)
+                } else {
+                    v.place(item, 6)
+                }
+            })
+        };
+        let end = top(cx);
+        cx.simulate_event(ScrollWheelEvent {
+            position: link(cx),
+            delta: ScrollDelta::Pixels(point(px(0.), px(80.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let before = top(cx);
+        assert!(before < end, "{who}");
+        let at = link(cx);
+        let was = app.tab(cx);
+        app.push(ServerMsg::Off([Feature::File].into()), cx);
+        assert_eq!(top(cx), before);
+        cx.simulate_click(at, Modifiers::none());
+        cx.dispatch_action(keys::OpenFile("docs/plan.md".into()));
+        cx.run_until_parked();
+        assert_eq!(app.tab(cx), was);
+        assert!(app.sent.is_empty());
+        assert_eq!(top(cx), before);
+        app.push(ServerMsg::Off(Default::default()), cx);
+        assert_eq!(top(cx), before);
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(app.tab(cx), Some(Tab::File), "{who} at {at:?}");
+        app.asks_for_file("docs/plan.md", None);
+    }
 }

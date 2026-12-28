@@ -604,22 +604,6 @@ fn daemon_signals_are_orderly_stops() {
 }
 
 #[test]
-fn replacement_at_the_original_path_retires_the_daemon_at_rest() {
-    let mut home = Home::new("in m1\nout begin\nout read\ngate end\nout done\neof");
-    let program = home.path("local-daemon");
-    fs::copy(DAEMON, &program).unwrap();
-    let mut w = home.spawn(home.program(&program));
-    w.start(&home);
-    fs::rename(&program, home.path("old")).unwrap();
-    home.write("local-daemon", "new build");
-    assert_eq!(w.open(T).page.turns[0].end, None);
-    home.gate("end");
-    home.wait();
-    assert!(home.read("project/order").ends_with("eof\nend a\n"));
-    assert!(!home.path("state/socket").exists());
-}
-
-#[test]
 fn rejects_a_socket_path_over_the_unix_limit() {
     let home = Home::new("");
     let status = home

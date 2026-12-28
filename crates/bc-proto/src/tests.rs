@@ -317,7 +317,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 16);
+    assert_eq!(PROTO, 18);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -375,15 +375,20 @@ fn every_feature_is_in_settings() {
 
 #[test]
 fn switches_on_the_wire() {
-    let call = Call::Switch {
-        feature: Feature::Phone,
-        on: false,
-    };
-    assert_eq!(
-        serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
-        call
-    );
-    let off = BTreeSet::from([Feature::Phone]);
+    for &feature in Feature::ALL {
+        for stop in [false, true] {
+            let call = Call::Switch {
+                feature,
+                on: false,
+                stop,
+            };
+            assert_eq!(
+                serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
+                call
+            );
+        }
+    }
+    let off = BTreeSet::from_iter(Feature::ALL.iter().copied());
     for msg in [
         ServerMsg::Off(off.clone()),
         ServerMsg::Reply {

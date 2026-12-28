@@ -16,7 +16,8 @@ impl Ui<'_> {
 
     /// What the choice says. `None` when there is none.
     fn choice(&mut self) -> Option<bool> {
-        let choice = self.update(|pane, _, _| pane.current().unwrap().in_worktree());
+        let choice =
+            self.update(|pane, _, cx| pane.current().unwrap().in_worktree(pane.store.read(cx)));
         assert_eq!(
             choice.is_some(),
             self.cx.debug_bounds("start").is_some(),
@@ -413,4 +414,42 @@ fn the_choice_of_a_place_loses_its_word_before_another_one_is_cut(cx: &mut TestA
     ui.click("start");
     assert_eq!(ui.choice(), Some(true));
     assert!(ui.focused());
+}
+
+#[gpui::test]
+fn a_draft_keeps_its_choice_while_there_is_nothing_to_choose(cx: &mut TestAppContext) {
+    for last_place in [true, false] {
+        let mut data = last(last_place);
+        data.off.insert(Feature::Worktree);
+        let mut ui = Ui::new(cx, data);
+        ui.show(NEW);
+        let (id, call) = next_call(&ui.calls);
+        assert!(matches!(call, Call::Draft { .. }));
+        ui.reply(id, Ok(Reply::Draft(kept("first", true))));
+        assert!(ui.calls.is_empty());
+        assert_eq!(ui.choice(), None);
+        ui.keys("ctrl-shift-w end a");
+        let draft = ui.keeps(kept("first", true));
+        assert_eq!(draft, kept("firsta", true));
+        ui.keys("enter");
+        let (id, worktree, _) = ui.started();
+        assert!(!worktree);
+        assert_eq!(ui.says(), "");
+        ui.error(id, ErrorCode::Busy);
+        ui.push(ServerMsg::Off(Default::default()));
+        assert_eq!(ui.choice(), Some(true));
+        let (id, call) = next_call(&ui.calls);
+        assert_eq!(call, Call::InRepository { project: PROJECT });
+        ui.push(ServerMsg::Off([Feature::Phone].into()));
+        assert!(ui.calls.is_empty());
+        ui.reply(id, Ok(Reply::InRepository(true)));
+        ui.push(ServerMsg::Off([Feature::Worktree].into()));
+        assert_eq!(ui.choice(), None);
+        assert!(ui.calls.is_empty());
+        ui.push(ServerMsg::Off(Default::default()));
+        ui.repository(true);
+        assert!(ui.calls.is_empty());
+        ui.keys("enter");
+        assert!(ui.started().1);
+    }
 }

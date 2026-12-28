@@ -14,7 +14,7 @@ use std::time::Duration;
 use view::ROW;
 
 pub const ABOUT: About = About {
-    feature: None,
+    feature: Some(bc_proto::Feature::Changes),
     tab: Tab::Changes,
     name: "Changes",
     icon: "bc/changes.svg",
@@ -45,7 +45,6 @@ pub struct Changes {
     wait: Option<Task<()>>,
     list: Asked,
     diff: Asked,
-    removing: bool,
     /// Why the worktree is still there, or what is left of it.
     refused: Option<String>,
 }
@@ -119,7 +118,6 @@ impl View for Changes {
             wait: None,
             list: Asked::default(),
             diff: Asked::default(),
-            removing: false,
             refused: None,
         }
     }
@@ -461,31 +459,14 @@ impl Changes {
     }
 
     fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.removing, true) {
-            return;
-        }
-        self.refused = None;
         self.keep_focus(window, cx);
+        self.store
+            .update(cx, |store, cx| store.remove_worktree(self.id, true, cx));
+    }
+
+    pub(crate) fn removal(&mut self, why: Option<&str>, cx: &mut Context<Self>) {
+        self.refused = why.map(str::to_owned);
         cx.notify();
-        let call = Call::RemoveWorktree { thread: self.id };
-        let answer = self.store.update(cx, |store, _| store.call(call));
-        let (thread, store) = (self.id, self.store.clone());
-        cx.spawn(async move |this, cx| {
-            let why = answer.await.err().map(|error| error.to_string());
-            cx.update(|cx| {
-                let seen = this.update(cx, |this, cx| {
-                    this.removing = false;
-                    this.refused.clone_from(&why);
-                    cx.notify();
-                    !this.listening.is_empty()
-                });
-                // The person can be in another thread by now.
-                let why = why.filter(|_| !seen.unwrap_or_default());
-                let why = why.map(|why| format!("Remove worktree: {why}"));
-                store.update(cx, |_, cx| cx.emit(StoreEvent::Removal(thread, why)));
-            });
-        })
-        .detach();
     }
 }
 

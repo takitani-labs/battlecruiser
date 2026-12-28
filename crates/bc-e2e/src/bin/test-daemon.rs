@@ -6,7 +6,7 @@ use bc_proto::{
 };
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 struct Test;
 
@@ -242,6 +242,12 @@ fn main() -> anyhow::Result<()> {
     engines.push(Box::new(bc_engine_claude::Claude));
     engines.push(Box::new(bc_engine_codex::Codex));
     engines.extend(bc_engine_acp::engines());
-    let phones = Place::At(([127, 0, 0, 1], 0).into());
+    let tailscale = std::env::var_os("TEST_TAILSCALE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/dev/null/tailscaled.sock"));
+    let phones = Place {
+        address: Some(([127, 0, 0, 1], 0).into()),
+        tailscale,
+    };
     bc_daemon::main_with(engines, phones)
 }

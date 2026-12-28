@@ -1221,3 +1221,100 @@ fn a_program_that_redraws_all_at_once_shows_no_half() {
     w.run("printf '\\033[?2026h'; echo =2");
     w.until_line("=2");
 }
+
+#[test]
+fn turning_off_the_terminal_keeps_the_screens_and_ends_every_program() {
+    let home = home_with_folder("/bin/sh");
+    let mut pids = vec![];
+    let mut windows = [home.window(1), home.window(2)];
+    for (i, w) in windows.iter_mut().enumerate() {
+        w.thread = ThreadId(i as i64 + 1);
+        w.open(SIZE);
+        pids.push(w.number("echo =$$"));
+        w.run("echo before");
+        w.until_line("before");
+        if i == 1 {
+            pids.push(w.number("sh -c 'echo =$$; exec sleep 1000'"));
+        }
+    }
+    assert_eq!(home.terminals.count(), 2);
+    home.terminals.switch(false);
+    for w in &mut windows {
+        w.until(|screen| screen.frame.ended);
+    }
+    home.terminals.wait();
+    assert!(pids.into_iter().all(gone));
+    assert_eq!(home.terminals.count(), 0);
+    home.terminals.switch(true);
+    for w in &mut windows {
+        w.open(SIZE);
+        w.until_prompt();
+        let rows = [texts(&w.scrollback(0).rows), texts(&w.screen.rows)].concat();
+        let at = |s| rows.iter().position(|row| row == s).unwrap();
+        assert!(at("before") < at(NEW_SHELL));
+    }
+    home.terminals.switch(false);
+    home.terminals.switch(true);
+    windows[0].open(SIZE);
+    windows[0].until_prompt();
+    windows[0].until_line("before");
+}
+
+#[test]
+fn neither_a_folder_nor_an_ending_shell_can_start_one_after_the_switch() {
+    let home = home_with_folder("/bin/sh");
+    let mut w = home.window(1);
+    let caller = |id| Caller::new(Token(1, id), w.way.clone());
+    let here = home.folder.path().join("here");
+    let open = home.terminals.call(caller(1), T, Call::Open(SIZE));
+    let mut hub = home.hub.borrow_mut();
+    home.rt.block_on(async {
+        let answer = async {
+            let Input::Folder(_, answer) = hub.recv().await.unwrap().input else {
+                panic!()
+            };
+            home.terminals.switch(false);
+            answer.send(Ok(here.display().to_string())).unwrap();
+        };
+        tokio::join!(open, answer);
+    });
+    let (tell, commands) = unbounded_channel();
+    tell.send(Command::Call(caller(2), Call::Open(SIZE)))
+        .ok()
+        .unwrap();
+    home.terminals.ended(T, &here, commands, HashMap::new());
+    for id in 1..=2 {
+        let (got, reply) = w.reply();
+        assert_eq!(got, id);
+        assert_eq!(reply.unwrap_err().code, ErrorCode::Gone);
+    }
+    assert_eq!(home.terminals.count(), 0);
+}
+
+#[test]
+fn an_end_reaches_only_the_shell_open_at_the_time() {
+    for open_last in [false, true] {
+        let home = home_with_folder("/bin/sh");
+        let mut w = home.window(1);
+        let here = home.folder.path().join("here");
+        let caller = Caller::new(Token(1, 1), w.way.clone());
+        let open = Command::Call(caller, Call::Open(SIZE));
+        let order = if open_last {
+            [Command::End, open]
+        } else {
+            [open, Command::End]
+        };
+        let (tell, commands) = unbounded_channel();
+        for command in order {
+            tell.send(command).ok().unwrap();
+        }
+        home.terminals.ended(T, &here, commands, HashMap::new());
+        assert!(matches!(w.reply().1, Ok(Reply::Terminal(_))));
+        if open_last {
+            assert_eq!(home.terminals.count(), 1);
+        } else {
+            home.terminals.wait();
+            assert_eq!(home.terminals.count(), 0);
+        }
+    }
+}

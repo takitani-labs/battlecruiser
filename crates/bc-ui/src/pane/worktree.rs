@@ -1,8 +1,9 @@
 use super::{Local, Pane, Showing};
 use crate::keys;
+use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{fitted, icon, pill};
-use bc_proto::{Call, Place, Reply};
+use crate::widgets::{beside_menu, fitted, icon, pill};
+use bc_proto::{Call, Feature, Place, Reply};
 use gpui::{
     App, Context, Div, InteractiveElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
@@ -13,7 +14,7 @@ use gpui_component::tooltip::Tooltip;
 #[derive(Default)]
 pub(super) struct Start {
     /// What the last thread of the project was when somebody came here. It must not change under the hands of who writes.
-    last: Option<bool>,
+    pub(super) last: Option<bool>,
     /// Whether the project is in one, once the daemon has said it.
     repository: Option<bool>,
 }
@@ -31,7 +32,10 @@ impl Start {
 
 impl Local {
     /// `None` where there is nothing to choose.
-    pub(super) fn in_worktree(&self) -> Option<bool> {
+    pub(super) fn in_worktree(&self, store: &Store) -> Option<bool> {
+        if !store.has(Feature::Worktree) {
+            return None;
+        }
         let (chosen, last) = (self.draft.worktree, self.start.last.unwrap_or_default());
         // Until the daemon answers, a choice or a thread that had a worktree says enough about the project.
         let possible = self.start.repository.unwrap_or(last || chosen.is_some());
@@ -44,6 +48,9 @@ impl Pane {
         let Some(Showing::New(project)) = self.showing else {
             return;
         };
+        if !self.store.read(cx).has(Feature::Worktree) {
+            return;
+        }
         let place = Place::NewIn(project);
         let last = self.store.read(cx).newest(Some(project));
         let last = last.is_some_and(|thread| thread.worktree.is_some());
@@ -68,7 +75,7 @@ impl Pane {
         if let Some(place @ Place::NewIn(_)) = self.place()
             && let Some(local) = self.local.get_mut(&place)
             && !local.draft.locked()
-            && let Some(now) = local.in_worktree()
+            && let Some(now) = local.in_worktree(self.store.read(cx))
         {
             local.draft.choose_worktree(!now);
             self.forget_refusal();
@@ -78,20 +85,22 @@ impl Pane {
         }
     }
 
-    pub(super) fn makes_worktree(&self) -> bool {
-        let makes =
-            |local: &Local| local.draft.sending().is_some() && local.in_worktree() == Some(true);
+    pub(super) fn makes_worktree(&self, cx: &App) -> bool {
+        let makes = |local: &Local| {
+            local.draft.sending().is_some() && local.in_worktree(self.store.read(cx)) == Some(true)
+        };
         self.current().is_some_and(makes)
     }
 
     /// Where the next message will run, when nothing else says that in words.
-    pub(super) fn starts_elsewhere(&self) -> Option<String> {
-        let elsewhere = self.start_is_cut && self.current()?.in_worktree() == Some(true);
+    pub(super) fn starts_elsewhere(&self, cx: &App) -> Option<String> {
+        let elsewhere =
+            self.start_is_cut && self.current()?.in_worktree(self.store.read(cx)) == Some(true);
         elsewhere.then(|| "The next message will run in a new worktree.".into())
     }
 
     pub(super) fn start(&self, cx: &Context<Self>) -> Option<Div> {
-        let (path, label) = match self.current()?.in_worktree()? {
+        let (path, label) = match self.current()?.in_worktree(self.store.read(cx))? {
             true => ("bc/worktree.svg", "New worktree"),
             false => ("icons/folder.svg", "Project folder"),
         };
@@ -113,16 +122,17 @@ impl Pane {
         Some(fitted(told, move |whole, cx| {
             let pane = pane.clone();
             pill("start", false, cx)
+                .map(|d| crate::features::menu(d, Feature::Worktree))
                 .debug_selector(|| "start".into())
                 .whitespace_nowrap()
                 .child(icon(path, 14., cx.palette().text_2))
                 .when(whole, |d| {
                     d.child(div().debug_selector(|| "start label".into()).child(label))
                 })
-                .tooltip(move |window, cx| {
+                .tooltip(beside_menu(move |window, cx| {
                     Tooltip::new(format!("{label} ({})", keys::called("Ctrl+Shift+W")))
                         .build(window, cx)
-                })
+                }))
                 .on_click(move |_, window, cx| {
                     let _ = pane.update(cx, |this, cx| {
                         this.toggle_worktree(cx);

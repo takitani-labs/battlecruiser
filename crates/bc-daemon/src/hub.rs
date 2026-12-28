@@ -8,12 +8,12 @@ use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
 use crate::worktree::Git;
-use crate::{agent, db, files, folders, phone, recent, sessions, sign_in, socket};
+use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, Call, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, Reply,
-    ServerMsg, ThreadId, encode, home,
+    Account, AccountId, Call, CallError, ErrorCode, Failure, Feature, MAX_QUEUED, Millis, PROTO,
+    PhoneId, Reply, ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -130,6 +130,7 @@ pub async fn serve(
         tick: false,
         phones_at,
         phones: None,
+        pushes: HashMap::new(),
         sign_ins: HashMap::new(),
         readers: vec![],
         stop_readers: watch::Sender::default(),
@@ -219,6 +220,7 @@ struct Hub {
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
+    pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
     stop_readers: watch::Sender<bool>,
     /// They end when nobody holds the other end of the channel.
@@ -229,6 +231,8 @@ struct Hub {
 impl Drop for Hub {
     fn drop(&mut self) {
         self.stop_readers.send_replace(true);
+        self.readers
+            .extend(self.pushes.drain().map(|(_, task)| task));
         let sign_ins = self.sign_ins.drain().map(|(_, (_, task))| task);
         self.readers.extend(sign_ins);
         self.terminals.stop();
@@ -272,8 +276,19 @@ impl Hub {
                     Input::Gone(id) => gone.push(*id),
                     Input::Tick => self.tick = false,
                     Input::Hello(_, PROTO) => {}
+                    Input::Call(
+                        _,
+                        Call::Switch {
+                            feature: Feature::Terminal,
+                            on: false,
+                            ..
+                        },
+                    ) => {
+                        core.open_shells = self.terminals.count();
+                    }
                     Input::Hello(..)
                     | Input::Stop(..)
+                    | Input::Newer(..)
                     | Input::Call(_, Call::CloseThread { .. }) => {
                         core.shells = self.terminals.busy()
                     }
@@ -507,12 +522,18 @@ impl Hub {
                     None
                 })
             }
+            Out::Terminal(on) => self.terminals.switch(on),
             Out::Phones(on) => {
+                if !on {
+                    for (_, task) in self.pushes.drain() {
+                        task.abort();
+                    }
+                }
                 let before = self.phones.take();
                 if let Some(before) = &before {
                     before.abort();
                 }
-                let door = phone::run(self.phones_at, self.tx.clone(), self.build.clone());
+                let door = phone::run(self.phones_at.clone(), self.tx.clone(), self.build.clone());
                 self.phones = on.then(|| {
                     self.rt.spawn(async move {
                         // The port is free only when the last one is gone.
@@ -522,6 +543,16 @@ impl Hub {
                         door.await;
                     })
                 });
+            }
+            Out::Push(delivery) => {
+                self.pushes.retain(|_, task| !task.is_finished());
+                let key = (delivery.phone, delivery.thread);
+                if let Some(before) = self.pushes.remove(&key) {
+                    before.abort();
+                }
+                let (hub, stop) = (self.tx.clone(), self.stop_readers.subscribe());
+                let task = self.rt.spawn(phone::push::send(delivery, hub, stop));
+                self.pushes.insert(key, task);
             }
             Out::Known(answer, phone) => {
                 let _ = answer.send(phone);
@@ -546,12 +577,16 @@ impl Hub {
                 });
             }
             Out::CheckBuild => {
-                let path = self.exe.clone();
-                let build = self.build.clone();
+                let (path, build) = (self.exe.clone(), self.build.clone());
                 self.blocking(move || {
-                    home::build_of(&path)
-                        .is_ok_and(|v| v != build)
-                        .then_some(Input::Stop(None, true))
+                    let other = home::build_of(&path).is_ok_and(|now| now != build);
+                    let agrees = || {
+                        handover::keeps_the_data(&path).unwrap_or_else(|error| {
+                            log!("{} can't take over: {error:#}", path.display());
+                            false
+                        })
+                    };
+                    (other && agrees()).then_some(Input::Newer(path))
                 });
             }
             Out::Stopping => {

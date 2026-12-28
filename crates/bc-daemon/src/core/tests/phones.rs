@@ -7,7 +7,7 @@ const MINUTE: Millis = 60_000;
 
 fn url() -> Access {
     Access::On {
-        url: "http://100.64.0.1:7447".into(),
+        url: "https://desk.tail1234.ts.net:7447".into(),
     }
 }
 
@@ -644,6 +644,7 @@ fn a_phone_cannot_see_or_change_the_switches() {
     assert!(c.hello(50, 1));
     c.ok(Call::Watch);
     let switch = Call::Switch {
+        stop: false,
         feature: Feature::Pictures,
         on: false,
     };
@@ -673,6 +674,7 @@ fn turning_off_the_phone_closes_the_door_and_keeps_the_phones() {
     let known = Some(c.state());
     assert!(c.ask(PhoneCall::Watch { known }).is_empty());
     let switch = |on| Call::Switch {
+        stop: false,
         feature: Feature::Phone,
         on,
     };

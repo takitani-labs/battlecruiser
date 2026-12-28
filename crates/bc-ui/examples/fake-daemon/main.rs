@@ -318,7 +318,14 @@ impl World {
                     threads: self.threads.values().cloned().collect(),
                 }))
             }
-            Call::Switch { feature, on } => {
+            Call::Switch { feature, on, stop } => {
+                if feature == Feature::Terminal
+                    && !on
+                    && !self.off.contains(&feature)
+                    && let Err(error) = self.end_shells(stop)
+                {
+                    return (Err(error), None);
+                }
                 let changed = if on {
                     self.off.remove(&feature)
                 } else {
@@ -713,6 +720,18 @@ impl World {
             Call::Terminal { .. } => Err(error(ErrorCode::Gone, "There are no shells here.")),
             // It may be answered later, so it never comes here.
             Call::Phone { .. } => Err(not_found("phone")),
+            Call::Away { .. } => Ok(Reply::Done),
+            Call::Push { call } => match call {
+                PushCall::Read => Ok(Reply::Push(Push {
+                    key: "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8".into(),
+                    wants: self.door.wants,
+                    lost: false,
+                })),
+                PushCall::Set { wants, .. } => {
+                    self.door.wants = wants;
+                    Ok(Reply::Done)
+                }
+            },
         };
         (result, then)
     }
@@ -1201,6 +1220,90 @@ mod tests {
             assert!((1..14).all(|id| of(id) == "Claude"));
             assert!((14..=20).all(|id| (of(id) == "Codex") == agents));
         }
+    }
+
+    #[test]
+    fn the_terminal_asks_before_ending_both_shells() {
+        use terminal::{Call as Do, Size};
+        let client = thread::current().id();
+        let (send, answers) = channel();
+        let mut state = data::world(2, 0, 0, 0, 0, false, false);
+        state.clients.insert(
+            client,
+            Client {
+                send: send.clone(),
+                watches: true,
+                open: BTreeSet::new(),
+                follows: HashMap::new(),
+            },
+        );
+        let world = Arc::new(Mutex::new(state));
+        let switch = |on, stop| {
+            lock(&world)
+                .call(
+                    client,
+                    Call::Switch {
+                        feature: Feature::Terminal,
+                        on,
+                        stop,
+                    },
+                )
+                .0
+        };
+        let message = || serde_json::from_slice::<ServerMsg>(&answers.try_recv().unwrap()).unwrap();
+        let size = Size {
+            columns: 80,
+            rows: 24,
+        };
+        let thread = ThreadId(2);
+        let ask = |call| shells::call(&world, &send, 1, thread, call);
+        ask(Do::Show(size));
+        assert!(matches!(
+            message(),
+            ServerMsg::Reply {
+                result: Ok(Reply::Terminal(_)),
+                ..
+            }
+        ));
+        ask(Do::Next);
+        let why = switch(false, false).unwrap_err();
+        assert_eq!(why.code, ErrorCode::Busy);
+        assert!(why.message.starts_with("2 threads"));
+        assert!(answers.try_recv().is_err());
+        assert_eq!(switch(false, true), Ok(Reply::Done));
+        let mut ended = false;
+        let mut stopped = BTreeSet::new();
+        loop {
+            match message() {
+                ServerMsg::Program {
+                    thread,
+                    runs: false,
+                } => {
+                    stopped.insert(thread);
+                }
+                ServerMsg::Reply {
+                    result: Ok(Reply::Terminal(update)),
+                    ..
+                } => ended = update.frame.ended,
+                ServerMsg::Off(_) => break,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(ended);
+        assert_eq!(stopped, [ThreadId(1), thread].into());
+        assert_eq!(switch(false, false), Ok(Reply::Done));
+        for call in [Do::Open(size), Do::Show(size)] {
+            ask(call);
+            assert!(
+                matches!(message(), ServerMsg::Reply {result: Err(e), ..} if e.code == ErrorCode::Gone)
+            );
+        }
+        assert_eq!(switch(true, false), Ok(Reply::Done));
+        assert!(matches!(message(), ServerMsg::Off(off) if off.is_empty()));
+        ask(Do::Open(size));
+        assert!(
+            matches!(message(), ServerMsg::Reply {result: Ok(Reply::Terminal(u)), ..} if !u.frame.ended)
+        );
     }
 
     #[test]

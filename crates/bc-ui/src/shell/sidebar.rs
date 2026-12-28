@@ -1,7 +1,9 @@
 use super::*;
 use crate::format::{count, counted};
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
-use crate::widgets::{Look, Move, action, button, field, icon, input, keycap, small_ship};
+use crate::widgets::{
+    Look, Move, action, beside_menu, button, field, icon, input, keycap, small_ship,
+};
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
 
@@ -30,17 +32,20 @@ impl Shell {
             .child(
                 div()
                     .flex()
-                    .child(
-                        action("continue", Look::Ghost, cx)
-                            .debug_selector(|| "continue".into())
-                            .px(px(8.))
-                            .child("Continue")
-                            .tooltip(|window, cx| {
-                                let text = keys::called("Continue a session, Ctrl+Shift+O");
-                                Tooltip::new(text).build(window, cx)
-                            })
-                            .on_click(cx.listener(|s, _, w, cx| s.sessions(w, cx))),
-                    )
+                    .when(self.store.read(cx).has(Feature::Continue), |d| {
+                        d.child(
+                            action("continue", Look::Ghost, cx)
+                                .map(|d| crate::features::menu(d, Feature::Continue))
+                                .debug_selector(|| "continue".into())
+                                .px(px(8.))
+                                .child("Continue")
+                                .tooltip(beside_menu(|window, cx| {
+                                    let text = keys::called("Continue a session, Ctrl+Shift+O");
+                                    Tooltip::new(text).build(window, cx)
+                                }))
+                                .on_click(cx.listener(|s, _, w, cx| s.sessions(w, cx))),
+                        )
+                    })
                     .child(
                         action("new-thread", Look::Ghost, cx)
                             .debug_selector(|| "new thread".into())

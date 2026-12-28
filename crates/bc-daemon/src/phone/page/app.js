@@ -6,6 +6,7 @@ import { diff, fill, h, markdown } from "./dom.js";
 import { bytes, callTime, clock, count, counted } from "./format.js";
 import { connect } from "./link.js";
 import { append, apply, fold, label, matches, names, order, prepend, reopen } from "./model.js";
+import { notifications } from "./notify.js";
 import { described, hint, piece, pictures as looked, protect, rows, status } from "./rows.js";
 import { writing } from "./writing.js";
 
@@ -29,7 +30,7 @@ let following = true;
 let shown = 60;
 let trouble = "";
 
-const link = connect(() => new WebSocket(`ws://${location.host}/talk`), () => ({ proto: +proto, build, secret: localStorage.getItem("secret") }), {
+const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws")}/talk`), () => ({ proto: +proto, build, secret: localStorage.getItem("secret") }), {
 	async open() {
 		const answer = link.call("watch");
 		let lost;
@@ -42,6 +43,7 @@ const link = connect(() => new WebSocket(`ws://${location.host}/talk`), () => ({
 			map.clear();
 			for (const one of all[name]) map.set(one.id, one);
 		}
+		notify.sync();
 		later();
 	},
 	lost() {
@@ -62,9 +64,21 @@ const link = connect(() => new WebSocket(`ws://${location.host}/talk`), () => ({
 	},
 });
 
-// `crypto.randomUUID` is only there on pages that came over HTTPS, but the address of a blob ends in one everywhere.
-const id = () => URL.createObjectURL(new Blob()).slice(-36);
-const write = writing(localStorage, link.call, id, () => later());
+const write = writing(localStorage, link.call, () => crypto.randomUUID(), () => later());
+const go = (id) => {
+	$.large.close();
+	$.notify.close();
+	if (id) {
+		if (id === here) return;
+		came = true;
+		history.pushState(null, "", `#${id}`);
+	} else if (here) history.replaceState(null, "", "/");
+	route();
+};
+const notify = notifications($, link.call, {
+	showing: (id) => !document.hidden && connected && here === id,
+	open: go,
+});
 
 // The files of the page belong to one version of the daemon.
 const reload = ({ build: now }) => {
@@ -111,7 +125,10 @@ function route() {
 	[$.list.hidden, $.thread.hidden] = [here, !here];
 	[following, trouble] = [true, ""];
 	fill($.rows, []);
-	if (here) follow(here);
+	if (here) {
+		follow(here);
+		notify.clear(here);
+	}
 	draw();
 }
 let came = false;
@@ -154,14 +171,8 @@ function drawList(now) {
 		.map((thread) => ({ thread, title: thread.title, project: project(thread.project), account: account(thread.config.account) }))
 		.filter(({ title, project, account }) => !query || matches(query, fold(`${title} ${project} ${account}`)));
 	const some = all.slice(0, shown).map(({ thread, ...row }) => ({ key: thread.id, ...row, ...label(thread, now) }));
-	fill($.threads, some, ({ key, title, project, account, word, mark, time, bold }) => {
-		const onclick = () => {
-			came = true;
-			history.pushState(null, "", `#${key}`);
-			route();
-		};
-		return h(`button.thread${bold ? ".bold" : word ? "" : ".quiet"}`, { onclick }, h("small.project", project), h("small", word && h(`span.mark.${mark}`, word), time), h("span.title", title), h("small", account));
-	});
+	fill($.threads, some, ({ key, title, project, account, word, mark, time, bold }) =>
+		h(`button.thread${bold ? ".bold" : word ? "" : ".quiet"}`, { onclick: () => go(key) }, h("small.project", project), h("small", word && h(`span.mark.${mark}`, word), time), h("span.title", title), h("small", account)));
 	const left = all.length - some.length;
 	const rest = [left && `${count(left)} more`, closed && `${count(closed)} closed, which the filter finds`].filter(Boolean).join(", ");
 	$.rest.textContent = rest || (all.length || !connected ? "" : query ? "No thread matches." : "There is no thread yet.");
@@ -420,13 +431,14 @@ $.write.onsubmit = (event) => {
 };
 
 // Who has the end of a turn in front of them for a second has seen it.
-let seeing = 0;
+// The daemon hears of it also when a window was first, or it would still tell this phone.
+let [seeing, seen] = [0, 0];
 function see(thread, turn) {
-	if (!thread?.unseen || !turn?.end || !following || seeing === turn.id) return;
+	if (!thread || !turn?.end || !following || seeing === turn.id || (seen === turn.id && !thread.unseen)) return;
 	seeing = turn.id;
 	setTimeout(async () => {
-		if (here === thread.id && following && !document.hidden) await link.call({ seen: { thread: here, turn: turn.id } });
-		seeing = 0;
+		if (here === thread.id && following && !document.hidden && (await link.call({ seen: { thread: here, turn: turn.id } }))?.Ok) seen = turn.id;
+		if (seeing === turn.id) seeing = 0;
 	}, 1000);
 }
 
@@ -434,7 +446,10 @@ function see(thread, turn) {
 document.onvisibilitychange = () => {
 	clearTimeout(tick);
 	if (document.hidden) return;
+	fit();
 	link.check();
+	notify.sync();
+	notify.clear(here);
 	draw();
 };
 window.ononline = () => link.check();
@@ -446,6 +461,23 @@ const fit = () => {
 	Object.assign(document.body.style, { height: `${height}px`, top: `${offsetTop}px` });
 };
 visualViewport.onresize = visualViewport.onscroll = fit;
+let install = null;
+window.onbeforeinstallprompt = (event) => {
+	event.preventDefault();
+	install = event;
+	$.install.hidden = false;
+};
+window.onappinstalled = () => {
+	install = null;
+	$.install.hidden = true;
+};
+$.install.onclick = () => {
+	const asked = install;
+	window.onappinstalled();
+	asked?.prompt();
+};
+const policy = window.trustedTypes?.createPolicy("worker", { createScriptURL: () => "/sw.js" });
+navigator.serviceWorker?.register(policy?.createScriptURL("") ?? "/sw.js")?.catch(() => {});
 fit();
 route();
 draw();

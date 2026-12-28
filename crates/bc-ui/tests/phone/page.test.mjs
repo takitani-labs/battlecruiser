@@ -50,7 +50,8 @@ const ANSWERS = {
 };
 class Socket {
   readyState = 0;
-  constructor() {
+  constructor(url) {
+    this.url = url;
     sockets.push(this);
     setTimeout(() => {
       this.readyState = 1;
@@ -83,8 +84,39 @@ const asked = (what) => calls.filter(([name]) => name === what).map(([, value]) 
 const push = (message) => sockets.at(-1).hear(message);
 const change = (more) => push({ change: { thread: 7, turns: [], items: [], removed: [], live: null, ...more } });
 
-const location = { hash: "", host: "100.64.0.1:7447", reloads: 0, reload() { this.reloads++; }, went: [], replace(to) { this.went.push(to); } };
-const document = show(html.replaceAll("{build}", "b1").replace("{proto}", "4"), { location, WebSocket: Socket, fetch: async () => ({ status: 200 }) });
+const policies = [];
+const registered = [];
+const trustedTypes = {
+  createPolicy(name, rules) {
+    policies.push(name);
+    return { createScriptURL: (input) => ({ trusted: true, url: rules.createScriptURL(input) }) };
+  },
+};
+const navigator = {
+  serviceWorker: {
+    register(url) {
+      registered.push(url);
+      return Promise.resolve();
+    },
+    addEventListener() {},
+  },
+};
+const location = {
+  origin: "https://desk.tail1234.ts.net:7447",
+  host: "desk.tail1234.ts.net:7447",
+  hash: "",
+  reloads: 0,
+  reload() { this.reloads++; },
+  went: [],
+  replace(to) { this.went.push(to); },
+};
+const document = show(html.replaceAll("{build}", "b1").replace("{proto}", "4"), {
+  location,
+  WebSocket: Socket,
+  fetch: async () => ({ status: 200 }),
+  trustedTypes,
+  navigator,
+});
 const $ = (id) => document.getElementById(id);
 localStorage.setItem("secret", "s1");
 await import(`${page}/app.js`);
@@ -597,8 +629,18 @@ test("a thread that is opened again while older turns are on their way still loa
 test("the end of a turn is seen by who has it in front of them", async () => {
   change({ turns: [{ id: 3000, account: 1, by_agent: false, at: 0, end: { at: 1000, outcome: "completed" } }] });
   push({ thread: { ...threads[6], state: "idle", unseen: true } });
-  await until(() => asked("seen").length);
-  assert.deepEqual(asked("seen"), [{ thread: 7, turn: 3000 }]);
+  await until(() => asked("seen").some(({ turn }) => turn === 3000));
+  assert.deepEqual(asked("seen").at(-1), { thread: 7, turn: 3000 });
+});
+
+test("the end of a turn that a window saw first is seen here too, and that is said once", async () => {
+  const said = () => asked("seen").filter(({ turn }) => turn === 3001);
+  change({ turns: [{ id: 3001, account: 1, by_agent: false, at: 0, end: { at: 1000, outcome: "completed" } }] });
+  push({ thread: { ...threads[6], state: "idle", unseen: false } });
+  await until(() => said().length);
+  push({ thread: { ...threads[6], state: "idle", unseen: false, since: 1 } });
+  await new Promise((done) => setTimeout(done, 1200));
+  assert.equal(said().length, 1);
 });
 
 test("the page makes room for the keyboard and none for two fingers", () => {
@@ -609,7 +651,55 @@ test("the page makes room for the keyboard and none for two fingers", () => {
   };
   assert.deepEqual(view({ height: 400, offsetTop: 30, scale: 1 }), ["400px", "30px"]);
   assert.deepEqual(view({ height: 200, offsetTop: 90, scale: 2 }), ["400px", "30px"]);
+  Object.assign(visualViewport, { height: 700, offsetTop: 10, scale: 1 });
+  document.hidden = false;
+  document.onvisibilitychange();
+  assert.deepEqual([document.body.style.height, document.body.style.top], ["700px", "10px"]);
   assert.deepEqual(view({ height: 800, offsetTop: 0, scale: 1 }), ["800px", "0px"]);
+});
+
+test("the worker is registered with what the policy gives", () => {
+  assert.deepEqual(policies, ["worker"]);
+  assert.deepEqual(registered, [{ trusted: true, url: "/sw.js" }]);
+  assert.equal($("bell").hidden, true);
+});
+
+test("the socket address follows the scheme", async () => {
+  assert.equal(sockets[0].url, "wss://desk.tail1234.ts.net:7447/talk");
+  const was = location.origin;
+  location.origin = "http://127.0.0.1:8080";
+  const before = sockets.length;
+  sockets.at(-1).onclose();
+  await until(() => sockets.length > before && sockets.at(-1).readyState === 1);
+  assert.equal(sockets.at(-1).url, "ws://127.0.0.1:8080/talk");
+  location.origin = was;
+});
+
+test("the install button comes with the event, asks once and goes", () => {
+  assert.equal($("install").hidden, true);
+  const make = () => ({ prevented: false, prompted: 0, preventDefault() { this.prevented = true; }, prompt() { this.prompted++; } });
+  const first = make();
+  window.onbeforeinstallprompt(first);
+  assert.equal(first.prevented, true);
+  assert.equal($("install").hidden, false);
+  $("install").click();
+  assert.equal($("install").hidden, true);
+  assert.equal(first.prompted, 1);
+  $("install").click();
+  assert.equal(first.prompted, 1);
+  const second = make();
+  window.onbeforeinstallprompt(second);
+  assert.equal($("install").hidden, false);
+  $("install").click();
+  assert.equal(second.prompted, 1);
+  assert.equal($("install").hidden, true);
+  const third = make();
+  window.onbeforeinstallprompt(third);
+  assert.equal($("install").hidden, false);
+  window.onappinstalled();
+  assert.equal($("install").hidden, true);
+  $("install").click();
+  assert.equal(third.prompted, 0);
 });
 
 test("the way back, and a new version", async () => {

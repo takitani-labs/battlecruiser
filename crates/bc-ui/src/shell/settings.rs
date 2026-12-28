@@ -2,11 +2,12 @@ use super::accounts::{Accounts, check};
 use super::dialog::{Dialog, titled_top};
 use super::*;
 use crate::features::about;
+use crate::store::CallFailed;
 use crate::theme::{CONTROL, GUTTER};
-use crate::widgets::{Focusable as _, button, keycap, open_menu, ship};
-use bc_proto::{Call, Reply};
-use gpui::{DismissEvent, MouseDownEvent, ScrollHandle, SharedString, Stateful};
-use gpui_component::{native_menu::NativeMenu, scroll::ScrollableElement as _};
+use crate::widgets::{Focusable as _, button, keycap, ship};
+use bc_proto::{Call, ErrorCode, Reply};
+use gpui::{ClickEvent, DismissEvent, ScrollHandle, SharedString, Stateful};
+use gpui_component::scroll::ScrollableElement as _;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Section {
@@ -23,18 +24,20 @@ pub(super) struct Settings {
     waiting: Option<Task<()>>,
     /// Why this row did not switch.
     error: Option<(usize, SharedString)>,
+    question: Option<(Feature, SharedString)>,
     focused: Option<usize>,
 }
 
 impl Shell {
     pub(super) fn choose_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.asked = true;
-        self.settings(Section::Accounts, window, cx);
+        self.settings(Section::Accounts, None, window, cx);
     }
 
     pub(super) fn settings(
         &mut self,
         section: Section,
+        question: Option<(Feature, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -47,30 +50,40 @@ impl Shell {
                 s.dismiss(w, cx);
             }
         });
-        let view = cx.new(|cx| Settings::new(self.store.clone(), accounts, section, cx));
+        let view = cx.new(|cx| {
+            let mut settings = Settings::new(self.store.clone(), accounts, section, cx);
+            if let Some((feature, why)) = question {
+                settings.ask(feature, why);
+            }
+            settings
+        });
         self.present(Dialog::Settings(view, closed), window, cx);
     }
 
-    pub(super) fn feature_menu(
-        &self,
-        button: Stateful<Div>,
+    pub(super) fn turn_off(
+        &mut self,
         feature: Feature,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        button.on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |s, event: &MouseDownEvent, w, cx| {
-                let menu = NativeMenu::new()
-                    .menu(
-                        format!("Turn off {}", about(feature).name),
-                        Box::new(keys::TurnOff(feature)),
-                    )
-                    .separator()
-                    .menu("Features", Box::new(keys::ShowFeatures));
-                let focus = w.focused(cx).unwrap_or_else(|| s.focus.clone());
-                open_menu(menu, &focus, event.position, w, cx);
-            }),
-        )
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let call = Call::Switch {
+            feature,
+            on: false,
+            stop: false,
+        };
+        let answer = self.store.update(cx, |store, _| store.call(call));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(CallFailed::Refused(error)) = answer.await
+                && error.code == ErrorCode::Busy
+            {
+                let _ = this.update_in(cx, |s, w, cx| {
+                    if s.layer.is_none() && s.store.read(cx).has(feature) {
+                        s.settings(Section::Features, Some((feature, error.message)), w, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 }
 
@@ -93,6 +106,7 @@ impl Settings {
             scroll: ScrollHandle::new(),
             waiting: None,
             error: None,
+            question: None,
             focused: None,
         }
     }
@@ -103,14 +117,27 @@ impl Settings {
                 drop(self.store.update(cx, |s, _| s.call(Call::LookForAccounts)));
                 self.accounts.update(cx, |v, cx| v.focus(window, cx));
             }
-            Section::Features => self.rows[0].focus(window, cx),
+            Section::Features => {
+                let at = self
+                    .question
+                    .as_ref()
+                    .and_then(|(f, _)| Feature::ALL.iter().position(|row| row == f));
+                self.rows[at.unwrap_or_default()].focus(window, cx);
+            }
         }
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        if section != self.section {
+            self.question = None;
+        }
         self.section = section;
         self.focus(window, cx);
         cx.notify();
+    }
+
+    fn ask(&mut self, feature: Feature, why: String) {
+        self.question = Some((feature, format!("{why} Press again to turn it off.").into()));
     }
 
     fn switch(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -119,9 +146,14 @@ impl Settings {
         }
         self.rows[at].focus(window, cx);
         let feature = Feature::ALL[at];
+        let confirm = self.question.take().is_some_and(|(row, _)| row == feature);
         let answer = self.store.update(cx, |s, _| {
             let on = !s.has(feature);
-            s.call(Call::Switch { feature, on })
+            s.call(Call::Switch {
+                feature,
+                on,
+                stop: confirm && !on,
+            })
         });
         self.error = None;
         self.waiting = Some(cx.spawn(async move |this, cx| {
@@ -130,6 +162,12 @@ impl Settings {
                 s.waiting = None;
                 s.error = match result {
                     Ok(Reply::Done) => None,
+                    Err(CallFailed::Refused(error)) if error.code == ErrorCode::Busy => {
+                        if s.section == Section::Features && s.store.read(cx).has(feature) {
+                            s.ask(feature, error.message);
+                        }
+                        None
+                    }
                     Err(error) => Some((at, error.to_string().into())),
                     _ => Some((at, "Couldn't change the setting. Try again.".into())),
                 };
@@ -175,8 +213,9 @@ impl Settings {
         let info = about(feature);
         let on = self.store.read(cx).has(feature);
         let fill = p.fill;
-        let (text, ink) = match &self.error {
-            Some((row, why)) if *row == at => (why.clone(), p.fault),
+        let (text, ink) = match (&self.question, &self.error) {
+            (Some((row, why)), _) if *row == feature => (why.clone(), p.text),
+            (_, Some((row, why))) if *row == at => (why.clone(), p.fault),
             _ => (info.text.into(), p.text_2),
         };
         div()
@@ -206,7 +245,13 @@ impl Settings {
                     ),
             )
             .when(!info.key.is_empty(), |d| d.child(keycap(info.key, cx)))
-            .on_click(cx.listener(move |s, _, w, cx| s.switch(at, w, cx)))
+            .on_click(cx.listener(move |s, click: &ClickEvent, w, cx| {
+                if click.click_count() < 2
+                    || s.question.as_ref().is_none_or(|(row, _)| *row != feature)
+                {
+                    s.switch(at, w, cx);
+                }
+            }))
             .on_action(
                 cx.listener(move |s, _: &keys::Up, w, cx| {
                     s.rows[at.saturating_sub(1)].focus(w, cx)
@@ -224,6 +269,7 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.question.take_if(|(f, _)| !self.store.read(cx).has(*f));
         let features = self.section == Section::Features;
         let first = !features && self.store.read(cx).search().is_none();
         let size = window.viewport_size();

@@ -101,6 +101,10 @@ pub struct CloseThread(pub Option<ThreadId>);
 #[action(namespace = bc, no_json)]
 pub struct ReopenThread(pub ThreadId);
 
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct RemoveWorktree(pub ThreadId);
+
 /// A picture of the thread to open large: the item that has it, and which of its pictures.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -539,7 +543,7 @@ pub fn bind(cx: &mut App) {
 
 pub(crate) struct Group {
     pub title: &'static str,
-    pub of: Option<Feature>,
+    pub of: &'static [Feature],
     pub keys: &'static [(&'static str, &'static str)],
 }
 
@@ -547,12 +551,15 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
     &[
         Group {
             title: "Threads",
-            of: None,
+            of: &[],
             keys: &[
                 ("Ctrl+N", "New thread"),
                 ("Ctrl+Shift+N", "Choose a project"),
                 ("Ctrl+O", "Add project"),
-                ("Ctrl+Shift+O", "Continue a session"),
+                (
+                    crate::features::about(Feature::Continue).key,
+                    "Continue a session",
+                ),
                 ("Ctrl+K", "Filter threads"),
                 ("Ctrl+B", "Show or hide the sidebar"),
                 ("Ctrl+Tab", "Next thread"),
@@ -560,15 +567,15 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Ctrl+1 to Ctrl+9", "Open that row"),
                 ("Ctrl+J", "Go to the next thread that needs you"),
                 ("F2", "Rename thread"),
-                ("Ctrl+W", "Close thread, but not from a shell"),
+                ("Ctrl+W", "Close thread"),
             ],
         },
         Group {
             title: "Window",
-            of: None,
+            of: &[],
             keys: &[
-                ("F6", "Focus the next part, but not from a shell"),
-                ("Shift+F6", "Focus the previous part, but not from a shell"),
+                ("F6", "Focus the next part"),
+                ("Shift+F6", "Focus the previous part"),
                 ("Ctrl+/", "Show keys"),
                 ("Ctrl+,", "Settings"),
                 ("Ctrl+Shift+R", "Reload, and what runs goes on"),
@@ -577,7 +584,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Phone",
-            of: Some(Feature::Phone),
+            of: &[Feature::Phone],
             keys: &[
                 (crate::features::about(Feature::Phone).key, "Phone access"),
                 ("Delete", "Forget the chosen phone"),
@@ -585,12 +592,15 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Composer",
-            of: None,
+            of: &[],
             keys: &[
                 ("Ctrl+Shift+A", "Choose an account"),
                 ("Ctrl+Shift+M", "Choose a model"),
                 ("Ctrl+Shift+E", "Choose effort"),
-                ("Ctrl+Shift+W", "Project folder or new worktree"),
+                (
+                    crate::features::about(Feature::Worktree).key,
+                    "Project folder or new worktree",
+                ),
                 ("Enter", "Send"),
                 ("Shift+Enter", "New line"),
                 ("Up, Down", "Earlier messages and back"),
@@ -601,7 +611,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Chrome tabs",
-            of: Some(Feature::BrowserTabs),
+            of: &[Feature::BrowserTabs],
             keys: &[
                 (
                     crate::features::about(Feature::BrowserTabs).key,
@@ -616,7 +626,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Pictures",
-            of: None,
+            of: &[],
             keys: &[
                 ("Ctrl+V, Shift+Insert", "Paste text or pictures"),
                 (
@@ -642,7 +652,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
     &[
         Group {
             title: "Sidebar and transcript",
-            of: None,
+            of: &[],
             keys: &[
                 ("Up, Down", "Move by row"),
                 ("PageUp, PageDown", "Move by page"),
@@ -653,9 +663,9 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Find",
-            of: None,
+            of: &[],
             keys: &[
-                ("Ctrl+F", "Find words, but not from a shell"),
+                ("Ctrl+F", "Find words"),
                 ("Enter, Down", "Next match"),
                 ("Shift+Enter, Up", "Previous match"),
                 ("PageUp, PageDown", "Move by page"),
@@ -664,7 +674,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Subagents and background",
-            of: None,
+            of: &[Feature::Subagents, Feature::Background],
             keys: &[
                 ("Up, Down", "Move by row"),
                 ("PageUp, PageDown", "Move by page"),
@@ -675,8 +685,9 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Terminal",
-            of: None,
+            of: &[Feature::Terminal],
             keys: &[
+                ("Without Shift", "Keys go to the program, all but Ctrl+Tab"),
                 ("Ctrl+Shift+L", "Focus the composer beside it"),
                 ("Ctrl+Shift+C", "Copy the selection"),
                 ("Ctrl+Shift+V", "Paste text, as does Shift+Insert"),
@@ -687,7 +698,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "All pictures",
-            of: Some(Feature::Pictures),
+            of: &[Feature::Pictures],
             keys: &[
                 ("Arrows", "Move by picture"),
                 ("PageUp, PageDown", "Move by page"),
@@ -698,7 +709,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Changes",
-            of: None,
+            of: &[Feature::Changes],
             keys: &[
                 ("Enter", "Show the diff of a file"),
                 ("Left, Right", "Previous or next file"),
@@ -710,7 +721,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Settings",
-            of: None,
+            of: &[],
             keys: &[
                 ("Ctrl+,", "Next section"),
                 ("Up, Down", "Previous or next row"),
@@ -724,7 +735,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Add project",
-            of: None,
+            of: &[],
             keys: &[
                 ("Enter", "Go into the folder, or add the repository"),
                 ("Ctrl+Enter", "Add the folder"),
@@ -734,7 +745,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
         },
         Group {
             title: "Questions and approvals",
-            of: None,
+            of: &[],
             keys: &[
                 ("1 to 9", "Pick a choice"),
                 ("Space", "Toggle a choice"),

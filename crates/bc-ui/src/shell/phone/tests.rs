@@ -7,7 +7,9 @@ use bc_proto::{CallError, Phone};
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, size};
 use std::{cell::Cell, rc::Rc};
 
-const URL: &str = "http://100.101.102.103:7447";
+const URL: &str = "https://desk.tail1234.ts.net:7447";
+const LONG_URL: &str =
+    "https://mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.tail1234.ts.net:7447";
 
 fn on() -> Access {
     Access::On { url: URL.into() }
@@ -370,21 +372,45 @@ fn a_double_click_forgets_one_phone(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn everything_fits_in_the_smallest_window(cx: &mut TestAppContext) {
-    let mut ui = Ui::with(cx, phones(on(), 1..=100));
-    for (wide, high) in [(640., 400.), (929., 713.), (1600., 1000.)] {
-        ui.cx.simulate_resize(size(px(wide), px(high)));
-        ui.cx.run_until_parked();
-        let dialog = ui.cx.debug_bounds("phones").unwrap();
-        assert!(dialog.bottom() <= px(high) && dialog.top() >= px(0.));
-        ui.pair(now() + 300_000);
-        let dialog = ui.cx.debug_bounds("phones").unwrap();
-        assert!(dialog.bottom() <= px(high) && dialog.right() <= px(wide));
-        for inside in ["qr", "firewall", "back"] {
-            let inner = ui.cx.debug_bounds(inside).unwrap();
-            assert!(inner.is_contained_within(&dialog), "{inside} at {wide}");
+    let long = Access::On {
+        url: LONG_URL.into(),
+    };
+    let sweep: Vec<_> = (400..=720)
+        .step_by(5)
+        .map(|high| (640., high as f32))
+        .chain([(929., 713.), (1600., 1000.)])
+        .collect();
+    for (access, sizes) in [
+        (on(), &[(640., 400.), (929., 713.), (1600., 1000.)][..]),
+        (long, &sweep[..]),
+    ] {
+        let mut ui = Ui::with(cx, phones(access, 1..=100));
+        for &(wide, high) in sizes {
+            ui.cx.simulate_resize(size(px(wide), px(high)));
+            ui.cx.run_until_parked();
+            let dialog = ui.cx.debug_bounds("phones").unwrap();
+            assert!(
+                dialog.bottom() <= px(high) && dialog.top() >= px(0.),
+                "{dialog:?} in {wide}x{high}"
+            );
+            let url = ui.cx.debug_bounds("url").unwrap();
+            assert!(url.is_contained_within(&dialog), "url at {wide}x{high}");
+            ui.pair(now() + 300_000);
+            let dialog = ui.cx.debug_bounds("phones").unwrap();
+            assert!(
+                dialog.bottom() <= px(high) && dialog.right() <= px(wide),
+                "{dialog:?} in {wide}x{high}"
+            );
+            for inside in ["qr", "url", "code", "firewall", "back"] {
+                let inner = ui.cx.debug_bounds(inside).unwrap();
+                assert!(
+                    inner.is_contained_within(&dialog),
+                    "{inside} at {wide}x{high}"
+                );
+            }
+            key(ui.cx, "enter");
+            assert_eq!(ui.stage(), Stage::On);
         }
-        key(ui.cx, "enter");
-        assert_eq!(ui.stage(), Stage::On);
     }
 }
 
@@ -465,10 +491,10 @@ fn when_a_phone_was_here() {
 /// What a camera would read, out of the same squares that the window paints.
 #[test]
 fn another_program_reads_the_code() {
-    for url in [URL, "http://[fd7a:115c:a1e0::ab12:4843:cd96:6265]:7447"] {
+    for url in [URL, LONG_URL] {
         let text = format!("{url}/#7KQ2-MX4P");
         let qr = Qr::new(&text).unwrap();
-        let square = 7;
+        let square = 4;
         let side = usize::try_from(qr.side * square).unwrap();
         let mut picture = vec![255; side * side];
         for run in &qr.dark {

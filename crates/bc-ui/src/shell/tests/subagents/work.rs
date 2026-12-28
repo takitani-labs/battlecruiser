@@ -477,3 +477,53 @@ fn in_the_conversation_it_unfolds_where_it_stands(cx: &mut TestAppContext) {
     key(cx, "ctrl-n");
     assert_eq!(app.followed(), (vec![], vec![whole(2000)]));
 }
+
+#[gpui::test]
+fn without_the_tab_the_conversation_follows_the_job_and_closing_still_asks(
+    cx: &mut TestAppContext,
+) {
+    let entry = command(2000, RUNS);
+    let mut t = having(&[]);
+    t.page.items.push(item(Some(TurnId(1)), &entry));
+    t.subagents = vec![entry];
+    t.page.turns[0].end = Some(End {
+        at: 0,
+        outcome: Outcome::Completed,
+    });
+    t.live.background = vec!["./job.sh 2000".into()];
+    let (app, cx) = setup(cx, snapshot(1));
+    resize(cx, WIDE);
+    app.opened(ONE, t, cx);
+    app.push(ServerMsg::Off([Feature::Background].into()), cx);
+    assert!(place(cx, "1 running in the background: ./job.sh 2000").is_some());
+    app.asked();
+    key(cx, "shift-f6 end up enter");
+    assert_eq!(app.followed(), (vec![whole(2000)], vec![]));
+    let rows = |cx: &VisualTestContext| {
+        app.shell
+            .read_with(cx, |s, cx| s.pane.read(cx).transcript().read(cx).len())
+    };
+    let before = rows(cx);
+    app.printed(whole(2000), &lines(100), cx);
+    assert!(rows(cx) > before);
+    key(cx, "ctrl-w");
+    let asked = app.asks();
+    let [
+        (
+            id,
+            Call::CloseThread {
+                thread: ONE,
+                stop: false,
+            },
+        ),
+    ] = asked[..]
+    else {
+        panic!("{asked:?}");
+    };
+    let result = Err(CallError {
+        code: ErrorCode::Busy,
+        message: "One job is running.".into(),
+    });
+    app.push(ServerMsg::Reply { id, result }, cx);
+    assert!(app.dialog(cx));
+}

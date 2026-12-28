@@ -8,7 +8,7 @@
 //! it is the page, and "/#10" is thread 10 of the fake daemon. "/forget" forgets the phone. While the fake daemon does not
 //! run, the page has no connection.
 
-use bc_daemon::phone::page::{APP, Answer, PAIR, file, guard};
+use bc_daemon::phone::page::{APP, Answer, PAIR, file, fixed, guard};
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::Incoming;
@@ -58,6 +58,7 @@ async fn answer(mut request: Request<Incoming>, socket: PathBuf) -> Result<Answe
             .to_owned()
     };
     let (host, origin) = (head(HOST), head(ORIGIN));
+    let socket_url = format!("ws://{host}");
     let path = request.uri().path().to_owned();
     // No other page in the browser of whoever works on it may speak through it.
     let own =
@@ -79,7 +80,12 @@ async fn answer(mut request: Request<Incoming>, socket: PathBuf) -> Result<Answe
             )
             .await
         });
-        return Ok(guard(answer, &host));
+        return Ok(guard(answer, &socket_url));
+    }
+    if request.method() == Method::GET
+        && let Some(answer) = fixed(&path)
+    {
+        return Ok(guard(answer, &socket_url));
     }
     let paired = head(COOKIE).contains("preview=1");
     let mut answer = Response::new(Full::default());
@@ -117,7 +123,7 @@ async fn answer(mut request: Request<Incoming>, socket: PathBuf) -> Result<Answe
             }
         }
     }
-    Ok(guard(answer, &host))
+    Ok(guard(answer, &socket_url))
 }
 
 /// The fake daemon speaks the same messages, one in a line.

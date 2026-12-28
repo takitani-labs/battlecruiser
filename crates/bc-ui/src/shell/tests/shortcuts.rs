@@ -38,8 +38,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Previous thread", &PreviousThread);
     check("Go to the next thread that needs you", &NextNeedsYou);
     check("Rename thread", &RenameThread);
-    check("Close thread, but not from a shell", &CloseThread(None));
-    check("Find words, but not from a shell", &Find);
+    check("Close thread", &CloseThread(None));
+    check("Find words", &Find);
     check("Next match", &Down);
     check("Previous match", &Up);
     check("Add Chrome tabs", &ShowBrowserTabs);
@@ -54,11 +54,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Copy the path, diff or selection", &CopyRow);
     check("Stop the turn", &StopTurn);
     check("Close or go back", &Back);
-    check("Focus the next part, but not from a shell", &NextPart);
-    check(
-        "Focus the previous part, but not from a shell",
-        &PreviousPart,
-    );
+    check("Focus the next part", &NextPart);
+    check("Focus the previous part", &PreviousPart);
     check("Show keys", &ShowKeys);
     check("Phone access", &ShowPhone);
     check("Forget the chosen phone", &Remove);

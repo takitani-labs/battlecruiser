@@ -7,6 +7,7 @@ mod messages;
 mod outputs;
 pub mod past;
 pub mod phones;
+pub mod push;
 mod run;
 mod subagents;
 #[cfg(test)]
@@ -58,6 +59,7 @@ pub enum Input {
     /// The shell of the thread has started one, or has the terminal for itself again.
     Program(ThreadId, bool),
     Phone(phones::AtDoor),
+    PushDead(PhoneId, Address),
     Printed(Client, Printed),
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
@@ -67,6 +69,8 @@ pub enum Input {
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
     HandOver(Client, PathBuf),
+    /// The same without anybody who asks: another build lies where this one came from.
+    Newer(PathBuf),
     Left(ThreadId, agent::Left),
     Deadline,
 }
@@ -146,8 +150,10 @@ pub enum Out {
     Read(ItemId, String),
     /// With what runs in it.
     EndShell(ThreadId),
+    Terminal(bool),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
+    Push(push::Delivery),
     Known(
         oneshot::Sender<Option<phones::Known>>,
         Option<phones::Known>,
@@ -166,6 +172,7 @@ struct ClientState {
     /// With the file that it comes from.
     follows: HashMap<Follow, Option<String>>,
     phone: Option<PhoneId>,
+    here: bool,
 }
 
 pub struct Core {
@@ -196,6 +203,7 @@ pub struct Core {
     touched_albums: BTreeSet<(ThreadId, ItemId)>,
     /// Threads whose shell runs something. Up to date whenever `interrupted` is asked or a thread closes.
     pub shells: HashSet<ThreadId>,
+    pub open_shells: usize,
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
     /// The files that calls write, until their end is kept.
@@ -248,7 +256,10 @@ impl Core {
     pub fn take_over(mut db: Connection, build: String, now: Millis, kept: Kept) -> Sql<Self> {
         db::recover(&mut db, now, &kept.threads())?;
         let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
-        let (door, out) = phones::Door::new(&db)?;
+        let (door, mut out) = phones::Door::new(&db)?;
+        if db::off(&db)?.contains(&Feature::Terminal) {
+            out.push(Out::Terminal(false));
+        }
         let mut core = Self {
             db,
             build,
@@ -271,6 +282,7 @@ impl Core {
             touched_subagents: BTreeMap::new(),
             touched_albums: BTreeSet::new(),
             shells: HashSet::new(),
+            open_shells: 0,
             programs: HashSet::new(),
             held: HashMap::new(),
             reading: HashMap::new(),
@@ -406,6 +418,7 @@ impl Core {
             Input::Hello(id, _) => self.refuse(id),
             Input::Gone(id) => self.gone(id)?,
             Input::Phone(news) => self.at_door(news)?,
+            Input::PushDead(phone, address) => self.push_dead(phone, &address)?,
             Input::Past(session, news) => self.news(session, news)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
             Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
@@ -437,6 +450,10 @@ impl Core {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
             Input::Folder(id, answer) if !self.stopping => {
+                if db::off(&self.db)?.contains(&Feature::Terminal) {
+                    let _ = answer.send(Err(error(ErrorCode::Gone)));
+                    return Ok(());
+                }
                 let folder = self.folder(id)?;
                 if folder.is_ok() {
                     // Nothing runs in a closed one.
@@ -480,6 +497,14 @@ impl Core {
                 }
             }
             Input::HandOver(client, program) => self.hand_over(client, program),
+            // Otherwise the next time that nothing runs. Whoever has a window open loads it from there.
+            Input::Newer(program)
+                if self.interrupted() == 0
+                    && self.reading.is_empty()
+                    && self.clients.values().all(|c| c.phone.is_some()) =>
+            {
+                self.make_way(program)
+            }
             Input::Left(id, left) => {
                 self.left.insert(id, left);
             }

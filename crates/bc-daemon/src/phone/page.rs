@@ -63,9 +63,12 @@ macro_rules! file {
 
 pub const APP: File = file!("app.html", HTML, false);
 pub const PAIR: File = file!("pair.html", HTML, true);
+const SW: File = file!("sw.js", JS, true);
 
 const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
+const MANIFEST: &str = "application/manifest+json";
+const PNG: &str = "image/png";
 
 pub const FILES: &[File] = &[
     file!("style.css", CSS, true),
@@ -77,17 +80,51 @@ pub const FILES: &[File] = &[
     file!("link.js", JS, false),
     file!("markdown.js", JS, false),
     file!("model.js", JS, false),
+    file!("notify.js", JS, false),
     file!("rows.js", JS, false),
     file!("writing.js", JS, false),
 ];
 
-/// What every answer says to the browser. `host` is ours, or empty.
-pub fn guard(mut answer: Answer, host: &str) -> Answer {
+/// Files at a fixed address, for everybody, without a build in their content.
+pub fn fixed(path: &str) -> Option<Answer> {
+    let (kind, body): (&str, Bytes) = match path {
+        "/manifest.json" => (
+            MANIFEST,
+            Bytes::from_static(include_bytes!("page/manifest.json")),
+        ),
+        "/sw.js" => (JS, Bytes::from(SW.text(""))),
+        "/icon-192.png" => (PNG, Bytes::from_static(include_bytes!("page/icon-192.png"))),
+        "/icon-512.png" => (PNG, Bytes::from_static(include_bytes!("page/icon-512.png"))),
+        "/icon-mask.png" => (
+            PNG,
+            Bytes::from_static(include_bytes!("page/icon-mask.png")),
+        ),
+        "/badge.png" => (PNG, Bytes::from_static(include_bytes!("page/badge.png"))),
+        _ => return None,
+    };
+    let mut answer = Response::new(Full::new(body));
+    let headers = answer.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    if kind == PNG {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("max-age=604800"),
+        );
+    }
+    Some(answer)
+}
+
+/// What every answer says to the browser. `socket` is the full WebSocket address, or empty.
+pub fn guard(mut answer: Answer, socket: &str) -> Answer {
     // Some browsers do not count a WebSocket as 'self'.
+    let connect = match socket {
+        "" => "'self'".to_owned(),
+        socket => format!("'self' {socket}"),
+    };
     let policy = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; \
-         connect-src 'self' ws://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
-         require-trusted-types-for 'script'; trusted-types 'none'"
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+         manifest-src 'self'; connect-src {connect}; base-uri 'none'; form-action 'none'; \
+         frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types worker"
     );
     let headers = answer.headers_mut();
     if let Ok(policy) = HeaderValue::try_from(policy) {
@@ -122,12 +159,12 @@ mod tests {
         // What a phone that is paired loads.
         let files = FILES.iter().filter(|file| file.name != "pair.js");
         let all = files.map(size).sum::<usize>() + size(&APP);
-        assert!(all < 63_488, "{all}");
+        assert!(all < 69_632, "{all}");
     }
 
     #[test]
     fn every_file_is_known_and_nothing_comes_from_elsewhere() {
-        for file in FILES.iter().chain([&APP, &PAIR]) {
+        for file in FILES.iter().chain([&APP, &PAIR, &SW]) {
             let text = file.text("b1");
             assert!(!text.contains("{build}") && !text.contains("{proto}"));
             for address in ["https://", "http://"] {

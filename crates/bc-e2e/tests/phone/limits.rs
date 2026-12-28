@@ -34,28 +34,36 @@ pub fn from_elsewhere(to: SocketAddr) -> TcpStream {
 fn strangers_who_waste_time_do_not_keep_a_phone_out() {
     let (mut home, mut window, site) = open(DONE);
     let pass = site.pair(&mut window);
-    let (own, address) = (site.origin(), site.address);
+    let (own, host, address) = (site.origin(), site.host(), site.address);
     let start = Instant::now();
     let mut phone = site.talk(&pass);
     let mut silent = from_elsewhere(address);
-    let mut slow = from_elsewhere(address);
+    let mut half_hello = from_elsewhere(address);
+    half_hello
+        .write_all(&[0x16, 0x03, 0x01, 0x00, 0x50, 0x01, 0x00])
+        .unwrap();
+    let mut slow = site.tls_over(from_elsewhere(address));
     slow.write_all(b"GET / HTTP/1.1\r\nHost: ").unwrap();
-    let mut body = from_elsewhere(address);
+    slow.flush().unwrap();
+    let mut body = site.tls_over(from_elsewhere(address));
     let head = format!(
-        "POST /pair HTTP/1.1\r\nHost: {address}\r\nOrigin: {own}\r\nContent-Length: 9\r\n\r\n2"
+        "POST /pair HTTP/1.1\r\nHost: {host}\r\nOrigin: {own}\r\nContent-Length: 9\r\n\r\n2"
     );
     body.write_all(head.as_bytes()).unwrap();
+    body.flush().unwrap();
     // Of a phone that is paired, and begins to ask for something else.
     let mut half = site.stream();
     let cookie = &pass.cookie;
-    let request = format!("GET / HTTP/1.1\r\nHost: {address}\r\nCookie: {cookie}\r\n\r\n");
+    let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie}\r\n\r\n");
     half.write_all(request.as_bytes()).unwrap();
-    assert!(read(&mut half, &mut [0; 1024]).unwrap() > 0);
+    half.flush().unwrap();
+    one_answer(&mut half);
     half.write_all(b"GET / HTTP/1.1\r\nHost: ").unwrap();
+    half.flush().unwrap();
     let head = [("Origin", own.as_str()), ("Cookie", pass.cookie.as_str())];
     let mut mute = site.try_talk(&head).unwrap();
 
-    let crowd: Vec<_> = (0..100).map(|_| site.stream()).collect();
+    let crowd: Vec<_> = (0..100).map(|_| site.raw()).collect();
     // Those above the limit are gone at once. The daemon said nothing to any of them.
     for stream in &crowd {
         stream.set_nonblocking(true).unwrap();
@@ -73,30 +81,46 @@ fn strangers_who_waste_time_do_not_keep_a_phone_out() {
     });
     assert!((84..=85).contains(&turned_away), "{turned_away}");
     assert!(start.elapsed() < Duration::from_secs(9), "too slow to tell");
+    let still_open = |name: &str, stream: &mut dyn Stream| {
+        stream.nonblocking(true).unwrap();
+        let got = stream.read_part(&mut [0]);
+        stream.nonblocking(false).unwrap();
+        assert!(
+            got.as_ref()
+                .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock),
+            "{name} closed early: {got:?}"
+        );
+    };
+    still_open("silent", &mut silent);
+    still_open("half_hello", &mut half_hello);
+    still_open("slow", &mut slow);
+    still_open("body", &mut body);
+    still_open("half", &mut half);
 
     assert!(matches!(phone.call(Call::Watch), Reply::Shell(_)));
-    let mut other = from_elsewhere(address);
+    let mut other = site.tls_over(from_elsewhere(address));
     let cookie = &pass.cookie;
-    let request = format!(
-        "GET / HTTP/1.1\r\nHost: {address}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
-    );
+    let request =
+        format!("GET / HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n");
     other.write_all(request.as_bytes()).unwrap();
+    other.flush().unwrap();
     let mut answer = String::new();
     other.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 
-    for (name, stream) in [
-        ("silent", &mut silent),
-        ("slow", &mut slow),
-        ("body", &mut body),
-        ("half", &mut half),
-    ] {
-        stream.set_read_timeout(Some(WAIT)).unwrap();
+    let check = |name: &str, stream: &mut dyn Read| {
         let ended = stream.read_to_end(&mut vec![]);
         let open = ended.is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
         let time = start.elapsed().as_secs_f32();
         assert!(!open && time > 9.5, "{name} {time}");
-    }
+    };
+    silent.set_read_timeout(Some(WAIT)).unwrap();
+    half_hello.set_read_timeout(Some(WAIT)).unwrap();
+    check("silent", &mut silent);
+    check("half_hello", &mut half_hello);
+    check("slow", &mut slow);
+    check("body", &mut body);
+    check("half", &mut half);
     mute.is_closed();
     assert!(matches!(phone.call(Call::Watch), Reply::Shell(_)));
     home.stop(true);
@@ -190,12 +214,12 @@ fn what_is_too_large_ends_the_connection() {
 fn a_stranger_asks_once_per_connection() {
     let (mut home, mut window, site) = open(DONE);
     let pass = site.pair(&mut window);
-    let address = site.address;
-    let get =
-        |path: &str, head: &str| format!("GET {path} HTTP/1.1\r\nHost: {address}\r\n{head}\r\n");
+    let host = site.host();
+    let get = |path: &str, head: &str| format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{head}\r\n");
     let answers = |requests: [&str; 2]| {
         let mut stream = site.stream();
         let _ = stream.write_all(requests.concat().as_bytes());
+        let _ = stream.flush();
         let mut said = vec![];
         // What was not read may reset the connection.
         let _ = stream.read_to_end(&mut said);
@@ -209,7 +233,7 @@ fn a_stranger_asks_once_per_connection() {
         &get("/", ""),
         &get(&site.file("pair.js"), ""),
         &get("/none", ""),
-        &get("/", "").replace(&address.to_string(), "example.org"),
+        &get("/", "").replace(&host, "example.org"),
         &guess,
         &right,
     ] {

@@ -57,7 +57,7 @@ struct Code {
 }
 
 pub(super) struct Door {
-    access: Access,
+    pub(super) access: Access,
     reached: bool,
     code: Option<Code>,
     /// Windows that want to hear of the next change.
@@ -182,6 +182,11 @@ impl Core {
             self.db.execute("UPDATE phone_access SET allowed=?", [on])?;
             self.door.access = if on { Access::Opening } else { Access::Off };
             self.door.code = None;
+            if !on {
+                self.db.execute("DELETE FROM phone_alerts", [])?;
+                // The windows stop looking, and begin with it when phones may come in again.
+                self.clients.values_mut().for_each(|c| c.here = false);
+            }
             self.close_phones(None);
             self.out.push(Out::Phones(on));
         }

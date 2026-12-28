@@ -8,7 +8,7 @@ pub const DONE: &str = "in m1\nout begin\nout read\nout done\neof";
 
 /// A daemon with one finished thread, switched on.
 pub fn open(script: &str) -> (Home, Window, Site) {
-    let mut home = Home::new(script);
+    let mut home = home(script);
     let mut window = home.start();
     window.start(&home);
     window.ended();
@@ -39,8 +39,15 @@ fn a_stranger_gets_the_pairing_page_and_nothing_else() {
         ];
         paths.map(|path| site.get(path, cookie))
     };
-    let token = |token: &str| format!("battlecruiser-{}={token}", site.address.port());
-    for cookie in ["", &token(""), &token(&"0".repeat(64)), "battlecruiser=x"] {
+    let token = |token: &str| format!("__Host-battlecruiser-{}={token}", site.port);
+    let plain_cookie = format!("battlecruiser-{}={}", site.port, "0".repeat(64));
+    for cookie in [
+        "",
+        &token(""),
+        &token(&"0".repeat(64)),
+        &plain_cookie,
+        "battlecruiser=x",
+    ] {
         for (i, page) in paths(cookie).iter().enumerate() {
             assert_eq!((i, page.status), (i, if i == 2 { 403 } else { 401 }));
             assert_eq!(page.body.contains("<form"), i < 2);
@@ -79,22 +86,24 @@ fn a_stranger_gets_the_pairing_page_and_nothing_else() {
         ] {
             assert_eq!(page.header(name), Some(value));
         }
+        assert!(page.header("strict-transport-security").is_none());
         let policy = page.header("content-security-policy").unwrap();
         for part in [
             "default-src 'none'",
             "script-src 'self'",
             "style-src 'self'",
-            "img-src data:",
-            &format!("connect-src 'self' ws://{}", site.address),
+            "img-src 'self' data:",
+            "manifest-src 'self'",
+            &format!("connect-src 'self' wss://{}", site.host()),
             "base-uri 'none'",
             "form-action 'none'",
             "frame-ancestors 'none'",
             "require-trusted-types-for 'script'",
-            "trusted-types 'none'",
+            "trusted-types worker",
         ] {
             assert!(policy.split("; ").any(|p| p == part), "{part}");
         }
-        let rest = policy.replace("img-src data:;", "");
+        let rest = policy.replace("img-src 'self' data:;", "");
         assert!(!policy.contains("unsafe") && !rest.contains("data:"));
     }
     home.stop(true);
@@ -111,9 +120,20 @@ fn a_code_lets_one_phone_in() {
     let page = site.try_code(&typed);
     assert_eq!(page.status, 200);
     let cookie = page.header("set-cookie").unwrap();
-    for part in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=34560000"] {
+    assert!(
+        cookie.starts_with(&format!("__Host-battlecruiser-{}=", site.port)),
+        "{cookie}"
+    );
+    for part in [
+        "Secure",
+        "HttpOnly",
+        "SameSite=Strict",
+        "Path=/",
+        "Max-Age=34560000",
+    ] {
         assert!(cookie.split("; ").any(|p| p == part), "{part}");
     }
+    assert!(!cookie.to_ascii_lowercase().contains("domain="), "{cookie}");
     let pass = page.pass();
     let token = pass.cookie.split_once('=').unwrap().1;
     assert_eq!((token.len(), pass.secret.len()), (64, 64));
@@ -132,11 +152,10 @@ fn a_code_lets_one_phone_in() {
     assert_eq!(paired(&mut window).len(), 1);
     // Another device did not guess.
     #[cfg(target_os = "linux")]
-    assert_eq!(
-        site.try_code_over(from_elsewhere(site.address), &right)
-            .status,
-        200
-    );
+    {
+        let elsewhere = site.tls_over(from_elsewhere(site.address));
+        assert_eq!(site.try_code_over(elsewhere, &right).status, 200);
+    }
     home.stop(true);
 }
 
@@ -144,7 +163,7 @@ fn a_code_lets_one_phone_in() {
 #[cfg(target_os = "linux")]
 #[test]
 fn from_off_to_a_phone_that_is_paired_and_forgotten() {
-    let mut home = Home::new(DONE);
+    let mut home = home(DONE);
     let mut window = home.start();
     assert_eq!(phones(&mut window, |_| true).access, Access::Off);
     let site = Site::open(&mut window);
@@ -155,7 +174,7 @@ fn from_off_to_a_phone_that_is_paired_and_forgotten() {
         panic!()
     };
     // As a camera opens it: the browser keeps the code to itself, and the page sends it.
-    let page = site.try_code_over(from_elsewhere(site.address), &code.code);
+    let page = site.try_code_over(site.tls_over(from_elsewhere(site.address)), &code.code);
     now = phones(&mut window, |now| !now.paired.is_empty());
     assert!(now.reached && now.code.is_none());
     let phone = &now.paired[0];
@@ -193,14 +212,16 @@ fn only_its_own_address_and_its_own_page_count() {
     let (mut home, mut window, site) = open(DONE);
     let pass = site.pair(&mut window);
     let cookie = &pass.cookie;
-    let (own, port) = (site.origin(), site.address.port());
+    let (own, port) = (site.origin(), site.port);
     for host in [
         "Host: example.org\r\n".into(),
         format!("Host: example.org:{port}\r\n"),
-        format!("Host: localhost:{port}\r\n"),
+        format!("Host: 127.0.0.1:{port}\r\n"),
         format!("Host: 127.0.0.2:{port}\r\n"),
-        "Host: 127.0.0.1\r\n".into(),
-        format!("Host: 127.0.0.1:{port}\r\nHost: example.org\r\n"),
+        format!("Host: {}.:{port}\r\n", site.name),
+        format!("Host: {}\r\n", site.name),
+        format!("Host: {}:{}\r\n", site.name, port ^ 1),
+        format!("Host: {}\r\nHost: example.org\r\n", site.host()),
         "X-Forwarded-Host:\r\nX-Host:\r\nHost:\r\n".into(),
     ] {
         let page = site.ask("GET /", &format!("{host}Cookie: {cookie}\r\n"), "");
@@ -208,10 +229,10 @@ fn only_its_own_address_and_its_own_page_count() {
         assert!(!page.body.contains('<'));
     }
     let code = code(&mut window);
-    let sibling = format!("http://127.0.0.1:{}", port ^ 1);
-    let secure = format!("https://127.0.0.1:{port}");
+    let sibling = format!("https://{}:{}", site.name, port ^ 1);
+    let plain = format!("http://{}", site.host());
     let near = format!("{own}.example.org");
-    for origin in ["http://example.org", "null", "", &sibling, &secure, &near] {
+    for origin in ["http://example.org", "null", "", &sibling, &plain, &near] {
         let head = [("Origin", origin), ("Cookie", cookie)];
         assert_eq!(site.try_talk(&head).err(), Some(Some(403)), "{origin}");
         let page = site.ask("POST /pair", &format!("Origin: {origin}\r\n"), &code);
@@ -266,6 +287,7 @@ fn calls() -> Vec<(Call, bool)> {
             Call::Switch {
                 feature: Feature::Phone,
                 on: false,
+                stop: false,
             },
             false,
         ),
@@ -431,6 +453,22 @@ fn calls() -> Vec<(Call, bool)> {
         (ask(PhoneCall::Allow { on: false }), false),
         (ask(PhoneCall::Pair), false),
         (ask(PhoneCall::Forget { phone: PhoneId(1) }), false),
+        (Call::Away { since: None }, false),
+        (
+            Call::Push {
+                call: PushCall::Read,
+            },
+            true,
+        ),
+        (
+            Call::Push {
+                call: PushCall::Set {
+                    wants: Wants::default(),
+                    to: None,
+                },
+            },
+            true,
+        ),
     ]
 }
 
@@ -477,7 +515,7 @@ fn a_phone_reads_the_pictures_that_people_sent_and_no_other() {
     let script = format!(
         "in image/png {PNG}, m1\nout begin\nout read\nout look image/jpeg:{JPEG}\nout done\neof"
     );
-    let mut home = Home::new(&script);
+    let mut home = home(&script);
     let mut window = home.start();
     let sent = window.keep(PNG, None);
     let project = window.project(&home);
@@ -520,16 +558,12 @@ fn a_forgotten_phone_is_out_at_once() {
     let mut kept = site.stream();
     let get = format!(
         "GET / HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\n\r\n",
-        site.address, one.cookie
+        site.host(),
+        one.cookie
     );
     kept.write_all(get.as_bytes()).unwrap();
-    let mut page = String::new();
-    while !page.contains("</dialog>") {
-        let mut part = [0; 4096];
-        let n = read(&mut kept, &mut part).unwrap();
-        assert!(n > 0, "{page}");
-        page.push_str(std::str::from_utf8(&part[..n]).unwrap());
-    }
+    kept.flush().unwrap();
+    one_answer(&mut kept);
     let known = paired(&mut window);
     assert!(
         known
@@ -540,6 +574,7 @@ fn a_forgotten_phone_is_out_at_once() {
     assert_eq!(window.call(forget.clone()), Reply::Done);
     first.is_closed();
     kept.write_all(get.as_bytes()).unwrap();
+    kept.flush().unwrap();
     let mut last = String::new();
     kept.read_to_string(&mut last).unwrap();
     assert!(last.starts_with("HTTP/1.1 401 ") && last.contains("\r\nconnection: close\r\n"));
@@ -594,6 +629,7 @@ fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
     let switch = |on| Call::Switch {
         feature: Feature::Phone,
         on,
+        stop: false,
     };
     assert_eq!(window.call(switch(false)), Reply::Done);
     phone.is_closed();
@@ -626,7 +662,7 @@ fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
     // The test daemon gets a fresh port, which is part of the cookie name.
     let token = pass.cookie.split_once('=').unwrap().1;
     let pass = Pass {
-        cookie: format!("battlecruiser-{}={token}", site.address.port()),
+        cookie: format!("__Host-battlecruiser-{}={token}", site.port),
         ..pass
     };
     let mut phone = site.talk(&pass);
@@ -638,7 +674,7 @@ fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
 #[cfg(target_os = "linux")]
 #[test]
 fn off_is_off_and_on_stays_on() {
-    let mut home = Home::new(DONE);
+    let mut home = home(DONE);
     let mut window = home.start();
     window.start(&home);
     window.ended();
@@ -655,7 +691,7 @@ fn off_is_off_and_on_stays_on() {
     assert!(with <= threads, "{threads} threads became {with}");
     let pass = site.pair(&mut window);
     let mut phone = site.talk(&pass);
-    let mut waiting = site.stream();
+    let mut waiting = site.raw();
     let unused = code(&mut window);
     assert_eq!(
         window.call(ask(PhoneCall::Allow { on: false })),
@@ -685,12 +721,191 @@ fn off_is_off_and_on_stays_on() {
     // The port is another one in this test, so the name of the cookie is too.
     let token = pass.cookie.split_once('=').unwrap().1;
     let pass = Pass {
-        cookie: format!("battlecruiser-{}={token}", site.address.port()),
+        cookie: format!("__Host-battlecruiser-{}={token}", site.port),
         ..pass
     };
     assert!(matches!(
         site.talk(&pass).call(Call::Watch),
         Reply::Shell(_)
     ));
+    home.stop(true);
+}
+
+#[test]
+fn plain_http_redirects_to_https_and_nothing_else() {
+    let (mut home, mut window, site) = open(DONE);
+    let pass = site.pair(&mut window);
+    let right = code(&mut window);
+    let target = format!("{}/", site.origin());
+    let file = site.file("app.js");
+    let cookie = format!("Cookie: {}\r\n", pass.cookie);
+    let talk_head = format!(
+        "{cookie}Origin: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n",
+        site.origin()
+    );
+    let pair_head = format!("{cookie}Origin: {}\r\n", site.origin());
+    for (first, head, body) in [
+        ("GET /", "", ""),
+        ("GET /", cookie.as_str(), ""),
+        ("GET /talk", talk_head.as_str(), ""),
+        (&format!("GET {file}"), cookie.as_str(), ""),
+        ("POST /pair", pair_head.as_str(), right.as_str()),
+    ] {
+        let page = site.ask_over(site.raw(), first, head, body);
+        assert_eq!(page.status, 307, "{first}");
+        assert_eq!(page.header("location"), Some(target.as_str()), "{first}");
+        assert_eq!(page.header("connection"), Some("close"), "{first}");
+        assert!(page.body.is_empty(), "{first}: {}", page.body);
+        assert!(page.header("set-cookie").is_none(), "{first}");
+    }
+    // The pairing code sent over plain HTTP was never read or consumed.
+    assert_eq!(site.try_code(&right).status, 200);
+    home.stop(true);
+}
+
+#[test]
+fn tls_is_13_only_with_http11_alpn() {
+    let (mut home, _, site) = open(DONE);
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(rustls_pki_types::CertificateDer::from(
+            fake::localhost().cert_der.clone(),
+        ))
+        .unwrap();
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let tls12 = std::sync::Arc::new(
+        rustls::ClientConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS12])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let server = rustls_pki_types::ServerName::try_from(site.name.clone()).unwrap();
+    let mut conn = rustls::ClientConnection::new(tls12, server.clone()).unwrap();
+    let mut raw = site.raw();
+    assert!(conn.complete_io(&mut raw).is_err());
+
+    let mut cfg = fake::client_config(&fake::localhost().cert_der);
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    let mut conn = rustls::ClientConnection::new(std::sync::Arc::new(cfg), server).unwrap();
+    let mut raw = site.raw();
+    conn.complete_io(&mut raw).unwrap();
+    assert_eq!(
+        conn.protocol_version(),
+        Some(rustls::ProtocolVersion::TLSv1_3)
+    );
+    assert_eq!(conn.alpn_protocol(), Some(&b"http/1.1"[..]));
+    home.stop(true);
+}
+
+#[test]
+fn fixed_files_for_a_stranger_and_manifest_match() {
+    let (mut home, _, site) = open(DONE);
+    let png_size = |bytes: &[u8]| -> (u32, u32) {
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.len() >= 24);
+        let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+        (w, h)
+    };
+    let check_headers = |page: &Page, kind: &str, cache: &str| {
+        assert_eq!(page.status, 200);
+        assert_eq!(page.header("content-type"), Some(kind));
+        assert_eq!(page.header("x-content-type-options"), Some("nosniff"));
+        assert_eq!(page.header("referrer-policy"), Some("no-referrer"));
+        assert_eq!(
+            page.header("cross-origin-resource-policy"),
+            Some("same-origin")
+        );
+        assert_eq!(page.header("cache-control"), Some(cache));
+        assert!(page.header("strict-transport-security").is_none());
+        let policy = page.header("content-security-policy").unwrap();
+        assert!(policy.contains("manifest-src 'self'"));
+        assert!(policy.contains("trusted-types worker"));
+    };
+    let manifest_page = site.get("/manifest.json", "");
+    check_headers(&manifest_page, "application/manifest+json", "no-store");
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_page.body).unwrap();
+    assert_eq!(manifest["id"], "/");
+    assert_eq!(manifest["start_url"], "/");
+    assert_eq!(manifest["scope"], "/");
+    assert_eq!(manifest["name"], "Battlecruiser");
+    assert_eq!(manifest["short_name"], "Battlecruiser");
+    assert_eq!(manifest["display"], "standalone");
+    assert_eq!(manifest["background_color"], "#08090d");
+    assert_eq!(manifest["theme_color"], "#08090d");
+    let icons = manifest["icons"].as_array().unwrap();
+    assert_eq!(icons.len(), 3);
+    assert_eq!(icons[2]["purpose"], "maskable");
+    for icon in icons {
+        let src = icon["src"].as_str().unwrap();
+        let page = site.get(src, "");
+        check_headers(&page, "image/png", "max-age=604800");
+        let (w, h) = png_size(&page.bytes);
+        assert_eq!(icon["sizes"].as_str().unwrap(), format!("{w}x{h}"), "{src}");
+        assert_eq!(icon["type"].as_str().unwrap(), "image/png");
+    }
+
+    let badge = site.get("/badge.png", "");
+    check_headers(&badge, "image/png", "max-age=604800");
+    assert_eq!(png_size(&badge.bytes), (96, 96));
+
+    let sw = site.get("/sw.js", "");
+    check_headers(&sw, "text/javascript; charset=utf-8", "no-store");
+    let build = home::build_of(Path::new(DAEMON)).unwrap();
+    assert!(!sw.body.contains(&build));
+    home.stop(true);
+}
+
+#[test]
+fn without_tailscale_the_test_daemon_reaches_nothing() {
+    let mut home = Home::new(DONE);
+    let mut window = home.start();
+    assert_eq!(window.call(ask(PhoneCall::Allow { on: true })), Reply::Done);
+    let state = phones(&mut window, |phones| {
+        matches!(phones.access, Access::Blocked { .. })
+    });
+    assert_eq!(
+        state.access,
+        Access::Blocked {
+            why: "Tailscale does not answer yet. This goes on by itself.".into()
+        }
+    );
+    home.stop(true);
+}
+
+#[test]
+fn a_phone_goes_on_with_the_next_build_while_no_window_is_open() {
+    let mut home = home("in m1\nout begin\nout read\ngate end\nout done\neof");
+    let program = home.path("daemon");
+    fs::copy(DAEMON, &program).unwrap();
+    let mut window = home.spawn(home.program(&program));
+    window.start(&home);
+    let build = |site: Site| Site {
+        build: home::build_of(&program).unwrap(),
+        ..site
+    };
+    let site = build(Site::open(&mut window));
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
+    assert_eq!(phone.open(T).page.turns[0].end, None);
+    drop(window);
+
+    fs::rename(&program, home.path("old")).unwrap();
+    fs::copy(DAEMON, &program).unwrap();
+    until(WAIT, || {
+        home.program(&program).arg("rehearse").status().ok()
+    });
+    home.gate("end");
+    while phone.next().is_some() {}
+    home.went_on();
+    // Only a window can say where the port is in a test.
+    let site = build(Site::find(&mut home.window_of(&program)));
+    let token = pass.cookie.split_once('=').unwrap().1;
+    let pass = Pass {
+        cookie: format!("__Host-battlecruiser-{}={token}", site.port),
+        ..pass
+    };
+    assert!(site.talk(&pass).open(T).page.turns[0].end.is_some());
     home.stop(true);
 }

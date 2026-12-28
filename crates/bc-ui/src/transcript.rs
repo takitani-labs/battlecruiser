@@ -129,6 +129,10 @@ impl Transcript {
             cx.notify();
         });
         let changed = cx.subscribe(&store, |this, _, event: &StoreEvent, cx| {
+            if *event == StoreEvent::Features {
+                cx.notify();
+                return;
+            }
             if this.open.is_none() {
                 return;
             }

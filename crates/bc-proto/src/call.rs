@@ -9,8 +9,13 @@ use serde::{Deserialize, Serialize};
 pub enum Call {
     /// `Shell`, then every change to an account, a project, a thread or a draft, until the socket closes.
     Watch,
-    /// `Done`. The choice holds across restarts. Not for a phone.
-    Switch { feature: Feature, on: bool },
+    /// `Done`. The choice holds across restarts. Turning off the terminal ends the open shells.
+    /// That needs `stop`: without it the answer is `Busy`, and the message says how many there are. Not for a phone.
+    Switch {
+        feature: Feature,
+        on: bool,
+        stop: bool,
+    },
     /// `Done`. Accounts left out keep their choice.
     Choose {
         accounts: Vec<(AccountId, bool)>,
@@ -168,6 +173,11 @@ pub enum Call {
     },
     /// What `PhoneCall` says.
     Phone { call: PhoneCall },
+    /// `Done`. Since when nobody has touched this computer, or `None` while somebody does. It holds until the window says
+    /// something else or is gone. Not for a phone.
+    Away { since: Option<Millis> },
+    /// What `PushCall` says. Only for a phone.
+    Push { call: PushCall },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -219,6 +229,7 @@ pub enum Reply {
     Lines(terminal::Lines),
     Phones(Phones),
     PairingCode(PairingCode),
+    Push(Push),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

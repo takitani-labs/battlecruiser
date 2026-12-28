@@ -127,6 +127,7 @@ eof",
     let switch = Call::Switch {
         feature: Feature::BrowserTabs,
         on: false,
+        stop: false,
     };
     assert_eq!(window.call(switch), Reply::Done);
     assert!(chrome.read().is_err());

@@ -113,11 +113,24 @@ fn neither_the_code_nor_the_token_is_kept() {
     assert!(has("Starting battlecruiserd") && has("SQLite format"));
     let codes = [&asked.code, &unused].map(|code| [code.clone(), code.replace('-', "")]);
     let codes = codes.iter().flatten().map(String::as_str);
-    for said in codes.chain([token, &token[..16], secret, &secret[..16]]) {
-        assert!(!has(said));
+    let key_line = fake::localhost().key_pem.lines().nth(1).unwrap();
+    let cert_line = fake::localhost().cert_pem.lines().nth(1).unwrap();
+    for said in codes.chain([
+        token,
+        &token[..16],
+        secret,
+        &secret[..16],
+        "BEGIN EC PRIVATE KEY",
+        "BEGIN PRIVATE KEY",
+        "BEGIN CERTIFICATE",
+        key_line,
+        cert_line,
+    ]) {
+        assert!(!has(said), "found {said}");
     }
     let log = home.read("log");
     assert!(!log.contains(&site.address.to_string()) && !log.contains("quiet"));
+    assert!(!log.contains("PRIVATE KEY") && !log.contains("CERTIFICATE"));
 
     let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
     let kept: [Vec<u8>; 2] = db
@@ -132,7 +145,7 @@ fn neither_the_code_nor_the_token_is_kept() {
         let kept = kept.iter().map(|byte| format!("{byte:02x}"));
         kept.collect::<String>()
     });
-    let name = format!("battlecruiser-{}", site.address.port());
+    let name = format!("__Host-battlecruiser-{}", site.port);
     assert_eq!(site.get("/", &format!("{name}={}", kept[0])).status, 401);
     let cookie = format!("{name}={token}");
     assert_eq!(site.get("/", &cookie).status, 200);

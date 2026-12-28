@@ -37,7 +37,7 @@ impl Builds {
         &self.exe
     }
 
-    /// `daemon` is the build of the one that runs. That one comes and goes by itself when there is nothing to do.
+    /// `daemon` is the build of the one that runs. Another window can have replaced it.
     pub fn is_newer(&self, daemon: &str) -> bool {
         self.watch();
         let [window, program] = lying(&self.exe);

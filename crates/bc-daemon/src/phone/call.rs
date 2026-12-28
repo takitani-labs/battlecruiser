@@ -13,7 +13,8 @@ pub fn may(call: &Call) -> bool {
         | Call::Send { .. }
         | Call::TakeBack { .. }
         | Call::Answer { .. }
-        | Call::Seen { .. } => true,
+        | Call::Seen { .. }
+        | Call::Push { .. } => true,
         Call::Stop { force, .. } => !force,
         Call::Draft { place } | Call::SaveDraft { place, .. } => matches!(place, Place::Thread(_)),
         _ => false,

@@ -402,3 +402,23 @@ fn pictures_that_come_and_go_leave_the_one_in_sight(cx: &mut TestAppContext) {
     app.albums(vec![], all.into(), cx);
     assert!(!app.dialog(cx));
 }
+
+#[gpui::test]
+fn a_picture_can_still_take_the_person_into_one_subagent(cx: &mut TestAppContext) {
+    let agent = subagents::agent(10_003, 0, Status::Running);
+    let mut inside = album(1, 5, vec![look(photo(5), "/tmp/inside.png")]);
+    inside.subagent = Some(agent.id);
+    let mut albums = thread();
+    albums.insert(2, inside.clone());
+    let mut t = thread_of(albums);
+    t.subagents = vec![agent];
+    let (app, cx) = open(cx, t);
+    app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+    show(cx, 10_006, 0);
+    key(cx, "enter");
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    inside.subagent = None;
+    app.give(10_003, thread_of(vec![inside]), cx);
+    assert!(place(cx, "picture-0").is_some());
+    assert!(place(cx, "back 0").is_none());
+}

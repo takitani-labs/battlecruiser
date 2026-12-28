@@ -5,7 +5,7 @@ use super::{Transcript, TranscriptEvent};
 use crate::keys::{CopyLink, CopyText};
 use crate::widgets::open_menu;
 use gpui::{
-    Bounds, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement, MouseButton,
+    App, Bounds, Context, DispatchPhase, HitboxBehavior, HitboxId, IntoElement, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Styled as _, Task,
     TextLayout, Window, canvas, px,
 };
@@ -295,7 +295,7 @@ impl Transcript {
     #[cfg(target_os = "macos")]
     fn offer(&mut self, _: &mut Context<Self>) {}
 
-    fn link_at(&self, point: Point<Pixels>) -> Option<LinkHit> {
+    fn link_at(&self, point: Point<Pixels>, cx: &App) -> Option<LinkHit> {
         let hits = self.frame.hits.borrow();
         let hit = hits
             .iter()
@@ -308,6 +308,9 @@ impl Transcript {
         let i = text.spans.partition_point(|(r, _)| r.end <= at);
         let (range, style) = text.spans.get(i)?;
         let link = style.link.as_ref().filter(|_| range.contains(&at))?;
+        if matches!(link, Link::File(_)) && !self.store.read(cx).has(bc_proto::Feature::File) {
+            return None;
+        }
         let whole = touching(text, i, |s| s.link.as_ref() == Some(link));
         let bare = style.literal
             || match link {
@@ -344,8 +347,8 @@ impl Transcript {
         })
     }
 
-    pub(super) fn copy_link_at(&self, point: Point<Pixels>) -> Option<CopyLink> {
-        match self.link_at(point)?.link {
+    pub(super) fn copy_link_at(&self, point: Point<Pixels>, cx: &App) -> Option<CopyLink> {
+        match self.link_at(point, cx)?.link {
             Link::Web(address) | Link::File(address) => Some(CopyLink(address)),
             Link::Picture(_) => None,
         }
@@ -359,7 +362,7 @@ impl Transcript {
     ) {
         let none = self.selected_text().is_none();
         let mut menu = NativeMenu::new().menu_with_disabled("Copy", none, Box::new(CopyText));
-        if let Some(action) = self.copy_link_at(event.position) {
+        if let Some(action) = self.copy_link_at(event.position, cx) {
             menu = menu.menu("Copy link", Box::new(action));
         }
         open_menu(menu, &self.focus, event.position, window, cx);
@@ -417,7 +420,7 @@ impl Transcript {
         if event.click_count == 1
             && let Some(at) = hit.or_else(|| self.frame.hit(event.position, true))
         {
-            self.selection.pressed_link = self.link_at(event.position).map(|hit| hit.link);
+            self.selection.pressed_link = self.link_at(event.position, cx).map(|hit| hit.link);
             self.selection.ends = Some((at, at));
             self.selection.dragging = Some(event.position);
         }
@@ -436,7 +439,7 @@ impl Transcript {
             if let Some((a, b)) = self.selection.ends
                 && a == b
                 && self.frame.hit(event.position, false) == Some(a)
-                && let Some(hit) = self.link_at(event.position)
+                && let Some(hit) = self.link_at(event.position, cx)
                 && self.selection.pressed_link.as_ref() == Some(&hit.link)
             {
                 match hit.link {
@@ -520,7 +523,7 @@ impl Transcript {
         {
             None
         } else {
-            self.link_at(point)
+            self.link_at(point, cx)
         };
         if self.link.as_ref().map(LinkHit::identity) != link.as_ref().map(LinkHit::identity) {
             cx.notify();

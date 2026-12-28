@@ -2,7 +2,7 @@
 //! known to be right.
 
 use super::page::{self, Answer, guard};
-use super::{Place, call, set, tailnet};
+use super::{call, set, tailnet};
 use crate::core::phones::{AtDoor, Known, Paired, hash, hash_code};
 use crate::core::{Client, Input, Token, error};
 use crate::hub::{Incoming, Sender};
@@ -28,9 +28,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
+use tokio::sync::oneshot::{self, error::RecvError};
 use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Error;
 use tokio_tungstenite::tungstenite::handshake::server::create_response_with_body;
@@ -56,9 +58,10 @@ pub struct Door {
     hub: Sender,
     build: String,
     address: SocketAddr,
-    place: Place,
+    host: String,
+    tls: TlsAcceptor,
+    tailnet_only: bool,
     strangers: Strangers,
-    name: tailnet::Name,
 }
 
 type Strangers = Arc<Mutex<HashMap<IpAddr, usize>>>;
@@ -107,14 +110,22 @@ struct Guest {
 }
 
 impl Door {
-    pub fn new(hub: Sender, build: String, address: SocketAddr, place: Place) -> Self {
+    pub fn new(
+        hub: Sender,
+        build: String,
+        address: SocketAddr,
+        name: String,
+        tls: TlsAcceptor,
+        tailnet_only: bool,
+    ) -> Self {
         Self {
             hub,
             build,
+            host: format!("{name}:{}", address.port()),
             address,
-            place,
+            tls,
+            tailnet_only,
             strangers: Strangers::default(),
-            name: tailnet::Name::default(),
         }
     }
 
@@ -130,7 +141,7 @@ impl Door {
                 }
             };
             while guests.try_join_next().is_some() {}
-            if !may_come(self.place, from.ip()) {
+            if !may_come(self.tailnet_only, from.ip()) {
                 continue;
             }
             if !reached && from.ip() != self.address.ip() {
@@ -143,10 +154,22 @@ impl Door {
         }
     }
 
-    async fn serve(self, stream: TcpStream, stranger: Stranger) {
+    async fn serve(self, mut stream: TcpStream, stranger: Stranger) {
         if set_up(&stream).is_err() {
             return;
         }
+        let deadline = Instant::now() + PATIENCE;
+        let mut first = [0u8; 1];
+        let Ok(Ok(1)) = timeout_at(deadline, stream.peek(&mut first)).await else {
+            return;
+        };
+        if first[0] != 0x16 {
+            let _ = timeout_at(deadline, self.redirect(&mut stream)).await;
+            return;
+        }
+        let Ok(Ok(stream)) = timeout_at(deadline, self.tls.accept(stream)).await else {
+            return;
+        };
         let guest = Guest {
             from: stranger.0,
             stranger: Mutex::new(Some(stranger)),
@@ -165,7 +188,7 @@ impl Door {
             tokio::pin!(http);
             let ended = tokio::select! {
                 _ = &mut http => true,
-                () = sleep(PATIENCE) => false,
+                () = sleep_until(deadline) => false,
             };
             if !ended {
                 if lock(&guest.stranger).is_some() {
@@ -182,19 +205,37 @@ impl Door {
         }
     }
 
+    /// Plain HTTP on the port gets one 307 to HTTPS, without reading cookies or sending a page.
+    async fn redirect(&self, stream: &mut TcpStream) {
+        let mut junk = [0u8; 4096];
+        let _ = stream.read(&mut junk).await;
+        let answer = format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://{}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            self.host
+        );
+        if stream.write_all(answer.as_bytes()).await.is_ok() {
+            let _ = stream.shutdown().await;
+            let drain = async {
+                while let Ok(n) = stream.read(&mut junk).await {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            };
+            let _ = timeout(Duration::from_millis(100), drain).await;
+        }
+    }
+
     async fn answer(&self, guest: &Guest, request: Request<Body>) -> Answer {
         let pairs = request.method() == Method::POST;
-        let (host, answer) = match self.host(request.headers()).await {
-            Some(host) => {
-                let answer = self.route(guest, &host, request).await;
-                (host, answer)
-            }
-            None => {
-                let why = "This is not the address of this computer in your tailnet.";
-                (String::new(), say(StatusCode::MISDIRECTED_REQUEST, why))
-            }
+        let (socket, answer) = if self.host(request.headers()) {
+            let answer = self.route(guest, request).await;
+            (format!("wss://{}", self.host), answer)
+        } else {
+            let why = "This is not the address of this computer in your tailnet.";
+            (String::new(), say(StatusCode::MISDIRECTED_REQUEST, why))
         };
-        let mut answer = guard(answer, &host);
+        let mut answer = guard(answer, &socket);
         // Whoever is not paired asks once per connection, so that the limits on connections limit what they can ask. A
         // phone that was forgotten is not counted any more.
         let status = answer.status();
@@ -206,12 +247,12 @@ impl Door {
         answer
     }
 
-    async fn route(&self, guest: &Guest, host: &str, mut request: Request<Body>) -> Answer {
+    async fn route(&self, guest: &Guest, mut request: Request<Body>) -> Answer {
         let path = request.uri().path().to_owned();
         let (pair, talk) = (path == "/pair", path == "/talk");
         let code = pair && *request.method() == Method::POST;
         if code || talk {
-            let own = format!("http://{host}");
+            let own = format!("https://{}", self.host);
             let origin = one(request.headers(), header::ORIGIN);
             if origin.is_none_or(|origin| origin.as_bytes() != own.as_bytes()) {
                 return say(StatusCode::FORBIDDEN, "Open the page itself.");
@@ -223,9 +264,14 @@ impl Door {
         if *request.method() != Method::GET {
             return say(StatusCode::METHOD_NOT_ALLOWED, "This does not work here.");
         }
-        let phone = self.phone(request.headers()).await;
+        let Ok(phone) = self.phone(request.headers()).await else {
+            return say(StatusCode::SERVICE_UNAVAILABLE, "Try again in a moment.");
+        };
         if phone.is_some() {
             lock(&guest.stranger).take();
+        }
+        if let Some(answer) = page::fixed(&path) {
+            return answer;
         }
         if path == "/" && phone.is_some() {
             return file(&page::APP, &self.build);
@@ -260,23 +306,16 @@ impl Door {
         }
     }
 
-    /// The host that the request is for, if it is this machine. Otherwise any website could point a name of its own
-    /// here and speak through the phone.
-    async fn host(&self, headers: &HeaderMap) -> Option<String> {
-        let host = one(headers, header::HOST)?.to_str().ok()?;
-        if host == self.address.to_string() {
-            return Some(host.into());
-        }
-        let (asked, port) = host.rsplit_once(':')?;
-        if port != self.address.port().to_string() || asked.parse::<IpAddr>().is_ok() {
-            return None;
-        }
-        let name = self.name.get(tailnet::name()).await?;
-        is(asked, &name).then(|| host.into())
+    /// Whether the request is for this machine's exact host. Otherwise any website could point a name of its own here
+    /// and speak through the phone.
+    fn host(&self, headers: &HeaderMap) -> bool {
+        one(headers, header::HOST)
+            .and_then(|host| host.to_str().ok())
+            .is_some_and(|host| host.eq_ignore_ascii_case(&self.host))
     }
 
-    /// Whose token the request shows.
-    async fn phone(&self, headers: &HeaderMap) -> Option<Known> {
+    /// Whose token the request shows. A daemon that is ending cannot say.
+    async fn phone(&self, headers: &HeaderMap) -> Result<Option<Known>, RecvError> {
         let name = self.cookie();
         let mut cookies = headers
             .get_all(header::COOKIE)
@@ -284,16 +323,18 @@ impl Door {
             .filter_map(|all| all.to_str().ok())
             .flat_map(|all| all.split(';'))
             .filter_map(|cookie| cookie.trim().split_once('='));
-        let (_, token) = cookies.find(|(key, _)| *key == name)?;
+        let Some((_, token)) = cookies.find(|(key, _)| *key == name) else {
+            return Ok(None);
+        };
         let (answer, known) = oneshot::channel();
         let ask = Input::Phone(AtDoor::Who(hash(token), answer));
-        self.hub.send(ask.into()).await.ok()?;
-        known.await.ok()?
+        let _ = self.hub.send(ask.into()).await;
+        known.await
     }
 
     /// A browser sends the cookies of a host to all of its ports.
     fn cookie(&self) -> String {
-        format!("battlecruiser-{}", self.address.port())
+        format!("__Host-battlecruiser-{}", self.address.port())
     }
 
     async fn pair(&self, guest: &Guest, request: Request<Body>) -> Answer {
@@ -329,7 +370,7 @@ impl Door {
         };
         // 400 days is as long as browsers keep one.
         let cookie = format!(
-            "{}={token}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict",
+            "{}={token}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Strict",
             self.cookie()
         );
         let Ok(mut cookie) = HeaderValue::try_from(cookie) else {
@@ -431,11 +472,8 @@ impl Door {
 }
 
 /// Tailscale can also pass on what comes from other networks.
-fn may_come(place: Place, from: IpAddr) -> bool {
-    match place {
-        Place::Tailnet => tailnet::contains(from),
-        Place::At(_) => true,
-    }
+fn may_come(tailnet_only: bool, from: IpAddr) -> bool {
+    !tailnet_only || tailnet::contains(from)
 }
 
 /// `None` when the connection is over, or should be.
@@ -449,13 +487,6 @@ async fn next<T: DeserializeOwned>(
             _ => return None,
         }
     }
-}
-
-/// Whether somebody asked for this machine by its name in the tailnet, or by the first part of it.
-fn is(asked: &str, name: &str) -> bool {
-    let asked = asked.trim_end_matches('.');
-    let short = name.split('.').next().unwrap_or(name);
-    asked.eq_ignore_ascii_case(name) || asked.eq_ignore_ascii_case(short)
 }
 
 fn text(line: &[u8]) -> Message {

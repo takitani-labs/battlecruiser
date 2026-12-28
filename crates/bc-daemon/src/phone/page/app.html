@@ -2,6 +2,10 @@
 <html lang="en">
 <title>Battlecruiser</title>
 <meta name="viewport" content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f8f8f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090d" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="stylesheet" href="/{build}/style.css">
 <link rel="modulepreload" href="/{build}/dom.js">
 <link rel="modulepreload" href="/{build}/format.js">
@@ -14,7 +18,11 @@
 <body data-build="{build}" data-proto="{proto}">
 <p id="offline" class="mark failed" role="status">Not connected. Trying again.</p>
 <section id="list">
-	<header><input id="filter" type="search" placeholder="Filter threads" autocomplete="off"></header>
+	<header>
+		<input id="filter" type="search" placeholder="Filter threads" autocomplete="off">
+		<button id="install" hidden>Install</button>
+		<button id="bell" aria-label="Notifications are off" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"></path><line id="bellOff" x1="3" y1="3" x2="21" y2="21"></line></svg></button>
+	</header>
 	<main><div id="threads"></div><p id="rest"></p></main>
 </section>
 <section id="thread" hidden>
@@ -31,4 +39,12 @@
 		</form>
 	</footer>
 </section>
+<dialog id="notify">
+	<h2>Notifications</h2>
+	<button id="asks" class="choice" role="switch" aria-checked="false">When an agent needs you</button>
+	<button id="ends" class="choice" role="switch" aria-checked="false">When an agent is done</button>
+	<p id="notifyWhy" class="fault" role="alert"></p>
+	<small>They come when nobody is at the computer. Their text is encrypted: the service that delivers them learns only that one came.</small>
+	<button id="notifyDone" class="primary">Done</button>
+</dialog>
 <dialog id="large"></dialog>

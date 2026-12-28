@@ -1,6 +1,7 @@
 //! The window. It keeps nothing that the daemon could not give it again.
 
 pub mod assets;
+pub mod away;
 pub mod bench;
 pub mod builds;
 pub mod clipboard;

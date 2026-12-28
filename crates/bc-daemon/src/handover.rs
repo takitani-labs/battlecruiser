@@ -13,10 +13,10 @@ use std::io::{Read as _, Seek as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd, FromRawFd as _, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// All agents stand still while the other build looks at what it would get.
+/// All agents can stand still while the other build has a look.
 const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Something open that goes along under its number.
@@ -100,19 +100,7 @@ impl HandOver {
             .stdin(file.try_clone()?)
             .stdout(Stdio::null())
             .spawn()?;
-        let start = Instant::now();
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if start.elapsed() > PATIENCE {
-                child.kill()?;
-                child.wait()?;
-                bail!("it does not answer");
-            }
-            std::thread::sleep(Duration::from_millis(2));
-        };
-        ensure!(status.success(), "{status}");
+        agrees(&mut child)?;
         Ok(file)
     }
 
@@ -144,6 +132,38 @@ impl HandOver {
         file.read_to_end(&mut text)?;
         Ok(serde_json::from_slice(&text)?)
     }
+}
+
+fn agrees(child: &mut Child) -> Result<()> {
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed() > PATIENCE {
+            child.kill()?;
+            child.wait()?;
+            bail!("it does not answer");
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    ensure!(status.success(), "{status}");
+    Ok(())
+}
+
+/// Whether this program works with the data as it is. If it would upgrade it, a window asks the person first.
+pub fn keeps_the_data(program: &Path) -> Result<bool> {
+    let mut child = Command::new(program)
+        .arg("upgrades")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    agrees(&mut child)?;
+    let mut backup = vec![];
+    if let Some(mut said) = child.stdout {
+        said.read_to_end(&mut backup)?;
+    }
+    Ok(backup.is_empty())
 }
 
 /// Whether this build can go on with what an older one wrote to `stdin`.

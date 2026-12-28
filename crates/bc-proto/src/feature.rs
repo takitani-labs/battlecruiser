@@ -4,8 +4,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
+    Subagents,
+    Background,
+    Terminal,
+    Changes,
+    File,
     /// The list of all pictures of a thread. Without it they still show in the conversation and open large.
     Pictures,
+    Continue,
+    Worktree,
     /// The threads on a phone.
     Phone,
     /// Pages of Chrome in a message. Without it the marks of saved pages still count.
@@ -17,7 +24,14 @@ pub enum Feature {
 impl Feature {
     /// In the order of the settings.
     pub const ALL: &[Self] = &[
+        Self::Subagents,
+        Self::Background,
+        Self::Terminal,
+        Self::Changes,
+        Self::File,
         Self::Pictures,
+        Self::Continue,
+        Self::Worktree,
         Self::Phone,
         Self::BrowserTabs,
         Self::HidePrivateTabs,

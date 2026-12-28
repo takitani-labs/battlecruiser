@@ -75,6 +75,8 @@ pub fn kilobytes(pid: u32) -> u64 {
 
 pub struct Home {
     pub root: tempfile::TempDir,
+    pub tailscale: Option<crate::phone::fake::Tailscale>,
+    pub ssl_cert_file: Option<PathBuf>,
     child: Option<Child>,
 }
 
@@ -91,7 +93,12 @@ impl Home {
         for name in ["a", "b", "project"] {
             fs::create_dir(root.path().join(name)).unwrap();
         }
-        let home = Self { root, child: None };
+        let home = Self {
+            root,
+            tailscale: None,
+            ssl_cert_file: None,
+            child: None,
+        };
         home.write("a/script", script);
         home
     }
@@ -132,6 +139,12 @@ impl Home {
                     .open(self.path("log"))
                     .unwrap(),
             );
+        if let Some(tailscale) = &self.tailscale {
+            cmd.env("TEST_TAILSCALE", tailscale.path());
+        }
+        if let Some(cert) = &self.ssl_cert_file {
+            cmd.env("SSL_CERT_FILE", cert);
+        }
         cmd
     }
     pub fn spawn(&mut self, cmd: Command) -> Window {
@@ -192,6 +205,11 @@ impl Home {
         assert_eq!(w.message(), ServerMsg::Stopping);
         w.eof();
         self.window_of(goes_on)
+    }
+    /// The daemon made way without being asked. Who connects before that can lose the connection again.
+    pub fn went_on(&self) {
+        let log = || self.read("log").contains("Going on as").then_some(());
+        until(WAIT, log)
     }
     pub fn pid(&self) -> u32 {
         self.child.as_ref().unwrap().id()

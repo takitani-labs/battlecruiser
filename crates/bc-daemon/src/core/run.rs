@@ -140,6 +140,7 @@ impl Run {
                 c.push(None, ServerMsg::Thread(self.row.clone()));
             }
         }
+        let ended = self.change.turns.iter().any(|t| t.end.is_some());
         let delta = &mut self.change;
         if delta.live.is_some() {
             delta.live = Some(self.live.clone());
@@ -160,6 +161,7 @@ impl Run {
         for (token, result) in self.resolved.drain(..) {
             c.reply(token, result);
         }
+        c.on_publish(self, &before, ended)?;
         Ok(())
     }
 

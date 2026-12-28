@@ -1,5 +1,9 @@
-use crate::panel::pictures;
+use crate::keys;
+use crate::panel::{self, changes, pictures, reader, subagents, terminal};
+use crate::widgets::open_menu;
 use bc_proto::Feature;
+use gpui::{Div, InteractiveElement as _, MouseButton, Stateful};
+use gpui_component::native_menu::NativeMenu;
 
 pub struct About {
     pub name: &'static str,
@@ -9,19 +13,58 @@ pub struct About {
     pub text: &'static str,
 }
 
+const fn tab(about: panel::About, text: &'static str) -> About {
+    About {
+        name: about.name,
+        icon: about.icon,
+        key: about.key,
+        text,
+    }
+}
+
 pub const fn about(feature: Feature) -> About {
     match feature {
-        Feature::Pictures => About {
-            name: pictures::ABOUT.name,
-            icon: pictures::ABOUT.icon,
-            key: pictures::ABOUT.key,
-            text: "A list of every picture in a thread. Without it, pictures still show in the conversation and open large.",
+        Feature::Subagents => tab(
+            subagents::ABOUT,
+            "A list of the subagents of a thread. Without it, a click in the conversation still opens one.",
+        ),
+        Feature::Background => tab(
+            subagents::BACKGROUND,
+            "What the agents of a thread left running. Without it, the conversation still shows what that prints, and closing the thread still warns.",
+        ),
+        Feature::Terminal => tab(
+            terminal::ABOUT,
+            "A shell for each thread, in its folder. Turning it off ends the open shells. The next ones start below what these showed.",
+        ),
+        Feature::Changes => tab(
+            changes::ABOUT,
+            "What changed in the folder of a thread, file by file. Without it, a right-click on a thread still removes its worktree.",
+        ),
+        Feature::File => tab(
+            reader::ABOUT,
+            "Opens the .md files that a conversation names. Without it, their names are plain text.",
+        ),
+        Feature::Pictures => tab(
+            pictures::ABOUT,
+            "A list of every picture in a thread. Without it, pictures still show in the conversation and open large.",
+        ),
+        Feature::Continue => About {
+            name: "Continue",
+            icon: "bc/continue.svg",
+            key: "Ctrl+Shift+O",
+            text: "Goes on with a session that an agent has on disk. The threads that began like that stay.",
+        },
+        Feature::Worktree => About {
+            name: "Worktrees",
+            icon: "bc/worktree.svg",
+            key: "Ctrl+Shift+W",
+            text: "A new thread can start in a folder and a branch of its own. Without it, every new thread starts in the folder of its project.",
         },
         Feature::Phone => About {
             name: "Phone",
             icon: "bc/phone.svg",
             key: "Ctrl+Shift+P",
-            text: "Threads on your phone, over Tailscale. Turning it off closes the way in and keeps the paired phones.",
+            text: "Threads on your phone, over Tailscale, and notifications. Turning it off ends both and keeps the paired phones.",
         },
         Feature::BrowserTabs => About {
             name: "Chrome tabs",
@@ -36,4 +79,19 @@ pub const fn about(feature: Feature) -> About {
             text: "The list of Chrome tabs leaves out those of private and guest windows.",
         },
     }
+}
+
+pub fn menu(button: Stateful<Div>, feature: Feature) -> Stateful<Div> {
+    button.on_mouse_down(MouseButton::Right, move |event, w, cx| {
+        let menu = NativeMenu::new()
+            .menu(
+                format!("Turn off {}", about(feature).name),
+                Box::new(keys::TurnOff(feature)),
+            )
+            .separator()
+            .menu("Features", Box::new(keys::ShowFeatures));
+        if let Some(focus) = w.focused(cx) {
+            open_menu(menu, &focus, event.position, w, cx);
+        }
+    })
 }

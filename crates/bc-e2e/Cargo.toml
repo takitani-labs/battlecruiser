@@ -21,7 +21,11 @@ serde_json = { workspace = true, features = ["raw_value"] }
 base64.workspace = true
 bc-ui = { path = "../bc-ui" }
 gpui = { workspace = true, features = ["test-support"] }
+rcgen.workspace = true
+ring.workspace = true
 rusqlite.workspace = true
+rustls = { workspace = true, features = ["tls12"] }
+rustls-pki-types.workspace = true
 tempfile.workspace = true
 tungstenite.workspace = true
 

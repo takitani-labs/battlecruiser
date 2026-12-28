@@ -40,7 +40,7 @@ pub enum Access {
     Off,
     /// Switched on a moment ago.
     Opening,
-    /// What to open on the phone, such as "http://100.101.102.103:7447". Followed by "/#" and a code it pairs by
+    /// What to open on the phone, such as "https://desk.tail1234.ts.net:7447". Followed by "/#" and a code it pairs by
     /// itself, which is what a QR code should hold.
     On {
         url: String,
@@ -94,4 +94,47 @@ impl fmt::Debug for PairingCode {
             .field("until", &self.until)
             .finish_non_exhaustive()
     }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum PushCall {
+    /// `Push`
+    Read,
+    /// `Done`. `to` is where they go; who wants nothing needs none. One comes at once when something is wanted for the
+    /// first time, so that the person sees that it works.
+    Set { wants: Wants, to: Option<Address> },
+}
+
+/// `Default` is nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Wants {
+    /// An agent asks something.
+    pub asks: bool,
+    /// The turn of an agent ended, and the person did not stop it.
+    pub ends: bool,
+}
+
+/// Where the browser of a phone takes notifications, as its `PushSubscription` says it, in base64url without padding.
+/// Whoever has it can send to the phone, so `Debug` leaves it out.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
+}
+
+impl fmt::Debug for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Address").finish_non_exhaustive()
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Push {
+    /// The public half of the daemon's key, for `PushManager.subscribe`: 65 bytes in base64url.
+    pub key: String,
+    pub wants: Wants,
+    /// The push service refused the address of this phone, so its browser needs another one.
+    pub lost: bool,
 }

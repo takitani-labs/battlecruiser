@@ -1,4 +1,4 @@
-// The page itself against the real daemon, in a stand-in for a browser: `node page.mjs ADDRESS CODE`. It pairs, answers,
+// The page itself against the real daemon, in a stand-in for a browser: `node page.mjs ORIGIN CODE`. It pairs, answers,
 // and sends two messages over a line that breaks at the worst moments. It says "sent", sends one more between the lines
 // that it hears, and ends when it is thrown out.
 
@@ -7,10 +7,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import vm from "node:vm";
 import { show, until } from "./browser.mjs";
 
-const [host, code] = process.argv.slice(2);
-const origin = `http://${host}`;
+const [origin, code] = process.argv.slice(2);
+const { host } = new URL(origin);
 
 // What a browser does about cookies and origins.
 let cookie = "";
@@ -55,7 +56,7 @@ class Line extends WebSocket {
   }
 }
 
-const location = { host, hash: `#${code}`, went: [], replace: (to) => location.went.push(to) };
+const location = { origin, host, hash: `#${code}`, went: [], replace: (to) => location.went.push(to) };
 const strange = await get("/");
 assert.equal(strange.status, 401);
 const pairing = await strange.text();
@@ -76,6 +77,73 @@ const html = await inside.text();
 const document = show(html, { location, fetch: get, WebSocket: Line, localStorage: kept });
 const $ = (id) => document.getElementById(id);
 await import(await files(html));
+
+// Run the served service worker through a navigation, a push and a notification tap.
+const workerReply = await get("/sw.js");
+assert.equal(workerReply.status, 200);
+const listeners = new Map();
+const shown = [];
+const opened = [];
+const worker = {
+  addEventListener: (name, fn) => listeners.set(name, fn),
+  skipWaiting: () => Promise.resolve(),
+  registration: {
+    showNotification: (title, options) => {
+      shown.push({ title, options });
+      return Promise.resolve();
+    },
+  },
+  clients: {
+    claim: () => Promise.resolve(),
+    matchAll: () => Promise.resolve([]),
+    openWindow: (url) => {
+      opened.push(url);
+      return Promise.resolve({ ok: true });
+    },
+  },
+  fetch: (request) => get(request.url),
+  Response,
+  MessageChannel,
+  setTimeout,
+  clearTimeout,
+};
+worker.self = worker;
+vm.runInNewContext(await workerReply.text(), worker);
+let navigated;
+listeners.get("fetch")({
+  request: { mode: "navigate", url: "/" },
+  respondWith(promise) {
+    navigated = promise;
+  },
+});
+const pageReply = await navigated;
+assert.equal(pageReply.status, 200);
+assert.match(await pageReply.text(), /id="threads"/);
+let pushed;
+listeners.get("push")({
+  data: { json: () => ({ thread: 1, title: "Question", text: "Done", at: 1000, quiet: false }) },
+  waitUntil(promise) {
+    pushed = promise;
+  },
+});
+await pushed;
+assert.equal(shown.length, 1);
+assert.equal(shown[0].title, "Question");
+assert.equal(shown[0].options.body, "Done");
+assert.equal(shown[0].options.tag, "thread-1");
+assert.equal(shown[0].options.icon, "/icon-192.png");
+assert.equal(shown[0].options.badge, "/badge.png");
+const tapped = { data: { thread: 1 }, closed: false, close() { this.closed = true; } };
+let clicked;
+listeners.get("notificationclick")({
+  notification: tapped,
+  waitUntil(promise) {
+    clicked = promise;
+  },
+});
+await clicked;
+assert.deepEqual(opened, ["/#1"]);
+assert.equal(tapped.closed, true);
 
 const thread = await until(() => $("threads").children[0]);
 assert.match(thread.textContent, /Question/);

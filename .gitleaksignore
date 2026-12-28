@@ -1,0 +1,8 @@
+# Example values from RFC 8291 and RFC 6455, and the PEM header that a test writes around a key that it makes itself.
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-daemon/src/phone/fake.rs:private-key:88
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-e2e/tests/phone/access.rs:generic-api-key:734
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-ui/examples/fake-daemon/main.rs:generic-api-key:719
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-ui/tests/phone/notify.test.mjs:generic-api-key:11
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-ui/tests/phone/notify.test.mjs:generic-api-key:12
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-ui/tests/phone/notify.test.mjs:generic-api-key:13
+e77607187c9e65ec6ab787d22c58bf535a911608:crates/bc-ui/tests/phone/notify.test.mjs:generic-api-key:14
