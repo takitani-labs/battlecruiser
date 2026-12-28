@@ -6,7 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const DAEMON: &str = env!("CARGO_BIN_EXE_test-daemon");
 pub const AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -124,6 +124,16 @@ impl Home {
     }
     pub fn command(&self) -> Command {
         self.program(Path::new(DAEMON))
+    }
+    /// As after a build.
+    pub fn build(&self, place: &Path) {
+        fs::copy(DAEMON, place).unwrap();
+        // On a Mac a copy has the time of the original.
+        let file = fs::File::options().append(true).open(place).unwrap();
+        file.set_modified(SystemTime::now()).unwrap();
+        drop(file);
+        // What another test started meanwhile can have it open for writing for a moment.
+        until(WAIT, || self.program(place).arg("rehearse").status().ok());
     }
     pub fn program(&self, path: &Path) -> Command {
         let mut cmd = Command::new(path);

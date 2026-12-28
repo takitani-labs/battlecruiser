@@ -792,6 +792,7 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn a_menu_that_needs_an_answer_opens_the_row_with_the_question(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     menu(cx, "show Terminal", "down enter");
@@ -811,6 +812,7 @@ fn a_menu_that_needs_an_answer_opens_the_row_with_the_question(cx: &mut TestAppC
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     menu(cx, "show Terminal", "down enter");
@@ -828,6 +830,7 @@ fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn the_folder_pill_and_continue_have_the_menu_too(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     key(cx, "ctrl-n");

@@ -264,7 +264,7 @@ impl Window<'_> {
     /// Runs it and returns the number that it prints after `=`.
     fn number(&mut self, line: &str) -> i32 {
         // Not one that is there already.
-        let mark = format!("{}=", self.last);
+        let mark = format!("{}.{}=", self.client, self.last);
         self.run(&line.replace("echo =", &format!("echo {mark}")));
         let found = |screen: &Screen| {
             let rows = texts(&screen.rows);

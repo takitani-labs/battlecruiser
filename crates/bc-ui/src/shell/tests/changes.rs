@@ -903,6 +903,7 @@ fn remove_from(row: &'static str, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn removing_from_the_list_shows_the_thread_and_says_why_it_stayed(cx: &mut TestAppContext) {
     for (width, closed, other) in [
         (WIDE, false, false),
@@ -942,6 +943,7 @@ fn removing_from_the_list_shows_the_thread_and_says_why_it_stayed(cx: &mut TestA
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn either_place_can_start_the_one_removal_of_a_thread(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(2));
     resize(cx, WIDE);
@@ -987,6 +989,7 @@ fn either_place_can_start_the_one_removal_of_a_thread(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn a_menu_uncovers_even_the_open_thread_and_a_lost_answer_reaches_it(cx: &mut TestAppContext) {
     let (app, cx) = open(cx, TILED);
     app.reply(app.asks_all(), all(vec![]), cx);

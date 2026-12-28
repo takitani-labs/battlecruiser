@@ -33,9 +33,7 @@ fn an_agent_goes_on_in_the_next_daemon_in_the_middle_of_a_turn() {
     let (agent, child) = (home.agent_pid("pid-a"), home.agent_pid("child"));
 
     let next = home.path("next");
-    fs::copy(DAEMON, &next).unwrap();
-    // What another test started meanwhile can have it open for writing for a moment.
-    until(WAIT, || home.program(&next).arg("rehearse").status().ok());
+    home.build(&next);
     for program in [&next, daemon(), &next] {
         let mut w = home.hand_over(program, program);
         assert_eq!(w.open(T), before);
@@ -173,10 +171,7 @@ fn replaced(with: impl FnOnce(&Home, &Path)) -> (Home, Window, PathBuf) {
 
 #[test]
 fn the_daemon_becomes_the_build_at_its_place_while_no_window_is_open() {
-    let (mut home, mut w, program) = replaced(|home, place| {
-        fs::copy(DAEMON, place).unwrap();
-        until(WAIT, || home.program(place).arg("rehearse").status().ok());
-    });
+    let (mut home, mut w, program) = replaced(Home::build);
     let agent = home.agent_pid("pid-a");
     home.gate("end");
     w.ended();

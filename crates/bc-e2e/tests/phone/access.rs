@@ -892,10 +892,7 @@ fn a_phone_goes_on_with_the_next_build_while_no_window_is_open() {
     drop(window);
 
     fs::rename(&program, home.path("old")).unwrap();
-    fs::copy(DAEMON, &program).unwrap();
-    until(WAIT, || {
-        home.program(&program).arg("rehearse").status().ok()
-    });
+    home.build(&program);
     home.gate("end");
     while phone.next().is_some() {}
     home.went_on();
