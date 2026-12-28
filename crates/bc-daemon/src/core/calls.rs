@@ -187,15 +187,20 @@ impl Core {
                     }
                 }
                 let mut accounts = db::accounts(&self.db)?;
-                let (search, off) = if self.is_phone(token.0) {
+                let (search, off, translation) = if self.is_phone(token.0) {
                     accounts.iter_mut().for_each(for_phone);
-                    (None, self.off_for_phones()?)
+                    (None, self.off_for_phones()?, TranslationFlags::default())
                 } else {
-                    (db::search(&self.db)?, db::off(&self.db)?)
+                    (
+                        db::search(&self.db)?,
+                        db::off(&self.db)?,
+                        db::translation(&self.db)?.flags(),
+                    )
                 };
                 let shell = Shell {
                     search,
                     off,
+                    translation,
                     accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,
@@ -430,13 +435,13 @@ impl Core {
                 let dictation = db::dictation(&self.db)?;
                 return self.dictate(token, dictation::Wish::Listen(dictation));
             }
-            Call::Hear => return self.dictate(token, dictation::Wish::Hear),
+            Call::Hear => return self.dictate_heard(token, dictation::Wish::Hear),
             Call::StopListening { keep } => {
                 return self.dictate(token, dictation::Wish::Stop { keep });
             }
             Call::WriteDown { samples } => {
                 let dictation = db::dictation(&self.db)?;
-                return self.dictate(token, dictation::Wish::WriteDown(dictation, samples));
+                return self.dictate_heard(token, dictation::Wish::WriteDown(dictation, samples));
             }
             Call::Dictation => {
                 let dictation = db::dictation(&self.db)?;
@@ -446,6 +451,32 @@ impl Core {
                 let scribe = scribe.map(|scribe| db::json(&scribe)).transpose()?;
                 let sql = "UPDATE setup SET scribe=?, command=?";
                 self.db.execute(sql, params![scribe, command])?;
+                Ok(Reply::Done)
+            }
+            Call::Translate { .. } | Call::Translation
+                if db::off(&self.db)?.contains(&Feature::Translate) =>
+            {
+                Err(error(ErrorCode::Denied))
+            }
+            Call::Translate { text } => {
+                let config = db::translation(&self.db)?;
+                self.out
+                    .push(Out::Translate(token, translation::Wish::Text(config, text)));
+                return Ok(());
+            }
+            Call::Translation => {
+                let config = db::translation(&self.db)?;
+                self.out
+                    .push(Out::Translate(token, translation::Wish::Inspect(config)));
+                return Ok(());
+            }
+            Call::TranslateWith(config) => {
+                let was = db::translation(&self.db)?.flags();
+                db::save_translation(&self.db, &config)?;
+                let now = config.flags();
+                if now != was {
+                    self.send(self.windows(), ServerMsg::TranslationFlags(now));
+                }
                 Ok(Reply::Done)
             }
             Call::Sessions => return self.sessions(token),
@@ -488,6 +519,17 @@ impl Core {
     fn dictate(&mut self, token: Token, wish: dictation::Wish) -> Sql<()> {
         self.out.push(Out::Dictate(token, wish));
         Ok(())
+    }
+
+    fn dictate_heard(&mut self, token: Token, wish: dictation::Wish) -> Sql<()> {
+        if !db::off(&self.db)?.contains(&Feature::Translate) {
+            let config = db::translation(&self.db)?;
+            if config.on_dictation {
+                self.out.push(Out::DictateAndTranslate(token, wish, config));
+                return Ok(());
+            }
+        }
+        self.dictate(token, wish)
     }
 
     /// `project` with the folder to work in, and what was in the draft with the message.

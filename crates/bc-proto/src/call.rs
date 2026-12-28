@@ -172,6 +172,13 @@ pub enum Call {
     /// `Done`. It holds from the next recording on. Not for a phone.
     DictateWith(Dictation),
 
+    /// `Translated`: translates a prompt into the configured target language. Not for a phone.
+    Translate { text: String },
+    /// `Translation`. Not for a phone.
+    Translation,
+    /// `Done`. Holds for the next translation. Not for a phone.
+    TranslateWith(Translation),
+
     /// `Folder`: every folder inside `path`.
     ListFolder { path: String },
     /// `Recent`: where agents worked lately, and the repositories beside those, the latest first.
@@ -254,6 +261,13 @@ pub enum Reply {
         dictation: Dictation,
         found: Vec<Scribe>,
     },
+    /// Translated prompt text.
+    Translated(String),
+    /// Saved translation settings and the models currently installed in Ollama (empty if Ollama is unreachable).
+    Translation {
+        translation: Translation,
+        models: Vec<String>,
+    },
     Folder(Folder),
     Recent(Vec<Recent>),
     Project(ProjectId),
@@ -310,6 +324,9 @@ pub enum ErrorCode {
 pub struct Shell {
     /// What the person turned off. A phone hears only of `Feature::Dictation`.
     pub off: BTreeSet<Feature>,
+    /// Whether dictation and send auto-translate. Default (false) for a phone.
+    #[serde(default)]
+    pub translation: TranslationFlags,
     /// Whether to suggest projects from sessions. None until the first choice.
     pub search: Option<bool>,
     pub accounts: Vec<Account>,

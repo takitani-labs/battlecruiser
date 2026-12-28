@@ -204,7 +204,7 @@ impl Pane {
     /// Quiet while it would do nothing.
     pub(super) fn send_look(&self) -> Look {
         let ready = |s: &Local| !s.draft.is_blank() && !s.draft.locked() && !s.configuring;
-        if self.current().is_some_and(ready) && !self.waits_for_words() {
+        if self.current().is_some_and(ready) && !self.waits_for_words() && !self.translates_here() {
             Look::Primary
         } else {
             Look::Off
@@ -249,6 +249,7 @@ impl Pane {
                     .flex_none()
                     .gap(px(8.))
                     .ml_auto()
+                    .children(self.translator(cx))
                     .children(self.microphone(cx))
                     .child(
                         button("send", "Send", look, cx)
@@ -293,7 +294,7 @@ impl Pane {
                 } else if composing(&this.field, window, cx) {
                     this.restore_field(window, cx);
                     cx.stop_propagation();
-                } else if this.leaves_dictation(cx) {
+                } else if this.leaves_dictation(cx) || this.leaves_translation(cx) {
                     cx.stop_propagation();
                 }
             }))

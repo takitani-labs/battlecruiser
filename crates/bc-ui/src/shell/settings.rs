@@ -2,6 +2,7 @@ use super::accounts::{Accounts, check};
 use super::dialog::{Dialog, titled_top};
 use super::scribes::Scribes;
 use super::shortcuts::Shortcuts;
+use super::translation::TranslationSettings;
 use super::*;
 use crate::features::about;
 use crate::store::CallFailed;
@@ -16,6 +17,7 @@ pub(super) enum Section {
     Accounts,
     Features,
     Dictation,
+    Translation,
     Shortcuts,
 }
 
@@ -23,6 +25,7 @@ pub(super) struct Settings {
     store: Entity<Store>,
     pub accounts: Entity<Accounts>,
     scribes: Entity<Scribes>,
+    translation: Entity<TranslationSettings>,
     shortcuts: Entity<Shortcuts>,
     section: Section,
     rows: Vec<FocusHandle>,
@@ -57,10 +60,19 @@ impl Shell {
             }
         });
         let scribes = cx.new(|cx| Scribes::new(self.store.clone(), window, cx));
+        let translation = cx.new(|cx| TranslationSettings::new(self.store.clone(), window, cx));
         let shortcuts = cx.new(|cx| Shortcuts::new(self.store.clone(), cx));
         let store = self.store.clone();
         let view = cx.new(|cx| {
-            let mut settings = Settings::new(store, accounts, scribes, shortcuts, section, cx);
+            let mut settings = Settings::new(
+                store,
+                accounts,
+                scribes,
+                translation,
+                shortcuts,
+                section,
+                cx,
+            );
             if let Some((feature, why)) = question {
                 settings.ask(feature, why);
             }
@@ -101,6 +113,7 @@ impl Settings {
         store: Entity<Store>,
         accounts: Entity<Accounts>,
         scribes: Entity<Scribes>,
+        translation: Entity<TranslationSettings>,
         shortcuts: Entity<Shortcuts>,
         section: Section,
         cx: &mut Context<Self>,
@@ -113,6 +126,7 @@ impl Settings {
             store,
             accounts,
             scribes,
+            translation,
             shortcuts,
             section,
             rows,
@@ -138,26 +152,36 @@ impl Settings {
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
+            Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
             Section::Shortcuts => self.shortcuts.update(cx, |v, cx| v.focus(window, cx)),
         }
     }
 
     pub(super) fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let off = !self.store.read(cx).has(Feature::Dictation);
-        if off && self.section == Section::Dictation {
+        let dictation_off = !self.store.read(cx).has(Feature::Dictation);
+        let translation_off = !self.store.read(cx).has(Feature::Translate);
+        if (dictation_off && self.section == Section::Dictation)
+            || (translation_off && self.section == Section::Translation)
+        {
             self.show(Section::Features, window, cx);
         }
     }
 
     fn sections(&self, cx: &App) -> impl Iterator<Item = (Section, &'static str)> + use<> {
-        let dictation = self.store.read(cx).has(Feature::Dictation);
-        let dictation = dictation.then_some((Section::Dictation, "Dictation"));
+        let store = self.store.read(cx);
+        let dictation = store
+            .has(Feature::Dictation)
+            .then_some((Section::Dictation, "Dictation"));
+        let translation = store
+            .has(Feature::Translate)
+            .then_some((Section::Translation, "Translation"));
         [
             (Section::Accounts, "Accounts"),
             (Section::Features, "Features"),
         ]
         .into_iter()
         .chain(dictation)
+        .chain(translation)
         .chain([(Section::Shortcuts, "Shortcuts")])
     }
 
@@ -317,6 +341,9 @@ impl Render for Settings {
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
             Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
+            Section::Translation => div()
+                .id("translation settings")
+                .child(self.translation.clone()),
             Section::Shortcuts => div()
                 .id("shortcut settings")
                 .min_h_0()

@@ -8,6 +8,7 @@ use crate::output::Outputs;
 use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
+use crate::translation;
 use crate::worktree::Git;
 use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
@@ -107,6 +108,7 @@ pub async fn serve(
     let env: Env = std::env::vars_os().collect();
     let scratch = dir.join(SCRATCH);
     let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone());
+    let translator = translation::Service::new(env.clone());
     let terminals = Arc::new(Terminals::new(env, tx.clone(), dir.join("screens")));
     let (kept, listener) = match taken {
         Some(taken) => {
@@ -122,6 +124,7 @@ pub async fn serve(
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
         browser: Browser::new(dir, crate::browser::directory()),
         microphone,
+        translator,
         scratch,
         database: dir.join(crate::DATABASE),
         exe,
@@ -214,6 +217,7 @@ struct Hub {
     pictures: Arc<Pictures>,
     browser: Browser,
     microphone: Microphone,
+    translator: translation::Service,
     scratch: PathBuf,
     database: PathBuf,
     exe: PathBuf,
@@ -449,6 +453,28 @@ impl Hub {
                 let answer = self.microphone.call(token.0, wish);
                 self.rt.spawn(async move {
                     let _ = tx.send(Input::Answer(token, answer.await).into()).await;
+                });
+            }
+            Out::DictateAndTranslate(token, wish, config) => {
+                let tx = self.tx.clone();
+                let translator = self.translator.clone();
+                let answer = self.microphone.call(token.0, wish);
+                self.rt.spawn(async move {
+                    let reply = match answer.await {
+                        Ok(Reply::Heard(text)) => {
+                            translator.translate(&config, &text).await.map(Reply::Heard)
+                        }
+                        other => other,
+                    };
+                    let _ = tx.send(Input::Answer(token, reply).into()).await;
+                });
+            }
+            Out::Translate(token, wish) => {
+                let tx = self.tx.clone();
+                let translator = self.translator.clone();
+                self.rt.spawn(async move {
+                    let reply = translator.call(wish).await;
+                    let _ = tx.send(Input::Answer(token, reply).into()).await;
                 });
             }
             Out::Sessions(token, accounts, taken, unused) => {

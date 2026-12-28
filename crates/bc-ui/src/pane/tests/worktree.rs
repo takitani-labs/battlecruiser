@@ -391,13 +391,19 @@ fn the_mode_of_the_agent_stands_beside_send_and_gives_way_first(cx: &mut TestApp
             .simulate_resize(gpui::size(gpui::px(window as f32), gpui::px(700.)));
         ui.cx.run_until_parked();
         let mut at = |name| ui.cx.debug_bounds(name);
-        let (mode, microphone, send, start) = (
+        let (mode, translate, microphone, send, start) = (
             at("mode").unwrap(),
+            at("translate").unwrap(),
             at("microphone").unwrap(),
             at("send").unwrap(),
             at("start").unwrap(),
         );
-        assert_eq!(microphone.left() - mode.right(), gpui::px(8.), "{window}");
+        assert_eq!(translate.left() - mode.right(), gpui::px(8.), "{window}");
+        assert_eq!(
+            microphone.left() - translate.right(),
+            gpui::px(8.),
+            "{window}"
+        );
         assert_eq!(send.left() - microphone.right(), gpui::px(8.), "{window}");
         assert!(start.right() < mode.left(), "{window}");
         let words = ["mode words", "start label"].map(|name| at(name).is_some());

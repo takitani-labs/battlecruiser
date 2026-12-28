@@ -9,7 +9,7 @@ use bc_proto::{
     Access, Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
     ErrorCode, Feature, Follow, Item, ItemId, Millis, Page, PhoneCall, Phones, Place, Project,
     ProjectId, Recent, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId,
-    Transcript, encode,
+    Transcript, TranslationFlags, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Receiver, Sender, bounded};
@@ -27,6 +27,7 @@ pub struct Store {
     /// The first snapshot is here. Losing the connection keeps what it said.
     known: bool,
     off: BTreeSet<Feature>,
+    translation: TranslationFlags,
     accounts: BTreeMap<AccountId, Account>,
     /// What this window began. Without its task nobody hears the answer.
     sign_ins: HashMap<AccountId, (SignIn, Option<Task<()>>)>,
@@ -179,6 +180,7 @@ impl Store {
             link: Link::Connecting,
             known: false,
             off: BTreeSet::new(),
+            translation: TranslationFlags::default(),
             accounts: BTreeMap::new(),
             sign_ins: HashMap::new(),
             projects: BTreeMap::new(),
@@ -269,6 +271,10 @@ impl Store {
 
     pub fn has(&self, feature: Feature) -> bool {
         self.known && !self.off.contains(&feature)
+    }
+
+    pub fn translation(&self) -> TranslationFlags {
+        self.translation
     }
 
     pub fn search(&self) -> Option<bool> {
@@ -621,6 +627,10 @@ impl Store {
                 self.off = off;
                 Some(StoreEvent::Features)
             }
+            ServerMsg::TranslationFlags(flags) => {
+                self.translation = flags;
+                Some(StoreEvent::Features)
+            }
             ServerMsg::Search(search) => {
                 self.search = Some(search);
                 self.reset_recent();
@@ -757,6 +767,7 @@ impl Store {
             changed.push(StoreEvent::Recent);
         }
         self.off = shell.off;
+        self.translation = shell.translation;
         changed.push(StoreEvent::Features);
         self.search = shell.search;
         self.accounts = accounts;

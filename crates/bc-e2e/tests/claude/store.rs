@@ -46,6 +46,7 @@ fn compare(
                 .copied()
                 .filter(|&f| !s.has(f))
                 .collect(),
+            translation: s.translation(),
             search: s.search(),
             accounts: s.accounts().cloned().collect(),
             projects: s.projects().cloned().collect(),

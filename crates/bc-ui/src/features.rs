@@ -72,6 +72,12 @@ pub const fn about(feature: Feature) -> About {
             key: "Ctrl+Shift+H",
             text: "A microphone in the composer and on the phone. A program on this computer writes down what you say.",
         },
+        Feature::Translate => About {
+            name: "Translation",
+            icon: "bc/translate.svg",
+            key: "Ctrl+Shift+K",
+            text: "Translates prompts with local Ollama or your own command, after dictation, on demand or on send.",
+        },
         Feature::BrowserTabs => About {
             name: "Chrome tabs",
             icon: "bc/browser-tabs.svg",

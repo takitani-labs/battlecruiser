@@ -50,6 +50,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 12 | OS shortcut conflict check on Linux, macOS and Windows, shown during first-use setup and in the Keys sheet | If the desktop, window manager or input method captures a Battlecruiser shortcut, the app points it out and explains how to change it |
 | 13 | The same app on a Mac with Apple silicon, built from source | I can do on a Mac what the milestones before this one deliver, and its tests pass there |
 | 14 | Custom shortcuts in Settings, stored beside the database and checked against the OS before saving | I can rebind any Battlecruiser shortcut in Settings, get warned before saving if the OS or another action uses it, and reset to defaults |
+| 15 | Prompt translation for dictation, manual composer translation and optional auto-translate on send | Spoken words land in the composer already translated, a composer button or shortcut translates a draft in place, and an optional toggle translates on send |
 
 ## Rules for every milestone
 
@@ -91,7 +92,7 @@ Scope comes from daily use of a terminal multiplexer and of T3 Code by one perso
 
 ## Out of scope
 
-Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, spoken answers, relay service, telemetry, translations, teams and organizations, kanban, shared memory.
+Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-app pull requests, built-in browser, spoken answers, relay service, telemetry, UI translations, teams and organizations, kanban, shared memory.
 
 ## Decisions
 
@@ -106,6 +107,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - Chrome asks the person to allow every connection. The daemon keeps one open for as long as both programs run, or until the person turns the feature off.
 - An agent often names a file without its folder. The daemon looks beside the document that names it, in the folder of the thread, where its agents read or wrote that name, then in the repository. For Markdown it also looks beside other Markdown files the agents used. Last, it checks the same path in the other worktrees of the repository. The window reads text up to 4 MB. A click must never run a program named by an agent, so only folders and known media types go to the desktop's default program. The daemon resolves symbolic links before checking the type. The window shows other binary files in their folder. A phone cannot ask for a lookup or a file.
 - Battlecruiser has no speech model. Voxtype, Superwhisper or a command of the person writes the words down, and the first of the two that is installed does it until the person chooses. Voxtype also does the recording, because it has its model loaded only there. For the others the daemon records with `pw-record` and gives them a file.
+- Battlecruiser has no translation model. Local Ollama (defaulting to `http://127.0.0.1:11434` and listing installed models) or a shell command (`stdin` to `stdout`) translates prompts into the configured target language, keeping `[Image #N]` and `[Tab #N ...]` marks, code blocks and slash commands intact. When enabled in Settings, dictation translates after writing words down (here and on the phone), a composer shortcut translates the draft in place, and an optional toggle translates on send.
 - The phone sends plain samples, 16,000 a second, so the daemon needs no decoder for what each browser records. That is 2 MB a minute, and a recording ends after 3 minutes. A phone can only have its own recording written down. It cannot turn on the microphone of the computer or choose the program.
 - Closing a thread ends its agent and its shell and takes it out of the list. It deletes nothing, not even the worktree, so there is nothing to undo: the list says how many are closed, the filter finds them, and a message opens one again.
 - The window looks for words in a conversation, not the daemon, so that it finds what it draws, also where that is folded, and can mark it. For this it loads the whole conversation, which is about 1 MB of text in the longest ones seen so far. What the calls brought is some twenty times that. It stays in the daemon and is searched only while the call is open.

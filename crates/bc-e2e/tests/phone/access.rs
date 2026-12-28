@@ -1,8 +1,8 @@
 #[cfg(target_os = "linux")]
 use super::limits::from_elsewhere;
 use super::*;
-use bc_proto::Dictation;
 use bc_proto::terminal::{Call as Terminal, Colors, Input, Size};
+use bc_proto::{Dictation, Translation};
 use std::collections::BTreeSet;
 
 pub const DONE: &str = "in m1\nout begin\nout read\nout done\neof";
@@ -473,6 +473,14 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (Call::Dictation, false),
         (Call::DictateWith(Dictation::default()), false),
+        (
+            Call::Translate {
+                text: String::new(),
+            },
+            false,
+        ),
+        (Call::Translation, false),
+        (Call::TranslateWith(Translation::default()), false),
         (Call::Away { since: None }, false),
         (
             Call::Push {

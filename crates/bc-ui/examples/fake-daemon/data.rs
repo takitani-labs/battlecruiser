@@ -557,6 +557,7 @@ pub fn world(
         past: past::Past::default(),
         tabs: Default::default(),
         voice: Default::default(),
+        translation: Default::default(),
         clients: HashMap::new(),
     };
     if bare {

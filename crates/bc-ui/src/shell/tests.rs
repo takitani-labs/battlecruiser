@@ -46,6 +46,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
     Snapshot {
         search: Some(true),
         off: Default::default(),
+        translation: Default::default(),
         threads: (1..=n).map(thread).collect(),
         projects: vec![project(1, "café"), project(2, "zebra"), project(3, "empty")],
         accounts: vec![Account {

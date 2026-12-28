@@ -66,6 +66,7 @@ impl Core {
             | Feature::Worktree
             | Feature::Phone
             | Feature::Dictation
+            | Feature::Translate
             | Feature::BrowserTabs
             | Feature::HidePrivateTabs
             | Feature::AutoName

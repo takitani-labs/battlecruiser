@@ -21,6 +21,7 @@ mod start;
 #[cfg(test)]
 mod tests;
 mod threads;
+mod translation;
 pub mod view;
 
 use crate::keys::{self, context, in_part};
@@ -111,6 +112,9 @@ impl Shell {
                 PaneEvent::ChooseAccounts => this.choose_accounts(window, cx),
                 PaneEvent::ChooseScribe => {
                     this.settings(settings::Section::Dictation, None, window, cx)
+                }
+                PaneEvent::ChooseTranslator => {
+                    this.settings(settings::Section::Translation, None, window, cx)
                 }
                 PaneEvent::Refused => {
                     if matches!(this.reload.at, Step::Saving) {
@@ -595,6 +599,10 @@ impl Shell {
             }
         }))
         .on_action(cx.listener(|s, _: &keys::Dictate, w, cx| s.dictate(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::Translate, w, cx| s.translate(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowTranslation, w, cx| {
+            s.settings(settings::Section::Translation, None, w, cx)
+        }))
         .on_action(cx.listener(|s, _: &keys::NextPart, w, cx| s.cycle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowKeys, w, cx| s.keys(w, cx)))
@@ -626,6 +634,18 @@ impl Shell {
             self.uncover(window, cx);
         }
         self.pane.update(cx, |pane, cx| pane.dictate(window, cx));
+        cx.notify();
+    }
+
+    fn translate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).has(Feature::Translate) {
+            return cx.propagate();
+        }
+        if keys::held(cx) {
+            return;
+        }
+        self.pane
+            .update(cx, |pane, cx| pane.translate_draft(window, cx));
         cx.notify();
     }
 

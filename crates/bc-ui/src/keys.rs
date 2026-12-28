@@ -34,6 +34,9 @@ actions!(
         ToggleWorktree,
         /// Begins to listen, or ends it.
         Dictate,
+        /// Translates the composer draft in place.
+        Translate,
+        ShowTranslation,
         StopTurn,
         /// Closes the top layer, else stops the turn when the composer is empty.
         Back,
@@ -162,6 +165,8 @@ pub(crate) mod context {
     pub const FEATURES: &str = "Features";
     /// The programs that can write down what the person says.
     pub const SCRIBES: &str = "Scribes";
+    /// Prompt translation settings.
+    pub const TRANSLATION: &str = "Translation";
     pub const SHORTCUTS: &str = "Shortcuts";
     /// Recording a new keystroke in Settings > Shortcuts.
     pub const CAPTURE: &str = "Capture";
@@ -347,6 +352,7 @@ fn bind_all(cx: &mut App) {
         KeyBinding::new(&k(Command::PickEffort), PickEffort, always),
         KeyBinding::new(&k(Command::ToggleWorktree), ToggleWorktree, global),
         KeyBinding::new(&k(Command::Dictate), Dictate, always),
+        KeyBinding::new(&k(Command::Translate), Translate, global),
         KeyBinding::new(&k(Command::StopTurn), StopTurn, not_terminal),
         KeyBinding::new("f6", NextPart, global),
         KeyBinding::new("shift-f6", PreviousPart, global),
@@ -404,6 +410,7 @@ fn bind_all(cx: &mut App) {
         context::PHONES,
         context::FEATURES,
         context::SCRIBES,
+        context::TRANSLATION,
         context::SHORTCUTS,
     ] {
         let row = format!("{list} && !{}", context::BUTTON);
@@ -784,6 +791,17 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ),
                 ("Enter", "Write it down, and send nothing yet"),
                 ("Esc", "Forget what was said"),
+            ],
+        },
+        Group {
+            title: "Translation",
+            of: &[Feature::Translate],
+            keys: &[
+                (
+                    crate::features::about(Feature::Translate).key,
+                    "Translate the draft",
+                ),
+                ("Esc", "Cancel translation"),
             ],
         },
         Group {

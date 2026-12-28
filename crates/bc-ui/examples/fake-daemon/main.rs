@@ -84,6 +84,7 @@ struct World {
     past: data::past::Past,
     tabs: tabs::Tabs,
     voice: voice::Voice,
+    translation: Translation,
 }
 
 struct Client {
@@ -327,6 +328,7 @@ impl World {
                 }
                 Ok(Reply::Shell(Shell {
                     off: self.off.clone(),
+                    translation: self.translation.flags(),
                     accounts: self.accounts.clone(),
                     search: self.search,
                     projects: self.projects.clone(),
@@ -754,6 +756,20 @@ impl World {
             Call::Dictation => Ok(self.voice.found()),
             Call::DictateWith(dictation) => {
                 self.voice.choose(dictation);
+                Ok(Reply::Done)
+            }
+            Call::Translate { text } => Ok(Reply::Translated(format!("[EN] {text}"))),
+            Call::Translation => Ok(Reply::Translation {
+                translation: self.translation.clone(),
+                models: vec!["gemma4:e4b".into(), "qwen2.5:7b-instruct".into()],
+            }),
+            Call::TranslateWith(next) => {
+                let was = self.translation.flags();
+                self.translation = next;
+                let now = self.translation.flags();
+                if now != was {
+                    self.tell(ServerMsg::TranslationFlags(now), None);
+                }
                 Ok(Reply::Done)
             }
             Call::Away { .. } => Ok(Reply::Done),

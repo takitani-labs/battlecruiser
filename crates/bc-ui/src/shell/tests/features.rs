@@ -76,6 +76,12 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "key Ctrl+Shift+H",
                 "group Dictation",
             ),
+            Translate => (
+                "translate",
+                "ctrl-shift-k",
+                "key Ctrl+Shift+K",
+                "group Translation",
+            ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
             HidePrivateTabs | AutoName | Highlights => continue,
         };
@@ -130,8 +136,8 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 Phone => assert_eq!(place(cx, "phones").is_some(), on),
                 Continue => assert_eq!(place(cx, "sessions dialog").is_some(), on),
                 BrowserTabs => assert_eq!(place(cx, "Chrome tabs").is_some(), on),
-                // This one opens nothing.
-                Dictation => {}
+                // These open nothing.
+                Dictation | Translate => {}
                 _ => assert_eq!(place(cx, "panel").is_some(), on, "{chord}"),
             }
             if on {
@@ -164,7 +170,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(1500.)));
+    cx.simulate_resize(size(px(WIDE), px(1600.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -186,6 +192,10 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
                 ["Chrome tabs false", "Chrome tabs true"],
             ),
             Dictation => ("feature Dictation", ["Dictation false", "Dictation true"]),
+            Translate => (
+                "feature Translation",
+                ["Translation false", "Translation true"],
+            ),
             HidePrivateTabs => (
                 "feature Hide private tabs",
                 ["Hide private tabs false", "Hide private tabs true"],
@@ -546,6 +556,9 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     focused(cx, context::SCRIBES);
     assert_eq!(app.call().1, Call::Dictation);
     key(cx, "ctrl-,");
+    focused(cx, context::TRANSLATION);
+    assert_eq!(app.call().1, Call::Translation);
+    key(cx, "ctrl-,");
     focused(cx, context::SHORTCUTS);
     key(cx, "ctrl-,");
     focused(cx, "Input");
@@ -790,6 +803,8 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                 } else {
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::Dictation);
+                    key(cx, "ctrl-,");
+                    assert_eq!(app.call().1, Call::Translation);
                     key(cx, "ctrl-, ctrl-, ctrl-,");
                 }
                 assert_eq!(app.call().1, Call::LookForAccounts);

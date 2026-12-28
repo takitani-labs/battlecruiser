@@ -19,6 +19,7 @@ use crate::browser::Wish;
 use crate::dictation;
 use crate::files::Wanted;
 use crate::output::Tail;
+use crate::translation;
 use crate::worktree::{Head, Job, Worktree};
 use crate::{agent, db, output};
 use bc_engine::{Command, Event, Key};
@@ -125,6 +126,9 @@ pub enum Out {
     SignIn(Token, Account),
     Browser(Token, Wish),
     Dictate(Token, dictation::Wish),
+    /// Dictation whose spoken text is then translated before returning `Reply::Heard`.
+    DictateAndTranslate(Token, dictation::Wish, Translation),
+    Translate(Token, translation::Wish),
     /// Whoever listens stops, and what was said is gone.
     LeaveMicrophone,
     LeaveBrowser,

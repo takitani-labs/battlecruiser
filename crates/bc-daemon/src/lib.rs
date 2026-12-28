@@ -26,6 +26,7 @@ mod sign_in;
 mod socket;
 mod system;
 mod terminal;
+mod translation;
 mod worktree;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};

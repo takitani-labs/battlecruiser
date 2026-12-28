@@ -27,6 +27,7 @@ mod pictures;
 mod sending;
 mod settings;
 mod stopping;
+mod translation;
 mod two_windows;
 mod worktree;
 
@@ -100,6 +101,7 @@ pub(super) fn shell() -> Shell {
     Shell {
         search: Some(true),
         off: Default::default(),
+        translation: Default::default(),
         accounts: vec![
             account(1, "client-max"),
             account(2, "team-max"),

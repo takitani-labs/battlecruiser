@@ -171,7 +171,7 @@ impl Draft {
         }
     }
 
-    fn edit(&mut self, text: Rope) {
+    pub(super) fn edit(&mut self, text: Rope) {
         if self.text == text {
             return;
         }
@@ -632,6 +632,7 @@ impl Pane {
             return;
         }
         if composing(&self.field, window, cx)
+            || self.translates_here()
             || self
                 .current()
                 .is_none_or(|s| s.draft.locked() || s.configuring)
@@ -672,6 +673,21 @@ impl Pane {
             }
             return;
         }
+        if self.translate_for_send(place, config.clone(), window, cx) {
+            self.focus_composer(window, cx);
+            cx.notify();
+            return;
+        }
+        self.send_after_translate(place, config, window, cx);
+    }
+
+    pub(super) fn send_after_translate(
+        &mut self,
+        place: Place,
+        config: Config,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let draft = &mut self.local.entry(place).or_default().draft;
         if draft.pending() {
             draft.hold = Some(config);

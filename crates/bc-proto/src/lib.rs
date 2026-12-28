@@ -15,6 +15,7 @@ mod session;
 mod subagent;
 pub mod terminal;
 mod transcript;
+mod translation;
 mod worktree;
 
 pub use album::*;
@@ -28,13 +29,14 @@ pub use prompt::*;
 pub use session::*;
 pub use subagent::*;
 pub use transcript::*;
+pub use translation::*;
 pub use worktree::*;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 21;
+pub const PROTO: u32 = 22;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -94,6 +96,8 @@ pub enum ServerMsg {
     Search(bool),
     /// The whole set. A phone hears only of `Feature::Dictation`.
     Off(BTreeSet<Feature>),
+    /// Whether dictation and send auto-translate. Windows only.
+    TranslationFlags(TranslationFlags),
     Project(Project),
     ProjectGone(ProjectId),
     Thread(Thread),

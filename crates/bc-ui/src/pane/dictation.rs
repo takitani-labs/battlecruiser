@@ -122,12 +122,29 @@ impl Pane {
     fn heard(&mut self, place: Place, said: Answered, window: &mut Window, cx: &mut Context<Self>) {
         let why = match said {
             Ok(Reply::Heard(text)) => {
+                let store = self.store.read(cx);
+                let translated_speech =
+                    store.has(Feature::Translate) && store.translation().on_dictation;
+                let already_translated = self.local.get(&place).is_none_or(|local| {
+                    local.draft.text.to_string().trim().is_empty()
+                        || local.translated.as_deref()
+                            == Some(local.draft.text.to_string().as_str())
+                });
                 let locked = |local: &super::Local| local.draft.locked();
-                if self.place() == Some(place) && !self.current().is_some_and(locked) {
+                let in_field = self.place() == Some(place) && !self.current().is_some_and(locked);
+                if in_field {
                     self.write_tags(&text, window, cx);
                 } else {
                     let add = |draft: &mut super::Draft| draft.append(&text.as_str().into());
                     self.put_in(place, add, window, cx);
+                }
+                if translated_speech && already_translated {
+                    let full = if in_field {
+                        self.field.read(cx).text().to_string()
+                    } else {
+                        self.local.entry(place).or_default().draft.text.to_string()
+                    };
+                    self.local.entry(place).or_default().translated = Some(full);
                 }
                 return;
             }

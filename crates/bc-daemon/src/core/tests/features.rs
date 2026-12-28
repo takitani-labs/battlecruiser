@@ -208,3 +208,61 @@ fn the_chosen_program_is_kept_and_an_unknown_one_is_no_choice() {
     let scribe = None;
     assert_eq!(chosen(&mut c), Dictation { scribe, ..mine });
 }
+
+#[test]
+fn translation_settings_persist_and_dictation_hooks_when_enabled() {
+    use bc_proto::{Translation, Translator};
+    let mut c = fresh();
+    c.ok(Call::Watch);
+    let calls = [Call::Translate { text: "oi".into() }, Call::Translation];
+    for on in [true, false, true] {
+        for call in calls.clone() {
+            let out = c.call_as(1, call);
+            if on {
+                assert!(matches!(&out[..], [Out::Translate(Token(1, 1), _)]));
+            } else {
+                assert_eq!(reply(out, 1).unwrap_err().code, ErrorCode::Denied);
+            }
+        }
+        c.ok(switch(Translate, !on));
+    }
+    c.ok(switch(Translate, true));
+    let cfg = Translation {
+        translator: Some(Translator::Ollama),
+        ollama_url: "http://127.0.0.1:11434".into(),
+        model: "gemma4:e4b".into(),
+        command: "en".into(),
+        target: "English".into(),
+        on_dictation: true,
+        on_send: true,
+    };
+    let out = c.call_as(1, Call::TranslateWith(cfg.clone()));
+    assert!(out.iter().any(|o| matches!(
+        o,
+        Out::Send(_, msg) if matches!(**msg, ServerMsg::TranslationFlags(f) if f == cfg.flags())
+    )));
+    // Dictation Hear and WriteDown translate when on_dictation and Feature::Translate are on.
+    assert!(matches!(
+        &c.call_as(1, Call::Hear)[..],
+        [Out::DictateAndTranslate(_, dictation::Wish::Hear, t)] if *t == cfg
+    ));
+    assert!(matches!(
+        &c.call_as(1, Call::WriteDown { samples: String::new() })[..],
+        [Out::DictateAndTranslate(_, dictation::Wish::WriteDown(_, _), t)] if *t == cfg
+    ));
+    // Turning off Feature::Translate lets dictation pass through without translating.
+    c.ok(switch(Translate, false));
+    assert!(matches!(
+        &c.call_as(1, Call::Hear)[..],
+        [Out::Dictate(_, dictation::Wish::Hear)]
+    ));
+    // Persists across daemon restart.
+    let mut c = Core::new(c.db, "next".into(), c.now).unwrap();
+    c.apply(Input::Hello(1, PROTO));
+    c.ok(switch(Translate, true));
+    let out = c.call_as(1, Call::Translation);
+    assert!(matches!(
+        &out[..],
+        [Out::Translate(_, translation::Wish::Inspect(saved))] if *saved == cfg
+    ));
+}

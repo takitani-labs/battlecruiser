@@ -94,6 +94,9 @@ impl Core {
             | Call::StopListening { .. }
             | Call::Dictation
             | Call::DictateWith(_)
+            | Call::Translate { .. }
+            | Call::Translation
+            | Call::TranslateWith(_)
             | Call::Sessions
             | Call::Continue { .. }
             | Call::Terminal { .. }

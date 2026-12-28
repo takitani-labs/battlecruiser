@@ -9,6 +9,7 @@ mod message;
 mod settings;
 mod status;
 mod tiles;
+mod translation;
 mod view;
 mod worktree;
 
@@ -54,6 +55,8 @@ pub enum PaneEvent {
     ChooseAccounts,
     /// Nothing writes down what the person says.
     ChooseScribe,
+    /// No translator is configured or reachable.
+    ChooseTranslator,
     /// The window did not close. The reason stands in the composer.
     Refused,
     /// All of it, as `save_all` was to do.
@@ -89,6 +92,8 @@ struct Local {
     fallback: Option<(Config, Option<TurnId>, String)>,
     start: worktree::Start,
     removal_error: Option<String>,
+    /// Exact draft text that was already translated, so auto-translate on send skips re-translating it.
+    translated: Option<String>,
 }
 
 enum Close {
@@ -140,6 +145,7 @@ pub struct Pane {
     debounce: Option<Task<()>>,
     clear: clear::Clear,
     dictation: Option<dictation::Dictation>,
+    translation: Option<translation::Translating>,
     expiry: Option<(i64, Task<()>)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -258,6 +264,7 @@ impl Pane {
             debounce: None,
             clear: Default::default(),
             dictation: None,
+            translation: None,
             expiry: None,
             _subscriptions: subscriptions,
         }

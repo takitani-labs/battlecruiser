@@ -319,7 +319,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 21);
+    assert_eq!(PROTO, 22);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -545,4 +545,21 @@ fn words_keep_tab_titles_and_drop_picture_tags() {
     assert_eq!(prompt.words(), "question");
     prompt.text = "[Tab #3 a] [Image #1] [Tab #1 b]".into();
     assert_eq!(prompt.words(), "a b");
+}
+
+#[test]
+fn translation_debug_hides_command() {
+    let t = Translation {
+        translator: Some(Translator::Command),
+        ollama_url: String::new(),
+        model: "gemma4:e4b".into(),
+        command: "my-translator --flag hidden-value".into(),
+        target: String::new(),
+        on_dictation: true,
+        on_send: false,
+    };
+    let shown = format!("{t:?}");
+    assert!(!shown.contains("hidden-value"));
+    assert_eq!(t.effective_url(), DEFAULT_OLLAMA_URL);
+    assert_eq!(t.effective_target(), DEFAULT_TARGET);
 }
