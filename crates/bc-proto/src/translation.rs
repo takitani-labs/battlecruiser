@@ -17,7 +17,11 @@ pub enum Translator {
     Command,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
+fn default_keep_alive() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct Translation {
     /// `None` until the person chose. Ollama is used when reachable.
     pub translator: Option<Translator>,
@@ -34,6 +38,24 @@ pub struct Translation {
     pub on_dictation: bool,
     /// Translate typed prompts automatically on send.
     pub on_send: bool,
+    /// Keep the Ollama model loaded in GPU memory (`keep_alive: 30m`); when false, unload immediately (`0`).
+    #[serde(default = "default_keep_alive")]
+    pub keep_alive: bool,
+}
+
+impl Default for Translation {
+    fn default() -> Self {
+        Self {
+            translator: None,
+            ollama_url: String::new(),
+            model: String::new(),
+            command: String::new(),
+            target: String::new(),
+            on_dictation: false,
+            on_send: false,
+            keep_alive: true,
+        }
+    }
 }
 
 impl Translation {
@@ -72,6 +94,7 @@ impl fmt::Debug for Translation {
             .field("target", &self.target)
             .field("on_dictation", &self.on_dictation)
             .field("on_send", &self.on_send)
+            .field("keep_alive", &self.keep_alive)
             .finish_non_exhaustive()
     }
 }

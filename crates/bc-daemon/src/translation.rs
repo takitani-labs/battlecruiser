@@ -133,11 +133,12 @@ impl Service {
         };
         let uri = parse_ollama_uri(url, "/api/chat")?;
         let system = system_prompt(config.effective_target());
+        let keep_alive = if config.keep_alive { "30m" } else { "0" };
         let payload = json!({
             "model": model,
             "stream": false,
             "think": false,
-            "keep_alive": "30m",
+            "keep_alive": keep_alive,
             "options": { "temperature": 0, "num_ctx": 2048 },
             "messages": [
                 { "role": "system", "content": system },
@@ -541,7 +542,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
-            for _ in 0..3 {
+            for _ in 0..4 {
                 let Ok((stream, _)) = listener.accept().await else {
                     break;
                 };
@@ -554,10 +555,11 @@ mod tests {
                         } else {
                             let sent: Value = serde_json::from_slice(&body).unwrap();
                             assert_eq!(sent["model"], "qwen2.5:3b-instruct");
-                            assert_eq!(sent["keep_alive"], "30m");
                             assert_eq!(sent["options"]["num_ctx"], 2048);
                             let user = sent["messages"][1]["content"].as_str().unwrap();
-                            let out = user.replace("arruma isso", "fix this");
+                            let keep = sent["keep_alive"].as_str().unwrap();
+                            let out =
+                                format!("{}:{}", keep, user.replace("arruma isso", "fix this"));
                             json!({ "message": { "content": out } })
                         };
                         Ok::<_, hyper::Error>(Response::new(Full::new(Bytes::from(
@@ -578,14 +580,22 @@ mod tests {
 
         let config = Translation {
             translator: Some(Translator::Ollama),
-            ollama_url: url,
+            ollama_url: url.clone(),
             ..Translation::default()
         };
         let out = service
             .translate(&config, "arruma isso [Image #1]")
             .await
             .unwrap();
-        assert_eq!(out, "fix this [Image #1]");
+        assert_eq!(out, "30m:<text>\nfix this [Image #1]\n</text>");
+
+        let cold = Translation {
+            keep_alive: false,
+            model: "qwen2.5:3b-instruct".into(),
+            ..config
+        };
+        let out = service.translate(&cold, "arruma isso").await.unwrap();
+        assert_eq!(out, "0:<text>\nfix this\n</text>");
         server.abort();
     }
 }

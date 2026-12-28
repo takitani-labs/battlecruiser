@@ -319,7 +319,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 22);
+    assert_eq!(PROTO, 23);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -557,6 +557,7 @@ fn translation_debug_hides_command() {
         target: String::new(),
         on_dictation: true,
         on_send: false,
+        keep_alive: true,
     };
     let shown = format!("{t:?}");
     assert!(!shown.contains("hidden-value"));

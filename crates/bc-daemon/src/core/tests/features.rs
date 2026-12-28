@@ -235,6 +235,7 @@ fn translation_settings_persist_and_dictation_hooks_when_enabled() {
         target: "English".into(),
         on_dictation: true,
         on_send: true,
+        keep_alive: false,
     };
     let out = c.call_as(1, Call::TranslateWith(cfg.clone()));
     assert!(out.iter().any(|o| matches!(

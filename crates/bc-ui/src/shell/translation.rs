@@ -11,8 +11,8 @@ use gpui::{Stateful, Subscription};
 
 pub(super) struct TranslationSettings {
     store: Entity<Store>,
-    /// Dictation toggle, send toggle, Ollama row, command row.
-    rows: [FocusHandle; 4],
+    /// Dictation toggle, send toggle, Ollama row, keep-alive toggle, command row.
+    rows: [FocusHandle; 5],
     target: Entity<InputState>,
     ollama_url: Entity<InputState>,
     model: Entity<InputState>,
@@ -50,7 +50,7 @@ impl TranslationSettings {
         }
         Self {
             store,
-            rows: [(); 4].map(|()| cx.focus_handle().tab_stop(true)),
+            rows: [(); 5].map(|()| cx.focus_handle().tab_stop(true)),
             target,
             ollama_url,
             model,
@@ -178,6 +178,12 @@ impl TranslationSettings {
         self.save(next, false, window, cx);
     }
 
+    fn toggle_keep_alive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut next = self.draft(cx);
+        next.keep_alive = !next.keep_alive;
+        self.save(next, false, window, cx);
+    }
+
     fn choose(&mut self, translator: Translator, window: &mut Window, cx: &mut Context<Self>) {
         let mut next = self.draft(cx);
         if translator == Translator::Command {
@@ -213,6 +219,7 @@ impl TranslationSettings {
             &url,
             &model,
             &self.rows[3],
+            &self.rows[4],
             &command,
         ];
         let at = all.iter().position(|row| row.is_focused(window));
@@ -301,9 +308,15 @@ impl TranslationSettings {
 impl Render for TranslationSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
-        let (on_dictation, on_send, current_model, models) = match &self.known {
-            Some((t, models)) => (t.on_dictation, t.on_send, t.model.clone(), models.clone()),
-            None => (false, false, String::new(), vec![]),
+        let (on_dictation, on_send, keep_alive, current_model, models) = match &self.known {
+            Some((t, models)) => (
+                t.on_dictation,
+                t.on_send,
+                t.keep_alive,
+                t.model.clone(),
+                models.clone(),
+            ),
+            None => (false, false, true, String::new(), vec![]),
         };
         let chosen = self.chosen();
         let ollama_note = match &self.known {
@@ -358,7 +371,7 @@ impl Render for TranslationSettings {
             .p(px(10.))
             .rounded(px(CONTROL))
             .focus_stop(cx)
-            .track_focus(&self.rows[3])
+            .track_focus(&self.rows[4])
             .hover(move |d| d.bg(fill))
             .child(check(usize::from(chosen == Translator::Command), 1, cx))
             .child(
@@ -424,6 +437,8 @@ impl Render for TranslationSettings {
                 } else if s.rows[2].is_focused(w) {
                     s.choose(Translator::Ollama, w, cx);
                 } else if s.rows[3].is_focused(w) {
+                    s.toggle_keep_alive(w, cx);
+                } else if s.rows[4].is_focused(w) {
                     s.choose(Translator::Command, w, cx);
                 }
             }))
@@ -460,6 +475,16 @@ impl Render for TranslationSettings {
             .child(self.labeled_field("Model", &self.model, true, window, cx))
             .children(chips)
             .child(
+                div().ml(px(28.)).child(self.toggle_row(
+                    3,
+                    "Keep model loaded (keep_alive)",
+                    "Keeps the Ollama model warm in GPU memory for 30 minutes for ~200 ms translations. Turn off to unload immediately and free VRAM after each translation.",
+                    keep_alive,
+                    Self::toggle_keep_alive,
+                    cx,
+                )),
+            )
+            .child(
                 div()
                     .ml(px(38.))
                     .mr(px(10.))
@@ -475,7 +500,7 @@ impl Render for TranslationSettings {
                     .child(div().medium().text_color(p.text).child("Setting up Ollama for fast translation"))
                     .child("1. Install Ollama and run it locally (ollama serve, or enable the systemd service).")
                     .child("2. Pull a small instruct model, e.g. ollama pull qwen2.5:3b-instruct.")
-                    .child("3. For sub-second speed (~200 ms), pick a model that fits in free GPU VRAM alongside your desktop and dictation. Larger models (7B+) that spill into system RAM drop to several seconds per message. Battlecruiser keeps the model warm for 30 minutes after each translation."),
+                    .child("3. For sub-second speed (~200 ms), pick a model that fits in free GPU VRAM alongside your desktop and dictation. Larger models (7B+) that spill into system RAM drop to several seconds per message."),
             )
             .child(div().pt(px(4.)).child(command_row))
             .child(self.labeled_field("Command", &self.command, true, window, cx))

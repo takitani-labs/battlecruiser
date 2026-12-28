@@ -40,6 +40,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/highlights.sql"),
     include_str!("db/dictation.sql"),
     include_str!("db/translation.sql"),
+    include_str!("db/translation_keep_alive.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -237,7 +238,7 @@ pub fn dictation(db: &Connection) -> Result<Dictation> {
 
 pub fn translation(db: &Connection) -> Result<Translation> {
     db.query_row(
-        "SELECT translator, translate_url, translate_model, translate_command, translate_target, translate_dictation, translate_send FROM setup",
+        "SELECT translator, translate_url, translate_model, translate_command, translate_target, translate_dictation, translate_send, translate_keep_alive FROM setup",
         [],
         |row| {
             let translator: Option<String> = row.get(0)?;
@@ -249,6 +250,7 @@ pub fn translation(db: &Connection) -> Result<Translation> {
                 target: row.get(4)?,
                 on_dictation: row.get::<_, i64>(5)? != 0,
                 on_send: row.get::<_, i64>(6)? != 0,
+                keep_alive: row.get::<_, i64>(7)? != 0,
             })
         },
     )
@@ -257,7 +259,7 @@ pub fn translation(db: &Connection) -> Result<Translation> {
 pub fn save_translation(db: &Connection, t: &Translation) -> Result<()> {
     let translator = t.translator.map(|kind| json(&kind)).transpose()?;
     db.execute(
-        "UPDATE setup SET translator=?, translate_url=?, translate_model=?, translate_command=?, translate_target=?, translate_dictation=?, translate_send=?",
+        "UPDATE setup SET translator=?, translate_url=?, translate_model=?, translate_command=?, translate_target=?, translate_dictation=?, translate_send=?, translate_keep_alive=?",
         params![
             translator,
             t.ollama_url,
@@ -266,6 +268,7 @@ pub fn save_translation(db: &Connection, t: &Translation) -> Result<()> {
             t.target,
             i64::from(t.on_dictation),
             i64::from(t.on_send),
+            i64::from(t.keep_alive),
         ],
     )?;
     Ok(())
