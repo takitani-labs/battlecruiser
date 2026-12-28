@@ -155,6 +155,14 @@ impl Drop for Home {
     }
 }
 
+/// What is found in a line that has ended. What is typed before that gets onto it.
+fn printed<T>(screen: &Screen, found: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let rows = texts(&screen.rows);
+    let ended = |at| screen.frame.cursor.is_none_or(|cursor| cursor.row > at);
+    let mut rows = (0..).zip(&rows).filter(|(at, _)| ended(*at));
+    rows.find_map(|(_, row)| found(row))
+}
+
 impl Window<'_> {
     fn send(&mut self, call: Call) {
         self.last += 1;
@@ -225,7 +233,7 @@ impl Window<'_> {
     }
 
     fn until_line(&mut self, line: &str) {
-        self.until(|screen| texts(&screen.rows).iter().any(|row| row == line));
+        self.until(|screen| printed(screen, |row| (row == line).then_some(())).is_some());
     }
 
     fn until_prompt(&mut self) {
@@ -266,11 +274,7 @@ impl Window<'_> {
         // Not one that is there already.
         let mark = format!("{}.{}=", self.client, self.last);
         self.run(&line.replace("echo =", &format!("echo {mark}")));
-        let found = |screen: &Screen| {
-            let rows = texts(&screen.rows);
-            rows.iter()
-                .find_map(|row| row.strip_prefix(&mark)?.parse().ok())
-        };
+        let found = |screen: &Screen| printed(screen, |row| row.strip_prefix(&mark)?.parse().ok());
         self.until(|screen| found(screen).is_some());
         found(&self.screen).unwrap()
     }
@@ -771,7 +775,7 @@ fn a_shell_goes_on_in_the_next_daemon_with_what_runs_in_it() {
     let front = a.number("sh -c 'echo =$$; exec cat'");
     assert_eq!(home.program(), (T, true));
     a.input(Did::Text("half".into()));
-    a.until_line("half");
+    a.until(|screen| texts(&screen.rows).contains(&"half".into()));
     let (seen, lines) = (a.screen.clone(), a.scrollback(0));
 
     for _ in 0..3 {

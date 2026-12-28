@@ -405,7 +405,8 @@ mod tests {
         let soon = Duration::from_secs(1);
         assert!(timeout(soon, &mut sending).await.is_err(), "it tries again");
         ends.send_replace(true);
-        assert!(timeout(soon, sending).await.is_ok());
+        // A try that has begun may still use its time. All of them would take minutes.
+        assert!(timeout(TRY_WAIT * 2, sending).await.is_ok());
     }
 
     #[test]

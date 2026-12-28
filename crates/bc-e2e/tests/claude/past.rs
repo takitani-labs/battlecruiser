@@ -210,9 +210,9 @@ fn a_session_that_cannot_be_continued_says_why() {
     fs::remove_file(home.path(SECOND).join("settings.json")).unwrap();
     w.call(Call::LookForAccounts);
     until(WAIT, || match w.message() {
+        // It can also come for something else, from before.
         ServerMsg::Account(account) if account.id == accounts[1].id => {
-            assert!(!account.present);
-            Some(())
+            (!account.present).then_some(())
         }
         _ => None,
     });

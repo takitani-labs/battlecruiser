@@ -166,6 +166,10 @@ impl Home {
         assert!(self.child.is_none());
         let path = PathBuf::from(cmd.get_program());
         cmd.arg("serve");
+        // What a killed daemon was just starting still holds its socket for a moment.
+        until(WAIT, || {
+            UnixStream::connect(self.path("state/socket")).err()
+        });
         end_with_the_test(&mut cmd);
         self.child = Some(until(WAIT, || match cmd.spawn() {
             Ok(child) => Some(child),

@@ -113,12 +113,21 @@ impl Terminal {
     /// Runs what prints `name=` and a number.
     pub fn number(&mut self, name: &str, line: &str) -> i32 {
         self.run(line);
-        let found = |rows: &[String]| -> Option<i32> {
-            let mut rows = rows.iter().filter_map(|row| row.strip_prefix(name));
-            rows.find_map(|row| row.strip_prefix('=')?.parse().ok())
+        let found = |screen: &Screen| -> Option<i32> {
+            let rows = texts(&screen.rows);
+            // What is typed before a line ends gets onto it.
+            let ended = |at| screen.frame.cursor.is_none_or(|cursor| cursor.row > at);
+            let mut rows = (0..).zip(&rows).filter(|(at, _)| ended(*at));
+            rows.find_map(|(_, row)| row.strip_prefix(name)?.strip_prefix('=')?.parse().ok())
         };
-        self.until(|rows| found(rows).is_some());
-        found(&texts(&self.screen.rows)).unwrap()
+        let deadline = Instant::now() + 4 * WAIT;
+        loop {
+            if let Some(number) = found(&self.screen) {
+                return number;
+            }
+            assert!(Instant::now() < deadline);
+            self.update(Do::Next);
+        }
     }
 }
 
@@ -234,6 +243,11 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
     let mut home = started();
     let mut a = Terminal::open(&home);
     a.run("cd ..; for i in 1 2 3 4 5 6 7 8 9; do echo $i top-$((40+2))-secret; done; seq 100");
+    // What is typed before the prompt is there ends up between the lines.
+    a.until(|rows| {
+        let mut rows = rows.iter().skip_while(|row| *row != "100");
+        rows.any(|row| row == ">")
+    });
     let shell = a.number("shell", "echo shell=$$");
     let seen = a.screen.clone();
     drop(a);
@@ -256,7 +270,8 @@ fn a_shell_outlives_its_window_but_not_the_daemon() {
 
     // It holds up a stop only while it runs something.
     let mut c = home.window();
-    c.call(Call::Watch);
+    // The message can come before the answer, if the program before this one still counts.
+    c.request(Call::Watch);
     let front = b.number("front", &stubborn());
     let runs = ServerMsg::Program {
         thread: T,

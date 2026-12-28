@@ -90,9 +90,10 @@ async fn errors_end_and_reap_the_agent() {
 async fn reads_stderr_until_the_answer_and_then_lets_the_agent_end() {
     tokio::task::spawn_blocking(|| {
         let folder = tempfile::tempdir().unwrap();
-        let script = "for i in 1 2 3 4 5; do sleep .3; echo activity >&2; done
+        let script = "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep .3; echo activity >&2; done
                     echo end; read next || echo closed > done; head -c 1000000 /dev/zero; echo last >&2";
         let (_tx, mut reader, pid) = read(folder.path(), script);
+        reader.quiet = Duration::from_secs(3);
         assert!(reader.next().is_none());
         // It ends by itself, however busy the machine is.
         reader.grace = Duration::from_secs(20);
@@ -118,6 +119,8 @@ async fn waits_for_room_without_reading_or_timing_out() {
         assert!(reader.next().unwrap().is_ok());
         pause();
         assert!(!folder.path().join("sent").exists());
+        // It ends before all of it is read, however busy the machine is.
+        reader.grace = Duration::from_secs(20);
         assert!(reader.next().is_none());
         assert!(folder.path().join("sent").exists());
         drop(reader);
@@ -163,6 +166,7 @@ async fn helpers_cannot_keep_the_reader_waiting_after_the_agent_exits() {
             let script = format!("{helper} & echo $! > child; exit 3");
             let start = Instant::now();
             let (_tx, mut reader, pid) = read(folder.path(), &script);
+            reader.quiet = Duration::from_secs(20);
             let error = reader.next().unwrap().unwrap_err();
             assert_eq!(error.to_string(), why);
             gone(pid);
