@@ -214,3 +214,19 @@ fn the_ends_of_lines_show_and_are_not_copied(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
     assert_eq!(lines.read_with(cx, |diff, _| diff.selection()), None);
 }
+
+#[gpui::test]
+fn the_lines_have_the_colours_of_the_file_that_is_open(cx: &mut TestAppContext) {
+    let path = "src/my module.py";
+    let (app, cx) = with(cx, vec![changed(path)]);
+    key(cx, "enter");
+    let lines = diff("@@ -1 +1 @@\n-def old():\n+def new():\n");
+    app.reply(app.asks_for(path), lines, cx);
+    for row in [1, 2] {
+        let first = app.lines(cx).read_with(cx, |diff, _| diff.tokens(row)[0]);
+        assert_eq!(
+            (first.range(), first.token),
+            (1..4, crate::code::Token::Word)
+        );
+    }
+}

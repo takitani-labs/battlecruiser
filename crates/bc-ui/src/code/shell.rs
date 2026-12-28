@@ -8,6 +8,14 @@ pub(super) struct State {
     here: VecDeque<(String, bool)>,
     stack: Vec<Command>,
     cmd: Command,
+    sum: Sum,
+}
+
+/// What is open of an arithmetic expression.
+#[derive(Clone, Copy, Default)]
+struct Sum {
+    parentheses: usize,
+    quote: u8,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -38,31 +46,64 @@ fn separator(c: char) -> bool {
     c.is_whitespace() || operator(c)
 }
 
-fn arithmetic(s: &str) -> usize {
-    let mut depth = 0;
-    for (i, b) in s.bytes().enumerate() {
+/// Where the expression ends, and what stays open at the end of the line.
+fn arithmetic(s: &str, mut sum: Sum) -> (usize, Sum) {
+    let mut bytes = s.bytes().enumerate();
+    while let Some((i, b)) = bytes.next() {
         match b {
-            b'(' => depth += 1,
-            b')' if depth == 1 => return i + 1,
-            b')' => depth -= 1,
+            b'\\' if sum.quote != b'\'' => {
+                bytes.next();
+            }
+            _ if sum.quote != 0 => {
+                if b == sum.quote {
+                    sum.quote = 0;
+                }
+            }
+            b'\'' | b'"' => sum.quote = b,
+            b'(' => sum.parentheses += 1,
+            b')' if sum.parentheses <= 1 => return (i + 1, Sum::default()),
+            b')' => sum.parentheses -= 1,
+            _ => {}
+        }
+    }
+    (s.len(), sum)
+}
+
+fn braces(s: &str) -> usize {
+    let mut open = 0;
+    let mut bytes = s.bytes().enumerate();
+    while let Some((i, b)) = bytes.next() {
+        match b {
+            b'\\' => {
+                bytes.next();
+            }
+            b'{' if s[..i].ends_with('$') => open += 1,
+            b'}' if open == 1 => return i + 1,
+            b'}' => open -= 1,
             _ => {}
         }
     }
     s.len()
 }
 
-fn variable(s: &str) -> usize {
-    match s.as_bytes().get(1) {
-        Some(b'{') => s.find('}').map_or(s.len(), |i| i + 1),
-        Some(b'(') if s.starts_with("$((") => 1 + arithmetic(&s[1..]),
+fn variable(s: &str) -> (usize, Sum) {
+    let end = match s.as_bytes().get(1) {
+        Some(b'{') => braces(s),
+        Some(b'(') if s.starts_with("$((") => {
+            let (end, sum) = arithmetic(&s[1..], Sum::default());
+            return (1 + end, sum);
+        }
         Some(b'0'..=b'9' | b'?' | b'@' | b'#' | b'*' | b'!' | b'-' | b'$') => 2,
         _ => 1 + prefix(&s[1..], ident),
-    }
+    };
+    (end, Sum::default())
 }
 
 impl State {
     pub fn read(&mut self, line: &mut Line) {
-        if let Some((word, tabs)) = self.here.front() {
+        if self.sum.parentheses == 0
+            && let Some((word, tabs)) = self.here.front()
+        {
             if line.text == word || *tabs && line.text.trim_start_matches('\t') == word {
                 self.here.pop_front();
             }
@@ -72,6 +113,13 @@ impl State {
             let s = line.rest();
             let b = s.as_bytes()[0];
             let cmd = &mut self.cmd;
+            if self.sum.parentheses > 0 {
+                let (n, sum) = arithmetic(s, self.sum);
+                self.sum = sum;
+                cmd.part();
+                line.take(n, Some(Number));
+                continue;
+            }
             let plain = cmd.quote == 0;
             let start = plain && !cmd.inside;
             if plain && s.starts_with(char::is_whitespace) {
@@ -79,7 +127,11 @@ impl State {
                 line.at += s.ceil_char_boundary(1);
                 continue;
             }
-            if start && b == b'#' {
+            // Behind a parenthesis it can begin a pattern.
+            if start
+                && b == b'#'
+                && !(cmd.mode == Test && line.text[..line.at].ends_with(['(', '|']))
+            {
                 line.take(s.len(), Some(Comment));
                 break;
             }
@@ -88,14 +140,15 @@ impl State {
                 line.take(1, Some(Sign));
                 continue;
             }
-            let var = if b == b'$' && cmd.quote != b'\'' {
+            let (var, sum) = if b == b'$' && cmd.quote != b'\'' {
                 variable(s)
             } else if start && cmd.mode != Array && s.starts_with("((") {
-                arithmetic(s)
+                arithmetic(s, Sum::default())
             } else {
-                0
+                (0, Sum::default())
             };
             if var > 1 {
+                self.sum = sum;
                 cmd.part();
                 line.take(var, Some(Number));
             } else if cmd.quote != b'\'' && (s.starts_with("$(") || b == b'`' || b == b'(' && plain)
@@ -104,8 +157,12 @@ impl State {
                     cmd.part();
                 }
                 if self.stack.len() < 24 {
+                    let test = b == b'(' && cmd.mode == Test;
                     self.stack.push(std::mem::take(cmd));
                     cmd.end = if b == b'`' { b } else { b')' };
+                    if test {
+                        cmd.mode = Test;
+                    }
                     if b == b'(' && line.text[..line.at].ends_with('=') {
                         cmd.mode = Array;
                     }
@@ -129,7 +186,7 @@ impl State {
                 }
             }
         }
-        if self.cmd.quote == 0 {
+        if self.cmd.quote == 0 && self.sum.parentheses == 0 {
             self.cmd.restart();
             self.cmd.inside = false;
         }
@@ -156,13 +213,23 @@ impl State {
         if matches!(op, "<<" | "<<-") {
             let rest = line.rest();
             let s = rest.trim_start();
-            let n = match s.chars().next() {
-                Some(q @ ('\'' | '"')) if let Some(end) = s[1..].find(q) => end + 2,
-                _ => prefix(s, |c| !separator(c)),
-            };
-            let word = s[..n].trim_start_matches('\\').trim_matches(['\'', '"']);
+            let (mut n, mut word, mut quote) = (s.len(), String::new(), None);
+            let mut chars = s.char_indices();
+            while let Some((i, c)) = chars.next() {
+                match c {
+                    _ if quote == Some(c) => quote = None,
+                    _ if quote.is_some() => word.push(c),
+                    '\'' | '"' => quote = Some(c),
+                    '\\' => word.extend(chars.next().map(|(_, c)| c)),
+                    _ if separator(c) => {
+                        n = i;
+                        break;
+                    }
+                    _ => word.push(c),
+                }
+            }
             if !word.is_empty() {
-                self.here.push_back((word.into(), op == "<<-"));
+                self.here.push_back((word, op == "<<-"));
                 line.at += rest.len() - s.len();
                 line.take(n, Some(Text));
             }
@@ -196,7 +263,8 @@ impl Command {
             let b = s[n];
             if self.quote == b'"' {
                 if b == b'`'
-                    || b == b'$' && (s.get(n + 1) == Some(&b'(') || variable(&line.rest()[n..]) > 1)
+                    || b == b'$'
+                        && (s.get(n + 1) == Some(&b'(') || variable(&line.rest()[n..]).0 > 1)
                 {
                     break;
                 }
@@ -236,13 +304,14 @@ impl Command {
         }
         let whole = n == s.len() || s[n..].starts_with(separator);
         if word.as_bytes()[0].is_ascii_digit() {
-            let value = start || line.text[..line.at].ends_with('=');
+            let before = &line.text[..line.at];
+            let value = start || before.ends_with('=') && !before.ends_with("\\=");
             let number = whole && value && word.bytes().all(|b| b.is_ascii_digit());
             return line.take(n, number.then_some(Number));
         }
         let (token, mode) = match word {
             _ if !start => (None, self.mode),
-            "{" | "}" if whole => (Some(Sign), Program),
+            "{" | "}" if whole && !matches!(self.mode, Array | Test) => (Some(Sign), Program),
             "]]" if whole && self.mode == Test => (None, Argument),
             "in" if self.wants_in => (Some(Word), Argument),
             _ if self.mode != Program => (None, self.mode),

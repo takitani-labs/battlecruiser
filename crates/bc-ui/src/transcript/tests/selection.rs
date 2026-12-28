@@ -229,6 +229,51 @@ fn copying_a_block_does_not_open_the_link_under_the_button(cx: &mut TestAppConte
     cx.simulate_click(at, Modifiers::none());
     assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), text);
     assert_eq!(cx.opened_url(), None);
+    for (at, menu) in [(at, false), (start, true)] {
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        let left = f
+            .view
+            .update_in(cx, |v, window, _| !v.focus.is_focused(window));
+        assert_eq!(left, menu);
+    }
+}
+
+#[gpui::test]
+fn a_double_click_on_code_stops_where_it_ends_with_its_row(cx: &mut TestAppContext) {
+    let code = format!("curl https://e/{}", "x".repeat(1521));
+    let (f, cx) = setup(cx, ended(&format!("`{code}`tail")));
+    cx.simulate_resize(size(px(900.), px(1600.)));
+    cx.run_until_parked();
+    let position = f.view.read_with(cx, |v, _| {
+        assert_eq!(v.rows[0].text().len(), code.len());
+        v.place(ITEM, 1)
+    });
+    cx.simulate_event(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+    cx.simulate_keystrokes("ctrl-c");
+    assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), code);
+}
+
+#[gpui::test]
+fn a_link_that_moved_since_the_last_frame_is_none(cx: &mut TestAppContext) {
+    let table = "| [x] | [abcd](https://b.example) |\n|---|---|\n| 1 | 2 |";
+    let (f, cx) = setup(cx, ended(table));
+    let at = f.view.read_with(cx, |v, _| v.place(ITEM, 5));
+    let next = document::Document::file(&format!("{table}\n\n[x]: https://c.example"));
+    f.view.update(cx, |v, _| {
+        assert!(v.copy_link_at(at).is_some());
+        if let Kind::Markdown { segment, .. } = &mut v.rows[0].kind {
+            *segment = next.rows[0].clone();
+        }
+        assert!(v.copy_link_at(at).is_none());
+    });
 }
 
 #[gpui::test]

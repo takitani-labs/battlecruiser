@@ -192,6 +192,8 @@ pub fn markdown() -> Value {
         "https://e`code` and `cat https://f/x`end".into(),
         "`curl 'https://a.example/x'` [https://a.example/x] fetch('https://a.example/x').then(f)"
             .into(),
+        "`https://a.example/x\u{85}z` https://a.example/x\u{feff}z https://a.example/x\u{85}z"
+            .into(),
         "https://a.example/x_(y) https://a.example/?ids[]=1 http://[::1] https://a.example/it's"
             .into(),
         "(see https://a.example/x). https://a.example/x]suffix[".into(),

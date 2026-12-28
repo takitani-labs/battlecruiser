@@ -331,7 +331,9 @@ impl Reader {
         } else if c == b'>' {
             self.tag = None;
         } else if let Some(token) = self.tag {
-            if c == b'=' {
+            if token != Text && s.starts_with("/>") {
+                self.raw = None;
+            } else if c == b'=' {
                 self.tag = Some(Text);
             } else if c == b'"' || c == b'\'' {
                 self.tag = Some(Type);

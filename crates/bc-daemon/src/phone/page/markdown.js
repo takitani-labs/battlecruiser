@@ -410,7 +410,7 @@ function addresses(runs, out) {
 			let end = web.lastIndex, round = 0, square = 0;
 			for (; end < text.length; end++) {
 				const c = text[end];
-				if (/[\s<>"`]/.test(c)) break;
+				if (/[\s\x85<>"`]/.test(c)) break;
 				if (c === "(") round++;
 				if (c === "[") square++;
 				if ((c === ")" && !round--) || (c === "]" && !square--)) break;

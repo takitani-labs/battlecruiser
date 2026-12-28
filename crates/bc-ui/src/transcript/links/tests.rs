@@ -145,3 +145,18 @@ fn a_tag_leads_to_a_picture_that_the_message_has() {
         [(0, Link::Picture(1)), (28, Link::Picture(0)), file]
     );
 }
+
+#[test]
+fn names_do_not_overlap() {
+    assert_eq!(files("a.md..b.md and c.md"), ["a.md", "c.md"]);
+}
+
+#[test]
+fn every_tag_and_every_address_of_a_long_text_is_found_at_once() {
+    let text = "a.md [Image #1]\n".repeat(60_000);
+    let start = std::time::Instant::now();
+    let found = all(&text, 1);
+    assert_eq!(found.len(), 120_000);
+    assert!(found.is_sorted_by_key(|(r, _)| r.start));
+    assert!(start.elapsed().as_millis() < 500);
+}

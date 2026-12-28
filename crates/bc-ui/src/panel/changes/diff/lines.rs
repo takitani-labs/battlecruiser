@@ -259,16 +259,3 @@ fn only_the_ends_of_lines_are_others() {
         assert!(!only(other), "{other:?}");
     }
 }
-
-#[test]
-fn changes_use_the_language_of_the_open_file() {
-    let lines = Lines::read(
-        "@@\n-def old():\n+def new():".into(),
-        Language::file("src/my module.py"),
-    );
-    for i in [1, 2] {
-        let line = lines.get(i).unwrap();
-        assert_eq!(line.tokens[0].token, crate::code::Token::Word);
-        assert_eq!(&line.text[line.tokens[0].range()], "def");
-    }
-}

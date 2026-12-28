@@ -402,8 +402,20 @@ impl Transcript {
         let rows = self.rows_of(place, cx);
         let mut hits = vec![];
         if let Some(needle) = self.find.as_ref().and_then(|find| find.needle.as_ref()) {
+            // The row where the last match began, and where in its line that row begins.
+            let (mut at, mut before) = (0, 0);
             matches(needle, &rows, |first, range| {
-                hits.push(Hit::new(place, &rows, first, range));
+                if at < first {
+                    (at, before) = (first, 0);
+                }
+                while let Some(row) = rows.get(at)
+                    && let end = before + words(row).len()
+                    && end <= range.start
+                {
+                    (at, before) = (at + 1, end);
+                }
+                let range = range.start - before..range.end - before;
+                hits.push(Hit::new(place, &rows, at, range));
             });
         }
         hits
@@ -577,6 +589,12 @@ impl Transcript {
         let below = self.rows.get(ix + 1).filter(|row| row.continued());
         let below = below.map_or(Cow::Borrowed(""), words);
         let (start, len) = (above.len(), text.len());
+        let here = find.here.iter().flat_map(|here| &here.hit.pieces);
+        // The row can say something else since then, until the next look.
+        let here = here
+            .filter(|(key, r)| *key == row.key && text.get(r.clone()).is_some())
+            .map(|(_, r)| r.clone())
+            .next();
         let line = match (&*above, &*below) {
             ("", "") => text,
             _ => Cow::Owned([above, text, below].concat()),
@@ -585,11 +603,9 @@ impl Transcript {
             let own = r.start.saturating_sub(start)..r.end.saturating_sub(start).min(len);
             (!own.is_empty()).then_some(own)
         };
-        let here = find.here.iter().flat_map(|here| &here.hit.pieces);
-        let mut here = here.filter(|(key, _)| *key == row.key).map(|(_, r)| r);
         Marks {
             all: needle.find(&line).into_iter().filter_map(own).collect(),
-            here: here.next().cloned().unwrap_or_default(),
+            here: here.unwrap_or_default(),
         }
     }
 }

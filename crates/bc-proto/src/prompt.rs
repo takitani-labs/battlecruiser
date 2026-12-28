@@ -37,10 +37,12 @@ pub fn tag(picture: usize) -> String {
 pub fn tags(text: &str) -> impl Iterator<Item = (Range<usize>, usize)> + '_ {
     text.match_indices(TAG).filter_map(|(start, _)| {
         let number = start + TAG.len();
-        let end = number + text[number..].find(']')?;
-        let digits = text[number..end].bytes().all(|b| b.is_ascii_digit());
+        let digits = text[number..].bytes().take_while(u8::is_ascii_digit);
+        let end = number + digits.count();
         let picture = text[number..end].parse::<usize>().ok()?.checked_sub(1)?;
-        digits.then_some((start..end + 1, picture))
+        text[end..]
+            .starts_with(']')
+            .then_some((start..end + 1, picture))
     })
 }
 

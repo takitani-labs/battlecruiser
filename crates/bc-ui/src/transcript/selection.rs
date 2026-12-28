@@ -233,6 +233,16 @@ fn touching(text: &Rich, i: usize, same: impl Fn(&Style) -> bool) -> Range<usize
     whole
 }
 
+fn is_code(row: &Row, end: bool) -> bool {
+    row.rich().is_some_and(|text| {
+        let span = match end {
+            true => text.spans.last().filter(|(r, _)| r.end == text.text.len()),
+            false => text.spans.first().filter(|(r, _)| r.start == 0),
+        };
+        span.is_some_and(|(_, s)| s.code)
+    })
+}
+
 fn extent(row: &Row, offset: usize, line: bool) -> Range<usize> {
     if !line
         && let Some(text) = row.rich()
@@ -308,10 +318,13 @@ impl Transcript {
             let first = text.text.ceil_char_boundary(whole.start + 1);
             let top = hit
                 .layout
-                .position_for_index(first - hit.base)?
+                .position_for_index(first.checked_sub(hit.base)?)?
                 .y
                 .max(hit.clip.top());
-            let last = hit.layout.position_for_index(whole.end - hit.base)?.y;
+            let last = hit
+                .layout
+                .position_for_index(whole.end.checked_sub(hit.base)?)?
+                .y;
             let bottom = (last + hit.layout.line_height()).min(hit.clip.bottom());
             Some(Bounds::new(
                 gpui::point(point.x, top),
@@ -352,7 +365,13 @@ impl Transcript {
         let mut end = i;
         let r = extent(&self.rows[i], offset, line);
         let (mut a, mut b) = (r.start, r.end);
-        while a == 0 && start > 0 && self.rows[start].continued() {
+        // A piece of code ends at its own end, also where the row is cut there.
+        let joins = |above: usize| {
+            self.rows.get(above + 1).is_some_and(Row::continued)
+                && (line
+                    || is_code(&self.rows[above], true) == is_code(&self.rows[above + 1], false))
+        };
+        while a == 0 && start > 0 && joins(start - 1) {
             start -= 1;
             let row = &self.rows[start];
             let len = row.text().len();
@@ -360,8 +379,7 @@ impl Transcript {
             let left = extent(row, last, line);
             a = if left.end == len { left.start } else { len };
         }
-        while b == self.rows[end].text().len() && self.rows.get(end + 1).is_some_and(Row::continued)
-        {
+        while b == self.rows[end].text().len() && joins(end) {
             end += 1;
             b = extent(&self.rows[end], 0, line).end;
         }

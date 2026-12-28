@@ -6,9 +6,9 @@ use crate::transcript::rows::{Key, Kind, Row};
 use crate::widgets::Type as _;
 use bc_proto::Format;
 use gpui::{
-    DispatchPhase, Div, HitboxBehavior, Hsla, InteractiveElement as _, MouseButton,
-    ParentElement as _, Pixels, ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _,
-    canvas, div, prelude::FluentBuilder as _, px,
+    DispatchPhase, Div, HitboxBehavior, Hsla, InteractiveElement as _, ParentElement as _, Pixels,
+    ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 use pulldown_cmark::Alignment;
 
@@ -229,9 +229,11 @@ impl Draw<'_, '_> {
                         div()
                             .w(px(if diff { SIGN } else { 12. }))
                             .flex_none()
-                            .text_center()
+                            // GPUI paints no ground under centred text.
+                            .flex()
+                            .justify_center()
                             .text_color(ink)
-                            .children(line.sign.map(|c| c.to_string())),
+                            .children(line.sign.map(|c| self.marked(c.to_string().into(), 0, &[]))),
                     )
                     .child(div().flex_1().min_w_0().child(self.mono_line(
                         key,
@@ -273,7 +275,7 @@ impl Draw<'_, '_> {
             .bg(self.p.raised)
             .hover(|s| s.text_color(self.p.text))
             .child("Copy")
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            .on_any_mouse_down(|_, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();
             })

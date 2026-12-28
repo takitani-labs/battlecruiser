@@ -433,3 +433,31 @@ fn a_row_is_found_in_older_pages_and_opened(cx: &mut TestAppContext) {
     f.view.update(cx, |v, cx| v.reveal(ItemId(2), cx));
     assert_eq!(f.view.read_with(cx, |v, _| v.seeking), None);
 }
+
+#[gpui::test]
+fn a_tag_far_down_in_a_message_that_waits_opens_its_picture(cx: &mut TestAppContext) {
+    let mut t = data("");
+    let request = RequestId::from_u128(12);
+    t.live.pending.push(Pending {
+        request,
+        prompt: message(&format!("{}[Image #1]", "a line\n".repeat(12)), &[1]),
+        state: PendingState::Waiting,
+    });
+    let (f, cx) = setup(cx, t);
+    cx.simulate_resize(size(px(900.), px(1600.)));
+    f.view.update(cx, |v, cx| {
+        v.model.open.insert(Key::Pending(request, 0));
+        v.rebuild(cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = f.view.read_with(cx, |v, _| {
+        let (key, place) = (v.rows.iter())
+            .find_map(|row| Some((row.key, row.text().find("[Image")?)))
+            .unwrap();
+        assert_eq!(key, Key::Pending(request, 1));
+        v.frame.position(key, place + 2)
+    });
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(f.events.try_recv().unwrap(), "photo 0/1");
+}

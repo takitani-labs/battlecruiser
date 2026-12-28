@@ -407,6 +407,16 @@ fn comments_tags_and_strings_continue_only_where_the_language_allows_it() {
         &[("end -->", Comment), ("my-tag", Call)],
     );
     for tag in ["script", "style"] {
+        check(
+            &mut reader,
+            &format!("<{tag}/><b>"),
+            &[(tag, Call), ("b", Call)],
+        );
+        check(
+            &mut reader,
+            &format!("<{tag} a=/><b></{tag}>"),
+            &[(tag, Call), ("a", Type), ("/", Text), (tag, Call)],
+        );
         check(&mut reader, &format!("<{tag}"), &[(tag, Call)]);
         check(
             &mut reader,
@@ -525,6 +535,29 @@ fn shell_commands() {
                 ("||", Sign),
                 ("&&", Sign),
                 ("ls", Call),
+            ],
+        ),
+        (
+            "[[ a && ( b || { ) ]] && ls",
+            &[
+                ("[[", Call),
+                ("&&", Sign),
+                ("(", Sign),
+                ("||", Sign),
+                (")", Sign),
+                ("&&", Sign),
+                ("ls", Call),
+            ],
+        ),
+        (
+            "a=(one { two } three); echo v\\=123",
+            &[
+                ("a", Number),
+                ("=", Sign),
+                ("(", Sign),
+                (")", Sign),
+                (";", Sign),
+                ("echo", Call),
             ],
         ),
         (
@@ -725,6 +758,80 @@ fn shell_across_lines() {
         &[("((mask = 1 << 3))", Number)],
     );
     check(&mut shell, "ls", &[("ls", Call)]);
+    for (open, close) in [("((", "))"), ("x=$((", "))"), ("echo \"$((", "))\"")] {
+        shell.line(open);
+        check(&mut shell, "  1 << (3", &[("  1 << (3", Number)]);
+        check(&mut shell, "+ 1)", &[("+ 1)", Number)]);
+        assert_eq!(shell.line(close)[0].range(), 0..2);
+        check(&mut shell, "ls", &[("ls", Call)]);
+    }
+    check(
+        &mut shell,
+        "cat <<END | head -n $((",
+        &[
+            ("cat", Call),
+            ("<<", Sign),
+            ("END", Text),
+            ("|", Sign),
+            ("head", Call),
+            ("-n", Flag),
+            ("$((", Number),
+        ],
+    );
+    check(&mut shell, "1 + 1", &[("1 + 1", Number)]);
+    check(&mut shell, "))", &[("))", Number)]);
+    check(&mut shell, "END (", &[]);
+    check(&mut shell, "END", &[]);
+    check(
+        &mut shell,
+        "x=$((",
+        &[("x", Number), ("=", Sign), ("$((", Number)],
+    );
+    check(&mut shell, ")) ls", &[("))", Number), ("ls", Call)]);
+    shell.line("echo \"$(( $(awk '");
+    let line = "  END { print (NR }";
+    check(&mut shell, line, &[(line, Number)]);
+    check(
+        &mut shell,
+        ")' x) - 1 ))\"",
+        &[(")' x) - 1 ))", Number), ("\"", Text)],
+    );
+    check(&mut shell, "ls", &[("ls", Call)]);
+    for sum in [
+        "((1 + $(printf '(' | wc -c)))",
+        "((1 + $(printf \"\\\"(\" | wc -c)))",
+        "((x[\"(\"] + 1))",
+        "((${x#\\(} + 1))",
+        "((x[')'] + 1))",
+    ] {
+        check(&mut shell, sum, &[(sum, Number)]);
+        check(&mut shell, "ls", &[("ls", Call)]);
+    }
+    check(
+        &mut shell,
+        "[[ a =~ b*(#|#|$) ]] # c",
+        &[
+            ("[[", Call),
+            ("(", Sign),
+            ("|", Sign),
+            ("|", Sign),
+            (")", Sign),
+            ("# c", Comment),
+        ],
+    );
+    check(
+        &mut shell,
+        "a=(${b[@]+\"${b[@]}\"} ${c%\\}})",
+        &[
+            ("a", Number),
+            ("=", Sign),
+            ("(", Sign),
+            ("${b[@]+\"${b[@]}\"}", Number),
+            ("${c%\\}}", Number),
+            (")", Sign),
+        ],
+    );
+    check(&mut shell, "ls", &[("ls", Call)]);
     check(&mut shell, "[[ a &&", &[("[[", Call), ("&&", Sign)]);
     check(&mut shell, "b ]] || go", &[("||", Sign), ("go", Call)]);
     for (op, end) in [
@@ -733,6 +840,10 @@ fn shell_across_lines() {
         ("<<\"END\"", "END"),
         ("<<\\EOF", "EOF"),
         ("<<'END OF FILE'", "END OF FILE"),
+        ("<<'END\"'", "END\""),
+        ("<<E'N'D", "END"),
+        ("<<E'ND\"'", "END\""),
+        ("<<\"E \"\\'N", "E 'N"),
     ] {
         shell.line(&format!("cat {op}"));
         check(&mut shell, "x && f", &[]);

@@ -319,6 +319,25 @@ fn a_match_can_lie_in_two_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_very_long_line(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, data(&format!("{}\n\nab", "ab".repeat(800_000))));
+    cx.simulate_keystrokes("home");
+    let start = std::time::Instant::now();
+    f.find("b", cx);
+    f.is_said("1 of 800,001", cx);
+    cx.simulate_keystrokes("shift-enter shift-enter");
+    f.is_said("800,000 of 800,001", cx);
+    assert!(start.elapsed().as_secs() < 2);
+    let key = f.here(cx).0;
+    f.view.read_with(cx, |v, _| {
+        let ix = v.rows.iter().position(|row| row.key == key).unwrap();
+        let end = find::words(&v.rows[ix]).len();
+        assert_eq!(v.marks(ix).here, end - 1..end);
+        assert!(!v.rows[ix + 1].continued());
+    });
+}
+
+#[gpui::test]
 fn code_moves_sideways_to_the_match(cx: &mut TestAppContext) {
     let line = format!("{}needle{}", "a".repeat(400), "b".repeat(400));
     let (f, cx) = setup(cx, data(&format!("```\nshort\n{line}\n```")));
@@ -432,4 +451,22 @@ fn a_very_long_conversation(cx: &mut TestAppContext) {
         let find = v.find.as_ref().unwrap();
         assert!(find.is_done());
     });
+}
+
+#[gpui::test]
+fn a_mark_of_the_text_before_cuts_no_letter(cx: &mut TestAppContext) {
+    let text = "See **x \u{e9} \u{e9} \u{e9}";
+    let (f, cx) = setup(cx, data(text));
+    f.find("x", cx);
+    assert_eq!(f.here(cx).1, "x");
+    f.push(
+        ServerMsg::Append(Append {
+            thread: THREAD,
+            item: ITEM,
+            at: text.len() as u64,
+            text: "** and".into(),
+        }),
+        cx,
+    );
+    assert_eq!(f.here(cx).1, "x");
 }

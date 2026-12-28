@@ -59,8 +59,8 @@ pub fn all(text: &str, pictures: usize) -> Vec<Found> {
         let tags = tags.map(|(range, picture)| (range, Link::Picture(picture)));
         let tags: Vec<_> = tags.collect();
         all.retain(|(r, _)| {
-            tags.iter()
-                .all(|(t, _)| r.end <= t.start || t.end <= r.start)
+            let next = tags.partition_point(|(t, _)| t.end <= r.start);
+            tags.get(next).is_none_or(|(t, _)| r.end <= t.start)
         });
         all.extend(tags);
         all.sort_by_key(|(r, _)| r.start);
@@ -86,7 +86,10 @@ pub fn web(text: &str, part: Range<usize>, links: &mut Vec<Found>) {
                     ')' => round -= 1,
                     '[' => square += 1,
                     ']' => square -= 1,
-                    _ => return c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'),
+                    _ => {
+                        return c.is_whitespace()
+                            || matches!(c, '<' | '>' | '"' | '`' | '\u{feff}');
+                    }
                 }
                 round < 0 || square < 0
             })
@@ -101,11 +104,15 @@ pub fn web(text: &str, part: Range<usize>, links: &mut Vec<Found>) {
 
 pub fn add_files(text: &str, links: &mut Vec<Found>) {
     let web = links.len();
+    let mut end = 0;
     for (dot, _) in text.match_indices(".m") {
-        let Some(at) = file(text, dot) else { continue };
+        let Some(at) = file(text, dot).filter(|at| at.start >= end) else {
+            continue;
+        };
         let before = links[..web].partition_point(|(r, _)| r.end <= at.start);
         if before == web || links[before].0.start >= at.end {
             let path = text[at.clone()].into();
+            end = at.end;
             links.push((at, Link::File(path)));
         }
     }

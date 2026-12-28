@@ -95,7 +95,12 @@ impl Transcript {
 
     /// One of those that this row shows.
     pub(super) fn open_picture(&self, key: Key, index: usize, cx: &mut Context<Self>) {
-        let row = self.index(key).map(|ix| &self.rows[ix].kind);
+        // The first row of a message has the pictures of all of it.
+        let holder = match key {
+            Key::Pending(request, _) => Key::Pending(request, 0),
+            key => key,
+        };
+        let row = self.index(holder).map(|ix| &self.rows[ix].kind);
         match (key, row) {
             (Key::Message(id, _), _) => cx.emit(TranscriptEvent::Picture(id, index)),
             (Key::Pictures((id, _)), Some(Kind::Pictures(_, first))) => {

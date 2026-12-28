@@ -344,6 +344,10 @@ impl Diff {
         self.drawn
     }
 
+    pub fn tokens(&self, row: usize) -> &[crate::code::Span] {
+        &self.lines.get(row).unwrap().tokens
+    }
+
     /// The text of a line as it is drawn.
     pub fn text(&self, row: usize, window: &Window, cx: &App) -> String {
         let shown = (self.lines).text(row, self.left, &(0..0), window, cx.palette());
