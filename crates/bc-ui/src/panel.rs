@@ -180,6 +180,8 @@ pub struct Panel {
     pub room: bool,
     /// It made way for somebody who uses the conversation, and comes back with the room beside it.
     pub back: Option<Tab>,
+    /// Opened from the conversation while its list is off.
+    pub guest: Option<Tab>,
 }
 
 impl Panel {
@@ -195,6 +197,7 @@ impl Panel {
             from: None,
             room: false,
             back: None,
+            guest: None,
         }
     }
 
@@ -223,22 +226,34 @@ impl Panel {
 
     /// Every tab that is not turned off, with what it says.
     pub fn tabs(&self) -> impl Iterator<Item = (&'static About, Says)> {
+        self.row()
+            .filter(|(about, _)| Some(about.tab) != self.guest)
+    }
+
+    pub fn row(&self) -> impl Iterator<Item = (&'static About, Says)> {
         TABS.iter().filter_map(|about| {
+            if Some(about.tab) == self.guest {
+                return Some((about, Says::Quiet));
+            }
             let (_, says) = self.said.iter().find(|(tab, _)| *tab == about.tab)?;
             Some((about, says.clone()))
         })
     }
 
-    pub fn has(&self, tab: Tab) -> bool {
+    pub fn on(&self, tab: Tab) -> bool {
         self.said.iter().any(|(on, _)| *on == tab)
+    }
+
+    pub fn has(&self, tab: Tab) -> bool {
+        self.on(tab) || self.guest == Some(tab)
     }
 
     /// Drops what it kept of the tabs that are turned off.
     pub fn forget_off(&mut self) {
         self.back = self.back.filter(|tab| self.has(*tab));
-        let said = &self.said;
-        self.views
-            .retain(|(tab, _)| said.iter().any(|(on, _)| on == tab));
+        let mut views = std::mem::take(&mut self.views);
+        views.retain(|(tab, _)| self.has(*tab));
+        self.views = views;
     }
 
     /// Whether a tab says something else than before.
@@ -252,6 +267,7 @@ impl Panel {
         let said: Vec<_> = on.map(|tab| (tab.tab, says(tab))).collect();
         let changed = self.said != said;
         self.said = said;
+        self.guest = self.guest.filter(|tab| !self.on(*tab));
         changed
     }
 
@@ -262,12 +278,23 @@ impl Panel {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let mut tab = tab;
+        if let Some(guest) = self.guest {
+            if self.thread != thread {
+                tab = tab.filter(|t| *t != guest);
+                self.back = self.back.filter(|t| *t != guest);
+            }
+            if tab.or(self.back) != Some(guest) {
+                self.guest = None;
+            }
+        }
         if self.tab == tab && self.thread == thread {
             return;
         }
         if let Some(made) = self.made() {
             made.shown(false, window, cx);
         }
+        self.forget_off();
         if self.thread != thread {
             self.views.clear();
             self.thread = thread;

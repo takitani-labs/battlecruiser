@@ -196,7 +196,7 @@ impl Changes {
         let name = div().cut().medium().text_color(p.text).child(name);
         let from = worktree.base.as_ref().filter(|_| known);
         let from = from.map(|base| format!("from {base}"));
-        let (label, look) = match self.removing {
+        let (label, look) = match self.store.read(cx).removing(self.id) {
             true => ("Removing the worktree", Look::Off),
             false => ("Remove worktree", Look::Ghost),
         };

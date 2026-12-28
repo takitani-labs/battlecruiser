@@ -37,6 +37,7 @@ pub struct Store {
     threads: HashMap<ThreadId, Thread>,
     /// The threads in whose shell a program is in front.
     programs: HashSet<ThreadId>,
+    removing: HashSet<ThreadId>,
     /// Until the daemon has looked, nothing.
     recent: Option<Vec<Recent>>,
     /// Without a connection nobody is here.
@@ -83,8 +84,11 @@ pub(crate) enum StoreEvent {
     Recent,
     Phones,
     Draft(Place, Box<DraftNews>),
-    /// Somebody tried to remove the worktree of this thread: why it did not work, unless they have seen that already.
-    Removal(ThreadId, Option<String>),
+    Removal {
+        thread: ThreadId,
+        from_tab: bool,
+        why: Option<String>,
+    },
 }
 
 /// In the order in which the daemon says it.
@@ -182,6 +186,7 @@ impl Store {
             several: false,
             threads: HashMap::new(),
             programs: HashSet::new(),
+            removing: HashSet::new(),
             recent: None,
             search: None,
             phones: None,
@@ -355,6 +360,39 @@ impl Store {
 
     pub(crate) fn runs_program(&self, id: ThreadId) -> bool {
         self.programs.contains(&id)
+    }
+
+    pub(crate) fn removing(&self, thread: ThreadId) -> bool {
+        self.removing.contains(&thread)
+    }
+
+    pub(crate) fn remove_worktree(
+        &mut self,
+        thread: ThreadId,
+        from_tab: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.removing.insert(thread) {
+            return;
+        }
+        cx.emit(StoreEvent::Removal {
+            thread,
+            from_tab,
+            why: None,
+        });
+        let answer = self.call(Call::RemoveWorktree { thread });
+        cx.spawn(async move |this, cx| {
+            let why = answer.await.err().map(|error| error.to_string());
+            let _ = this.update(cx, |store, cx| {
+                store.removing.remove(&thread);
+                cx.emit(StoreEvent::Removal {
+                    thread,
+                    from_tab,
+                    why,
+                });
+            });
+        })
+        .detach();
     }
 
     /// Nothing is kept for later: offline it fails at once, so that no old message is sent after a reconnect.

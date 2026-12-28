@@ -573,3 +573,23 @@ fn an_id_finds_its_session_in_whatever_has_it() {
     let unknown = "claude --resume 99999999-0b5d-4c1e-9f00-5a6b7c8d9e0f";
     assert_eq!(at(unknown), [0; 0]);
 }
+
+#[gpui::test]
+fn the_list_closes_but_the_picked_session_still_arrives(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let (_, id) = open(&app, cx);
+    app.reply(id, listed(vec![session(1)]), cx);
+    key(cx, "enter");
+    let id = continues(&app, "s1");
+    app.push(ServerMsg::Off([bc_proto::Feature::Continue].into()), cx);
+    focused(cx, context::COMPOSER);
+    assert!(cx.debug_bounds("sessions dialog").is_none());
+    app.push(ServerMsg::Thread(thread(9)), cx);
+    app.reply(id, Reply::Thread(ThreadId(9)), cx);
+    key(cx, "ctrl-shift-o");
+    assert!(app.sent.is_empty());
+    assert!(
+        app.store
+            .read_with(cx, |s, _| s.thread(ThreadId(9)).is_some())
+    );
+}

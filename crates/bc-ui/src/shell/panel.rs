@@ -1,4 +1,5 @@
 use super::*;
+use crate::panel::changes::Changes;
 use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
@@ -74,6 +75,27 @@ impl Shell {
         cx.notify();
     }
 
+    fn changes(&self) -> Option<Entity<Changes>> {
+        self.panel.made_for(Tab::Changes)?.view().downcast().ok()
+    }
+
+    pub(super) fn removal(
+        &self,
+        thread: ThreadId,
+        from_tab: bool,
+        why: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let here = self.pane.read(cx).showing() == Some(Showing::Thread(thread));
+        let seen = from_tab && here && self.panel.tab() == Some(Tab::Changes);
+        if here && let Some(changes) = self.changes() {
+            changes.update(cx, |view, cx| view.removal(why.filter(|_| seen), cx));
+        }
+        self.pane.update(cx, |pane, cx| {
+            pane.removal(thread, why.filter(|_| !seen), cx)
+        });
+    }
+
     pub(super) fn open_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         if !self.panel.has(tab) || self.pane.read(cx).thread().is_none() {
             return;
@@ -93,6 +115,17 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.store.read(cx).has(Feature::Subagents) {
+            let known = self
+                .panel
+                .thread()
+                .and_then(|thread| thread.read(cx).transcript())
+                .and_then(|t| bc_proto::Subagent::find(&t.subagents, id));
+            if known.is_none() {
+                return;
+            }
+            self.panel.guest = Some(Tab::Subagents);
+        }
         let open = |s: &Self, window: &mut Window, cx: &mut Context<Self>| {
             let made = s.panel.made_for(Tab::Subagents);
             if let Some(Ok(view)) = made.map(|made| made.view().downcast()) {
@@ -113,6 +146,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.store.read(cx).has(Feature::File) {
+            return;
+        }
         let open = |s: &Self, window: &mut Window, cx: &mut Context<Self>| {
             let made = s.panel.made_for(Tab::File);
             let Some(Ok(view)) = made.map(|made| made.view().downcast()) else {
@@ -140,7 +176,9 @@ impl Shell {
         self.open_subagent(subagent, window, cx);
         let made = self.panel.made_for(Tab::Subagents);
         if let Some(Ok(view)) = made.map(|made| made.view().downcast()) {
-            view.update(cx, |view: &mut Subagents, cx| view.reveal(item, cx));
+            view.update(cx, |view: &mut Subagents, cx| {
+                view.reveal(subagent, item, cx)
+            });
         }
     }
 
@@ -168,8 +206,8 @@ impl Shell {
         if self.beside(window).is_none()
             && let Some(tab) = self.panel.tab()
         {
-            self.close_panel(window, cx);
             self.panel.back = Some(tab);
+            self.close_panel(window, cx);
         }
     }
 
@@ -231,9 +269,10 @@ impl Shell {
         let id = format!("{id} {}", about.name);
         action(SharedString::from(id.clone()), Look::Ghost, cx)
             .debug_selector(|| id)
-            .when_some(about.feature, |d, feature| {
-                self.feature_menu(d, feature, cx)
-            })
+            .when_some(
+                about.feature.filter(|_| self.panel.on(about.tab)),
+                crate::features::menu,
+            )
             .px(px(8.))
             .text_color(ink)
             .when(shown, |d| d.bg(p.selected))
@@ -277,7 +316,7 @@ impl Shell {
         let room = self.beside(window).unwrap_or(window.viewport_size().width);
         let names = room >= px(NAMES);
         let p = cx.palette();
-        let tabs = self.panel.tabs().map(|(about, says)| {
+        let tabs = self.panel.row().map(|(about, says)| {
             let named = names || about.tab == shown.tab;
             let says = says.text().filter(|_| room >= px(FIRST));
             self.tab_button("tab", about, says, named, cx)

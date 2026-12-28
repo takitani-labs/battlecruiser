@@ -2,7 +2,7 @@
 
 use crate::{World, error, lock};
 use bc_proto::terminal::*;
-use bc_proto::{CallError, ErrorCode, Reply, ServerMsg, ThreadId, encode};
+use bc_proto::{CallError, ErrorCode, Feature, Reply, ServerMsg, ThreadId, encode};
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -51,6 +51,7 @@ pub struct Shell {
     edits: bool,
     floods: bool,
     ended: bool,
+    kept: bool,
     shown: Screen,
     /// Who waits for something new.
     next: Option<(Sender<Vec<u8>>, u64)>,
@@ -357,6 +358,45 @@ fn flood(world: &Arc<Mutex<World>>, thread: ThreadId) {
     }
 }
 
+impl World {
+    pub fn end_shells(&mut self, stop: bool) -> Result<(), CallError> {
+        let open: Vec<_> = self
+            .shells
+            .iter()
+            .filter_map(|(&id, shell)| (!shell.ended).then_some(id))
+            .collect();
+        if !stop && !open.is_empty() {
+            let why = match open.len() {
+                1 => "1 thread has an open shell, which would end with all that runs in it.".into(),
+                n => format!(
+                    "{n} threads have open shells, which would end with all that runs in them."
+                ),
+            };
+            return Err(error(ErrorCode::Busy, &why));
+        }
+        for thread in open {
+            if let Some(shell) = self.shells.get_mut(&thread) {
+                shell.stop();
+                shell.ended = true;
+                shell.kept = true;
+                shell
+                    .lines
+                    .extend(rows(&format!("{PROMPT}{}", shell.typed)));
+                shell.typed.clear();
+                shell.tell();
+                self.tell(
+                    ServerMsg::Program {
+                        thread,
+                        runs: false,
+                    },
+                    None,
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn call(
     world: &Arc<Mutex<World>>,
     send: &Sender<Vec<u8>>,
@@ -365,14 +405,25 @@ pub fn call(
     call: Call,
 ) {
     let mut state = lock(world);
-    let shells = &mut state.shells;
-    let starts = matches!(call, Call::Open(_));
-    if starts && thread != GONE && shells.get(&thread).is_none_or(|shell| shell.ended) {
-        shells.insert(thread, Shell::default());
-    }
     let reply = |result: Result<Reply, CallError>| {
         let _ = send.send(encode(&ServerMsg::Reply { id, result }));
     };
+    if state.off.contains(&Feature::Terminal) && !matches!(call, Call::Next | Call::Close) {
+        return reply(Err(error(ErrorCode::Gone, "Terminal is turned off.")));
+    }
+    let shells = &mut state.shells;
+    let starts = matches!(call, Call::Open(_));
+    if matches!(call, Call::Open(_) | Call::Show(_))
+        && let Some(shell) = shells.get_mut(&thread).filter(|shell| shell.kept)
+    {
+        shell.kept = false;
+        shell.ended = false;
+        shell.lines.extend(rows(
+            "This is a new shell. Above is what the one before it showed.",
+        ));
+    } else if starts && thread != GONE && shells.get(&thread).is_none_or(|shell| shell.ended) {
+        shells.insert(thread, Shell::default());
+    }
     let Some(shell) = shells.get_mut(&thread) else {
         return reply(Err(match starts {
             true => error(ErrorCode::NotFound, "The folder is gone: /tmp/site"),

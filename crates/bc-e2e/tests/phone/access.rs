@@ -282,6 +282,7 @@ fn calls() -> Vec<(Call, bool)> {
             Call::Switch {
                 feature: Feature::Phone,
                 on: false,
+                stop: false,
             },
             false,
         ),
@@ -621,6 +622,7 @@ fn the_phone_switch_closes_the_port_but_keeps_the_pairing() {
     let switch = |on| Call::Switch {
         feature: Feature::Phone,
         on,
+        stop: false,
     };
     assert_eq!(window.call(switch(false)), Reply::Done);
     phone.is_closed();

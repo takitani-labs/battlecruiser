@@ -12,8 +12,8 @@ use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_i
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
-    Account, AccountId, Call, CallError, ErrorCode, Failure, MAX_QUEUED, Millis, PROTO, PhoneId,
-    Reply, ServerMsg, ThreadId, encode, home,
+    Account, AccountId, Call, CallError, ErrorCode, Failure, Feature, MAX_QUEUED, Millis, PROTO,
+    PhoneId, Reply, ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -276,6 +276,16 @@ impl Hub {
                     Input::Gone(id) => gone.push(*id),
                     Input::Tick => self.tick = false,
                     Input::Hello(_, PROTO) => {}
+                    Input::Call(
+                        _,
+                        Call::Switch {
+                            feature: Feature::Terminal,
+                            on: false,
+                            ..
+                        },
+                    ) => {
+                        core.open_shells = self.terminals.count();
+                    }
                     Input::Hello(..)
                     | Input::Stop(..)
                     | Input::Newer(..)
@@ -512,6 +522,7 @@ impl Hub {
                     None
                 })
             }
+            Out::Terminal(on) => self.terminals.switch(on),
             Out::Phones(on) => {
                 if !on {
                     for (_, task) in self.pushes.drain() {

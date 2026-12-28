@@ -150,6 +150,7 @@ pub enum Out {
     Read(ItemId, String),
     /// With what runs in it.
     EndShell(ThreadId),
+    Terminal(bool),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
     Push(push::Delivery),
@@ -202,6 +203,7 @@ pub struct Core {
     touched_albums: BTreeSet<(ThreadId, ItemId)>,
     /// Threads whose shell runs something. Up to date whenever `interrupted` is asked or a thread closes.
     pub shells: HashSet<ThreadId>,
+    pub open_shells: usize,
     /// As the shells themselves say it.
     programs: HashSet<ThreadId>,
     /// The files that calls write, until their end is kept.
@@ -254,7 +256,10 @@ impl Core {
     pub fn take_over(mut db: Connection, build: String, now: Millis, kept: Kept) -> Sql<Self> {
         db::recover(&mut db, now, &kept.threads())?;
         let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
-        let (door, out) = phones::Door::new(&db)?;
+        let (door, mut out) = phones::Door::new(&db)?;
+        if db::off(&db)?.contains(&Feature::Terminal) {
+            out.push(Out::Terminal(false));
+        }
         let mut core = Self {
             db,
             build,
@@ -277,6 +282,7 @@ impl Core {
             touched_subagents: BTreeMap::new(),
             touched_albums: BTreeSet::new(),
             shells: HashSet::new(),
+            open_shells: 0,
             programs: HashSet::new(),
             held: HashMap::new(),
             reading: HashMap::new(),
@@ -444,6 +450,10 @@ impl Core {
                 self.edit(id, |r, c| r.exit(c, why))?;
             }
             Input::Folder(id, answer) if !self.stopping => {
+                if db::off(&self.db)?.contains(&Feature::Terminal) {
+                    let _ = answer.send(Err(error(ErrorCode::Gone)));
+                    return Ok(());
+                }
                 let folder = self.folder(id)?;
                 if folder.is_ok() {
                     // Nothing runs in a closed one.

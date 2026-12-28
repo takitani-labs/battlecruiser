@@ -206,10 +206,7 @@ impl Core {
                 }
                 Ok(Reply::Shell(shell))
             }
-            Call::Switch { feature, on } => {
-                self.switch(feature, on)?;
-                Ok(Reply::Done)
-            }
+            Call::Switch { feature, on, stop } => self.switch(feature, on, stop)?,
             Call::Choose { accounts, search } => {
                 let choices: HashMap<_, _> = accounts.into_iter().collect();
                 let mut accounts = db::accounts(&self.db)?;

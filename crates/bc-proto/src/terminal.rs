@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_LINES: u64 = 500;
 
 /// Each thread has one shell at most, and all clients share it. The comment names what a successful call gets. `Gone`
-/// says that there is no shell, or that the client has not opened this one.
+/// says that there is no shell, that the client has not opened this one, or that the terminal is turned off.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Call {

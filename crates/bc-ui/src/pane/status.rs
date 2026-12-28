@@ -307,7 +307,13 @@ impl Pane {
 
     pub(super) fn sync_status(&self, cx: &mut Context<Self>) {
         let t = self.conversation(cx);
-        let next = self.next_message(cx);
+        let removing =
+            matches!(self.showing, Some(Showing::Thread(id)) if self.store.read(cx).removing(id));
+        let next = if removing {
+            Some("Removing the worktree".into())
+        } else {
+            self.next_message(cx)
+        };
         let card = self.current().and_then(|s| s.card.as_ref());
         let ask = card.map(|card| match card.ask {
             Ask::Approval { .. } => Mark::Approval,
@@ -315,9 +321,9 @@ impl Pane {
         });
         let line = match t {
             Some(t) => describe(t, &self.agent(cx), ask, next),
-            None if self.makes_worktree() => Line::Worktree,
+            None if self.makes_worktree(cx) => Line::Worktree,
             None => {
-                let all: Vec<_> = self.starts_elsewhere().into_iter().chain(next).collect();
+                let all: Vec<_> = self.starts_elsewhere(cx).into_iter().chain(next).collect();
                 if all.is_empty() {
                     Line::Idle
                 } else {

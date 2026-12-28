@@ -128,6 +128,14 @@ impl Shell {
                 PaneEvent::File(named) => this.open_file(named.clone(), window, cx),
             }),
             cx.subscribe(&store, |this, store, event, cx| {
+                if let crate::store::StoreEvent::Removal {
+                    thread,
+                    from_tab,
+                    why,
+                } = event
+                {
+                    this.removal(*thread, *from_tab, why.as_deref(), cx);
+                }
                 if *event == crate::store::StoreEvent::Link
                     && *store.read(cx).link() == crate::store::Link::Online
                 {
@@ -236,6 +244,7 @@ impl Shell {
         let feature = match layer {
             Some(dialog::Dialog::Phone(..)) => Feature::Phone,
             Some(dialog::Dialog::BrowserTabs(..)) => Feature::BrowserTabs,
+            Some(dialog::Dialog::Sessions(..)) => Feature::Continue,
             _ => return,
         };
         if !self.store.read(cx).has(feature) {
@@ -552,11 +561,21 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::RenameThread, w, cx| s.rename(w, cx)))
         .on_action(cx.listener(|s, one: &keys::CloseThread, w, cx| s.close(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
+        .on_action(cx.listener(|s, one: &keys::RemoveWorktree, w, cx| {
+            s.uncover(w, cx);
+            s.open(Showing::Thread(one.0), w, cx);
+            s.store
+                .update(cx, |store, cx| store.remove_worktree(one.0, false, cx));
+        }))
         .on_action(cx.listener(|s, _: &keys::PickAccount, w, cx| s.pick(Setting::Account, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickModel, w, cx| s.pick(Setting::Model, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickEffort, w, cx| s.pick(Setting::Effort, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ToggleWorktree, _, cx| {
-            s.pane.update(cx, |pane, cx| pane.toggle_worktree(cx))
+            if s.store.read(cx).has(Feature::Worktree) {
+                s.pane.update(cx, |pane, cx| pane.toggle_worktree(cx))
+            } else {
+                cx.propagate();
+            }
         }))
         .on_action(cx.listener(|s, _: &keys::NextPart, w, cx| s.cycle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousPart, w, cx| s.cycle(false, w, cx)))
@@ -564,16 +583,9 @@ impl Shell {
         .on_action(cx.listener(|s, tab: &keys::OpenTab, w, cx| s.tab_key(tab.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowSettings, w, cx| s.choose_accounts(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowFeatures, w, cx| {
-            s.settings(settings::Section::Features, w, cx)
+            s.settings(settings::Section::Features, None, w, cx)
         }))
-        .on_action(cx.listener(|s, off: &keys::TurnOff, _, cx| {
-            drop(s.store.update(cx, |store, _| {
-                store.call(bc_proto::Call::Switch {
-                    feature: off.0,
-                    on: false,
-                })
-            }));
-        }))
+        .on_action(cx.listener(|s, off: &keys::TurnOff, w, cx| s.turn_off(off.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
         .on_action(

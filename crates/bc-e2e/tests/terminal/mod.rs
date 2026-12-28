@@ -161,6 +161,82 @@ fn a_shell_goes_on_in_the_next_daemon_and_what_it_showed_after_a_restart() {
 }
 
 #[test]
+fn turning_the_terminal_off_ends_the_program_and_keeps_the_screen() {
+    let mut home = started();
+    let mut w = home.window();
+    let project = w.project(&home);
+    let Reply::Thread(other) = w.call(Call::Start {
+        request: RequestId::new_v4(),
+        project,
+        config: config(1),
+        was: Prompt::default(),
+        prompt: "m1".into(),
+        worktree: false,
+    }) else {
+        panic!()
+    };
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: other,
+            stop: true
+        }),
+        Reply::Done
+    );
+    let mut terminal = Terminal::open(&home);
+    let shell = terminal.number("shell", "echo shell=$$");
+    let front = terminal.number("front", "sh -c 'echo front=$$; exec head -n1'");
+    let switch = |on, stop| Call::Switch {
+        feature: Feature::Terminal,
+        on,
+        stop,
+    };
+    let error = w.result(switch(false, false)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Busy);
+    assert_eq!(
+        error.message,
+        "1 thread has an open shell, which would end with all that runs in it."
+    );
+    assert!(!gone(shell) && !gone(front));
+    assert_eq!(w.call(switch(false, true)), Reply::Done);
+    terminal.ended();
+    until(WAIT, || (gone(shell) && gone(front)).then_some(()));
+    let off = |w: &mut Window| {
+        for thread in [other, T] {
+            for call in [Do::Open(SIZE), Do::Show(SIZE)] {
+                let error = w.result(Call::Terminal { thread, call }).unwrap_err();
+                assert_eq!(error.code, ErrorCode::Gone);
+            }
+        }
+        let Reply::Shell(all) = w.call(Call::Watch) else {
+            panic!()
+        };
+        assert!(all.off.contains(&Feature::Terminal));
+        assert!(
+            all.threads
+                .iter()
+                .any(|t| t.id == other && t.closed.is_some())
+        );
+        assert_eq!(w.call(switch(false, false)), Reply::Done);
+    };
+    off(&mut w);
+    let daemon = Path::new(DAEMON);
+    off(&mut home.hand_over(daemon, daemon));
+    home.stop(true);
+    let mut w = home.spawn(with_shells(&home));
+    off(&mut w);
+    assert_eq!(w.call(switch(true, false)), Reply::Done);
+    let mut next = Terminal::open(&home);
+    let before = format!("front={front}");
+    next.until(|rows| {
+        let mut rows = rows.iter().skip_while(|row| *row != &before);
+        rows.any(|row| row == "This is a new shell. Above is what the one before it showed.")
+            && rows.any(|row| row == ">")
+    });
+    assert_ne!(next.number("new", "echo new=$$"), shell);
+    home.stop(true);
+}
+
+#[test]
 fn a_shell_outlives_its_window_but_not_the_daemon() {
     let mut home = started();
     let mut a = Terminal::open(&home);

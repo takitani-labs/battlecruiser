@@ -1053,3 +1053,117 @@ fn ctrl_f_filters_the_list_and_finds_in_an_open_one(cx: &mut TestAppContext) {
     focused(cx, context::PANEL);
     focused(cx, context::TRANSCRIPT);
 }
+
+#[gpui::test]
+fn the_first_step_without_the_list_is_the_one_in_the_conversation(cx: &mut TestAppContext) {
+    let all = [agent(2000, 0, RUNS), agent(3000, 2000, RUNS)];
+    let (app, cx) = open(cx, WIDE, &all);
+    app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+    cx.update(|w, cx| {
+        app.shell
+            .update(cx, |s, cx| s.open_subagent(ItemId(99), w, cx))
+    });
+    assert_eq!(app.tab(cx), None);
+    key(cx, "ctrl-shift-s shift-f6 enter");
+    app.give(2000, inside(2000, Some(&all[1])), cx);
+    focused(cx, context::TRANSCRIPT);
+    assert!(place(cx, "tab Subagents").is_some());
+    assert!(place(cx, "show Subagents").is_none());
+    assert!(place(cx, "back 0").is_none());
+    app.shell.read_with(cx, |s, _| {
+        assert_eq!(s.panel.guest, Some(Tab::Subagents));
+        assert!(!s.panel.tabs().any(|(a, _)| a.tab == Tab::Subagents));
+    });
+    key(cx, &format!("home{} enter", " down".repeat(31)));
+    app.give(3000, inside(3000, None), cx);
+    assert!(place(cx, "back 0").is_none());
+    assert!(place(cx, "back 1").is_some());
+    key(cx, "escape");
+    app.give(2000, inside(2000, Some(&all[1])), cx);
+    focused(cx, context::TRANSCRIPT);
+    assert!(place(cx, "back 1").is_none());
+    key(cx, "home down down down escape");
+    let at = app.place(cx);
+    focused(cx, context::COMPOSER);
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    key(cx, KEY);
+    focused(cx, context::PANEL);
+    focused(cx, context::TRANSCRIPT);
+    key(cx, "escape");
+    focused(cx, context::COMPOSER);
+    resize(cx, TILED);
+    assert_eq!(app.tab(cx), None);
+    app.push(
+        ServerMsg::Off([Feature::Subagents, Feature::Changes].into()),
+        cx,
+    );
+    resize(cx, WIDE);
+    app.give(2000, inside(2000, Some(&all[1])), cx);
+    assert_eq!(app.place(cx), at);
+    app.push(ServerMsg::Off([Feature::Changes].into()), cx);
+    assert!(place(cx, "show Subagents").is_some());
+    assert!(place(cx, "back 0").is_some());
+    assert_eq!(app.place(cx), at);
+    app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+    assert_eq!(app.tab(cx), None);
+    press(cx, "call 2000");
+    app.give(2000, inside(2000, None), cx);
+    let at = place(cx, "tab Subagents").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    focused(cx, context::TRANSCRIPT);
+    key(cx, KEY);
+    assert_eq!(app.tab(cx), None);
+}
+
+#[gpui::test]
+fn an_unknown_subagent_does_not_search_the_open_one(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS)]);
+    app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+    press(cx, "call 2000");
+    let mut t = inside(2000, None);
+    t.page.more = Some(2000);
+    app.give(2000, t, cx);
+    cx.update(|w, cx| {
+        app.shell
+            .update(cx, |s, cx| s.reveal_inside(ItemId(99), ItemId(100), w, cx))
+    });
+    cx.run_until_parked();
+    assert!(app.asked().is_empty());
+}
+
+#[gpui::test]
+fn a_guest_belongs_to_neither_another_thread_nor_the_next_window(cx: &mut TestAppContext) {
+    use crate::shell::view::View;
+    for change in ["ctrl-2", "ctrl-n", "reload"] {
+        let (app, cx) = open(cx, WIDE, &[agent(2000, 0, RUNS)]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("view");
+        let view: View = serde_json::from_str(r#"{"thread":1}"#).unwrap();
+        cx.update(|w, cx| {
+            app.shell
+                .update(cx, |s, cx| s.go_on(view, path.clone(), w, cx))
+        });
+        app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+        press(cx, "call 2000");
+        app.give(2000, inside(2000, None), cx);
+        assert_eq!(app.tab(cx), Some(Tab::Subagents));
+        cx.update(|w, cx| app.shell.update(cx, |s, cx| s.save_view_now(w, cx)));
+        let saved = View::read(&path);
+        let data = serde_json::to_value(&saved).unwrap();
+        assert_eq!(data["thread"], 1);
+        assert!(data["panel"].is_null());
+        if change == "reload" {
+            cx.update(|w, cx| app.shell.update(cx, |s, cx| s.go_on(saved, path, w, cx)));
+        } else {
+            key(cx, change);
+        }
+        app.push(ServerMsg::Off(Default::default()), cx);
+        key(cx, "ctrl-1");
+        app.shell.read_with(cx, |s, _| {
+            assert!(s.panel.guest.is_none() && s.panel.back.is_none());
+            assert_eq!(s.panel.tab(), None);
+        });
+    }
+}

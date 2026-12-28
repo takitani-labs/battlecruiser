@@ -219,10 +219,10 @@ fn copying_a_block_does_not_open_the_link_under_the_button(cx: &mut TestAppConte
     let at = point(px(786.), start.y + px(6.));
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.run_until_parked();
-    f.view.read_with(cx, |v, _| {
+    f.view.read_with(cx, |v, cx| {
         assert_eq!(v.hovered, Some(key));
         assert_eq!(
-            v.copy_link_at(at).unwrap().0.as_str(),
+            v.copy_link_at(at, cx).unwrap().0.as_str(),
             "https://example.org"
         );
     });
@@ -267,12 +267,12 @@ fn a_link_that_moved_since_the_last_frame_is_none(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, ended(table));
     let at = f.view.read_with(cx, |v, _| v.place(ITEM, 5));
     let next = document::Document::file(&format!("{table}\n\n[x]: https://c.example"));
-    f.view.update(cx, |v, _| {
-        assert!(v.copy_link_at(at).is_some());
+    f.view.update(cx, |v, cx| {
+        assert!(v.copy_link_at(at, cx).is_some());
         if let Kind::Markdown { segment, .. } = &mut v.rows[0].kind {
             *segment = next.rows[0].clone();
         }
-        assert!(v.copy_link_at(at).is_none());
+        assert!(v.copy_link_at(at, cx).is_none());
     });
 }
 
@@ -531,7 +531,10 @@ fn every_row_of_a_long_message_link_opens_and_copies_the_whole_address(cx: &mut 
         let at = f
             .view
             .read_with(cx, |v, _| v.frame.position(Key::Message(ITEM, row), 3));
-        let copy = f.view.read_with(cx, |v, _| v.copy_link_at(at)).unwrap();
+        let copy = f
+            .view
+            .read_with(cx, |v, cx| v.copy_link_at(at, cx))
+            .unwrap();
         cx.dispatch_action(copy);
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), url);
         cx.simulate_click(at, Modifiers::none());
@@ -546,7 +549,7 @@ fn copy_link_and_click_use_the_letter_under_the_pointer(cx: &mut TestAppContext)
     let source = format!("plain [link]({url}) [file](<{path}>) `{url}`");
     let (f, cx) = setup(cx, ended(&source));
     cx.update(|w, _| w.activate_window());
-    let action = |at, cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.copy_link_at(at));
+    let action = |at, cx: &VisualTestContext| f.view.read_with(cx, |v, cx| v.copy_link_at(at, cx));
     let pos = |n, cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.place(ITEM, n));
     assert!(action(pos(1, cx), cx).is_none());
     for (n, full) in [(6, url), (11, path.as_str()), (17, url)] {
@@ -580,8 +583,8 @@ fn the_empty_end_of_a_wrapped_link_is_plain(cx: &mut TestAppContext) {
     let blank = at + point(px(695.), px(0.));
     cx.simulate_mouse_move(blank, None, Modifiers::none());
     advance(150, cx);
-    f.view.read_with(cx, |v, _| {
-        assert!(v.copy_link_at(blank).is_none());
+    f.view.read_with(cx, |v, cx| {
+        assert!(v.copy_link_at(blank, cx).is_none());
         assert!(v.link.is_none());
     });
     cx.simulate_click(blank, Modifiers::none());
@@ -600,11 +603,50 @@ fn a_picture_tag_opens_without_an_address_or_copy_link(cx: &mut TestAppContext) 
     let at = f.view.read_with(cx, |v, _| v.place_in_message(ITEM, 2));
     cx.simulate_mouse_move(at, None, Modifiers::none());
     advance(150, cx);
-    f.view.read_with(cx, |v, _| {
+    f.view.read_with(cx, |v, cx| {
         assert!(v.link.is_some());
         assert!(v.peek.is_none());
-        assert!(v.copy_link_at(at).is_none());
+        assert!(v.copy_link_at(at, cx).is_none());
     });
     cx.simulate_click(at, Modifiers::none());
     assert_eq!(f.events.try_recv().unwrap(), "photo 0 of 11");
+}
+
+#[gpui::test]
+fn file_names_lose_their_address_and_click_but_web_links_stay(cx: &mut TestAppContext) {
+    let (f, cx) = setup(
+        cx,
+        ended("[notes](docs/plan.md) [web](https://example.org)"),
+    );
+    cx.update(|w, _| w.activate_window());
+    let pos = |n| f.view.read_with(cx, |v, _| v.place(ITEM, n));
+    let (file, web) = (pos(2), pos(7));
+    cx.simulate_mouse_move(file, None, Modifiers::none());
+    advance(150, cx);
+    let top = f.top(cx);
+    for on in [true, false, true] {
+        let off = if on {
+            Default::default()
+        } else {
+            [Feature::File].into()
+        };
+        f.push(ServerMsg::Off(off), cx);
+        advance(150, cx);
+        assert_eq!(f.top(cx), top);
+        f.view.read_with(cx, |v, cx| {
+            assert_eq!(v.copy_link_at(file, cx).is_some(), on);
+            assert!(v.copy_link_at(web, cx).is_some());
+            assert_eq!(v.link.is_some(), on);
+            assert_eq!(v.peek.is_some(), on);
+        });
+        cx.simulate_click(file, Modifiers::none());
+        if on {
+            assert_eq!(f.events.try_recv().unwrap(), "docs/plan.md");
+        } else {
+            assert!(f.events.is_empty());
+            cx.simulate_click(web, Modifiers::none());
+            assert_eq!(cx.opened_url().as_deref(), Some("https://example.org"));
+            cx.simulate_mouse_move(file, None, Modifiers::none());
+        }
+    }
 }

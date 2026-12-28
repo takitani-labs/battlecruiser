@@ -1089,6 +1089,7 @@ fn turning_off_the_phone_ends_the_notifications_and_keeps_who_wants_them() {
     let switch = |on| Call::Switch {
         feature: Feature::Phone,
         on,
+        stop: false,
     };
     let out = c.call_as(1, switch(false));
     // With this the hub also ends what is on its way.

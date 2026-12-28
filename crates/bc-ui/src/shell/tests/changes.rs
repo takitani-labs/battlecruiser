@@ -583,9 +583,10 @@ fn a_worktree_is_removed_at_once_or_the_daemon_says_why_not(cx: &mut TestAppCont
     app.fails(id, "Some of it is not committed: a.", cx);
     key(cx, KEY);
     app.reply(app.asks_all(), all(vec![changed("a")]), cx);
-    assert!(cx.debug_bounds("refused").is_some());
-    let id = remove(&app, cx);
     assert!(cx.debug_bounds("refused").is_none());
+    assert!(app.fault(cx).is_some());
+    let id = remove(&app, cx);
+    assert_eq!(app.fault(cx), None);
     app.has(worktree("x", true), cx);
     app.reply(id, Reply::Done, cx);
     assert!(cx.debug_bounds("removed").is_some());
@@ -809,7 +810,6 @@ fn why_a_worktree_stayed_reaches_who_has_gone_on(cx: &mut TestAppContext) {
         key(cx, "end s ctrl-2 ctrl-1");
         assert_eq!(app.fault(cx), note);
 
-        // In the same thread the tab has it too, and with the next try it is old.
         while app.sent.try_recv().is_ok() {}
         key(cx, KEY);
         app.reply(app.asks_all(), all(vec![changed("a")]), cx);
@@ -818,9 +818,12 @@ fn why_a_worktree_stayed_reaches_who_has_gone_on(cx: &mut TestAppContext) {
         app.fails(id, WHY, cx);
         assert_eq!(app.fault(cx), note);
         key(cx, KEY);
-        assert!(cx.debug_bounds("refused").is_some());
+        assert!(cx.debug_bounds("refused").is_none());
+        assert_eq!(app.fault(cx), note);
         app.reply(app.asks_all(), all(vec![changed("a")]), cx);
-        app.reply(remove(&app, cx), Reply::Done, cx);
+        let id = remove(&app, cx);
+        assert_eq!(app.fault(cx), None);
+        app.reply(id, Reply::Done, cx);
         assert_eq!(app.fault(cx), None);
     }
 }
@@ -889,4 +892,118 @@ fn another_thread_shows_its_conversation_and_the_tab_is_back_with_the_room(
     app.reply(id, all(vec![changed("b")]), cx);
     assert_eq!(app.see(cx, Changes::chosen).unwrap(), "b");
     assert!(cx.debug_bounds("file 0").is_some());
+}
+
+fn remove_from(row: &'static str, cx: &mut VisualTestContext) {
+    let at = super::grid::place(cx, row).unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    key(cx, "down down enter");
+}
+
+#[gpui::test]
+fn removing_from_the_list_shows_the_thread_and_says_why_it_stayed(cx: &mut TestAppContext) {
+    for (width, closed, other) in [
+        (WIDE, false, false),
+        (WIDE, false, true),
+        (800., true, true),
+    ] {
+        let mut data = snapshot(2);
+        data.off.insert(Feature::Changes);
+        let id = if other { TWO } else { ONE };
+        let row = data.threads.iter_mut().find(|t| t.id == id).unwrap();
+        row.worktree = worktree("here", false);
+        row.closed = closed.then_some(1);
+        let (app, cx) = setup(cx, data);
+        resize(cx, width);
+        app.opened(ONE, Default::default(), cx);
+        if closed {
+            key(cx, "ctrl-b");
+            press(cx, "closed threads");
+        }
+        remove_from(if other { "row 2" } else { "row 1" }, cx);
+        assert_eq!(app.showing(cx), Some(Showing::Thread(id)));
+        if other {
+            app.opened(id, Default::default(), cx);
+        }
+        let (request, call) = app.call();
+        assert_eq!(call, Call::RemoveWorktree { thread: id });
+        focused(cx, context::COMPOSER);
+        assert!(super::grid::place(cx, "Removing the worktree").is_some());
+        app.fails(request, "Keep a.txt.", cx);
+        assert_eq!(
+            app.fault(cx).as_deref(),
+            Some("Remove worktree: Keep a.txt.")
+        );
+        assert!(super::grid::place(cx, "Removing the worktree").is_none());
+        assert!(super::grid::place(cx, "show Changes").is_none());
+    }
+}
+
+#[gpui::test]
+fn either_place_can_start_the_one_removal_of_a_thread(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    resize(cx, WIDE);
+    app.opened(ONE, Default::default(), cx);
+    key(cx, KEY);
+    app.reply(app.asks_all(), all(vec![]), cx);
+    app.has(worktree("here", false), cx);
+    app.reply(app.asks_all(), all(vec![]), cx);
+    press(cx, "remove worktree");
+    let (id, call) = app.call();
+    assert_eq!(call, Call::RemoveWorktree { thread: ONE });
+    assert!(super::grid::place(cx, "Removing the worktree").is_some());
+    key(cx, "ctrl-2");
+    app.opened(TWO, Default::default(), cx);
+    assert!(super::grid::place(cx, "Removing the worktree").is_none());
+    key(cx, "ctrl-1");
+    app.opened(ONE, Default::default(), cx);
+    assert!(super::grid::place(cx, "Removing the worktree").is_some());
+    press(cx, "remove worktree");
+    app.asks_nothing();
+    app.fails(id, "Keep it.", cx);
+    assert!(super::grid::place(cx, "refused").is_some());
+    assert_eq!(app.fault(cx), None);
+    remove_from("row 1", cx);
+    let (id, again) = app.call();
+    assert_eq!(again, call);
+    assert!(super::grid::place(cx, "refused").is_none());
+    app.fails(id, "The folder is left.", cx);
+    assert!(super::grid::place(cx, "refused").is_none());
+    assert_eq!(
+        app.fault(cx).as_deref(),
+        Some("Remove worktree: The folder is left.")
+    );
+    remove_from("row 1", cx);
+    let (id, again) = app.call();
+    assert_eq!(again, call);
+    assert_eq!(app.fault(cx), None);
+    app.has(worktree("here", true), cx);
+    app.reply(id, Reply::Done, cx);
+    assert_eq!(app.fault(cx), None);
+    assert!(super::grid::place(cx, "removed").is_some());
+    assert!(super::grid::place(cx, "Removing the worktree").is_none());
+}
+
+#[gpui::test]
+fn a_menu_uncovers_even_the_open_thread_and_a_lost_answer_reaches_it(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, TILED);
+    app.reply(app.asks_all(), all(vec![]), cx);
+    app.has(worktree("here", false), cx);
+    app.reply(app.asks_all(), all(vec![]), cx);
+    assert!(cx.update(|w, cx| app.shell.read(cx).covered(w)));
+    remove_from("row 1", cx);
+    assert_eq!(app.tab(cx), None);
+    assert_eq!(app.call().1, Call::RemoveWorktree { thread: ONE });
+    focused(cx, context::COMPOSER);
+    app.store.update(cx, |s, cx| {
+        s.receive(vec![Event::Down(Down::Lost("gone".into()))], cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        app.fault(cx).as_deref(),
+        Some("Remove worktree: The connection was lost before the daemon answered.")
+    );
+    assert!(!app.store.read_with(cx, |s, _| s.removing(ONE)));
 }

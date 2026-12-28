@@ -62,6 +62,7 @@ fn open(c: &mut Core, thread: ThreadId) -> Transcript {
 fn the_viewer_still_gets_the_pictures_with_the_tab_off() {
     let mut c = started();
     let switch = |on| Call::Switch {
+        stop: false,
         feature: Feature::Pictures,
         on,
     };

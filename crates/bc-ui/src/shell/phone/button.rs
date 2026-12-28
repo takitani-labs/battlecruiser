@@ -33,7 +33,7 @@ impl Shell {
         let store = self.store.clone();
         action("phone", Look::Ghost, cx)
             .debug_selector(|| "phone".into())
-            .map(|d| self.feature_menu(d, Feature::Phone, cx))
+            .map(|d| crate::features::menu(d, Feature::Phone))
             .px(px(8.))
             .child(dotted(icon, on, cx).debug_selector(|| "phone icon".into()))
             .tooltip(beside_menu(move |window, cx| {

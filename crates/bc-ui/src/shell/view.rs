@@ -100,7 +100,11 @@ impl Shell {
 
     fn view(&self, window: &Window, cx: &App) -> View {
         let showing = self.pane.read(cx).showing();
-        let tab = self.panel.tab().or(self.panel.back);
+        let tab = self
+            .panel
+            .tab()
+            .or(self.panel.back)
+            .filter(|tab| Some(*tab) != self.panel.guest);
         let about = TABS.iter().find(|about| Some(about.tab) == tab);
         let bounds = window.window_bounds();
         let size = bounds.get_bounds().size;

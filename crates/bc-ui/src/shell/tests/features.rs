@@ -20,47 +20,112 @@ fn open(cx: &mut TestAppContext) -> (Fixture, &mut VisualTestContext) {
 #[gpui::test]
 fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
     for &feature in Feature::ALL {
-        let (button, chord, line, group, opened) = match feature {
+        let (button, chord, line, group) = match feature {
+            Subagents => (
+                "show Subagents",
+                "ctrl-shift-s",
+                "key Ctrl+Shift+S",
+                "group Subagents and background",
+            ),
+            Background => (
+                "show Background",
+                "ctrl-shift-b",
+                "key Ctrl+Shift+B",
+                "group Subagents and background",
+            ),
+            Terminal => (
+                "show Terminal",
+                "ctrl-shift-t",
+                "key Ctrl+Shift+T",
+                "group Terminal",
+            ),
+            Changes => (
+                "show Changes",
+                "ctrl-shift-d",
+                "key Ctrl+Shift+D",
+                "group Changes",
+            ),
+            File => (
+                "tab File",
+                "ctrl-shift-f",
+                "key Ctrl+Shift+F",
+                "group Panel",
+            ),
             Pictures => (
                 "show Pictures",
                 "ctrl-shift-g",
                 "key Ctrl+Shift+G",
                 "group All pictures",
-                "panel",
             ),
-            Phone => (
-                "phone",
-                "ctrl-shift-p",
-                "key Ctrl+Shift+P",
-                "group Phone",
-                "phones",
+            Continue => (
+                "continue",
+                "ctrl-shift-o",
+                "key Ctrl+Shift+O",
+                "group Threads",
             ),
-            BrowserTabs => (
-                "",
-                "ctrl-shift-i",
-                "key Ctrl+Shift+I",
-                "group Chrome tabs",
-                "Chrome tabs",
+            Worktree => (
+                "start",
+                "ctrl-shift-w",
+                "key Ctrl+Shift+W",
+                "group Composer",
             ),
+            Phone => ("phone", "ctrl-shift-p", "key Ctrl+Shift+P", "group Phone"),
+            BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
             HidePrivateTabs => continue,
         };
         let (app, cx) = open(cx);
+        match feature {
+            Subagents | Background => {
+                let mut job = super::subagents::agent(2000, 0, bc_proto::Status::Running);
+                if feature == Background {
+                    job.work = Some(bc_proto::Work {
+                        sort: bc_proto::Sort::Command,
+                        command: "make".into(),
+                        note: String::new(),
+                    });
+                }
+                app.news(vec![job], vec![], cx);
+            }
+            Worktree => {
+                key(cx, "ctrl-n");
+                loop {
+                    let (id, call) = next_call(&app.sent);
+                    if matches!(call, Call::InRepository { .. }) {
+                        app.reply(id, Reply::InRepository(true), cx);
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
         for on in [true, false, true] {
+            if feature == File {
+                key(cx, "ctrl-shift-d");
+            }
             if !button.is_empty() {
-                assert_eq!(cx.debug_bounds(button).is_some(), on, "{button}");
+                assert_eq!(place(cx, button).is_some(), on, "{button}");
+            }
+            if feature == File {
+                key(cx, "ctrl-shift-d");
             }
             assert!(!app.dialog(cx) && app.tab(cx).is_none());
             key(cx, "ctrl-/");
-            for name in [line, group] {
-                assert_eq!(cx.debug_bounds(name).is_some(), on, "{name}");
-            }
+            assert_eq!(cx.debug_bounds(line).is_some(), on, "{line}");
+            let shared = matches!(feature, Subagents | Background | Worktree | Continue | File);
+            assert_eq!(cx.debug_bounds(group).is_some(), on || shared, "{group}");
             assert!(cx.debug_bounds("group Pictures").is_some());
             if feature == Phone {
                 assert_eq!(cx.debug_bounds("key Delete").is_some(), on);
             }
             key(cx, "escape");
             key(cx, chord);
-            assert_eq!(cx.debug_bounds(opened).is_some(), on, "{chord}");
+            match feature {
+                Worktree => assert_eq!(place(cx, "start").is_some(), on),
+                Phone => assert_eq!(place(cx, "phones").is_some(), on),
+                Continue => assert_eq!(place(cx, "sessions dialog").is_some(), on),
+                BrowserTabs => assert_eq!(place(cx, "Chrome tabs").is_some(), on),
+                _ => assert_eq!(place(cx, "panel").is_some(), on, "{chord}"),
+            }
             if on {
                 app.push(off(&[feature]), cx);
                 assert!(!app.dialog(cx) && app.tab(cx).is_none());
@@ -73,13 +138,39 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
     }
 }
 
+fn second_click(cx: &mut VisualTestContext, row: &'static str) {
+    let position = cx.debug_bounds(row).unwrap().center();
+    cx.simulate_event(gpui::MouseDownEvent {
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
+    cx.simulate_resize(size(px(WIDE), px(1200.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
         let (row, ticks) = match feature {
+            Subagents => ("feature Subagents", ["Subagents false", "Subagents true"]),
+            Background => (
+                "feature Background",
+                ["Background false", "Background true"],
+            ),
+            Terminal => ("feature Terminal", ["Terminal false", "Terminal true"]),
+            Changes => ("feature Changes", ["Changes false", "Changes true"]),
+            File => ("feature File", ["File false", "File true"]),
+            Continue => ("feature Continue", ["Continue false", "Continue true"]),
+            Worktree => ("feature Worktrees", ["Worktrees false", "Worktrees true"]),
             Pictures => ("feature Pictures", ["Pictures false", "Pictures true"]),
             Phone => ("feature Phone", ["Phone false", "Phone true"]),
             BrowserTabs => (
@@ -92,9 +183,20 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             ),
         };
         for on in [false, true] {
-            press(cx, row);
+            if on {
+                second_click(cx, row);
+            } else {
+                press(cx, row);
+            }
             let (id, call) = app.call();
-            assert_eq!(call, Call::Switch { feature, on });
+            assert_eq!(
+                call,
+                Call::Switch {
+                    feature,
+                    on,
+                    stop: false
+                }
+            );
             let now: &[Feature] = if on { &[] } else { &[feature] };
             app.push(off(now), cx);
             app.reply(id, Reply::Done, cx);
@@ -158,8 +260,11 @@ fn the_keys_of_what_is_off_go_on_to_the_part_with_the_focus(cx: &mut TestAppCont
     let (app, cx) = open(cx);
     app.push(off(Feature::ALL), cx);
     // Not Ctrl+Shift+I, which opens the inspector of gpui-component in a debug build.
-    key(cx, "ctrl-shift-y ctrl-shift-g ctrl-shift-p");
-    assert_eq!(log.take(), ["key g", "key p"]);
+    key(cx, "ctrl-shift-y");
+    for letter in ["s", "b", "t", "d", "f", "g", "o", "w", "p"] {
+        key(cx, &format!("ctrl-shift-{letter}"));
+        assert_eq!(log.take(), [format!("key {letter}")]);
+    }
     focused(cx, context::TERMINAL);
 }
 
@@ -297,23 +402,24 @@ fn only_the_answer_changes_a_tick(cx: &mut TestAppContext) {
     assert_eq!(
         call,
         Call::Switch {
-            feature: Pictures,
+            stop: false,
+            feature: Subagents,
             on: false
         }
     );
     assert!(app.sent.is_empty());
-    assert!(cx.debug_bounds("Pictures true").is_some());
+    assert!(cx.debug_bounds("Subagents true").is_some());
     refused(&app, id, cx);
     let line = cx.debug_bounds("No change.").unwrap();
-    let row = cx.debug_bounds("feature Pictures").unwrap();
+    let row = cx.debug_bounds("feature Subagents").unwrap();
     assert!(line.top() > row.top() && line.bottom() < row.bottom());
-    assert!(cx.debug_bounds("Pictures true").is_some());
-    press(cx, "feature Pictures");
+    assert!(cx.debug_bounds("Subagents true").is_some());
+    press(cx, "feature Subagents");
     let (id, again) = app.call();
     assert_eq!(again, call);
     assert!(cx.debug_bounds("No change.").is_none());
-    app.push(off(&[Pictures]), cx);
-    assert!(cx.debug_bounds("Pictures false").is_some());
+    app.push(off(&[Subagents]), cx);
+    assert!(cx.debug_bounds("Subagents false").is_some());
     key(cx, "space");
     assert!(app.sent.is_empty());
     app.reply(id, Reply::Done, cx);
@@ -321,7 +427,8 @@ fn only_the_answer_changes_a_tick(cx: &mut TestAppContext) {
     assert_eq!(
         app.call().1,
         Call::Switch {
-            feature: Pictures,
+            stop: false,
+            feature: Subagents,
             on: true
         }
     );
@@ -333,7 +440,7 @@ fn only_the_answer_changes_a_tick(cx: &mut TestAppContext) {
         cx.debug_bounds("The connection was lost before the daemon answered.")
             .is_some()
     );
-    assert!(cx.debug_bounds("Pictures false").is_some());
+    assert!(cx.debug_bounds("Subagents false").is_some());
     key(cx, "enter");
     assert!(
         cx.debug_bounds("There was no connection to the daemon.")
@@ -363,11 +470,12 @@ fn keys_that_overlap_never_switch_the_row_after(cx: &mut TestAppContext) {
     both("space", "down", ["space", "down"], cx);
     assert!(app.sent.is_empty());
     both("down", "space", ["down", "space"], cx);
-    let phone = Call::Switch {
-        feature: Phone,
+    let background = Call::Switch {
+        stop: false,
+        feature: Background,
         on: false,
     };
-    assert_eq!(app.call().1, phone);
+    assert_eq!(app.call().1, background);
 }
 
 #[gpui::test]
@@ -456,9 +564,9 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
         fits(cx);
         let first = cx.update(|w, cx| w.focused(cx).unwrap());
         for (keys, row) in [
-            ("up", "feature Pictures"),
-            ("down down down down", "feature Hide private tabs"),
-            ("home", "feature Pictures"),
+            ("up", "feature Subagents"),
+            ("down down", "feature Terminal"),
+            ("home", "feature Subagents"),
             ("end", "feature Hide private tabs"),
             ("up", "feature Chrome tabs"),
             ("tab", "feature Hide private tabs"),
@@ -467,7 +575,7 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             focused(cx, context::FEATURES);
             assert_eq!(
                 cx.update(|w, _| first.is_focused(w)),
-                row == "feature Pictures",
+                row == "feature Subagents",
                 "{keys}"
             );
             in_sight(row, cx);
@@ -479,7 +587,8 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             call,
             Call::Switch {
                 feature: HidePrivateTabs,
-                on: false
+                on: false,
+                stop: false
             }
         );
         refused(&app, id, cx);
@@ -535,7 +644,14 @@ fn the_button_menu_keeps_the_focus_and_can_open_features(cx: &mut TestAppContext
         let before = cx.update(|w, cx| w.focused(cx).unwrap());
         menu(cx, button, "down enter");
         let (id, call) = app.call();
-        assert_eq!(call, Call::Switch { feature, on: false });
+        assert_eq!(
+            call,
+            Call::Switch {
+                feature,
+                on: false,
+                stop: false
+            }
+        );
         refused(&app, id, cx);
         assert!(cx.debug_bounds(button).is_some());
         assert!(cx.update(|w, _| before.is_focused(w)), "{button}");
@@ -549,4 +665,193 @@ fn the_button_menu_keeps_the_focus_and_can_open_features(cx: &mut TestAppContext
     assert!(app.sent.is_empty());
     key(cx, "escape");
     focused(cx, "Sample");
+}
+
+#[gpui::test]
+fn the_conversation_and_the_composer_work_with_every_switch_off(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.push(off(Feature::ALL), cx);
+    key(
+        cx,
+        "ctrl-shift-s ctrl-shift-b ctrl-shift-t ctrl-shift-d ctrl-shift-f ctrl-shift-g ctrl-shift-o ctrl-shift-p ctrl-shift-w",
+    );
+    assert!(!app.dialog(cx) && app.tab(cx).is_none());
+    key(cx, "ctrl-/");
+    for group in [
+        "Phone",
+        "Subagents and background",
+        "Changes",
+        "Terminal",
+        "All pictures",
+        "Chrome tabs",
+    ] {
+        assert!(place(cx, format!("group {group}")).is_none());
+    }
+    for &feature in Feature::ALL {
+        assert!(place(cx, format!("key {}", crate::features::about(feature).key)).is_none());
+    }
+    assert!(place(cx, "group Pictures").is_some());
+    key(cx, "escape h i enter");
+    assert!(matches!(app.call().1, Call::Send { thread: ONE, .. }));
+    key(cx, "ctrl-, ctrl-,");
+    focused(cx, context::FEATURES);
+}
+
+const QUESTION: &str = "A shell is open. Press again to turn it off.";
+
+fn busy(app: &Fixture, feature: Feature, cx: &mut VisualTestContext) {
+    let (id, call) = app.call();
+    assert_eq!(
+        call,
+        Call::Switch {
+            feature,
+            on: false,
+            stop: false
+        }
+    );
+    let error = CallError {
+        code: ErrorCode::Busy,
+        message: "A shell is open.".into(),
+    };
+    app.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn only_a_second_press_on_that_row_ends_the_shells(cx: &mut TestAppContext) {
+    for how in ["enter", "space", "click"] {
+        let (app, cx) = setup(cx, snapshot(1));
+        key(cx, "ctrl-, ctrl-, down down enter");
+        assert_eq!(app.call().1, Call::LookForAccounts);
+        busy(&app, Terminal, cx);
+        assert!(cx.debug_bounds(QUESTION).is_some());
+        second_click(cx, "feature Terminal");
+        assert!(app.sent.is_empty());
+        if how == "click" {
+            press(cx, "feature Terminal");
+        } else {
+            key(cx, how);
+        }
+        assert_eq!(
+            app.call().1,
+            Call::Switch {
+                feature: Terminal,
+                on: false,
+                stop: true
+            }
+        );
+        assert!(cx.debug_bounds(QUESTION).is_none());
+    }
+}
+
+#[gpui::test]
+fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
+    for leave in ["section", "close", "other", "off"] {
+        let (app, cx) = setup(cx, snapshot(1));
+        key(cx, "ctrl-, ctrl-, enter");
+        assert_eq!(app.call().1, Call::LookForAccounts);
+        busy(&app, Subagents, cx);
+        assert!(cx.debug_bounds(QUESTION).is_some());
+        match leave {
+            "section" | "close" => {
+                if leave == "close" {
+                    key(cx, "escape");
+                }
+                key(cx, "ctrl-, ctrl-,");
+                assert_eq!(app.call().1, Call::LookForAccounts);
+            }
+            "other" => {
+                key(cx, "down enter");
+                let (id, call) = app.call();
+                assert_eq!(
+                    call,
+                    Call::Switch {
+                        feature: Background,
+                        on: false,
+                        stop: false
+                    }
+                );
+                app.reply(id, Reply::Done, cx);
+                key(cx, "home");
+            }
+            _ => {
+                app.push(off(&[Subagents]), cx);
+                assert!(cx.debug_bounds(QUESTION).is_none());
+                app.push(off(&[]), cx);
+            }
+        }
+        assert!(cx.debug_bounds(QUESTION).is_none(), "{leave}");
+        key(cx, "space");
+        busy(&app, Subagents, cx);
+        assert!(cx.debug_bounds(QUESTION).is_some());
+    }
+}
+
+#[gpui::test]
+fn a_menu_that_needs_an_answer_opens_the_row_with_the_question(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    menu(cx, "show Terminal", "down enter");
+    busy(&app, Terminal, cx);
+    assert!(cx.debug_bounds(QUESTION).is_some());
+    focused(cx, context::FEATURES);
+    assert!(app.sent.is_empty());
+    key(cx, "enter");
+    assert_eq!(
+        app.call().1,
+        Call::Switch {
+            feature: Terminal,
+            on: false,
+            stop: true
+        }
+    );
+}
+
+#[gpui::test]
+fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    menu(cx, "show Terminal", "down enter");
+    key(cx, "f2 n e w");
+    busy(&app, Terminal, cx);
+    focused(cx, context::RENAME);
+    key(cx, "enter");
+    assert_eq!(
+        app.call().1,
+        Call::Rename {
+            thread: ONE,
+            title: "new".into()
+        }
+    );
+}
+
+#[gpui::test]
+fn the_folder_pill_and_continue_have_the_menu_too(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    key(cx, "ctrl-n");
+    loop {
+        let (id, call) = next_call(&app.sent);
+        if matches!(call, Call::InRepository { .. }) {
+            app.reply(id, Reply::InRepository(true), cx);
+            break;
+        }
+    }
+    for (button, feature) in [("continue", Continue), ("start", Worktree)] {
+        assert!(place(cx, button).is_some());
+        menu(cx, button, "down enter");
+        focused(cx, context::COMPOSER);
+        let (id, call) = app.call();
+        assert_eq!(
+            call,
+            Call::Switch {
+                feature,
+                on: false,
+                stop: false
+            }
+        );
+        refused(&app, id, cx);
+        assert!(place(cx, button).is_some());
+        menu(cx, button, "down down enter");
+        focused(cx, context::FEATURES);
+        key(cx, "escape");
+        focused(cx, context::COMPOSER);
+    }
 }

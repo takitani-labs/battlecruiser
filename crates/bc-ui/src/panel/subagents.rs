@@ -39,7 +39,7 @@ fn title(entry: &Subagent, cx: &App) -> AnyElement {
 }
 
 pub const ABOUT: About = About {
-    feature: None,
+    feature: Some(bc_proto::Feature::Subagents),
     tab: Tab::Subagents,
     name: "Subagents",
     icon: "bc/branches.svg",
@@ -49,7 +49,7 @@ pub const ABOUT: About = About {
 };
 
 pub const BACKGROUND: About = About {
-    feature: None,
+    feature: Some(bc_proto::Feature::Background),
     tab: Tab::Background,
     name: "Background",
     icon: "bc/background.svg",
@@ -200,10 +200,17 @@ impl Subagents {
         }
     }
 
+    fn has_list(&self, cx: &App) -> bool {
+        matches!(self.of, Of::Work) || self.store.read(cx).has(bc_proto::Feature::Subagents)
+    }
+
     /// Puts what shows into sight, or takes it out of it.
     fn top(&self, shown: bool, cx: &mut Context<Self>) {
         let Some(step) = self.steps.last() else {
-            return self.list.update(cx, |list, cx| list.shown(shown, cx));
+            if self.has_list(cx) {
+                self.list.update(cx, |list, cx| list.shown(shown, cx));
+            }
+            return;
         };
         step.inside.update(cx, |inside, cx| match shown {
             true => inside.show_inside(step.entry.id, &self.thread, cx),
@@ -266,9 +273,10 @@ impl Subagents {
         }
     }
 
-    /// In the one that is open.
-    pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {
-        if let Some(step) = self.steps.last() {
+    pub fn reveal(&mut self, subagent: ItemId, item: ItemId, cx: &mut Context<Self>) {
+        if let Some(step) = self.steps.last()
+            && step.entry.id == subagent
+        {
             step.inside.update(cx, |inside, cx| inside.reveal(item, cx));
         }
     }
@@ -289,7 +297,6 @@ impl Subagents {
         });
         let events = cx.subscribe_in(&inside, window, |this, _, event, window, cx| match event {
             TranscriptEvent::Subagent(id) => this.step_into(*id, window, cx),
-            TranscriptEvent::Leave => this.back_to(this.steps.len().saturating_sub(1), window, cx),
             TranscriptEvent::Picture(item, index) => {
                 window.dispatch_action(Box::new(keys::ShowPicture(*item, *index)), cx);
             }
@@ -297,7 +304,8 @@ impl Subagents {
                 window.dispatch_action(Box::new(keys::OpenFile(named.clone())), cx);
             }
             // Nobody writes to a subagent, and it runs on the account of its thread.
-            TranscriptEvent::PickAccount
+            TranscriptEvent::Leave
+            | TranscriptEvent::PickAccount
             | TranscriptEvent::SignIn(_)
             | TranscriptEvent::TakeBack(_)
             | TranscriptEvent::Pending(..) => {}
@@ -332,7 +340,9 @@ impl Subagents {
     }
 
     fn back(&mut self, _: &keys::Back, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(before) = self.steps.len().checked_sub(1) {
+        if self.steps.len() == 1 && !self.has_list(cx) {
+            cx.propagate();
+        } else if let Some(before) = self.steps.len().checked_sub(1) {
             self.back_to(before, window, cx);
         } else if !self.filter.read(cx).value().is_empty() {
             self.filter
@@ -376,8 +386,8 @@ impl Subagents {
         let before = before.flat_map(|(i, step)| {
             let name = step.entry.title.clone().into();
             [
-                into().into_any_element(),
                 back(i + 1, name).into_any_element(),
+                into().into_any_element(),
             ]
         });
         let command = typed(&step.entry);
@@ -389,9 +399,10 @@ impl Subagents {
             .min_w(least)
             .flex()
             .items_center()
-            .child(back(0, "All".into()))
+            .when(self.has_list(cx), |d| {
+                d.child(back(0, "All".into())).child(into())
+            })
             .children(before)
-            .child(into())
             .child(
                 div()
                     .debug_selector(|| "here".into())

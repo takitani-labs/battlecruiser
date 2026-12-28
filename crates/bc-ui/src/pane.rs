@@ -20,7 +20,7 @@ use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Transcript, TranscriptEvent};
-use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
+use bc_proto::{Call, Config, Feature, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
@@ -494,6 +494,16 @@ impl Pane {
         (open, changed)
     }
 
+    pub(crate) fn removal(&mut self, thread: ThreadId, why: Option<&str>, cx: &mut Context<Self>) {
+        let place = Place::Thread(thread);
+        self.local.entry(place).or_default().draft.note =
+            why.map(|why| format!("Remove worktree: {why}"));
+        if self.place() == Some(place) {
+            self.sync_status(cx);
+            cx.notify();
+        }
+    }
+
     fn store_changed(
         &mut self,
         _: &Entity<Store>,
@@ -503,10 +513,6 @@ impl Pane {
     ) {
         if let StoreEvent::Draft(place, news) = event {
             return self.draft_news(*place, news, window, cx);
-        }
-        if let StoreEvent::Removal(thread, why) = event {
-            let local = self.local.entry(Place::Thread(*thread)).or_default();
-            local.draft.note.clone_from(why);
         }
         if *event == StoreEvent::Link && self.store.read(cx).link() == &Link::Online {
             self.forget_refusal();
@@ -519,6 +525,16 @@ impl Pane {
             }
             self.sync_drafts(cx);
             self.keep_tiles(window, cx);
+        }
+        if *event == StoreEvent::Features
+            && let Some(place @ Place::NewIn(_)) = self.place()
+        {
+            let local = self.local.entry(place).or_default();
+            if !self.store.read(cx).has(Feature::Worktree) {
+                local.start.forget();
+            } else if local.start.last.is_none() {
+                self.look_for_repository(cx);
+            }
         }
         if *event == StoreEvent::Accounts {
             self.refresh_picker(window, cx);

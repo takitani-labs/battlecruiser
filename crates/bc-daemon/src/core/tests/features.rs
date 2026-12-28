@@ -2,7 +2,11 @@ use super::*;
 use Feature::*;
 
 fn switch(feature: Feature, on: bool) -> Call {
-    Call::Switch { feature, on }
+    Call::Switch {
+        feature,
+        on,
+        stop: false,
+    }
 }
 
 #[test]
@@ -92,4 +96,60 @@ fn private_tabs_are_hidden_until_the_person_shows_them() {
         assert_eq!(*private, shown);
         c.ok(switch(HidePrivateTabs, shown));
     }
+}
+
+#[test]
+fn ending_open_shells_needs_a_second_press() {
+    let mut c = fresh();
+    c.ok(Call::Watch);
+    let off = switch(Terminal, false);
+    for (n, why) in [
+        (
+            1,
+            "1 thread has an open shell, which would end with all that runs in it.",
+        ),
+        (
+            3,
+            "3 threads have open shells, which would end with all that runs in them.",
+        ),
+    ] {
+        c.open_shells = n;
+        let out = c.call_as(7, off.clone());
+        assert_eq!(out.len(), 1);
+        let error = reply(out, 7).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert_eq!(error.message, why);
+        assert!(db::off(&c.db).unwrap().is_empty());
+    }
+    let out = c.call_as(
+        7,
+        Call::Switch {
+            feature: Terminal,
+            on: false,
+            stop: true,
+        },
+    );
+    assert!(matches!(
+        out[..],
+        [Out::Terminal(false), Out::Send(..), Out::Send(..)]
+    ));
+    assert_eq!(reply(out, 7), Ok(Reply::Done));
+    let out = c.call_as(7, off);
+    assert_eq!(out.len(), 1);
+    assert_eq!(reply(out, 7), Ok(Reply::Done));
+    assert_eq!(db::off(&c.db).unwrap(), BTreeSet::from([Terminal]));
+
+    let mut c = Core::take_over(c.db, "next".into(), c.now, Kept::default()).unwrap();
+    let out = c.apply(Input::Hello(1, PROTO));
+    assert!(matches!(out.first(), Some(Out::Terminal(false))));
+    assert_eq!(
+        super::shells::folder(&mut c, T).unwrap().unwrap_err().code,
+        ErrorCode::Gone
+    );
+    let out = c.call_as(8, switch(Terminal, true));
+    assert!(matches!(out.first(), Some(Out::Terminal(true))));
+    assert_eq!(reply(out, 8), Ok(Reply::Done));
+    let out = c.call_as(9, switch(Terminal, false));
+    assert!(matches!(out.first(), Some(Out::Terminal(false))));
+    assert_eq!(reply(out, 9), Ok(Reply::Done));
 }
