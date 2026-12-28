@@ -594,7 +594,7 @@ fn the_list_of_keys_scrolls_as_far_as_it_goes(cx: &mut TestAppContext) {
     let offset = |cx: &VisualTestContext| {
         app.shell
             .read_with(cx, |s, _| match &s.layer.as_ref().unwrap().content {
-                dialog::Dialog::Keys(scroll) => (-scroll.offset().y, scroll.max_offset().y),
+                dialog::Dialog::Keys { scroll, .. } => (-scroll.offset().y, scroll.max_offset().y),
                 _ => panic!(),
             })
     };

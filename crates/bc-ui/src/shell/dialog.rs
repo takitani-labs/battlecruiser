@@ -6,6 +6,7 @@ use super::phone::PhoneView;
 use super::sessions::{self, Next, Sessions};
 use super::settings::Settings;
 use super::*;
+use crate::conflicts::{self, Conflict};
 use crate::format::{age, counted, now, short_path};
 use crate::link::Down;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
@@ -54,7 +55,11 @@ pub(super) enum Dialog {
         select: Option<Subscription>,
     },
     Close(Refused),
-    Keys(ScrollHandle),
+    Keys {
+        scroll: ScrollHandle,
+        conflicts: Vec<Conflict>,
+        _checking: Option<Task<()>>,
+    },
     Phone(Entity<PhoneView>, Subscription),
     Pictures(Box<super::pictures::Viewer>),
     Version {
@@ -93,9 +98,10 @@ impl Shell {
             Dialog::Phone(view, _) => {
                 view.update(cx, |view, cx| view.focus(focus.clone(), window, cx))
             }
-            Dialog::Pictures(_) | Dialog::Keys(_) | Dialog::Close(_) | Dialog::Version { .. } => {
-                focus.focus(window, cx)
-            }
+            Dialog::Pictures(_)
+            | Dialog::Keys { .. }
+            | Dialog::Close(_)
+            | Dialog::Version { .. } => focus.focus(window, cx),
         }
         self.layer = Some(Layer {
             content,
@@ -316,12 +322,33 @@ impl Shell {
     }
 
     pub(super) fn keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.present(Dialog::Keys(ScrollHandle::new()), window, cx);
+        let off = conflicts::off_features(self.store.read(cx));
+        let task = conflicts::detect_for(off, cx);
+        let checking = cx.spawn(async move |this, cx| {
+            let found = task.await;
+            let _ = this.update(cx, |s, cx| {
+                if let Some(Dialog::Keys { conflicts, .. }) =
+                    s.layer.as_mut().map(|l| &mut l.content)
+                {
+                    *conflicts = found;
+                    cx.notify();
+                }
+            });
+        });
+        self.present(
+            Dialog::Keys {
+                scroll: ScrollHandle::new(),
+                conflicts: vec![],
+                _checking: Some(checking),
+            },
+            window,
+            cx,
+        );
     }
 
     /// Moves the list of keys, as far as it goes.
     fn scroll_keys(&mut self, down: Pixels, cx: &mut Context<Self>) {
-        if let Some(Dialog::Keys(scroll)) = self.layer.as_ref().map(|l| &l.content) {
+        if let Some(Dialog::Keys { scroll, .. }) = self.layer.as_ref().map(|l| &l.content) {
             let y = (scroll.offset().y - down).clamp(-scroll.max_offset().y, px(0.));
             scroll.set_offset(point(px(0.), y));
             cx.notify();
@@ -471,7 +498,9 @@ impl Shell {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }
             Dialog::Phone(view, _sub) => (576., div().child(view.clone())),
-            Dialog::Keys(scroll) => (888., self.key_sheet(scroll, window, cx)),
+            Dialog::Keys {
+                scroll, conflicts, ..
+            } => (888., self.key_sheet(scroll, conflicts, window, cx)),
             Dialog::Version {
                 running,
                 backup,
@@ -546,11 +575,18 @@ impl Shell {
         Some(dialog(width, top, trap, cx).into_any_element())
     }
 
-    fn key_sheet(&self, scroll: &ScrollHandle, window: &Window, cx: &Context<Self>) -> Div {
+    fn key_sheet(
+        &self,
+        scroll: &ScrollHandle,
+        conflicts: &[Conflict],
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let p = cx.palette();
         let height = (window.viewport_size().height - px(AROUND)).max(px(96.));
         let wide = !narrow(window);
         let store = self.store.read(cx);
+        let active_conflicts = conflicts::filter_active(conflicts, &conflicts::off_features(store));
         let shown = |key| {
             !Feature::ALL
                 .iter()
@@ -631,16 +667,27 @@ impl Shell {
                             .overflow_y_scroll()
                             .pr(px(GUTTER))
                             .flex()
-                            .items_start()
+                            .flex_col()
                             .gap(px(16.))
+                            .children(conflicts::banner(&active_conflicts, None, cx))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .children(groups(left))
-                                    .when(!wide, |d| d.children(groups(right)))
-                                    .when(!tabs.is_empty(), |d| d.child(group("Panel", &tabs))),
-                            )
-                            .when(wide, |d| d.child(div().flex_1().children(groups(right)))),
+                                    .flex()
+                                    .items_start()
+                                    .gap(px(16.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .children(groups(left))
+                                            .when(!wide, |d| d.children(groups(right)))
+                                            .when(!tabs.is_empty(), |d| {
+                                                d.child(group("Panel", &tabs))
+                                            }),
+                                    )
+                                    .when(wide, |d| {
+                                        d.child(div().flex_1().children(groups(right)))
+                                    }),
+                            ),
                     )
                     .vertical_scrollbar(scroll),
             )

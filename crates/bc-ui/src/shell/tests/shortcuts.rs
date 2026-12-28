@@ -524,3 +524,46 @@ fn a_long_press_goes_on_where_the_key_is_there_to_move(cx: &mut TestAppContext) 
     }
     assert!(at.windows(2).all(|two| two[0] != two[1]));
 }
+
+#[gpui::test]
+fn os_shortcut_conflicts_appear_on_first_use_and_in_keys_sheet(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::conflicts::FakeConflicts(vec![
+            crate::conflicts::Conflict {
+                key: "Ctrl+Shift+H",
+                action: "Dictate, and write it down",
+                feature: Some(Feature::Dictation),
+                owner: "fcitx5".into(),
+                advice: "Change it in fcitx5-configtool.".into(),
+            },
+            crate::conflicts::Conflict {
+                key: "Ctrl+Shift+E",
+                action: "Choose effort",
+                feature: None,
+                owner: "IBus".into(),
+                advice: "Run ibus-setup.".into(),
+            },
+        ]));
+    });
+    let mut data = snapshot(0);
+    data.search = None;
+    data.accounts[0].used = None;
+    let (app, cx) = setup(cx, data);
+    // First-use setup dialog opens automatically and shows the conflict banner.
+    assert!(cx.debug_bounds("shortcut conflicts").is_some());
+    assert!(cx.debug_bounds("conflict Ctrl+Shift+H").is_some());
+    assert!(cx.debug_bounds("conflict Ctrl+Shift+E").is_some());
+
+    // Dismiss and check the Keys sheet (Ctrl+/).
+    key(cx, "escape ctrl-/");
+    assert!(cx.debug_bounds("shortcut conflicts").is_some());
+    assert!(cx.debug_bounds("conflict Ctrl+Shift+H").is_some());
+    assert!(cx.debug_bounds("conflict Ctrl+Shift+E").is_some());
+
+    // Turning off Dictation removes its conflict from the Keys sheet.
+    let mut off = std::collections::BTreeSet::new();
+    off.insert(Feature::Dictation);
+    app.push(ServerMsg::Off(off), cx);
+    assert!(cx.debug_bounds("conflict Ctrl+Shift+H").is_none());
+    assert!(cx.debug_bounds("conflict Ctrl+Shift+E").is_some());
+}
