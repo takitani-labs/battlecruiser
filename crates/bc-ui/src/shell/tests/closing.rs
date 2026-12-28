@@ -255,6 +255,7 @@ fn only_closed_threads_are_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn rename_works_from_sidebar_menu_and_header_double_click(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(2));
     assert!(app.shows(ONE, cx));

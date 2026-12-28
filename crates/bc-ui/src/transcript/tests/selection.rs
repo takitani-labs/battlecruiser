@@ -692,13 +692,13 @@ fn numbers_stay_out_of_the_code_and_its_selection(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "fn main() {\n    hello"
     );
     cx.dispatch_action(keys::Back);
-    cx.simulate_keystrokes("home ctrl-c");
+    cx.simulate_keystrokes("home secondary-c");
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "fn main() {\n    hello();\n}\n"

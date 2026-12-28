@@ -1024,6 +1024,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "our shortcuts have Command there")]
     fn parses_sway_variables_and_ignores_modes() {
         let config = "\
 set $mod Control
@@ -1040,6 +1041,7 @@ mode \"resize\" {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "our shortcuts have Command there")]
     fn parses_gnome_and_ibus_and_kde() {
         let gnome = "org.gnome.desktop.wm.keybindings close ['<Control>w', '<Alt>F4']\n";
         let g = match_conflicts(
@@ -1064,6 +1066,7 @@ mode \"resize\" {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "our shortcuts have Command there")]
     fn parses_fcitx5_custom_and_cleared_hotkeys() {
         let main = "[Hotkey/TriggerKeys]\n0=Control+Shift+H\n";
         let binds = parse_fcitx5(main, "TriggerKey=\n", "HintTrigger=\n", "", "");
@@ -1075,14 +1078,22 @@ mode \"resize\" {
 
     #[test]
     fn parses_macos_symbolic_hotkeys_and_windows_vk_table() {
-        // Control (1<<18 = 262144) + Shift (1<<17 = 131072) = 393216; keycode 14 = 'e'
-        let plist_json = r#"{
-            "AppleSymbolicHotKeys": {
-                "60": {"enabled": true, "value": {"type": "standard", "parameters": [101, 14, 393216]}},
-                "61": {"enabled": false, "value": {"type": "standard", "parameters": [107, 40, 262144]}}
-            }
-        }"#;
-        let binds = parse_macos_hotkeys(plist_json);
+        // Our shortcuts have Command on a Mac, and Control elsewhere.
+        let ours = if cfg!(target_os = "macos") {
+            1 << 20
+        } else {
+            1 << 18
+        };
+        let (shift, e, k) = (1 << 17, 14, 40);
+        let hotkey = |on: bool, parameters: [u32; 3]| {
+            let value = serde_json::json!({"type": "standard", "parameters": parameters});
+            serde_json::json!({"enabled": on, "value": value})
+        };
+        let plist = serde_json::json!({"AppleSymbolicHotKeys": {
+            "60": hotkey(true, [101, e, ours + shift]),
+            "61": hotkey(false, [107, k, ours])
+        }});
+        let binds = parse_macos_hotkeys(&plist.to_string());
         let conflicts = match_conflicts(&app_bindings(), &binds, &BTreeSet::new());
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].key, "Ctrl+Shift+E");

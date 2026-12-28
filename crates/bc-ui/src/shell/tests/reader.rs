@@ -556,6 +556,7 @@ fn another_click_step_or_thread_cancels_a_lookup(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn a_path_menu_looks_beside_the_document_and_copies_even_on_failure(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
     resize(cx, WIDE);
@@ -603,6 +604,7 @@ fn a_path_menu_looks_beside_the_document_and_copies_even_on_failure(cx: &mut Tes
 }
 
 #[gpui::test]
+#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
 fn the_menu_for_a_tab_mark_or_document_uses_the_whole_path(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
     resize(cx, WIDE);
