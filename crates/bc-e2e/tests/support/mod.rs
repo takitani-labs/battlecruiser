@@ -184,6 +184,11 @@ impl Home {
         w.eof();
         self.window_of(goes_on)
     }
+    /// The daemon made way without being asked. Who connects before that can lose the connection again.
+    pub fn went_on(&self) {
+        let log = || self.read("log").contains("Going on as").then_some(());
+        until(WAIT, log)
+    }
     pub fn pid(&self) -> u32 {
         self.child.as_ref().unwrap().id()
     }

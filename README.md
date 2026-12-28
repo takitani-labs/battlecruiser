@@ -95,6 +95,8 @@ To stop the daemon, close all windows before running `battlecruiserd stop`, or t
 
 Build again, or install again, while the window is open. "New build" then appears below the threads. Its Reload button (Ctrl+Shift+R) replaces the window and the daemon, and agents and shells go on where they are, also in the middle of a turn. If the new window does not open, the one you have stays and says why. If the new daemon cannot take over, the old one goes on.
 
+With no window open, the daemon becomes the new build by itself when the last agent is done, so that a phone still finds it. If that would upgrade the data, or something runs in a terminal, the old daemon stays until a window loads the new build.
+
 Daemons from before this was there cannot hand over. The window then waits until nothing runs, or asks before it interrupts something.
 
 ## Trying a build beside the installed one

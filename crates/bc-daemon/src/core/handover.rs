@@ -37,12 +37,16 @@ impl Kept {
 }
 
 impl Core {
-    /// From here on nothing begins, but what an agent still says is heard until it is ready.
     pub(super) fn hand_over(&mut self, client: Client, program: PathBuf) {
         if !program.is_absolute() {
             return self.refuse(client);
         }
         self.send(vec![client], ServerMsg::Stopping);
+        self.make_way(program);
+    }
+
+    /// From here on nothing begins, but what an agent still says is heard until it is ready.
+    pub(super) fn make_way(&mut self, program: PathBuf) {
         if self.stopping {
             return;
         }

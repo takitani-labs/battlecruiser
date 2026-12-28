@@ -69,6 +69,8 @@ pub enum Input {
     Stop(Option<Client>, bool),
     /// This program takes over, with all that runs.
     HandOver(Client, PathBuf),
+    /// The same without anybody who asks: another build lies where this one came from.
+    Newer(PathBuf),
     Left(ThreadId, agent::Left),
     Deadline,
 }
@@ -485,6 +487,14 @@ impl Core {
                 }
             }
             Input::HandOver(client, program) => self.hand_over(client, program),
+            // Otherwise the next time that nothing runs. Whoever has a window open loads it from there.
+            Input::Newer(program)
+                if self.interrupted() == 0
+                    && self.reading.is_empty()
+                    && self.clients.values().all(|c| c.phone.is_some()) =>
+            {
+                self.make_way(program)
+            }
             Input::Left(id, left) => {
                 self.left.insert(id, left);
             }

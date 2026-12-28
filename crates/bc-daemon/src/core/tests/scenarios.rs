@@ -432,18 +432,40 @@ fn activity_and_limits() {
 }
 
 #[test]
-fn delayed_upgrade_cannot_stop_a_new_turn() {
+fn a_new_build_comes_by_itself_only_when_no_window_is_open_and_nothing_runs() {
+    let newer = || Input::Newer("/next".into());
     let mut c = started();
     c.ev(begin());
     c.ev(Event::Read(req(1)));
     let out = c.ev(end());
     assert!(out.iter().any(|o| matches!(o, Out::CheckBuild)));
-    c.ok(send(2, A));
-    c.apply(Input::Stop(None, true));
+    for window in [1, 2] {
+        c.apply(newer());
+        assert!(!c.stopping);
+        c.apply(Input::Gone(window));
+    }
+    c.apply(Input::Hello(3, PROTO));
+    c.apply(Input::Call(Token(3, 1), send(2, A)));
+    c.apply(Input::Gone(3));
+    c.apply(newer());
     assert!(!c.stopping);
     c.ev(Event::Unread(req(2)));
-    c.apply(Input::Stop(None, true));
-    assert!(c.stopping);
+    let out = c.apply(newer());
+    assert!(out.iter().any(|o| matches!(o, Out::HandingOver)));
+    // The agent at rest goes along.
+    assert_eq!(commands(&out), [&Control::Leave]);
+    c.apply(left());
+    let (program, kept) = c.kept().unwrap();
+    assert_eq!(program, PathBuf::from("/next"));
+    assert_eq!(kept.agents().count(), 1);
+
+    // Whoever wants an end comes first.
+    let mut c = done();
+    c.apply(Input::Stop(Some(3), false));
+    c.batch(c.now, vec![Input::Gone(1), Input::Gone(2), newer()])
+        .unwrap();
+    c.exit();
+    assert!(c.finished() && c.kept().is_none());
 }
 
 #[test]

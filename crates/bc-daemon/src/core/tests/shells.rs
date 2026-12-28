@@ -25,10 +25,12 @@ fn a_shell_that_runs_something_is_not_interrupted() {
     c.shells = [T].into();
     assert_eq!(refused(&c.apply(Input::Stop(Some(3), true))), Some(1));
     // A new build of the daemon waits too.
-    c.apply(Input::Stop(None, true));
+    c.batch(c.now, vec![Input::Gone(1), Input::Gone(2)])
+        .unwrap();
+    c.apply(Input::Newer("/next".into()));
     assert!(!c.stopping);
     c.shells.clear();
-    c.apply(Input::Stop(None, true));
+    c.apply(Input::Newer("/next".into()));
     assert!(c.stopping);
 
     let mut c = done();
@@ -47,7 +49,7 @@ fn a_daemon_that_makes_way_can_still_be_stopped() {
     c.apply(Input::HandOver(3, "/next".into()));
     assert!(c.stopping && !c.finished());
     // Another window saw a new build.
-    c.apply(Input::Stop(None, true));
+    c.apply(Input::Stop(Some(4), true));
     assert!(!c.finished());
     c.apply(Input::Stop(Some(4), false));
     assert!(c.finished() && c.kept().is_none());

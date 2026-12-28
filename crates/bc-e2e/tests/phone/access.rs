@@ -863,3 +863,39 @@ fn without_tailscale_the_test_daemon_reaches_nothing() {
     );
     home.stop(true);
 }
+
+#[test]
+fn a_phone_goes_on_with_the_next_build_while_no_window_is_open() {
+    let mut home = home("in m1\nout begin\nout read\ngate end\nout done\neof");
+    let program = home.path("daemon");
+    fs::copy(DAEMON, &program).unwrap();
+    let mut window = home.spawn(home.program(&program));
+    window.start(&home);
+    let build = |site: Site| Site {
+        build: home::build_of(&program).unwrap(),
+        ..site
+    };
+    let site = build(Site::open(&mut window));
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
+    assert_eq!(phone.open(T).page.turns[0].end, None);
+    drop(window);
+
+    fs::rename(&program, home.path("old")).unwrap();
+    fs::copy(DAEMON, &program).unwrap();
+    until(WAIT, || {
+        home.program(&program).arg("rehearse").status().ok()
+    });
+    home.gate("end");
+    while phone.next().is_some() {}
+    home.went_on();
+    // Only a window can say where the port is in a test.
+    let site = build(Site::find(&mut home.window_of(&program)));
+    let token = pass.cookie.split_once('=').unwrap().1;
+    let pass = Pass {
+        cookie: format!("__Host-battlecruiser-{}={token}", site.port),
+        ..pass
+    };
+    assert!(site.talk(&pass).open(T).page.turns[0].end.is_some());
+    home.stop(true);
+}

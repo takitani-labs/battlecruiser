@@ -675,6 +675,22 @@ fn the_next_daemon_reads_what_is_over_and_leaves_alone_what_runs() {
 }
 
 #[test]
+fn a_new_build_waits_for_the_output_of_what_is_over() {
+    let mut c = one();
+    let id = call(&c).id;
+    c.ev(Event::Read(req(1)));
+    assert_eq!(reads(&c.ev(over(1, Status::Done))), [(id, FILE)]);
+    c.ev(end());
+    let newer = || Input::Newer("/next".into());
+    c.batch(c.now, vec![Input::Gone(1), Input::Gone(2), newer()])
+        .unwrap();
+    assert!(!c.stopping);
+    c.batch(c.now, vec![Input::Read(id, tail(0, "ok")), newer()])
+        .unwrap();
+    assert!(c.stopping);
+}
+
+#[test]
 fn a_stop_waits_for_the_output_but_not_for_ever() {
     for hangs in [false, true] {
         let mut c = one();

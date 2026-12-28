@@ -2,10 +2,12 @@ mod output;
 mod pictures;
 
 use crate::support::*;
+use crate::terminal::{Terminal, shells_in};
 use crate::{preparing, text};
 use bc_proto::*;
 use std::fs;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 
 mod past;
 
@@ -149,4 +151,87 @@ fn an_agent_that_ends_in_between_has_ended_in_the_next_daemon() {
     };
     assert_eq!(outcome, Outcome::Failed(exited));
     home.stop(true);
+}
+
+/// The agent begins the second turn by itself.
+const TWO_TURNS: &str = "in m1\nout begin\nout read\ngate end\nout done\ngate again\nout wake\nout done\n\
+                         in m2\nout begin\nout read\nout done\neof";
+
+/// A daemon at work whose program is another one by now, as after a build.
+fn replaced(with: impl FnOnce(&Home, &Path)) -> (Home, Window, PathBuf) {
+    let mut home = Home::new(TWO_TURNS);
+    let program = home.path("daemon");
+    fs::copy(DAEMON, &program).unwrap();
+    let mut w = home.spawn(shells_in(home.program(&program)));
+    w.start(&home);
+    fs::rename(&program, home.path("old")).unwrap();
+    with(&home, &program);
+    (home, w, program)
+}
+
+#[test]
+fn the_daemon_becomes_the_build_at_its_place_while_no_window_is_open() {
+    let (mut home, mut w, program) = replaced(|home, place| {
+        fs::copy(DAEMON, place).unwrap();
+        until(WAIT, || home.program(place).arg("rehearse").status().ok());
+    });
+    let agent = home.agent_pid("pid-a");
+    home.gate("end");
+    w.ended();
+    // Whoever has a window open loads it from there.
+    w.call(Call::Watch);
+    drop(w);
+    home.gate("again");
+    home.went_on();
+    let mut w = home.window_of(&program);
+    let t = w.open(T);
+    assert_eq!(t.page.turns.iter().filter(|t| t.end.is_some()).count(), 2);
+    w.call(send(2, 1));
+    assert_eq!(w.ended().page.turns.len(), 3);
+    assert!(!gone(agent));
+    let log = home.read("log");
+    assert_eq!(log.matches("Starting agent").count(), 1, "{log}");
+    assert_eq!(log.matches("Going on as").count(), 1, "{log}");
+    home.stop(true);
+}
+
+#[test]
+fn a_build_does_not_come_by_itself_when_it_should_not() {
+    // It does not work, it would upgrade the data, or something runs in a shell.
+    for (says, code, runs) in [("", 1, false), ("/state.v1.bak", 0, false), ("", 0, true)] {
+        let (mut home, w, _) = replaced(|home, place| {
+            let asked = home.path("asked");
+            let script = format!(
+                "#!/bin/sh\necho \"$1\" >> {}\nprintf '%s' '{says}'\nexit {code}\n",
+                asked.display()
+            );
+            fs::write(place, script).unwrap();
+            fs::set_permissions(place, fs::Permissions::from_mode(0o700)).unwrap();
+        });
+        let build = home::build_of(&home.path("old")).unwrap();
+        let mut terminal = Terminal::of(w);
+        if runs {
+            terminal.number("front", "sh -c 'echo front=$$; exec head -n1'");
+        }
+        drop(terminal);
+        for (gate, so_far) in [("end", "upgrades\n"), ("again", "upgrades\nupgrades\n")] {
+            home.gate(gate);
+            let asked = || fs::read_to_string(home.path("asked")).ok();
+            let asked = until(WAIT, || asked().filter(|a| a.len() >= so_far.len()));
+            assert_eq!(asked, so_far);
+        }
+        let hello = ClientMsg::Hello {
+            proto: PROTO,
+            build: "test".into(),
+        };
+        let welcome = ServerMsg::Welcome {
+            proto: PROTO,
+            build,
+        };
+        assert_eq!(home.greet(hello).message(), welcome);
+        let refused = || home.read("log").matches("can't take over: exit").count();
+        until(WAIT, || (refused() == 2 * code).then_some(()));
+        assert!(!home.read("log").contains("Going on as"));
+        home.stop(!runs);
+    }
 }

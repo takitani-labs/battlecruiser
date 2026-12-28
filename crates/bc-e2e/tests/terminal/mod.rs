@@ -37,7 +37,10 @@ fn started_with(agent: &str) -> (Home, Window) {
 
 /// A daemon whose shells are the same everywhere.
 pub fn with_shells(home: &Home) -> Command {
-    let mut cmd = home.command();
+    shells_in(home.command())
+}
+
+pub fn shells_in(mut cmd: Command) -> Command {
     cmd.env("SHELL", "/bin/sh")
         .env("PATH", "/usr/bin:/bin")
         .env("PS1", ">\n");
@@ -67,8 +70,12 @@ fn refused(home: &Home, message: ClientMsg) {
 
 impl Terminal {
     pub fn open(home: &Home) -> Self {
+        Self::of(home.window())
+    }
+
+    pub fn of(w: Window) -> Self {
         let mut terminal = Self {
-            w: home.window(),
+            w,
             screen: Screen::default(),
         };
         terminal.update(Do::Open(SIZE));

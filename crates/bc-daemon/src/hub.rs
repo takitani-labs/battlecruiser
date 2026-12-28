@@ -8,7 +8,7 @@ use crate::pictures::Pictures;
 use crate::socket::Peer;
 use crate::terminal::{Left, Terminals};
 use crate::worktree::Git;
-use crate::{agent, db, files, folders, phone, recent, sessions, sign_in, socket};
+use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_in, socket};
 use anyhow::Result;
 use bc_engine::Engine;
 use bc_proto::{
@@ -278,6 +278,7 @@ impl Hub {
                     Input::Hello(_, PROTO) => {}
                     Input::Hello(..)
                     | Input::Stop(..)
+                    | Input::Newer(..)
                     | Input::Call(_, Call::CloseThread { .. }) => {
                         core.shells = self.terminals.busy()
                     }
@@ -565,12 +566,16 @@ impl Hub {
                 });
             }
             Out::CheckBuild => {
-                let path = self.exe.clone();
-                let build = self.build.clone();
+                let (path, build) = (self.exe.clone(), self.build.clone());
                 self.blocking(move || {
-                    home::build_of(&path)
-                        .is_ok_and(|v| v != build)
-                        .then_some(Input::Stop(None, true))
+                    let other = home::build_of(&path).is_ok_and(|now| now != build);
+                    let agrees = || {
+                        handover::keeps_the_data(&path).unwrap_or_else(|error| {
+                            log!("{} can't take over: {error:#}", path.display());
+                            false
+                        })
+                    };
+                    (other && agrees()).then_some(Input::Newer(path))
                 });
             }
             Out::Stopping => {

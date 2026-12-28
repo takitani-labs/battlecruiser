@@ -1110,16 +1110,15 @@ fn turning_off_the_phone_ends_the_notifications_and_keeps_who_wants_them() {
 }
 
 #[test]
-fn an_alert_outlives_a_daemon_that_ends_for_a_new_build() {
+fn an_alert_outlives_a_daemon_that_ends() {
     let mut c = ready_for_both();
     assert!(away(&mut c, WINDOW_1, None).is_empty());
     c.ok(send(2, A));
     begin_turn(&mut c, T, 2);
     c.ev(text(1, "All done", Status::Done));
-    let out = c.ev(end());
-    assert!(out.iter().any(|o| matches!(o, Out::CheckBuild)));
+    c.ev(end());
     let at = c.now;
-    c.apply(Input::Stop(None, true));
+    c.apply(Input::Stop(Some(WINDOW_1), true));
     c.exit();
     assert!(c.finished() && c.kept().is_none());
     let Core { db, now, .. } = c;
