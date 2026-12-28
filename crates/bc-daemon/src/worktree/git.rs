@@ -105,8 +105,11 @@ impl Git {
             let mut read = |data: &[u8]| out.extend_from_slice(data);
             let (ok, why) = self.run(dir, args, writes, &mut read)?;
             tries += 1;
-            // Another git that adds a worktree writes this file, and is not done with it.
-            if ok || tries == 100 || !why.contains("/commondir: ") {
+            // Another git that adds a worktree is not done with the first file yet, or just removed the second.
+            let meets = ["/commondir: ", "/locked': "]
+                .iter()
+                .any(|file| why.contains(file));
+            if ok || tries == 100 || !meets {
                 return Ok(Said { ok, out, why });
             }
             thread::sleep(Duration::from_millis(10));

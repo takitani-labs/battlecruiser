@@ -105,14 +105,19 @@ fn why_it_failed_has_the_reason_and_not_only_what_did_not_work() {
 
 #[test]
 fn another_git_at_the_same_moment_is_waited_for() {
-    let (dir, git) = with(
-        "echo x >> tries\n[ $(wc -l < tries) = 3 ] && echo answer && exit\n\
-         echo half\necho 'fatal: failed to read .git/worktrees/x/commondir: Success' >&2\nexit 128",
-    );
-    assert_eq!(git.line(dir.path(), &[&"x"]).unwrap(), "answer");
-    // One that stays so is an error.
-    let error = git.work(dir.path(), &[&"x"]).unwrap_err();
-    assert!(error.starts_with("Git says: failed to read"), "{error}");
+    for says in [
+        "failed to read .git/worktrees/x/commondir: Success",
+        "failed to read '.git/worktrees/x/locked': No such file or directory",
+    ] {
+        let (dir, git) = with(&format!(
+            "echo x >> tries\n[ $(wc -l < tries) = 3 ] && echo answer && exit\n\
+             echo half\necho \"fatal: {says}\" >&2\nexit 128"
+        ));
+        assert_eq!(git.line(dir.path(), &[&"x"]).unwrap(), "answer", "{says}");
+        // One that stays so is an error.
+        let error = git.work(dir.path(), &[&"x"]).unwrap_err();
+        assert_eq!(error, format!("Git says: {says}."));
+    }
 }
 
 #[test]
