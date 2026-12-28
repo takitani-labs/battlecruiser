@@ -2,6 +2,29 @@ use super::*;
 use std::io::{BufRead as _, BufReader as StdReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream as StdStream};
 
+#[test]
+fn systemd_gets_the_chrome_directory_only_when_set() {
+    let exe = Path::new("/bin/battlecruiserd");
+    for (chrome, expected) in [
+        (None, None),
+        (Some(""), None),
+        (
+            Some("/my Chrome"),
+            Some("--setenv=BATTLECRUISER_CHROME=/my Chrome"),
+        ),
+    ] {
+        let command = systemd_command(exe, Path::new("/data"), chrome.map(OsString::from));
+        let args: Vec<_> = command.get_args().map(|s| s.to_str().unwrap()).collect();
+        assert!(args.contains(&"--setenv=BATTLECRUISER_HOME=/data"));
+        assert!(args.iter().any(|arg| arg.starts_with("--setenv=PATH=")));
+        assert!(args.ends_with(&["/bin/battlecruiserd", "serve"]));
+        let passed = args
+            .into_iter()
+            .find(|arg| arg.starts_with("--setenv=BATTLECRUISER_CHROME="));
+        assert_eq!(passed, expected);
+    }
+}
+
 /// Plays a daemon that makes way for no other, as before it could: it hangs up when somebody asks for that. `serve` gets
 /// all other connections.
 fn daemon(

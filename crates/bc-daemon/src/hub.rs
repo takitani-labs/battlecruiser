@@ -1,5 +1,6 @@
 use crate::SCRATCH;
 use crate::agent::End;
+use crate::browser::Browser;
 use crate::core::{Client, Control, Core, Homes, Input, Kept, Out, Token, error, past::News};
 use crate::handover::{Fd, HandOver};
 use crate::output::Outputs;
@@ -115,6 +116,7 @@ pub async fn serve(
         rt: Handle::current(),
         engines,
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
+        browser: Browser::new(dir, crate::browser::directory()),
         scratch: dir.join(SCRATCH),
         database: dir.join(crate::DATABASE),
         exe,
@@ -203,6 +205,7 @@ struct Hub {
     rt: Handle,
     engines: Engines,
     pictures: Arc<Pictures>,
+    browser: Browser,
     scratch: PathBuf,
     database: PathBuf,
     exe: PathBuf,
@@ -404,6 +407,14 @@ impl Hub {
                 });
                 self.sign_ins.insert(id, (stop, task));
             }
+            Out::LeaveBrowser => self.browser.leave(),
+            Out::Browser(token, wish) => {
+                let tx = self.tx.clone();
+                let answer = self.browser.call(wish);
+                self.rt.spawn(async move {
+                    let _ = tx.send(Input::Answer(token, answer.await).into()).await;
+                });
+            }
             Out::Sessions(token, accounts, taken, unused) => {
                 let engines = self.engines.clone();
                 self.answer(token, move || {
@@ -565,6 +576,7 @@ impl Hub {
         let known = agent::Known {
             engines: self.engines.clone(),
             pictures: self.pictures.clone(),
+            home: self.browser.home.clone(),
             in_use: self.homes.subscribe(),
         };
         let agent = run(known, commands, hub.clone());

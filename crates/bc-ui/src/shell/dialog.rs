@@ -1,4 +1,5 @@
 use super::add_project::AddProject;
+use super::browser_tabs::BrowserTabs;
 use super::closing::Refused;
 use super::folders::Finder;
 use super::phone::PhoneView;
@@ -44,6 +45,7 @@ pub(super) enum Dialog {
     Add(Entity<AddProject>, Subscription),
     Settings(Entity<Settings>, Subscription),
     Sessions(Entity<Sessions>, Subscription),
+    BrowserTabs(Entity<BrowserTabs>, Subscription),
     Rename {
         thread: ThreadId,
         field: Entity<InputState>,
@@ -80,6 +82,7 @@ impl Shell {
             Dialog::Projects(picker, _) => picker.update(cx, |picker, cx| picker.focus(window, cx)),
             Dialog::Settings(view, _) => view.update(cx, |v, cx| v.focus(window, cx)),
             Dialog::Add(add, _) => add.update(cx, |add, cx| add.focus(window, cx)),
+            Dialog::BrowserTabs(tabs, _) => tabs.update(cx, |tabs, cx| tabs.focus(window, cx)),
             Dialog::Sessions(sessions, _) => {
                 sessions.update(cx, |sessions, cx| sessions.focus(window, cx))
             }
@@ -278,6 +281,36 @@ impl Shell {
         self.present(Dialog::Sessions(sessions, sub), window, cx);
     }
 
+    pub(super) fn browser_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).has(Feature::BrowserTabs) {
+            cx.propagate();
+            return;
+        }
+        let pane = self.pane.read(cx);
+        if !pane.can_add_tabs() {
+            return;
+        }
+        let place = pane.showing();
+        let tabs = cx.new(|cx| BrowserTabs::new(self.store.clone(), window, cx));
+        let sub = cx.subscribe_in(&tabs, window, move |this, _, added, window, cx| {
+            let pane = this.pane.read(cx);
+            if pane.showing() != place || !pane.can_add_tabs() {
+                return;
+            }
+            if !added.marks.is_empty() {
+                this.pane
+                    .update(cx, |pane, cx| pane.write_tags(&added.marks, window, cx));
+            }
+            if added.done {
+                this.dismiss(window, cx);
+                this.overlay = false;
+                this.uncover(window, cx);
+                this.focus_main(window, cx);
+            }
+        });
+        self.present(Dialog::BrowserTabs(tabs, sub), window, cx);
+    }
+
     pub(super) fn keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.present(Dialog::Keys(ScrollHandle::new()), window, cx);
     }
@@ -370,6 +403,10 @@ impl Shell {
             Dialog::Add(add, _sub) => (
                 640.,
                 titled("bc/folder-plus.svg", "Add project", cx).child(add.clone()),
+            ),
+            Dialog::BrowserTabs(tabs, _sub) => (
+                sessions::WIDTH,
+                titled("bc/browser-tabs.svg", "Chrome tabs", cx).child(tabs.clone()),
             ),
             Dialog::Sessions(sessions, _sub) => (
                 sessions::WIDTH,
@@ -487,9 +524,10 @@ impl Shell {
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
         let top = match layer.content {
             Dialog::Projects(..) => Some((window.viewport_size().height / 8.).min(px(160.))),
-            Dialog::Add(..) | Dialog::Settings(..) | Dialog::Sessions(..) => {
-                Some(titled_top(window))
-            }
+            Dialog::Add(..)
+            | Dialog::Settings(..)
+            | Dialog::Sessions(..)
+            | Dialog::BrowserTabs(..) => Some(titled_top(window)),
             Dialog::Phone(..) => Some(super::phone::top(window)),
             _ => None,
         };

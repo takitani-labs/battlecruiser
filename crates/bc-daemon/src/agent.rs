@@ -35,6 +35,7 @@ const MAX_LINE: usize = 80 * 1024 * 1024;
 /// What there is for every agent.
 pub struct Known {
     pub engines: Engines,
+    pub home: PathBuf,
     pub pictures: Arc<Pictures>,
     pub in_use: InUse,
 }
@@ -217,19 +218,33 @@ async fn tell(
     mut protocol: Box<dyn Protocol>,
     what: Control,
     pictures: &Arc<Pictures>,
+    home: &Path,
     mut cx: Cx,
 ) -> (Box<dyn Protocol>, Cx) {
     match what {
         Control::Command(command) => protocol.command(command, &mut cx),
         Control::Message { request, prompt } => {
-            let has_pictures = !prompt.pictures.is_empty();
+            let tabs = bc_proto::tab_marks(&prompt.text).next().is_some();
+            let blocking = tabs || !prompt.pictures.is_empty();
+            let home = tabs.then(|| home.to_owned());
             let pictures = pictures.clone();
             let send = move || {
+                let text = if let Some(home) = home {
+                    match crate::browser::expand(&home, prompt.text) {
+                        Ok(text) => text,
+                        Err(_) => {
+                            cx.events.push(Event::Unread(request));
+                            return (protocol, cx);
+                        }
+                    }
+                } else {
+                    prompt.text
+                };
                 match pictures.images(&prompt.pictures) {
                     Ok(pictures) => protocol.command(
                         Command::Message {
                             request,
-                            text: prompt.text,
+                            text,
                             pictures,
                         },
                         &mut cx,
@@ -241,7 +256,7 @@ async fn tell(
                 }
                 (protocol, cx)
             };
-            if !has_pictures {
+            if !blocking {
                 return send();
             }
             let sent = tokio::task::spawn_blocking(send).await;
@@ -595,7 +610,7 @@ async fn supervise(
     let mut deadline = Instant::now();
     let mut leaves = pending.contains(&Control::Leave);
     for what in pending {
-        (protocol, cx) = tell(protocol, what, pictures, cx).await;
+        (protocol, cx) = tell(protocol, what, pictures, &known.home, cx).await;
     }
     let left = loop {
         for line in cx.lines.drain(..) {
@@ -641,7 +656,7 @@ async fn supervise(
                 Some(what @ (Control::Command(_) | Control::Message { .. }))
                     if stage == Stage::Running =>
                 {
-                    (protocol, cx) = tell(protocol, what, pictures, cx).await;
+                    (protocol, cx) = tell(protocol, what, pictures, &known.home, cx).await;
                 }
                 Some(Control::Leave) if stage == Stage::Running => {
                     cx.events.extend(outside.settle().await);
@@ -781,7 +796,7 @@ async fn encoding_a_picture_line_runs_off_the_socket_thread() {
         },
     };
     let protocol = Box::new(Check(thread::current().id()));
-    let (_, cx) = tell(protocol, what, &store, Cx::default()).await;
+    let (_, cx) = tell(protocol, what, &store, home.path(), Cx::default()).await;
     assert_eq!(cx.lines, ["encoded"]);
 }
 

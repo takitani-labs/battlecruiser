@@ -8,9 +8,18 @@ pub enum Feature {
     Pictures,
     /// The threads on a phone.
     Phone,
+    /// Pages of Chrome in a message. Without it the marks of saved pages still count.
+    BrowserTabs,
+    /// Tabs of private and guest windows stay out of the list. The only one that shows more when it is off.
+    HidePrivateTabs,
 }
 
 impl Feature {
     /// In the order of the settings.
-    pub const ALL: &[Self] = &[Self::Pictures, Self::Phone];
+    pub const ALL: &[Self] = &[
+        Self::Pictures,
+        Self::Phone,
+        Self::BrowserTabs,
+        Self::HidePrivateTabs,
+    ];
 }

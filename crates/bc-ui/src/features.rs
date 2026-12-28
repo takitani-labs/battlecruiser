@@ -4,6 +4,7 @@ use bc_proto::Feature;
 pub struct About {
     pub name: &'static str,
     pub icon: &'static str,
+    /// Empty without one.
     pub key: &'static str,
     pub text: &'static str,
 }
@@ -21,6 +22,18 @@ pub const fn about(feature: Feature) -> About {
             icon: "bc/phone.svg",
             key: "Ctrl+Shift+P",
             text: "Threads on your phone, over Tailscale. Turning it off closes the way in and keeps the paired phones.",
+        },
+        Feature::BrowserTabs => About {
+            name: "Chrome tabs",
+            icon: "bc/browser-tabs.svg",
+            key: "Ctrl+Shift+I",
+            text: "Pages that are open in Chrome as part of a message. Turning it off ends the connection to Chrome and keeps the saved pages.",
+        },
+        Feature::HidePrivateTabs => About {
+            name: "Hide private tabs",
+            icon: "icons/eye-off.svg",
+            key: "",
+            text: "The list of Chrome tabs leaves out those of private and guest windows.",
         },
     }
 }

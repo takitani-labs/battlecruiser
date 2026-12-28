@@ -20,10 +20,78 @@ impl Prompt {
         self.text.trim().is_empty() && self.pictures.is_empty()
     }
 
-    /// The text without its tags, for where the pictures are not beside it.
+    /// The person's words and the titles of tabs, without picture tags.
     pub fn words(&self) -> String {
-        retag(&self.text, &vec![None; self.pictures.len()])
+        let mut words = String::new();
+        let mut at = 0;
+        for (range, _, title) in tab_marks(&self.text) {
+            words.push_str(&self.text[at..range.start]);
+            words.push_str(title);
+            at = range.end;
+        }
+        words.push_str(&self.text[at..]);
+        retag(&words, &vec![None; self.pictures.len()])
     }
+}
+
+const TAB: &str = "[Tab #";
+
+/// A host without credentials or port. Some of Chrome's addresses have none.
+pub fn host(address: &str) -> Option<&str> {
+    let authority = address.split_once("://")?.1.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    let host = if host.starts_with('[') {
+        &host[..=host.find(']')?]
+    } else {
+        host.split(':').next()?
+    };
+    (!host.is_empty()).then_some(host)
+}
+
+/// The heading of the copy on disk.
+pub fn tab_title(title: &str, address: &str) -> String {
+    let line = |s: &str| {
+        s.split(|c: char| c.is_whitespace() || c.is_control())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let title = line(title);
+    if title.is_empty() {
+        line(host(address).unwrap_or(address))
+    } else {
+        title
+    }
+}
+
+/// A mark stands for the same copy wherever it is pasted.
+pub fn tab_mark(number: u64, title: &str, address: &str, selection: bool) -> String {
+    let title = tab_title(title, address)
+        .replace('[', "(")
+        .replace(']', ")");
+    let mut chars = title.chars();
+    let mut short: String = chars.by_ref().take(40).collect();
+    if chars.next().is_some() {
+        short.push('…');
+    }
+    let part = if selection { " (selection)" } else { "" };
+    format!("{TAB}{number} {short}{part}]")
+}
+
+/// The byte range, number and displayed title of each mark.
+pub fn tab_marks(text: &str) -> impl Iterator<Item = (Range<usize>, u64, &str)> {
+    text.match_indices(TAB).filter_map(|(start, _)| {
+        let rest = &text[start + TAB.len()..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let number = rest[..digits].parse().ok()?;
+        let rest = rest[digits..].strip_prefix(' ')?;
+        let end = rest.find(['[', ']', '\n', '\r'])?;
+        (end > 0 && rest.as_bytes()[end] == b']').then_some((
+            start..text.len() - rest.len() + end + 1,
+            number,
+            &rest[..end],
+        ))
+    })
 }
 
 const TAG: &str = "[Image #";

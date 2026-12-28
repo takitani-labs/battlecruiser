@@ -473,7 +473,7 @@ fn continuation(session: &Session, folder: &str) -> String {
     format!("continues {what} with {} in {folder}", session.agent)
 }
 
-fn failure(error: CallFailed) -> String {
+pub(super) fn failure(error: CallFailed) -> String {
     match error {
         CallFailed::Refused(error) => error.message,
         CallFailed::Offline | CallFailed::Unanswered => "Can't reach the daemon. Try again.".into(),

@@ -61,3 +61,35 @@ fn a_restart_keeps_the_choices_even_for_a_feature_this_build_does_not_know() {
             .unwrap();
     assert_eq!(names, [r#""later""#]);
 }
+
+#[test]
+fn without_the_tabs_nobody_asks_chrome() {
+    let mut c = fresh();
+    let calls = [Call::Tabs, Call::KeepTab { id: "tab".into() }];
+    for on in [true, false, true] {
+        for call in calls.clone() {
+            let out = c.call_as(1, call.clone());
+            if on {
+                assert!(matches!(&out[..], [Out::Browser(Token(1, 1), _)]));
+            } else {
+                assert_eq!(reply(out, 1).unwrap_err().code, ErrorCode::Denied);
+            }
+        }
+        let out = c.call_as(1, switch(BrowserTabs, !on));
+        let leaves = out.iter().filter(|o| matches!(o, Out::LeaveBrowser));
+        assert_eq!(leaves.count(), usize::from(on));
+    }
+}
+
+#[test]
+fn private_tabs_are_hidden_until_the_person_shows_them() {
+    let mut c = fresh();
+    for shown in [false, true, false] {
+        let out = c.call_as(1, Call::Tabs);
+        let [Out::Browser(_, Wish::Tabs { private })] = &out[..] else {
+            panic!()
+        };
+        assert_eq!(*private, shown);
+        c.ok(switch(HidePrivateTabs, shown));
+    }
+}

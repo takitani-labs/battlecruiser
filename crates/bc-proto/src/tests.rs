@@ -317,7 +317,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 15);
+    assert_eq!(PROTO, 16);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -448,4 +448,94 @@ fn what_only_looks_like_a_tag_is_text() {
     let start = std::time::Instant::now();
     assert_eq!(tags(&"[Image #".repeat(60_000)).count(), 0);
     assert!(start.elapsed().as_secs() < 1);
+}
+
+#[test]
+fn tabs_on_the_wire() {
+    for call in [Call::Tabs, Call::KeepTab { id: "a".into() }] {
+        assert_eq!(
+            serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
+            call
+        );
+    }
+    for reply in [
+        Reply::Tabs {
+            list: vec![BrowserTab {
+                id: "a".into(),
+                title: "Olá".into(),
+                address: "https://a".into(),
+            }],
+            unsure: 1,
+        },
+        Reply::Tab("[Tab #12 Olá]".into()),
+    ] {
+        assert_eq!(
+            serde_json::from_slice::<Reply>(&encode(&reply)).unwrap(),
+            reply
+        );
+    }
+}
+
+#[test]
+fn a_tab_mark_fits_on_one_line() {
+    assert_eq!(
+        tab_mark(12, " \t [Olá]\0\u{7}\n  ok ", "", true),
+        "[Tab #12 (Olá) ok (selection)]"
+    );
+    let title = "🦀".repeat(40);
+    assert_eq!(tab_mark(1, &title, "", false), format!("[Tab #1 {title}]"));
+    assert_eq!(
+        tab_mark(2, &format!("{title}é"), "", false),
+        format!("[Tab #2 {title}…]")
+    );
+    assert_eq!(tab_mark(3, "", "https://a:8080/b", false), "[Tab #3 a]");
+    assert_eq!(
+        tab_mark(4, "\n ", "about:blank", false),
+        "[Tab #4 about:blank]"
+    );
+}
+
+#[test]
+fn only_complete_marks_count() {
+    let text = "ú [Tab #12 Olá][Tab #2 b (selection)]!";
+    let found: Vec<_> = tab_marks(text)
+        .map(|(range, n, t)| (&text[range], n, t))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("[Tab #12 Olá]", 12, "Olá"),
+            ("[Tab #2 b (selection)]", 2, "b (selection)")
+        ]
+    );
+    for s in [
+        "[Tab #1]",
+        "[Tab #1 ]",
+        "[Tab # a]",
+        "[Tab #+1 b]",
+        "[Tab #1a b]",
+        "[Tab #1 a[b]",
+        "[Tab #1 a\nb]",
+        "[Tab #1 a\rb]",
+        "[Tab #1 a",
+        "[Tab #18446744073709551616 a]",
+    ] {
+        assert_eq!(tab_marks(s).count(), 0, "{s}");
+    }
+}
+
+#[test]
+fn words_keep_tab_titles_and_drop_picture_tags() {
+    let mut prompt = Prompt::from("[Tab #12 Weekly report] what changed?");
+    assert_eq!(prompt.words(), "Weekly report what changed?");
+    prompt.pictures.push(Picture {
+        id: PictureId([0; 32]),
+        width: 1,
+        height: 1,
+        bytes: 1,
+    });
+    prompt.text = "[Image #1] question".into();
+    assert_eq!(prompt.words(), "question");
+    prompt.text = "[Tab #3 a] [Image #1] [Tab #1 b]".into();
+    assert_eq!(prompt.words(), "a b");
 }

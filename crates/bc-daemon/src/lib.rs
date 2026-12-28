@@ -7,6 +7,7 @@ macro_rules! log {
 }
 
 mod agent;
+mod browser;
 mod core;
 mod db;
 mod files;

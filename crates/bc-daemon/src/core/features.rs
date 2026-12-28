@@ -18,10 +18,14 @@ impl Core {
 
     fn turn_off(&mut self, feature: Feature) -> Sql<()> {
         match feature {
-            Feature::Pictures => Ok(()),
+            Feature::Pictures | Feature::HidePrivateTabs => Ok(()),
             Feature::Phone => {
                 self.allow_phones(false)?;
                 self.tell_of_phones()
+            }
+            Feature::BrowserTabs => {
+                self.out.push(Out::LeaveBrowser);
+                Ok(())
             }
         }
     }

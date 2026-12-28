@@ -160,3 +160,29 @@ fn every_tag_and_every_address_of_a_long_text_is_found_at_once() {
     assert!(found.is_sorted_by_key(|(r, _)| r.start));
     assert!((crate::clock::worked() - start).as_millis() < 500);
 }
+
+#[test]
+fn a_tab_is_one_link_even_when_its_title_names_other_things() {
+    let text = "see [Tab #12 https://a.org/plan.md] [Image #1] and [Tab #4 b.md] then c.md";
+    let found: Vec<_> = all(text, 1)
+        .into_iter()
+        .map(|(r, l)| (&text[r], l))
+        .collect();
+    let file = |number| {
+        Link::File(
+            home::tab(&home::home().unwrap(), number)
+                .to_string_lossy()
+                .into_owned()
+                .into(),
+        )
+    };
+    assert_eq!(
+        found,
+        [
+            ("[Tab #12 https://a.org/plan.md]", file(12)),
+            ("[Image #1]", Link::Picture(0)),
+            ("[Tab #4 b.md]", file(4)),
+            ("c.md", Link::File("c.md".into()))
+        ]
+    );
+}

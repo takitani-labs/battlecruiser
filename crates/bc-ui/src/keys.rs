@@ -16,6 +16,8 @@ actions!(
         NewThreadIn,
         AddProject,
         ContinueSession,
+        ShowBrowserTabs,
+        TickTab,
         FilterThreads,
         /// In the conversation, or in what the panel has open.
         Find,
@@ -147,6 +149,7 @@ pub(crate) mod context {
     pub const FEATURES: &str = "Features";
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
+    pub const BROWSER_TABS: &str = "BrowserTabs";
     pub const SESSIONS: &str = "Sessions";
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
@@ -264,6 +267,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-n", NewThreadIn, always),
         KeyBinding::new("ctrl-o", AddProject, global),
         KeyBinding::new("ctrl-shift-o", ContinueSession, always),
+        KeyBinding::new("ctrl-shift-i", ShowBrowserTabs, always),
         KeyBinding::new("ctrl-k", FilterThreads, global),
         KeyBinding::new("ctrl-b", ToggleSidebar, global),
         KeyBinding::new("ctrl-tab", NextThread, always),
@@ -448,6 +452,7 @@ pub fn bind(cx: &mut App) {
         context::ADD_PROJECT,
         context::ACCOUNTS,
         context::SESSIONS,
+        context::BROWSER_TABS,
     ] {
         let field = field(around);
         cx.bind_keys([
@@ -459,6 +464,11 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("escape", Back, Some(&field)),
         ]);
     }
+    cx.bind_keys([KeyBinding::new(
+        "tab",
+        TickTab,
+        Some(&field(context::BROWSER_TABS)),
+    )]);
     for around in [context::SIDEBAR, &panel] {
         let field = field(around);
         cx.bind_keys([
@@ -546,6 +556,21 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Esc twice", "Clear it. Ctrl+Z brings it back"),
                 ("Esc", "Stop when empty"),
                 ("Ctrl+.", "Stop the turn"),
+            ],
+        },
+        Group {
+            title: "Chrome tabs",
+            of: Some(Feature::BrowserTabs),
+            keys: &[
+                (
+                    crate::features::about(Feature::BrowserTabs).key,
+                    "Add Chrome tabs",
+                ),
+                ("Up, Down", "Previous or next row"),
+                ("PageUp, PageDown", "Move one page"),
+                ("Tab", "Tick or untick and move down"),
+                ("Enter", "Add the ticked tabs or this row"),
+                ("Esc", "Close without adding"),
             ],
         },
         Group {

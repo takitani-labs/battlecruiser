@@ -499,6 +499,8 @@ fn a_phone_sees_the_call_of_a_subagent_and_not_what_was_done_in_it() {
     let session = "old".to_owned();
     for call in [
         Call::Changes { thread },
+        Call::Tabs,
+        Call::KeepTab { id: "tab".into() },
         Call::Sessions,
         Call::Continue {
             engine: "test".into(),

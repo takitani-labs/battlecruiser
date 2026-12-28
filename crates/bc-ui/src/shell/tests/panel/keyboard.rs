@@ -414,3 +414,36 @@ fn a_key_without_a_thread_opens_nothing_later(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), Some(Showing::Thread(ONE)));
     assert_eq!(app.tab(cx), None);
 }
+
+#[gpui::test]
+fn adding_a_tab_from_a_terminal_returns_to_the_composer(cx: &mut TestAppContext) {
+    for width in [WIDE, TILED] {
+        let (app, log, cx) = open(cx, width);
+        key(cx, &format!("{CONSOLE} ctrl-shift-i"));
+        focused(cx, context::BROWSER_TABS);
+        assert!(log.take().is_empty());
+        let (id, call) = app.call();
+        assert_eq!(call, Call::Tabs);
+        app.reply(
+            id,
+            Reply::Tabs {
+                list: vec![bc_proto::BrowserTab {
+                    id: "page".into(),
+                    title: "News".into(),
+                    address: "https://site/".into(),
+                }],
+                unsure: 0,
+            },
+            cx,
+        );
+        key(cx, "enter");
+        let (id, call) = app.call();
+        assert_eq!(call, Call::KeepTab { id: "page".into() });
+        app.reply(id, Reply::Tab("[Tab #1 News]".into()), cx);
+        focused(cx, context::COMPOSER);
+        assert_eq!(
+            app.shell.read_with(cx, |s, cx| s.pane.read(cx).text(cx)),
+            "[Tab #1 News] "
+        );
+    }
+}

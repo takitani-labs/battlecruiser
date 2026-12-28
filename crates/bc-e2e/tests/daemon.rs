@@ -1,5 +1,6 @@
 #![cfg(test)]
 mod acp;
+mod browser;
 mod budgets;
 mod claude;
 mod codex;

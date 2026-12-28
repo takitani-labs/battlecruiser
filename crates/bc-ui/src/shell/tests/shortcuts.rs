@@ -43,6 +43,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Find words, but not from a shell", &Find);
     check("Next match", &Down);
     check("Previous match", &Up);
+    check("Add Chrome tabs", &ShowBrowserTabs);
+    check("Tick or untick and move down", &TickTab);
     check("Choose an account", &PickAccount);
     check("Choose a model", &PickModel);
     check("Choose effort", &PickEffort);
