@@ -23,6 +23,8 @@ fn only_the_agent_gets_the_page() {
     );
     window.request(Call::Tabs);
     let (stream, _) = until(WAIT, || listener.accept().ok());
+    // On a Mac it takes this from the listener.
+    stream.set_nonblocking(false).unwrap();
     stream.set_read_timeout(Some(WAIT)).unwrap();
     let mut chrome = tungstenite::accept(stream).unwrap();
     let mut reply = |method: &str, result: Value| {
@@ -143,7 +145,7 @@ fn an_unreadable_copy_leaves_the_message_unsent() {
     window.start(&home);
     window.ended();
     fs::create_dir_all(home.path("state/tabs/9.md")).unwrap();
-    let prompt = Prompt::from("[Tab #9 private]");
+    let prompt = Prompt::from("[Tab #9 secret]");
     window.call(Call::Send {
         request: RequestId::from_u128(2),
         thread: T,
@@ -156,7 +158,7 @@ fn an_unreadable_copy_leaves_the_message_unsent() {
     assert_eq!(t.live.pending[0].prompt, prompt);
     home.stop(true);
     let log = home.read("log");
-    assert!(log.contains("tab #9") && !log.contains("private"));
+    assert!(log.contains("tab #9") && !log.contains("secret"));
 }
 
 #[test]

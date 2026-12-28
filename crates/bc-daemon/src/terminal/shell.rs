@@ -8,9 +8,7 @@ use rustix::io::ioctl_fionbio;
 use rustix::process::test_kill_process_group;
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process, kill_process_group, setsid};
 use rustix::pty::ptsname;
-use rustix::termios::{
-    InputModes, OptionalActions, Winsize, tcgetattr, tcgetpgrp, tcsetattr, tcsetwinsize,
-};
+use rustix::termios::{InputModes, OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
@@ -114,7 +112,7 @@ pub fn is_busy(pty: &File, connected: &[(Pid, Place)]) -> bool {
 
 /// Whether something is in front of the shell. That costs next to nothing to know.
 pub fn has_program(pty: &File) -> bool {
-    let (shell, front) = (system::shell_of(pty), tcgetpgrp(pty).ok());
+    let (shell, front) = (system::shell_of(pty), system::front_of(pty));
     shell.is_some() && front.is_some() && shell != front
 }
 
@@ -204,7 +202,7 @@ impl Shell {
             mut process,
             inside,
         } = self;
-        let mut front = tcgetpgrp(&pty).ok();
+        let mut front = system::front_of(&pty);
         drop((pty, inside));
         let until = Instant::now() + GRACE;
         loop {

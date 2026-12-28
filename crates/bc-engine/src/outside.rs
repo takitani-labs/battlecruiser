@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn a_running_program_tells_its_words_variables_and_files() {
         let home = tempfile::tempdir().unwrap();
-        let file = home.path().join("open");
+        let file = home.path().canonicalize().unwrap().join("open");
         let mut child = Command::new("sleep")
             .arg("60")
             .env("AT", "/here")
@@ -177,7 +177,13 @@ mod tests {
             std::thread::yield_now();
         };
         assert_eq!(program.args(), ["60"]);
-        assert_eq!(program.var("AT"), Some("/here".into()));
+        // A Mac tells nobody the variables of its own programs.
+        if cfg!(target_os = "linux") {
+            assert_eq!(program.var("AT"), Some("/here".into()));
+        }
+        let own = system::vars(std::process::id() as i32);
+        let path = std::env::var_os("PATH").unwrap();
+        assert!(own.contains(&("PATH".into(), path)));
         assert_eq!((program.var("NOTHING"), program.var("NONE")), (None, None));
         assert!(program.files().contains(&file));
         assert_eq!(program.cwd(), std::env::current_dir().ok());

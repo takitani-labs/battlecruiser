@@ -182,9 +182,14 @@ impl Session {
                     self.input.drain(..wrote?);
                     self.input.shrink_to(READ);
                 }
-                n = pty.async_io(Interest::READABLE, |pty| read(pty, &mut buf)) => {
-                    self.show(&buf[..n?]);
-                }
+                n = pty.async_io(Interest::READABLE, |pty| read(pty, &mut buf)) => match n {
+                    // A Mac closes the terminal of a shell that ends, an instant before the shell is gone.
+                    Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                        let _ = tokio::time::timeout(shell::GRACE, shell.process.wait()).await;
+                        self.ended = true;
+                    }
+                    n => self.show(&buf[..n?]),
+                },
                 _ = tokio::time::sleep_until(wake.unwrap_or_else(Instant::now).into()), if wake.is_some() => {
                     if self.emulator.held_until().is_some_and(|until| until <= Instant::now()) {
                         self.release();

@@ -1,6 +1,6 @@
 //! A session file of Claude Code next to the stream of the same conversation: both have to make the same thread.
 
-use super::{Mode, replay};
+use super::{Mode, recorded, replay};
 use bc_engine::{Engine, Event, Key, NewPart};
 use bc_engine_claude::Claude;
 use bc_proto::{Content, Millis, Notice, Outcome, RequestId, Status, ToolKind};
@@ -96,7 +96,7 @@ impl Thread {
 
 fn live(name: &str) -> Thread {
     let mut sent = HashMap::<RequestId, (String, usize)>::new();
-    let recording = fs::read_to_string(format!("tests/fixtures/past/{name}.ndjson")).unwrap();
+    let recording = recorded(&format!("past/{name}.ndjson"));
     for line in recording.lines() {
         let record: Value = serde_json::from_str(line).unwrap();
         let input = &record["in"];
@@ -177,8 +177,7 @@ fn before_the_end(mut told: Vec<(Millis, Event)>) -> Vec<(Millis, Event)> {
 }
 
 fn file(name: &str) -> Vec<u8> {
-    let file = fs::read_to_string(format!("tests/fixtures/past/{name}.jsonl")).unwrap();
-    file.into_bytes()
+    recorded(&format!("past/{name}.jsonl")).into_bytes()
 }
 
 fn pairs() -> Vec<String> {

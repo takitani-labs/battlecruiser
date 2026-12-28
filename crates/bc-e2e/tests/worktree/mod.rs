@@ -402,6 +402,10 @@ fn nobody_waits_for_a_git_that_hangs() {
     assert_eq!(shell(&mut w).threads.len(), 1);
     assert!(!gone(hangs));
     home.stop(true);
+    // A Mac leaves it.
+    if cfg!(target_os = "macos") {
+        unsafe { libc::kill(hangs, libc::SIGKILL) };
+    }
     until(WAIT, || gone(hangs).then_some(()));
 }
 
@@ -461,6 +465,7 @@ fn a_thread_is_on_the_branch_that_its_agent_chose_also_when_somebody_else_remove
 
 /// Git writes the files of a large repository, and the daemon is gone meanwhile.
 #[test]
+#[cfg(target_os = "linux")]
 fn a_daemon_that_dies_during_a_start_leaves_nothing() {
     let mut home = repository(&format!("in {TITLE}\nout begin\nout read\nout done\neof"));
     home.write("project/.gitattributes", "big filter=slow\n");

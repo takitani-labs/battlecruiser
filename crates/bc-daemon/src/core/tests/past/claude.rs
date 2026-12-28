@@ -163,8 +163,10 @@ fn an_old_conversation_is_the_thread_that_it_would_have_been() {
         if path.extension().is_none_or(|ext| ext != "jsonl") || name == "pictures" {
             continue;
         }
-        let old = old(&fs::read(&path).unwrap());
-        let live = live(&fs::read_to_string(path.with_extension("ndjson")).unwrap());
+        let old = old(subagents::claude::as_here(&fs::read_to_string(&path).unwrap()).as_bytes());
+        let live = live(&subagents::claude::as_here(
+            &fs::read_to_string(path.with_extension("ndjson")).unwrap(),
+        ));
         assert_eq!(old.turns, live.turns, "{name}");
         for (old, live) in old.items.iter().zip(&live.items) {
             assert_eq!(old, live, "{name}");

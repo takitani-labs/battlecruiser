@@ -2,7 +2,7 @@ use super::Mount;
 use rustix::fs::{self, MemfdFlags, inotify, memfd_create};
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, unlockpt};
-use rustix::termios::tcgetsid;
+use rustix::termios::{tcgetpgrp, tcgetsid};
 use std::fs::File;
 use std::io;
 use std::net::IpAddr;
@@ -64,6 +64,11 @@ pub fn terminal() -> io::Result<(OwnedFd, OwnedFd)> {
 /// The process that the terminal belongs to.
 pub fn shell_of(pty: impl AsFd) -> Option<Pid> {
     tcgetsid(pty).ok()
+}
+
+/// The programs in front, as one group.
+pub fn front_of(pty: impl AsFd) -> Option<Pid> {
+    tcgetpgrp(pty).ok()
 }
 
 pub fn mounts() -> Vec<Mount> {
@@ -176,6 +181,17 @@ impl Watch {
         while rustix::io::read(self.events.get_ref(), &mut events).is_ok_and(|n| n > 0) {}
         ready.clear_ready();
     }
+}
+
+/// Where Chrome keeps its data unless told otherwise.
+pub fn chrome() -> Option<PathBuf> {
+    let set = |name| {
+        std::env::var_os(name)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    };
+    let config = set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config")))?;
+    Some(config.join("google-chrome"))
 }
 
 /// Of these file systems another machine can hold the files, and says nothing: NFS, SMB, CIFS, SMB 2, FUSE, 9P, Ceph, AFS.

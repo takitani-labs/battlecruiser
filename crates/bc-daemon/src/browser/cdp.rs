@@ -28,15 +28,10 @@ struct Command {
 }
 
 pub fn directory() -> Option<PathBuf> {
-    let set = |name| {
-        std::env::var_os(name)
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-    };
-    set(bc_proto::home::CHROME_VAR).or_else(|| {
-        let config = set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config")))?;
-        Some(config.join("google-chrome"))
-    })
+    std::env::var_os(bc_proto::home::CHROME_VAR)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(crate::system::chrome)
 }
 
 pub async fn connect(dir: Option<PathBuf>) -> Answer<Connection> {

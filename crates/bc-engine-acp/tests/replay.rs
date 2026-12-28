@@ -212,7 +212,8 @@ fn an_odd_value_in_any_place_breaks_no_rule() {
         let records: Vec<_> = records.map(Result::unwrap).collect();
         for _ in 0..20 {
             println!("{name}");
-            let mut wire = common::wire(&records[0]["open"]);
+            // A Mac asks the network for each path in /home, and this looks for thousands.
+            let mut wire = common::wire_of(&records[0]["open"], "/nobody");
             let mut rules = Rules::default();
             let mut cx = Cx::default();
             wire.open(&mut cx);

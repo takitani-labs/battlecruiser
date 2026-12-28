@@ -1,10 +1,12 @@
 use super::*;
-use bc_proto::ChangeKind::{self, *};
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 
+// The disk of a Mac takes only names in Unicode.
 #[test]
+#[cfg(target_os = "linux")]
 fn a_name_can_be_any_bytes() {
+    use bc_proto::ChangeKind::{self, *};
+    use std::os::unix::ffi::OsStringExt as _;
+
     let repo = Repo::new();
     let odd: [&[u8]; 5] = [
         b"caf\xe8",
@@ -14,7 +16,7 @@ fn a_name_can_be_any_bytes() {
         b"?\x01",
     ];
     for name in odd {
-        repo.write(OsString::from_vec(name.into()), name);
+        repo.write(std::ffi::OsString::from_vec(name.into()), name);
     }
     let look = repo.look();
     let check = |kind: ChangeKind, first: &str| {
@@ -36,7 +38,10 @@ fn a_name_can_be_any_bytes() {
     repo.commit("odd");
     assert_eq!(look.rows(), [""; 0]);
     for name in odd {
-        repo.write(OsString::from_vec(name.into()), [b"first\n", name].concat());
+        repo.write(
+            std::ffi::OsString::from_vec(name.into()),
+            [b"first\n", name].concat(),
+        );
     }
     check(Changed, "+first\n ");
 }

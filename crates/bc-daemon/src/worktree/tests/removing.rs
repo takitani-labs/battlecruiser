@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::ffi::OsStrExt;
 
 /// Commits all there is in the worktree.
 fn commit(repo: &Repo, path: &Path) {
@@ -454,7 +453,10 @@ fn a_branch_with_a_name_like_an_option_comes_back() {
 
 /// Git takes any bytes for the name of a branch.
 #[test]
+#[cfg(target_os = "linux")]
 fn a_branch_whose_name_cannot_be_stored_says_so() {
+    use std::os::unix::ffi::OsStrExt as _;
+
     let repo = Repo::new();
     let worktree = repo.made("x");
     let path = Path::new(&worktree.path);

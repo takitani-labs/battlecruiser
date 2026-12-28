@@ -24,6 +24,24 @@ fn fixtures() -> Vec<String> {
     files
 }
 
+/// The recordings are of another person than the one who runs the tests.
+const THEIRS: &str = "/tmp/claude-1000/";
+
+/// Where Claude writes for the one who runs them.
+fn root() -> String {
+    let folder = match cfg!(target_os = "macos") {
+        true => "/private/tmp",
+        false => "/tmp",
+    };
+    format!("{folder}/claude-{}/", bc_engine::system::uid())
+}
+
+/// As if it had been recorded here.
+fn recorded(file: &str) -> String {
+    let recording = fs::read_to_string(format!("tests/fixtures/{file}")).unwrap();
+    recording.replace(THEIRS, &root())
+}
+
 #[derive(Default, PartialEq, Debug)]
 struct Step {
     frame: Value,
@@ -39,7 +57,7 @@ enum Mode {
 }
 
 fn replay(name: &str, mode: Mode) -> Vec<Step> {
-    let recording = fs::read_to_string(format!("tests/fixtures/{name}.ndjson")).unwrap();
+    let recording = recorded(&format!("{name}.ndjson"));
     let mut wire = common::wire();
     let mut ids = HashMap::new();
     let mut steps = Vec::new();

@@ -116,6 +116,7 @@ impl Home {
     }
 
     /// What runs in the place of systemd.
+    #[cfg(target_os = "linux")]
     fn systemd_run(&self, script: &str) {
         let bin = self.folder.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -438,7 +439,7 @@ fn a_program_gets_the_wheel_and_the_focus_if_it_asked_for_them() {
     w.until_prompt();
     both(&mut w);
     let program = "printf '\\033[?1002;1006;1004h'; stty raw -echo; printf '=2\\r\\n'; \
-        got=$(dd bs=1 count=26 2>/dev/null | od -An -c -w26); stty sane; \
+        got=$(dd bs=1 count=26 2>/dev/null | od -An -c); stty sane; \
         printf '\\033[?1002;1006;1004l'; echo $got";
     std::fs::write(home.folder.path().join("here/asks"), program).unwrap();
     assert!(!w.screen.frame.mouse);
@@ -683,7 +684,7 @@ fn a_shell_at_its_prompt_is_not_busy() {
     // In the background, and stopped.
     w.number("sleep 1000 & echo =$!");
     assert_eq!(home.busy(), [T]);
-    w.run("kill -9 $!; wait");
+    w.run("kill -9 %1; wait");
     wait_for(|| home.busy().is_empty());
     w.number("sh -c 'echo =1; exec sleep 1000'");
     w.control('z');
@@ -985,6 +986,7 @@ fn signals_do_in_a_shell_what_they_always_do() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn under_systemd_a_shell_gets_a_unit_of_its_own_if_it_can() {
     let daemon = std::process::id().to_string();
     // Some shells drop a prompt from the environment on the way to the next one.
@@ -1017,6 +1019,7 @@ fn under_systemd_a_shell_gets_a_unit_of_its_own_if_it_can() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn a_systemd_that_does_not_answer_is_left_alone_for_long() {
     let daemon = std::process::id().to_string();
     let home = home_with("/bin/sh", &[("SYSTEMD_EXEC_PID", &daemon)]);

@@ -57,7 +57,7 @@ jobs:
           key: ${{ steps.kept.outputs.cache-primary-key }}
 
       - name: Test
-        run: cargo test --workspace --exclude xtask --exclude bc-ui --locked --no-fail-fast
+        run: cargo test --workspace --exclude xtask --locked --no-fail-fast
 
       - name: Open the window
         if: always()

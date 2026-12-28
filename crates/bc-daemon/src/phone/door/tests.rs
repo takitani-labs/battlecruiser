@@ -107,12 +107,14 @@ async fn a_guest_that_falls_silent_is_noticed() {
     let (unanswered, after) = system::unanswered(Duration::from_secs(30));
     for (level, name, value) in [
         (libc::IPPROTO_TCP, unanswered, after),
-        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
         (libc::IPPROTO_TCP, system::TCP_IDLE, 60),
         (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 30),
     ] {
         assert_eq!(crate::phone::read(&stream, level, name), value);
     }
+    // Any other number is a yes.
+    let asks = crate::phone::read(&stream, libc::SOL_SOCKET, libc::SO_KEEPALIVE);
+    assert_ne!(asks, 0);
 }
 
 #[test]

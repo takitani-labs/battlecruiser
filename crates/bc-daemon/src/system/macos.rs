@@ -48,6 +48,12 @@ pub fn own_program(dir: &Path) -> PathBuf {
     }
 }
 
+/// Where Chrome keeps its data unless told otherwise.
+pub fn chrome() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|s| !s.is_empty())?;
+    Some(Path::new(&home).join("Library/Application Support/Google/Chrome"))
+}
+
 fn queue(first: Event) -> io::Result<OwnedFd> {
     let events = kqueue()?;
     fcntl_setfd(&events, FdFlags::CLOEXEC)?;
@@ -133,6 +139,12 @@ pub fn shell_of(pty: impl AsFd) -> Option<Pid> {
     let name = ptsname(pty, vec![]).ok()?;
     let device = fs::metadata(OsStr::from_bytes(name.as_bytes())).ok()?;
     Pid::from_raw(session_on(device.rdev() as u32)?)
+}
+
+/// The programs in front, as one group. After the shell there is none.
+pub fn front_of(pty: impl AsFd) -> Option<Pid> {
+    let front = unsafe { libc::tcgetpgrp(pty.as_fd().as_raw_fd()) };
+    (front > 0).then(|| Pid::from_raw(front))?
 }
 
 pub fn mounts() -> Vec<Mount> {

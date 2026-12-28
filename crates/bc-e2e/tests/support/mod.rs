@@ -86,7 +86,8 @@ impl Home {
             unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) },
             0
         );
-        let root = tempfile::tempdir_in("/tmp").unwrap();
+        // On a Mac this is a link, and the daemon says where that leads.
+        let root = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
         for name in ["a", "b", "project"] {
             fs::create_dir(root.path().join(name)).unwrap();
         }

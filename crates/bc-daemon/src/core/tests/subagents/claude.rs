@@ -27,6 +27,16 @@ pub fn wire() -> Box<dyn Protocol> {
     Claude.session(spec).unwrap().protocol
 }
 
+/// With the folder in which Claude writes for the person who runs the tests. The recordings are of another one.
+pub fn as_here(recording: &str) -> String {
+    let folder = match cfg!(target_os = "macos") {
+        true => "/private/tmp",
+        false => "/tmp",
+    };
+    let here = format!("{folder}/claude-{}/", bc_engine::system::uid());
+    recording.replace("/tmp/claude-1000/", &here)
+}
+
 pub fn command(input: &Value) -> Option<Command> {
     if input["request"]["subtype"] == "interrupt" {
         return Some(Command::Interrupt);
@@ -131,7 +141,7 @@ fn every_recording_of_claude_has_the_right_subagents() {
         let starts_one = ["Agent", "Task", "Workflow"]
             .iter()
             .any(|name| recording.contains(&format!("\"name\":\"{name}\",\"input\"")));
-        let list = listing(&recording);
+        let list = listing(&as_here(&recording));
         let name = file.file_stem().unwrap().to_str().unwrap();
         assert!(!starts_one || !list.is_empty(), "{name}");
         if !list.is_empty() {

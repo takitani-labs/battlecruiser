@@ -291,12 +291,14 @@ impl Shell {
             .flex_none()
             .t12()
             .text_color(p.text_3)
-            .child(shown.key);
+            .child(keys::called(shown.key));
         let close = action("close-panel", Look::Ghost, cx)
             .debug_selector(|| "close panel".into())
             .px(px(8.))
             .child(icon("icons/close.svg", 16., p.text_2))
-            .tooltip(|window, cx| Tooltip::new(format!("Close ({})", shown.key)).build(window, cx))
+            .tooltip(|window, cx| {
+                Tooltip::new(format!("Close ({})", keys::called(shown.key))).build(window, cx)
+            })
             .on_click(cx.listener(|s, _, window, cx| s.close_panel(window, cx)));
         let row = div()
             .h(px(TABS))

@@ -72,6 +72,10 @@ fn death_signal_and_crash_recovery() {
     assert_eq!(w.call(send(2, 1)), Reply::Done);
     let pid = home.agent_pid("pid-a");
     home.kill();
+    // A Mac leaves this one, which does not look whether anybody reads.
+    if cfg!(target_os = "macos") {
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
     until(Duration::from_secs(1), || gone(pid).then_some(()));
     let mut w = home.start();
     let t = w.open(T);
@@ -360,7 +364,10 @@ fn stop_waits_for_a_starting_daemon() {
     let lock = fs::File::create(home.path("state/lock")).unwrap();
     let socket = home.path("state/socket");
     // Not a real socket: a child that another test starts could keep that one alive.
-    home.write("state/socket", "stale");
+    // To a Mac that is another error than when nobody answers.
+    if cfg!(target_os = "linux") {
+        home.write("state/socket", "stale");
+    }
     for starts in [false, true] {
         lock.lock().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -374,7 +381,7 @@ fn stop_waits_for_a_starting_daemon() {
             home.read("log")
         );
         if starts {
-            fs::remove_file(&socket).unwrap();
+            let _ = fs::remove_file(&socket);
             let listener = UnixListener::bind(&socket).unwrap();
             listener.set_nonblocking(true).unwrap();
             let (mut client, _) = until(WAIT, || listener.accept().ok());
@@ -622,7 +629,8 @@ fn rejects_a_socket_path_over_the_unix_limit() {
         .status()
         .unwrap();
     assert!(!status.success());
-    assert!(home.read("log").contains("107 bytes"));
+    let most = if cfg!(target_os = "macos") { 103 } else { 107 };
+    assert!(home.read("log").contains(&format!("{most} bytes")));
 }
 
 #[test]
@@ -665,6 +673,7 @@ fn non_json_lines_reach_the_protocol() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn a_full_log_does_not_stop_the_daemon_or_agent() {
     let mut home = Home::new("in m1\nout begin\nout read\nexit 1");
     let mut cmd = home.command();

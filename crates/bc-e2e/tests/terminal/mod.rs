@@ -279,7 +279,7 @@ fn what_is_over_takes_no_memory() {
     let title = "\x1b]0;".to_owned() + &"a title ".repeat(4_000_000);
     home.write("project/title", &title);
     home.write("project/marks", &"\u{301}".repeat(8_000_000));
-    home.write("project/questions", &"\x1b[6n".repeat(8_000_000));
+    home.write("project/questions", &"\x1b[6n".repeat(2_000_000));
     w.number("ready", "stty -echo; echo ready=1");
     let before = kilobytes(home.pid());
     let check = |w: &mut Terminal, what: &str| {

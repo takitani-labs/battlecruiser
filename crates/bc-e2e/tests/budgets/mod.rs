@@ -162,7 +162,11 @@ fn all_folders_and_links() {
     symlink("nowhere", base.join("broken")).unwrap();
     home.write("project/file", "file");
     symlink("file", base.join("to-file")).unwrap();
-    fs::create_dir(base.join(OsString::from_vec(vec![0xff]))).unwrap();
+    // The disk of a Mac takes only names in Unicode.
+    let garbled = cfg!(target_os = "linux");
+    if garbled {
+        fs::create_dir(base.join(OsString::from_vec(vec![0xff]))).unwrap();
+    }
     fs::create_dir(base.join("2/.git")).unwrap();
     // A worktree has a file there.
     fs::write(base.join("3/.git"), "gitdir: elsewhere").unwrap();
@@ -170,11 +174,11 @@ fn all_folders_and_links() {
     let Reply::Folder(f) = w.call(Call::ListFolder { path: path.clone() }) else {
         panic!()
     };
-    assert_eq!(f.folders.len(), 10003);
+    assert_eq!(f.folders.len(), 10002 + usize::from(garbled));
     for name in ["link", "broken"] {
         assert!(f.folders.iter().any(|e| e.name == name && e.link));
     }
-    assert!(f.folders.iter().any(|e| e.garbled));
+    assert_eq!(f.folders.iter().any(|e| e.garbled), garbled);
     let repos = f.folders.iter().filter(|e| e.repo);
     let mut repos: Vec<_> = repos.map(|e| e.name.as_str()).collect();
     repos.sort_unstable();

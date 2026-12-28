@@ -1,20 +1,10 @@
-use super::{Mode, Step, fixtures, replay};
+use super::{Mode, Step, THEIRS, fixtures, replay, root};
 use bc_engine::{Event, Key, NewPicture};
 use bc_proto::{Content, Format};
 use serde_json::Value;
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
-
-/// Where Claude writes for the person who runs the tests. The recordings are of another one.
-fn root() -> String {
-    let folder = if cfg!(target_os = "macos") {
-        "/private/tmp"
-    } else {
-        "/tmp"
-    };
-    format!("{folder}/claude-{}/", bc_engine::system::uid())
-}
 
 fn preview(text: &str) -> String {
     if text.len() <= 1200 {
@@ -123,7 +113,7 @@ fn listing(steps: Vec<Step>) -> String {
                             };
                             write!(out, " {:?} {body:?}", p.format).unwrap();
                             if let Some(file) = p.file {
-                                let file = file.replace(&root(), "/tmp/claude-1000/");
+                                let file = file.replace(&root(), THEIRS);
                                 write!(out, " file={file:?}").unwrap();
                             }
                             if let Some(n) = p.total {
