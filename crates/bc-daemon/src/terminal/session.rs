@@ -252,13 +252,13 @@ impl Session {
         let screen = self.emulator.screen();
         for viewer in self.viewers.iter_mut().filter(|viewer| ready(viewer)) {
             viewer.version = self.version;
+            // Two can follow each other at once. When more do, output floods, even if it changes nothing on the screen.
+            viewer.due = now.max(viewer.due + PACE);
             if let Some(update) = screen.since(&viewer.sent)
                 && let Some(caller) = viewer.next.take()
             {
                 caller.reply(Ok(Reply::Terminal(update)));
                 viewer.sent = screen.clone();
-                // Two can follow each other at once. When more do, output floods.
-                viewer.due = now.max(viewer.due + PACE);
             }
         }
     }
