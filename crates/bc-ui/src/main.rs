@@ -109,6 +109,9 @@ fn main() -> ExitCode {
                 // On Linux cx.quit() has no effect until the launch callback returns.
                 std::process::exit(1);
             }
+            // Without this, the terminal that it was started from stays in front of it.
+            #[cfg(target_os = "macos")]
+            cx.activate(true);
         });
     ExitCode::SUCCESS
 }

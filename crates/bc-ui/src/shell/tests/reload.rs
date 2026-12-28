@@ -262,6 +262,25 @@ fn the_next_window_shows_what_this_one_did(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_next_window_lies_where_this_one_did_as_long_as_that_is_on_the_screen(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("view");
+    let opens = |place: &str| {
+        fs::write(&at, format!(r#"{{"size":[800,600]{place}}}"#)).unwrap();
+        let bounds = cx.update(|cx| View::read(&at).bounds(cx)).unwrap();
+        bounds.get_bounds()
+    };
+    let centered = opens("");
+    assert_eq!(centered.size, size(px(800.), px(600.)));
+    let place = point(px(30.), px(40.));
+    let there = gpui::Bounds::new(place, centered.size);
+    assert_eq!(opens(r#","place":[30,40]"#), there);
+    assert_eq!(opens(r#","place":[30000,40]"#), centered);
+}
+
+#[gpui::test]
 fn the_next_window_has_all_pictures_in_their_tab_again(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let at = dir.path().join("view");

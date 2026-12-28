@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::panel::TABS;
-use gpui::{Bounds, WindowBounds, size};
+use gpui::{Bounds, WindowBounds, point, size};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 /// Dragging a border changes it with every frame.
 const PAUSE: Duration = Duration::from_millis(200);
 /// In a smaller one nobody finds anything.
-const LEAST: (f32, f32) = (640., 400.);
+const LEAST: Pair = (640., 400.);
+
+type Pair = (f32, f32);
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
@@ -23,7 +25,9 @@ pub struct View {
     /// The name of a tab.
     panel: Option<String>,
     panel_width: Option<f32>,
-    size: Option<(f32, f32)>,
+    size: Option<Pair>,
+    /// Only a Mac says where a window is.
+    place: Option<Pair>,
     /// `size` is for after that.
     fills: Fills,
 }
@@ -56,7 +60,14 @@ impl View {
         if !(width >= LEAST.0 && height >= LEAST.1) {
             return None;
         }
-        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        let size = size(px(width), px(height));
+        let screen = cx.primary_display().map(|screen| screen.bounds());
+        let place = self.place.map(|(x, y)| point(px(x), px(y)));
+        let place = place.filter(|place| screen.is_some_and(|screen| screen.contains(place)));
+        let bounds = match place {
+            Some(place) => Bounds::new(place, size),
+            None => Bounds::centered(None, size, cx),
+        };
         Some(match self.fills {
             Fills::Nothing => WindowBounds::Windowed(bounds),
             Fills::Desktop => WindowBounds::Maximized(bounds),
@@ -98,6 +109,26 @@ impl Shell {
         self.sync(window, cx);
     }
 
+    /// The size and the place with which another window lies where this one does.
+    #[cfg(target_os = "linux")]
+    fn lies(&self, window: &Window) -> (Option<Pair>, Option<Pair>) {
+        let size = window.window_bounds().get_bounds().size;
+        (Some((size.width.into(), size.height.into())), None)
+    }
+
+    /// A Mac says how large a window is with its title bar, and wants to hear it without. While the window fills the
+    /// screen it has none, and what it was before that still holds.
+    #[cfg(target_os = "macos")]
+    fn lies(&self, window: &Window) -> (Option<Pair>, Option<Pair>) {
+        let WindowBounds::Windowed(bounds) = window.window_bounds() else {
+            let before = self.saved.as_ref().map(|saved| &saved.view);
+            return before.map_or((None, None), |view| (view.size, view.place));
+        };
+        let (size, place) = (window.viewport_size(), bounds.origin);
+        let size = (size.width.into(), size.height.into());
+        (Some(size), Some((place.x.into(), place.y.into())))
+    }
+
     fn view(&self, window: &Window, cx: &App) -> View {
         let showing = self.pane.read(cx).showing();
         let tab = self
@@ -107,7 +138,7 @@ impl Shell {
             .filter(|tab| Some(*tab) != self.panel.guest);
         let about = TABS.iter().find(|about| Some(about.tab) == tab);
         let bounds = window.window_bounds();
-        let size = bounds.get_bounds().size;
+        let (size, place) = self.lies(window);
         View {
             thread: match showing {
                 Some(Showing::Thread(id)) => Some(id),
@@ -120,7 +151,8 @@ impl Shell {
             no_sidebar: self.hidden,
             panel: about.map(|about| about.name.to_owned()),
             panel_width: Some(self.panel.width.into()),
-            size: Some((size.width.into(), size.height.into())),
+            size,
+            place,
             fills: match bounds {
                 WindowBounds::Windowed(_) => Fills::Nothing,
                 WindowBounds::Maximized(_) => Fills::Desktop,
