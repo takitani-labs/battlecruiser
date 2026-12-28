@@ -571,11 +571,12 @@ fn os_shortcut_conflicts_appear_on_first_use_and_in_keys_sheet(cx: &mut TestAppC
 #[gpui::test]
 fn custom_shortcuts_check_os_and_internal_conflicts_and_rebind_live(cx: &mut TestAppContext) {
     use crate::conflicts::{Chord, FakeSystemBinds, SystemBind};
+    use crate::keys::called;
     use crate::shortcuts::{Command, key_of};
 
     cx.update(|cx| {
         cx.set_global(FakeSystemBinds(vec![SystemBind {
-            chord: Chord::parse("Ctrl+Alt+H").unwrap(),
+            chord: Chord::parse(&called("Ctrl+Alt+H")).unwrap(),
             owner: "fcitx5".into(),
             advice: "Clear it in fcitx5-configtool.".into(),
         }]));
@@ -605,14 +606,18 @@ fn custom_shortcuts_check_os_and_internal_conflicts_and_rebind_live(cx: &mut Tes
     cx.run_until_parked();
     key(cx, "ctrl-alt-h");
     assert!(cx.debug_bounds("use anyway").is_some());
-    assert_eq!(cx.update(|_, cx| key_of(Command::NewThread, cx)), "Ctrl+N");
+    assert_eq!(
+        cx.update(|_, cx| key_of(Command::NewThread, cx)),
+        *called("Ctrl+N")
+    );
 
     // While warning is shown, pressing a clean key (Ctrl+Alt+N) saves immediately and rebinds live.
     key(cx, "ctrl-alt-n");
-    assert_eq!(
-        cx.update(|_, cx| key_of(Command::NewThread, cx)),
-        "Ctrl+Alt+N"
-    );
+    let saved = match cfg!(target_os = "macos") {
+        true => "Alt+Cmd+N",
+        false => "Ctrl+Alt+N",
+    };
+    assert_eq!(cx.update(|_, cx| key_of(Command::NewThread, cx)), saved);
     assert!(cx.debug_bounds("reset New thread").is_some());
     assert!(cx.debug_bounds("reset all shortcuts").is_some());
 

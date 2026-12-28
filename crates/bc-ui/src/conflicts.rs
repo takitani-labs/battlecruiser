@@ -996,6 +996,7 @@ fn windows_vk(key: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::called;
 
     #[test]
     fn parses_hyprland_and_matches_enabled_features_only() {
@@ -1013,14 +1014,14 @@ mod tests {
         let bindings = app_bindings();
         let all = match_conflicts(&bindings, &system, &BTreeSet::new());
         assert_eq!(all.len(), 2);
-        assert_eq!(all[0].key, "Ctrl+K");
-        assert_eq!(all[1].key, "Ctrl+Shift+H");
+        assert_eq!(all[0].key, *called("Ctrl+K"));
+        assert_eq!(all[1].key, *called("Ctrl+Shift+H"));
         assert_eq!(all[1].owner, "Hyprland");
 
         let off = BTreeSet::from([Feature::Dictation]);
         let filtered = match_conflicts(&bindings, &system, &off);
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].key, "Ctrl+K");
+        assert_eq!(filtered[0].key, *called("Ctrl+K"));
     }
 
     #[test]
@@ -1036,7 +1037,7 @@ mode \"resize\" {
         let system = parse_sway(config);
         let conflicts = match_conflicts(&app_bindings(), &system, &BTreeSet::new());
         assert_eq!(conflicts.len(), 1);
-        assert_eq!(conflicts[0].key, "Ctrl+Shift+E");
+        assert_eq!(conflicts[0].key, *called("Ctrl+Shift+E"));
         assert_eq!(conflicts[0].owner, "Sway");
     }
 
@@ -1096,7 +1097,7 @@ mode \"resize\" {
         let binds = parse_macos_hotkeys(&plist.to_string());
         let conflicts = match_conflicts(&app_bindings(), &binds, &BTreeSet::new());
         assert_eq!(conflicts.len(), 1);
-        assert_eq!(conflicts[0].key, "Ctrl+Shift+E");
+        assert_eq!(conflicts[0].key, *crate::keys::called("Ctrl+Shift+E"));
         assert_eq!(conflicts[0].owner, "macOS");
 
         assert_eq!(windows_vk("h"), Some(b'H' as u32));

@@ -460,6 +460,7 @@ fn is_reserved(display: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::called;
 
     #[test]
     fn saves_loads_swaps_and_resets_overrides() {
@@ -467,7 +468,7 @@ mod tests {
         let path = dir.path().join("shortcuts.json");
         let mut s = CustomShortcuts::load(path.clone());
         assert!(!s.has_any());
-        assert_eq!(s.key(Command::Dictate), "Ctrl+Shift+H");
+        assert_eq!(s.key(Command::Dictate), *called("Ctrl+Shift+H"));
 
         s.set(Command::Dictate, "Ctrl+Alt+D".into());
         assert!(s.is_custom(Command::Dictate));
@@ -477,11 +478,12 @@ mod tests {
         assert_eq!(loaded.key(Command::Dictate), "Ctrl+Alt+D");
 
         // Internal conflict detection and swap.
-        let hit = s.internal_conflict(Command::NewThread, "Ctrl+K", &BTreeSet::new());
+        let k = called("Ctrl+K");
+        let hit = s.internal_conflict(Command::NewThread, &k, &BTreeSet::new());
         assert_eq!(hit, Some(Command::FilterThreads));
-        s.set_or_swap(Command::NewThread, "Ctrl+K".into(), hit);
-        assert_eq!(s.key(Command::NewThread), "Ctrl+K");
-        assert_eq!(s.key(Command::FilterThreads), "Ctrl+N");
+        s.set_or_swap(Command::NewThread, k.to_string(), hit);
+        assert_eq!(s.key(Command::NewThread), *k);
+        assert_eq!(s.key(Command::FilterThreads), *called("Ctrl+N"));
 
         s.reset_all();
         assert!(!s.has_any());
