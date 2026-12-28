@@ -107,7 +107,7 @@ fn what_a_person_sends_is_in_the_list_once_the_agent_read_it() {
     let mut c = done();
     let mut all = vec![];
     let prompt = Prompt {
-        text: String::new(),
+        text: "[Image #1] [Image #2]".into(),
         pictures: vec![picture(1), picture(2)],
     };
     let message = |n, prompt: Prompt| Call::Send {
@@ -133,7 +133,7 @@ fn what_a_person_sends_is_in_the_list_once_the_agent_read_it() {
         .iter()
         .map(|a| a.turn.as_ref().unwrap().title.as_deref())
         .collect();
-    // The message that began the second turn had no words.
+    // The message that began the second turn had only pictures.
     assert_eq!(titles, [Some(""), Some(""), None]);
     assert_eq!(all[0].looks, [picture(1).into(), picture(2).into()]);
     assert_eq!(c.current().albums, all);

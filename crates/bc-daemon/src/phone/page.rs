@@ -122,7 +122,7 @@ mod tests {
         // What a phone that is paired loads.
         let files = FILES.iter().filter(|file| file.name != "pair.js");
         let all = files.map(size).sum::<usize>() + size(&APP);
-        assert!(all < 62_464, "{all}");
+        assert!(all < 63_488, "{all}");
     }
 
     #[test]

@@ -5,8 +5,8 @@ use crate::format;
 use crate::keys::{self, context, in_part};
 use crate::store::{Answered, CallFailed, DraftNews};
 use bc_proto::{
-    Call, Config, Draft as Kept, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture, Place,
-    Prompt, Reply, RequestId, State,
+    Call, Config, Draft as Kept, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture, PictureId,
+    Place, Prompt, Reply, RequestId, State, retag,
 };
 use gpui::{App, Context, Entity, EntityInputHandler as _, Focusable as _, KeyDownEvent, Window};
 use gpui_component::input::{InputState, Rope};
@@ -80,6 +80,27 @@ impl Draft {
 
     pub fn is_blank(&self) -> bool {
         self.tiles.is_empty() && self.text.chars().all(char::is_whitespace)
+    }
+
+    /// Whatever happens to the tiles, the tags in the text go along. Says where each of them is now.
+    pub fn arrange(&mut self, change: impl FnOnce(&mut Vec<Tile>)) -> Vec<Option<usize>> {
+        let was: Vec<_> = self.tiles.iter().map(Tile::name).collect();
+        change(&mut self.tiles);
+        let now = |(key, picture): (u64, Option<PictureId>)| {
+            let at = self.tiles.iter().position(|tile| tile.name().0 == key);
+            // Another tile shows the same picture.
+            at.or_else(|| find(self.tiles.iter().map(Tile::picture), picture?))
+        };
+        let places: Vec<_> = was.into_iter().map(now).collect();
+        if places.iter().enumerate().any(|(i, now)| *now != Some(i)) {
+            let text = Rope::from(retag(&self.text.to_string(), &places).as_str());
+            if text != self.text {
+                self.text = text;
+                self.needs_save();
+                self.dirty = !self.is_kept(&self.stored) || !self.returned.is_empty();
+            }
+        }
+        places
     }
 
     pub fn prompt(&self) -> Prompt {
@@ -223,16 +244,18 @@ impl Draft {
         let same_text = known(|a, b| a.prompt.text == b.prompt.text);
         let same_pictures = known(|a, b| a.prompt.pictures == b.prompt.pictures);
         let same_worktree = known(|a, b| a.worktree == b.worktree);
+        if !same_pictures {
+            self.arrange(|tiles| merge(tiles, &was.prompt.pictures, &news.prompt.pictures));
+        }
         let (mine, theirs) = (&before.prompt.text, &news.prompt.text);
         if !same_text && mine != theirs {
+            let pictures = self.tiles.iter().map(Tile::picture);
+            let theirs = follow(&news.prompt, pictures);
             self.text = if *mine == was.prompt.text {
-                Rope::from(theirs.as_str())
+                theirs.as_str().into()
             } else {
-                Rope::from(join(theirs, mine).as_str())
+                join(&theirs, &self.text.to_string()).as_str().into()
             };
-        }
-        if !same_pictures {
-            merge(&mut self.tiles, &was.prompt.pictures, &news.prompt.pictures);
         }
         // Nobody can join these two, so what was chosen here since then stays.
         if !same_worktree && self.worktree == was.worktree {
@@ -255,10 +278,10 @@ impl Draft {
             self.returned = combine(prompt, &self.returned);
             self.dirty = true;
         } else {
+            self.arrange(|tiles| put_first(tiles, &prompt.pictures));
             if !prompt.text.is_empty() {
                 self.text = Rope::from(join(&prompt.text, &self.text.to_string()).as_str());
             }
-            put_first(&mut self.tiles, &prompt.pictures);
             self.changed();
         }
     }
@@ -321,11 +344,23 @@ fn extend(first: &mut Vec<Picture>, rest: impl Iterator<Item = Picture>) {
     }
 }
 
+fn find(mut all: impl Iterator<Item = Option<Picture>>, id: PictureId) -> Option<usize> {
+    all.position(|picture| picture.is_some_and(|p| p.id == id))
+}
+
+/// Its text when its pictures are among these.
+fn follow(prompt: &Prompt, all: impl Iterator<Item = Option<Picture>> + Clone) -> String {
+    let pictures = prompt.pictures.iter();
+    let places: Vec<_> = pictures.map(|p| find(all.clone(), p.id)).collect();
+    retag(&prompt.text, &places)
+}
+
 pub(super) fn combine(first: &Prompt, second: &Prompt) -> Prompt {
     let mut pictures = first.pictures.clone();
     extend(&mut pictures, second.pictures.iter().copied());
+    let second = follow(second, pictures.iter().copied().map(Some));
     Prompt {
-        text: join(&first.text, &second.text),
+        text: join(&first.text, &second),
         pictures,
     }
 }

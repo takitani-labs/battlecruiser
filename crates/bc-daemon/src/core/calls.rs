@@ -606,7 +606,8 @@ fn for_phone(account: &mut Account) {
 }
 
 pub(super) fn title(prompt: &Prompt) -> String {
-    let mut lines = prompt.text.lines().map(str::trim);
+    let text = prompt.words();
+    let mut lines = text.lines().map(str::trim);
     let Some(line) = lines.find(|s| !s.is_empty()) else {
         return match prompt.pictures.len() {
             0 => String::new(),

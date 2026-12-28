@@ -26,6 +26,25 @@ test("a draft that changed in two places keeps both", () => {
   assert.equal(ids("ab", "ab", ""), "");
 });
 
+test("what a text calls its pictures goes along with them", () => {
+  const [a, b] = ["[Image #1]", "[Image #2]"];
+  const cases = [
+    // Another picture came in front.
+    [["", "x"], [`${a} see`, "x"], ["", "yx"], [`${b} see`, "yx"]],
+    [["", "x"], [`${a} mine`, "x"], [`${a} theirs`, "y"], [`${a} theirs\n\nmine`, "y"]],
+    [["", ""], [`${a} mine`, "x"], [`${a} theirs`, "y"], [`${a} theirs\n\n${b} mine`, "yx"]],
+    // The other one took the first one away.
+    [[`${a} and ${b}`, "xy"], [`${a} and ${b}`, "xy"], [`and ${a}`, "y"], [`and ${a}`, "y"]],
+    [[`${a} and ${b}`, "xy"], [`${a} and ${b}!`, "xy"], [`${a} and ${b}`, "y"], [`and ${a}!`, "y"]],
+    // Nobody knows what this one is.
+    [["", ""], [`${b} here`, "x"], ["", ""], [`${b} here`, "x"]],
+  ];
+  for (const [i, [was, mine, news, then]] of cases.entries()) {
+    const [w, m, n, t] = [was, mine, news, then].map(([text, ids]) => prompt(text, ...ids));
+    assert.deepEqual(merge(w, m, n), t, `case ${i}`);
+  }
+});
+
 // A daemon with drafts and messages, on a line that can break before or after a call arrives.
 class Daemon {
   draft = prompt("");

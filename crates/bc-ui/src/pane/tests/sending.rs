@@ -233,14 +233,14 @@ fn typing_and_pasting_from_the_transcript(cx: &mut TestAppContext) {
         .write_to_clipboard(ClipboardItem::new_image(&Image::empty()));
     ui.keys("ctrl-v");
     assert_eq!(ui.fault().unwrap(), "The picture is empty. Copy it again.");
-    assert_eq!(ui.text(), "aé\nline");
+    assert_eq!(ui.text().trim_end(), "aé\nline");
     ui.keys("b");
-    assert_eq!(ui.text(), "b");
+    assert_eq!(ui.text(), "aé\nline b");
     assert!(ui.fault().is_some());
     ui.cx
         .write_to_clipboard(ClipboardItem::new_string("c".into()));
     ui.keys("ctrl-v");
-    assert_eq!(ui.text(), "bc");
+    assert_eq!(ui.text(), "aé\nline bc");
     assert!(ui.fault().is_none());
 }
 

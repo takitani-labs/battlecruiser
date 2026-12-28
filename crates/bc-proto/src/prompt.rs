@@ -1,9 +1,11 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::fmt;
+use std::ops::Range;
 
 /// What a person writes to an agent. It is worth sending unless `is_blank`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Prompt {
+    /// Where the person put a picture into it, it has the `tag` of that.
     pub text: String,
     /// In the order in which the agent gets them, all before the text. None is there twice.
     pub pictures: Vec<Picture>,
@@ -17,6 +19,51 @@ impl Prompt {
     pub fn is_blank(&self) -> bool {
         self.text.trim().is_empty() && self.pictures.is_empty()
     }
+
+    /// The text without its tags, for where the pictures are not beside it.
+    pub fn words(&self) -> String {
+        retag(&self.text, &vec![None; self.pictures.len()])
+    }
+}
+
+const TAG: &str = "[Image #";
+
+/// What a text calls a picture of its message. The agents know it from their own programs.
+pub fn tag(picture: usize) -> String {
+    format!("{TAG}{}]", picture + 1)
+}
+
+/// Every tag in a text with its picture, which the message may not have.
+pub fn tags(text: &str) -> impl Iterator<Item = (Range<usize>, usize)> + '_ {
+    text.match_indices(TAG).filter_map(|(start, _)| {
+        let number = start + TAG.len();
+        let end = number + text[number..].find(']')?;
+        let digits = text[number..end].bytes().all(|b| b.is_ascii_digit());
+        let picture = text[number..end].parse::<usize>().ok()?.checked_sub(1)?;
+        digits.then_some((start..end + 1, picture))
+    })
+}
+
+/// The text after its pictures got these places in the message. The tag of a picture without one goes with it.
+pub fn retag(text: &str, places: &[Option<usize>]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (range, picture) in tags(text) {
+        let Some(place) = places.get(picture) else {
+            continue;
+        };
+        out.push_str(&text[at..range.start]);
+        at = range.end;
+        if let Some(place) = place {
+            out.push_str(&tag(*place));
+        } else if text[at..].starts_with(' ')
+            && (range.start == 0 || text[..range.start].ends_with(char::is_whitespace))
+        {
+            at += 1;
+        }
+    }
+    out.push_str(&text[at..]);
+    out
 }
 
 impl<T: Into<String>> From<T> for Prompt {

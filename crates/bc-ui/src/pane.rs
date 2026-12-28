@@ -570,19 +570,38 @@ impl Pane {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let old = field.read(cx).value();
+        // What comes in front of the words that the person writes leaves the caret in its place.
+        let below = match text.ends_with(old.as_ref()) {
+            true => self.below(&field, cx),
+            false => 0,
+        };
+        self.put_text(field, text, below, window, cx);
+    }
+
+    /// How far the caret is from the end, also when the field waits for the keyboard to get it back.
+    fn below(&self, field: &Entity<InputState>, cx: &App) -> usize {
         let input = field.read(cx);
-        let old = input.value();
-        if old == text {
+        let waiting = self.restored.iter().find(|(f, _)| f == field);
+        match (input.cursor(), waiting) {
+            (0, Some((_, below))) => *below,
+            (caret, _) => input.text().len() - caret,
+        }
+    }
+
+    /// With the caret so far from the end.
+    fn put_text(
+        &mut self,
+        field: Entity<InputState>,
+        text: &str,
+        below: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if field.read(cx).value() == text {
             return;
         }
-        let waiting = self.restored.iter().position(|(f, _)| *f == field);
-        let waiting = waiting.map(|at| self.restored.swap_remove(at).1);
-        let below = match (input.cursor(), waiting) {
-            _ if !text.ends_with(old.as_ref()) => 0,
-            // What comes in front of the words that the person writes leaves the caret in its place.
-            (0, Some(below)) => below,
-            (caret, _) => old.len() - caret,
-        };
+        self.restored.retain(|(f, _)| *f != field);
         field.update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
         self.restored.push((field.clone(), below));
         self.restore_caret(field, window, cx);

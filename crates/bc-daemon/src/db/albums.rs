@@ -52,7 +52,7 @@ pub fn heading(db: &Connection, thread: ThreadId, item: ItemId) -> Result<Option
         .query_row([thread.0, id.0], |r| read(r, 0))
         .optional()?;
     let title = match message {
-        Some(Content::User(prompt)) => rows::line(&prompt.text),
+        Some(Content::User(prompt)) => rows::line(&prompt.words()),
         _ => String::new(),
     };
     Ok(Some(Heading {

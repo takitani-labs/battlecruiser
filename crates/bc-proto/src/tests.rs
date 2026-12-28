@@ -355,3 +355,49 @@ fn account_choices_survive_storage_and_the_wire() {
         msg
     );
 }
+
+#[test]
+fn a_tag_follows_its_picture() {
+    let text = "a [Image #1] b [Image #3], [Image #2]\n[Image #9]";
+    let found: Vec<_> = tags(text).map(|(range, n)| (&text[range], n)).collect();
+    let all = [
+        ("[Image #1]", 0),
+        ("[Image #3]", 2),
+        ("[Image #2]", 1),
+        ("[Image #9]", 8),
+    ];
+    assert_eq!(found, all);
+    assert!(all.iter().all(|(text, n)| tag(*n) == *text));
+    for (places, then) in [
+        ([Some(0), Some(1), Some(2)], text),
+        (
+            [Some(2), Some(0), Some(1)],
+            "a [Image #3] b [Image #2], [Image #1]\n[Image #9]",
+        ),
+        (
+            [None, Some(0), Some(0)],
+            "a b [Image #1], [Image #1]\n[Image #9]",
+        ),
+        ([Some(0), None, None], "a [Image #1] b , \n[Image #9]"),
+    ] {
+        assert_eq!(retag(text, &places), then);
+    }
+    assert_eq!(retag("[Image #1] a", &[None]), "a");
+    assert_eq!(retag("a[Image #1] b", &[None]), "a b");
+}
+
+#[test]
+fn what_only_looks_like_a_tag_is_text() {
+    for text in [
+        "[Image #0]",
+        "[Image #]",
+        "[Image #+1]",
+        "[Image #1",
+        "[Image 1]",
+        "[Image #1a]",
+    ] {
+        assert_eq!(tags(text).count(), 0, "{text}");
+        assert_eq!(retag(text, &[None, None]), text);
+    }
+    assert_eq!(tags(&format!("[Image #{}]", "9".repeat(40))).count(), 0);
+}

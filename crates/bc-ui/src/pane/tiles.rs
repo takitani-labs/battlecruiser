@@ -8,7 +8,8 @@ use crate::store::Link;
 use crate::theme::{CONTROL, SMALL, Themed as _};
 use crate::widgets::{Type as _, icon};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use bc_proto::{Call, Picture, PictureId, Place, Reply};
+use bc_proto::{Call, Picture, PictureId, Place, Reply, retag, tag};
+use gpui::EntityInputHandler as _;
 use gpui::{
     AppContext as _, ClickEvent, Context, Div, InteractiveElement as _, ObjectFit,
     ParentElement as _, RenderImage, StatefulInteractiveElement as _, Styled as _, Task, Window,
@@ -59,6 +60,11 @@ fn next_key() -> u64 {
 }
 
 impl Tile {
+    /// Its key, and its picture as soon as that is known.
+    pub fn name(&self) -> (u64, Option<PictureId>) {
+        (self.key, self.picture().map(|picture| picture.id))
+    }
+
     pub fn kept(&self) -> Option<Picture> {
         match &self.state {
             State::Kept(picture) => Some(*picture),
@@ -163,9 +169,15 @@ impl Pane {
             tiles.push(Tile { key, state });
         }
         let draft = &mut self.local.entry(place).or_default().draft;
+        let first = draft.tiles.len();
         draft.tiles.extend(tiles);
         draft.revision = draft.revision.wrapping_add(1);
         draft.error = own.then(|| ANSWER.into());
+        let tags: Vec<_> = (first..draft.tiles.len()).map(tag).collect();
+        if !own {
+            self.write_tags(&tags.join(" "), window, cx);
+        }
+        let draft = &mut self.local.entry(place).or_default().draft;
         let last = draft.tiles.len().saturating_sub(1);
         if !self.tile_focus.is_focused(window) {
             self.choose_tile(last);
@@ -198,20 +210,24 @@ impl Pane {
         self.previews
             .update(cx, |cache, cx| cache.put(id, image, cx));
         let same = |tile: &Tile| tile.picture().is_some_and(|p| p.id == id);
-        if let Some(other) = draft.tiles.iter().position(same) {
-            // The first place counts, also when what was pasted after it is ready before it.
-            let tile = draft.tiles.remove(at.max(other));
-            if at < other {
-                draft.tiles[at] = tile;
-                draft.needs_save();
-                self.save_tiles(place, cx);
-            }
-            return self.tiles_changed(place, window, cx);
-        }
+        let other = draft.tiles.iter().position(same);
         draft.tiles[at].state = State::Checked {
             upload,
             _task: Task::ready(()),
         };
+        if let Some(other) = other {
+            // The first place counts, also when what was pasted after it is ready before it.
+            let places = draft.arrange(|tiles| {
+                tiles.swap(at, at.max(other));
+                tiles.remove(at.max(other));
+            });
+            if at < other {
+                draft.needs_save();
+            }
+            self.retag_field(place, &places, window, cx);
+            self.save_tiles(place, cx);
+            return self.tiles_changed(place, window, cx);
+        }
         self.keep_tile(place, key, window, cx);
         if self.place() == Some(place) {
             // Now it has its width, and the row may be longer.
@@ -296,7 +312,7 @@ impl Pane {
             _ => {}
         }
         let draft = &mut self.local.entry(place).or_default().draft;
-        draft.tiles.retain(|t| t.key != key);
+        let places = draft.arrange(|tiles| tiles.retain(|t| t.key != key));
         // Whatever was about to go out by itself was meant to have it.
         draft.hold = None;
         draft.revision = draft.revision.wrapping_add(1);
@@ -306,7 +322,46 @@ impl Pane {
             missing.push('\n');
         }
         missing.push_str(&why);
+        self.retag_field(place, &places, window, cx);
+        self.save_tiles(place, cx);
         self.tiles_changed(place, window, cx);
+    }
+
+    /// Behind what is selected, which a picture that can't be read must not cost anybody. The next word comes after them.
+    fn write_tags(&mut self, tags: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.field.read(cx);
+        let text = input.value();
+        let (before, after) = text.split_at(input.selected_range().end);
+        let space = |c: char| c.is_whitespace();
+        let lead = if before.chars().last().is_none_or(space) {
+            ""
+        } else {
+            " "
+        };
+        let trail = if after.starts_with(space) { "" } else { " " };
+        let tags = format!("{lead}{tags}{trail}");
+        let at = before.encode_utf16().count();
+        self.field.update(cx, |input, cx| {
+            input.replace_text_in_range(Some(at..at), &tags, window, cx)
+        });
+        self.reveal = Some(self.field.clone());
+    }
+
+    /// After `Draft::arrange`. The caret stays between the same words.
+    fn retag_field(
+        &mut self,
+        place: Place,
+        places: &[Option<usize>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.place() != Some(place) {
+            return;
+        }
+        let text = self.field.read(cx).value();
+        let caret = text.len().saturating_sub(self.below(&self.field, cx));
+        let below = retag(text.get(caret..).unwrap_or_default(), places).len();
+        self.put_text(self.field.clone(), &retag(&text, places), below, window, cx);
     }
 
     fn tiles_changed(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
@@ -331,8 +386,9 @@ impl Pane {
         if draft.locked() || !draft.tiles.iter().any(|t| t.key == key) {
             return;
         }
-        draft.tiles.retain(|t| t.key != key);
+        let places = draft.arrange(|tiles| tiles.retain(|t| t.key != key));
         draft.changed();
+        self.retag_field(place, &places, window, cx);
         self.forget_refusal();
         self.save_tiles(place, cx);
         self.tiles_changed(place, window, cx);

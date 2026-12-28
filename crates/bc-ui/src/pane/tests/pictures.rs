@@ -150,26 +150,26 @@ impl Ui<'_> {
 }
 
 #[gpui::test]
-fn paste_preserves_selection_and_undo_and_both_keys_work_elsewhere(cx: &mut TestAppContext) {
+fn paste_preserves_the_words_and_undo_and_both_keys_work_elsewhere(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.keys("a b shift-left");
     ui.paste_picture(1, "shift-insert");
     assert!(ui.focused());
-    assert_eq!(ui.text(), "ab");
+    assert_eq!(ui.text(), "ab [Image #1] ");
     assert_eq!(
         ui.cx.debug_bounds("tile-0").unwrap().size,
         gpui::size(px(128.), px(64.))
     );
     ui.keys("x");
-    assert_eq!(ui.text(), "ax");
+    assert_eq!(ui.text(), "ab [Image #1] x");
     ui.store_picture(1);
-    let id = ui.save(HERE, Prompt::default(), prompt("ax", &[1]));
+    let id = ui.save(HERE, Prompt::default(), prompt("ab [Image #1] x", &[1]));
     ui.reply(id, Ok(Reply::Done));
     ui.keys("left");
-    ui.news(prompt("ax", &[1, 2]));
+    ui.news(prompt("ab [Image #1] x", &[1, 2]));
     assert!(matches!(ui.next().1, Call::Picture { small: true, .. }));
     ui.keys("w");
-    assert_eq!(ui.text(), "awx");
+    assert_eq!(ui.text(), "ab [Image #1] wx");
     ui.keys("ctrl-z");
     assert_eq!(ui.text(), "");
     for key in ["ctrl-v", "shift-insert"] {
@@ -178,7 +178,9 @@ fn paste_preserves_selection_and_undo_and_both_keys_work_elsewhere(cx: &mut Test
         assert!(ui.focused());
         assert_eq!(ui.tiles(), vec![Some(photo(1)), Some(photo(2))]);
     }
-    assert!(ui.calls.is_empty());
+    // It is the same picture both times, and the daemon has it.
+    assert_eq!(ui.text(), "[Image #1] [Image #1] ");
+    ui.keep_all(&[]);
 }
 
 #[gpui::test]
@@ -198,7 +200,7 @@ fn the_menu_and_empty_clipboard_follow_the_same_path(cx: &mut TestAppContext) {
     ui.cx.dispatch_action(gpui_component::input::Paste);
     ui.cx.run_until_parked();
     ui.keep(1);
-    assert_eq!(ui.text(), "abcd");
+    assert_eq!(ui.text(), "abcd [Image #1] ");
 }
 
 #[gpui::test(iterations = 10)]
@@ -222,7 +224,8 @@ fn files_are_read_at_once_and_stay_in_order_and_a_bad_one_is_named(cx: &mut Test
     ui.opened(Default::default());
     ui.draft("");
     ui.keep_all(&[2, 3, 1]);
-    assert_eq!(ui.stored(), prompt("", &[1, 2, 3]));
+    let tags = "[Image #1] [Image #2] [Image #3] ";
+    assert_eq!(ui.stored(), prompt(tags, &[1, 2, 3]));
 }
 
 #[gpui::test]
@@ -236,15 +239,18 @@ fn two_quick_pastes_send_once_in_paste_order_even_if_the_first_finishes_last(
     let two = ui.keep(2);
     ui.keys("enter enter x ctrl-v");
     assert!(ui.held());
-    assert_eq!(ui.text(), "");
+    let tags = "[Image #1] [Image #2] ";
+    assert_eq!(ui.text(), tags);
+    let save = ui.save(HERE, Prompt::default(), tags.into());
+    ui.reply(save, Ok(Reply::Done));
     assert!(ui.calls.is_empty());
     ui.reply(two, Ok(Reply::Picture(photo(2))));
-    let save = ui.save(HERE, Prompt::default(), prompt("", &[2]));
+    let save = ui.save(HERE, tags.into(), prompt(tags, &[2]));
     ui.reply(save, Ok(Reply::Done));
     ui.keys("enter");
     ui.reply(one, Ok(Reply::Picture(photo(1))));
-    let both = prompt("", &[1, 2]);
-    let save = ui.save(HERE, prompt("", &[2]), both.clone());
+    let both = prompt(tags, &[1, 2]);
+    let save = ui.save(HERE, prompt(tags, &[2]), both.clone());
     let (id, _) = ui.picture_send(both.clone(), both);
     ui.reply(save, Ok(Reply::Done));
     ui.reply(id, Ok(Reply::Done));
@@ -258,13 +264,13 @@ fn the_hold_belongs_to_the_thread_even_after_switching(cx: &mut TestAppContext) 
     ui.paste_picture(1, "ctrl-v");
     let keep = ui.keep(1);
     ui.keys("x enter");
-    let saved = ui.save(HERE, Prompt::default(), "x".into());
+    let saved = ui.save(HERE, Prompt::default(), "[Image #1] x".into());
     ui.show(NEW);
     ui.draft("other");
     ui.reply(saved, Ok(Reply::Done));
     ui.reply(keep, Ok(Reply::Picture(photo(1))));
-    let p = prompt("x", &[1]);
-    ui.save(HERE, "x".into(), p.clone());
+    let p = prompt("[Image #1] x", &[1]);
+    ui.save(HERE, "[Image #1] x".into(), p.clone());
     let (sent, _) = ui.picture_send(p.clone(), p);
     ui.reply(sent, Ok(Reply::Done));
     assert_eq!(ui.text(), "other");
@@ -282,12 +288,14 @@ fn a_new_thread_can_start_with_only_a_picture_in_the_background(cx: &mut TestApp
     ui.paste_picture(1, "ctrl-v");
     let keep = ui.keep(1);
     ui.keys("enter enter");
+    let saved = ui.save(NEW.place(), Prompt::default(), "[Image #1] ".into());
+    ui.reply(saved, Ok(Reply::Done));
     ui.show(Showing::Thread(ONE));
     ui.opened(Default::default());
     ui.draft("other");
     ui.reply(keep, Ok(Reply::Picture(photo(1))));
-    let p = prompt("", &[1]);
-    ui.save(NEW.place(), Prompt::default(), p.clone());
+    let p = prompt("[Image #1] ", &[1]);
+    ui.save(NEW.place(), "[Image #1] ".into(), p.clone());
     let (id, call) = ui.next();
     let Call::Start { request, .. } = call else {
         panic!()
@@ -314,17 +322,22 @@ fn a_failed_picture_or_escape_cancels_the_hold_and_preserves_words(cx: &mut Test
     ui.paste_picture(1, "ctrl-v");
     let id = ui.keep(1);
     ui.keys("x enter");
-    let saved = ui.save(HERE, Prompt::default(), "x".into());
+    let saved = ui.save(HERE, Prompt::default(), "[Image #1] x".into());
     ui.error(id, ErrorCode::Denied);
     assert!(!ui.held());
     assert_eq!(ui.text(), "x");
     assert_eq!(ui.fault().as_deref(), Some("Try later."));
     ui.reply(saved, Ok(Reply::Done));
+    let saved = ui.save(HERE, "[Image #1] x".into(), "x".into());
+    ui.reply(saved, Ok(Reply::Done));
     ui.paste_picture(2, "ctrl-v");
+    let keep = ui.keep(2);
     ui.keys("enter escape");
     assert!(!ui.held());
-    ui.store_picture(2);
-    ui.save(HERE, "x".into(), prompt("x", &[2]));
+    let saved = ui.save(HERE, "x".into(), "x [Image #1] ".into());
+    ui.reply(saved, Ok(Reply::Done));
+    ui.reply(keep, Ok(Reply::Picture(photo(2))));
+    ui.save(HERE, "x [Image #1] ".into(), prompt("x [Image #1] ", &[2]));
     ui.keys("ctrl-a backspace escape");
     assert_eq!(ui.text(), "");
     assert!(ui.calls.is_empty());
@@ -348,11 +361,16 @@ fn offline_and_interrupted_uploads_wait_for_the_next_connection(cx: &mut TestApp
     ui.paste_picture(1, "ctrl-v");
     ui.keys("enter");
     assert_eq!(ui.tiles(), vec![Some(photo(1))]);
+    let tag = "[Image #1] ";
     for i in 0..3 {
         reconnect(&mut ui);
         ui.opened(Default::default());
-        ui.draft("");
+        ui.draft(if i == 0 { "" } else { tag });
         let id = ui.keep(1);
+        if i == 0 {
+            let save = ui.save(HERE, Prompt::default(), tag.into());
+            ui.reply(save, Ok(Reply::Done));
+        }
         match i {
             0 => ui.error(id, ErrorCode::Stopping),
             1 => {}
@@ -364,8 +382,8 @@ fn offline_and_interrupted_uploads_wait_for_the_next_connection(cx: &mut TestApp
         assert!(ui.calls.is_empty());
         disconnect(&mut ui);
     }
-    let p = prompt("", &[1]);
-    ui.save(HERE, Prompt::default(), p.clone());
+    let p = prompt(tag, &[1]);
+    ui.save(HERE, tag.into(), p.clone());
     ui.picture_send(p.clone(), p);
 }
 
@@ -374,7 +392,7 @@ fn a_saved_picture_settles_a_lost_send_and_refusals_keep_its_request(cx: &mut Te
     let mut ui = Ui::open(cx, Default::default());
     ui.paste_picture(1, "ctrl-v");
     ui.store_picture(1);
-    let p = prompt("", &[1]);
+    let p = prompt("[Image #1] ", &[1]);
     let save = ui.save(HERE, Prompt::default(), p.clone());
     ui.reply(save, Ok(Reply::Done));
     ui.keys("enter");
@@ -386,7 +404,7 @@ fn a_saved_picture_settles_a_lost_send_and_refusals_keep_its_request(cx: &mut Te
     ui.error(b, ErrorCode::Denied);
     ui.paste_picture(2, "ctrl-v");
     ui.store_picture(2);
-    let both = prompt("", &[1, 2]);
+    let both = prompt("[Image #1] [Image #2] ", &[1, 2]);
     let save = ui.save(HERE, p, both.clone());
     ui.reply(save, Ok(Reply::Done));
     ui.keys("enter");
@@ -507,9 +525,11 @@ fn closing_waits_for_the_picture_and_its_draft(cx: &mut TestAppContext) {
     ui.paste_picture(1, "ctrl-v");
     let id = ui.keep(1);
     assert!(!ui.cx.simulate_close());
+    let save = ui.save(HERE, Prompt::default(), "[Image #1] ".into());
+    ui.reply(save, Ok(Reply::Done));
     ui.tick(999);
     ui.reply(id, Ok(Reply::Picture(photo(1))));
-    let save = ui.save(HERE, Prompt::default(), prompt("", &[1]));
+    let save = ui.save(HERE, "[Image #1] ".into(), prompt("[Image #1] ", &[1]));
     assert_eq!(ui.cx.windows().len(), 1);
     ui.reply(save, Ok(Reply::Done));
     assert!(ui.cx.windows().is_empty());
@@ -521,12 +541,13 @@ fn the_daemon_first_then_local_pictures_without_repeating_text(cx: &mut TestAppC
     ui.keys("a");
     ui.paste_picture(1, "ctrl-v");
     ui.store_picture(1);
-    let save = ui.save(HERE, Prompt::default(), prompt("a", &[1]));
+    let save = ui.save(HERE, Prompt::default(), prompt("a [Image #1] ", &[1]));
     ui.keys("b");
     ui.news(prompt("a", &[2]));
     ui.reply(save, Ok(Reply::Draft(prompt("a", &[2]).into())));
     assert_eq!(ui.tiles(), vec![Some(photo(2)), Some(photo(1))]);
-    assert_eq!(ui.text(), "ab");
+    // What this window calls the first picture is the second one now.
+    assert_eq!(ui.text(), "a\n\na [Image #2] b");
 }
 
 #[gpui::test]
@@ -591,7 +612,7 @@ fn a_late_reply_after_removal_or_another_windows_save_cannot_add_a_second_tile(
 #[gpui::test]
 fn a_picture_only_draft_survives_leaving_and_a_fresh_load(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
-    let p = prompt("", &[1]);
+    let p = prompt("[Image #1] ", &[1]);
     ui.paste_picture(1, "ctrl-v");
     ui.store_picture(1);
     let save = ui.save(HERE, Prompt::default(), p.clone());
@@ -607,7 +628,7 @@ fn a_picture_only_draft_survives_leaving_and_a_fresh_load(cx: &mut TestAppContex
     assert_eq!(ui.tiles(), [Some(photo(1))]);
     assert!(ui.calls.is_empty());
     ui.keys("space space enter");
-    ui.picture_send(p, prompt("  ", &[1]));
+    ui.picture_send(p, prompt("[Image #1]   ", &[1]));
 }
 
 #[gpui::test]
@@ -809,7 +830,10 @@ fn a_picture_twice_stands_where_it_was_pasted_first(cx: &mut TestAppContext) {
     ui.attach([2, 1, 3, 2, 3].map(|n| Source::Bytes(png(n))));
     assert_eq!(ui.tiles(), shown([1, 2, 3]));
     ui.keep_all(&[3, 2]);
-    assert_eq!(ui.stored(), prompt("", &[1, 2, 3]));
+    let tags = [1, 2, 1, 3, 2, 3]
+        .map(|n| format!("[Image #{n}] "))
+        .concat();
+    assert_eq!(ui.stored(), prompt(&tags, &[1, 2, 3]));
 }
 
 #[gpui::test]
@@ -818,11 +842,11 @@ fn a_save_conflict_about_pictures_does_not_repeat_the_text_in_flight(cx: &mut Te
     ui.keys("a");
     ui.paste_picture(1, "ctrl-v");
     ui.store_picture(1);
-    let save = ui.save(HERE, Prompt::default(), prompt("a", &[1]));
+    let save = ui.save(HERE, Prompt::default(), prompt("a [Image #1] ", &[1]));
     ui.keys("b");
-    ui.reply(save, Ok(Reply::Draft(prompt("a", &[2]).into())));
+    ui.reply(save, Ok(Reply::Draft(prompt("a [Image #1] ", &[2]).into())));
     assert_eq!(ui.tiles(), [Some(photo(2)), Some(photo(1))]);
-    assert_eq!(ui.text(), "ab");
+    assert_eq!(ui.text(), "a [Image #2] b");
 }
 
 #[gpui::test]
@@ -834,15 +858,19 @@ fn news_from_another_window_end_the_hold(cx: &mut TestAppContext) {
     let keep = ui.keep(2);
     ui.keys("enter");
     assert!(ui.held());
+    let save = ui.save(HERE, prompt("mine", &[1]), prompt("mine [Image #2] ", &[1]));
     // Nothing that the person would send differently.
     ui.news(prompt("mine", &[1]));
     assert!(ui.held());
-    ui.news("theirs".into());
+    ui.reply(save, Ok(Reply::Draft(Prompt::from("theirs").into())));
     assert!(!ui.held());
     assert_eq!(ui.fault().as_deref(), Some(message::CHANGED));
     ui.reply(keep, Ok(Reply::Picture(photo(2))));
-    let now = prompt("theirs", &[2]);
-    let save = ui.save(HERE, "theirs".into(), now.clone());
+    let text = "theirs\n\nmine [Image #1] ";
+    let save = ui.save(HERE, "theirs".into(), text.into());
+    ui.reply(save, Ok(Reply::Done));
+    let now = prompt(text, &[2]);
+    let save = ui.save(HERE, text.into(), now.clone());
     ui.reply(save, Ok(Reply::Done));
     assert!(ui.calls.is_empty());
     ui.keys("enter");
@@ -856,16 +884,18 @@ fn a_message_that_comes_back_ends_the_hold(cx: &mut TestAppContext) {
     ui.paste_picture(2, "ctrl-v");
     let keep = ui.keep(2);
     ui.keys("enter");
-    let save = ui.save(HERE, Prompt::default(), "new".into());
+    let save = ui.save(HERE, Prompt::default(), "new [Image #1] ".into());
     ui.reply(save, Ok(Reply::Done));
     ui.update(|p, w, cx| p.return_prompt(HERE, &prompt("old", &[1]), w, cx));
     assert!(!ui.held());
-    let both = prompt("old\n\nnew", &[1]);
-    let save = ui.save(HERE, "new".into(), both.clone());
+    // The one that came back stands in front, and the other one is the second now.
+    let text = "old\n\nnew [Image #2] ";
+    let both = prompt(text, &[1]);
+    let save = ui.save(HERE, "new [Image #1] ".into(), both.clone());
     ui.reply(save, Ok(Reply::Done));
     assert!(matches!(ui.next().1, Call::Picture { .. }));
     ui.reply(keep, Ok(Reply::Picture(photo(2))));
-    ui.save(HERE, both, prompt("old\n\nnew", &[1, 2]));
+    ui.save(HERE, both, prompt(text, &[1, 2]));
     assert!(ui.calls.is_empty());
     assert_eq!(ui.fault().as_deref(), Some(message::CHANGED));
 }
@@ -887,9 +917,11 @@ fn a_new_account_does_not_send_the_words_without_their_picture(cx: &mut TestAppC
         assert!(matches!(call, Call::Configure { .. }), "{call:?}");
         if failed {
             ui.error(keep, ErrorCode::Denied);
+            let save = ui.save(HERE, "words".into(), "words ".into());
+            ui.reply(save, Ok(Reply::Done));
         } else {
             ui.reply(keep, Ok(Reply::Picture(photo(1))));
-            let save = ui.save(HERE, "words".into(), prompt("words", &[1]));
+            let save = ui.save(HERE, "words".into(), prompt("words [Image #1] ", &[1]));
             ui.reply(save, Ok(Reply::Done));
         }
         let Call::Configure { config, .. } = call else {
@@ -907,7 +939,7 @@ fn a_new_account_does_not_send_the_words_without_their_picture(cx: &mut TestAppC
         } else {
             let (_, call) = ui.next();
             assert!(
-                matches!(call, Call::Send { prompt: sent, .. } if sent == prompt("words", &[1]))
+                matches!(call, Call::Send { prompt: sent, .. } if sent == prompt("words [Image #1] ", &[1]))
             );
         }
     }
@@ -925,15 +957,21 @@ fn what_another_window_sent_or_removed_does_not_come_back(cx: &mut TestAppContex
     news(&mut ui, prompt("", &[1, 2, 3]));
     ui.paste_picture(4, "ctrl-v");
     ui.store_picture(4);
-    ui.save(HERE, prompt("", &[1, 2, 3]), prompt("", &[1, 2, 3, 4]));
+    ui.save(
+        HERE,
+        prompt("", &[1, 2, 3]),
+        prompt("[Image #4] ", &[1, 2, 3, 4]),
+    );
     // The other one removes a picture and adds one before it hears of this one.
     news(&mut ui, prompt("", &[1, 3, 5]));
     assert_eq!(ui.tiles(), shown([1, 3, 5, 4]));
     // This one removes a picture, and the other one sends the draft that it knows.
     ui.keys("up left left left delete escape");
     assert_eq!(ui.tiles(), shown([3, 5, 4]));
+    assert_eq!(ui.text(), "[Image #3] ");
     news(&mut ui, Prompt::default());
     assert_eq!(ui.tiles(), shown([4]));
+    assert_eq!(ui.text(), "[Image #1] ");
 }
 
 #[gpui::test]
@@ -942,7 +980,7 @@ fn a_picture_removed_without_a_connection_stays_away(cx: &mut TestAppContext) {
     ui.paste_picture(1, "ctrl-v");
     ui.store_picture(1);
     // It arrives, and nobody hears of it.
-    ui.save(HERE, Prompt::default(), prompt("", &[1]));
+    ui.save(HERE, Prompt::default(), prompt("[Image #1] ", &[1]));
     disconnect(&mut ui);
     ui.keys("up delete");
     assert!(ui.tiles().is_empty());
@@ -991,8 +1029,8 @@ fn a_click_removes_the_picture_under_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_full_draft_can_be_sent_after_pasting_one_of_its_pictures_again(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
-    let full = prompt("", &(1..=20).collect::<Vec<_>>());
-    ui.news(full.clone());
+    let full = |text: &str| prompt(text, &(1..=20).collect::<Vec<_>>());
+    ui.news(full(""));
     while !ui.calls.is_empty() {
         assert!(matches!(ui.next().1, Call::Picture { .. }));
     }
@@ -1001,9 +1039,13 @@ fn a_full_draft_can_be_sent_after_pasting_one_of_its_pictures_again(cx: &mut Tes
     assert_eq!(ui.tiles().last(), Some(&None));
     ui.keys("enter");
     assert!(ui.held() && ui.fault().is_none());
+    let save = ui.save(HERE, full(""), full("[Image #21] "));
+    ui.reply(save, Ok(Reply::Done));
     drop(turn);
     ui.cx.run_until_parked();
-    let (id, _) = ui.picture_send(full.clone(), full.clone());
+    let save = ui.save(HERE, full("[Image #21] "), full("[Image #7] "));
+    let (id, _) = ui.picture_send(full("[Image #7] "), full("[Image #7] "));
+    ui.reply(save, Ok(Reply::Done));
     ui.error(id, ErrorCode::Denied);
     // A new one is one too many, and that is known only when it was read.
     let turn = ui.update(|p, _, _| p.decoding.clone().try_lock_arc().unwrap());
@@ -1011,8 +1053,15 @@ fn a_full_draft_can_be_sent_after_pasting_one_of_its_pictures_again(cx: &mut Tes
     ui.keys("enter");
     drop(turn);
     ui.cx.run_until_parked();
+    let text = "[Image #7] [Image #21] ";
+    let save = ui.save(HERE, full("[Image #7] "), full(text));
+    ui.reply(save, Ok(Reply::Done));
     ui.store_picture(21);
-    ui.save(HERE, full, prompt("", &(1..=21).collect::<Vec<_>>()));
+    ui.save(
+        HERE,
+        full(text),
+        prompt(text, &(1..=21).collect::<Vec<_>>()),
+    );
     assert!(ui.calls.is_empty());
     assert_eq!(
         ui.fault().as_deref(),
@@ -1065,13 +1114,15 @@ fn the_reason_for_a_missing_picture_outlives_what_is_typed_after_it(cx: &mut Tes
     ui.paste_picture(1, "ctrl-v");
     assert_eq!(ui.fault(), None);
     ui.store_picture(1);
-    let save = ui.save(HERE, "see".into(), prompt("see", &[1]));
+    let save = ui.save(HERE, "see".into(), prompt("see [Image #1] ", &[1]));
     ui.reply(save, Ok(Reply::Done));
     // Each file has its line.
     ui.attach([bad(), bad()]);
     assert_eq!(ui.fault().unwrap(), format!("{why}\n{why}"));
+    ui.keep_all(&[]);
     ui.keys("enter");
-    let (send, _) = ui.picture_send(prompt("see", &[1]), prompt("see", &[1]));
+    let all = prompt("see [Image #1] ", &[1]);
+    let (send, _) = ui.picture_send(all.clone(), all);
     ui.reply(send, Ok(Reply::Done));
     assert_eq!(ui.fault(), None);
 }
@@ -1214,7 +1265,7 @@ fn a_long_press_pastes_a_picture_once(cx: &mut TestAppContext) {
     };
     assert_eq!(paste(&mut ui, png(1)), 1);
     ui.store_picture(1);
-    let save = ui.save(HERE, Prompt::default(), prompt("x", &[1]));
+    let save = ui.save(HERE, Prompt::default(), prompt("[Image #1] x", &[1]));
     ui.reply(save, Ok(Reply::Done));
     assert_eq!(paste(&mut ui, b"GIF89a".to_vec()), 2);
     let why = "The picture is incomplete or damaged. Copy it again.";
@@ -1224,5 +1275,40 @@ fn a_long_press_pastes_a_picture_once(cx: &mut TestAppContext) {
     ui.cx
         .write_to_clipboard(ClipboardItem::new_string("a".into()));
     ui.hold("ctrl-v", 3);
-    assert_eq!(ui.text(), "xxaaa");
+    assert_eq!(ui.text(), "[Image #1] x x aaa");
+}
+
+#[gpui::test]
+fn a_tag_stands_where_the_picture_was_pasted_and_goes_with_it(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("a b left");
+    ui.paste_picture(1, "ctrl-v");
+    assert_eq!(ui.text(), "a [Image #1] b");
+    ui.paste_picture(2, "ctrl-v");
+    ui.paste_picture(3, "ctrl-v");
+    ui.keys("x");
+    assert_eq!(ui.text(), "a [Image #1] [Image #2] [Image #3] xb");
+    let at = ui.cx.debug_bounds("tile-1").unwrap().center();
+    ui.cx.simulate_mouse_move(at, None, Modifiers::none());
+    ui.cx.run_until_parked();
+    ui.click("remove-1");
+    assert_eq!(ui.tiles(), shown([1, 3]));
+    assert_eq!(ui.text(), "a [Image #1] [Image #2] xb");
+    ui.keys("y");
+    assert_eq!(ui.text(), "a [Image #1] [Image #2] xyb");
+    // Without its tag a picture stays.
+    ui.keys("ctrl-a backspace");
+    assert_eq!(ui.text(), "");
+    assert_eq!(ui.tiles(), shown([1, 3]));
+}
+
+#[gpui::test]
+fn a_picture_that_cannot_be_read_costs_no_words(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("a b c left shift-left");
+    ui.attach([Source::Bytes(b"GIF89a".to_vec()), Source::Bytes(png(1))]);
+    assert_eq!(ui.tiles(), shown([1]));
+    assert_eq!(ui.text(), "ab [Image #1] c");
+    ui.keys("d");
+    assert_eq!(ui.text(), "ab [Image #1] dc");
 }

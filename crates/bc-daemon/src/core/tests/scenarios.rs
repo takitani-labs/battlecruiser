@@ -729,6 +729,13 @@ fn pictures_supply_a_title_only_when_text_does_not() {
         ("", 1, "Picture"),
         (" \n", 3, "3 pictures"),
         ("\n  Compare these  \nplease", 3, "Compare these"),
+        ("[Image #1]", 1, "Picture"),
+        (
+            "[Image #2] [Image #1]\nis [Image #2] right?",
+            2,
+            "is right?",
+        ),
+        ("[Image #2] is missing", 1, "[Image #2] is missing"),
     ] {
         let mut c = empty();
         let prompt = Prompt {

@@ -268,7 +268,7 @@ fn the_composer_can_show_the_original_before_the_daemon_has_it(cx: &mut TestAppC
     key(cx, "ctrl-a ctrl-v");
     focused(cx, context::COMPOSER);
     let field = cx.update(|w, cx| w.focused_input(cx).unwrap());
-    assert_eq!(field.read_with(cx, |i, _| i.selected_value()), "ab");
+    assert_eq!(field.read_with(cx, |i, _| i.value()), "ab [Image #1] ");
     assert!(matches!(f.call().1, Call::KeepPicture { .. }));
     let tile = cx.debug_bounds("tile-0").unwrap().center();
     cx.simulate_click(tile, Modifiers::none());
@@ -278,7 +278,7 @@ fn the_composer_can_show_the_original_before_the_daemon_has_it(cx: &mut TestAppC
     assert!(f.sent.is_empty());
     key(cx, "escape");
     focused(cx, context::COMPOSER);
-    assert_eq!(field.read_with(cx, |i, _| i.selected_value()), "ab");
+    assert_eq!(field.read_with(cx, |i, _| i.cursor()), 14);
 }
 
 #[gpui::test]

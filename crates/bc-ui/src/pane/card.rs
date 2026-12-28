@@ -271,7 +271,8 @@ impl Pane {
             .get(card.page)
             .map(|r| r.own.clone())
             .unwrap_or_default();
-        let text = self.field.read(cx).value();
+        let tiles = self.local.get(&place).map_or(0, |l| l.draft.tiles.len());
+        let text = bc_proto::retag(&self.field.read(cx).value(), &vec![None; tiles]);
         if !text.is_empty() {
             let combined = join(&own, &text);
             if let Some(card) = self.card_mut() {

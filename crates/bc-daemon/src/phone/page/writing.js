@@ -8,20 +8,33 @@ const essence = ({ text, pictures }) => JSON.stringify([text, pictures.map(({ id
 const same = (a, b) => essence(a) === essence(b);
 const without = (list, others) => list.filter(({ id }) => !others.some((other) => other.id === id));
 
+/** The text of a prompt when its pictures are among `all`. It calls them by their place, and one that is gone by nothing. */
+const retag = ({ text, pictures }, all) =>
+	text.replace(/\[Image #(\d+)\]( ?)/g, (tag, number, space, at) => {
+		const picture = pictures[number - 1];
+		if (!picture) return tag;
+		const place = all.findIndex(({ id }) => id === picture.id);
+		if (place >= 0) return `[Image #${place + 1}]${space}`;
+		return !at || /\s/.test(text[at - 1]) ? "" : space;
+	});
+
 /** One prompt after the other. */
-const join = (a, b) => ({
-	text: a.text && b.text ? `${a.text}\n\n${b.text}` : a.text || b.text,
-	pictures: [...a.pictures, ...without(b.pictures, a.pictures)],
-});
+const join = (a, b) => {
+	const pictures = [...a.pictures, ...without(b.pictures, a.pictures)];
+	const text = retag(b, pictures);
+	return { text: a.text && text ? `${a.text}\n\n${text}` : a.text || text, pictures };
+};
 
 /** The daemon has `news` now, and here is `mine`. Both come from `was`. */
 export function merge(was, mine, news) {
-	let { text } = mine;
-	if (text === was.text) text = news.text;
-	else if (news.text !== was.text && news.text !== text) text = join(news, mine).text;
 	const added = without(mine.pictures, was.pictures);
 	const removed = without(was.pictures, mine.pictures);
-	return { text, pictures: [...without(news.pictures, [...removed, ...added]), ...added] };
+	const pictures = [...without(news.pictures, [...removed, ...added]), ...added];
+	const [here, there] = [mine, news].map((one) => retag(one, pictures));
+	let text = here;
+	if (mine.text === was.text) text = there;
+	else if (news.text !== was.text && news.text !== mine.text) text = there && here ? `${there}\n\n${here}` : there || here;
+	return { text, pictures };
 }
 
 /** `store` is `localStorage`, `call` is that of the connection, `id()` makes a request, `changed()` draws. */
