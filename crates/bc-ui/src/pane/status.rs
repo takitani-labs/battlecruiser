@@ -170,6 +170,7 @@ pub(super) struct StatusLine {
     line: Line,
     /// Escape is for something in the composer first.
     pub taken: bool,
+    pub width: f32,
     clock: Clock,
 }
 
@@ -183,6 +184,7 @@ impl StatusLine {
             clock: Clock::default(),
             line: Line::Idle,
             taken: false,
+            width: COLUMN,
         }
     }
 
@@ -262,7 +264,7 @@ impl Render for StatusLine {
                 div()
                     .debug_selector(|| format!("status {sign:?}"))
                     .w_full()
-                    .max_w(px(COLUMN))
+                    .max_w(px(self.width))
                     .flex()
                     .items_center()
                     .gap(px(8.))

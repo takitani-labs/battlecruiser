@@ -4,7 +4,7 @@ use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
 use crate::rank::{fold, rank};
 use crate::theme::{AROUND, GUTTER, Themed as _};
 use crate::widgets::{
-    Look, ROW, Type as _, avatar, button, icon, input, keycap, list_row, row_icon,
+    Look, ROW, Type as _, avatar, button, icon, input, keycap, list_row, row_icon_colored,
 };
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
@@ -135,7 +135,14 @@ impl<T: Clone + 'static> Picker<T> {
             list_row(row, row == self.cursor, choice.off, cx)
                 .map(|d| match choice.symbol {
                     Symbol::Project(tint) => d.child(avatar(&choice.label, tint, 20., cx)),
-                    Symbol::Icon(path) => d.child(row_icon(path, cx)),
+                    Symbol::Icon(path) => {
+                        let ink = if choice.off {
+                            p.text_3
+                        } else {
+                            p.agent(path).unwrap_or(p.text_3)
+                        };
+                        d.child(row_icon_colored(path, ink))
+                    }
                     Symbol::None => d,
                 })
                 .child(

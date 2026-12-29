@@ -314,7 +314,11 @@ impl List {
                     .h(px(20.))
                     .flex()
                     .items_center()
-                    .child(icon(picture(s, account), 16., p.text_3).mr(px(8.)))
+                    .child({
+                        let pic = picture(s, account);
+                        let ink = p.agent(pic).unwrap_or(p.text_3);
+                        icon(pic, 16., ink).mr(px(8.))
+                    })
                     .child(div().cut().t13().medium().child(super::title(s, cx)))
                     .child(command.flex_1().cut().mono().text_color(p.text_3))
                     .children(state(s, now, cx)),

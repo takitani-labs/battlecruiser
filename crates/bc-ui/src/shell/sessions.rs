@@ -421,9 +421,14 @@ impl Sessions {
         let faint = off || session.title.is_empty();
         let logo = crate::names::logo_of(&session.engine);
         let line = list_row(row, row == self.cursor, off, cx)
-            .child(div().flex_none().size(px(16.)).children(
-                logo.map(|path| icon(path, 16., p.text_2).debug_selector(|| path.into())),
-            ))
+            .child(div().flex_none().size(px(16.)).children(logo.map(|path| {
+                let ink = if off {
+                    p.text_3
+                } else {
+                    p.agent(path).unwrap_or(p.text_2)
+                };
+                icon(path, 16., ink).debug_selector(|| path.into())
+            })))
             .child(
                 div()
                     .flex_1()

@@ -33,7 +33,12 @@ impl Shell {
             .map(|m| mark(m, cx))
             .or_else(|| {
                 let logo = logo(store.account(thread.config.account)?)?;
-                Some(icon(logo, 14., p.text_2).into_any_element())
+                let ink = if thread.closed.is_some() {
+                    p.text_3
+                } else {
+                    p.agent(logo).unwrap_or(p.text_2)
+                };
+                Some(icon(logo, 14., ink).into_any_element())
             });
         let closed = thread.closed.is_some();
         Some(

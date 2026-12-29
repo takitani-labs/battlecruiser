@@ -307,7 +307,7 @@ impl Accounts {
                 let (chosen, total) = self.counts(at + 1..at + 1 + n, cx);
                 let logo = self.groups[*i].logo;
                 row.child(check(chosen, total, cx))
-                    .children(logo.map(|path| icon(path, 16., p.text_2)))
+                    .children(logo.map(|path| icon(path, 16., p.agent(path).unwrap_or(p.text_2))))
                     .child(
                         div()
                             .flex_1()

@@ -20,6 +20,8 @@ pub(crate) const BAR: f32 = 48.;
 pub(crate) const SIDEBAR: f32 = 304.;
 /// The width of the conversation.
 pub(crate) const COLUMN: f32 = 760.;
+/// The width of the centered composer for a new thread.
+pub(crate) const NEW_COLUMN: f32 = 840.;
 /// In a window with less, the sidebar floats and what stands in two columns stands in one.
 pub(crate) const NARROW: f32 = 860.;
 /// What a list that opens over the window leaves free above and below it.
@@ -277,6 +279,21 @@ impl Palette {
         self.projects[tint % TINTS]
     }
 
+    /// Muted palette tint for an agent's logo mark.
+    pub(crate) fn agent(&self, path: &str) -> Option<Hsla> {
+        Some(match path {
+            "bc/agents/claude.svg" => self.strong,
+            "bc/agents/codex.svg" => self.point,
+            "bc/agents/gemini.svg" => self.link,
+            "bc/agents/antigravity.svg" => self.title,
+            "bc/agents/kimi.svg" => self.working,
+            "bc/agents/grok.svg" => self.text_2,
+            "bc/agents/opencode.svg" => self.name,
+            "bc/agents/muse.svg" => self.option,
+            _ => return None,
+        })
+    }
+
     fn component_colors(&self, mode: ThemeMode) -> ThemeColor {
         let mut c = if mode.is_dark() {
             *ThemeColor::dark()
@@ -527,6 +544,27 @@ mod tests {
         }
         assert!(!page.contains("--code"));
         assert_eq!(page.matches("light-dark(").count(), all.len() - 1);
+    }
+
+    #[test]
+    fn every_agent_logo_has_a_palette_tint() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::new(mode);
+            for engine in [
+                "claude",
+                "codex",
+                "kimi",
+                "grok",
+                "antigravity",
+                "gemini",
+                "opencode",
+                "muse",
+            ] {
+                let path = crate::names::logo_of(engine).unwrap();
+                assert!(p.agent(path).is_some(), "{engine}");
+            }
+            assert_eq!(p.agent("bc/repo.svg"), None);
+        }
     }
 
     #[test]

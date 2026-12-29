@@ -172,13 +172,16 @@ pub fn avatar(name: &str, tint: usize, size: f32, cx: &App) -> Div {
 
 /// An icon that stands where another row has a tile, and is as wide.
 pub fn row_icon(path: &'static str, cx: &App) -> Div {
-    let icon = icon(path, 16., cx.palette().text_3);
+    row_icon_colored(path, cx.palette().text_3)
+}
+
+pub fn row_icon_colored(path: &'static str, color: Hsla) -> Div {
     div()
         .w(px(20.))
         .flex_none()
         .flex()
         .justify_center()
-        .child(icon)
+        .child(icon(path, 16., color))
 }
 
 /// The height of a row in a list that opens over the window.
@@ -336,10 +339,11 @@ pub fn chip(
     strong: bool,
     cx: &App,
 ) -> Stateful<Div> {
+    let p = cx.palette();
     pill(id, strong, cx)
-        .children(sign.map(|path| icon(path, 14., cx.palette().text_2)))
+        .children(sign.map(|path| icon(path, 14., p.agent(path).unwrap_or(p.text_2))))
         .child(div().cut().child(label.into()))
-        .child(icon("icons/chevron-down.svg", 14., cx.palette().text_2))
+        .child(icon("icons/chevron-down.svg", 14., p.text_2))
 }
 
 /// The ground of a choice, for one that has no list.

@@ -525,10 +525,17 @@ impl Threads {
             .child(label.time);
         let top = div().flex().h(px(20.)).items_center().gap(px(8.)).t12();
         let apart = Apart::of(thread).is_some();
-        let sign = |path: &'static str, what: &'static str| {
+        let sign = |path: &'static str, what: &'static str, color| {
             div()
                 .debug_selector(move || format!("{what} of {}", id.0))
-                .child(icon(path, 12., p.text_3))
+                .child(icon(path, 12., color))
+        };
+        let agent_ink = |path| {
+            if thread.closed.is_some() {
+                p.text_3
+            } else {
+                p.agent(path).unwrap_or(p.text_3)
+            }
         };
         let bottom = div()
             .t12()
@@ -536,8 +543,8 @@ impl Threads {
             .flex()
             .items_center()
             .gap(px(4.))
-            .children(names.logo.map(|path| sign(path, "agent")))
-            .children(apart.then(|| sign("bc/worktree.svg", "worktree")));
+            .children(names.logo.map(|path| sign(path, "agent", agent_ink(path))))
+            .children(apart.then(|| sign("bc/worktree.svg", "worktree", p.text_3)));
         let account = div().cut().child(names.account.clone());
         let body = div().flex().flex_col().gap(px(2.));
         if self.compact() {

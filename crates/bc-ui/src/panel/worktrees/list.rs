@@ -200,7 +200,7 @@ impl List {
         let row = row
             .debug_selector(|| format!("in tree {}", id.0))
             .pl(px(36.))
-            .children(logo.map(|path| icon(path, 14., p.text_3)))
+            .children(logo.map(|path| icon(path, 14., p.agent(path).unwrap_or(p.text_3))))
             .child(div().flex_1().cut().child(thread.title.clone()))
             .child(div().flex_none().t12().text_color(p.text_3).child(note));
         Some(row.on_click(cx.listener(move |_, _, window, cx| {

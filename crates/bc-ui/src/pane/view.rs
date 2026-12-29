@@ -7,7 +7,7 @@ use super::{
 use crate::format::short_path;
 use crate::keys::{self, context};
 use crate::names::logo;
-use crate::theme::{CARD, COLUMN, HEIGHT, LOW, Palette, Themed as _};
+use crate::theme::{CARD, COLUMN, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _};
 use crate::widgets::{
     Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input, popover,
 };
@@ -82,10 +82,11 @@ impl Pane {
             .cut()
             .child(short_path(&project.path));
         div()
-            .size_full()
+            .debug_selector(|| "new project".into())
+            .flex_none()
+            .w_full()
             .flex()
             .flex_col()
-            .justify_center()
             .items_center()
             .gap(px(8.))
             .px(px(16.))
@@ -163,13 +164,20 @@ impl Pane {
                     this.pick(what, window, cx);
                 }
             }));
+        let fresh = matches!(self.showing, Some(Showing::New(_)));
         div()
             .relative()
             .min_w_0()
             .child(control)
             .when_some(menu, |d, menu| {
-                d.child(div().absolute().top(px(-8.)).left_0().child(popover(
-                    Anchor::BottomLeft,
+                // On a new thread the card sits in the middle of the window, so the picker opens below its border.
+                let (top, corner) = if fresh {
+                    (LOW + 26., Anchor::TopLeft)
+                } else {
+                    (-8., Anchor::BottomLeft)
+                };
+                d.child(div().absolute().top(px(top)).left_0().child(popover(
+                    corner,
                     menu.picker.clone(),
                     cx,
                 )))
@@ -260,6 +268,12 @@ impl Pane {
                             }),
                     ),
             );
+        let fresh = matches!(self.showing, Some(Showing::New(_)));
+        let (width, padding, gap, field_min_h) = if fresh {
+            (NEW_COLUMN, 16., 12., 108.)
+        } else {
+            (COLUMN, 12., 8., 40.)
+        };
         let sending = self.current().is_some_and(|s| s.draft.locked());
         let offered = self.suggestion(cx).is_some();
         let field = div()
@@ -274,7 +288,7 @@ impl Pane {
                 }
             }))
             .on_action(cx.listener(Self::change_reply))
-            .min_h(px(40.))
+            .min_h(px(field_min_h))
             .px(px(4.))
             .debug_selector(|| "field".into())
             .capture_action(cx.listener(|this, key: &Enter, window, cx| {
@@ -342,17 +356,23 @@ impl Pane {
             .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| {
                 this.transcript.update(cx, |t, cx| t.page(true, cx))
             }))
-            .child(input(&self.field, sending, cx).prose());
+            .child(
+                input(&self.field, sending, cx)
+                    .prose()
+                    .min_h(px(field_min_h))
+                    .items_start(),
+            );
         let error = self.refusal(cx).or_else(|| self.current()?.draft.fault()).or_else(|| {
             (self.current()?.draft.pending() && *store.link() != crate::store::Link::Online)
                 .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
         });
         let focused = self.field.focus_handle(cx).is_focused(window);
         let content = frame(focused, cx)
+            .debug_selector(|| "composer".into())
             .w_full()
-            .max_w(px(COLUMN))
+            .max_w(px(width))
             .min_w_0()
-            .p(px(12.))
+            .p(px(padding))
             .bg(p.raised)
             .rounded(px(CARD))
             .t14()
@@ -367,8 +387,9 @@ impl Pane {
                     .child(field.flex_1().min_w_0())
                     .when(offered, |d| d.child(self.suggestion_badge(cx))),
             )
-            .child(div().h(px(8.)))
+            .child(div().h(px(gap)))
             .child(controls);
+        let (top, bottom) = if fresh { (24., 8.) } else { (8., 16.) };
         div()
             .flex_none()
             .flex()
@@ -376,8 +397,8 @@ impl Pane {
             .items_center()
             .gap(px(6.))
             .px(px(16.))
-            .pt(px(8.))
-            .pb(px(16.))
+            .pt(px(top))
+            .pb(px(bottom))
             .children(self.reply_buttons(cx))
             .child(content)
     }
@@ -391,31 +412,60 @@ impl Render for Pane {
         self.sync_placeholder(window, cx);
         let tiles = self.current().is_some_and(|s| !s.draft.tiles.is_empty());
         let taken = tiles || self.dictates_here();
-        if self.status.read(cx).taken != taken {
-            self.status.update(cx, |status, _| status.taken = taken);
+        let width = if matches!(self.showing, Some(Showing::New(_))) {
+            NEW_COLUMN
+        } else {
+            COLUMN
+        };
+        if self.status.read(cx).taken != taken || self.status.read(cx).width != width {
+            self.status.update(cx, |status, _| {
+                status.taken = taken;
+                status.width = width;
+            });
         }
         crate::widgets::reveal_caret(self.reveal.take(), window, cx);
         let Some(showing) = self.showing else {
             return div();
         };
-        let area = div().flex_1().min_h_0().overflow_hidden();
         let pane = div().size_full().flex().flex_col().t13();
-        let pane = match showing {
-            Showing::New(id) => pane.child(area.child(self.new_thread(id, cx))),
+        match showing {
+            Showing::New(id) => pane.child(
+                div()
+                    .id("new-thread")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h(px(16.)))
+                    .child(self.new_thread(id, cx))
+                    .child(self.deck(window, cx))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(40.))
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .child(self.status.clone()),
+                    )
+                    .child(div().flex_1()),
+            ),
             Showing::Thread(_) => {
+                let area = div().flex_1().min_h_0().overflow_hidden();
                 let transcript = AnyView::from(self.transcript.clone())
                     .cached(StyleRefinement::default().size_full());
                 pane.child(
                     area.debug_selector(|| "transcript".into())
                         .child(transcript),
                 )
+                .when_some(self.current().and_then(|s| s.card.as_ref()), |d, card| {
+                    d.child(self.render_card(card, window, cx))
+                })
+                .child(self.status.clone())
+                .child(self.deck(window, cx))
             }
-        };
-        pane.when_some(self.current().and_then(|s| s.card.as_ref()), |d, card| {
-            d.child(self.render_card(card, window, cx))
-        })
-        .child(self.status.clone())
-        .child(self.deck(window, cx))
+        }
     }
 }
 

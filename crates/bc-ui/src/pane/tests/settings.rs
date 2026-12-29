@@ -799,6 +799,65 @@ fn signing_in_from_the_card_leaves_the_thread_ready_to_go_on(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_new_thread_centers_a_larger_composer_and_opens_pickers_below_it(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(cx, shell());
+    ui.cx
+        .simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    ui.show(NEW);
+    ui.draft("");
+
+    let project = ui.cx.debug_bounds("new project").unwrap();
+    let new_card = ui.cx.debug_bounds("composer").unwrap();
+    let new_field = ui.cx.debug_bounds("field").unwrap();
+    assert!(project.bottom() < new_card.top());
+    assert!(new_card.bottom() < gpui::px(750.));
+    assert!(new_card.top() > gpui::px(150.));
+    assert_eq!(new_card.size.width, gpui::px(crate::theme::NEW_COLUMN));
+    assert!(new_field.size.height >= gpui::px(108.));
+
+    // Clicking the lower half of the taller input area focuses the field.
+    ui.keys("escape");
+    ui.cx.update(|window, _| window.blur());
+    ui.cx.run_until_parked();
+    assert!(!ui.focused());
+    let low = gpui::point(new_field.center().x, new_field.bottom() - gpui::px(12.));
+    ui.cx
+        .simulate_mouse_down(low, gpui::MouseButton::Left, Modifiers::none());
+    ui.cx
+        .simulate_mouse_up(low, gpui::MouseButton::Left, Modifiers::none());
+    ui.cx.run_until_parked();
+    assert!(ui.focused());
+
+    // The picker opens below the card's border on a new thread.
+    ui.keys("ctrl-shift-m");
+    let picker = ui.cx.debug_bounds("picker").unwrap();
+    assert!(picker.top() >= new_card.bottom());
+    ui.keys("escape");
+
+    // In a short window with a long draft the project header stays inside the viewport.
+    ui.cx
+        .simulate_resize(gpui::size(gpui::px(900.), gpui::px(400.)));
+    ui.cx
+        .write_to_clipboard(ClipboardItem::new_string("line\n".repeat(12)));
+    ui.keys("ctrl-v");
+    assert!(ui.cx.debug_bounds("new project").unwrap().top() >= gpui::px(0.));
+
+    // Switching to an existing thread returns the composer to its compact size at the bottom.
+    ui.cx
+        .simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    ui.show(Showing::Thread(ONE));
+    let thread_card = ui.cx.debug_bounds("composer").unwrap();
+    let thread_field = ui.cx.debug_bounds("field").unwrap();
+    assert_eq!(thread_card.size.width, gpui::px(crate::theme::COLUMN));
+    assert!(thread_field.size.height < new_field.size.height);
+    assert!(thread_card.bottom() > gpui::px(850.));
+
+    ui.keys("ctrl-shift-m");
+    let picker = ui.cx.debug_bounds("picker").unwrap();
+    assert!(picker.bottom() <= ui.cx.debug_bounds("model").unwrap().top());
+}
+
+#[gpui::test]
 fn signing_in_keeps_what_the_person_wrote(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, signed_out(now()));
     press(&mut ui, "sign-in");
