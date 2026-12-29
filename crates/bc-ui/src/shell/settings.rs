@@ -88,13 +88,13 @@ const LAYOUT: [About; 2] = [
         name: "Group by project",
         icon: "icons/folder.svg",
         key: "",
-        text: "Click a project in the sidebar to fold or unfold its open threads.",
+        text: "Click a project in the sidebar to fold or unfold its open threads. Drag to reorder.",
     },
     About {
         name: "Tabs",
         icon: "icons/gallery-vertical-end.svg",
         key: "",
-        text: "Show the current project's threads as tabs above the conversation.",
+        text: "Show the current project's threads as tabs above the conversation. Drag to reorder.",
     },
 ];
 

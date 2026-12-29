@@ -217,3 +217,31 @@ fn a_list_that_fits_has_no_scrollbar(cx: &mut gpui::TestAppContext) {
         focused(cx, part);
     }
 }
+
+#[test]
+fn a_move_counts_places_before_it_begins() {
+    use super::order::{by_hand, moved};
+    for (id, to, order) in [
+        (1, 0, None),
+        (1, 1, None),
+        (1, 2, Some([2, 1, 3])),
+        (1, 3, Some([2, 3, 1])),
+        (1, 4, None),
+        (3, 0, Some([3, 1, 2])),
+        (3, 2, None),
+        (4, 0, None),
+    ] {
+        assert_eq!(moved(&[1, 2, 3], id, to), order.map(Vec::from), "{id} {to}");
+    }
+    let mut ids = [1, 2, 3, 4, 5];
+    by_hand(&mut ids, &[4, 9, 2]);
+    assert_eq!(ids, [4, 2, 1, 3, 5]);
+}
+
+#[test]
+fn a_list_goes_on_only_near_its_ends() {
+    for (at, way) in [(0., -1.), (31., -1.), (32., 0.), (168., 0.), (169., 1_f32)] {
+        let step = pull(px(at), px(200.));
+        assert_eq!(step.partial_cmp(&px(0.)), way.partial_cmp(&0.), "{at}");
+    }
+}

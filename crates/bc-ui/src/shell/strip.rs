@@ -106,6 +106,8 @@ impl Shell {
                                 d.invisible().group_hover("thread tab", |s| s.visible())
                             })
                             .child(icon("icons/close.svg", 14., p.text_2))
+                            // Else a press on it can begin to drag the tab.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 cx.stop_propagation();
                                 s.close(Some(id), w, cx);
@@ -122,7 +124,13 @@ impl Shell {
                         }
                     }),
                 )
-                .on_click(cx.listener(move |s, _, w, cx| s.open_row(Some(id), w, cx))),
+                .on_click(cx.listener(move |s, _, w, cx| s.open_row(Some(id), w, cx)))
+                .on_drag(Row::Thread(id), threads::hold(self.threads.clone()))
+                .when(self.threads.read(cx).holds(Row::Thread(id)), |d| {
+                    // A hand that shakes did click.
+                    d.opacity(0.4)
+                        .on_drop(cx.listener(move |s, _: &Row, w, cx| s.open_row(Some(id), w, cx)))
+                }),
         )
     }
 
@@ -131,7 +139,7 @@ impl Shell {
         let threads = self.threads.read(cx);
         let ids = &threads.tabs;
         let selected = match showing {
-            Showing::Thread(id) => ids.binary_search(&id).ok()?,
+            Showing::Thread(id) => ids.iter().position(|&one| one == id)?,
             Showing::New(_) => ids.len(),
         };
         let count = ids.len() + usize::from(matches!(showing, Showing::New(_)));
@@ -159,8 +167,24 @@ impl Shell {
         if self.strip.revealed.replace(here) != here {
             left = left.max(finish - width).min(start);
         }
+        let (bounds, at) = (scroll.bounds(), window.mouse_position());
+        let over = threads.held.is_some() && bounds.contains(&at);
+        if over {
+            let before = left;
+            left = (left + threads::pull(at.x - bounds.left(), width)).clamp(px(0.), end);
+            if left != before {
+                window.request_animation_frame();
+            }
+        }
         left = left.clamp(px(0.), end);
         scroll.set_offset(point(-left, px(0.)));
+        let aim = over.then(|| {
+            let x = at.x - bounds.left() + left;
+            let passed = (0..ids.len()).filter(|&i| x > (edge(i) + edge(i + 1)) / 2.);
+            let to = passed.count();
+            Some((edge(to), threads.tab_order(to)?))
+        });
+        let aim = aim.flatten();
         let first = edges[1..].partition_point(|&x| (x * scale).round() <= left);
         let last = edges[..count].partition_point(|&x| (x * scale).round() < left + width);
         let p = cx.palette();
@@ -195,9 +219,21 @@ impl Shell {
             .flex()
             .flex_none()
             .w(total)
+            .relative()
             .h_full()
             .pl(edge(first))
-            .children(tabs);
+            .children(tabs)
+            .children(aim.as_ref().map(|&(x, _)| {
+                div()
+                    .debug_selector(|| "tab drop line".into())
+                    .absolute()
+                    .left((x - px(1.)).clamp(px(0.), total - px(2.)))
+                    .top(px(INSET))
+                    .bottom(px(INSET))
+                    .w(px(2.))
+                    .rounded(px(1.))
+                    .bg(p.focus)
+            }));
         let list = div()
             .id("thread tabs")
             .size_full()
@@ -236,6 +272,12 @@ impl Shell {
                         .h_full()
                         .overflow_hidden()
                         .child(list)
+                        .on_drop(cx.listener(move |s, _: &Row, _, cx| {
+                            if let Some((_, order)) = &aim {
+                                s.threads.update(cx, |list, cx| list.put(order.clone(), cx));
+                                cx.notify();
+                            }
+                        }))
                         .when(left > edge(first), |d| {
                             d.child(fade(270., p.sidebar, 1.).left_0())
                         })

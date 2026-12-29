@@ -553,6 +553,7 @@ mod changes;
 mod chords;
 mod closing;
 mod copying;
+mod dragging;
 mod features;
 mod finding;
 mod grid;

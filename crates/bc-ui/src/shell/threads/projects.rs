@@ -1,3 +1,4 @@
+use super::order::by_hand;
 use super::*;
 use crate::format::counted;
 use crate::keys;
@@ -48,6 +49,8 @@ const STATES: [Mark; 7] = [
 #[derive(Default)]
 pub(super) struct Stack {
     pub threads: Vec<ThreadId>,
+    /// The one that comes first when nobody has moved any.
+    pub first: Option<ThreadId>,
     unread: bool,
     counts: [usize; STATES.len()],
     limits: Vec<Millis>,
@@ -56,6 +59,7 @@ pub(super) struct Stack {
 impl Stack {
     fn add(&mut self, thread: &Thread) {
         self.threads.push(thread.id);
+        self.first.get_or_insert(thread.id);
         self.unread |= unread(thread);
         if let State::Limited { until: Some(at) } = thread.state {
             self.limits.push(at);
@@ -96,12 +100,17 @@ impl Threads {
             let mut names = Vec::with_capacity(self.stacks.len());
             for (&id, stack) in &mut self.stacks {
                 stack.limits.sort_unstable();
+                if let Some(hand) = self.layout.threads.get(&id) {
+                    stack.threads.sort_unstable();
+                    by_hand(&mut stack.threads, hand);
+                }
                 if let Some(p) = store.project(id) {
                     names.push((id, rank::fold(&p.name)));
                 }
             }
             names.sort_unstable_by(|(a, x), (b, y)| rank::natural(x, y).then(a.cmp(b)));
             self.projects.extend(names.into_iter().map(|(id, _)| id));
+            by_hand(&mut self.projects, &self.layout.projects);
         }
         self.arrange_tabs(store);
     }
@@ -122,15 +131,16 @@ impl Threads {
             self.tabs.push(id);
         }
         self.tabs.sort_unstable();
+        if let Some(hand) = self.project.and_then(|p| self.layout.threads.get(&p)) {
+            by_hand(&mut self.tabs, hand);
+        }
         strip::place_tabs(&mut self.tab_edges, &self.tabs, store);
     }
 
     pub(super) fn project_thread(&self, project: ProjectId) -> Option<ThreadId> {
-        let ids = &self.stacks.get(&project)?.threads;
-        let last = self.layout.last.get(&project);
-        last.filter(|id| ids.contains(id))
-            .or_else(|| ids.first())
-            .copied()
+        let stack = self.stacks.get(&project)?;
+        let last = self.layout.last.get(&project).copied();
+        last.filter(|id| stack.threads.contains(id)).or(stack.first)
     }
 
     pub(in crate::shell) fn fold(
@@ -167,7 +177,7 @@ impl Threads {
     ) -> Option<Div> {
         let store = self.store.read(cx);
         let stack = self.stacks.get(&id)?;
-        let first = store.thread(*stack.threads.first()?)?;
+        let first = store.thread(stack.first?)?;
         let name = &store.project(id)?.name;
         let tint = store.tint(id);
         let p = cx.palette();
@@ -288,6 +298,15 @@ impl Threads {
                     let fold = !this.layout.folded.contains(&id);
                     let name = if fold { "Fold all" } else { "Unfold all" };
                     menu = menu.menu(name, Box::new(keys::FoldAll(fold)));
+                }
+                if this.layout.threads.contains_key(&id) {
+                    menu = menu.menu(
+                        "Sort threads automatically",
+                        Box::new(keys::SortAgain(Some(id))),
+                    );
+                }
+                if !this.layout.projects.is_empty() {
+                    menu = menu.menu("Sort projects by name", Box::new(keys::SortAgain(None)));
                 }
                 this.cursor = Some(Row::Project(id));
                 cx.notify();

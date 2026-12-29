@@ -4,39 +4,39 @@ use bc_proto::{Append, CallError, Change, ErrorCode, ItemId, Status, TurnId};
 use gpui::{Bounds, Pixels, ScrollDelta, ScrollWheelEvent};
 
 const LAYOUT: &str = "ctrl-, ctrl-, ctrl-,";
-const GROUP: &str = "ctrl-, ctrl-, ctrl-, enter escape";
-const TABS: &str = "ctrl-, ctrl-, ctrl-, down space escape";
-const BOTH: &str = "ctrl-, ctrl-, ctrl-, space end enter escape";
+pub(super) const GROUP: &str = "ctrl-, ctrl-, ctrl-, enter escape";
+pub(super) const TABS: &str = "ctrl-, ctrl-, ctrl-, down space escape";
+pub(super) const BOTH: &str = "ctrl-, ctrl-, ctrl-, space end enter escape";
 
-fn t(id: i64) -> Row {
+pub(super) fn t(id: i64) -> Row {
     Row::Thread(ThreadId(id))
 }
 
-fn p(id: i64) -> Row {
+pub(super) fn p(id: i64) -> Row {
     Row::Project(ProjectId(id))
 }
 
-fn rows(app: &Fixture, cx: &VisualTestContext) -> Vec<Row> {
+pub(super) fn rows(app: &Fixture, cx: &VisualTestContext) -> Vec<Row> {
     app.shell
         .read_with(cx, |s, cx| s.threads.read(cx).rows.clone())
 }
 
-fn tabs(app: &Fixture, cx: &VisualTestContext) -> Vec<i64> {
+pub(super) fn tabs(app: &Fixture, cx: &VisualTestContext) -> Vec<i64> {
     app.shell.read_with(cx, |s, cx| {
         s.threads.read(cx).tabs.iter().map(|t| t.0).collect()
     })
 }
 
-fn shown(app: &Fixture, cx: &VisualTestContext, id: i64) {
+pub(super) fn shown(app: &Fixture, cx: &VisualTestContext, id: i64) {
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(id))));
 }
 
-fn refresh(cx: &mut VisualTestContext) {
+pub(super) fn refresh(cx: &mut VisualTestContext) {
     cx.update(|w, _| w.refresh());
     cx.run_until_parked();
 }
 
-fn bounds(cx: &mut VisualTestContext, name: &'static str) -> Bounds<Pixels> {
+pub(super) fn bounds(cx: &mut VisualTestContext, name: &'static str) -> Bounds<Pixels> {
     cx.debug_bounds(name)
         .unwrap_or_else(|| panic!("missing {name}"))
 }
@@ -47,7 +47,7 @@ fn click_on(cx: &mut VisualTestContext, name: &'static str) {
     cx.run_until_parked();
 }
 
-fn menu(cx: &mut VisualTestContext, name: &'static str, choose: &str) {
+pub(super) fn menu(cx: &mut VisualTestContext, name: &'static str, choose: &str) {
     refresh(cx);
     let at = bounds(cx, name).center();
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());

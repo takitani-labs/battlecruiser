@@ -114,11 +114,13 @@ After you first choose accounts, the window shows a picture of each layout optio
 
 **Tabs** shows the current project's threads above the conversation in the order you started them. Scroll with the wheel and use + to start another thread there. With grouping off, the sidebar lists projects. Picking one returns to its last thread, or the first open one if that thread closed.
 
+Drag a thread or a project to where you want it. A thread moves within its project, in the sidebar or among the tabs, and both show the same order. The project then keeps that order, even when a thread needs you, and new threads come last. Press Escape to let go without moving anything. To go back, right-click the project and choose **Sort threads automatically** or **Sort projects by name**. With both options off, the list always sorts itself.
+
 **Conversation width**, also in Layout, sets how wide the messages and the composer can get: Standard (760 pixels), Wide (1100) or Full, which uses all the room beside the sidebar. **Your messages** below it shows them as bubbles on the right or across the full width of the conversation, with the text on the left.
 
 **Text font**, **Code font** and **Text size** are in Layout too. The text font is for the whole window. The code font has to be monospaced and is also the one of the terminal. The size, from 11 to 22 pixels, changes the conversation, the composer, code, changes and the terminal. The sidebar and the buttons keep their size.
 
-Ctrl+Tab and Ctrl+Shift+Tab move through tabs when they are on, otherwise through visible threads. Ctrl+1 to Ctrl+9 open rows by number, skipping headings. Ctrl+J still finds threads in folded stacks. Ctrl+K searches all projects and includes closed threads. Clear the filter to return to your layout. The next window remembers the switches, folded stacks and last thread in each project.
+Ctrl+Tab and Ctrl+Shift+Tab move through tabs when they are on, otherwise through visible threads. Ctrl+1 to Ctrl+9 open rows by number, skipping headings. Ctrl+J still finds threads in folded stacks. Ctrl+K searches all projects and includes closed threads. Clear the filter to return to your layout. The next window remembers the switches, folded stacks, your order and the last thread in each project.
 
 ## Data and shutdown
 

@@ -6,7 +6,7 @@ use bc_proto::{Activity, End, Live, Outcome, Transcript};
 use std::time::Duration;
 
 /// Two hundred lines, from "Line 1001." on.
-fn open(
+pub(super) fn open(
     cx: &mut TestAppContext,
     width: f32,
     activity: Activity,

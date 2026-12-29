@@ -1,3 +1,4 @@
+mod order;
 mod projects;
 
 use super::view::Layout;
@@ -21,6 +22,8 @@ use gpui::{
 use gpui_component::native_menu::NativeMenu;
 use gpui_component::scroll::Scrollbar;
 use gpui_component::tooltip::Tooltip;
+use order::Held;
+pub(super) use order::{Order, hold, pull};
 use projects::Stack;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -171,6 +174,7 @@ pub(super) struct Threads {
     pub rows: Vec<Row>,
     selected: Option<ThreadId>,
     pub cursor: Option<Row>,
+    pub held: Option<Held>,
     pub scroll: UniformListScrollHandle,
     pub clock: Clock,
 }
@@ -195,6 +199,7 @@ impl Threads {
             filtering: false,
             rows: vec![],
             cursor: None,
+            held: None,
             selected: None,
             scroll: UniformListScrollHandle::new(),
             clock: Clock::default(),
@@ -220,11 +225,15 @@ impl Threads {
             .folded
             .iter()
             .chain(self.layout.last.keys())
+            .chain(self.layout.threads.keys())
+            .chain(&self.layout.projects)
             .any(|&id| store.project(id).is_none())
         {
             let layout = Arc::make_mut(&mut self.layout);
             layout.folded.retain(|&id| store.project(id).is_some());
             layout.last.retain(|&id, _| store.project(id).is_some());
+            layout.threads.retain(|&id, _| store.project(id).is_some());
+            layout.projects.retain(|&id| store.project(id).is_some());
         }
         if let Some(id) = self.selected
             && self.project.is_none()
@@ -460,7 +469,7 @@ impl Threads {
             }
             let at = self
                 .selected
-                .and_then(|id| self.tabs.binary_search(&id).ok());
+                .and_then(|id| self.tabs.iter().position(|&one| one == id));
             let next = if forward {
                 at.map_or(0, |i| (i + 1) % n)
             } else {
@@ -579,6 +588,10 @@ impl Threads {
             Row::Project(id) => ("project", id.0, self.selected_project(id)),
         };
         let height = self.height();
+        let closed = row.thread().is_some_and(|id| {
+            let thread = self.store.read(cx).thread(id);
+            thread.is_some_and(|thread| thread.closed.is_some())
+        });
         let card = div()
             .id((kind, id as u64))
             .w_full()
@@ -595,7 +608,15 @@ impl Threads {
                 d.debug_selector(|| "row ring".into())
                     .shadow(vec![ring(p.focus, 2., true)])
             })
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(row)));
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(row)))
+            .when(self.compact() && !self.filtering && !closed, |d| {
+                d.on_drag(row, hold(cx.entity()))
+            })
+            .when(self.holds(row), |d| {
+                // A hand that shakes did click.
+                d.opacity(0.4)
+                    .on_drop(cx.listener(move |_, _: &Row, _, cx| cx.emit(row)))
+            });
         let mut guide = None;
         let card = match row {
             Row::Project(id) => self
@@ -649,6 +670,8 @@ impl Render for Threads {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.contains_focused(window, cx);
         let now = now();
+        self.go_along(window);
+        let aim = self.aim(window, cx);
         let rows = uniform_list(
             "thread-list",
             self.rows.len(),
@@ -664,7 +687,7 @@ impl Render for Threads {
                                 if stack.ticking(now) {
                                     return true;
                                 }
-                                stack.threads.first().copied()
+                                stack.first
                             }
                         };
                         id.and_then(|id| store.thread(id)).is_some_and(|thread| {
@@ -689,6 +712,30 @@ impl Render for Threads {
             .size_full()
             .overflow_hidden()
             .child(rows)
+            .children(aim.as_ref().map(|(row, order)| {
+                let indent = match order {
+                    Order::Threads(..) => projects::INDENT,
+                    Order::Projects(_) => 0.,
+                };
+                let list = self.scroll.0.borrow().base_handle.clone();
+                let top = px(COMPACT * *row as f32 - 3.) + list.offset().y;
+                let end = (list.bounds().size.height - px(2.)).max(px(0.));
+                div()
+                    .debug_selector(|| "drop line".into())
+                    .absolute()
+                    // At the edge when that place is out of view.
+                    .top(top.clamp(px(0.), end))
+                    .left(px(INSET + indent))
+                    .right(px(GUTTER))
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .bg(cx.palette().focus)
+            }))
+            .on_drop(cx.listener(move |list, _: &Row, _, cx| {
+                if let Some((_, order)) = &aim {
+                    list.put(order.clone(), cx);
+                }
+            }))
             .child(
                 div()
                     .debug_selector(|| "threads bar".into())

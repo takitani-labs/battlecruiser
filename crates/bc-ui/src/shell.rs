@@ -651,6 +651,10 @@ impl Shell {
                 .update(cx, |list, cx| list.fold(None, action.0, cx));
             cx.notify();
         }))
+        .on_action(cx.listener(|s, of: &keys::SortAgain, _, cx| {
+            s.threads.update(cx, |list, cx| list.sort_again(of.0, cx));
+            cx.notify();
+        }))
         .on_action(cx.listener(|s, off: &keys::TurnOff, w, cx| s.turn_off(off.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
@@ -705,6 +709,9 @@ impl Render for Shell {
         self.save_view(window, cx);
         if std::mem::take(&mut self.pasted) {
             reveal_caret(window.focused_input(cx), window, cx);
+        }
+        if !cx.has_active_drag() && self.threads.read(cx).held.is_some() {
+            self.threads.update(cx, |list, _| list.held = None);
         }
         let visible = self.visible(window);
         if !visible || self.threads.read(cx).rows.is_empty() {

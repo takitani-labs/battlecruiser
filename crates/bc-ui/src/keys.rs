@@ -99,6 +99,11 @@ pub struct NewInProject(pub ProjectId);
 #[action(namespace = bc, no_json)]
 pub struct FoldAll(pub bool);
 
+/// Forgets the order that the person gave the threads of a project, or with `None` the projects.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct SortAgain(pub Option<ProjectId>);
+
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct TurnOff(pub Feature);

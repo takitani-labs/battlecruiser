@@ -22,6 +22,9 @@ pub(super) struct Layout {
     pub fonts: Fonts,
     pub folded: BTreeSet<ProjectId>,
     pub last: BTreeMap<ProjectId, ThreadId>,
+    /// In the order the person gave them. Without one they sort themselves.
+    pub projects: Vec<ProjectId>,
+    pub threads: BTreeMap<ProjectId, Vec<ThreadId>>,
 }
 
 /// Dragging a border changes it with every frame.
