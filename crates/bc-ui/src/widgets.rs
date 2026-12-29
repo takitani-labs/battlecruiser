@@ -8,7 +8,7 @@ pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, BoxShadow, Context,
-    Div, ElementId, EmptyView, Entity, FocusHandle, Focusable as _, Global, Hsla, Img,
+    Deferred, Div, ElementId, EmptyView, Entity, FocusHandle, Focusable as _, Global, Hsla, Img,
     InteractiveElement, IntoElement, ParentElement as _, Pixels, Point, RenderOnce, ScrollStrategy,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task, Transformation,
     UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, img, percentage,
@@ -55,12 +55,12 @@ pub fn open_menu(
     window.defer(cx, move |window, cx| menu.show(at, window, cx));
 }
 
-/// For a button that has a menu too. GPUI shows a tooltip that was due before the press over the menu.
-pub fn beside_menu(
+/// For a button that opens a menu or a dialog. GPUI shows a tooltip that was due before the press over it.
+pub fn unless_covered(
     tooltip: impl Fn(&mut Window, &mut App) -> AnyView,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| {
-        if in_part(window, "PopupMenu") {
+        if in_part(window, "PopupMenu") || in_part(window, context::COVERED) {
             cx.new(|_| EmptyView).into()
         } else {
             tooltip(window, cx)
@@ -439,7 +439,7 @@ pub fn popover(corner: Anchor, content: impl IntoElement, cx: &App) -> impl Into
 }
 
 /// The surface of what shows for as long as the pointer or the keyboard is on something. It takes no click.
-pub fn floating(at: Point<Pixels>, content: impl IntoElement, cx: &App) -> impl IntoElement {
+pub fn floating(at: Point<Pixels>, content: impl IntoElement, cx: &App) -> Deferred {
     let surface = surface(cx).p(px(4.)).child(content);
     deferred(anchored().position(at).child(surface)).with_priority(1)
 }

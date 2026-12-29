@@ -203,13 +203,13 @@ impl Draw<'_, '_> {
             .prose()
             .when(thinking || segment.quotes > 0, |d| d.text_color(p.text_2))
             .pt(px(if index == 0 {
-                8.
+                if part || thinking { 8. } else { 16. }
             } else if segment.gap {
                 12.
             } else {
                 0.
             }))
-            .when(last, |d| d.pb(px(4.)))
+            .when(last, |d| d.pb(px(if thinking { 4. } else { 8. })))
             .child(
                 div()
                     .when(prose, |d| d.max_w(px(column(self.cx) - 40.)))

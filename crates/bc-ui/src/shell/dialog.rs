@@ -61,6 +61,7 @@ pub(super) enum Dialog {
         _checking: Option<Task<()>>,
     },
     Phone(Entity<PhoneView>, Subscription),
+    Releases(super::releases::Notice),
     Pictures(Box<super::pictures::Viewer>),
     Version {
         /// `None` for a daemon that this window is too old for.
@@ -95,6 +96,7 @@ impl Shell {
                 let handle = field.focus_handle(cx);
                 window.focus(&handle, cx);
             }
+            Dialog::Releases(notice) => notice.view.focus_handle(cx).focus(window, cx),
             Dialog::Phone(view, _) => {
                 view.update(cx, |view, cx| view.focus(focus.clone(), window, cx))
             }
@@ -444,7 +446,14 @@ impl Shell {
         let p = cx.palette();
         let (width, content) = match &layer.content {
             Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
-            Dialog::Settings(view, _sub) => (640., div().child(view.clone())),
+            Dialog::Settings(view, _sub) => {
+                let width = if view.read(cx).has_sections(cx) {
+                    860.
+                } else {
+                    640.
+                };
+                (width, div().child(view.clone()))
+            }
             Dialog::Add(add, _sub) => (
                 640.,
                 titled("bc/folder-plus.svg", "Add project", cx).child(add.clone()),
@@ -473,6 +482,7 @@ impl Shell {
                     .child(div().t16().child("Rename thread"))
                     .child(
                         field(title.focus_handle(cx).is_focused(window), cx)
+                            .debug_selector(|| "new title".into())
                             .bg(p.display)
                             .px(px(8.))
                             .py(px(6.))
@@ -499,6 +509,7 @@ impl Shell {
                     );
                 (480., form)
             }
+            Dialog::Releases(notice) => (800., self.release_dialog(notice, window, cx)),
             Dialog::Close(refused) => (480., self.close_form(refused, cx)),
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
@@ -711,7 +722,7 @@ impl Shell {
 }
 
 /// What stands over a search.
-fn titled(symbol: &'static str, title: &'static str, cx: &App) -> Div {
+pub(super) fn titled(symbol: &'static str, title: impl IntoElement, cx: &App) -> Div {
     let line = div()
         .h(px(TITLE))
         .px(px(12.))

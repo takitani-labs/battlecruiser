@@ -4,7 +4,7 @@ use crate::panel::Tab;
 use crate::place::Apart;
 use crate::store::Store;
 use crate::theme::Themed as _;
-use crate::widgets::{Type as _, beside_menu, icon, pill};
+use crate::widgets::{Type as _, icon, pill, unless_covered};
 use bc_proto::{Call, Feature, Place, ProjectId, Reply, ThreadId};
 use gpui::{
     App, Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
@@ -184,7 +184,7 @@ impl Pane {
                 .when(whole, |d| {
                     d.child(div().debug_selector(|| "start label".into()).child(label))
                 })
-                .tooltip(beside_menu(move |window, cx| {
+                .tooltip(unless_covered(move |window, cx| {
                     let key = keys::called("Ctrl+Shift+W");
                     let text = format!("{label} ({key}). Right-click for this project");
                     Tooltip::new(text).build(window, cx)
@@ -216,7 +216,7 @@ impl Pane {
                     let label = div().debug_selector(|| "works in label".into());
                     d.child(label.max_w(px(NAME)).cut().text_color(p.point).child(name))
                 })
-                .tooltip(beside_menu(move |window, cx| {
+                .tooltip(unless_covered(move |window, cx| {
                     Tooltip::new(all.clone()).build(window, cx)
                 }))
                 .on_click(|_, window, cx| {

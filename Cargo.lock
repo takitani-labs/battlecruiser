@@ -852,6 +852,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "shlex 1.3.0",
  "smol",
  "tempfile",
  "toml 1.1.2+spec-1.1.0",
@@ -2631,7 +2632,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.5.2"
-source = "git+https://github.com/takitani-labs/gpui-component?rev=dfde48a6#dfde48a62673a4f3d3cf11905192f17d034ec15a"
+source = "git+https://github.com/takitani-labs/gpui-component?rev=deeb14a7#deeb14a746250be528d20acf4ce4c3e675623458"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2681,7 +2682,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-assets"
 version = "0.5.1"
-source = "git+https://github.com/takitani-labs/gpui-component?rev=dfde48a6#dfde48a62673a4f3d3cf11905192f17d034ec15a"
+source = "git+https://github.com/takitani-labs/gpui-component?rev=deeb14a7#deeb14a746250be528d20acf4ce4c3e675623458"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2695,7 +2696,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.5.1"
-source = "git+https://github.com/takitani-labs/gpui-component?rev=dfde48a6#dfde48a62673a4f3d3cf11905192f17d034ec15a"
+source = "git+https://github.com/takitani-labs/gpui-component?rev=deeb14a7#deeb14a746250be528d20acf4ce4c3e675623458"
 dependencies = [
  "proc-macro2",
  "quote",

@@ -158,7 +158,13 @@ impl Transcript {
                 .max_w(width - px(10.))
                 .whitespace_nowrap()
                 .child(label);
-            return Some(floating(at, content, cx));
+            let address = floating(at, content, cx);
+            // The notes of a version are in a dialog, which would cover it.
+            return Some(if self.web_only {
+                address.with_priority(3)
+            } else {
+                address
+            });
         }
         let row = &self.rows[self.index(peek.key)?];
         let Kind::Call { looks, .. } = &row.kind else {

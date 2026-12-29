@@ -1,3 +1,5 @@
+pub mod https;
+
 use bc_proto::*;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};

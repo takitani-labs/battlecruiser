@@ -64,8 +64,8 @@ windows-sys = "0.61"
 # One Zed revision for the whole graph: the one gpui-component pins.
 gpui = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1d217ee39d381ac101b7cf49d3d22451ac1093fe" }
-gpui-component = { git = "https://github.com/takitani-labs/gpui-component", rev = "dfde48a6" }
-gpui-component-assets = { git = "https://github.com/takitani-labs/gpui-component", rev = "dfde48a6" }
+gpui-component = { git = "https://github.com/takitani-labs/gpui-component", rev = "deeb14a7" }
+gpui-component-assets = { git = "https://github.com/takitani-labs/gpui-component", rev = "deeb14a7" }
 
 [workspace.lints.rust]
 unused_must_use = "deny"

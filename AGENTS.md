@@ -93,3 +93,9 @@ cargo xtask perf --daemon fake
 - Never commit or open a pull request unless the developer asks.
 - Conventional commit titles in plain language: `fix(ui): sidebar keeps its scroll position after a filter`.
 - One request is one pull request.
+
+## Publishing a version
+
+Publish only when the developer asks. Raise `version` in the root `Cargo.toml`, the second number for something new or the third for repairs only. Run `cargo update --workspace` so that `Cargo.lock` follows. Push those two files in a commit of their own.
+
+Write the notes in plain words for the people who use the app. Every window shows them as they are. Once CI has passed on `master`, run `.github/release.sh NOTES.md`.

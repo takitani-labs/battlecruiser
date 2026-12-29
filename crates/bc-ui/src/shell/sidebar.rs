@@ -2,10 +2,24 @@ use super::*;
 use crate::format::{count, counted};
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
 use crate::widgets::{
-    Look, Move, action, beside_menu, button, field, icon, input, keycap, small_ship, waiting,
+    Look, Move, action, button, field, icon, input, keycap, small_ship, unless_covered, waiting,
 };
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
+
+pub(super) fn notice(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .pl(px(16.))
+        .pr(px(12.))
+        .py(px(6.))
+        .mr(px(1.))
+        .border_t_1()
+        .border_color(cx.palette().line)
+}
 
 impl Shell {
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
@@ -59,7 +73,7 @@ impl Shell {
                                 .debug_selector(|| "continue".into())
                                 .px(px(8.))
                                 .child("Continue")
-                                .tooltip(beside_menu(|window, cx| {
+                                .tooltip(unless_covered(|window, cx| {
                                     let text = keys::called("Continue a session, Ctrl+Shift+O");
                                     Tooltip::new(text).build(window, cx)
                                 }))
@@ -137,13 +151,15 @@ impl Shell {
             .child(icon("bc/folder-plus.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
             .child("Add project")
-            .tooltip(|w, cx| Tooltip::new(keys::called("Add project, Ctrl+O")).build(w, cx))
+            .tooltip(unless_covered(|w, cx| {
+                Tooltip::new(keys::called("Add project, Ctrl+O")).build(w, cx)
+            }))
             .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx)));
         let help = action("keys", Look::Ghost, cx)
             .px(px(8.))
             .child(icon("bc/keyboard.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
-            .tooltip(|window, cx| Tooltip::new("Keys").build(window, cx))
+            .tooltip(unless_covered(|w, cx| Tooltip::new("Keys").build(w, cx)))
             .child(keycap("Ctrl+/", cx))
             .on_click(cx.listener(|s, _, w, cx| s.keys(w, cx)));
         let phone = self
@@ -156,7 +172,9 @@ impl Shell {
             .px(px(8.))
             .child(icon("icons/settings.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
-            .tooltip(|w, cx| Tooltip::new(keys::called("Settings, Ctrl+,")).build(w, cx))
+            .tooltip(unless_covered(|w, cx| {
+                Tooltip::new(keys::called("Settings, Ctrl+,")).build(w, cx)
+            }))
             .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx)));
         div()
             .h(px(BAR))
@@ -295,7 +313,7 @@ impl Shell {
                         .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
                 )
             })
-            .children(self.reload_row(cx))
+            .children(self.reload_row(cx).or_else(|| self.release_row(cx)))
             .child(kept(&self.bars.footer, BAR, cx))
     }
 }

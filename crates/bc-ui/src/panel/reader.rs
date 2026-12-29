@@ -167,7 +167,7 @@ impl Reader {
             let store = self.store.clone();
             let previews = cx.new(|cx| Previews::new(store.clone(), FEW, window, cx));
             let mut view = Transcript::new(store, previews, window, cx);
-            view.read(text.clone(), &named, cx);
+            view.read(text.clone(), Some(&named), cx);
             view
         });
         let events = cx.subscribe_in(&view, window, |_, view, event, window, cx| {

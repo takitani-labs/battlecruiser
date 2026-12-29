@@ -336,3 +336,15 @@ fn start_and_send_learn_once_per_request_and_respect_reply_choices() {
         .unwrap();
     assert_eq!(count, 4);
 }
+
+#[test]
+fn checking_for_releases_follows_the_switch_also_at_startup() {
+    let mut c = Core::new(fresh().db, "one".into(), 1).unwrap();
+    let starts = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Releases(true)));
+    assert!(starts(&c.apply(Input::Hello(1, PROTO))));
+    let off = c.call_as(1, switch(Releases, false));
+    assert!(off.iter().any(|o| matches!(o, Out::Releases(false))));
+    let mut c = Core::new(c.db, "two".into(), 2).unwrap();
+    assert!(!starts(&c.apply(Input::Hello(1, PROTO))));
+    assert!(starts(&c.call_as(1, switch(Releases, true))));
+}

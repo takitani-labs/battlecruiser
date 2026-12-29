@@ -11,6 +11,7 @@ mod kept;
 mod panel;
 mod phone;
 mod pictures;
+mod releases;
 pub mod reload;
 mod scribes;
 mod sessions;
@@ -36,9 +37,9 @@ use bc_proto::{AskId, Feature, ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    prelude::FluentBuilder as _, px,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyContext, MouseButton,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, InputEvent, InputState, Paste};
@@ -263,6 +264,7 @@ impl Shell {
         let layer = self.layer.as_ref().map(|layer| &layer.content);
         let feature = match layer {
             Some(dialog::Dialog::Phone(..)) => Feature::Phone,
+            Some(dialog::Dialog::Releases(_)) => Feature::Releases,
             Some(dialog::Dialog::BrowserTabs(..)) => Feature::BrowserTabs,
             Some(dialog::Dialog::Sessions(..)) => Feature::Continue,
             Some(dialog::Dialog::Settings(view, _)) => {
@@ -346,7 +348,10 @@ impl Shell {
 
     /// What is selected looks as if it would be copied, wherever the focus is.
     fn copy_selected(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.layer.is_some() {
+        if let Some(layer) = &self.layer {
+            if let dialog::Dialog::Releases(notice) = &layer.content {
+                notice.view.update(cx, |view, cx| view.copy_selected(cx));
+            }
             return;
         }
         let (here, covered) = (in_part(window, context::PANEL), self.covered(window));
@@ -762,6 +767,11 @@ impl Render for Shell {
                     .children(self.side(window, cx)),
             );
         let p = cx.palette();
+        let mut own = KeyContext::default();
+        own.add(context::SHELL);
+        if self.layer.is_some() {
+            own.add(context::COVERED);
+        }
         div()
             .relative()
             .size_full()
@@ -769,7 +779,7 @@ impl Render for Shell {
             .bg(p.display)
             .text_color(p.text)
             .t13()
-            .key_context(context::SHELL)
+            .key_context(own)
             .track_focus(&self.focus)
             .capture_key_up(keys::released)
             .capture_any_mouse_down(|_, _, cx| keys::stay(cx))

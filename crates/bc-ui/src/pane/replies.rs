@@ -2,7 +2,7 @@ use super::{Pane, Showing, message::composing};
 use crate::features;
 use crate::keys;
 use crate::theme::{Themed as _, Type as _, column};
-use crate::widgets::{beside_menu, keycap, open_menu, pill};
+use crate::widgets::{keycap, open_menu, pill, unless_covered};
 use bc_proto::{Call, Feature, ProjectId, QuickReplyAction, Reply, Suggestion, ThreadId};
 use gpui::{
     Action, App, Context, Div, Focusable as _, InteractiveElement as _, MouseButton,
@@ -115,7 +115,7 @@ impl Pane {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.accept_suggestion(window, cx);
             }))
-            .tooltip(beside_menu(|w, cx| {
+            .tooltip(unless_covered(|w, cx| {
                 Tooltip::new("Insert suggestion. Esc dismisses it.").build(w, cx)
             }));
         features::menu(badge, Feature::NextPrompt)
@@ -162,7 +162,7 @@ impl Pane {
                     d.bg(cx.palette().mine).text_color(cx.palette().link)
                 })
                 .child(div().cut().child(text.clone()))
-                .tooltip(beside_menu(|w, cx| {
+                .tooltip(unless_covered(|w, cx| {
                     Tooltip::new("Click to send. Shift+click to edit. Right-click for options.")
                         .build(w, cx)
                 }))

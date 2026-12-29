@@ -8,8 +8,8 @@ use crate::transcript::SignIn;
 use bc_proto::{
     Access, Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
     ErrorCode, Feature, Follow, Item, ItemId, Millis, Page, PhoneCall, Phones, Place, Project,
-    ProjectId, Recent, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread, ThreadId,
-    Transcript, TranslationFlags, encode,
+    ProjectId, Recent, Release, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread,
+    ThreadId, Transcript, TranslationFlags, Version, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Receiver, Sender, bounded};
@@ -28,6 +28,7 @@ pub struct Store {
     known: bool,
     off: BTreeSet<Feature>,
     translation: TranslationFlags,
+    releases: Vec<Release>,
     accounts: BTreeMap<AccountId, Account>,
     /// What this window began. Without its task nobody hears the answer.
     sign_ins: HashMap<AccountId, (SignIn, Option<Task<()>>)>,
@@ -188,6 +189,7 @@ impl Store {
             known: false,
             off: BTreeSet::new(),
             translation: TranslationFlags::default(),
+            releases: vec![],
             accounts: BTreeMap::new(),
             sign_ins: HashMap::new(),
             projects: BTreeMap::new(),
@@ -279,6 +281,14 @@ impl Store {
 
     pub fn has(&self, feature: Feature) -> bool {
         self.known && !self.off.contains(&feature)
+    }
+
+    pub fn releases(&self) -> &[Release] {
+        if !self.has(Feature::Releases) {
+            return &[];
+        }
+        let newer = self.releases.partition_point(|r| r.version > Version::OURS);
+        &self.releases[..newer]
     }
 
     pub fn translation(&self) -> TranslationFlags {
@@ -654,6 +664,13 @@ impl Store {
                 self.off = off;
                 Some(StoreEvent::Features)
             }
+            ServerMsg::Releases(list) => {
+                if list == self.releases {
+                    return None;
+                }
+                self.releases = list;
+                Some(StoreEvent::Features)
+            }
             ServerMsg::TranslationFlags(flags) => {
                 self.translation = flags;
                 Some(StoreEvent::Features)
@@ -805,6 +822,7 @@ impl Store {
         }
         self.off = shell.off;
         self.translation = shell.translation;
+        self.releases = shell.releases;
         changed.push(StoreEvent::Features);
         self.search = shell.search;
         self.in_worktrees = shell.in_worktrees;

@@ -15,12 +15,14 @@ mod dictation;
 mod files;
 mod folders;
 mod handover;
+mod https;
 mod hub;
 mod output;
 #[cfg_attr(windows, path = "phone/windows.rs")]
 pub mod phone;
 mod pictures;
 mod recent;
+pub mod releases;
 mod sessions;
 mod sign_in;
 mod socket;
@@ -47,10 +49,18 @@ const SCRATCH: &str = "scratch";
 const DATABASE: &str = "state.db";
 
 pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
-    main_with(engines, phone::Place::default())
+    main_with(
+        engines,
+        phone::Place::default(),
+        Some(releases::Place::default()),
+    )
 }
 
-pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<()> {
+pub fn main_with(
+    engines: Vec<Box<dyn Engine>>,
+    phones: phone::Place,
+    releases: Option<releases::Place>,
+) -> Result<()> {
     system::hear_signals()?;
     home::name_the_person();
     let dir = home::home().context("There is no home directory")?;
@@ -62,7 +72,7 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
     );
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
-        [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones, None),
+        [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones, releases, None),
         [cmd] if cmd == "stop" => stop(&path, false),
         [cmd, option] if cmd == "stop" && option == "--if-idle" => stop(&path, true),
         [cmd] if cmd == "upgrades" => upgrades(&dir.join(DATABASE)),
@@ -79,7 +89,7 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
         [cmd] if cmd == "rehearse" => handover::rehearse(&dir, &engines),
         [cmd, file] if cmd == "take-over" => {
             let taken = HandOver::receive(&file.to_string_lossy())?;
-            serve(&dir, &path, engines, phones, Some(taken))
+            serve(&dir, &path, engines, phones, releases, Some(taken))
         }
         _ => bail!("Usage: battlecruiserd serve | stop [--if-idle] | upgrades"),
     }
@@ -130,6 +140,7 @@ fn serve(
     path: &Path,
     engines: Vec<Box<dyn Engine>>,
     phones: phone::Place,
+    releases: Option<releases::Place>,
     taken: Option<HandOver>,
 ) -> Result<()> {
     let (guard, exe, build) = match &taken {
@@ -182,7 +193,7 @@ fn serve(
         Arc::new(engines),
         exe.clone(),
         build.clone(),
-        phones,
+        (phones, releases),
         taken,
     );
     let result = runtime.block_on(serving);

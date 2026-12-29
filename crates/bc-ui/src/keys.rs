@@ -170,6 +170,8 @@ pub struct Aside(pub bool);
 /// Key contexts. A view that handles a key sets its own with `key_context`.
 pub(crate) mod context {
     pub const SHELL: &str = "Shell";
+    /// The shell too, while a dialog is open.
+    pub const COVERED: &str = "Covered";
     pub const SIDEBAR: &str = "Sidebar";
     pub const TRANSCRIPT: &str = "Transcript";
     /// The bar over a transcript with the words to look for in it.

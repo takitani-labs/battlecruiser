@@ -143,18 +143,8 @@ impl Shell {
                     Tooltip::new(keys::called(what)).build(window, cx)
                 }),
         };
-        let row = div()
+        let row = super::sidebar::notice(cx)
             .debug_selector(|| "reload row".into())
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .pl(px(16.))
-            .pr(px(12.))
-            .py(px(6.))
-            .mr(px(1.))
-            .border_t_1()
-            .border_color(p.line)
             .child(icon("bc/reload.svg", 16., p.text_2))
             .child(div().flex_1().min_w_0().cut().child("New build"))
             .child(control.debug_selector(|| "reload".into()));
