@@ -373,6 +373,7 @@ impl Settings {
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         if section != self.section {
             self.question = None;
+            self.scroll.set_offset(Default::default());
         }
         self.section = section;
         self.picker = None;
@@ -885,7 +886,8 @@ impl Render for Settings {
             let item = match self.section {
                 Section::Themes => at / themes::COLUMNS,
                 Section::Features => feature_scroll_index(at),
-                // Something stands above the rows, except when the layout is chosen for the first time.
+                // The first focusable row comes after the font and width controls.
+                Section::Layout if self.focused.is_none() => 0,
                 _ => at + usize::from(!choosing),
             };
             self.scroll.scroll_to_item(item);
@@ -995,6 +997,11 @@ impl Render for Settings {
                     .children(children)
             }
         };
+        let form = matches!(
+            self.section,
+            Section::Worktrees | Section::Dictation | Section::Translation
+        );
+        let body = body.when(form, |d| d.track_scroll(&self.scroll).pr(px(GUTTER)));
         let avail = size.height - titled_top(window) - px(GUTTER);
         let wide = !first && size.width >= px(SIDEBAR_MIN_WIDTH);
         let root = div()
@@ -1021,7 +1028,7 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .child(body.min_h_0().overflow_y_scroll())
-            .when(switches && self.picker.is_none(), |d| {
+            .when((switches || form) && self.picker.is_none(), |d| {
                 d.vertical_scrollbar(&self.scroll)
             });
         if wide {
