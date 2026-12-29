@@ -1,8 +1,11 @@
 //! Every colour, font, size and radius of the window, and their mapping onto gpui-component.
 
+mod scheme;
+
 use gpui::{App, FontFeatures, FontWeight, Global, Hsla, Styled, px, rgb, transparent_black};
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
+pub(crate) use scheme::Scheme;
 
 pub(crate) const UI_FONT: &str = "Inter";
 pub(crate) const MONO_FONT: &str = "JetBrains Mono NL";
@@ -76,6 +79,8 @@ pub trait Type: Styled + Sized {
 impl<T: Styled> Type for T {}
 
 pub struct Palette {
+    pub(crate) scheme: Scheme,
+    pub desktop: ThemeMode,
     pub sidebar: Hsla,
     /// Under the conversation.
     pub display: Hsla,
@@ -161,6 +166,8 @@ impl Palette {
         let green = pair(0x70d7ac, 0x076945);
         let red = pair(0xff908b, 0xae2927);
         Self {
+            scheme: Scheme::System,
+            desktop: mode,
             sidebar: pair(0x08090d, 0xf8f8f8),
             display: pair(0x0d0e13, 0xffffff),
             well: pair(0x14161d, 0xf6f6f6),
@@ -302,6 +309,10 @@ impl Palette {
         };
         c.background = self.display;
         c.foreground = self.text;
+        c.primary = self.primary;
+        c.primary_foreground = self.on_primary;
+        c.primary_hover = self.primary_hover;
+        c.primary_active = self.primary_press;
         c.muted = self.well;
         c.muted_foreground = self.text_3;
         c.accent = self.fill;
@@ -331,10 +342,19 @@ impl Themed for App {
     }
 }
 
-/// The only way to change the mode. `Theme::change` brings gpui-component's own colours back, so ours go in after it.
+/// The desktop can change while the window has its own theme.
 pub fn apply(mode: ThemeMode, cx: &mut App) {
+    let scheme = cx
+        .try_global::<Palette>()
+        .map_or(Scheme::System, |p| p.scheme);
+    install(scheme, mode, cx);
+}
+
+/// `Theme::change` brings gpui-component's own colours back, so ours go in after it.
+fn install(scheme: Scheme, desktop: ThemeMode, cx: &mut App) {
+    let mode = scheme.mode(desktop);
     Theme::change(mode, None, cx);
-    let palette = Palette::new(mode);
+    let palette = scheme.palette(desktop);
     let colors = palette.component_colors(mode);
     let theme = Theme::global_mut(cx);
     theme.tokens = (&colors).into();
@@ -347,6 +367,14 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
     // The other modes fade, which repaints for a second after every scroll.
     theme.scrollbar_show = ScrollbarShow::Always;
     cx.set_global(palette);
+}
+
+#[cfg(test)]
+pub(crate) fn palettes() -> impl Iterator<Item = Palette> {
+    Scheme::ALL
+        .into_iter()
+        .filter(|s| *s != Scheme::System)
+        .map(|s| s.palette(ThemeMode::Dark))
 }
 
 #[cfg(test)]
@@ -373,8 +401,7 @@ mod tests {
     #[test]
     fn code_uses_the_same_inks_as_prose() {
         use crate::code::Token::*;
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             let inks = [
                 Comment, Text, Word, Number, Call, Type, Option, Sign, Added, Removed,
             ]
@@ -395,8 +422,7 @@ mod tests {
 
     #[test]
     fn each_ink_has_its_own_hue() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             let inks = inks(&p);
             for (i, a) in inks.iter().enumerate() {
                 for b in inks[..i].iter().chain([&p.fault]) {
@@ -408,9 +434,8 @@ mod tests {
     }
 
     #[test]
-    fn contrast_in_both_modes() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+    fn contrast_in_every_theme() {
+        for p in palettes() {
             let grounds = [
                 p.sidebar, p.display, p.well, p.panel, p.raised, p.fill, p.selected,
             ];
@@ -548,8 +573,7 @@ mod tests {
 
     #[test]
     fn every_agent_logo_has_a_palette_tint() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             for engine in [
                 "claude",
                 "codex",
@@ -575,8 +599,7 @@ mod tests {
             let turn = (a.h - b.h).abs();
             grey(a) != grey(b) || !grey(a) && turn.min(1. - turn) > 15. / 360.
         };
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             assert!(!apart(p.focus, p.primary));
             let states = [p.ask, p.working, p.background, p.done, p.limit, p.fault];
             for (i, a) in states.into_iter().enumerate() {

@@ -198,6 +198,7 @@ pub(crate) mod context {
     pub const CLOSE: &str = "Close";
     pub const VERSION: &str = "Version";
     pub const FEATURES: &str = "Features";
+    pub const THEMES: &str = "Themes";
     pub const CHOOSE_LAYOUT: &str = "ChooseLayout";
     /// The programs that can write down what the person says.
     pub const SCRIBES: &str = "Scribes";
@@ -457,6 +458,7 @@ fn bind_all(cx: &mut App) {
         "Panel && !Terminal",
         context::PHONES,
         context::FEATURES,
+        context::THEMES,
         context::SCRIBES,
         context::TRANSLATION,
         context::SHORTCUTS,
@@ -475,6 +477,8 @@ fn bind_all(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("delete", Remove, Some(context::PHONES)),
         KeyBinding::new("delete", Remove, Some(context::PROMPTS)),
+        KeyBinding::new("left", Left, Some(context::THEMES)),
+        KeyBinding::new("right", Right, Some(context::THEMES)),
     ]);
 
     let screen = Some(context::SCREEN);
@@ -907,6 +911,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Ctrl+Shift+Tab", "Previous section"),
                 ("Ctrl+,", "Cycle sections"),
                 ("Up, Down", "Previous or next row"),
+                ("Left, Right", "Previous or next theme"),
                 ("PageUp, PageDown", "Move one page"),
                 ("Enter", "Tick or untick the row"),
                 ("Tab", "Next control"),

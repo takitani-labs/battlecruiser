@@ -3,6 +3,7 @@
 use super::*;
 use crate::panel::TABS;
 use crate::system;
+use crate::theme::Scheme;
 use gpui::{Bounds, WindowBounds, point, size};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,6 +36,7 @@ pub struct View {
     project: Option<ProjectId>,
     no_sidebar: bool,
     layout: Arc<Layout>,
+    theme: Scheme,
     /// The name of a tab.
     panel: Option<String>,
     panel_width: Option<f32>,
@@ -107,6 +109,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        view.theme.select(window, cx);
         self.hidden = view.no_sidebar;
         self.threads
             .update(cx, |list, _| list.layout = view.layout.clone());
@@ -174,6 +177,7 @@ impl Shell {
             },
             no_sidebar: self.hidden,
             layout: self.threads.read(cx).layout.clone(),
+            theme: cx.palette().scheme,
             panel: about.map(|about| about.name.to_owned()),
             panel_width: Some(self.panel.width.into()),
             size,

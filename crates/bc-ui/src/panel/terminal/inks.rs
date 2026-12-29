@@ -147,8 +147,7 @@ mod tests {
     #[test]
     fn every_text_can_be_read_on_every_ground() {
         let some = |n| Some(Color::Palette(n));
-        for mode in [ThemeMode::Dark, ThemeMode::Light] {
-            let p = Palette::new(mode);
+        for p in crate::theme::palettes() {
             let display = Rgba::from(p.display);
             for back in std::iter::once(None).chain((0..=255).map(some)) {
                 for fore in std::iter::once(None).chain((0..=255).map(some)) {

@@ -1,3 +1,5 @@
+mod themes;
+
 use super::accounts::{Accounts, check};
 use super::dialog::{Dialog, titled_top};
 use super::scribes::Scribes;
@@ -7,7 +9,7 @@ use super::translation::TranslationSettings;
 use super::*;
 use crate::features::{About, about};
 use crate::store::CallFailed;
-use crate::theme::{CONTROL, GUTTER};
+use crate::theme::{CONTROL, GUTTER, Scheme};
 use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{
@@ -21,6 +23,7 @@ pub(super) enum Section {
     Accounts,
     Features,
     Layout,
+    Themes,
     Worktrees,
     Dictation,
     Translation,
@@ -139,7 +142,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let rows = (0..Feature::ALL.len().max(LAYOUT.len()))
+        let rows = (0..Feature::ALL.len().max(LAYOUT.len()).max(Scheme::ALL.len()))
             .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
         cx.on_release(|s, cx| s.clear_examples(None, cx)).detach();
@@ -232,6 +235,10 @@ impl Settings {
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Layout => self.rows[0].focus(window, cx),
+            Section::Themes => {
+                let at = Scheme::ALL.iter().position(|&s| s == cx.palette().scheme);
+                self.rows[at.unwrap_or_default()].focus(window, cx);
+            }
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
@@ -260,6 +267,7 @@ impl Settings {
             (Section::Accounts, "Accounts"),
             (Section::Features, "Features"),
             (Section::Layout, "Layout"),
+            (Section::Themes, "Themes"),
         ]
         .into_iter()
         .chain(own.into_iter().flatten())
@@ -390,13 +398,13 @@ impl Settings {
             let sections = self.sections(cx).map(|(section, name)| {
                 button(name, name, Look::Ghost, cx)
                     .debug_selector(|| format!("section {name}"))
-                    .px(px(8.))
+                    .px(px(6.))
                     .when(section == self.section, |d| {
                         d.bg(p.selected).text_color(p.text)
                     })
                     .on_click(cx.listener(move |s, _, w, cx| s.show(section, w, cx)))
             });
-            div().flex().flex_wrap().gap(px(4.)).children(sections)
+            div().flex().flex_wrap().gap(px(2.)).children(sections)
         });
         let column = div().flex_none().flex().flex_col().gap(px(4.));
         column.child(line).children(sections)
@@ -497,14 +505,21 @@ impl Render for Settings {
         self.question.take_if(|(f, _)| !self.store.read(cx).has(*f));
         self.update_examples(window, cx);
         let choosing = self.choosing_layout(cx);
-        let switches = matches!(self.section, Section::Features | Section::Layout);
+        let switches = matches!(
+            self.section,
+            Section::Features | Section::Layout | Section::Themes
+        );
         let first = choosing || !switches && self.store.read(cx).search().is_none();
         let size = window.viewport_size();
         let focused = self.rows.iter().position(|row| row.is_focused(window));
         if focused != self.focused
             && let Some(at) = focused
         {
-            let item = at + usize::from(self.section == Section::Features);
+            let item = match self.section {
+                Section::Features => at + 1,
+                Section::Themes => at / themes::COLUMNS,
+                _ => at,
+            };
             self.scroll.scroll_to_item(item);
             // Before its first frame the list has no size, and it does not scroll.
             if self.scroll.bounds().is_empty() {
@@ -529,6 +544,7 @@ impl Render for Settings {
                     .pr(px(GUTTER))
                     .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
             }
+            Section::Themes => self.themes(cx),
             Section::Worktrees => div().id("worktree settings").child(self.starts.clone()),
             Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
             Section::Translation => div()

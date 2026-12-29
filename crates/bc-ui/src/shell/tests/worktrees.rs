@@ -189,7 +189,7 @@ fn the_name_beside_the_settings_opens_the_list(cx: &mut TestAppContext) {
 fn the_settings_say_where_new_threads_start(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, data());
     app.opened(TWO.min(ONE), Default::default(), cx);
-    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     let on = |cx: &mut VisualTestContext| {
         let there = |name| cx.debug_bounds(name).is_some();
