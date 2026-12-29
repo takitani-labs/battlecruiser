@@ -4,6 +4,7 @@ mod accounts;
 mod add_project;
 mod browser_tabs;
 mod closing;
+mod corner;
 mod dialog;
 mod folders;
 mod header;
@@ -34,6 +35,7 @@ use crate::store::Store;
 use crate::theme::{BAR, NARROW, Themed as _};
 use crate::widgets::{Look, Type as _, action, focused_field, icon, reveal_caret};
 use bc_proto::{AskId, Feature, ProjectId, ThreadId};
+use corner::{Corner, CornerEvent};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
@@ -52,6 +54,7 @@ use view::Saved;
 pub struct Shell {
     store: Entity<Store>,
     pane: Entity<Pane>,
+    corner: Entity<Corner>,
     panel: Panel,
     focus: FocusHandle,
     sidebar: FocusHandle,
@@ -101,6 +104,7 @@ impl Shell {
         focus.focus(window, cx);
         let sidebar = cx.focus_handle();
         let pane = cx.new(|cx| Pane::new(store.clone(), window, cx));
+        let corner = cx.new(|_| Corner::new(store.clone()));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter threads"));
         let threads = cx.new(|_| Threads::new(store.clone(), sidebar.clone()));
         let subscriptions = vec![
@@ -113,6 +117,10 @@ impl Shell {
             cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)),
             cx.subscribe_in(&threads, window, |this, _, row, window, cx| {
                 this.pick_row(*row, false, window, cx);
+            }),
+            cx.subscribe_in(&corner, window, |this, _, event, window, cx| match event {
+                CornerEvent::Open(id) => this.open_subagent(*id, window, cx),
+                CornerEvent::OpenPanel => this.open_subagents_list(window, cx),
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
                 PaneEvent::ChooseAccounts => this.choose_accounts(window, cx),
@@ -148,6 +156,7 @@ impl Shell {
                     window,
                     cx,
                 ),
+                PaneEvent::Finding => this.sync_corner(cx),
             }),
             cx.subscribe(&store, |this, store, event, cx| {
                 if let crate::store::StoreEvent::Removal {
@@ -182,6 +191,7 @@ impl Shell {
             panel: Panel::new(store.clone(), px(panel::FIRST)),
             store,
             pane,
+            corner,
             focus,
             sidebar,
             threads,
@@ -225,6 +235,7 @@ impl Shell {
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.panel.refresh(cx);
+        self.sync_corner(cx);
         if self.store.read(cx).is_known() {
             self.put_away(window, cx);
         }
@@ -772,14 +783,24 @@ impl Render for Shell {
                     .min_h_0()
                     .flex()
                     .when(!covered, |d| {
+                        let room = self.room(window);
+                        self.corner.update(cx, |c, _| c.pane_width = room);
                         // As a block it gives a pane with a long approval the width of its content.
-                        d.child(div().flex_1().min_w_0().h_full().flex().map(|d| {
-                            if self.pane.read(cx).showing().is_some() {
-                                d.child(self.pane.clone())
-                            } else {
-                                d.child(self.start(cx))
-                            }
-                        }))
+                        d.child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .flex()
+                                .map(|d| {
+                                    if self.pane.read(cx).showing().is_some() {
+                                        d.child(self.pane.clone()).child(self.corner.clone())
+                                    } else {
+                                        d.child(self.start(cx))
+                                    }
+                                }),
+                        )
                     })
                     .children(self.side(window, cx)),
             );

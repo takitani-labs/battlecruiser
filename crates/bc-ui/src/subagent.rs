@@ -2,13 +2,16 @@
 
 use crate::format::{counted, running, took};
 use crate::marks::{Mark, mark};
-use crate::names::logo_of;
-use crate::theme::{AGE, Themed as _};
-use crate::widgets::Type as _;
-use bc_proto::{Account, Millis, Sort, Status, Subagent};
+use crate::names::{initials, logo_of};
+use crate::store::Store;
+use crate::theme::{AGE, SMALL, Themed as _};
+use crate::widgets::{Type as _, icon};
+use bc_proto::{Account, ItemId, Millis, Sort, State, Status, Subagent, Thread, ThreadId};
 use gpui::{
-    App, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    App, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div,
+    prelude::FluentBuilder as _, px,
 };
+use std::borrow::Cow;
 
 /// How long it took, or takes so far.
 pub fn time(s: &Subagent, now: Millis) -> Option<String> {
@@ -66,19 +69,181 @@ pub fn doing(s: &Subagent, line: &str, cx: &App) -> impl Iterator<Item = Div> + 
     sort.into_iter().chain([line])
 }
 
-/// Its state in a word, and its time.
-pub fn state(s: &Subagent, now: Millis, cx: &App) -> impl Iterator<Item = Div> + use<> {
+/// Subagents of `thread`, plus any delegated threads (`Thread::opened_by`) from older runs that have no item in `thread`.
+pub fn merged<'a>(thread: ThreadId, list: &'a [Subagent], store: &Store) -> Cow<'a, [Subagent]> {
+    let extra: Vec<Subagent> = store
+        .threads()
+        .filter(|t| t.opened_by == Some(thread))
+        .filter(|t| !list.iter().any(|s| s.opened == Some(t.id)))
+        .map(|t| from_thread(t, store))
+        .collect();
+    if extra.is_empty() {
+        return Cow::Borrowed(list);
+    }
+    let mut all = list.to_vec();
+    all.extend(extra);
+    all.sort_unstable_by_key(|s| s.id);
+    Cow::Owned(all)
+}
+
+fn from_thread(t: &Thread, store: &Store) -> Subagent {
+    let account = store.account(t.config.account);
+    let runs = t.closed.is_none()
+        && matches!(
+            t.state,
+            State::Working | State::Approval | State::Question | State::Background
+        );
+    let status = if runs {
+        Status::Running
+    } else if matches!(t.state, State::Failed | State::Limited { .. }) {
+        Status::Failed
+    } else {
+        Status::Done
+    };
+    let model = t
+        .config
+        .model
+        .as_deref()
+        .and_then(|id| {
+            account
+                .and_then(|a| a.models.iter().find(|m| m.id == id))
+                .map(|m| m.name.as_str())
+                .or(Some(id))
+        })
+        .or_else(|| account.and_then(|a| a.default_model_name()));
+    let effort =
+        t.config.effort.as_deref().or_else(|| {
+            account.and_then(|a| a.effective_default_effort(t.config.model.as_deref()))
+        });
+    let sort = match (model, effort) {
+        (Some(model), Some(effort)) if !effort.is_empty() => format!("{model} · {effort}"),
+        (Some(model), _) => model.to_owned(),
+        (None, _) => account
+            .map(|a| {
+                if a.agent.is_empty() {
+                    a.engine.clone()
+                } else {
+                    a.agent.clone()
+                }
+            })
+            .unwrap_or_default(),
+    };
+    Subagent {
+        id: ItemId(t.id.0),
+        work: None,
+        parent: None,
+        account: Some(t.config.account),
+        engine: account.map(|a| a.engine.clone()),
+        opened: Some(t.id),
+        title: t.title.clone(),
+        sort,
+        status,
+        at: t.since,
+        ended: (!runs).then_some(t.returned),
+        calls: 0,
+        line: String::new(),
+    }
+}
+
+/// A short two-letter badge for `account` when more than one account of the same engine is in use.
+pub fn account_badge(account: &Account, store: &Store) -> Option<String> {
+    if account.name.is_empty() || account.name == "default" {
+        return None;
+    }
+    let same = store
+        .accounts()
+        .filter(|a| a.in_use() && a.engine == account.engine)
+        .count();
+    if same < 2 {
+        return None;
+    }
+    let letters = initials(&account.name);
+    (!letters.is_empty()).then_some(letters)
+}
+
+/// Provider mark with an optional horizontal corner monogram for outside/delegated agents when multiple accounts of
+/// that engine are in use.
+pub fn badge_icon(
+    s: &Subagent,
+    account: Option<&Account>,
+    store: Option<&Store>,
+    size: f32,
+    cx: &App,
+) -> Div {
     let p = cx.palette();
-    let sign = Mark::of(s.status);
-    let word = match (s.status, &s.work) {
-        (Status::Running, None) => "Working".into(),
-        (Status::Running, Some(_)) => "Running".into(),
-        (Status::Done, _) => "Done".into(),
-        (Status::Failed, Some(work)) if !matches!(&*work.note, "" | "failed") => {
-            format!("Failed, {}", work.note)
+    let pic = picture(s, account);
+    let ink = p.agent(pic).unwrap_or(p.text_2);
+    let badge = s
+        .engine
+        .as_ref()
+        .and(account)
+        .zip(store)
+        .and_then(|(a, store)| account_badge(a, store));
+    div()
+        .relative()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon(pic, size, ink))
+        .when_some(badge, |d, letters| {
+            d.child(
+                div()
+                    .absolute()
+                    .bottom(px(-3.))
+                    .right(px(-5.))
+                    .px(px(2.5))
+                    .rounded(px(SMALL))
+                    .bg(p.panel)
+                    .border_1()
+                    .border_color(p.line)
+                    .whitespace_nowrap()
+                    .text_size(px(8.))
+                    .line_height(px(10.))
+                    .medium()
+                    .text_color(p.text_2)
+                    .child(letters),
+            )
+        })
+}
+
+/// What a delegated thread asks for when it needs the person right now.
+pub fn attention(s: &Subagent, store: Option<&Store>) -> Option<(Mark, &'static str)> {
+    let child = s.opened.and_then(|id| store?.thread(id))?;
+    if child.closed.is_some() {
+        return None;
+    }
+    match child.state {
+        State::Approval => Some((Mark::Approval, "Approval")),
+        State::Question => Some((Mark::Question, "Question")),
+        _ => None,
+    }
+}
+
+/// Its state in a word, and its time, surfacing approval or question for delegated threads.
+pub fn state_of(
+    s: &Subagent,
+    store: Option<&Store>,
+    now: Millis,
+    cx: &App,
+) -> impl Iterator<Item = Div> + use<> {
+    let p = cx.palette();
+    let (sign, word) = match attention(s, store) {
+        Some((sign, word)) => (Some(sign), word.to_owned()),
+        None => {
+            let sign = Mark::of(s.status);
+            let word = match (s.status, &s.work) {
+                (Status::Running, None) => "Working".into(),
+                (Status::Running, Some(_)) => "Running".into(),
+                (Status::Done, _) => "Done".into(),
+                (Status::Failed, Some(work)) if !matches!(&*work.note, "" | "failed") => {
+                    format!("Failed, {}", work.note)
+                }
+                (Status::Failed, _) => "Failed".into(),
+                (Status::Stopped, _) => "Stopped".into(),
+            };
+            (sign, word)
         }
-        (Status::Failed, _) => "Failed".into(),
-        (Status::Stopped, _) => "Stopped".into(),
     };
     let word = text(s, word)
         .flex_none()
@@ -124,6 +289,7 @@ fn unknown_times_have_no_duration() {
         parent: None,
         account: None,
         engine: None,
+        opened: None,
         title: String::new(),
         sort: String::new(),
         status: Status::Done,

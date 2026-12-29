@@ -117,7 +117,11 @@ pub enum TranscriptEvent {
     Leave,
 }
 
+/// The find bar opened or closed.
+pub struct Finding;
+
 impl EventEmitter<TranscriptEvent> for Transcript {}
+impl EventEmitter<Finding> for Transcript {}
 
 impl Transcript {
     pub fn new(

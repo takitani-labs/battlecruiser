@@ -686,6 +686,7 @@ impl One {
             outside: Some(bc_proto::Outside {
                 engine: self.engine.clone(),
                 account: None,
+                thread: None,
             }),
         };
         news.push(Event::Item {

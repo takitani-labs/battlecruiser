@@ -228,6 +228,9 @@ pub struct Thread {
     pub highlights_more: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<Suggestion>,
+    /// The thread whose agent opened this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_by: Option<ThreadId>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -412,6 +415,9 @@ pub struct Outside {
     pub engine: String,
     /// `None` when it is none of the accounts here.
     pub account: Option<AccountId>,
+    /// When this subagent is another Battlecruiser thread (`Thread::opened_by`), its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<ThreadId>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

@@ -26,7 +26,7 @@ use crate::keys::{context, in_part};
 use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
-use crate::transcript::{Named, Transcript, TranscriptEvent};
+use crate::transcript::{Finding, Named, Transcript, TranscriptEvent};
 use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
 use card::Card;
 use gpui::{
@@ -74,6 +74,8 @@ pub enum PaneEvent {
     Subagent(ItemId),
     /// A text that the conversation names.
     File(Named),
+    /// Find bar opened or closed.
+    Finding,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,6 +220,9 @@ impl Pane {
                     }
                 },
             ),
+            cx.subscribe(&transcript, |_, _, _: &Finding, cx| {
+                cx.emit(PaneEvent::Finding);
+            }),
             cx.subscribe_in(&field, window, |this, field, event, window, cx| {
                 if matches!(event, InputEvent::Change)
                     && let Some(place) = this.place()
@@ -639,6 +644,10 @@ impl Pane {
             self.transcript
                 .update(cx, |view, cx| view.focus(window, cx));
         }
+    }
+
+    pub fn is_finding(&self, cx: &App) -> bool {
+        self.transcript.read(cx).is_finding()
     }
 
     /// Somewhere in the conversation.

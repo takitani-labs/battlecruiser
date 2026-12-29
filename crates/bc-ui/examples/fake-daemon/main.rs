@@ -580,6 +580,7 @@ impl World {
                     highlights: vec![],
                     highlights_more: 0,
                     suggestion: None,
+                    opened_by: None,
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());

@@ -97,6 +97,7 @@ fn threads_from_before_are_as_they_were() {
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,
+        opened_by: None,
     };
     let limited = State::Limited { until: Some(5) };
     let expected = [

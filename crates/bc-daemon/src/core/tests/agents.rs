@@ -130,3 +130,105 @@ fn retrying_a_start_returns_the_same_thread_before_and_after_delivery() {
     }
     assert_eq!(c.err(beside(1, T, B)), ErrorCode::Denied);
 }
+
+#[test]
+fn opened_thread_appears_and_syncs_as_a_subagent_of_its_parent() {
+    let mut c = empty();
+    c.ok(Call::Watch);
+    c.ok(start());
+    c.ok(Call::Open { thread: T });
+
+    let out = c.call_as(1, beside(2, T, B));
+    let Ok(Reply::Thread(child)) = reply(out, 1) else {
+        panic!()
+    };
+    let child_row = db::thread(&c.db, child).unwrap().unwrap();
+    assert_eq!(child_row.opened_by, Some(T));
+
+    let parent = c.current();
+    assert_eq!(parent.subagents.len(), 1);
+    let entry = &parent.subagents[0];
+    assert_eq!(entry.opened, Some(child));
+    assert_eq!(entry.thread(), child);
+    assert_eq!(entry.account, Some(B));
+    assert_eq!(entry.engine.as_deref(), Some("test"));
+    assert_eq!(entry.status, Status::Running);
+    assert_eq!(entry.title, "look here");
+    assert!(parent.page.items.iter().any(|i| i.id == entry.id));
+
+    // Stopping the parent thread's agent leaves the delegated thread's entry running.
+    c.exit();
+    let entry = &c.current().subagents[0];
+    assert_eq!(entry.status, Status::Running);
+    assert_eq!(entry.ended, None);
+
+    // Child runs a tool call, writes text, renames, completes, and is later closed by the parent.
+    c.apply(Input::Agent(child, begin()));
+    c.apply(Input::Agent(child, Event::Read(req(2))));
+    let tool = Content::Tool(Tool {
+        name: "Read".into(),
+        kind: ToolKind::Read,
+        label: "Read src/lib.rs".into(),
+        detail: "src/lib.rs".into(),
+        note: String::new(),
+        changed: None,
+        outside: None,
+    });
+    c.apply(Input::Agent(
+        child,
+        Event::Item {
+            key: Key(10),
+            parent: None,
+            status: Status::Done,
+            content: tool,
+            parts: None,
+        },
+    ));
+    let entry = &c.current().subagents[0];
+    assert_eq!((entry.calls, entry.line.as_str()), (1, "Read src/lib.rs"));
+
+    c.ok(Call::Rename {
+        thread: child,
+        title: "Codex review".into(),
+    });
+    let entry = &c.current().subagents[0];
+    assert_eq!(entry.title, "Codex review");
+
+    c.apply(Input::Agent(
+        child,
+        Event::Item {
+            key: Key(11),
+            parent: None,
+            status: Status::Done,
+            content: Content::Text("All checks passed.".into()),
+            parts: None,
+        },
+    ));
+    c.apply(Input::Agent(child, Event::TurnEnded(Outcome::Completed)));
+    let entry = &c.current().subagents[0];
+    assert_eq!(entry.status, Status::Done);
+    assert!(entry.ended.is_some());
+    assert_eq!(entry.line, "All checks passed.");
+
+    // Closing an already-done delegated thread preserves its Done status.
+    c.ok(Call::CloseThread {
+        thread: child,
+        stop: false,
+    });
+    let entry = &c.current().subagents[0];
+    assert_eq!(entry.status, Status::Done);
+
+    // Opening the subagent's thread id returns the delegated thread's full transcript.
+    let Reply::Opened(child_t) = c.ok(Call::Open {
+        thread: entry.thread(),
+    }) else {
+        panic!()
+    };
+    assert!(
+        child_t
+            .page
+            .items
+            .iter()
+            .any(|i| { matches!(&i.content, Content::Text(text) if text == "All checks passed.") })
+    );
+}

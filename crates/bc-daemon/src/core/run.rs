@@ -158,6 +158,7 @@ impl Run {
             }
         }
         let ended = self.change.turns.iter().any(|t| t.end.is_some());
+        let items_changed = !self.change.items.is_empty() || !self.change.removed.is_empty();
         let delta = &mut self.change;
         if delta.live.is_some() {
             delta.live = Some(self.live.clone());
@@ -179,6 +180,11 @@ impl Run {
             c.reply(token, result);
         }
         c.on_publish(self, &before, ended)?;
+        if let Some(parent) = self.row.opened_by
+            && (before != self.row || items_changed || ended)
+        {
+            c.sync_delegated(parent, &self.row, !self.idle(), &self.streaming, ended)?;
+        }
         Ok(())
     }
 

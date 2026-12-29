@@ -9,8 +9,8 @@ use super::{About, Says, Tab, View, make};
 use crate::format::{count, now};
 use crate::keys;
 use crate::previews::{FEW, Previews};
-use crate::store::{Conversation, ConversationEvent, Loaded, Store};
-use crate::subagent::{state, typed};
+use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
+use crate::subagent::{merged, state_of, typed};
 use crate::theme::{HEIGHT, Themed as _};
 use crate::transcript::{Transcript, TranscriptEvent};
 use crate::widgets::{Clock, Look, Move, Type as _, action, icon};
@@ -22,6 +22,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{InputEvent, InputState};
+use gpui_component::tooltip::Tooltip;
 use list::List;
 use std::time::Duration;
 
@@ -44,7 +45,7 @@ pub const ABOUT: About = About {
     name: "Subagents",
     icon: "bc/branches.svg",
     key: "Ctrl+Shift+S",
-    says: |thread, _| Of::Agents.says(thread),
+    says: |thread, store| Of::Agents.says(thread, store),
     make: make::<Subagents>,
 };
 
@@ -54,7 +55,7 @@ pub const BACKGROUND: About = About {
     name: "Background",
     icon: "bc/background.svg",
     key: "Ctrl+Shift+B",
-    says: |thread, _| Of::Work.says(thread),
+    says: |thread, store| Of::Work.says(thread, store),
     make: |thread, store, window, cx| {
         Box::new(cx.new(|cx| Subagents::with(Of::Work, thread, store, window, cx)))
     },
@@ -77,11 +78,15 @@ impl Of {
     }
 
     /// How many run. A bare count of those that are over would look as if they did.
-    fn says(self, thread: &Conversation) -> Says {
+    fn says(self, thread: &Conversation, store: &Store) -> Says {
         let list = thread.transcript().map_or(&[][..], |t| &t.subagents);
+        let all = match self {
+            Self::Agents => merged(thread.thread(), list, store),
+            Self::Work => std::borrow::Cow::Borrowed(list),
+        };
         let running = |s: &&Subagent| s.status == Status::Running;
-        match (self, self.all(list).filter(running).count()) {
-            (Self::Agents, 0) if self.all(list).next().is_some() => Says::Quiet,
+        match (self, self.all(&all).filter(running).count()) {
+            (Self::Agents, 0) if self.all(&all).next().is_some() => Says::Quiet,
             (_, 0) => Says::Nothing,
             (_, running) => Says::Text(format!("{} running", count(running as u64)).into()),
         }
@@ -94,6 +99,7 @@ pub struct Subagents {
     of: Of,
     focus: FocusHandle,
     listening: Option<Subscription>,
+    threads: Option<Subscription>,
     there: There,
     /// Until loading takes long enough for a word.
     wait: Option<Task<()>>,
@@ -131,6 +137,14 @@ impl View for Subagents {
             cx.subscribe_in(&thread, window, |this, _, event, window, cx| match event {
                 ConversationEvent::Appended(_) | ConversationEvent::Prepended { .. } => {}
                 _ => this.look(window, cx),
+            })
+        });
+        let store = self.store.clone();
+        self.threads = (shown && matches!(self.of, Of::Agents)).then(|| {
+            cx.subscribe_in(&store, window, |this, _, event, window, cx| {
+                if matches!(event, StoreEvent::Threads) {
+                    this.look(window, cx);
+                }
             })
         });
         self.wait = None;
@@ -190,6 +204,7 @@ impl Subagents {
             of,
             focus,
             listening: None,
+            threads: None,
             there: There::Loading,
             wait: None,
             list,
@@ -213,7 +228,7 @@ impl Subagents {
             return;
         };
         step.inside.update(cx, |inside, cx| match shown {
-            true => inside.show_inside(step.entry.id, &self.thread, cx),
+            true => inside.show_inside(&step.entry, &self.thread, cx),
             false => inside.let_go(cx),
         });
     }
@@ -221,23 +236,42 @@ impl Subagents {
     /// Brings what this view keeps of the thread up to date.
     fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let thread = self.thread.read(cx);
-        let t = thread.transcript();
+        let thread_id = thread.thread();
+        let store = self.store.read(cx);
+        let all = thread.transcript().map(|t| match self.of {
+            Of::Agents => merged(thread_id, &t.subagents, store),
+            Of::Work => std::borrow::Cow::Borrowed(t.subagents.as_slice()),
+        });
         let there = match thread.loaded() {
             Loaded::Not => There::Loading,
             Loaded::Failed(error) => There::Failed(error.message.clone()),
-            Loaded::Ready(t) if self.of.all(&t.subagents).next().is_none() => There::Nothing,
+            Loaded::Ready(_)
+                if all
+                    .as_deref()
+                    .is_none_or(|all| self.of.all(all).next().is_none()) =>
+            {
+                There::Nothing
+            }
             Loaded::Ready(_) => There::Some,
         };
         let mut other = self.there != there;
         let mut changed = false;
-        if let Some(t) = t {
+        if let Some(all) = all.as_deref() {
+            let mut parent_subagents: Option<Vec<Subagent>> = None;
             for step in &mut self.steps {
-                let entry = Subagent::find(&t.subagents, step.entry.id);
+                let entry = Subagent::find(all, step.entry.id).or_else(|| {
+                    parent_subagents
+                        .as_deref()
+                        .and_then(|list| Subagent::find(list, step.entry.id))
+                });
                 other |= step.gone != entry.is_none();
                 step.gone = entry.is_none();
                 if let Some(entry) = entry.filter(|entry| **entry != step.entry) {
                     changed = true;
                     step.entry = entry.clone();
+                }
+                if step.entry.opened.is_some() {
+                    parent_subagents = Some(step.inside.read(cx).subagents(cx).to_vec());
                 }
             }
         }
@@ -265,6 +299,11 @@ impl Subagents {
         self.list.update(cx, |list, cx| list.go(to, cx));
     }
 
+    /// Shows the full list of subagents.
+    pub fn show_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.back_to(0, window, cx);
+    }
+
     /// From the conversation, whatever was open before.
     pub fn open(&mut self, id: ItemId, window: &mut Window, cx: &mut Context<Self>) {
         if self.steps.last().is_none_or(|step| step.entry.id != id) {
@@ -282,8 +321,20 @@ impl Subagents {
     }
 
     fn step_into(&mut self, id: ItemId, window: &mut Window, cx: &mut Context<Self>) {
-        let t = self.thread.read(cx).transcript();
-        let Some(entry) = t.and_then(|t| Subagent::find(&t.subagents, id)).cloned() else {
+        let entry = {
+            let thread = self.thread.read(cx);
+            let store = self.store.read(cx);
+            let from_thread = thread.transcript().and_then(|t| {
+                let all = merged(thread.thread(), &t.subagents, store);
+                Subagent::find(&all, id).cloned()
+            });
+            from_thread.or_else(|| {
+                self.steps.last().and_then(|step| {
+                    Subagent::find(step.inside.read(cx).subagents(cx), id).cloned()
+                })
+            })
+        };
+        let Some(entry) = entry else {
             return;
         };
         if self.steps.is_empty() {
@@ -424,7 +475,19 @@ impl Subagents {
                 let line = div().flex_1().cut().mono().text_color(p.text_3);
                 line.child(crate::transcript::command(command.into(), p))
             }));
-        let state = (!step.gone).then(|| state(&step.entry, now(), cx));
+        let store = self.store.read(cx);
+        let state = (!step.gone).then(|| state_of(&step.entry, Some(store), now(), cx));
+        let open_thread = step.entry.opened.filter(|_| !step.gone).map(|child| {
+            action("open-delegated-thread", Look::Ghost, cx)
+                .debug_selector(|| "open thread".into())
+                .px(px(6.))
+                .ml(px(6.))
+                .child(icon("icons/external-link.svg", 14., p.text_2))
+                .tooltip(|window, cx| Tooltip::new("Open thread").build(window, cx))
+                .on_click(move |_, window, cx| {
+                    window.dispatch_action(Box::new(keys::OpenThread(child)), cx);
+                })
+        });
         div()
             .flex_none()
             .flex()
@@ -436,7 +499,10 @@ impl Subagents {
             .child(path)
             .children(state.map(|state| {
                 let line = div().h(px(24.)).my(px(8.)).ml_auto();
-                line.flex().items_center().children(state)
+                line.flex()
+                    .items_center()
+                    .children(state)
+                    .children(open_thread)
             }))
     }
 

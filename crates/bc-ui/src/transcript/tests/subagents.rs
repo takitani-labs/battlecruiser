@@ -8,6 +8,7 @@ fn entry(line: &str) -> Subagent {
         parent: None,
         account: None,
         engine: None,
+        opened: None,
         title: "Fill the forms".into(),
         sort: "skill".into(),
         status: Status::Running,

@@ -34,9 +34,13 @@ fn entry(r: &Row<'_>) -> Result<Subagent> {
         }
         _ => Default::default(),
     };
-    let (engine, account) = match outside {
-        Some(Outside { engine, account }) => (Some(engine), account),
-        None => (None, r.get::<_, Option<i64>>(9)?.map(AccountId)),
+    let (engine, account, opened) = match outside {
+        Some(Outside {
+            engine,
+            account,
+            thread,
+        }) => (Some(engine), account, thread),
+        None => (None, r.get::<_, Option<i64>>(9)?.map(AccountId), None),
     };
     Ok(Subagent {
         id: ItemId(r.get(0)?),
@@ -44,6 +48,7 @@ fn entry(r: &Row<'_>) -> Result<Subagent> {
         parent: r.get::<_, Option<i64>>(1)?.map(ItemId),
         account,
         engine,
+        opened,
         title,
         sort,
         status: read(r, 4)?,
@@ -75,6 +80,82 @@ pub fn subagent(db: &Connection, id: ItemId) -> Result<Option<Subagent>> {
     db.prepare_cached(&format!("{ENTRY} WHERE id=? AND calls IS NOT NULL"))?
         .query_row([id.0], entry)
         .optional()
+}
+
+/// The subagent item in `parent` that represents delegated thread `child`.
+pub fn delegated_item(db: &Connection, parent: ThreadId, child: ThreadId) -> Result<Option<Item>> {
+    let id = db
+        .prepare_cached(
+            "SELECT id FROM items WHERE thread=?1 AND calls IS NOT NULL
+             AND json_valid(content) AND CAST(content->>'$.tool.outside.thread' AS INTEGER)=?2
+             LIMIT 1",
+        )?
+        .query_row([parent.0, child.0], |r| r.get::<_, i64>(0))
+        .optional()?;
+    id.map(|id| item(db, ItemId(id)))
+        .transpose()
+        .map(Option::flatten)
+}
+
+/// Tool call count and newest descriptive line from top-level items of delegated thread `child`.
+pub fn delegated_stats(
+    db: &Connection,
+    child: ThreadId,
+    running: &BTreeMap<ItemId, Item>,
+) -> Result<(u32, String)> {
+    let stored_calls: i64 = db
+        .prepare_cached(
+            "SELECT count(*) FROM items WHERE thread=? AND parent IS NULL AND content LIKE '{\"tool\":%'",
+        )?
+        .query_row([child.0], |r| r.get(0))?;
+    let extra = running
+        .values()
+        .filter(|i| matches!(i.content, Content::Tool(_)))
+        .count() as i64;
+    let calls = stored_calls
+        .saturating_add(extra)
+        .clamp(0, i64::from(u32::MAX)) as u32;
+    let words = |content: &Content| {
+        let line = match content {
+            Content::Tool(tool) => rows::line(&tool.label),
+            Content::Text(text) => plain(&rows::line(text)),
+            _ => return None,
+        };
+        (!line.is_empty()).then_some(line)
+    };
+    let live = running
+        .values()
+        .rev()
+        .find_map(|i| Some((i.id, words(&i.content)?)));
+    let mut stored = db.prepare_cached(
+        "SELECT id,content FROM items WHERE thread=? AND parent IS NULL ORDER BY id DESC",
+    )?;
+    let mut rows = stored.query([child.0])?;
+    while let Some(r) = rows.next()? {
+        let item = ItemId(r.get(0)?);
+        if live.as_ref().is_some_and(|(id, _)| *id > item) {
+            break;
+        }
+        if !running.contains_key(&item)
+            && let Some(line) = words(&read(r, 1)?)
+        {
+            return Ok((calls, line));
+        }
+    }
+    Ok((calls, live.map(|(_, line)| line).unwrap_or_default()))
+}
+
+pub fn last_turn_stopped(db: &Connection, thread: ThreadId) -> Result<bool> {
+    let outcome: Option<String> = db
+        .prepare_cached(
+            "SELECT outcome FROM turns WHERE thread=? AND ended IS NOT NULL ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([thread.0], |r| r.get(0))
+        .optional()?
+        .flatten();
+    Ok(outcome
+        .and_then(|raw| serde_json::from_str::<Outcome>(&raw).ok())
+        .is_some_and(|o| o == Outcome::Stopped))
 }
 
 /// The thread of a subagent.

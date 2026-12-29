@@ -187,14 +187,20 @@ impl Run {
         }
         let id = self.row.id;
         let running =
-            c.db.prepare_cached("SELECT id,parent FROM items WHERE thread=? AND ended IS NULL")?
-                .query_map([id.0], |r| {
-                    let parent = r.get::<_, Option<i64>>(1)?;
-                    Ok((ItemId(r.get(0)?), parent.map(ItemId)))
-                })?
-                .collect::<Sql<Vec<_>>>()?;
-        c.db.prepare_cached("UPDATE items SET status=?,ended=? WHERE thread=? AND ended IS NULL")?
-            .execute(params![db::json(&Status::Stopped)?, c.now, id.0])?;
+            c.db.prepare_cached(
+                "SELECT id,parent FROM items WHERE thread=? AND ended IS NULL
+                 AND (NOT json_valid(content) OR content->>'$.tool.outside.thread' IS NULL)",
+            )?
+            .query_map([id.0], |r| {
+                let parent = r.get::<_, Option<i64>>(1)?;
+                Ok((ItemId(r.get(0)?), parent.map(ItemId)))
+            })?
+            .collect::<Sql<Vec<_>>>()?;
+        c.db.prepare_cached(
+            "UPDATE items SET status=?,ended=? WHERE thread=? AND ended IS NULL
+             AND (NOT json_valid(content) OR content->>'$.tool.outside.thread' IS NULL)",
+        )?
+        .execute(params![db::json(&Status::Stopped)?, c.now, id.0])?;
         for (id, parent) in running {
             if let Some(i) = db::item(&c.db, id)? {
                 self.show(c, parent, i)?;

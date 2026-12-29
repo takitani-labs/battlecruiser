@@ -154,6 +154,7 @@ fn subagent(id: i64, calls: u32) -> Subagent {
         parent: (id > 5).then_some(ItemId(5)),
         account: None,
         engine: None,
+        opened: None,
         title: "check the links".into(),
         sort: "Explore".into(),
         status: Status::Running,
@@ -182,6 +183,9 @@ fn entries_of_the_list_replace_each_other_and_go() {
     let left = push(vec![subagent(5, 2)], vec![ItemId(9), ItemId(7), ItemId(99)]);
     assert_eq!(left, [subagent(5, 2)]);
     assert_eq!(left[0].thread(), ThreadId(5));
+    let mut delegated = left[0].clone();
+    delegated.opened = Some(ThreadId(42));
+    assert_eq!(delegated.thread(), ThreadId(42));
 }
 
 #[test]
@@ -207,6 +211,7 @@ fn threads_that_need_the_person_come_first() {
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,
+        opened_by: None,
     };
     let closed = |id, at| Thread {
         closed: Some(at),
@@ -353,7 +358,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 36);
+    assert_eq!(PROTO, 37);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

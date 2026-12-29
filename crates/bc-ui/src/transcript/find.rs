@@ -6,7 +6,7 @@ mod place;
 
 use super::Transcript;
 use super::rows::{Key, Kind, Row};
-use super::{TranscriptEvent, draw};
+use super::{Finding, TranscriptEvent, draw};
 use crate::rank::Needle;
 use crate::store::ConversationEvent;
 use bc_proto::ItemId;
@@ -169,6 +169,10 @@ impl Find {
 
 impl Transcript {
     /// Opens the bar, or goes back to it.
+    pub fn is_finding(&self) -> bool {
+        self.find.is_some()
+    }
+
     pub fn find(&mut self, leaves: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.is_none() {
             let last = self.sought.clone();
@@ -198,6 +202,7 @@ impl Transcript {
             });
             self.make_room();
             self.look_through_all(cx);
+            cx.emit(Finding);
         }
         let Some(find) = &mut self.find else {
             return;
@@ -229,6 +234,7 @@ impl Transcript {
         } else if inside {
             self.focus(window, cx);
         }
+        cx.emit(Finding);
         cx.notify();
         true
     }

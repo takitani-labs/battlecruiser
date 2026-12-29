@@ -66,6 +66,7 @@ fn thread(id: ThreadId) -> Thread {
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,
+        opened_by: None,
     }
 }
 

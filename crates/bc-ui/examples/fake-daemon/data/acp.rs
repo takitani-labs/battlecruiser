@@ -197,6 +197,7 @@ pub fn add(world: &mut World, rows: usize) {
             highlights: vec![],
             highlights_more: 0,
             suggestion: None,
+            opened_by: None,
         };
         world.threads.insert(id, thread);
         let (page, live) = (Page::default(), Live::default());

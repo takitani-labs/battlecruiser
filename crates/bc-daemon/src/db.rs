@@ -186,7 +186,10 @@ pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()>
     seed_quick_replies(&tx)?;
     tx.execute(
         "UPDATE items SET ended=?1,status=?2 WHERE ended IS NULL
-                AND thread NOT IN (SELECT value FROM json_each(?3))",
+                AND thread NOT IN (SELECT value FROM json_each(?3))
+                AND (NOT json_valid(content)
+                    OR content->>'$.tool.outside.thread' IS NULL
+                    OR CAST(content->>'$.tool.outside.thread' AS INTEGER) NOT IN (SELECT value FROM json_each(?3)))",
         params![now, json(&Status::Stopped)?, but],
     )?;
     tx.execute(
@@ -385,10 +388,11 @@ fn row(r: &Row<'_>) -> Result<Thread> {
                 turn: TurnId(turn),
                 text,
             }),
+        opened_by: r.get::<_, Option<i64>>(18)?.map(ThreadId),
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db

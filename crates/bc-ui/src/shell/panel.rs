@@ -92,7 +92,7 @@ fn reveal(path: String, cx: &mut App) {
 }
 
 impl Shell {
-    fn room(&self, window: &Window) -> Pixels {
+    pub(super) fn room(&self, window: &Window) -> Pixels {
         let mut room = window.viewport_size().width;
         if self.visible(window) && !self.overlay {
             room -= px(SIDEBAR);
@@ -133,8 +133,18 @@ impl Shell {
         }
         self.panel.show(tab, thread, window, cx);
         self.panel.refresh(cx);
+        self.sync_corner(cx);
         self.rest_covered(window, cx);
         cx.notify();
+    }
+
+    pub(super) fn sync_corner(&mut self, cx: &mut Context<Self>) {
+        let thread = self.pane.read(cx).thread();
+        let shown = self.panel.made().is_none()
+            && self.store.read(cx).has(Feature::Subagents)
+            && !self.pane.read(cx).is_finding(cx);
+        self.corner
+            .update(cx, |corner, cx| corner.sync(thread, shown, cx));
     }
 
     fn changes(&self) -> Option<Entity<Changes>> {
@@ -199,6 +209,14 @@ impl Shell {
         });
     }
 
+    pub(super) fn open_subagents_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab(Tab::Subagents, window, cx);
+        let made = self.panel.made_for(Tab::Subagents);
+        if let Some(Ok(view)) = made.map(|made| made.view().downcast()) {
+            view.update(cx, |view: &mut Subagents, cx| view.show_list(window, cx));
+        }
+    }
+
     pub(super) fn open_subagent(
         &mut self,
         id: ItemId,
@@ -206,11 +224,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if !self.store.read(cx).has(Feature::Subagents) {
-            let known = self
-                .panel
-                .thread()
-                .and_then(|thread| thread.read(cx).transcript())
-                .and_then(|t| bc_proto::Subagent::find(&t.subagents, id));
+            let store = self.store.read(cx);
+            let known = self.panel.thread().and_then(|thread| {
+                let conv = thread.read(cx);
+                let list = conv.transcript().map_or(&[][..], |t| &t.subagents);
+                let all = crate::subagent::merged(conv.thread(), list, store);
+                bc_proto::Subagent::find(&all, id).cloned()
+            });
             if known.is_none() {
                 return;
             }

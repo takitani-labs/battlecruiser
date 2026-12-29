@@ -142,6 +142,7 @@ fn an_entry_says_who_started_it_and_how_far_it_is() {
             parent: None,
             account: Some(A),
             engine: None,
+            opened: None,
             title: "outer".into(),
             sort: "Explore".into(),
             status: Status::Running,

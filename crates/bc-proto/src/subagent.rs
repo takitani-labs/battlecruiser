@@ -19,6 +19,9 @@ pub struct Subagent {
     /// Only of one that a command started: the agent that it is, as `Account::engine`.
     #[serde(default)]
     pub engine: Option<String>,
+    /// When this subagent is another Battlecruiser thread (`Thread::opened_by`), its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<ThreadId>,
     /// Such as "check the links".
     pub title: String,
     /// Such as "Explore · Haiku 5.5", or `Sort::name`.
@@ -79,7 +82,7 @@ impl Subagent {
     ///
     /// The transcript of a `Work` is only its call, without a turn.
     pub fn thread(&self) -> ThreadId {
-        ThreadId(self.id.0)
+        self.opened.unwrap_or(ThreadId(self.id.0))
     }
 
     /// `all` is the list of a thread.

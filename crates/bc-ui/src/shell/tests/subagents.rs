@@ -24,6 +24,7 @@ pub fn agent(id: i64, parent: i64, status: Status) -> Subagent {
         parent: (parent > 0).then_some(ItemId(parent)),
         account: None,
         engine: None,
+        opened: None,
         title: format!("Letter {id}"),
         sort: if id % 2 == 0 { "Explore" } else { "writer" }.into(),
         status,
@@ -1202,4 +1203,156 @@ fn a_subagent_looks_up_a_folder_in_its_parent_thread(cx: &mut TestAppContext) {
         cx,
     );
     shows_folder("/work/src", cx);
+}
+
+#[gpui::test]
+fn corner_card_tracks_subagents_and_opens_them_in_the_panel(cx: &mut TestAppContext) {
+    let all = [
+        agent(2000, 0, DONE),
+        agent(2001, 0, Status::Failed),
+        agent(2002, 0, RUNS),
+    ];
+    let (app, cx) = open(cx, WIDE, &all);
+    let corner_counts =
+        |cx: &VisualTestContext| app.shell.read_with(cx, |s, cx| s.corner.read(cx).counts());
+    assert!(place(cx, "corner subagents").is_some());
+    assert!(place(cx, "corner agent 2002").is_some());
+    assert!(place(cx, "corner previous").is_some());
+    assert!(place(cx, "corner agent 2000").is_none());
+    assert!(corner_counts(cx));
+
+    // Expanding Previous agents reveals completed and failed entries in newest-first order.
+    press(cx, "corner previous");
+    assert!(place(cx, "corner agent 2001").is_some());
+    assert!(place(cx, "corner agent 2000").is_some());
+
+    // Collapsing turns the card into a compact pill and stops its 1-second clock.
+    press(cx, "corner toggle");
+    assert!(place(cx, "corner subagents").is_none());
+    assert!(place(cx, "corner pill").is_some());
+    assert!(!corner_counts(cx));
+
+    // Clicking the pill expands the card back.
+    press(cx, "corner pill");
+    assert!(place(cx, "corner subagents").is_some());
+    assert!(corner_counts(cx));
+
+    // Opening Find hides the corner card; closing Find brings it back.
+    key(cx, "ctrl-f");
+    assert!(place(cx, "corner subagents").is_none());
+    assert!(!corner_counts(cx));
+    key(cx, "escape");
+    assert!(place(cx, "corner subagents").is_some());
+
+    // Clicking an agent in the corner card opens it in the right panel and hides the card.
+    press(cx, "corner agent 2002");
+    app.give(2002, inside(2002, None), cx);
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    assert!(place(cx, "corner subagents").is_none());
+    assert!(!corner_counts(cx));
+
+    // Closing the panel brings the corner card back.
+    key(cx, KEY);
+    assert_eq!(app.tab(cx), None);
+    assert!(place(cx, "corner subagents").is_some());
+
+    // Clicking the panel button on the card opens the Subagents list.
+    press(cx, "corner open panel");
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    assert!(place(cx, "subagent 2002").is_some());
+
+    // Turning Subagents off hides the corner card and stops its clock.
+    key(cx, KEY);
+    app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+    assert!(place(cx, "corner subagents").is_none());
+    assert!(place(cx, "corner pill").is_none());
+    assert!(!corner_counts(cx));
+}
+
+#[gpui::test]
+fn corner_card_does_not_tick_when_idle_or_redraw_on_line_only_updates(cx: &mut TestAppContext) {
+    let all = [agent(2000, 0, DONE), agent(2001, 0, DONE)];
+    let (app, cx) = open(cx, TILED, &all);
+    let corner_counts =
+        |cx: &VisualTestContext| app.shell.read_with(cx, |s, cx| s.corner.read(cx).counts());
+    // On a tiled window with no running agents it starts collapsed as a pill and never ticks.
+    assert!(place(cx, "corner pill").is_some());
+    assert!(!corner_counts(cx));
+    press(cx, "corner pill");
+    assert!(place(cx, "corner subagents").is_some());
+    assert!(!corner_counts(cx));
+
+    // Progress-only updates (line/calls) do not force extra frames while the panel is closed.
+    app.news(vec![agent(2002, 0, RUNS)], vec![], cx);
+    assert!(place(cx, "corner agent 2002").is_some());
+    let before = FRAMES.get();
+    for n in 0..20 {
+        let updated = Subagent {
+            calls: n + 4,
+            line: format!("Step {n}"),
+            ..agent(2002, 0, RUNS)
+        };
+        app.news(vec![updated], vec![], cx);
+    }
+    assert_eq!(
+        FRAMES.get(),
+        before,
+        "corner card ignores line/calls updates for off-screen rows"
+    );
+}
+
+#[gpui::test]
+fn delegated_thread_opens_its_real_thread_in_panel_and_jumps_to_main(cx: &mut TestAppContext) {
+    let child_id = ThreadId(90);
+    let child_thread = Thread {
+        opened_by: Some(ONE),
+        state: bc_proto::State::Approval,
+        title: "Codex review".into(),
+        ..thread(90)
+    };
+    let delegated = Subagent {
+        id: ItemId(2050),
+        opened: Some(child_id),
+        engine: Some("codex".into()),
+        account: Some(AccountId(1)),
+        title: "Codex review".into(),
+        sort: "gpt-6.3-astra · xhigh".into(),
+        ..agent(2050, 0, RUNS)
+    };
+    let (app, cx) = open(cx, WIDE, std::slice::from_ref(&delegated));
+    app.push(ServerMsg::Thread(child_thread), cx);
+
+    // Appears in the corner card and clicking it opens the real child thread in the side panel.
+    assert!(place(cx, "corner agent 2050").is_some());
+    assert!(place(cx, "2050 says Approval").is_some());
+    app.asked();
+    press(cx, "corner agent 2050");
+    app.give(child_id.0, long(child_id), cx);
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    assert!(place(cx, "open thread").is_some());
+
+    // Clicking the jump button opens the delegated thread as the main conversation.
+    press(cx, "open thread");
+    assert_eq!(app.showing(cx), Some(Showing::Thread(child_id)));
+}
+
+#[gpui::test]
+fn legacy_opened_by_thread_without_item_still_shows_in_corner_and_panel(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx, WIDE, &[]);
+    assert!(place(cx, "corner subagents").is_none());
+    let child_id = ThreadId(91);
+    app.push(
+        ServerMsg::Thread(Thread {
+            opened_by: Some(ONE),
+            state: bc_proto::State::Working,
+            title: "Kimi check".into(),
+            ..thread(91)
+        }),
+        cx,
+    );
+    assert!(place(cx, "corner agent 91").is_some());
+    app.asked();
+    press(cx, "corner agent 91");
+    app.give(child_id.0, long(child_id), cx);
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
 }

@@ -1,5 +1,5 @@
 use super::{Draw, now};
-use crate::subagent::{calls, doing, is_bare, state};
+use crate::subagent::{badge_icon, calls, doing, is_bare, state_of};
 use crate::theme::{CONTROL, tall};
 use crate::widgets::{Type as _, icon};
 use bc_proto::Subagent;
@@ -14,6 +14,8 @@ impl Draw<'_, '_> {
         let p = self.p;
         let key = self.row.key;
         let hover = p.fill;
+        let store = self.view.store.read(self.cx);
+        let account = s.account.and_then(|id| store.account(id));
         let title = div()
             .h(px(tall(20.)))
             .cut()
@@ -57,11 +59,11 @@ impl Draw<'_, '_> {
                     .justify_center()
                     .rounded(px(CONTROL))
                     .bg(p.fill_hover)
-                    .child(icon("bc/branches.svg", 18., p.text_2)),
+                    .child(badge_icon(s, account, Some(store), 18., self.cx)),
             )
             .child(words)
             .children(calls(s, self.cx))
-            .children(state(s, now(), self.cx))
+            .children(state_of(s, Some(store), now(), self.cx))
             .child(icon("icons/chevron-right.svg", 16., p.text_3).ml(px(8.)));
         div().py(px(4.)).child(row)
     }

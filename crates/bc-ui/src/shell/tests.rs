@@ -33,6 +33,7 @@ pub(super) fn thread(i: i64) -> Thread {
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,
+        opened_by: None,
     }
 }
 

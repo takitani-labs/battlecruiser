@@ -360,6 +360,7 @@ impl Pen<'_> {
             parent: None,
             account: Some(self.account),
             engine: None,
+            opened: None,
             title: title.into(),
             sort: sort.into(),
             status,
@@ -401,7 +402,11 @@ impl Pen<'_> {
         }) = items.find(|item| item.id == entry.id)
         {
             let engine = engine.into();
-            call.outside = Some(Outside { engine, account });
+            call.outside = Some(Outside {
+                engine,
+                account,
+                thread: None,
+            });
         }
     }
 
@@ -772,6 +777,7 @@ pub fn world(
             highlights,
             highlights_more,
             suggestion: None,
+            opened_by: None,
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows, agents);

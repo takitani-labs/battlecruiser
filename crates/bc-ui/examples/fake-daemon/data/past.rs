@@ -197,6 +197,7 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,
+        opened_by: None,
     };
     write(world, thread, account, &session);
     world.past.waiting.insert(session.id, thread);

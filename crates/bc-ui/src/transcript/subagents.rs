@@ -3,7 +3,7 @@
 use super::Transcript;
 use super::rows::{Key, Kind, Row};
 use crate::store::{Conversation, ConversationEvent, Loaded};
-use bc_proto::{ItemId, Subagent, Subagents, ThreadId};
+use bc_proto::{ItemId, Subagent, Subagents};
 use gpui::{App, Context, Entity, FocusHandle, Focusable};
 use std::collections::HashSet;
 
@@ -16,20 +16,22 @@ impl Transcript {
     /// What a subagent of `thread` does, or what other work of it prints. After `let_go` it comes back to the same place.
     pub fn show_inside(
         &mut self,
-        id: ItemId,
+        entry: &Subagent,
         thread: &Entity<Conversation>,
         cx: &mut Context<Self>,
     ) {
-        let changed = cx.subscribe(thread, |this, _, event, cx| match event {
-            ConversationEvent::Subagents(news) => {
-                this.subagents_changed(news, cx);
-                this.look_again(event, cx);
-            }
-            ConversationEvent::Reset => this.rebuild(cx),
-            _ => {}
+        self.within = entry.opened.is_none().then(|| {
+            let changed = cx.subscribe(thread, |this, _, event, cx| match event {
+                ConversationEvent::Subagents(news) => {
+                    this.subagents_changed(news, cx);
+                    this.look_again(event, cx);
+                }
+                ConversationEvent::Reset => this.rebuild(cx),
+                _ => {}
+            });
+            (thread.clone(), changed)
         });
-        self.within = Some((thread.clone(), changed));
-        let id = ThreadId(id.0);
+        let id = entry.thread();
         let open = (self.store).update(cx, |store, cx| store.conversation(id, cx));
         if self.rows.is_empty() {
             return self.show(Some(open), cx);
@@ -94,7 +96,7 @@ impl Transcript {
             && self.conversation().is_some_and(|open| whole(open.read(cx)))
     }
 
-    pub(super) fn subagents<'a>(&self, cx: &'a App) -> &'a [Subagent] {
+    pub(crate) fn subagents<'a>(&self, cx: &'a App) -> &'a [Subagent] {
         let thread = self.within.as_ref().or(self.open.as_ref());
         thread
             .and_then(|(thread, _)| thread.read(cx).transcript())

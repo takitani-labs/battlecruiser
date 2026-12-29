@@ -3,10 +3,10 @@ use super::tree::{Line, lines};
 use crate::format::now;
 use crate::output::Output;
 use crate::rank;
-use crate::store::{Conversation, ConversationEvent, Store};
-use crate::subagent::{calls, doing, is_bare, picture, state, typed};
+use crate::store::{Conversation, ConversationEvent, Store, StoreEvent};
+use crate::subagent::{badge_icon, calls, doing, is_bare, merged, state_of, typed};
 use crate::theme::{CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, icon, ring};
+use crate::widgets::{Clock, Move, Type as _, ring};
 use bc_proto::{Follow, ItemId, Millis, Status, Subagent, Subagents};
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
@@ -34,6 +34,7 @@ pub struct List {
     /// The field above the rows, which gets the keyboard first.
     field: FocusHandle,
     listening: Option<Subscription>,
+    threads: Option<Subscription>,
     /// All of the thread, also what is in the other list.
     all: Vec<Subagent>,
     /// What the filter compares, for those that it has seen.
@@ -77,6 +78,7 @@ impl List {
             focus,
             field,
             listening: None,
+            threads: None,
             all: vec![],
             names: HashMap::new(),
             query: String::new(),
@@ -95,6 +97,7 @@ impl List {
 
     pub fn shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.listening = None;
+        self.threads = None;
         if !shown {
             self.printing.clear();
             return self.clock.set(None, cx);
@@ -106,17 +109,43 @@ impl List {
                 _ => {}
             }),
         );
+        if matches!(self.of, Of::Agents) {
+            self.threads = Some(cx.subscribe(&self.store, |this, _, event, cx| {
+                if matches!(event, StoreEvent::Threads) {
+                    this.sync_delegated(cx);
+                }
+            }));
+        }
         self.read(cx);
         self.reveal();
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
-        let t = self.thread.read(cx).transcript();
-        let all = t.map(|t| t.subagents.clone()).unwrap_or_default();
+        let thread = self.thread.read(cx);
+        let list = thread.transcript().map_or(&[][..], |t| &t.subagents);
+        let all = match self.of {
+            Of::Agents => merged(thread.thread(), list, self.store.read(cx)).into_owned(),
+            Of::Work => list.to_vec(),
+        };
         self.change(cx, |this| {
             this.all = all;
             this.names.clear();
         });
+    }
+
+    fn sync_delegated(&mut self, cx: &mut Context<Self>) {
+        let thread = self.thread.read(cx);
+        let list = thread.transcript().map_or(&[][..], |t| &t.subagents);
+        let next = merged(thread.thread(), list, self.store.read(cx));
+        if *next != self.all {
+            let next = next.into_owned();
+            self.change(cx, |this| {
+                this.all = next;
+                this.names.clear();
+            });
+        } else if self.all.iter().any(|s| s.opened.is_some()) {
+            cx.notify();
+        }
     }
 
     /// The mark stays in sight when its row moves.
@@ -277,7 +306,8 @@ impl List {
         let printed = self.printing.get(&id).map(|p| p.output.read(cx));
         let printed = printed.and_then(|output| output.printed.as_deref());
         let line = printed.unwrap_or(&s.line);
-        let account = s.account.and_then(|id| self.store.read(cx).account(id));
+        let store = self.store.read(cx);
+        let account = s.account.and_then(|id| store.account(id));
         let command = div()
             .ml(px(8.))
             .children(typed(s).map(|text| crate::transcript::command(text.into(), p)));
@@ -314,14 +344,10 @@ impl List {
                     .h(px(20.))
                     .flex()
                     .items_center()
-                    .child({
-                        let pic = picture(s, account);
-                        let ink = p.agent(pic).unwrap_or(p.text_3);
-                        icon(pic, 16., ink).mr(px(8.))
-                    })
+                    .child(badge_icon(s, account, Some(store), 16., cx).mr(px(8.)))
                     .child(div().cut().t13().medium().child(super::title(s, cx)))
                     .child(command.flex_1().cut().mono().text_color(p.text_3))
-                    .children(state(s, now, cx)),
+                    .children(state_of(s, Some(store), now, cx)),
             )
             .when(!is_bare(s) || s.calls > 0, |d| {
                 let below = div().h(px(16.)).pl(px(24.)).flex().t12();
