@@ -436,8 +436,8 @@ impl Settings {
         })
     }
 
-    fn set_fonts(&mut self, fonts: Fonts, window: &mut Window, cx: &mut Context<Self>) {
-        theme::set_fonts(&fonts, cx);
+    fn set_fonts(&mut self, mut fonts: Fonts, window: &mut Window, cx: &mut Context<Self>) {
+        theme::set_fonts(&mut fonts, cx);
         let _ = self.shell.update(cx, |s, cx| {
             s.threads.update(cx, |list, _| {
                 Arc::make_mut(&mut list.layout).fonts = fonts;

@@ -127,17 +127,16 @@ thread_local!(static FACE: RefCell<Face> = const {
 });
 
 /// A font that is gone since it was chosen is as if nobody chose one. The caller refreshes the windows.
-pub(crate) fn set_fonts(fonts: &Fonts, cx: &mut App) {
-    let chosen = fonts.text.is_some() || fonts.code.is_some();
-    let there = chosen.then(|| cx.text_system().all_font_names());
-    let find = |name: &Option<SharedString>, own| {
-        let there = there.iter().flatten();
-        let name = name
-            .clone()
-            .filter(|name| there.into_iter().any(|n| n == name.as_ref()));
-        name.unwrap_or(SharedString::new_static(own))
-    };
-    let (text, code) = (find(&fonts.text, UI_FONT), find(&fonts.code, MONO_FONT));
+pub(crate) fn set_fonts(fonts: &mut Fonts, cx: &mut App) {
+    if fonts.text.is_some() || fonts.code.is_some() {
+        let names = cx.text_system().all_font_names();
+        for choice in [&mut fonts.text, &mut fonts.code] {
+            choice.take_if(|name| !names.iter().any(|n| n == name.as_ref()));
+        }
+    }
+    fonts.size = fonts.size.clamp(SIZES.0, SIZES.1);
+    let text = fonts.text.clone().unwrap_or(UI_FONT.into());
+    let code = fonts.code.clone().unwrap_or(MONO_FONT.into());
     let advance = widths(&code, cx).map_or(0.6, |[width, _]| width);
     let theme = Theme::global_mut(cx);
     theme.font_family = text.clone();
@@ -146,7 +145,7 @@ pub(crate) fn set_fonts(fonts: &Fonts, cx: &mut App) {
         *face = Face {
             text,
             code,
-            scale: f32::from(fonts.size.clamp(SIZES.0, SIZES.1)) / f32::from(PROSE),
+            scale: f32::from(fonts.size) / f32::from(PROSE),
             advance,
             version: face.version + 1,
         }
