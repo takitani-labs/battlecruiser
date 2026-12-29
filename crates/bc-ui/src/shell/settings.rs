@@ -332,9 +332,7 @@ impl Settings {
             }
             Section::Layout => self.rows[0].focus(window, cx),
             Section::Themes => {
-                let at = Scheme::offered()
-                    .iter()
-                    .position(|&s| s == cx.palette().scheme);
+                let at = Scheme::ALL.iter().position(|&s| s == cx.palette().scheme);
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),

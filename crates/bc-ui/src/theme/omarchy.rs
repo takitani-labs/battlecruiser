@@ -12,7 +12,7 @@ const APART: f32 = 17. / 360.;
 
 thread_local!(static NOW: RefCell<Option<Table>> = const { RefCell::new(None) });
 
-pub(super) fn is_there() -> bool {
+pub fn is_there() -> bool {
     NOW.with_borrow(Option::is_some)
 }
 
@@ -60,7 +60,7 @@ fn show(next: Option<Table>, cx: &mut App) {
     }
     NOW.set(next);
     let p = cx.palette();
-    if p.scheme == Scheme::Omarchy {
+    if p.scheme == Scheme::System {
         install(p.scheme, p.desktop, cx);
     }
     cx.refresh_windows();
@@ -167,7 +167,6 @@ fn palette_of(theme: &Table) -> Option<Palette> {
     let working = own_hue(state(cyan, p.working), &mut taken);
     let limit = own_hue(state(magenta, p.limit), &mut taken);
 
-    p.scheme = Scheme::Omarchy;
     p.display = ground;
     p.sidebar = get(&["dark_background", "dark_bg"], mix(text, 0.03));
     p.well = mix(text, 0.04);
@@ -360,24 +359,30 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_switch_shows_at_once_only_where_it_is_chosen(cx: &mut TestAppContext) {
+    fn system_follows_each_switch_and_a_fixed_theme_none(cx: &mut TestAppContext) {
         let theme = |ground| parsed(&format!("background = '{ground}'\nforeground = '#eeeeee'"));
         let display = |cx: &App| cx.palette().display;
         cx.update(|cx| {
             gpui_component::init(cx);
-            apply(ThemeMode::Dark, cx);
-            assert_eq!(Scheme::offered().last(), Some(&Scheme::Nord));
+            apply(ThemeMode::Light, cx);
             let before = display(cx);
             show(Some(theme("#101820")), cx);
-            assert_eq!(Scheme::offered().last(), Some(&Scheme::Omarchy));
-            assert_eq!(display(cx), before);
-            install(Scheme::Omarchy, ThemeMode::Dark, cx);
             assert_eq!(display(cx), rgb(0x101820).into());
+            // The desktop's own light or dark says less.
+            apply(ThemeMode::Light, cx);
+            assert_eq!(display(cx), rgb(0x101820).into());
+            assert!(Theme::global(cx).mode.is_dark());
             show(None, cx);
             assert_eq!(display(cx), before);
-            assert_eq!(cx.palette().scheme, Scheme::Omarchy);
+            install(Scheme::Nord, ThemeMode::Light, cx);
+            let nord = display(cx);
             show(Some(theme("#201018")), cx);
+            assert_eq!(display(cx), nord);
+            install(Scheme::System, ThemeMode::Light, cx);
             assert_eq!(display(cx), rgb(0x201018).into());
         });
+        // Earlier it was a choice of its own.
+        let saved: Scheme = serde_json::from_str("\"omarchy\"").unwrap();
+        assert_eq!(saved, Scheme::System);
     }
 }

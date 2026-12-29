@@ -1,5 +1,5 @@
 use super::*;
-use crate::theme::{Palette, SMALL};
+use crate::theme::{Palette, SMALL, is_omarchy};
 use gpui::{Hsla, relative};
 
 pub(super) const COLUMNS: usize = 3;
@@ -15,7 +15,7 @@ impl Settings {
             .track_scroll(&self.scroll)
             .pr(px(GUTTER))
             .children(
-                Scheme::offered()
+                Scheme::ALL
                     .chunks(COLUMNS)
                     .enumerate()
                     .map(|(row, choices)| {
@@ -46,7 +46,7 @@ impl Settings {
             .overflow_hidden()
             .border_1()
             .border_color(p.line);
-        let preview = if scheme == Scheme::System {
+        let preview = if scheme == Scheme::System && !is_omarchy() {
             preview.children([Scheme::Light, Scheme::Dark].map(|half| {
                 div().relative().flex_1().h_full().overflow_hidden().child(
                     sample(&half.palette(p.desktop))
@@ -87,7 +87,11 @@ impl Settings {
                             div()
                                 .t12()
                                 .text_color(p.text_3)
-                                .child(if p.desktop.is_dark() { "Dark" } else { "Light" }),
+                                .child(match p.desktop.is_dark() {
+                                    _ if is_omarchy() => "Omarchy",
+                                    true => "Dark",
+                                    false => "Light",
+                                }),
                         )
                     })
                     .child(div().flex_1())
@@ -118,7 +122,7 @@ impl Settings {
                 s.rows[at.saturating_sub(1)].focus(w, cx)
             }))
             .on_action(cx.listener(move |s, _: &keys::Right, w, cx| {
-                s.rows[(at + 1).min(Scheme::offered().len() - 1)].focus(w, cx)
+                s.rows[(at + 1).min(Scheme::ALL.len() - 1)].focus(w, cx)
             }))
             .on_action(cx.listener(move |s, _: &keys::Up, w, cx| {
                 if at >= COLUMNS {
@@ -126,14 +130,14 @@ impl Settings {
                 }
             }))
             .on_action(cx.listener(move |s, _: &keys::Down, w, cx| {
-                if at + COLUMNS < Scheme::offered().len() {
+                if at + COLUMNS < Scheme::ALL.len() {
                     s.rows[at + COLUMNS].focus(w, cx);
                 }
             }))
             .on_action(cx.listener(|s, _: &keys::First, w, cx| s.rows[0].focus(w, cx)))
-            .on_action(cx.listener(|s, _: &keys::Last, w, cx| {
-                s.rows[Scheme::offered().len() - 1].focus(w, cx)
-            }))
+            .on_action(
+                cx.listener(|s, _: &keys::Last, w, cx| s.rows[Scheme::ALL.len() - 1].focus(w, cx)),
+            )
     }
 }
 
