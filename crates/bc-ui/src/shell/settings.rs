@@ -16,7 +16,7 @@ use gpui::{
 use gpui_component::{Theme, scroll::ScrollableElement as _};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Section {
     Accounts,
     Features,
@@ -274,6 +274,19 @@ impl Settings {
         self.focused = None;
         self.focus(window, cx);
         cx.notify();
+    }
+
+    fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let sections: Vec<_> = self.sections(cx).map(|(section, _)| section).collect();
+        let Some(at) = sections.iter().position(|section| *section == self.section) else {
+            return;
+        };
+        let next = if forward {
+            (at + 1) % sections.len()
+        } else {
+            (at + sections.len() - 1) % sections.len()
+        };
+        self.show(sections[next], window, cx);
     }
 
     fn ask(&mut self, feature: Feature, why: String) {
@@ -552,15 +565,11 @@ impl Render for Settings {
                     })
             })
             .when(!first, |d| {
-                d.on_action(cx.listener(|s, _: &keys::ShowSettings, w, cx| {
-                    let mut after = s
-                        .sections(cx)
-                        .skip_while(|(section, _)| *section != s.section);
-                    let next = after
-                        .nth(1)
-                        .map_or(Section::Accounts, |(section, _)| section);
-                    s.show(next, w, cx);
-                }))
+                d.on_action(cx.listener(|s, _: &keys::ShowSettings, w, cx| s.step(true, w, cx)))
+                    .on_action(cx.listener(|s, _: &keys::NextThread, w, cx| s.step(true, w, cx)))
+                    .on_action(
+                        cx.listener(|s, _: &keys::PreviousThread, w, cx| s.step(false, w, cx)),
+                    )
             })
             .child(self.header(first, cx))
             .child(

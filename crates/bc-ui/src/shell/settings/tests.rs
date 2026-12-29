@@ -229,3 +229,59 @@ fn the_rows_fit_or_scroll_above_continue(cx: &mut TestAppContext) {
     click(cx, "continue layout");
     focused(cx, context::ADD_PROJECT);
 }
+
+#[gpui::test]
+fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run(
+    cx: &mut TestAppContext,
+) {
+    let section = |app: &Fixture, cx: &VisualTestContext| {
+        app.shell.read_with(cx, |s, cx| {
+            let Dialog::Settings(settings, _) = &s.layer.as_ref().unwrap().content else {
+                panic!("settings dialog not open")
+            };
+            settings.read(cx).section
+        })
+    };
+
+    // During first-run setup there is no tab bar, so Ctrl+Tab stays put.
+    let (app, cx) = setup(cx, first(false));
+    key(cx, "ctrl-tab ctrl-shift-tab");
+    assert_eq!(section(&app, cx), Section::Accounts);
+    choose(&app, cx);
+    assert_eq!(section(&app, cx), Section::Layout);
+    key(cx, "ctrl-tab ctrl-shift-tab");
+    assert_eq!(section(&app, cx), Section::Layout);
+
+    // Normal Settings cycles forward and backward across visible sections and wraps around.
+    let mut data = snapshot(1);
+    data.off.insert(Feature::Dictation);
+    let (app, cx) = setup(cx, data);
+    key(cx, "ctrl-,");
+    let expected = [
+        Section::Accounts,
+        Section::Features,
+        Section::Layout,
+        Section::Worktrees,
+        Section::Translation,
+        Section::Shortcuts,
+    ];
+    for &want in &expected {
+        assert_eq!(section(&app, cx), want);
+        key(cx, "ctrl-tab");
+    }
+    assert_eq!(section(&app, cx), Section::Accounts);
+
+    for &want in expected.iter().rev() {
+        key(cx, "ctrl-shift-tab");
+        assert_eq!(section(&app, cx), want);
+    }
+    assert_eq!(section(&app, cx), Section::Accounts);
+
+    // Capturing a shortcut in Shortcuts receives Ctrl+Tab instead of switching sections.
+    key(cx, "ctrl-shift-tab");
+    assert_eq!(section(&app, cx), Section::Shortcuts);
+    key(cx, "enter");
+    focused(cx, context::CAPTURE);
+    key(cx, "ctrl-tab");
+    assert_eq!(section(&app, cx), Section::Shortcuts);
+}

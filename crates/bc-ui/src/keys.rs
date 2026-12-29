@@ -903,7 +903,9 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
             title: "Settings",
             of: &[],
             keys: &[
-                ("Ctrl+,", "Next section"),
+                ("Ctrl+Tab", "Next section"),
+                ("Ctrl+Shift+Tab", "Previous section"),
+                ("Ctrl+,", "Cycle sections"),
                 ("Up, Down", "Previous or next row"),
                 ("PageUp, PageDown", "Move one page"),
                 ("Enter", "Tick or untick the row"),
