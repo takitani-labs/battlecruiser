@@ -168,6 +168,21 @@ fn an_agent_that_ends_in_between_has_ended_in_the_next_daemon() {
     home.stop(true);
 }
 
+#[test]
+fn a_daemon_says_when_it_does_not_fit_the_window_that_asks() {
+    let home = Home::new("");
+    for (theirs, fits) in [(PROTO, true), (PROTO - 1, false), (PROTO + 1, false)] {
+        let mut look = home.program(Path::new(DAEMON));
+        let said = look.args(["upgrades", &theirs.to_string()]).output();
+        let said = said.unwrap();
+        assert_eq!(said.status.success(), fits);
+        assert!(said.stdout.is_empty());
+        let log = home.read("log");
+        let refused = log.contains(&format!("the window {theirs}"));
+        assert_eq!(refused, !fits, "{log}");
+    }
+}
+
 /// The agent begins the second turn by itself.
 const TWO_TURNS: &str = "in m1\nout begin\nout read\ngate end\nout done\ngate again\nout wake\nout done\n\
                          in m2\nout begin\nout read\nout done\neof";

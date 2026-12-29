@@ -81,25 +81,32 @@ impl Daemon {
         }
     }
 
-    /// The copy that it would leave of the data of an older build, if somebody has to say yes to that before.
+    /// The copy that it would leave of the data of an older build, if somebody has to say yes to that before. An error if
+    /// it can't work with the data or with this window, which then must not let it take over.
     async fn upgrades(&self, agreed: bool) -> io::Result<Option<PathBuf>> {
-        let asks = self.asks && !agreed;
-        let Some((exe, _)) = self.program.as_ref().filter(|_| asks) else {
+        let Some((exe, _)) = &self.program else {
             return Ok(None);
         };
-        let mut look = Command::new(exe);
-        quiet(&mut look)
-            .arg("upgrades")
-            .env(home::HOME_VAR, self.socket.with_file_name(""))
-            .stdin(Stdio::null());
+        let mut look = look(exe);
+        look.env(home::HOME_VAR, self.socket.with_file_name(""));
         let said = smol::unblock(move || look.output()).await?;
         if !said.status.success() {
             let why = error_in(&said.stderr);
             return Err(io::Error::other(why.unwrap_or(said.status.to_string())));
         }
         let path = said.stdout.trim_ascii_end();
-        Ok((!path.is_empty()).then(|| system::path(path)))
+        let asks = self.asks && !agreed && !path.is_empty();
+        Ok(asks.then(|| system::path(path)))
     }
+}
+
+/// Asks a program that is no running daemon whether it works with this window and with the data. It changes nothing.
+pub(crate) fn look(daemon: &Path) -> Command {
+    let mut look = Command::new(daemon);
+    quiet(&mut look)
+        .args(["upgrades", &PROTO.to_string()])
+        .stdin(Stdio::null());
+    look
 }
 
 /// A daemon with a directory of its own is for tests and development, which end it themselves.

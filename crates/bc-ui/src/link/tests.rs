@@ -79,12 +79,9 @@ fn refused(running: u32) -> ServerMsg {
 
 /// Runs the link until it has said this many things.
 fn listen(socket: PathBuf, build: &str, count: usize, restart: Receiver<()>) -> Vec<String> {
-    // The program is never started here: every daemon of these tests listens.
-    let daemon = Daemon {
-        socket,
-        program: Some(("/nowhere/battlecruiserd".into(), build.into())),
-        asks: false,
-    };
+    let mut daemon = beside(socket, "true");
+    daemon.program.as_mut().unwrap().1 = build.into();
+    daemon.asks = false;
     listen_to(daemon, count, restart)
 }
 
@@ -173,8 +170,29 @@ fn ours_takes_over_from_a_busy_daemon_of_another_build_or_protocol() {
         let (_dir, socket, asked) = hands_over(first, welcome("ours"));
         assert_eq!(listen(socket, "ours", 1, bounded(1).1), ["up"]);
         let asked: Vec<_> = asked.try_iter().collect();
-        assert_eq!(asked, ["/nowhere/battlecruiserd"]);
+        assert_eq!(asked, [program("true").to_str().unwrap()]);
     }
+}
+
+#[test]
+fn a_daemon_that_does_not_fit_this_window_takes_over_from_none() {
+    // Of a build that has not written its window yet. That one works with the next daemon and this one does not.
+    let (_dir, socket, asked) = hands_over(welcome("theirs"), refused(2));
+    for asks in [true, false] {
+        let mut half = beside(socket.clone(), "false");
+        half.asks = asks;
+        assert_eq!(listen_to(half, 1, bounded(1).1), ["up"]);
+    }
+    assert_eq!(asked.try_iter().count(), 0);
+
+    // The other half is missing.
+    let (_dir, socket, asked) = hands_over(refused(2), refused(2));
+    let heard = listen_to(beside(socket, "false"), 1, bounded(1).1);
+    assert_eq!(
+        heard,
+        [r#"Unreachable { why: "exit status: 1", log: None }"#]
+    );
+    assert_eq!(asked.try_iter().count(), 0);
 }
 
 #[test]
@@ -199,8 +217,9 @@ fn an_upgrade_that_ours_takes_over_for_stops_nothing() {
         let (tell, restart) = bounded(1);
         tell.try_send(()).unwrap();
         let heard = listen_to(beside(socket, "echo"), 2, restart);
-        assert_eq!(heard, [ASKED, "up"]);
-        assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["/bin/echo"]);
+        assert_eq!(heard, [&*upgrade(0), "up"]);
+        let asked: Vec<_> = asked.try_iter().collect();
+        assert_eq!(asked, [program("echo").to_str().unwrap()]);
     }
 }
 
@@ -469,19 +488,25 @@ fn the_daemon_after_an_older_one_that_came_to_rest_has_its_time() {
     after_a_busy_daemon_of_another_version(false);
 }
 
-/// What the daemon beside the window says when it is asked whether it upgrades the data. `echo` says that it does and
-/// leaves a copy called "upgrades", `true` says nothing, and `false` cannot read it.
-fn beside(socket: PathBuf, says: &str) -> Daemon {
+fn program(name: &str) -> PathBuf {
     let folders = ["/bin", "/usr/bin"].map(Path::new).into_iter();
-    let program = folders.map(|folder| folder.join(says)).find(|p| p.exists());
+    let program = folders.map(|folder| folder.join(name)).find(|p| p.exists());
+    program.unwrap()
+}
+
+/// What the daemon beside the window says when it is asked whether it upgrades the data. `echo` says that it does and
+/// leaves a copy with the name of what it was asked, `true` says nothing, and `false` cannot read it or does not fit.
+fn beside(socket: PathBuf, says: &str) -> Daemon {
     Daemon {
         socket,
-        program: Some((program.unwrap(), "ours".into())),
+        program: Some((program(says), "ours".into())),
         asks: true,
     }
 }
 
-const ASKED: &str = r#"OtherVersion { running: 0, backup: Some("upgrades") }"#;
+fn upgrade(running: u32) -> String {
+    format!(r#"OtherVersion {{ running: {running}, backup: Some("upgrades {PROTO}") }}"#)
+}
 
 /// An older daemon that runs so many threads. It says when it is told to stop.
 fn older(
@@ -520,7 +545,7 @@ fn a_daemon_is_not_replaced_before_somebody_agrees_to_the_upgrade() {
         let heard = listen_to(beside(socket, "echo"), 2, nobody.1);
         assert_eq!(
             heard,
-            [ASKED, ASKED],
+            [upgrade(0), upgrade(0)],
             "it asks for as long as nobody answers"
         );
         assert!(stopped.try_recv().is_err());
@@ -528,7 +553,8 @@ fn a_daemon_is_not_replaced_before_somebody_agrees_to_the_upgrade() {
         let (_dir, socket, stopped) = older(proto, 0);
         let (tell, restart) = bounded(1);
         tell.try_send(()).unwrap();
-        assert_eq!(listen_to(beside(socket, "echo"), 2, restart), [ASKED, "up"]);
+        let heard = listen_to(beside(socket, "echo"), 2, restart);
+        assert_eq!(heard, [&*upgrade(0), "up"]);
         assert_eq!(stopped.try_iter().collect::<Vec<_>>(), [true]);
     }
 }
@@ -553,8 +579,8 @@ fn an_upgrade_that_stops_something_says_so_and_a_daemon_that_works_with_this_win
     let (_dir, socket, stopped) = older(PROTO - 1, 2);
     let (tell, restart) = bounded(1);
     tell.try_send(()).unwrap();
-    let asked = r#"OtherVersion { running: 2, backup: Some("upgrades") }"#;
-    assert_eq!(listen_to(beside(socket, "echo"), 2, restart), [asked, "up"]);
+    let heard = listen_to(beside(socket, "echo"), 2, restart);
+    assert_eq!(heard, [&*upgrade(2), "up"]);
     assert_eq!(stopped.try_iter().collect::<Vec<_>>(), [false]);
 
     let (_dir, socket, stopped) = older(PROTO, 2);
@@ -568,7 +594,8 @@ fn nothing_is_started_for_data_that_nobody_agreed_to_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("socket");
     let nobody = bounded(1);
-    assert_eq!(listen_to(beside(socket, "echo"), 1, nobody.1), [ASKED]);
+    let heard = listen_to(beside(socket, "echo"), 1, nobody.1);
+    assert_eq!(heard, [upgrade(0)]);
     // It says why nothing starts, and leaves a daemon that runs where it is.
     let socket = dir.path().join("socket");
     let heard = listen_to(beside(socket, "false"), 1, bounded(1).1);

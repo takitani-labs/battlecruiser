@@ -4,13 +4,14 @@
 
 use super::*;
 use crate::builds::Builds;
+use crate::link::Down;
 use crate::store::{Link, StoreEvent};
 use crate::system;
 use crate::widgets::button;
 use gpui::StatefulInteractiveElement as _;
 use gpui_component::tooltip::Tooltip;
 use smol::future;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -20,6 +21,10 @@ const FRAME: Duration = Duration::from_millis(50);
 
 /// Tells a window that another one waits for it.
 pub const ARGUMENT: &str = "--after-reload";
+/// What that one says when there is something to see. Any other line is why it can't go on.
+const THERE: &str = "\n";
+const OLD: &str =
+    "The window that lies there is older than the daemon. The build may not be done yet.";
 /// A build puts several files there.
 const PAUSE: Duration = Duration::from_secs(1);
 /// A build that does not know what to say is there by then.
@@ -166,32 +171,55 @@ fn open(exe: &Path) -> Result<(), String> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(failed)?;
-    let said = match &mut window.stdout {
-        Some(stdout) => stdout.read(&mut [0]).map_err(failed)?,
-        None => 0,
-    };
-    if said > 0 {
+    let mut said = String::new();
+    if let Some(stdout) = window.stdout.take() {
+        BufReader::new(stdout)
+            .read_line(&mut said)
+            .map_err(failed)?;
+    }
+    if said == THERE {
         return Ok(());
     }
     let ended = window.wait().map_err(failed)?;
+    if !said.is_empty() {
+        return Err(said.trim_end().into());
+    }
     Err(format!(
         "The new window ended ({ended}). To see why, start {} in a terminal.",
         exe.display()
     ))
 }
 
-/// Tells the window before this one that it can go, once there is something to see here.
+/// Whether the window before this one can go, or why it has to stay. `None` while nobody knows.
+pub(super) fn is_there(store: &Store) -> Option<Result<(), String>> {
+    match store.link() {
+        _ if store.is_known() => Some(Ok(())),
+        // It asks something, and the answer belongs to this one.
+        Link::Down(Down::OtherVersion { .. }) => Some(Ok(())),
+        Link::Down(Down::Unreachable { why, .. }) => Some(Err(why.clone())),
+        Link::Down(Down::OldWindow) => Some(Err(OLD.into())),
+        Link::Down(Down::Lost(_)) | Link::Connecting | Link::Online => None,
+    }
+}
+
+/// Tells the window before this one that it can go, once there is something to see here. If this one is of no use it ends,
+/// and the other one says why.
 pub fn say_when_there(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     let mut waits = true;
     let look = move |store: Entity<Store>, _: &mut Window, cx: &mut App| {
-        let known = store.read(cx);
-        let tells = known.is_known() || matches!(known.link(), Link::Down(_));
-        if tells && std::mem::take(&mut waits) {
+        let Some(there) = is_there(store.read(cx)) else {
+            return;
+        };
+        if std::mem::take(&mut waits) {
+            if let Err(why) = there {
+                say(&format!("{}\n", why.replace('\n', " ")));
+                std::process::exit(1);
+            }
             // Behind a window that fills the screen no frame ever comes.
             let drawn = cx.background_executor().timer(FRAME);
             cx.background_spawn(async move {
                 drawn.await;
-                say();
+                say(THERE);
             })
             .detach();
         }
@@ -199,9 +227,11 @@ pub fn say_when_there(store: &Entity<Store>, window: &mut Window, cx: &mut App) 
     window.observe(store, cx, look).detach();
 }
 
-fn say() {
+fn say(what: &str) {
     let mut stdout = io::stdout();
-    let _ = stdout.write_all(b"\n").and_then(|()| stdout.flush());
+    let _ = stdout
+        .write_all(what.as_bytes())
+        .and_then(|()| stdout.flush());
     // Nobody reads the rest.
     system::print_nothing();
 }

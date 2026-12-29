@@ -4,10 +4,10 @@ use super::shortcuts::ONE;
 use super::*;
 use crate::builds::Builds;
 use crate::panel::Tab;
-use crate::shell::reload::Step;
+use crate::shell::reload::{Step, is_there};
 use crate::shell::view::View;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const RELOAD: &str = "ctrl-shift-r";
@@ -107,12 +107,23 @@ fn somebody_who_comes_back_to_the_window_sees_the_button(cx: &mut TestAppContext
     row_comes(cx, true);
 }
 
+/// A window that runs this.
+fn says(script: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("battlecruiser");
+    fs::write(&exe, format!("#!/bin/sh\n{script}\n")).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    (dir, exe)
+}
+
 #[gpui::test]
 #[cfg_attr(windows, ignore = "the system locks the file of a program that runs")]
 fn this_window_goes_when_the_other_one_is_there(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
-    // It says something, which is all that is asked of it.
-    app.comes_from(Path::new("/bin/echo"), cx);
+    // It says what is asked of it.
+    let (_dir, exe) = says("echo; sleep 30");
+    app.comes_from(&exe, cx);
     hold(cx, keys::pressed(RELOAD));
     wait(cx, |cx| cx.windows().is_empty());
 }
@@ -122,7 +133,9 @@ fn this_window_goes_when_the_other_one_is_there(cx: &mut TestAppContext) {
 fn this_window_stays_when_the_other_one_does_not_open(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     let ended = "ended (exit status: 1)";
+    let (_dir, useless) = says("echo It is older.; exit 1");
     for (exe, says) in [
+        (useless.to_str().unwrap(), "It is older."),
         ("/usr/bin/false", ended),
         ("/no/such/program", "/no/such/program: No such file"),
         ("/usr/bin/false", ended),
@@ -141,6 +154,32 @@ fn this_window_stays_when_the_other_one_does_not_open(cx: &mut TestAppContext) {
     // What works still does.
     key(cx, "ctrl-2");
     assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2))));
+}
+
+#[gpui::test]
+fn a_window_that_can_show_nothing_leaves_the_one_before_it_there(cx: &mut TestAppContext) {
+    let store = cx.new(|_| Store::fake_connecting().0);
+    let mut shows = |down| {
+        store.update(cx, |s, cx| {
+            s.receive(vec![Event::Down(down)], cx);
+            is_there(s)
+        })
+    };
+    let lost = Down::Lost(String::new());
+    assert_eq!(shows(lost), None);
+    let why = "another build wrote it".to_owned();
+    let unreachable = Down::Unreachable {
+        why: why.clone(),
+        log: None,
+    };
+    assert_eq!(shows(unreachable), Some(Err(why)));
+    assert!(matches!(shows(Down::OldWindow), Some(Err(_))));
+    // Somebody has to answer it.
+    let asks = Down::OtherVersion {
+        running: 0,
+        backup: Some("/data/state.v2.bak".into()),
+    };
+    assert_eq!(shows(asks), Some(Ok(())));
 }
 
 #[gpui::test]

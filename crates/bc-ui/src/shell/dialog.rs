@@ -506,7 +506,10 @@ impl Shell {
                 backup,
                 restarting,
             } => {
-                let (title, message) = version(*running, backup.as_deref());
+                let (title, mut message) = version(*running, backup.as_deref());
+                if let (None, Step::Failed(why)) = (running, &self.reload.at) {
+                    message = why.clone();
+                }
                 let (restart, restarts) = match backup {
                     Some(_) => ("Upgrade", "Upgrading"),
                     None => ("Restart daemon", "Restarting daemon"),

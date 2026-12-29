@@ -32,7 +32,7 @@ mod worktree;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use bc_engine::Engine;
 use bc_engine::system::OsStrExt as _;
-use bc_proto::{ClientMsg, encode, home};
+use bc_proto::{ClientMsg, PROTO, encode, home};
 use handover::{Fd, HandOver};
 use serde::Deserialize;
 use std::fs::{self, File};
@@ -66,6 +66,15 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
         [cmd] if cmd == "stop" => stop(&path, false),
         [cmd, option] if cmd == "stop" && option == "--if-idle" => stop(&path, true),
         [cmd] if cmd == "upgrades" => upgrades(&dir.join(DATABASE)),
+        // A build writes the daemon and the window one after the other. In between they do not fit.
+        [cmd, theirs] if cmd == "upgrades" => {
+            let theirs = theirs.to_string_lossy();
+            ensure!(
+                theirs == PROTO.to_string(),
+                "The daemon that lies there speaks protocol {PROTO} and the window {theirs}. The build may not be done yet"
+            );
+            upgrades(&dir.join(DATABASE))
+        }
         // These two are for a daemon that makes way for this one.
         [cmd] if cmd == "rehearse" => handover::rehearse(&dir, &engines),
         [cmd, file] if cmd == "take-over" => {
