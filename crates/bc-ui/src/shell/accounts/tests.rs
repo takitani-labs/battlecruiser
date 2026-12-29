@@ -81,9 +81,20 @@ fn the_first_window_asks_once_and_escape_does_not_choose(cx: &mut TestAppContext
     assert!(app.sent.is_empty());
     app.push(ServerMsg::Search(false), cx);
     app.reply(id, Reply::Done, cx);
+    focused(cx, context::CHOOSE_LAYOUT);
+    key(cx, "ctrl-enter");
     focused(cx, context::ADD_PROJECT);
     assert!(matches!(next_call(&app.sent).1, Call::ListFolder { .. }));
     assert!(app.sent.is_empty());
+}
+
+#[gpui::test]
+fn a_window_showing_a_thread_does_not_ask_for_accounts(cx: &mut TestAppContext) {
+    let mut data = accounts(1);
+    data.threads = snapshot(1).threads;
+    let (app, cx) = setup(cx, data);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(1))));
+    assert!(app.shell.read_with(cx, |s, _| s.layer.is_none()));
 }
 
 #[gpui::test]
@@ -417,7 +428,7 @@ fn features_leaves_the_cursor_and_scroll_in_the_accounts(cx: &mut TestAppContext
     let before = place(cx);
     assert!(before.0 > 1 && before.1.y < px(0.));
     assert_eq!(before.3, (1, 250));
-    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
     focused(cx, "Input");
     assert_eq!(place(cx), before);
 }

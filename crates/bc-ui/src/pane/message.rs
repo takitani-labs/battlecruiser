@@ -50,6 +50,7 @@ pub(super) struct Draft {
     stored: Kept,
     /// On its way there.
     saving: Option<Kept>,
+    overdue: bool,
     /// The connection broke while this was on its way. The next load tells whether it arrived.
     lost: Option<Kept>,
     pub loaded: bool,
@@ -248,13 +249,15 @@ impl Draft {
         let same_text = known(|a, b| a.prompt.text == b.prompt.text);
         let same_pictures = known(|a, b| a.prompt.pictures == b.prompt.pictures);
         let same_worktree = known(|a, b| a.worktree == b.worktree);
+        let (mine, theirs) = (&before.prompt.text, &news.prompt.text);
+        let passive =
+            (sent.is_none() || mine == theirs) && before.prompt == was.prompt && !self.pending();
         if !same_pictures {
             self.arrange(|tiles| merge(tiles, &was.prompt.pictures, &news.prompt.pictures));
         }
-        let (mine, theirs) = (&before.prompt.text, &news.prompt.text);
-        if before.prompt == was.prompt && mine == theirs && !self.pending() {
-            // Pictures can finish uploading out of order. Their tags already refer to the new order.
-            self.text = Rope::from(theirs.as_str());
+        // As pictures finish uploading elsewhere, the same tags can come with a different set of pictures.
+        if !same_pictures && passive {
+            self.text = theirs.as_str().into();
         } else if !same_text && mine != theirs {
             let pictures = self.tiles.iter().map(Tile::picture);
             let theirs = follow(&news.prompt, pictures);
@@ -281,7 +284,8 @@ impl Draft {
     }
 
     pub fn settle_dirty(&mut self) {
-        self.dirty = !self.is_kept(&self.stored) || !self.returned.is_empty();
+        self.dirty =
+            self.saving.is_some() || !self.is_kept(&self.stored) || !self.returned.is_empty();
     }
 
     fn prepend(&mut self, prompt: &Prompt) {
@@ -430,7 +434,11 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let DraftNews::Kept(id, result) = news {
+            return self.kept_unsent(*id, result, window, cx);
+        }
         let here = self.place() == Some(place);
+        let translates = self.translates(place);
         let Some(local) = self.local.get_mut(&place) else {
             return;
         };
@@ -463,6 +471,7 @@ impl Pane {
             DraftNews::Saved(Ok(Reply::Draft(kept))) => {
                 draft.take(kept);
                 draft.saving = None;
+                draft.settle_dirty();
             }
             DraftNews::Saved(Ok(_)) => {
                 if let Some(kept) = draft.saving.take() {
@@ -480,10 +489,13 @@ impl Pane {
                 draft.lost = draft.saving.take();
                 return;
             }
+            DraftNews::Kept(..) => {}
             DraftNews::Sent(result) => return self.sent(place, result, window, cx),
         }
         if !here {
-            draft.discard_if_clean();
+            if !translates {
+                draft.discard_if_clean();
+            }
         } else {
             if draft.revision != before {
                 self.check_tile_focus(window, cx);
@@ -506,6 +518,7 @@ impl Pane {
     ) {
         let local = self.local.entry(place).or_default();
         local.draft.edit(text);
+        let due = local.draft.overdue && local.draft.saving.is_some();
         if let Some(history) = &mut local.history {
             history.waits = false;
         }
@@ -516,11 +529,20 @@ impl Pane {
         if matches!(self.close, Close::Waiting { .. }) {
             return self.sync_draft(place, cx);
         }
+        if due || self.debounce.is_some() {
+            return;
+        }
         self.debounce = Some(cx.spawn(async move |this, cx| {
             let pause = Duration::from_millis(500);
             cx.background_executor().timer(pause).await;
             let _ = this.update(cx, |this, cx| {
                 this.debounce = None;
+                if let Some(local) = this.local.get_mut(&place) {
+                    local.draft.overdue = local.draft.saving.is_some();
+                    if local.draft.can_save() {
+                        local.draft.settle_dirty();
+                    }
+                }
                 this.sync_draft(place, cx);
             });
         }));
@@ -558,6 +580,7 @@ impl Pane {
             .store
             .update(cx, |store, _| store.draft(place, call, DraftNews::Saved))
         {
+            draft.overdue = false;
             draft.saving = Some(kept);
         }
     }
@@ -582,7 +605,7 @@ impl Pane {
         }
     }
 
-    pub(super) fn return_prompt(
+    pub(crate) fn return_prompt(
         &mut self,
         place: Place,
         prompt: &Prompt,
@@ -676,31 +699,26 @@ impl Pane {
             }
             return;
         }
-        if self.translate_for_send(place, config.clone(), window, cx) {
-            self.focus_composer(window, cx);
-            cx.notify();
-            return;
+        if !self.translate_for_send(place, config.clone(), window, cx) {
+            self.send_after_translate(place, config, cx);
         }
-        self.send_after_translate(place, config, window, cx);
+        self.focus_composer(window, cx);
+        cx.notify();
     }
 
     pub(super) fn send_after_translate(
         &mut self,
         place: Place,
         config: Config,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let draft = &mut self.local.entry(place).or_default().draft;
         if draft.pending() {
             draft.hold = Some(config);
-            self.debounce = None;
-            self.sync_draft(place, cx);
+            self.save_tiles(place, cx);
         } else {
             self.submit(place, config, cx);
         }
-        self.focus_composer(window, cx);
-        cx.notify();
     }
 
     pub(super) fn release_hold(&mut self, place: Place, cx: &mut Context<Self>) {
@@ -719,11 +737,18 @@ impl Pane {
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
         let local = self.local.entry(place).or_default();
         let worktree = local.in_worktree(place, self.store.read(cx)) == Some(true);
+        let own = local.history.as_ref().and_then(|h| h.own());
         let draft = &mut local.draft;
         let previous = draft.delivery;
-        let Some(call) = draft.begin(place, config, worktree) else {
+        let Some(mut call) = draft.begin(place, config, worktree) else {
             return;
         };
+        // An old message goes out, and the daemon still has what was being written.
+        if let Call::Send { was, .. } | Call::Start { was, .. } = &mut call
+            && own == Some(&*was)
+        {
+            *was = Prompt::default();
+        }
         if !self
             .store
             .update(cx, |store, _| store.draft(place, call, DraftNews::Sent))
@@ -751,12 +776,21 @@ impl Pane {
         let Some(request) = local.draft.sending() else {
             return;
         };
+        let mut stored = None;
         if let Ok(Reply::Thread(_) | Reply::Done) = result {
-            returned = combine(&local.leave_history(), &returned);
+            if !self.unsent.saved() {
+                self.unsent.sent(place, &local.draft.prompt());
+            }
+            let own = local.leave_history();
+            if !own.is_empty() && own == local.draft.stored.prompt {
+                stored = Some(std::mem::take(&mut local.draft.stored));
+            }
+            returned = combine(&own, &returned);
         }
         let draft = &mut local.draft;
         match (place, result) {
             (Place::NewIn(_), Ok(Reply::Thread(id))) => {
+                self.unsent.started(place, *id);
                 *draft = Draft::default();
                 if here {
                     self.show(Some(Showing::Thread(*id)), window, cx);
@@ -813,11 +847,14 @@ impl Pane {
                 }
             }
         }
+        self.sync_unsent(cx);
         if !returned.is_empty() {
-            let error = self
-                .local
-                .get_mut(&place)
-                .and_then(|s| s.draft.error.take());
+            let draft = &mut self.local.entry(place).or_default().draft;
+            if let Some(stored) = stored {
+                draft.worktree = stored.worktree;
+                draft.stored = stored;
+            }
+            let error = draft.error.take();
             self.return_prompt(place, &returned, window, cx);
             self.local.entry(place).or_default().draft.error = error;
         }

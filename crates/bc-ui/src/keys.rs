@@ -22,6 +22,7 @@ actions!(
         ShowBrowserTabs,
         TickTab,
         AcceptSuggestion,
+        FocusPrompts,
         FilterThreads,
         /// In the conversation, or in what the panel has open.
         Find,
@@ -51,6 +52,7 @@ actions!(
         ShowPhone,
         ShowSettings,
         ShowFeatures,
+        ShowLayout,
         UseAccounts,
         /// Another window takes the place of this one.
         Reload,
@@ -87,6 +89,14 @@ actions!(
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct OpenRow(pub usize);
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct NewInProject(pub ProjectId);
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct FoldAll(pub bool);
 
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -134,6 +144,14 @@ pub struct StartHere(pub ProjectId, pub Option<bool>);
 #[action(namespace = bc, no_json)]
 pub struct ShowPicture(pub ItemId, pub usize);
 
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub enum UsePrompt {
+    Reveal(ItemId),
+    Pending(bc_proto::RequestId),
+    Write(bc_proto::Prompt),
+}
+
 /// A path and the document that names it, if any.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -167,6 +185,7 @@ pub(crate) mod context {
     pub const CHANGES: &str = "Changes";
     /// All those of a thread.
     pub const PICTURES: &str = "Pictures";
+    pub const PROMPTS: &str = "Prompts";
     pub const WORKTREES: &str = "Worktrees";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
@@ -178,6 +197,7 @@ pub(crate) mod context {
     pub const CLOSE: &str = "Close";
     pub const VERSION: &str = "Version";
     pub const FEATURES: &str = "Features";
+    pub const CHOOSE_LAYOUT: &str = "ChooseLayout";
     /// The programs that can write down what the person says.
     pub const SCRIBES: &str = "Scribes";
     /// Prompt translation settings.
@@ -396,6 +416,7 @@ fn bind_all(cx: &mut App) {
                     KeyBinding::new(key, CopyRow, Some(context::CARD)),
                     KeyBinding::new(key, CopyRow, Some(context::CHANGES)),
                     KeyBinding::new(key, CopyRow, Some(context::PHOTO)),
+                    KeyBinding::new(key, CopyRow, Some(context::PROMPTS)),
                     KeyBinding::new(key, CopyRow, Some(context::WORKTREES)),
                 ]
             }),
@@ -409,6 +430,7 @@ fn bind_all(cx: &mut App) {
             Tab::Changes => k(Command::TabChanges),
             Tab::File => k(Command::TabFile),
             Tab::Pictures => k(Command::TabPictures),
+            Tab::Prompts => k(Command::TabPrompts),
             #[cfg(test)]
             Tab::Sample | Tab::Console => about
                 .key
@@ -449,7 +471,10 @@ fn bind_all(cx: &mut App) {
             KeyBinding::new("enter", Pick, Some(&row)),
         ]);
     }
-    cx.bind_keys([KeyBinding::new("delete", Remove, Some(context::PHONES))]);
+    cx.bind_keys([
+        KeyBinding::new("delete", Remove, Some(context::PHONES)),
+        KeyBinding::new("delete", Remove, Some(context::PROMPTS)),
+    ]);
 
     let screen = Some(context::SCREEN);
     cx.bind_keys([
@@ -616,6 +641,11 @@ fn bind_all(cx: &mut App) {
         let question = format!("{question} && !{}", context::BUTTON);
         cx.bind_keys([KeyBinding::new("enter", Pick, Some(&question))]);
     }
+    let prompts = field(context::PROMPTS);
+    cx.bind_keys([
+        KeyBinding::new("secondary-c", CopyRow, Some(&prompts)),
+        KeyBinding::new("tab", FocusPrompts, Some(&prompts)),
+    ]);
     let rename = field(context::RENAME);
     cx.bind_keys([
         KeyBinding::new("enter", Pick, Some(&rename)),
@@ -626,6 +656,7 @@ fn bind_all(cx: &mut App) {
     }
     let path = field(context::ADD_PROJECT);
     cx.bind_keys([
+        KeyBinding::new("secondary-enter", Pick, Some(context::CHOOSE_LAYOUT)),
         KeyBinding::new("tab", Descend, Some(&path)),
         KeyBinding::new("shift-tab", Ascend, Some(&path)),
         KeyBinding::new("secondary-enter", AddFolder, Some(&path)),
@@ -653,9 +684,9 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ),
                 ("Ctrl+K", "Filter threads"),
                 ("Ctrl+B", "Show or hide the sidebar"),
-                ("Ctrl+Tab", "Next thread"),
-                ("Ctrl+Shift+Tab", "Previous thread"),
-                ("Ctrl+1 to Ctrl+9", "Open that row"),
+                ("Ctrl+Tab", "Next tab or visible thread"),
+                ("Ctrl+Shift+Tab", "Previous tab or visible thread"),
+                ("Ctrl+1 to Ctrl+9", "Open by number, skipping headings"),
                 ("Ctrl+J", "Go to the next thread that needs you"),
                 ("F2", "Rename thread"),
                 ("Ctrl+W", "Close thread"),
@@ -695,17 +726,9 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Enter", "Send"),
                 ("Shift+Enter", "New line"),
                 ("Up, Down", "Earlier messages and back"),
-                ("Esc twice", "Clear it. Ctrl+Z brings it back"),
+                ("Esc twice", "Keep as unsent. Up or Ctrl+Z restores it"),
                 ("Esc", "Stop when empty"),
                 ("Ctrl+.", "Stop the turn"),
-            ],
-        },
-        Group {
-            title: "Next prompt",
-            of: &[Feature::NextPrompt],
-            keys: &[
-                ("Tab, Right", "Insert the suggestion"),
-                ("Esc", "Dismiss the suggestion"),
             ],
         },
         Group {
@@ -748,18 +771,33 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
             ],
         },
         Group {
+            title: "Prompts",
+            of: &[Feature::Prompts],
+            keys: &[
+                ("Up, Down", "Move by prompt"),
+                ("PageUp, PageDown", "Move by page"),
+                ("Home, End", "First or last prompt"),
+                ("Enter", "Show the message or restore unsent text"),
+                ("Ctrl+C", "Copy the selection or the whole prompt"),
+                ("Delete", "Delete an unsent prompt"),
+                ("Type, Ctrl+F", "Filter all prompts"),
+                ("Tab", "Move from the filter to the list"),
+                ("Esc", "Clear the filter, or return"),
+            ],
+        },
+    ],
+    &[
+        Group {
             title: "Sidebar and transcript",
             of: &[],
             keys: &[
                 ("Up, Down", "Move by row"),
                 ("PageUp, PageDown", "Move by page"),
                 ("Home, End", "First or last row"),
-                ("Enter", "Open or expand"),
+                ("Enter", "Open, fold or unfold"),
                 ("Ctrl+C, Ctrl+Shift+C", "Copy the selection, or the row"),
             ],
         },
-    ],
-    &[
         Group {
             title: "Find",
             of: &[],
@@ -851,6 +889,14 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                     "Translate the draft",
                 ),
                 ("Esc", "Cancel translation"),
+            ],
+        },
+        Group {
+            title: "Next prompt",
+            of: &[Feature::NextPrompt],
+            keys: &[
+                ("Tab, Right", "Insert the suggestion"),
+                ("Esc", "Dismiss the suggestion"),
             ],
         },
         Group {

@@ -381,7 +381,7 @@ fn reduce(picture: &DynamicImage) -> Option<DynamicImage> {
     Some(picture.resize_exact(to.0, to.1, FilterType::Triangle))
 }
 
-fn drawable(picture: DynamicImage) -> Arc<RenderImage> {
+pub(crate) fn drawable(picture: DynamicImage) -> Arc<RenderImage> {
     let mut pixels = picture.into_rgba8();
     // GPUI wants blue first.
     for pixel in pixels.pixels_mut() {

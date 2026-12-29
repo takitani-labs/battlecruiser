@@ -280,7 +280,9 @@ impl Pane {
             .capture_action(cx.listener(|this, key: &Enter, window, cx| {
                 if !key.shift {
                     cx.stop_propagation();
-                    this.send(window, cx);
+                    if !keys::held(cx) {
+                        this.send(window, cx);
+                    }
                 }
             }))
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.up(window, cx)))

@@ -68,7 +68,10 @@ impl Pane {
         let store = self.store.read(cx);
         let id = self.empty_composer(cx)?;
         let s = store.thread(id)?.suggestion.as_ref()?;
-        (store.has(Feature::NextPrompt) && !self.dismissed.contains(&(id, s.turn))).then_some(s)
+        (store.has(Feature::NextPrompt)
+            && !self.dismissed.contains(&(id, s.turn))
+            && !self.can_restore_clear())
+        .then_some(s)
     }
 
     pub(super) fn dismiss_suggestion(&mut self, cx: &mut Context<Self>) -> bool {

@@ -17,6 +17,7 @@ impl AssetSource for Assets {
             "bc/continue.svg" => include_bytes!("../assets/icons/continue.svg"),
             "bc/folder-plus.svg" => include_bytes!("../assets/icons/folder-plus.svg"),
             "bc/picture.svg" => include_bytes!("../assets/icons/picture.svg"),
+            "bc/prompts.svg" => include_bytes!("../assets/icons/prompts.svg"),
             "bc/phone.svg" => include_bytes!("../assets/icons/phone.svg"),
             "bc/microphone.svg" => include_bytes!("../assets/icons/microphone.svg"),
             "bc/translate.svg" => include_bytes!("../assets/icons/translate.svg"),

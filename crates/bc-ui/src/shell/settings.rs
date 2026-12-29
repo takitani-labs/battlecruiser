@@ -5,25 +5,51 @@ use super::shortcuts::Shortcuts;
 use super::starts::Starts;
 use super::translation::TranslationSettings;
 use super::*;
-use crate::features::about;
+use crate::features::{About, about};
 use crate::store::CallFailed;
 use crate::theme::{CONTROL, GUTTER};
-use crate::widgets::{Focusable as _, button, keycap, keycap_exact, ship};
+use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
 use bc_proto::{Call, ErrorCode, Reply};
-use gpui::{ClickEvent, DismissEvent, ScrollHandle, SharedString, Stateful};
-use gpui_component::scroll::ScrollableElement as _;
+use gpui::{
+    ClickEvent, DismissEvent, RenderImage, ScrollHandle, SharedString, Stateful, WeakEntity, img,
+};
+use gpui_component::{Theme, scroll::ScrollableElement as _};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Section {
     Accounts,
     Features,
+    Layout,
     Worktrees,
     Dictation,
     Translation,
     Shortcuts,
 }
 
+const LAYOUT: [About; 2] = [
+    About {
+        name: "Group by project",
+        icon: "icons/folder.svg",
+        key: "",
+        text: "Click a project in the sidebar to fold or unfold its open threads.",
+    },
+    About {
+        name: "Tabs",
+        icon: "icons/gallery-vertical-end.svg",
+        key: "",
+        text: "Show the current project's threads as tabs above the conversation.",
+    },
+];
+
+struct Examples {
+    dark: bool,
+    pictures: [Option<Arc<RenderImage>>; 2],
+    _load: Task<()>,
+}
+
 pub(super) struct Settings {
+    shell: WeakEntity<Shell>,
     store: Entity<Store>,
     pub accounts: Entity<Accounts>,
     scribes: Entity<Scribes>,
@@ -38,6 +64,7 @@ pub(super) struct Settings {
     error: Option<(usize, SharedString)>,
     question: Option<(Feature, SharedString)>,
     focused: Option<usize>,
+    examples: Option<Examples>,
 }
 
 impl Shell {
@@ -54,33 +81,26 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.pane.update(cx, |p, cx| p.close_picker(window, cx));
-        let accounts = cx.new(|cx| Accounts::new(self.store.clone(), window, cx));
-        let closed = cx.subscribe_in(&accounts, window, |s, view, _: &DismissEvent, w, cx| {
-            if view.read(cx).first_saved && s.store.read(cx).projects().next().is_none() {
-                s.add_project(w, cx);
-            } else {
-                s.dismiss(w, cx);
-            }
-        });
-        let scribes = cx.new(|cx| Scribes::new(self.store.clone(), window, cx));
-        let translation = cx.new(|cx| TranslationSettings::new(self.store.clone(), window, cx));
-        let shortcuts = cx.new(|cx| Shortcuts::new(self.store.clone(), cx));
-        let store = self.store.clone();
+        let (shell, store) = (cx.weak_entity(), self.store.clone());
         let view = cx.new(|cx| {
-            let mut settings = Settings::new(
-                store,
-                accounts,
-                scribes,
-                translation,
-                shortcuts,
-                section,
-                cx,
-            );
+            let mut settings = Settings::new(shell, store, section, window, cx);
             if let Some((feature, why)) = question {
                 settings.ask(feature, why);
             }
             settings
         });
+        let settings = view.clone();
+        let closed = cx.subscribe_in(
+            &view.read(cx).accounts.clone(),
+            window,
+            move |s, accounts, _: &DismissEvent, w, cx| {
+                if accounts.read(cx).first_saved {
+                    settings.update(cx, |v, cx| v.show(Section::Layout, w, cx));
+                } else {
+                    s.dismiss(w, cx);
+                }
+            },
+        );
         self.present(Dialog::Settings(view, closed), window, cx);
     }
 
@@ -113,26 +133,25 @@ impl Shell {
 
 impl Settings {
     fn new(
+        shell: WeakEntity<Shell>,
         store: Entity<Store>,
-        accounts: Entity<Accounts>,
-        scribes: Entity<Scribes>,
-        translation: Entity<TranslationSettings>,
-        shortcuts: Entity<Shortcuts>,
         section: Section,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let rows = Feature::ALL
-            .iter()
+        let rows = (0..Feature::ALL.len().max(LAYOUT.len()))
             .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
+        cx.on_release(|s, cx| s.clear_examples(None, cx)).detach();
         let starts = cx.new(|cx| Starts::new(store.clone(), cx));
         Self {
+            shell,
+            accounts: cx.new(|cx| Accounts::new(store.clone(), window, cx)),
+            scribes: cx.new(|cx| Scribes::new(store.clone(), window, cx)),
+            translation: cx.new(|cx| TranslationSettings::new(store.clone(), window, cx)),
+            shortcuts: cx.new(|cx| Shortcuts::new(store.clone(), cx)),
             store,
-            accounts,
-            scribes,
             starts,
-            translation,
-            shortcuts,
             section,
             rows,
             scroll: ScrollHandle::new(),
@@ -140,7 +159,63 @@ impl Settings {
             error: None,
             question: None,
             focused: None,
+            examples: None,
         }
+    }
+
+    fn clear_examples(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
+        if let Some(examples) = self.examples.take() {
+            for picture in examples.pictures.into_iter().flatten() {
+                cx.drop_image(picture, window.as_deref_mut());
+            }
+        }
+    }
+
+    fn update_examples(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dark = Theme::global(cx).mode.is_dark();
+        let show = self.section == Section::Layout;
+        if self.examples.as_ref().map(|e| e.dark) == show.then_some(dark) {
+            return;
+        }
+        self.clear_examples(Some(window), cx);
+        if !show {
+            return;
+        }
+        let files: [&[u8]; 2] = if dark {
+            [
+                include_bytes!("../../assets/layout/group-dark.png"),
+                include_bytes!("../../assets/layout/tabs-dark.png"),
+            ]
+        } else {
+            [
+                include_bytes!("../../assets/layout/group-light.png"),
+                include_bytes!("../../assets/layout/tabs-light.png"),
+            ]
+        };
+        let decode = cx.background_spawn(async move {
+            files.map(|file| {
+                image::load_from_memory(file)
+                    .ok()
+                    .map(crate::picture::drawable)
+            })
+        });
+        self.examples = Some(Examples {
+            dark,
+            pictures: [None, None],
+            _load: cx.spawn(async move |this, cx| {
+                let pictures = decode.await;
+                let _ = this.update(cx, |s, cx| {
+                    if let Some(examples) = &mut s.examples {
+                        examples.pictures = pictures;
+                        cx.notify();
+                    }
+                });
+            }),
+        });
+    }
+
+    pub(super) fn choosing_layout(&self, cx: &App) -> bool {
+        self.accounts.read(cx).first_saved
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -156,6 +231,7 @@ impl Settings {
                     .and_then(|(f, _)| Feature::ALL.iter().position(|row| row == f));
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
+            Section::Layout => self.rows[0].focus(window, cx),
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
@@ -183,6 +259,7 @@ impl Settings {
         [
             (Section::Accounts, "Accounts"),
             (Section::Features, "Features"),
+            (Section::Layout, "Layout"),
         ]
         .into_iter()
         .chain(own.into_iter().flatten())
@@ -194,6 +271,7 @@ impl Settings {
             self.question = None;
         }
         self.section = section;
+        self.focused = None;
         self.focus(window, cx);
         cx.notify();
     }
@@ -202,7 +280,36 @@ impl Settings {
         self.question = Some((feature, format!("{why} Press again to turn it off.").into()));
     }
 
+    fn last(&self) -> usize {
+        if self.section == Section::Layout {
+            LAYOUT.len() - 1
+        } else {
+            Feature::ALL.len() - 1
+        }
+    }
+
     fn switch(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.section == Section::Layout {
+            self.rows[at].focus(window, cx);
+            let _ = self.shell.update(cx, |s, cx| {
+                let query = s.filter.read(cx).value();
+                let showing = s.pane.read(cx).showing();
+                s.threads.update(cx, |list, cx| {
+                    let layout = Arc::make_mut(&mut list.layout);
+                    if at == 0 {
+                        layout.grouped = !layout.grouped;
+                    } else {
+                        layout.tabs = !layout.tabs;
+                    }
+                    list.sync(&query, cx);
+                    list.select(showing, true, cx);
+                });
+                s.save_view_now(window, cx);
+                cx.notify();
+            });
+            cx.notify();
+            return;
+        }
         if self.waiting.is_some() {
             return;
         }
@@ -242,6 +349,16 @@ impl Settings {
     fn header(&self, first: bool, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let line = div().flex_none().flex().gap(px(8.)).items_center();
+        if self.choosing_layout(cx) {
+            return line.child(ship(40.)).child(
+                div().child(div().t16().child("Choose your layout")).child(
+                    div()
+                        .t12()
+                        .text_color(p.text_2)
+                        .child("You can change both options later in Settings."),
+                ),
+            );
+        }
         let line = if first {
             line.child(ship(40.))
                 .child(div().flex_1().t16().child("Choose your accounts"))
@@ -272,27 +389,26 @@ impl Settings {
         column.child(line).children(sections)
     }
 
-    fn row(&self, at: usize, feature: Feature, cx: &Context<Self>) -> Stateful<Div> {
+    fn row(&self, at: usize, info: &About, on: bool, cx: &Context<Self>) -> Stateful<Div> {
         let p = cx.palette();
-        let info = about(feature);
-        let on = self.store.read(cx).has(feature);
+        let kind = if self.section == Section::Layout {
+            "layout"
+        } else {
+            "feature"
+        };
         let fill = p.fill;
         let (text, ink) = match (&self.question, &self.error) {
-            (Some((row, why)), _) if *row == feature => (why.clone(), p.text),
-            (_, Some((row, why))) if *row == at => (why.clone(), p.fault),
+            (Some((row, why)), _) if *row == Feature::ALL[at] => (why.clone(), p.text),
+            (_, Some((row, why))) if self.section == Section::Features && *row == at => {
+                (why.clone(), p.fault)
+            }
             _ => (info.text.into(), p.text_2),
         };
-        div()
-            .id(("feature", at))
-            .debug_selector(|| format!("feature {}", info.name))
+        let label = div()
+            .w_full()
             .flex()
             .items_center()
             .gap(px(12.))
-            .p(px(10.))
-            .rounded(px(CONTROL))
-            .focus_stop(cx)
-            .track_focus(&self.rows[at])
-            .hover(move |d| d.bg(fill))
             .child(check(usize::from(on), 1, cx).debug_selector(|| format!("{} {on}", info.name)))
             .child(icon(info.icon, 16., p.text_2))
             .child(
@@ -311,11 +427,42 @@ impl Settings {
             .when(!info.key.is_empty(), |d| {
                 let shown = crate::shortcuts::display_for_default(info.key, cx);
                 d.child(keycap_exact(shown, cx))
+            });
+        div()
+            .id((kind, at))
+            .debug_selector(|| format!("{kind} {}", info.name))
+            .p(px(10.))
+            .rounded(px(CONTROL))
+            .focus_stop(cx)
+            .track_focus(&self.rows[at])
+            .hover(move |d| d.bg(fill))
+            .child(label)
+            .when_some(self.examples.as_ref(), |d, examples| {
+                let mut area = div()
+                    .relative()
+                    .w_full()
+                    .rounded(px(CONTROL))
+                    .shadow(vec![ring(p.line, 1., false)]);
+                area.style().aspect_ratio = Some(560. / 176.);
+                let look = if examples.dark { "dark" } else { "light" };
+                let picture = examples.pictures[at].as_ref().map(|picture| {
+                    img(picture.clone())
+                        .debug_selector(|| format!("{} {look} preview", info.name))
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .rounded(px(CONTROL))
+                });
+                d.flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(10.))
+                    .py(px(12.))
+                    .child(div().w(px(560.)).max_w_full().child(area.children(picture)))
             })
             .on_click(cx.listener(move |s, click: &ClickEvent, w, cx| {
-                if click.click_count() < 2
-                    || s.question.as_ref().is_none_or(|(row, _)| *row != feature)
-                {
+                let asked = s.question.as_ref().map(|(row, _)| *row);
+                if click.click_count() < 2 || asked != Some(Feature::ALL[at]) {
                     s.switch(at, w, cx);
                 }
             }))
@@ -325,31 +472,50 @@ impl Settings {
                 }),
             )
             .on_action(cx.listener(move |s, _: &keys::Down, w, cx| {
-                s.rows[(at + 1).min(s.rows.len() - 1)].focus(w, cx)
+                s.rows[(at + 1).min(s.last())].focus(w, cx)
             }))
             .on_action(cx.listener(|s, _: &keys::First, w, cx| s.rows[0].focus(w, cx)))
-            .on_action(
-                cx.listener(|s, _: &keys::Last, w, cx| s.rows[s.rows.len() - 1].focus(w, cx)),
-            )
+            .on_action(cx.listener(|s, _: &keys::Last, w, cx| s.rows[s.last()].focus(w, cx)))
     }
 }
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.question.take_if(|(f, _)| !self.store.read(cx).has(*f));
-        let features = self.section == Section::Features;
-        let first = !features && self.store.read(cx).search().is_none();
+        self.update_examples(window, cx);
+        let choosing = self.choosing_layout(cx);
+        let switches = matches!(self.section, Section::Features | Section::Layout);
+        let first = choosing || !switches && self.store.read(cx).search().is_none();
         let size = window.viewport_size();
-        let p = cx.palette();
         let focused = self.rows.iter().position(|row| row.is_focused(window));
         if focused != self.focused
             && let Some(at) = focused
         {
-            self.scroll.scroll_to_item(at + 1);
+            let item = at + usize::from(self.section == Section::Features);
+            self.scroll.scroll_to_item(item);
+            // Before its first frame the list has no size, and it does not scroll.
+            if self.scroll.bounds().is_empty() {
+                cx.defer_in(window, move |s, _, cx| {
+                    s.scroll.scroll_to_item(item);
+                    cx.notify();
+                });
+            }
         }
         self.focused = focused;
+        let p = cx.palette();
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
+            Section::Layout => {
+                let shell = self.shell.upgrade();
+                let layout = shell.as_ref().map(|s| &s.read(cx).threads.read(cx).layout);
+                let on = layout.map_or([false; 2], |l| [l.grouped, l.tabs]);
+                div().id("layout")
+                    .debug_selector(|| "layout".into())
+                    .key_context(context::FEATURES)
+                    .track_scroll(&self.scroll)
+                    .pr(px(GUTTER))
+                    .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
+            }
             Section::Worktrees => div().id("worktree settings").child(self.starts.clone()),
             Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
             Section::Translation => div()
@@ -368,7 +534,7 @@ impl Render for Settings {
                 .track_scroll(&self.scroll)
                 .pr(px(GUTTER))
                 .child(div().text_color(p.text_2).pb(px(8.)).child("Turn off what you do not use. It leaves the window with its keys, and nothing is deleted."))
-                .children(Feature::ALL.iter().enumerate().map(|(at, &feature)| self.row(at, feature, cx))),
+                .children(Feature::ALL.iter().enumerate().map(|(at, &feature)| self.row(at, &about(feature), self.store.read(cx).has(feature), cx))),
         };
         div()
             .debug_selector(|| "settings dialog".into())
@@ -377,6 +543,14 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .when(choosing, |d| {
+                d.key_context(context::CHOOSE_LAYOUT)
+                    .on_action(|_: &keys::Pick, w, cx| {
+                        if !keys::held(cx) {
+                            w.dispatch_action(Box::new(keys::Back), cx);
+                        }
+                    })
+            })
             .when(!first, |d| {
                 d.on_action(cx.listener(|s, _: &keys::ShowSettings, w, cx| {
                     let mut after = s
@@ -396,7 +570,20 @@ impl Render for Settings {
                     .flex()
                     .flex_col()
                     .child(body.min_h_0().overflow_y_scroll())
-                    .when(features, |d| d.vertical_scrollbar(&self.scroll)),
+                    .when(switches, |d| d.vertical_scrollbar(&self.scroll)),
             )
+            .when(choosing, |d| {
+                d.child(
+                    div().flex_none().flex().justify_end().child(
+                        button("continue", "Continue", Look::Primary, cx)
+                            .debug_selector(|| "continue layout".into())
+                            .child(keycap_on_primary("Ctrl+Enter", true, cx))
+                            .on_click(|_, w, cx| w.dispatch_action(Box::new(keys::Back), cx)),
+                    ),
+                )
+            })
     }
 }
+
+#[cfg(test)]
+mod tests;

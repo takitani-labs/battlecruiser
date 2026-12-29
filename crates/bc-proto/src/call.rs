@@ -28,7 +28,7 @@ pub enum Call {
     /// `Account::signs_in`.
     SignIn { account: AccountId },
 
-    /// `Opened` with the newest turns, then every `Change`, `Append`, `Subagents` and `Albums` of the thread, until
+    /// `Opened` with the newest turns, then every `Change`, `Append`, `Subagents`, `Albums` and `Unsent` of the thread, until
     /// `Close`.
     /// A subagent opens like a thread: `Subagent::thread`.
     Open { thread: ThreadId },
@@ -147,7 +147,16 @@ pub enum Call {
         was: Prompt,
         prompt: Draft,
     },
-    /// `Sent`: what people wrote to the agents, the latest first: in this thread, then in the others of its project.
+    /// `Done`. Keeps what left the composer unsent. Not for a phone.
+    KeepUnsent { place: Place, prompt: Prompt },
+    /// `Done`. Removes only an unsent prompt of this thread. Not for a phone.
+    DeleteUnsent { thread: ThreadId, id: ItemId },
+    /// `Prompts`. Read and unsent prompts, newest first. `before` is `Prompts::more`. Not for a phone.
+    Prompts {
+        thread: ThreadId,
+        before: Option<ItemId>,
+    },
+    /// `Sent`: sent and unsent prompts, newest first in this place, then in the rest of its project.
     /// `after` is `Sent::more`. Not for a phone.
     Sent {
         place: Place,
@@ -261,6 +270,7 @@ pub enum Reply {
     },
     Draft(Draft),
     Sent(Sent),
+    Prompts(Prompts),
     QuickReplies(Vec<QuickReply>),
     Picture(Picture),
     Data(String),

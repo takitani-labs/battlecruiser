@@ -7,6 +7,25 @@ use bc_proto::{Content, ItemId, Subagent};
 use gpui::{Context, ListOffset, px};
 
 impl Transcript {
+    pub fn reveal_pending(&mut self, request: bc_proto::RequestId, cx: &mut Context<Self>) {
+        self.seeking = None;
+        let key = Key::Pending(request, 0);
+        self.model.open.insert(key);
+        self.rebuild(cx);
+        self.show_row(key, cx);
+    }
+
+    fn show_row(&mut self, key: Key, cx: &mut Context<Self>) {
+        if let Some(item_ix) = self.index(key) {
+            self.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(0.),
+            });
+            self.cursor = Some(key);
+            cx.notify();
+        }
+    }
+
     /// Goes to this message or call and opens it. What came before is loaded until it is there.
     pub fn reveal(&mut self, id: ItemId, cx: &mut Context<Self>) {
         self.seeking = Some(id);
@@ -42,15 +61,7 @@ impl Transcript {
         }
         self.fetch(id, true, cx);
         self.rebuild(cx);
-        if let Some(item_ix) = self.index(key) {
-            let offset_in_item = px(0.);
-            self.list.scroll_to(ListOffset {
-                item_ix,
-                offset_in_item,
-            });
-            self.cursor = Some(key);
-        }
         self.seeking = None;
-        cx.notify();
+        self.show_row(key, cx);
     }
 }

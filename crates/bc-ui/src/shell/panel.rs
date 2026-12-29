@@ -4,11 +4,14 @@ use crate::panel::changes::Changes;
 use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
-use crate::theme::{HEIGHT, SIDEBAR};
+use crate::theme::{HEIGHT, SIDEBAR, UI_FONT};
 use crate::transcript::{Named, Wish};
 use crate::widgets::beside_menu;
 use bc_proto::{Call, FileKind, ItemId, Reply};
-use gpui::{DragMoveEvent, EmptyView, Pixels, SharedString, Stateful, canvas};
+use gpui::{
+    DragMoveEvent, EmptyView, FontFeatures, FontWeight, Pixels, SharedString, Stateful, TextRun,
+    canvas, font,
+};
 use gpui_component::tooltip::Tooltip;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
@@ -18,11 +21,32 @@ const ROOM: f32 = 960.;
 const CONVERSATION: f32 = 480.;
 const LEAST: f32 = 400.;
 pub(super) const FIRST: f32 = 540.;
-/// In a narrower one only the tab in sight has its name. In one that is narrower than the first, no tab says a count,
-/// which the button above it does.
-const NAMES: f32 = 800.;
 /// The height of the row of tabs.
 const TABS: f32 = HEIGHT + 8.;
+const BUTTON: f32 = 32.;
+const INSET: f32 = 4.;
+const LABEL_GAP: f32 = 6.;
+
+fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window) -> Pixels {
+    let mut font = font(UI_FONT);
+    font.weight = weight;
+    if size == 12. && weight == FontWeight::MEDIUM {
+        font.features = FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));
+    }
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: Default::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .layout_line(text, px(size), &[run], None)
+        .width
+        .ceil()
+}
 
 /// The border between the two, while it is dragged.
 struct Edge;
@@ -68,12 +92,17 @@ fn reveal(path: String, cx: &mut App) {
 }
 
 impl Shell {
-    /// As much of that width as fits beside the conversation.
-    fn fit(&self, width: Pixels, window: &Window) -> Option<Pixels> {
+    fn room(&self, window: &Window) -> Pixels {
         let mut room = window.viewport_size().width;
-        if self.visible(window) {
+        if self.visible(window) && !self.overlay {
             room -= px(SIDEBAR);
         }
+        room
+    }
+
+    /// As much of that width as fits beside the conversation.
+    fn fit(&self, width: Pixels, window: &Window) -> Option<Pixels> {
+        let room = self.room(window);
         (room >= px(ROOM)).then(|| width.clamp(px(LEAST), room - px(CONVERSATION)))
     }
 
@@ -140,6 +169,34 @@ impl Shell {
         }
         self.overlay = false;
         self.take_focus(window, cx);
+    }
+
+    pub(super) fn use_prompt(
+        &mut self,
+        action: &keys::UsePrompt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.panel.tab() != Some(Tab::Prompts) {
+            return;
+        }
+        self.uncover(window, cx);
+        self.pane.update(cx, |pane, cx| match action {
+            keys::UsePrompt::Write(prompt) => {
+                if let Some(Showing::Thread(id)) = pane.showing() {
+                    pane.return_prompt(bc_proto::Place::Thread(id), prompt, window, cx);
+                    pane.focus_composer(window, cx);
+                }
+            }
+            keys::UsePrompt::Reveal(item) => {
+                pane.focus_transcript(window, cx);
+                pane.reveal(*item, cx);
+            }
+            keys::UsePrompt::Pending(request) => {
+                pane.focus_transcript(window, cx);
+                pane.reveal_pending(*request, cx);
+            }
+        });
     }
 
     pub(super) fn open_subagent(
@@ -394,9 +451,11 @@ impl Shell {
             }))
             .child(icon(about.icon, 16., ink))
             .when(named, |d| {
-                let name = div().cut().child(about.name);
-                // With no room for its name it keeps its icon.
-                d.flex_shrink_1().min_w(px(32.)).gap(px(6.)).child(name)
+                let name = div()
+                    .debug_selector(|| format!("name {}", about.name))
+                    .flex_none()
+                    .child(about.name);
+                d.gap(px(LABEL_GAP)).child(name)
             })
             .children(says.map(|says| {
                 div()
@@ -423,25 +482,78 @@ impl Shell {
         })
     }
 
+    fn tab_room(&self, window: &Window) -> Pixels {
+        self.beside(window)
+            .map_or_else(|| self.room(window), |width| width - px(1.))
+    }
+
+    fn icons_width(&self) -> Pixels {
+        let count = self.panel.row().count() as f32;
+        px(2. * INSET + BUTTON + (BUTTON + 2.) * count)
+    }
+
+    fn tab_height(&self, window: &Window) -> f32 {
+        let Some(shown) = self.panel.about() else {
+            return TABS;
+        };
+        let room = self.tab_room(window);
+        let name = text_width(shown.name, 13., FontWeight::MEDIUM, window);
+        let key = text_width(&keys::called(shown.key), 12., FontWeight::NORMAL, window);
+        if room < name + key + px(60.) {
+            TABS + 40.
+        } else if room < self.icons_width() + name + key - px(2.) {
+            TABS + 20.
+        } else {
+            TABS
+        }
+    }
+
     /// What leads from tab to tab and out of the panel.
     pub(super) fn tab_row(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let shown = self.panel.about()?;
-        let room = self.beside(window).unwrap_or(window.viewport_size().width);
-        let names = room >= px(NAMES);
+        let room = self.tab_room(window);
+        let key = text_width(&keys::called(shown.key), 12., FontWeight::NORMAL, window);
+        let mut full = px(2. * INSET + BUTTON + 4.) + key;
+        let mut compact = self.icons_width() + px(2.) + key;
+        let mut active = px(0.);
+        for (about, says) in self.panel.row() {
+            let name = text_width(about.name, 13., FontWeight::MEDIUM, window);
+            let count = says.text().map_or(px(0.), |text| {
+                px(LABEL_GAP) + text_width(&text, 12., FontWeight::MEDIUM, window)
+            });
+            full += px(BUTTON + LABEL_GAP + 4.) + name + count;
+            compact += count;
+            if about.tab == shown.tab {
+                active = name;
+                compact += name - px(4.);
+            }
+        }
+        let names = full <= room;
+        let counts = compact <= room && room >= px(FIRST - 1.);
+        let extra =
+            !names && counts && compact + px(8. * self.panel.row().count() as f32 + 10.) <= room;
+        let height = self.tab_height(window);
+        let narrow = height > TABS;
+        let below = room < self.icons_width() + active - px(4.);
         let p = cx.palette();
         let tabs = self.panel.row().map(|(about, says)| {
-            let named = names || about.tab == shown.tab;
-            let says = says.text().filter(|_| room >= px(FIRST));
+            let named = names || !below && about.tab == shown.tab;
+            let says = says.text().filter(|_| counts);
             self.tab_button("tab", about, says, named, cx)
+                .gap(px(LABEL_GAP))
+                .when(extra, |d| d.px(px(12.)))
+                .when(named && !names && !extra, |d| d.px(px(4.)).gap(px(4.)))
                 .on_click(cx.listener(move |s, _, window, cx| s.open_tab(about.tab, window, cx)))
         });
-        let tabs = div().flex_1().min_w_0().flex().gap(px(4.)).children(tabs);
+        let gap = if names { 4. } else { 2. };
+        let tabs = div().flex_1().min_w_0().flex().gap(px(gap)).children(tabs);
         // A terminal takes every other key, so the one that leads out has to be in sight.
         let way = div()
             .debug_selector(|| "way out".into())
             .flex_none()
             .t12()
             .text_color(p.text_3)
+            .when(narrow, |d| d.absolute().right(px(48.)).bottom(px(2.)))
             .child(keys::called(shown.key));
         let close = action("close-panel", Look::Ghost, cx)
             .debug_selector(|| "close panel".into())
@@ -452,17 +564,32 @@ impl Shell {
             })
             .on_click(cx.listener(|s, _, window, cx| s.close_panel(window, cx)));
         let row = div()
-            .h(px(TABS))
+            .debug_selector(|| "tab row".into())
+            .relative()
+            .h(px(height))
+            .pb(px(height - TABS))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(4.))
-            .px(px(8.))
+            .gap(px(gap))
+            .px(px(INSET))
             .border_b_1()
             .border_color(p.line)
             // A click beside the buttons leaves the focus where it is.
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .child(tabs)
+            .when(below, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(TABS - 2.))
+                        .left(px(8.))
+                        .t13()
+                        .medium()
+                        .debug_selector(|| format!("name {}", shown.name))
+                        .child(shown.name),
+                )
+            })
             .child(way)
             .child(close);
         Some(row)
@@ -492,7 +619,7 @@ impl Shell {
             .h_full()
             .flex()
             .flex_col()
-            .child(kept(&self.bars.tabs, TABS, cx))
+            .child(kept(&self.bars.tabs, self.tab_height(window), cx))
             .child(place(focus))
             .child(
                 div()

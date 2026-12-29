@@ -19,7 +19,7 @@ pub enum There {
 
 pub struct Listed<'a> {
     pub there: &'a There,
-    /// Loading did not take long enough for a word yet.
+    /// The list is still loading.
     pub waits: bool,
     /// The sentence for a thread that has nothing of it.
     pub nothing: &'static str,
@@ -83,6 +83,7 @@ impl Listed<'_> {
         let list = self.list.cached(StyleRefinement::default().size_full());
         page.child(div().flex_none().px(px(12.)).py(px(8.)).child(filter))
             .child(match shown {
+                0 if self.waits => div(),
                 0 => words(format!("{} matches \"{query}\".", self.no_one).into()),
                 _ => div().flex_1().min_h_0().child(list),
             })

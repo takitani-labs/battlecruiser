@@ -27,7 +27,7 @@ percent-encoding.workspace = true
 pulldown-cmark.workspace = true
 qrcodegen.workspace = true
 rustc-hash.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 sha2.workspace = true
 smol.workspace = true

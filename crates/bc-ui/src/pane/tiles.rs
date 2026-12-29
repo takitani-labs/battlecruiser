@@ -16,13 +16,14 @@ use gpui::{
     div, prelude::FluentBuilder as _, px,
 };
 use sha2::{Digest as _, Sha256};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// A picture of the draft. Others come and go while a button of it is pressed, so its place does not name it.
+#[derive(Clone)]
 pub(super) struct Tile {
     key: u64,
-    state: State,
+    state: Rc<RefCell<State>>,
 }
 
 enum State {
@@ -35,6 +36,7 @@ enum State {
         _task: Task<()>,
     },
     Kept(Picture),
+    Failed,
 }
 
 struct Upload {
@@ -65,8 +67,12 @@ impl Tile {
         (self.key, self.picture().map(|picture| picture.id))
     }
 
+    pub fn failed(&self) -> bool {
+        matches!(*self.state.borrow(), State::Failed)
+    }
+
     pub fn kept(&self) -> Option<Picture> {
-        match &self.state {
+        match &*self.state.borrow() {
             State::Kept(picture) => Some(*picture),
             _ => None,
         }
@@ -74,15 +80,15 @@ impl Tile {
 
     /// Known once it is checked.
     pub fn picture(&self) -> Option<Picture> {
-        match &self.state {
-            State::Reading { .. } => None,
+        match &*self.state.borrow() {
+            State::Reading { .. } | State::Failed => None,
             State::Checked { upload, .. } => Some(upload.picture),
             State::Kept(picture) => Some(*picture),
         }
     }
 
     fn photo(&self) -> Option<Photo> {
-        let file = match &self.state {
+        let file = match &*self.state.borrow() {
             State::Checked { upload, .. } => Some(upload.data.clone()),
             _ => None,
         };
@@ -101,7 +107,10 @@ pub(super) fn put_first(tiles: &mut Vec<Tile>, pictures: &[Picture]) {
             None => next_key(),
         };
         let state = State::Kept(*picture);
-        first.push(Tile { key, state });
+        first.push(Tile {
+            key,
+            state: Rc::new(RefCell::new(state)),
+        });
     }
     tiles.splice(..0, first);
 }
@@ -148,6 +157,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         self.forget_refusal();
+        self.keep_displaced(place, cx);
         let mut tiles = Vec::new();
         for source in sources {
             let key = next_key();
@@ -166,7 +176,10 @@ impl Pane {
                 });
             });
             let state = State::Reading { _task };
-            tiles.push(Tile { key, state });
+            tiles.push(Tile {
+                key,
+                state: Rc::new(RefCell::new(state)),
+            });
         }
         let draft = &mut self.local.entry(place).or_default().draft;
         let first = draft.tiles.len();
@@ -195,11 +208,7 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(local) = self.local.get_mut(&place) else {
-            return;
-        };
-        let draft = &mut local.draft;
-        let Some(at) = draft.tiles.iter().position(|t| t.key == key) else {
+        let Some(tile) = self.uploading(place, key) else {
             return;
         };
         let (upload, image) = match checked {
@@ -209,13 +218,16 @@ impl Pane {
         let id = upload.picture.id;
         self.previews
             .update(cx, |cache, cx| cache.put(id, image, cx));
-        let same = |tile: &Tile| tile.picture().is_some_and(|p| p.id == id);
-        let other = draft.tiles.iter().position(same);
-        draft.tiles[at].state = State::Checked {
+        *tile.state.borrow_mut() = State::Checked {
             upload,
             _task: Task::ready(()),
         };
-        if let Some(other) = other {
+        let draft = &mut self.local.entry(place).or_default().draft;
+        let Some(at) = draft.tiles.iter().position(|t| t.key == key) else {
+            return self.keep_tile(place, key, window, cx);
+        };
+        let same = |tile: &Tile| tile.key != key && tile.picture().is_some_and(|p| p.id == id);
+        if let Some(other) = draft.tiles.iter().position(same) {
             // The first place counts, also when what was pasted after it is ready before it.
             let places = draft.arrange(|tiles| {
                 tiles.swap(at, at.max(other));
@@ -223,6 +235,9 @@ impl Pane {
             });
             if at < other {
                 draft.needs_save();
+            }
+            if self.unsent.tiles().any(|(_, tile)| tile.key == key) {
+                self.keep_tile(place, key, window, cx);
             }
             self.retag_field(place, &places, window, cx);
             self.save_tiles(place, cx);
@@ -237,12 +252,16 @@ impl Pane {
 
     /// Again after each new connection. The daemon knows a picture that it has.
     pub(super) fn keep_tiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let drafts = self
+            .local
+            .iter()
+            .flat_map(|(&place, local)| local.draft.tiles.iter().map(move |tile| (place, tile)));
         let mut checked = Vec::new();
-        for (place, local) in &self.local {
-            for tile in &local.draft.tiles {
-                if matches!(tile.state, State::Checked { .. }) {
-                    checked.push((*place, tile.key));
-                }
+        for (place, tile) in drafts.chain(self.unsent.tiles()) {
+            if matches!(*tile.state.borrow(), State::Checked { .. })
+                && !checked.contains(&(place, tile.key))
+            {
+                checked.push((place, tile.key));
             }
         }
         for (place, key) in checked {
@@ -250,13 +269,26 @@ impl Pane {
         }
     }
 
+    fn uploading(&self, place: Place, key: u64) -> Option<Tile> {
+        let draft = self
+            .local
+            .get(&place)
+            .into_iter()
+            .flat_map(|s| &s.draft.tiles);
+        draft
+            .chain(self.unsent.tiles().map(|(_, tile)| tile))
+            .find(|t| t.key == key && t.kept().is_none())
+            .cloned()
+    }
+
     fn keep_tile(&mut self, place: Place, key: u64, window: &mut Window, cx: &mut Context<Self>) {
         if *self.store.read(cx).link() != Link::Online {
             return;
         }
-        let tiles = self.local.get_mut(&place).map(|l| &mut l.draft.tiles);
-        let tile = tiles.and_then(|tiles| tiles.iter_mut().find(|t| t.key == key));
-        let Some(State::Checked { upload, _task }) = tile.map(|t| &mut t.state) else {
+        let Some(tile) = self.uploading(place, key) else {
+            return;
+        };
+        let State::Checked { upload, _task } = &mut *tile.state.borrow_mut() else {
             return;
         };
         let upload = upload.clone();
@@ -285,9 +317,12 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(tile) = self.uploading(place, key) {
+            *tile.state.borrow_mut() = State::Kept(picture);
+            self.sync_unsent(cx);
+        }
         let draft = &mut self.local.entry(place).or_default().draft;
-        if let Some(tile) = draft.tiles.iter_mut().find(|t| t.key == key) {
-            tile.state = State::Kept(picture);
+        if draft.tiles.iter().any(|t| t.key == key) {
             draft.needs_save();
             self.save_tiles(place, cx);
         }
@@ -302,6 +337,10 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(tile) = self.uploading(place, key) {
+            *tile.state.borrow_mut() = State::Failed;
+            self.sync_unsent(cx);
+        }
         match self.close {
             Close::Waiting { .. } => self.refuse(Close::PictureFailed(why.clone()), cx),
             // Who has read the first reason may work elsewhere by now.
@@ -312,18 +351,20 @@ impl Pane {
             _ => {}
         }
         let draft = &mut self.local.entry(place).or_default().draft;
-        let places = draft.arrange(|tiles| tiles.retain(|t| t.key != key));
-        // Whatever was about to go out by itself was meant to have it.
-        draft.hold = None;
-        draft.revision = draft.revision.wrapping_add(1);
-        draft.error = None;
         let missing = draft.missing.get_or_insert_default();
         if !missing.is_empty() {
             missing.push('\n');
         }
         missing.push_str(&why);
-        self.retag_field(place, &places, window, cx);
-        self.save_tiles(place, cx);
+        if draft.tiles.iter().any(|t| t.key == key) {
+            let places = draft.arrange(|tiles| tiles.retain(|t| t.key != key));
+            // Whatever was about to go out by itself was meant to have it.
+            draft.hold = None;
+            draft.revision = draft.revision.wrapping_add(1);
+            draft.error = None;
+            self.retag_field(place, &places, window, cx);
+            self.save_tiles(place, cx);
+        }
         self.tiles_changed(place, window, cx);
     }
 
@@ -391,6 +432,8 @@ impl Pane {
         if draft.locked() || !draft.tiles.iter().any(|t| t.key == key) {
             return;
         }
+        self.keep_displaced(place, cx);
+        let draft = &mut self.local.entry(place).or_default().draft;
         let places = draft.arrange(|tiles| tiles.retain(|t| t.key != key));
         draft.changed();
         self.retag_field(place, &places, window, cx);

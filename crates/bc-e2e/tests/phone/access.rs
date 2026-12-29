@@ -322,6 +322,27 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
+        (
+            Call::KeepUnsent {
+                place,
+                prompt: "mine".into(),
+            },
+            false,
+        ),
+        (
+            Call::DeleteUnsent {
+                thread,
+                id: ItemId(1),
+            },
+            false,
+        ),
+        (
+            Call::Prompts {
+                thread,
+                before: None,
+            },
+            false,
+        ),
         (save(place), true),
         (save(new), false),
         (Call::TakeBack { thread, request }, true),

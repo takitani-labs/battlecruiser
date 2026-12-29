@@ -19,6 +19,7 @@ mod shortcuts;
 mod sidebar;
 mod start;
 mod starts;
+mod strip;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -44,7 +45,7 @@ use gpui_component::input::{Copy, InputEvent, InputState, Paste};
 use kept::{Bars, kept};
 use reload::{Reload, Step};
 use std::time::Duration;
-use threads::Threads;
+use threads::{Row, Threads};
 use view::Saved;
 
 pub struct Shell {
@@ -67,6 +68,7 @@ pub struct Shell {
     copying: Option<Task<()>>,
     finding_file: Option<Task<()>>,
     bars: Bars,
+    strip: strip::Strip,
     /// What to show before anybody chose something.
     first: Option<Showing>,
     saved: Option<Saved>,
@@ -106,8 +108,8 @@ impl Shell {
                 this.threads.update(cx, |_, cx| cx.notify())
             }),
             cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)),
-            cx.subscribe_in(&threads, window, |this, _, id, window, cx| {
-                this.open(Showing::Thread(*id), window, cx);
+            cx.subscribe_in(&threads, window, |this, _, row, window, cx| {
+                this.pick_row(*row, false, window, cx);
             }),
             cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
                 PaneEvent::ChooseAccounts => this.choose_accounts(window, cx),
@@ -125,8 +127,9 @@ impl Shell {
                 }
                 PaneEvent::Saved => this.all_saved(window, cx),
                 PaneEvent::Started(id) => {
-                    this.threads
-                        .update(cx, |list, cx| list.select(Some(*id), false, cx));
+                    this.threads.update(cx, |list, cx| {
+                        list.select(Some(Showing::Thread(*id)), false, cx)
+                    });
                     // The person waits for an answer, so nothing covers it.
                     let tab = this.panel.tab().filter(|_| this.beside(window).is_some());
                     this.show_tab(tab, window, cx);
@@ -190,6 +193,7 @@ impl Shell {
             copying: None,
             finding_file: None,
             bars: Bars::new(cx),
+            strip: strip::Strip::default(),
             first: None,
             saved: None,
             reload: Reload::default(),
@@ -291,12 +295,8 @@ impl Shell {
         self.pane.update(cx, |pane, cx| pane.show(what, window, cx));
         self.panel.from = None;
         self.show_tab(self.panel.tab(), window, cx);
-        let selected = match what {
-            Some(Showing::Thread(id)) => Some(id),
-            _ => None,
-        };
         self.threads
-            .update(cx, |list, cx| list.select(selected, reveal, cx));
+            .update(cx, |list, cx| list.select(what, reveal, cx));
         if self.layer.is_none() {
             self.overlay = false;
             self.focus_main(window, cx);
@@ -577,7 +577,7 @@ impl Shell {
             s.open_row(s.threads.read(cx).neighbour(false), w, cx)
         }))
         .on_action(cx.listener(|s, row: &keys::OpenRow, w, cx| {
-            s.open_row(s.threads.read(cx).shown.get(row.0).copied(), w, cx)
+            s.open_row(s.threads.read(cx).number(row.0), w, cx)
         }))
         .on_action(cx.listener(|s, _: &keys::NextNeedsYou, w, cx| s.needs_you(w, cx)))
         .on_action(cx.listener(|s, one: &keys::RenameThread, w, cx| s.rename(one.0, w, cx)))
@@ -633,6 +633,19 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::ShowFeatures, w, cx| {
             s.settings(settings::Section::Features, None, w, cx)
         }))
+        .on_action(cx.listener(|s, _: &keys::ShowLayout, w, cx| {
+            s.settings(settings::Section::Layout, None, w, cx)
+        }))
+        .on_action(cx.listener(|s, project: &keys::NewInProject, w, cx| {
+            if s.store.read(cx).project(project.0).is_some() {
+                s.open(Showing::New(project.0), w, cx);
+            }
+        }))
+        .on_action(cx.listener(|s, action: &keys::FoldAll, _, cx| {
+            s.threads
+                .update(cx, |list, cx| list.fold(None, action.0, cx));
+            cx.notify();
+        }))
         .on_action(cx.listener(|s, off: &keys::TurnOff, w, cx| s.turn_off(off.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))
@@ -640,6 +653,7 @@ impl Shell {
         .on_action(
             cx.listener(|s, one: &keys::ShowPicture, w, cx| s.show_picture(one.0, one.1, w, cx)),
         )
+        .on_action(cx.listener(Self::use_prompt))
         .on_action(cx.listener(Self::open_file))
     }
 
@@ -688,9 +702,13 @@ impl Render for Shell {
             reveal_caret(window.focused_input(cx), window, cx);
         }
         let visible = self.visible(window);
-        if !visible || self.threads.read(cx).shown.is_empty() {
+        if !visible || self.threads.read(cx).rows.is_empty() {
             self.threads.update(cx, |list, cx| list.clock.set(None, cx));
         }
+        let ticking = self.threads.read(cx).tabs_ticking();
+        self.strip
+            .clock
+            .set(ticking.then_some(Duration::from_secs(60)), cx);
         let covered = self.covered(window);
         let pane = div()
             .flex_1()
@@ -719,6 +737,10 @@ impl Render for Shell {
                 )
             })
             .children(self.banner(cx))
+            .when(
+                self.threads.read(cx).layout.tabs && self.pane.read(cx).showing().is_some(),
+                |d| d.child(kept(&self.bars.strip, strip::HEIGHT, cx)),
+            )
             .when(self.pane.read(cx).thread().is_some(), |d| {
                 d.child(kept(&self.bars.header, BAR, cx))
             })

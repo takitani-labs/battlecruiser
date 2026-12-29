@@ -11,6 +11,7 @@ pub enum Feature {
     File,
     /// The list of all pictures of a thread. Without it they still show in the conversation and open large.
     Pictures,
+    Prompts,
     Continue,
     Worktree,
     /// The threads on a phone.
@@ -40,6 +41,7 @@ impl Feature {
         Self::Changes,
         Self::File,
         Self::Pictures,
+        Self::Prompts,
         Self::Continue,
         Self::Worktree,
         Self::Phone,

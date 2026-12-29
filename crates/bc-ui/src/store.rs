@@ -101,6 +101,7 @@ pub(crate) enum DraftNews {
     Changed(Draft),
     Loaded(Answered),
     Saved(Answered),
+    Kept(u64, Answered),
     Sent(Answered),
 }
 
@@ -113,7 +114,7 @@ enum Waiting {
     Phones,
     Open(ThreadId),
     Older(ThreadId),
-    Draft(Place, fn(Answered) -> DraftNews),
+    Draft(Place, Box<dyn FnOnce(Answered) -> DraftNews>),
     Caller(Sender<Answered>),
     /// How many bytes the answer has at most.
     Picture(u64, Sender<Answered>),
@@ -484,9 +485,9 @@ impl Store {
         &mut self,
         place: Place,
         call: Call,
-        news: fn(Answered) -> DraftNews,
+        news: impl FnOnce(Answered) -> DraftNews + 'static,
     ) -> bool {
-        self.ask(call, Waiting::Draft(place, news))
+        self.ask(call, Waiting::Draft(place, Box::new(news)))
     }
 
     /// The person agreed to stop what runs under an older daemon, and to the upgrade of its data.
@@ -720,6 +721,12 @@ impl Store {
                 }
                 None
             }
+            ServerMsg::Unsent(news) => {
+                self.with_open(news.thread, cx, |_, cx| {
+                    cx.emit(ConversationEvent::Unsent(news))
+                });
+                None
+            }
             ServerMsg::Albums(news) => {
                 self.with_open(news.thread, cx, |open, cx| open.albums(news, cx));
                 None
@@ -855,8 +862,12 @@ pub(crate) enum ConversationEvent {
     Subagents(Subagents),
     /// What became different in the list of pictures, which is in the conversation already.
     Albums,
+    Unsent(bc_proto::Unsent),
     /// Older turns came in front of the ones that were there.
-    Prepended { turns: usize, items: usize },
+    Prepended {
+        turns: usize,
+        items: usize,
+    },
 }
 
 impl EventEmitter<ConversationEvent> for Conversation {}

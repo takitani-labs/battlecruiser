@@ -203,7 +203,7 @@ impl Render for Worktrees {
         let listed = Listed {
             there: &self.there,
             // Git gives up by itself, and says so.
-            waits: true,
+            waits: self.there == There::Loading,
             nothing: "The folder of this thread is in no git repository.",
             no_one: "No worktree",
             filter: &self.filter,

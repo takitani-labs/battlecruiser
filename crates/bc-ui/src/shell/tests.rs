@@ -131,12 +131,19 @@ impl Fixture {
     }
 
     fn shown(&self, cx: &VisualTestContext) -> Vec<ThreadId> {
-        self.shell
-            .read_with(cx, |s, cx| s.threads.read(cx).shown.clone())
+        self.shell.read_with(cx, |s, cx| {
+            s.threads
+                .read(cx)
+                .rows
+                .iter()
+                .map(|r| r.thread().unwrap())
+                .collect()
+        })
     }
 
     fn cursor(&self, cx: &VisualTestContext) -> Option<ThreadId> {
-        self.shell.read_with(cx, |s, cx| s.threads.read(cx).cursor)
+        self.shell
+            .read_with(cx, |s, cx| s.threads.read(cx).cursor.and_then(Row::thread))
     }
 
     fn visible(&self, cx: &mut VisualTestContext) -> bool {
@@ -508,8 +515,10 @@ mod copying;
 mod features;
 mod finding;
 mod grid;
+mod layout;
 mod panel;
 mod pictures;
+mod prompts;
 mod reader;
 mod reload;
 mod scribes;

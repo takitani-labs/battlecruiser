@@ -317,6 +317,33 @@ fn a_new_thread_can_start_with_only_a_picture_in_the_background(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn a_failed_picture_of_a_cleared_prompt_leaves_the_next_send_alone(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.paste_picture(1, "ctrl-v");
+    let old = ui.keep(1);
+    ui.keys("a escape escape");
+    ui.paste_picture(2, "ctrl-v");
+    let new = ui.keep(2);
+    ui.keys("b enter");
+    let text = "[Image #1] b";
+    let save = ui.save(HERE, Prompt::default(), text.into());
+    ui.reply(save, Ok(Reply::Done));
+    let revision = ui.update(|p, _, _| p.current().unwrap().draft.revision);
+    ui.error(old, ErrorCode::Denied);
+    ui.kept(HERE, "a");
+    assert!(ui.held());
+    assert_eq!(
+        ui.update(|p, _, _| p.current().unwrap().draft.revision),
+        revision
+    );
+    assert_eq!(ui.fault().as_deref(), Some("Try later."));
+    ui.reply(new, Ok(Reply::Picture(photo(2))));
+    let sent = prompt(text, &[2]);
+    ui.save(HERE, text.into(), sent.clone());
+    ui.picture_send(sent.clone(), sent);
+}
+
+#[gpui::test]
 fn a_failed_picture_or_escape_cancels_the_hold_and_preserves_words(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, running(Default::default()));
     ui.paste_picture(1, "ctrl-v");
@@ -655,6 +682,37 @@ fn another_window_finishes_uploading_the_first_picture_then_sends(cx: &mut TestA
     ui.news(Prompt::default());
     assert!(ui.text().is_empty());
     assert!(ui.tiles().is_empty());
+}
+
+#[gpui::test]
+fn another_window_finishes_the_first_picture_after_an_edit_was_undone(cx: &mut TestAppContext) {
+    for lost in [true, false] {
+        let mut ui = Ui::open(cx, Default::default());
+        let text = "[Image #1] compare [Image #2]";
+        ui.news(prompt(text, &[2]));
+        assert!(matches!(ui.next().1, Call::Picture { .. }));
+        ui.keys("x");
+        ui.tick(500);
+        ui.save(HERE, prompt(text, &[2]), prompt(&format!("{text}x"), &[2]));
+        if lost {
+            disconnect(&mut ui);
+        }
+        ui.keys("backspace");
+        assert_eq!(ui.text(), text);
+        let both = prompt(text, &[1, 2]);
+        if lost {
+            reconnect(&mut ui);
+            ui.opened(Default::default());
+            assert!(matches!(ui.next().1, Call::Picture { .. }));
+            let (id, call) = ui.next();
+            assert_eq!(call, Call::Draft { place: HERE });
+            ui.reply(id, Ok(Reply::Draft(both.into())));
+        } else {
+            ui.news(both);
+        }
+        assert_eq!(ui.text(), text);
+        assert_eq!(ui.tiles(), shown([1, 2]));
+    }
 }
 
 #[gpui::test]

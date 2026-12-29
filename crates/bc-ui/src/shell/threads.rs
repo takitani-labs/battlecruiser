@@ -1,15 +1,19 @@
+mod projects;
+
+use super::view::Layout;
 use crate::format::{age, clock, now};
 use crate::keys::{CloseThread, RemoveWorktree, RenameThread, ReopenThread};
 use crate::marks::{Mark, mark};
 use crate::names::logo;
+use crate::pane::Showing;
 use crate::place::Apart;
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
 use crate::widgets::{Clock, Move, Type as _, avatar, beside_menu, icon, open_menu, ring};
-use bc_proto::{Feature, Millis, State, Thread, ThreadId};
+use bc_proto::{Feature, Millis, ProjectId, State, Thread, ThreadId};
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
+    App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollStrategy,
     StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
     prelude::FluentBuilder as _, px, uniform_list,
@@ -17,10 +21,28 @@ use gpui::{
 use gpui_component::native_menu::NativeMenu;
 use gpui_component::scroll::Scrollbar;
 use gpui_component::tooltip::Tooltip;
+use projects::Stack;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 const ROW: f32 = 72.;
+const COMPACT: f32 = 52.;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Row {
+    Thread(ThreadId),
+    Project(ProjectId),
+}
+
+impl Row {
+    pub fn thread(self) -> Option<ThreadId> {
+        match self {
+            Self::Thread(id) => Some(id),
+            Self::Project(_) => None,
+        }
+    }
+}
 
 /// What stands at the right of a row: what the thread is up to, and since when.
 #[derive(Debug, PartialEq)]
@@ -29,36 +51,49 @@ struct Label {
     time: String,
 }
 
-fn label(thread: &Thread, now: Millis) -> Label {
-    if let Some(at) = thread.closed {
-        let time = format!("Closed {}", age(now.saturating_sub(at)));
-        return Label { state: None, time };
+fn word(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Approval => "Approval",
+        Mark::Question => "Question",
+        Mark::Working => "Working",
+        Mark::Background => "Background",
+        Mark::Limit => "Limit",
+        Mark::Failed => "Failed",
+        Mark::Done => "Done",
     }
-    let since = if thread.state == State::Idle {
-        thread.returned
-    } else {
-        thread.since
-    };
-    let age = age(now.saturating_sub(since));
-    let (state, time) = match thread.state {
-        State::Approval => (Some(("Approval", Mark::Approval)), age),
-        State::Question => (Some(("Question", Mark::Question)), age),
-        State::Working => (Some(("Working", Mark::Working)), age),
-        State::Background => (Some(("Background", Mark::Background)), age),
-        State::Limited { until: Some(at) } if at <= now => (None, "Limit over".into()),
-        State::Limited { until } => {
-            let time = until.map(|at| clock(at, now)).unwrap_or_default();
-            (Some(("Limit", Mark::Limit)), time)
-        }
-        State::Failed => (Some(("Failed", Mark::Failed)), age),
-        State::Idle if thread.unseen => (Some(("Done", Mark::Done)), age),
-        State::Idle => (None, age),
+}
+
+pub(super) fn state(thread: &Thread, now: Millis) -> Option<Mark> {
+    if thread.closed.is_some() {
+        return None;
+    }
+    Some(match thread.state {
+        State::Approval => Mark::Approval,
+        State::Question => Mark::Question,
+        State::Working => Mark::Working,
+        State::Background => Mark::Background,
+        State::Limited { until: Some(at) } if at <= now => return None,
+        State::Limited { .. } => Mark::Limit,
+        State::Failed => Mark::Failed,
+        State::Idle if thread.unseen => Mark::Done,
+        State::Idle => return None,
+    })
+}
+
+fn label(thread: &Thread, now: Millis) -> Label {
+    let state = state(thread, now).map(|m| (word(m), m));
+    let time = match (thread.closed, thread.state) {
+        (Some(at), _) => format!("Closed {}", age(now.saturating_sub(at))),
+        (_, State::Limited { until: Some(at) }) if at <= now => "Limit over".into(),
+        (_, State::Limited { until }) => until.map(|at| clock(at, now)).unwrap_or_default(),
+        (_, State::Idle) => age(now.saturating_sub(thread.returned)),
+        _ => age(now.saturating_sub(thread.since)),
     };
     Label { state, time }
 }
 
 /// Its last turn ended and nobody has looked.
-fn unread(thread: &Thread) -> bool {
+pub(super) fn unread(thread: &Thread) -> bool {
     let ended = matches!(
         thread.state,
         State::Failed | State::Background | State::Idle
@@ -125,14 +160,20 @@ pub(super) struct Threads {
     pub open: usize,
     /// Without a filter the closed ones show only if the person wants to see them.
     pub all: bool,
-    pub shown: Vec<ThreadId>,
+    pub layout: Arc<Layout>,
+    stacks: HashMap<ProjectId, Stack>,
+    projects: Vec<ProjectId>,
+    pub tabs: Vec<ThreadId>,
+    project: Option<ProjectId>,
+    filtering: bool,
+    pub rows: Vec<Row>,
     selected: Option<ThreadId>,
-    pub cursor: Option<ThreadId>,
+    pub cursor: Option<Row>,
     pub scroll: UniformListScrollHandle,
     pub clock: Clock,
 }
 
-impl EventEmitter<ThreadId> for Threads {}
+impl EventEmitter<Row> for Threads {}
 
 impl Threads {
     pub fn new(store: Entity<Store>, focus: FocusHandle) -> Self {
@@ -143,7 +184,13 @@ impl Threads {
             order: vec![],
             open: 0,
             all: false,
-            shown: vec![],
+            layout: Arc::default(),
+            stacks: HashMap::new(),
+            projects: vec![],
+            tabs: vec![],
+            project: None,
+            filtering: false,
+            rows: vec![],
             cursor: None,
             selected: None,
             scroll: UniformListScrollHandle::new(),
@@ -165,53 +212,168 @@ impl Threads {
         }
         self.order = ordered(store.threads());
         self.open = store.threads().filter(|t| t.closed.is_none()).count();
-        let at = self.position(self.cursor).unwrap_or(0);
-        self.shown = self.matching(query);
-        if self.position(self.cursor).is_none() {
-            let last = self.shown.len().saturating_sub(1);
-            self.cursor = self.shown.get(at.min(last)).copied();
+        if self
+            .layout
+            .folded
+            .iter()
+            .chain(self.layout.last.keys())
+            .any(|&id| store.project(id).is_none())
+        {
+            let layout = Arc::make_mut(&mut self.layout);
+            layout.folded.retain(|&id| store.project(id).is_some());
+            layout.last.retain(|&id, _| store.project(id).is_some());
+        }
+        if let Some(id) = self.selected
+            && self.project.is_none()
+        {
+            self.project = store.thread(id).map(|t| t.project);
+            self.remember(store);
+        }
+        self.arrange(store);
+        let at = self.index(self.cursor).unwrap_or(0);
+        self.rebuild(query);
+        if self.index(self.cursor).is_none() {
+            let last = self.rows.len().saturating_sub(1);
+            self.cursor = self.rows.get(at.min(last)).copied();
         }
         cx.notify();
     }
 
     pub fn filter(&mut self, query: &str, cx: &mut Context<Self>) {
-        self.shown = self.matching(query);
+        self.rebuild(query);
         self.move_cursor(Move::First, cx);
     }
 
-    fn matching(&self, query: &str) -> Vec<ThreadId> {
-        let some = query.is_empty() && !self.all;
-        let order = if some { self.open() } else { &self.order };
-        matching(order, &self.names, query)
+    fn compact(&self) -> bool {
+        self.layout.grouped || self.layout.tabs
     }
 
-    /// Those that are not closed.
+    fn height(&self) -> f32 {
+        if self.compact() { COMPACT } else { ROW }
+    }
+
+    fn rebuild(&mut self, query: &str) {
+        self.filtering = !query.is_empty();
+        self.rows.clear();
+        if self.filtering {
+            let ids = matching(&self.order, &self.names, query);
+            self.rows.extend(ids.into_iter().map(Row::Thread));
+            return;
+        }
+        if self.compact() {
+            for &id in &self.projects {
+                self.rows.push(Row::Project(id));
+                if self.layout.grouped && !self.layout.folded.contains(&id) {
+                    self.rows
+                        .extend(self.stacks[&id].threads.iter().copied().map(Row::Thread));
+                }
+            }
+        } else {
+            self.rows
+                .extend(self.order[..self.open].iter().copied().map(Row::Thread));
+        }
+        if self.all {
+            self.rows
+                .extend(self.order[self.open..].iter().copied().map(Row::Thread));
+        }
+    }
+
     pub fn open(&self) -> &[ThreadId] {
         &self.order[..self.open]
     }
 
-    /// Shows the closed ones below the others, or not any more.
     pub fn show_closed(&mut self, all: bool, cx: &mut Context<Self>) {
         self.all = all;
-        self.shown = self.matching("");
+        self.rebuild("");
         if all {
-            self.scroll.scroll_to_item(self.open, ScrollStrategy::Top);
-        } else if self.position(self.cursor).is_none() {
-            self.cursor = self.shown.first().copied();
+            let first = self.rows.len() - (self.order.len() - self.open);
+            self.scroll.scroll_to_item(first, ScrollStrategy::Top);
+        } else if self.index(self.cursor).is_none() {
+            self.cursor = self.rows.first().copied();
         }
         cx.notify();
     }
 
-    /// Where to go from this one when it closes: the next one, or else the one before.
+    pub fn opening(&self, row: Row) -> Option<ThreadId> {
+        match row {
+            Row::Thread(id) => Some(id),
+            Row::Project(id) if !self.layout.grouped => self.project_thread(id),
+            _ => None,
+        }
+    }
+
+    pub fn number(&self, n: usize) -> Option<ThreadId> {
+        self.rows.iter().filter_map(|&row| self.opening(row)).nth(n)
+    }
+
+    pub fn tabs_ticking(&self) -> bool {
+        self.layout.tabs
+            && self
+                .project
+                .and_then(|id| self.stacks.get(&id))
+                .is_some_and(|stack| stack.ticking(now()))
+    }
+
     pub fn beside(&self, id: ThreadId, cx: &App) -> Option<ThreadId> {
         let store = self.store.read(cx);
-        let is_open = |id| store.thread(id).is_some_and(|t| t.closed.is_none());
-        let other = |row: &&ThreadId| **row != id && is_open(**row);
-        let at = self.position(Some(id)).unwrap_or(0);
-        let (before, after) = self.shown.split_at(at);
-        let beside = after.iter().find(other);
-        let beside = beside.or_else(|| before.iter().rev().find(other));
-        beside.or_else(|| self.open().iter().find(other)).copied()
+        let project = store.thread(id)?.project;
+        let other =
+            |&one: &ThreadId| one != id && store.thread(one).is_some_and(|t| t.closed.is_none());
+        if (!self.filtering || self.layout.tabs)
+            && let Some(stack) = self.stacks.get(&project)
+        {
+            let ids = if self.layout.tabs && self.project == Some(project) {
+                &self.tabs
+            } else {
+                &stack.threads
+            };
+            if let Some(i) = ids.iter().position(|&one| one == id) {
+                let (before, after) = ids.split_at(i);
+                if let Some(next) = after.iter().chain(before.iter().rev()).copied().find(other) {
+                    return Some(next);
+                }
+            }
+        }
+        let at = self
+            .index(Some(Row::Thread(id)))
+            .or_else(|| self.index(Some(Row::Project(project))))
+            .unwrap_or(0);
+        let (before, after) = self.rows.split_at(at);
+        let next = after
+            .iter()
+            .chain(before.iter().rev())
+            .filter_map(|&row| self.opening(row))
+            .find(other);
+        next.or_else(|| {
+            let i = self.projects.iter().position(|&p| p == project)?;
+            let (above, below) = self.projects.split_at(i);
+            below
+                .iter()
+                .chain(above.iter().rev())
+                .filter_map(|&p| self.project_thread(p))
+                .find(other)
+        })
+        .or_else(|| self.open().iter().copied().find(other))
+    }
+
+    pub(super) fn thread_menu(&self, id: ThreadId, cx: &App) -> Option<NativeMenu> {
+        let thread = self.store.read(cx).thread(id)?;
+        let other = (self.selected != Some(id)).then_some(id);
+        let menu = NativeMenu::new().menu("Rename thread", Box::new(RenameThread(other)));
+        let menu = if thread.closed.is_some() {
+            menu.menu("Reopen thread", Box::new(ReopenThread(id)))
+        } else {
+            // Then the menu names the key.
+            menu.menu("Close thread", Box::new(CloseThread(other)))
+        };
+        if thread.worktree.as_ref().is_some_and(|w| !w.removed) {
+            return Some(menu.separator().menu_with_disabled(
+                "Remove worktree",
+                self.store.read(cx).removing(id),
+                Box::new(RemoveWorktree(id)),
+            ));
+        }
+        Some(menu)
     }
 
     fn menu(
@@ -221,169 +383,239 @@ impl Threads {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.store.read(cx).thread(id) else {
+        let Some(menu) = self.thread_menu(id, cx) else {
             return;
         };
-        let other = (self.selected != Some(id)).then_some(id);
-        let menu = NativeMenu::new().menu("Rename thread", Box::new(RenameThread(other)));
-        let menu = if thread.closed.is_some() {
-            menu.menu("Reopen thread", Box::new(ReopenThread(id)))
-        } else {
-            // Then the menu names the key.
-            menu.menu("Close thread", Box::new(CloseThread(other)))
-        };
-        let menu = if thread.worktree.as_ref().is_some_and(|w| !w.removed) {
-            menu.separator().menu_with_disabled(
-                "Remove worktree",
-                self.store.read(cx).removing(id),
-                Box::new(RemoveWorktree(id)),
-            )
-        } else {
-            menu
-        };
-        self.cursor = Some(id);
+        self.cursor = Some(Row::Thread(id));
         cx.notify();
         open_menu(menu, &self.focus, at, window, cx);
     }
 
-    pub fn select(&mut self, id: Option<ThreadId>, reveal: bool, cx: &mut Context<Self>) {
-        self.selected = id;
-        if let Some(row) = self.position(id) {
-            self.cursor = id;
-            if reveal {
+    pub fn select(&mut self, what: Option<Showing>, reveal: bool, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let project = match what {
+            Some(Showing::Thread(id)) => store.thread(id).map(|t| t.project),
+            Some(Showing::New(project)) => Some(project),
+            None => None,
+        };
+        let selected = match what {
+            Some(Showing::Thread(id)) => Some(id),
+            _ => None,
+        };
+        self.project = project;
+        self.selected = selected;
+        self.remember(store);
+        self.arrange_tabs(store);
+        if let Some(row) = self.position(selected) {
+            self.cursor = Some(self.rows[row]);
+            if reveal || self.compact() {
                 self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
             }
         }
         cx.notify();
     }
 
+    fn remember(&mut self, store: &Store) {
+        if let (Some(id), Some(project)) = (self.selected, self.project)
+            && self.layout.last.get(&project) != Some(&id)
+            && store.project(project).is_some()
+        {
+            Arc::make_mut(&mut self.layout).last.insert(project, id);
+        }
+    }
+
+    fn index(&self, row: Option<Row>) -> Option<usize> {
+        let row = row?;
+        self.rows.iter().position(|&r| r == row)
+    }
+
+    fn selected_project(&self, id: ProjectId) -> bool {
+        if self.project != Some(id) || self.filtering {
+            return false;
+        }
+        if !self.layout.grouped {
+            return self.layout.tabs;
+        }
+        let (Some(selected), Some(stack)) = (self.selected, self.stacks.get(&id)) else {
+            return false;
+        };
+        self.layout.folded.contains(&id) && stack.threads.contains(&selected)
+    }
+
     fn position(&self, id: Option<ThreadId>) -> Option<usize> {
-        let id = id?;
-        self.shown.iter().position(|t| *t == id)
+        self.index(id.map(Row::Thread)).or_else(|| {
+            let project = self.project.filter(|&p| self.selected_project(p))?;
+            self.index(Some(Row::Project(project)))
+        })
     }
 
     pub fn neighbour(&self, forward: bool) -> Option<ThreadId> {
-        let last = self.shown.len().checked_sub(1)?;
-        let row = match (self.position(self.selected), forward) {
-            (Some(i), true) if i < last => i + 1,
-            (Some(i), false) if i > 0 => i - 1,
-            (_, true) => 0,
-            (_, false) => last,
-        };
-        self.shown.get(row).copied()
+        if self.layout.tabs {
+            let n = self.tabs.len();
+            if n == 0 {
+                return None;
+            }
+            let at = self
+                .selected
+                .and_then(|id| self.tabs.binary_search(&id).ok());
+            let next = if forward {
+                at.map_or(0, |i| (i + 1) % n)
+            } else {
+                (at.unwrap_or(n) + n - 1) % n
+            };
+            return Some(self.tabs[next]);
+        }
+        let at = self.position(self.selected);
+        if forward {
+            let (before, after) = self.rows.split_at(at.map_or(0, |i| i + 1));
+            after.iter().chain(before).find_map(|row| row.thread())
+        } else {
+            let (before, after) = self.rows.split_at(at.unwrap_or(self.rows.len()));
+            after
+                .iter()
+                .chain(before)
+                .rev()
+                .find_map(|row| row.thread())
+        }
     }
 
     pub fn move_cursor(&mut self, direction: Move, cx: &mut Context<Self>) {
-        let at = self.position(self.cursor).unwrap_or(0);
-        let next = direction.go(at, self.shown.len(), ROW, &self.scroll);
-        self.cursor = self.shown.get(next).copied();
+        let at = self.index(self.cursor).unwrap_or(0);
+        let next = direction.go(at, self.rows.len(), self.height(), &self.scroll);
+        self.cursor = self.rows.get(next).copied();
         cx.notify();
     }
 
-    fn row(
-        &self,
-        id: ThreadId,
-        focused: bool,
-        now: Millis,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
+    fn thread_row(&self, id: ThreadId, now: Millis, cx: &Context<Self>) -> Option<Div> {
         let p = cx.palette();
         let thread = self.store.read(cx).thread(id)?;
         let names = self.names.get(&id)?;
         let label = label(thread, now);
-        let selected = self.selected == Some(id);
-        let quiet = label.state.is_none() && !selected;
-        let top = div()
-            .flex()
-            .h(px(20.))
-            .items_center()
-            .gap(px(8.))
+        let quiet = label.state.is_none() && self.selected != Some(id);
+        let title = div()
+            .cut()
+            .t13()
+            .text_color(if quiet { p.text_2 } else { p.text })
+            .when(unread(thread), |d| d.bold())
+            .child(names.title.clone());
+        let project = div()
+            .cut()
+            .medium()
+            .text_color(p.project(names.tint).0)
+            .child(names.project.clone());
+        let status = label.state.map(|(word, sign)| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .medium()
+                .text_color(sign.color(p))
+                .child(mark(sign, cx))
+                .child(word)
+        });
+        let time = div()
+            .flex_none()
+            .min_w(px(AGE))
+            .text_right()
+            .figures()
+            .text_color(p.text_3)
+            .child(label.time);
+        let top = div().flex().h(px(20.)).items_center().gap(px(8.)).t12();
+        let apart = Apart::of(thread).is_some();
+        let sign = |path: &'static str, what: &'static str| {
+            div()
+                .debug_selector(move || format!("{what} of {}", id.0))
+                .child(icon(path, 12., p.text_3))
+        };
+        let bottom = div()
             .t12()
-            .child(avatar(&names.project, names.tint, 20., cx))
-            .child(
-                div()
-                    .flex_1()
-                    .cut()
-                    .medium()
-                    .text_color(p.project(names.tint).0)
-                    .child(names.project.clone()),
-            )
-            .children(label.state.map(|(word, sign)| {
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .medium()
-                    .text_color(sign.color(p))
-                    .child(mark(sign, cx))
-                    .child(word)
-            }))
-            .child(
-                div()
-                    .flex_none()
-                    .min_w(px(AGE))
-                    .text_right()
-                    .figures()
-                    .text_color(p.text_3)
-                    .child(label.time),
-            );
-        let card = div()
-            .id(("thread", id.0 as u64))
-            .w_full()
-            .h(px(ROW - 4.))
-            .px(px(12.))
-            .py(px(4.))
+            .text_color(p.text_3)
             .flex()
-            .flex_col()
-            .gap(px(2.))
+            .items_center()
+            .gap(px(4.))
+            .children(names.logo.map(|path| sign(path, "agent")))
+            .children(apart.then(|| sign("bc/worktree.svg", "worktree")));
+        let account = div().cut().child(names.account.clone());
+        let body = div().flex().flex_col().gap(px(2.));
+        if self.compact() {
+            let top = top.child(title.flex_1()).child(time);
+            let bottom = bottom
+                .when(self.filtering || thread.closed.is_some(), |d| {
+                    d.child(
+                        project
+                            .max_w(px(100.))
+                            .debug_selector(|| format!("project of {}", id.0)),
+                    )
+                })
+                .child(account.flex_1())
+                .children(status);
+            Some(body.child(top).child(bottom))
+        } else {
+            let top = top
+                .child(avatar(&names.project, names.tint, 20., cx))
+                .child(project.flex_1())
+                .children(status)
+                .child(time);
+            Some(body.child(top).child(title).child(bottom.child(account)))
+        }
+    }
+
+    fn row(&self, row: Row, focused: bool, now: Millis, cx: &Context<Self>) -> Option<Div> {
+        let p = cx.palette();
+        let (kind, id, selected) = match row {
+            Row::Thread(id) => ("thread", id.0, self.selected == Some(id)),
+            Row::Project(id) => ("project", id.0, self.selected_project(id)),
+        };
+        let height = self.height();
+        let card = div()
+            .id((kind, id as u64))
+            .w_full()
+            .h(px(height - 4.))
+            .px(px(if self.compact() { 8. } else { 12. }))
+            .py(px(4.))
             .rounded(px(CONTROL))
-            .when(selected, |d| d.bg(p.selected))
+            .when(selected, |d| {
+                d.bg(p.selected)
+                    .debug_selector(|| format!("selected {kind} {id}"))
+            })
             .when(!selected, |d| d.hover(|s| s.bg(p.panel)))
-            .when(focused && self.cursor == Some(id), |d| {
+            .when(focused && self.cursor == Some(row), |d| {
                 d.debug_selector(|| "row ring".into())
                     .shadow(vec![ring(p.focus, 2., true)])
             })
-            .child(top)
-            .child(
-                div()
-                    .cut()
-                    .t13()
-                    .text_color(if quiet { p.text_2 } else { p.text })
-                    .when(unread(thread), |d| d.bold())
-                    .child(names.title.clone()),
-            )
-            .child({
-                let apart = Apart::of(thread).is_some();
-                let sign = |path: &'static str, what: &'static str| {
-                    div()
-                        .debug_selector(move || format!("{what} of {}", id.0))
-                        .child(icon(path, 12., p.text_3))
-                };
-                div()
-                    .t12()
-                    .text_color(p.text_3)
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .children(names.logo.map(|path| sign(path, "agent")))
-                    .children(apart.then(|| sign("bc/worktree.svg", "worktree")))
-                    .child(div().cut().child(names.account.clone()))
-            })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.menu(id, event.position, window, cx)
-                }),
-            )
-            .tooltip(row_tooltip(self.store.clone(), id))
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)));
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(row)));
+        let mut inset = 8.;
+        let card = match row {
+            Row::Project(id) => self
+                .project_card(card, id, cx)
+                .child(self.project_row(id, now, cx)?),
+            Row::Thread(id) => {
+                if self.layout.grouped
+                    && !self.filtering
+                    && self.store.read(cx).thread(id)?.closed.is_none()
+                {
+                    inset += 20.;
+                }
+                card.child(self.thread_row(id, now, cx)?)
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            this.menu(id, event.position, window, cx)
+                        }),
+                    )
+                    .tooltip(row_tooltip(self.store.clone(), id))
+            }
+        };
         Some(
             div()
-                .debug_selector(move || format!("row {}", id.0))
+                .debug_selector(move || match row {
+                    Row::Thread(_) => format!("row {id}"),
+                    Row::Project(_) => format!("project {id}"),
+                })
                 .w_full()
-                .h(px(ROW))
-                .pl(px(8.))
+                .h(px(height))
+                .pl(px(inset))
                 .pr(px(GUTTER))
                 .child(card),
         )
@@ -396,25 +628,34 @@ impl Render for Threads {
         let now = now();
         let rows = uniform_list(
             "thread-list",
-            self.shown.len(),
+            self.rows.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                 // uniform_list also asks for row zero alone to measure the row height.
-                if range.len() > 1 || this.shown.len() == 1 || range.start != 0 {
+                if range.len() > 1 || this.rows.len() == 1 || range.start != 0 {
                     let store = this.store.read(cx);
                     let ticking = range.clone().any(|i| {
-                        this.shown
-                            .get(i)
-                            .and_then(|id| store.thread(*id))
-                            .is_some_and(|thread| match thread.state {
+                        let id = match this.rows[i] {
+                            Row::Thread(id) => Some(id),
+                            Row::Project(id) => {
+                                let stack = &this.stacks[&id];
+                                if stack.ticking(now) {
+                                    return true;
+                                }
+                                stack.threads.first().copied()
+                            }
+                        };
+                        id.and_then(|id| store.thread(id)).is_some_and(|thread| {
+                            match thread.state {
                                 State::Limited { until } => until.is_some_and(|at| at > now),
                                 _ => true,
-                            })
+                            }
+                        })
                     });
                     this.clock
                         .set(ticking.then_some(Duration::from_secs(60)), cx);
                 }
                 range
-                    .filter_map(|i| this.row(*this.shown.get(i)?, focused, now, cx))
+                    .filter_map(|i| this.row(*this.rows.get(i)?, focused, now, cx))
                     .collect()
             }),
         )
@@ -437,7 +678,7 @@ impl Render for Threads {
 #[cfg(test)]
 mod tests;
 
-fn row_tooltip(
+pub(super) fn row_tooltip(
     store: Entity<Store>,
     id: ThreadId,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {

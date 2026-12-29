@@ -1,3 +1,4 @@
+use crate::{ItemId, Millis, RequestId, ThreadId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::fmt;
 use std::ops::Range;
@@ -18,6 +19,49 @@ impl Prompt {
 
     pub fn is_blank(&self) -> bool {
         self.text.trim().is_empty() && self.pictures.is_empty()
+    }
+
+    pub fn contains(&self, earlier: &Prompt) -> bool {
+        if !earlier
+            .pictures
+            .iter()
+            .all(|old| self.pictures.iter().any(|p| p.id == old.id))
+        {
+            return false;
+        }
+        let needle = earlier.text.trim();
+        if needle.is_empty() {
+            return true;
+        }
+        if needle.len() > self.text.len() {
+            return false;
+        }
+        let needle = needle.as_bytes();
+        let advance = |prefix: &[usize], mut matched: usize, byte| {
+            while matched > 0 && needle[matched] != byte {
+                matched = prefix[matched - 1];
+            }
+            matched + usize::from(needle[matched] == byte)
+        };
+        let mut prefix = vec![0; needle.len()];
+        for i in 1..needle.len() {
+            prefix[i] = advance(&prefix, prefix[i - 1], needle[i]);
+        }
+        let mut matched = 0;
+        for (i, byte) in self.text.bytes().enumerate() {
+            matched = advance(&prefix, matched, byte);
+            if matched != needle.len() {
+                continue;
+            }
+            let end = i + 1;
+            if !self.text[..end - matched].ends_with(char::is_alphanumeric)
+                && !self.text[end..].starts_with(char::is_alphanumeric)
+            {
+                return true;
+            }
+            matched = prefix[matched - 1];
+        }
+        false
     }
 
     /// The person's words and the titles of tabs, without picture tags.
@@ -143,6 +187,32 @@ impl<T: Into<String>> From<T> for Prompt {
             pictures: vec![],
         }
     }
+}
+
+/// An item of the conversation or a prompt that left the composer unsent.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct PromptEntry {
+    pub id: ItemId,
+    pub at: Millis,
+    pub unsent: bool,
+    pub prompt: Prompt,
+}
+
+/// Messages still waiting for the agent are in `Live::pending`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Prompts {
+    /// The first page dates the messages already in Live::pending.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending: Vec<(RequestId, Millis)>,
+    pub entries: Vec<PromptEntry>,
+    pub more: Option<ItemId>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Unsent {
+    pub thread: ThreadId,
+    pub added: Option<PromptEntry>,
+    pub removed: Vec<ItemId>,
 }
 
 /// Messages of the past.

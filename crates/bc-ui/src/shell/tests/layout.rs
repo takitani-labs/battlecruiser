@@ -1,0 +1,856 @@
+use super::panel::{long, press, text};
+use super::*;
+use bc_proto::{Append, CallError, Change, ErrorCode, ItemId, Status, TurnId};
+use gpui::{Bounds, Pixels, ScrollDelta, ScrollWheelEvent};
+
+const LAYOUT: &str = "ctrl-, ctrl-, ctrl-,";
+const GROUP: &str = "ctrl-, ctrl-, ctrl-, enter escape";
+const TABS: &str = "ctrl-, ctrl-, ctrl-, down space escape";
+const BOTH: &str = "ctrl-, ctrl-, ctrl-, space end enter escape";
+
+fn t(id: i64) -> Row {
+    Row::Thread(ThreadId(id))
+}
+
+fn p(id: i64) -> Row {
+    Row::Project(ProjectId(id))
+}
+
+fn rows(app: &Fixture, cx: &VisualTestContext) -> Vec<Row> {
+    app.shell
+        .read_with(cx, |s, cx| s.threads.read(cx).rows.clone())
+}
+
+fn tabs(app: &Fixture, cx: &VisualTestContext) -> Vec<i64> {
+    app.shell.read_with(cx, |s, cx| {
+        s.threads.read(cx).tabs.iter().map(|t| t.0).collect()
+    })
+}
+
+fn shown(app: &Fixture, cx: &VisualTestContext, id: i64) {
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(id))));
+}
+
+fn refresh(cx: &mut VisualTestContext) {
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+}
+
+fn bounds(cx: &mut VisualTestContext, name: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(name)
+        .unwrap_or_else(|| panic!("missing {name}"))
+}
+
+fn click_on(cx: &mut VisualTestContext, name: &'static str) {
+    refresh(cx);
+    press(cx, name);
+    cx.run_until_parked();
+}
+
+fn menu(cx: &mut VisualTestContext, name: &'static str, choose: &str) {
+    refresh(cx);
+    let at = bounds(cx, name).center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    key(cx, choose);
+}
+
+#[gpui::test]
+fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    let flat = [t(1), t(2), t(3), t(4)];
+    let grouped = [p(1), t(2), t(4), p(2), t(1), t(3)];
+    assert_eq!(rows(&app, cx), flat);
+    assert_eq!(bounds(cx, "row 1").size.height, px(72.));
+    assert!(cx.debug_bounds("thread tabs").is_none());
+    key(cx, LAYOUT);
+    bounds(cx, "Group by project false");
+    bounds(cx, "Tabs false");
+    key(cx, "down up enter");
+    assert_eq!(rows(&app, cx), grouped);
+    refresh(cx);
+    for row in ["project 1", "row 2", "row 4"] {
+        assert_eq!(bounds(cx, row).size.height, px(52.));
+    }
+    assert!(cx.debug_bounds("thread tabs").is_none());
+    key(cx, "end space");
+    assert_eq!(rows(&app, cx), grouped);
+    assert_eq!(tabs(&app, cx), [1, 3]);
+    assert_eq!(bounds(cx, "thread tabs").size.height, px(36.));
+    key(cx, "home space");
+    assert_eq!(rows(&app, cx), [p(1), p(2)]);
+    click_on(cx, "layout Tabs");
+    assert_eq!(rows(&app, cx), flat);
+    assert!(cx.debug_bounds("thread tabs").is_none());
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
+    focused(cx, context::ACCOUNTS);
+    click_on(cx, "section Layout");
+    click_on(cx, "layout Group by project");
+    bounds(cx, "Group by project true");
+    key(cx, "escape");
+    assert_eq!(rows(&app, cx), grouped);
+}
+
+#[gpui::test]
+fn projects_keep_their_places_and_sum_the_live_marks(cx: &mut TestAppContext) {
+    use State::*;
+    let mut data = snapshot(16);
+    data.projects = vec![
+        project(3, "Café2"),
+        project(1, "cafe10"),
+        project(2, "CAFE2"),
+    ];
+    let states = [
+        Idle,
+        Working,
+        Question,
+        Approval,
+        Approval,
+        Failed,
+        Limited { until: Some(1) },
+        Background,
+        Limited { until: None },
+        Idle,
+    ];
+    for (at, thread) in data.threads.iter_mut().enumerate() {
+        thread.project = ProjectId(if at < 10 {
+            2
+        } else if at < 13 {
+            3
+        } else {
+            1
+        });
+        thread.state = states.get(at).copied().unwrap_or(Idle);
+        thread.unseen = at == 9;
+    }
+    let (app, cx) = setup(cx, data);
+    key(cx, TABS);
+    assert_eq!(rows(&app, cx), [p(2), p(3), p(1)]);
+    refresh(cx);
+    let mut end = px(0.);
+    for mark in [
+        "Approval 2",
+        "Question 1",
+        "Failed 1",
+        "Limit 1",
+        "Working 1",
+        "Background 1",
+        "Done 1",
+    ] {
+        let here = bounds(cx, mark);
+        assert!(here.left() >= end);
+        end = here.right();
+    }
+    assert!(end <= bounds(cx, "project 2").right());
+    let mut changed = thread(16);
+    changed.state = Approval;
+    changed.returned = 100;
+    app.push(ServerMsg::Thread(changed), cx);
+    assert_eq!(rows(&app, cx), [p(2), p(3), p(1)]);
+    key(cx, "ctrl-3");
+    shown(&app, cx, 16);
+}
+
+#[gpui::test]
+fn headings_fold_by_click_or_enter_and_stay_folded_during_navigation(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    key(cx, GROUP);
+    click_on(cx, "project 2");
+    let folded = [p(1), t(2), t(4), t(6), p(2)];
+    assert_eq!(rows(&app, cx), folded);
+    key(cx, "escape");
+    refresh(cx);
+    bounds(cx, "selected project 2");
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 6);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 2);
+    key(cx, "ctrl-2");
+    shown(&app, cx, 4);
+    let mut ask = thread(3);
+    ask.state = State::Approval;
+    app.push(ServerMsg::Thread(ask), cx);
+    key(cx, "ctrl-j");
+    shown(&app, cx, 3);
+    assert_eq!(rows(&app, cx), folded);
+    key(cx, "f6 enter");
+    assert_eq!(
+        rows(&app, cx),
+        [p(1), t(2), t(4), t(6), p(2), t(3), t(1), t(5)]
+    );
+    key(cx, "enter");
+    assert_eq!(rows(&app, cx), folded);
+    key(cx, "home enter");
+    assert_eq!(rows(&app, cx), [p(1), p(2)]);
+    key(cx, "ctrl-1 ctrl-tab ctrl-shift-tab");
+    shown(&app, cx, 3);
+    key(cx, "down enter down down enter");
+    shown(&app, cx, 1);
+}
+
+#[gpui::test]
+fn holding_enter_folds_a_project_once(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, GROUP);
+    key(cx, "f6 home");
+    let enter = Keystroke::parse("enter").unwrap();
+    let folded = [p(1), p(2), t(1), t(3)];
+    hold(cx, enter.clone());
+    assert_eq!(rows(&app, cx), folded);
+    hold(cx, enter.clone());
+    assert_eq!(rows(&app, cx), folded);
+    click_on(cx, "project 1");
+    assert_eq!(rows(&app, cx), [p(1), t(2), t(4), p(2), t(1), t(3)]);
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: enter });
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn project_menus_start_in_that_project_fold_every_stack_and_open_layout(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, GROUP);
+    menu(cx, "project 1", "down down enter");
+    assert_eq!(rows(&app, cx), [p(1), p(2)]);
+    menu(cx, "project 2", "down down enter");
+    assert_eq!(rows(&app, cx).len(), 6);
+    menu(cx, "project 1", "down enter");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1))));
+    menu(cx, "project 2", "down down down enter");
+    bounds(cx, "layout");
+    key(cx, "enter down space escape");
+    assert_eq!(rows(&app, cx), [p(1), p(2)]);
+    menu(cx, "project 2", "down enter");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
+    refresh(cx);
+    bounds(cx, "selected project 2");
+    menu(cx, "project 1", "down down enter");
+    bounds(cx, "layout");
+}
+
+#[gpui::test]
+fn a_filter_and_the_closed_tail_are_flat_even_with_folded_stacks(cx: &mut TestAppContext) {
+    for layout in [GROUP, BOTH, TABS] {
+        let mut data = snapshot(100);
+        for thread in &mut data.threads[4..] {
+            thread.closed = Some(-thread.id.0);
+        }
+        data.threads[6].project = ProjectId(3);
+        let (app, cx) = setup(cx, data);
+        key(cx, layout);
+        if layout != TABS {
+            click_on(cx, "project 1");
+        }
+        let before = rows(&app, cx);
+        assert!(!before.contains(&p(3)));
+        key(cx, "ctrl-k i s s");
+        assert_eq!(rows(&app, cx), (1..=100).map(t).collect::<Vec<_>>());
+        refresh(cx);
+        bounds(cx, "project of 1");
+        bounds(cx, "project of 5");
+        key(cx, "ctrl-7");
+        shown(&app, cx, 7);
+        key(cx, "ctrl-k escape escape");
+        assert_eq!(rows(&app, cx), before);
+        click_on(cx, "closed threads");
+        let all = rows(&app, cx);
+        assert_eq!(&all[..before.len()], before);
+        assert_eq!(all[before.len()], t(5));
+        assert_eq!(all.last(), Some(&t(100)));
+        refresh(cx);
+        bounds(cx, "project of 5");
+        click_on(cx, "closed threads");
+        assert_eq!(rows(&app, cx), before);
+    }
+}
+
+#[gpui::test]
+fn project_rows_open_the_last_thread_or_the_first_still_open(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(8));
+    key(cx, "ctrl-7");
+    key(cx, TABS);
+    key(cx, "ctrl-1");
+    shown(&app, cx, 2);
+    click_on(cx, "project 2");
+    shown(&app, cx, 7);
+    key(cx, "ctrl-1 ctrl-tab f6 down enter");
+    shown(&app, cx, 7);
+    key(cx, "ctrl-1");
+    shown(&app, cx, 4);
+    let mut closed = thread(7);
+    closed.closed = Some(1);
+    app.push(ServerMsg::Thread(closed), cx);
+    key(cx, "ctrl-2");
+    shown(&app, cx, 1);
+}
+
+#[gpui::test]
+fn reconnect_drops_a_missing_tab_when_the_project_stays_the_same(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    key(cx, TABS);
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 5);
+    let (send, sent) = smol::channel::unbounded();
+    let lost = Event::Down(Down::Lost("closed".into()));
+    app.store
+        .update(cx, |s, cx| s.receive(vec![lost, Event::Up { send }], cx));
+    let (id, call) = next_call(&sent);
+    assert_eq!(call, Call::Watch);
+    app.reply(id, Reply::Shell(snapshot(4)), cx);
+    shown(&app, cx, 1);
+    assert_eq!(tabs(&app, cx), [1, 3]);
+    key(cx, "ctrl-tab ctrl-tab");
+    shown(&app, cx, 1);
+}
+
+#[gpui::test]
+fn selecting_a_thread_missing_from_the_store_does_not_make_a_tab(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    key(cx, TABS);
+    let list = app.shell.read_with(cx, |s, _| s.threads.clone());
+    list.update(cx, |list, cx| {
+        list.select(Some(Showing::Thread(ThreadId(3))), false, cx)
+    });
+    assert!(tabs(&app, cx).is_empty());
+}
+
+#[gpui::test]
+fn tabs_follow_ids_through_state_changes_closed_threads_and_a_new_thread(cx: &mut TestAppContext) {
+    let mut data = snapshot(7);
+    data.threads[2].closed = Some(1);
+    let (app, cx) = setup(cx, data);
+    key(cx, BOTH);
+    let mut ask = thread(7);
+    ask.state = State::Question;
+    app.push(ServerMsg::Thread(ask), cx);
+    assert_eq!(tabs(&app, cx), [1, 5, 7]);
+    click_on(cx, "project 2");
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 7);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 1);
+    click_on(cx, "thread tab 5");
+    shown(&app, cx, 5);
+    key(cx, "ctrl-k 3 enter");
+    assert_eq!(tabs(&app, cx), [1, 3, 5, 7]);
+    assert!(cx.debug_bounds("close tab 3").is_none());
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 5);
+    assert_eq!(tabs(&app, cx), [1, 5, 7]);
+    click_on(cx, "add tab");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
+    assert!(bounds(cx, "new thread tab").left() >= bounds(cx, "thread tab 7").right());
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 7);
+    key(cx, "ctrl-n ctrl-tab");
+    shown(&app, cx, 1);
+    key(cx, "ctrl-shift-n e m p enter");
+    bounds(cx, "new thread tab");
+    assert!(tabs(&app, cx).is_empty());
+}
+
+fn close(app: &Fixture, id: i64, stop: bool, cx: &mut VisualTestContext) {
+    let asked = app.asks();
+    let [(call, request)] = &asked[..] else {
+        panic!("{asked:?}")
+    };
+    assert_eq!(
+        *request,
+        Call::CloseThread {
+            thread: ThreadId(id),
+            stop
+        }
+    );
+    let mut thread = thread(id);
+    thread.closed = Some(1);
+    app.push(ServerMsg::Thread(thread), cx);
+    app.reply(*call, Reply::Done, cx);
+}
+
+#[gpui::test]
+fn closing_under_a_filter_uses_the_visible_neighbour_unless_tabs_are_on(cx: &mut TestAppContext) {
+    for (layout, next) in [(GROUP, 2), (BOTH, 3)] {
+        let mut data = snapshot(3);
+        data.threads[2].title = "Hidden".into();
+        let (app, cx) = setup(cx, data);
+        key(cx, layout);
+        key(cx, "ctrl-k i s s enter");
+        assert_eq!(rows(&app, cx), [t(1), t(2)]);
+        key(cx, "ctrl-w");
+        close(&app, 1, false, cx);
+        shown(&app, cx, next);
+    }
+}
+
+#[gpui::test]
+fn closing_uses_tab_or_stack_order_then_the_next_project(cx: &mut TestAppContext) {
+    for layout in [GROUP, TABS, BOTH] {
+        let mut data = snapshot(6);
+        data.threads[4].returned = 10;
+        let (app, cx) = setup(cx, data);
+        key(cx, layout);
+        if layout != TABS {
+            click_on(cx, "project 2");
+        }
+        key(cx, "ctrl-w");
+        close(&app, 5, false, cx);
+        let next = if layout == GROUP { 1 } else { 3 };
+        shown(&app, cx, next);
+        key(cx, "ctrl-w");
+        close(&app, next, false, cx);
+        key(cx, "ctrl-w");
+        close(&app, 4 - next, false, cx);
+        shown(&app, cx, if layout == TABS { 2 } else { 6 });
+        assert!(!rows(&app, cx).contains(&p(2)));
+    }
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn a_tab_uses_the_same_close_confirmation_and_menu_as_a_row(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    key(cx, TABS);
+    click_on(cx, "close tab 1");
+    let asked = app.asks();
+    let [
+        (
+            id,
+            Call::CloseThread {
+                thread: ThreadId(1),
+                stop: false,
+            },
+        ),
+    ] = &asked[..]
+    else {
+        panic!("{asked:?}")
+    };
+    let error = CallError {
+        code: ErrorCode::Busy,
+        message: "Still running".into(),
+    };
+    app.push(
+        ServerMsg::Reply {
+            id: *id,
+            result: Err(error),
+        },
+        cx,
+    );
+    assert!(app.dialog(cx));
+    key(cx, "enter");
+    close(&app, 1, true, cx);
+    shown(&app, cx, 3);
+    menu(cx, "thread tab 5", "down down enter");
+    close(&app, 5, false, cx);
+    shown(&app, cx, 3);
+    key(cx, "ctrl-k 1 enter");
+    menu(cx, "thread tab 1", "down down enter");
+    let asked = app.asks();
+    let [
+        (
+            id,
+            Call::ReopenThread {
+                thread: ThreadId(1),
+            },
+        ),
+    ] = &asked[..]
+    else {
+        panic!("{asked:?}")
+    };
+    app.push(ServerMsg::Thread(thread(1)), cx);
+    app.reply(*id, Reply::Done, cx);
+    shown(&app, cx, 1);
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn the_menu_of_a_tab_removes_the_worktree_of_its_thread(cx: &mut TestAppContext) {
+    let mut data = snapshot(4);
+    data.threads[2].worktree = super::changes::worktree("here", false);
+    let (app, cx) = setup(cx, data);
+    key(cx, TABS);
+    shown(&app, cx, 1);
+    menu(cx, "thread tab 3", "down down down enter");
+    shown(&app, cx, 3);
+    let calls = std::iter::from_fn(|| (!app.sent.is_empty()).then(|| next_call(&app.sent).1));
+    let remove = Call::RemoveWorktree {
+        thread: ThreadId(3),
+    };
+    assert_eq!(calls.filter(|call| *call == remove).count(), 1);
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn a_tab_shows_highlights_and_renames_like_a_row(cx: &mut TestAppContext) {
+    let mut data = snapshot(4);
+    data.threads[2].highlights = vec![bc_proto::Highlight {
+        at: 1,
+        text: "Newest".into(),
+    }];
+    let (_, cx) = setup(cx, data);
+    key(cx, TABS);
+    refresh(cx);
+    let at = bounds(cx, "thread tab 3").center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    bounds(cx, "thread tip 3");
+    bounds(cx, "highlight 3 0");
+    menu(cx, "thread tab 3", "down enter");
+    focused(cx, context::RENAME);
+}
+
+#[gpui::test]
+fn the_button_for_a_new_tab_names_the_key_that_the_person_chose(cx: &mut TestAppContext) {
+    use crate::shortcuts::{Command, CustomShortcuts};
+    let (_, cx) = setup(cx, snapshot(4));
+    key(cx, TABS);
+    cx.update(|_, cx| {
+        let mut own = CustomShortcuts::default();
+        own.set(Command::NewThread, "F4".into());
+        cx.set_global(own);
+    });
+    refresh(cx);
+    let at = bounds(cx, "add tab").center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    bounds(cx, "New thread, F4");
+}
+
+#[gpui::test]
+fn thousands_of_threads_and_hundreds_of_projects_remain_reachable(cx: &mut TestAppContext) {
+    let mut data = snapshot(5000);
+    data.projects = (1..=500)
+        .map(|id| project(id, &format!("repo{id}")))
+        .collect();
+    for t in &mut data.threads {
+        t.project = ProjectId((t.id.0 - 1) / 10 + 1);
+    }
+    let (app, cx) = setup(cx, data);
+    key(cx, BOTH);
+    assert_eq!(rows(&app, cx).len(), 5500);
+    key(cx, "f6 end enter");
+    shown(&app, cx, 5000);
+    refresh(cx);
+    bounds(cx, "row 5000");
+    assert!(cx.debug_bounds("project 1").is_none());
+    cx.dispatch_action(keys::FoldAll(true));
+    cx.run_until_parked();
+    assert_eq!(rows(&app, cx).len(), 500);
+    let mut ask = thread(1234);
+    ask.project = ProjectId(124);
+    ask.state = State::Approval;
+    app.push(ServerMsg::Thread(ask), cx);
+    key(cx, "ctrl-j");
+    shown(&app, cx, 1234);
+    refresh(cx);
+    bounds(cx, "project 124");
+    assert!(cx.debug_bounds("row 1234").is_none());
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 1235);
+    key(cx, "ctrl-k 5 0 0 0 enter");
+    shown(&app, cx, 5000);
+    key(cx, "ctrl-k escape escape");
+    assert_eq!(rows(&app, cx).len(), 500);
+    key(cx, GROUP);
+    key(cx, "f6 home enter");
+    shown(&app, cx, 1);
+    key(cx, "f6 end enter");
+    shown(&app, cx, 5000);
+}
+
+#[gpui::test]
+fn overflow_keeps_tab_bounds_and_the_line_tracks_the_wheel(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(8));
+    key(cx, TABS);
+    let first = bounds(cx, "thread tab 1");
+    assert!(cx.debug_bounds("tab scroll").is_none());
+    for id in [9, 11, 13, 15] {
+        app.push(ServerMsg::Thread(thread(id)), cx);
+    }
+    assert_eq!(bounds(cx, "thread tab 1"), first);
+    let strip = bounds(cx, "thread tabs");
+    let right = bounds(cx, "add tab").left();
+    let line = bounds(cx, "tab scroll");
+    assert_eq!(line.left(), strip.left());
+    assert_eq!(line.bottom(), strip.bottom());
+    assert_eq!(line.size.height, px(3.));
+    let width = right - strip.left();
+    let expected = width * (width / (first.size.width * 8.));
+    assert!((line.size.width - expected).abs() < px(1.));
+    let scroll = |cx: &mut VisualTestContext, amount| {
+        cx.simulate_event(ScrollWheelEvent {
+            position: first.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), amount)),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        bounds(cx, "tab scroll")
+    };
+    let middle = scroll(cx, -first.size.width);
+    assert_eq!(middle.size, line.size);
+    assert!(middle.left() > line.left() && middle.right() < right);
+    assert_eq!(scroll(cx, -width).right(), right);
+    assert_eq!(scroll(cx, width), line);
+}
+
+#[gpui::test]
+fn only_visible_tabs_are_built_and_scrolling_leaves_the_plus_in_place(cx: &mut TestAppContext) {
+    let mut data = snapshot(5000);
+    for thread in &mut data.threads {
+        thread.project = ProjectId(1);
+    }
+    let (app, cx) = setup(cx, data);
+    key(cx, TABS);
+    assert_eq!(tabs(&app, cx).len(), 5000);
+    refresh(cx);
+    let plus = bounds(cx, "add tab");
+    let first = bounds(cx, "thread tab 1");
+    assert_eq!(bounds(cx, "tab scroll").size.width, px(24.));
+    assert!(cx.debug_bounds("thread tab 6").is_none());
+    assert!(cx.debug_bounds("thread tab 5000").is_none());
+    cx.simulate_event(ScrollWheelEvent {
+        position: first.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), -first.size.width * 3.)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("thread tab 1").is_none());
+    assert_eq!(bounds(cx, "thread tab 4"), first);
+    assert_eq!(bounds(cx, "add tab"), plus);
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 5000);
+    assert_eq!(bounds(cx, "thread tab 5000").right(), plus.left());
+    assert_eq!(bounds(cx, "tab scroll").right(), plus.left());
+    assert!(cx.debug_bounds("thread tab 1").is_none());
+    key(cx, "ctrl-tab");
+    assert_eq!(bounds(cx, "thread tab 1"), first);
+    click_on(cx, "add tab");
+    assert_eq!(bounds(cx, "new thread tab").right(), plus.left());
+    assert_eq!(bounds(cx, "add tab"), plus);
+    key(cx, "ctrl-b");
+    assert_eq!(bounds(cx, "new thread tab").right(), plus.left());
+}
+
+#[gpui::test]
+fn the_strip_ticks_only_for_a_live_limit_in_its_project(cx: &mut TestAppContext) {
+    use std::rc::Rc;
+
+    cx.update(|cx| cx.set_global(Keep));
+    let (app, cx) = setup(cx, snapshot(3));
+    key(cx, "ctrl-b");
+    let mut limited = thread(3);
+    limited.state = State::Limited {
+        until: Some(crate::format::now() + 600_000),
+    };
+    app.push(ServerMsg::Thread(limited.clone()), cx);
+    let strip = app.shell.read_with(cx, |s, _| s.bars.strip.clone());
+    let ticks = Rc::new(Cell::new(0));
+    let count = ticks.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&strip, move |_, _| count.set(count.get() + 1)));
+    let minute = |cx: &mut VisualTestContext| {
+        ticks.set(0);
+        cx.executor().advance_clock(Duration::from_secs(59));
+        cx.run_until_parked();
+        assert_eq!(ticks.get(), 0);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        ticks.get()
+    };
+    assert_eq!(minute(cx), 0);
+    key(cx, TABS);
+    assert!(!app.visible(cx));
+    assert_eq!(minute(cx), 1);
+    key(cx, "ctrl-1");
+    assert_eq!(minute(cx), 0);
+    key(cx, "ctrl-2");
+    assert_eq!(minute(cx), 1);
+    limited.state = State::Limited { until: Some(1) };
+    app.push(ServerMsg::Thread(limited), cx);
+    assert_eq!(minute(cx), 0);
+}
+
+#[gpui::test]
+fn the_strip_is_kept_while_typing_streaming_and_idle(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(Keep));
+    let (app, cx) = setup(cx, snapshot(1));
+    let one = ThreadId(1);
+    app.opened(one, long(one), cx);
+    key(cx, TABS);
+    refresh(cx);
+    bounds(cx, "thread tab 1");
+    let mut item = text(TurnId(1), 9000);
+    item.ended = None;
+    item.status = Status::Running;
+    app.push(
+        ServerMsg::Change(Change {
+            thread: one,
+            turns: vec![],
+            items: vec![item],
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    key(cx, "a");
+    let frames = FRAMES.get();
+    key(cx, "b");
+    assert!(FRAMES.get() > frames);
+    assert!(cx.debug_bounds("thread tabs").is_none());
+    let frames = FRAMES.get();
+    app.push(
+        ServerMsg::Append(Append {
+            thread: one,
+            item: ItemId(9000),
+            at: "Line 9000.".len() as u64,
+            text: " more".into(),
+        }),
+        cx,
+    );
+    assert!(FRAMES.get() > frames);
+    assert!(cx.debug_bounds("thread tabs").is_none());
+    let mut turn = long(one).page.turns.remove(0);
+    turn.end = Some(bc_proto::End {
+        at: 5,
+        outcome: bc_proto::Outcome::Completed,
+    });
+    app.push(
+        ServerMsg::Change(Change {
+            thread: one,
+            turns: vec![turn],
+            items: vec![text(TurnId(1), 9000)],
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    key(cx, "shift-f6");
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    let frames = FRAMES.get();
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(FRAMES.get(), frames);
+}
+
+#[gpui::test]
+fn the_next_window_restores_layout_folds_and_last_threads_and_forgets_missing_projects(
+    cx: &mut TestAppContext,
+) {
+    use crate::shell::view::View;
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("view");
+    fs::write(&file, r#"{"thread":3}"#).unwrap();
+    let load = |app: &Fixture, cx: &mut VisualTestContext| {
+        cx.update(|w, cx| {
+            app.shell
+                .update(cx, |s, cx| s.go_on(View::read(&file), file.clone(), w, cx))
+        });
+        cx.run_until_parked();
+    };
+    let save = |app: &Fixture, cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update(|w, cx| app.shell.update(cx, |s, cx| s.save_view_now(w, cx)));
+    };
+    {
+        let (app, cx) = setup(cx, snapshot(6));
+        load(&app, cx);
+        shown(&app, cx, 3);
+        assert_eq!(rows(&app, cx).len(), 6);
+        assert!(tabs(&app, cx).is_empty());
+        key(cx, "ctrl-6");
+        key(cx, BOTH);
+        click_on(cx, "project 1");
+        save(&app, cx);
+    }
+    let (app, cx) = setup(cx, snapshot(6));
+    load(&app, cx);
+    shown(&app, cx, 6);
+    assert_eq!(rows(&app, cx), [p(1), p(2), t(1), t(3), t(5)]);
+    assert_eq!(tabs(&app, cx), [2, 4, 6]);
+    refresh(cx);
+    bounds(cx, "selected project 1");
+    key(cx, GROUP);
+    key(cx, "ctrl-2");
+    shown(&app, cx, 3);
+    app.push(ServerMsg::ProjectGone(ProjectId(1)), cx);
+    save(&app, cx);
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["layout"]["folded"], serde_json::json!([]));
+    assert_eq!(saved["layout"]["last"], serde_json::json!({"2":3}));
+}
+
+#[gpui::test]
+fn no_project_means_no_tab_strip(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(0));
+    key(cx, TABS);
+    assert_eq!(app.showing(cx), None);
+    assert!(cx.debug_bounds("thread tabs").is_none());
+    key(cx, "ctrl-shift-n enter");
+    bounds(cx, "new thread tab");
+}
+
+#[gpui::test]
+fn closing_a_tab_under_the_pointer_leaves_the_shown_thread_alone(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    key(cx, TABS);
+    let at = bounds(cx, "thread tab 3").center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+    press(cx, "close tab 3");
+    cx.run_until_parked();
+    close(&app, 3, false, cx);
+    shown(&app, cx, 1);
+    assert_eq!(tabs(&app, cx), [1, 5]);
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn reopening_finds_the_folded_heading_at_the_other_end_of_the_list(cx: &mut TestAppContext) {
+    let mut data = snapshot(5000);
+    data.threads[1].closed = Some(1);
+    let (app, cx) = setup(cx, data);
+    key(cx, GROUP);
+    key(cx, "f6 home enter escape");
+    click_on(cx, "closed threads");
+    menu(cx, "row 2", "down down enter");
+    let asks = app.asks();
+    let [
+        (
+            id,
+            Call::ReopenThread {
+                thread: ThreadId(2),
+            },
+        ),
+    ] = &asks[..]
+    else {
+        panic!("{asks:?}")
+    };
+    app.push(ServerMsg::Thread(thread(2)), cx);
+    app.reply(*id, Reply::Done, cx);
+    shown(&app, cx, 2);
+    refresh(cx);
+    bounds(cx, "selected project 1");
+    assert!(!rows(&app, cx).contains(&t(2)));
+}
+
+#[gpui::test]
+fn a_folded_project_in_the_middle_takes_both_directions(cx: &mut TestAppContext) {
+    let mut data = snapshot(8);
+    data.threads[0].project = ProjectId(3);
+    let (app, cx) = setup(cx, data);
+    key(cx, GROUP);
+    click_on(cx, "project 3");
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 3);
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 8);
+    let mut ask = thread(1);
+    ask.project = ProjectId(3);
+    ask.state = State::Question;
+    app.push(ServerMsg::Thread(ask), cx);
+    key(cx, "ctrl-j ctrl-shift-tab");
+    shown(&app, cx, 8);
+}

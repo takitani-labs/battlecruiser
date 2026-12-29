@@ -18,7 +18,7 @@ fn open<'a>(
 ) -> (Fixture, &'a mut VisualTestContext) {
     let (app, cx) = setup(cx, snapshot(1));
     app.opened(ONE, Default::default(), cx);
-    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     focused(cx, context::SCRIBES);
     known(&app, dictation, found, cx);
@@ -130,7 +130,7 @@ fn the_composer_opens_it_when_nothing_writes(cx: &mut TestAppContext) {
     app.push(ServerMsg::Off([Feature::Dictation].into()), cx);
     focused(cx, context::FEATURES);
     assert!(cx.debug_bounds("section Dictation").is_none());
-    key(cx, "ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-,");
     focused(cx, context::TRANSLATION);
     key(cx, "ctrl-,");
     focused(cx, context::SHORTCUTS);

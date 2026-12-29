@@ -145,7 +145,7 @@ fn upgrade_seeds_only_the_latest_two_thousand_top_level_messages_once() {
     db.execute_batch(
         r#"
         INSERT INTO accounts VALUES(1,'test','/a','{}');
-        INSERT INTO projects VALUES(1,'/p','one');
+        INSERT INTO projects(id,path,name) VALUES(1,'/p','one');
         INSERT INTO threads(id,project,cwd,title,account,outcome_state,since,returned,unseen,arriving)
             VALUES(1,1,'/p','a',1,'"idle"',0,0,0,0),(2,1,'/p','b',1,'"idle"',0,0,0,1);
         WITH RECURSIVE series(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM series WHERE i<2004)

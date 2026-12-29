@@ -285,7 +285,9 @@ impl Transcript {
         match event {
             ConversationEvent::Reset => return self.look_through_all(cx),
             // `apply_tail` tells of a text once it is laid out.
-            ConversationEvent::Appended(_) | ConversationEvent::Albums => {}
+            ConversationEvent::Appended(_)
+            | ConversationEvent::Albums
+            | ConversationEvent::Unsent(_) => {}
             ConversationEvent::Subagents(news) => {
                 changed.extend(news.changed.iter().map(|s| Place::from(s.id)));
                 changed.extend(news.removed.iter().map(|id| Place::from(*id)));

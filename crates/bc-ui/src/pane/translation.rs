@@ -1,5 +1,6 @@
 //! Translating a prompt in place or right before sending.
 
+use super::message::{CHANGED, composing};
 use super::{Pane, PaneEvent};
 use crate::features;
 use crate::keys;
@@ -8,12 +9,14 @@ use crate::theme::Themed as _;
 use crate::widgets::{Look, action, beside_menu, icon, open_menu};
 use bc_proto::{Call, Config, ErrorCode, Feature, Place, Reply};
 use gpui::{
-    App, ClickEvent, Context, Div, Focusable as _, InteractiveElement as _, MouseButton,
-    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Task, Window,
-    prelude::FluentBuilder as _, px,
+    App, ClickEvent, Context, Div, EntityInputHandler as _, Focusable as _,
+    InteractiveElement as _, MouseButton, ParentElement as _, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, prelude::FluentBuilder as _, px,
 };
 use gpui_component::native_menu::NativeMenu;
 use gpui_component::tooltip::Tooltip;
+
+const OTHER_THREAD: &str = "Wait for the translation in the other thread to finish.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TranslationMode {
@@ -23,15 +26,17 @@ pub(crate) enum TranslationMode {
 
 pub(super) struct Translating {
     place: Place,
-    /// When `Some`, the draft is sent right after translation finishes.
-    then_send: Option<Config>,
     _task: Task<()>,
 }
 
 impl Pane {
+    /// Until its translation is here, a draft stays in this window, also when the daemon has it.
+    pub(super) fn translates(&self, place: Place) -> bool {
+        self.translation.as_ref().is_some_and(|t| t.place == place)
+    }
+
     pub(super) fn translates_here(&self) -> bool {
-        let place = self.translation.as_ref().map(|t| t.place);
-        place.is_some() && place == self.place()
+        self.place().is_some_and(|place| self.translates(place))
     }
 
     /// Whether Escape cancelled an in-flight translation.
@@ -56,8 +61,7 @@ impl Pane {
             return;
         }
         if self.translation.is_some() {
-            self.local.entry(place).or_default().draft.error =
-                Some("Wait for the translation in the other thread to finish.".into());
+            self.local.entry(place).or_default().draft.error = Some(OTHER_THREAD.into());
             return cx.notify();
         }
         let locked = |local: &super::Local| local.draft.locked();
@@ -147,6 +151,7 @@ impl Pane {
             return false;
         }
         if self.translation.is_some() {
+            self.local.entry(place).or_default().draft.error = Some(OTHER_THREAD.into());
             return true;
         }
         let text = self.field.read(cx).text().to_string();
@@ -168,22 +173,20 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.local.entry(place).or_default().draft.error = None;
+        let draft = &mut self.local.entry(place).or_default().draft;
+        draft.error = None;
+        let then_send = then_send.map(|config| (config, draft.revision));
         let original = text.clone();
         let answer = self.call(Call::Translate { text }, cx);
         let _task = cx.spawn_in(window, async move |this, cx| {
             let reply = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let send = this.translation.take().and_then(|t| t.then_send);
-                this.translated(place, &original, reply, send, window, cx);
+                this.translation = None;
+                this.translated(place, &original, reply, then_send, window, cx);
                 cx.notify();
             });
         });
-        self.translation = Some(Translating {
-            place,
-            then_send,
-            _task,
-        });
+        self.translation = Some(Translating { place, _task });
         cx.notify();
     }
 
@@ -192,24 +195,36 @@ impl Pane {
         place: Place,
         original: &str,
         reply: Answered,
-        then_send: Option<Config>,
+        then_send: Option<(Config, u64)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let why = match reply {
             Ok(Reply::Translated(text)) => {
-                let unchanged = then_send.is_none() && text.trim() == original.trim();
-                self.put_in(place, |draft| draft.edit(text.as_str().into()), window, cx);
-                self.local.entry(place).or_default().translated = Some(text);
-                if unchanged {
-                    self.local.entry(place).or_default().draft.error = Some(
-                        "Prompt did not change (it may already be in the target language).".into(),
-                    );
+                let same = |local: &super::Local| {
+                    local.draft.text == original
+                        && then_send
+                            .as_ref()
+                            .is_none_or(|(_, revision)| local.draft.revision == *revision)
+                };
+                if self.local.get(&place).is_some_and(same)
+                    && (self.place() != Some(place) || !composing(&self.field, window, cx))
+                {
+                    let unchanged = then_send.is_none() && text.trim() == original.trim();
+                    self.write_over(place, &text, window, cx);
+                    if unchanged {
+                        self.local.entry(place).or_default().draft.error = Some(
+                            "Prompt did not change (it may already be in the target language)."
+                                .into(),
+                        );
+                    }
+                    if let Some((config, _)) = then_send {
+                        self.send_after_translate(place, config, cx);
+                    }
+                    return;
                 }
-                if let Some(config) = then_send {
-                    self.send_after_translate(place, config, window, cx);
-                }
-                return;
+                let why = "The text changed before it was translated. Translate it again.";
+                then_send.map_or(why, |_| CHANGED).into()
             }
             Err(CallFailed::Refused(error)) if error.code == ErrorCode::NotFound => {
                 self.local.entry(place).or_default().draft.error = Some(error.message);
@@ -220,6 +235,34 @@ impl Pane {
             Ok(_) => "Translation failed. Try again.".into(),
         };
         self.local.entry(place).or_default().draft.error = Some(why);
+    }
+
+    /// One edit like any other: undo takes it back, and what it replaces is kept.
+    fn write_over(
+        &mut self,
+        place: Place,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = if self.place() == Some(place) {
+            self.reveal = Some(self.field.clone());
+            let (before, after) = self.field.update(cx, |input, cx| {
+                let before = input.text().clone();
+                let end = input.value().encode_utf16().count();
+                input.replace_text_in_range(Some(0..end), text, window, cx);
+                (before, input.text().clone())
+            });
+            self.clear.translation = Some((before, after.clone()));
+            after
+        } else {
+            text.into()
+        };
+        self.before_edit(place, &text, cx);
+        let local = self.local.entry(place).or_default();
+        local.translated = Some(text.to_string());
+        local.draft.edit(text);
+        self.sync_draft(place, cx);
     }
 
     fn translation_menu(&self, cx: &App) -> NativeMenu {

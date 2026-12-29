@@ -13,6 +13,7 @@ type Draw = fn(&Shell, &Window, &Context<Shell>) -> Option<Div>;
 
 /// None of them has a text field. A field notifies whenever it is drawn, so what is around one is never kept.
 pub struct Bars {
+    pub strip: Entity<Kept>,
     pub header: Entity<Kept>,
     pub tabs: Entity<Kept>,
     pub heading: Entity<Kept>,
@@ -22,6 +23,7 @@ pub struct Bars {
 impl Bars {
     pub fn new(cx: &mut Context<Shell>) -> Self {
         Self {
+            strip: Kept::new(Shell::thread_tabs, cx),
             header: Kept::new(|s, _, cx| s.header(cx), cx),
             tabs: Kept::new(Shell::tab_row, cx),
             heading: Kept::new(|s, _, cx| Some(s.heading(cx)), cx),

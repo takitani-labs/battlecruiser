@@ -145,3 +145,87 @@ fn what_the_agents_did_costs_it_nothing() {
     };
     assert_eq!(steps(1000), steps(100_000));
 }
+
+#[test]
+fn unreadable_pictures_cost_only_their_own_unsent_row() {
+    let db = threads();
+    said(&db, 1, 1, "sent");
+    db.execute_batch(
+        "INSERT INTO unsent VALUES
+            (2,1,1,0,'keep','[]'),
+            (3,1,1,0,'broken','['),
+            (4,1,1,0,'remove','[]')",
+    )
+    .unwrap();
+    let removed = update_unsent(&db, ProjectId(1), Some(ThreadId(1)), &"remove".into(), None);
+    assert_eq!(removed.unwrap(), [ItemId(4)]);
+    assert_eq!(walk(&db, thread(1)).0, ["keep", "sent"]);
+    let page = prompts(&db, ThreadId(1), None).unwrap();
+    let ids: Vec<_> = page.entries.iter().map(|e| e.id).collect();
+    assert_eq!(ids, [ItemId(2), ItemId(1)]);
+}
+
+#[test]
+fn both_lists_page_through_items_and_unsent_prompts_without_gaps() {
+    let db = threads();
+    for id in 1..=147 {
+        if id % 2 == 0 {
+            said(&db, id, 1, &id.to_string());
+        } else {
+            update_unsent(
+                &db,
+                ProjectId(1),
+                Some(ThreadId(1)),
+                &Prompt::from(id.to_string()),
+                Some((ItemId(id), id)),
+            )
+            .unwrap();
+        }
+    }
+    let big = "á".repeat(PAGE_BYTES / 2);
+    update_unsent(
+        &db,
+        ProjectId(1),
+        Some(ThreadId(1)),
+        &Prompt::from(big.clone()),
+        Some((ItemId(148), 148)),
+    )
+    .unwrap();
+    said(&db, 149, 2, "elsewhere");
+    said(&db, 150, 4, "another project");
+    let inside = json(&Content::User("subagent".into())).unwrap();
+    stored(&db, 151, 1, Some(149), &inside);
+    update_unsent(
+        &db,
+        ProjectId(1),
+        None,
+        &"new thread".into(),
+        Some((ItemId(152), 152)),
+    )
+    .unwrap();
+    waits(&db, 1, "waiting");
+    let (sent, pages) = walk(&db, thread(1));
+    assert_eq!(pages, [2, 50, 50, 49]);
+    assert_eq!(sent[0], "waiting");
+    assert_eq!(sent[1], big);
+    assert_eq!(&sent[149..], ["new thread", "elsewhere"]);
+    assert_eq!(
+        &walk(&db, Place::NewIn(ProjectId(1))).0[..4],
+        ["new thread", "waiting", "elsewhere", &big]
+    );
+    let mut before = None;
+    let mut rows = vec![];
+    for size in [1, 50, 50, 47] {
+        let page = prompts(&db, ThreadId(1), before).unwrap();
+        assert_eq!(page.entries.len(), size);
+        rows.extend(page.entries);
+        before = page.more;
+    }
+    assert_eq!(before, None);
+    assert_eq!(rows[0].prompt.text, big);
+    for (n, row) in rows.iter().enumerate() {
+        assert_eq!(row.id.0, 148 - n as i64);
+        assert_eq!(row.prompt.text, sent[n + 1]);
+        assert_eq!(row.unsent, n == 0 || n % 2 == 1);
+    }
+}

@@ -16,10 +16,12 @@ impl Run {
         prompt: Prompt,
     ) -> Sql<()> {
         let id = self.row.id;
+        let removed = db::update_unsent(&c.db, self.row.project, Some(id), &prompt, None)?;
+        c.unsent(id, None, removed);
         let phone = c.clients.get(&by).and_then(|c| c.phone);
         let state = PendingState::Waiting;
         c.db.prepare_cached(
-            "INSERT INTO pending(thread,request,text,pictures,state,phone) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO pending(thread,request,text,pictures,state,phone,at) VALUES(?,?,?,?,?,?,?)",
         )?
         .execute(params![
             id.0,
@@ -27,7 +29,8 @@ impl Run {
             prompt.text,
             db::json(&prompt.pictures)?,
             db::json(&state)?,
-            phone.map(|phone| phone.0)
+            phone.map(|phone| phone.0),
+            c.now
         ])?;
         if db::record_quick_reply(&c.db, self.row.project, &prompt, c.now)?
             && !db::off(&c.db)?.contains(&Feature::QuickReplies)

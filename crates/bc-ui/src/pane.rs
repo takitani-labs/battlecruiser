@@ -11,6 +11,7 @@ mod settings;
 mod status;
 mod tiles;
 mod translation;
+mod unsent;
 mod view;
 mod worktree;
 
@@ -154,6 +155,7 @@ pub struct Pane {
     dictation: Option<dictation::Dictation>,
     translation: Option<translation::Translating>,
     translation_toggle: Option<Task<()>>,
+    unsent: unsent::Unsent,
     expiry: Option<(i64, Task<()>)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -218,7 +220,9 @@ impl Pane {
                     && let Some(place) = this.place()
                 {
                     this.awaiting = false;
-                    this.edit(place, field.read(cx).text().clone(), window, cx);
+                    let text = field.read(cx).text().clone();
+                    this.before_edit(place, &text, cx);
+                    this.edit(place, text, window, cx);
                 }
             }),
             cx.subscribe(&answer, |this, field, event, cx| {
@@ -278,6 +282,7 @@ impl Pane {
             dictation: None,
             translation: None,
             translation_toggle: None,
+            unsent: Default::default(),
             expiry: None,
             _subscriptions: subscriptions,
         }
@@ -285,6 +290,7 @@ impl Pane {
 
     fn saved(&self) -> bool {
         self.returning == 0
+            && self.unsent.saved()
             && !self
                 .local
                 .values()
@@ -312,6 +318,7 @@ impl Pane {
     }
 
     fn sync_drafts(&mut self, cx: &mut Context<Self>) {
+        self.sync_unsent(cx);
         self.debounce = None;
         for place in self.local.keys().copied().collect::<Vec<_>>() {
             self.sync_draft(place, cx);
@@ -320,8 +327,10 @@ impl Pane {
 
     /// Says no at first when a draft would be lost. It closes by itself once all is saved, or shows why it does not.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !matches!(self.close, Close::Open) {
-            return true;
+        match self.close {
+            Close::Waiting { .. } => return false,
+            Close::Refused | Close::PictureFailed(_) => return true,
+            Close::Open => {}
         }
         self.keep_answers(window, cx);
         self.keep_own(window, cx);
@@ -349,8 +358,7 @@ impl Pane {
     pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.forget_refusal();
         self.stays = true;
-        let waiting = matches!(self.close, Close::Waiting { .. });
-        if !waiting && self.should_close(window, cx) {
+        if self.should_close(window, cx) {
             self.stays = false;
             cx.emit(PaneEvent::Saved);
         }
@@ -372,7 +380,15 @@ impl Pane {
             return None;
         }
         let mut drafts = self.local.values().map(|local| &local.draft);
-        let why = if self.store.read(cx).link() != &Link::Online {
+        let why = if !self.unsent.saved() {
+            if self.store.read(cx).link() != &Link::Online {
+                "There is no connection to the daemon, so an unsent prompt is not saved."
+            } else {
+                self.unsent
+                    .error()
+                    .unwrap_or("The daemon has not confirmed saving an unsent prompt.")
+            }
+        } else if self.store.read(cx).link() != &Link::Online {
             "There is no connection to the daemon, so your draft is not saved."
         } else if let Some(why) = drafts.clone().find_map(Draft::unsaved) {
             why
@@ -442,6 +458,7 @@ impl Pane {
         self.debounce = None;
         self.clear = Default::default();
         if let Some(place) = self.place() {
+            let translates = self.translates(place);
             let local = self.local.entry(place).or_default();
             if let Some(stop) = &mut local.stopping {
                 stop.watch = self.open.take();
@@ -451,7 +468,7 @@ impl Pane {
             }
             if local.draft.dirty {
                 self.sync_draft(place, cx);
-            } else {
+            } else if !translates {
                 local.draft.discard_if_clean();
             }
         }
@@ -507,6 +524,9 @@ impl Pane {
             .store
             .update(cx, |store, cx| store.conversation(thread, cx));
         let changed = cx.subscribe_in(&open, window, move |this, open, event, window, cx| {
+            if let ConversationEvent::Unsent(news) = event {
+                return this.cleared_news(news, cx);
+            }
             if matches!(
                 event,
                 ConversationEvent::Reset | ConversationEvent::Changed(_)
@@ -612,6 +632,11 @@ impl Pane {
         self.transcript
             .update(cx, |view, cx| view.find(leaves, window, cx));
         cx.notify();
+    }
+
+    pub fn reveal_pending(&mut self, request: RequestId, cx: &mut Context<Self>) {
+        self.transcript
+            .update(cx, |view, cx| view.reveal_pending(request, cx));
     }
 
     pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {

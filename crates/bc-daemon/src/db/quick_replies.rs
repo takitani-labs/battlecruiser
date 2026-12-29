@@ -67,8 +67,8 @@ pub(super) fn seed_quick_replies(db: &Connection) -> Result<()> {
         .query_map([], |r| Ok((r.get(0)?, ProjectId(r.get(1)?), r.get(2)?)))?
         .collect::<Result<Vec<_>>>()?;
     for (id, project, at) in recent.into_iter().rev() {
-        if let Some(prompt) = sent::message(db, false, id)? {
-            record_quick_reply(db, project, &prompt, at)?;
+        if let Some(entry) = sent::entry(db, id, false)? {
+            record_quick_reply(db, project, &entry.prompt, at)?;
         }
     }
     db.execute("INSERT INTO quick_replies_meta VALUES(1)", [])?;

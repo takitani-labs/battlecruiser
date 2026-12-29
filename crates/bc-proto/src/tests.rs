@@ -1,5 +1,25 @@
 use super::*;
 
+#[test]
+fn a_match_with_a_wrong_border_can_overlap_the_next_one() {
+    assert!(Prompt::from("xa a a").contains(&"a a".into()));
+    assert!(Prompt::from("日é é é!").contains(&"é é".into()));
+    assert!(!Prompt::from("日é é日").contains(&"é é".into()));
+}
+
+#[test]
+fn searching_repeated_words_takes_less_than_a_second() {
+    use std::time::{Duration, Instant};
+
+    for word in ["a", "a "] {
+        let text = Prompt::from(word.repeat(1024 * 1024 / word.len()));
+        let half = Prompt::from(&text.text[..text.text.len() / 2]);
+        let start = Instant::now();
+        assert_eq!(text.contains(&half), word == "a ");
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+}
+
 fn text(id: i64, turn: i64, status: Status, text: &str) -> Item {
     Item {
         id: ItemId(id),
@@ -321,7 +341,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 25);
+    assert_eq!(PROTO, 26);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -616,4 +636,56 @@ fn translation_debug_hides_command() {
     assert!(!shown.contains("hidden-value"));
     assert_eq!(t.effective_url(), DEFAULT_OLLAMA_URL);
     assert_eq!(t.effective_target(), DEFAULT_TARGET);
+}
+
+#[test]
+fn prompts_on_the_wire() {
+    let thread = ThreadId(2);
+    let id = ItemId(7);
+    let prompt = Prompt::from("draft");
+    for (call, shape) in [
+        (
+            Call::KeepUnsent {
+                place: Place::Thread(thread),
+                prompt: prompt.clone(),
+            },
+            r#"{"keep_unsent":{"place":{"thread":2},"prompt":{"text":"draft","pictures":[]}}}"#,
+        ),
+        (
+            Call::Prompts {
+                thread,
+                before: Some(id),
+            },
+            r#"{"prompts":{"thread":2,"before":7}}"#,
+        ),
+        (
+            Call::DeleteUnsent { thread, id },
+            r#"{"delete_unsent":{"thread":2,"id":7}}"#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&call).unwrap(), shape);
+        assert_eq!(serde_json::from_str::<Call>(shape).unwrap(), call);
+    }
+    let entry = PromptEntry {
+        id,
+        at: 13,
+        unsent: true,
+        prompt,
+    };
+    let page = Reply::Prompts(Prompts {
+        pending: vec![],
+        entries: vec![entry.clone()],
+        more: Some(id),
+    });
+    let shape = r#"{"prompts":{"entries":[{"id":7,"at":13,"unsent":true,"prompt":{"text":"draft","pictures":[]}}],"more":7}}"#;
+    assert_eq!(serde_json::to_string(&page).unwrap(), shape);
+    assert_eq!(serde_json::from_str::<Reply>(shape).unwrap(), page);
+    let push = ServerMsg::Unsent(Unsent {
+        thread,
+        added: Some(entry),
+        removed: vec![ItemId(4)],
+    });
+    let shape = r#"{"unsent":{"thread":2,"added":{"id":7,"at":13,"unsent":true,"prompt":{"text":"draft","pictures":[]}},"removed":[4]}}"#;
+    assert_eq!(serde_json::to_string(&push).unwrap(), shape);
+    assert_eq!(serde_json::from_str::<ServerMsg>(shape).unwrap(), push);
 }

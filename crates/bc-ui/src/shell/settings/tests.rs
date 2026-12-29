@@ -1,0 +1,231 @@
+use super::*;
+use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
+use crate::shell::view::View;
+use bc_proto::{ServerMsg, Shell as Snapshot};
+use gpui::{Bounds, KeyUpEvent, Modifiers, Pixels, TestAppContext, VisualTestContext, size};
+use gpui_component::theme::ThemeMode;
+use std::path::Path;
+use std::sync::Weak;
+
+fn first(bare: bool) -> Snapshot {
+    let mut data = snapshot(0);
+    data.projects.truncate(usize::from(!bare));
+    data.search = None;
+    data.accounts[0].used = None;
+    data
+}
+
+fn choose(app: &Fixture, cx: &mut VisualTestContext) {
+    focused(cx, context::ACCOUNTS);
+    let (id, call) = app.call();
+    assert_eq!(call, Call::LookForAccounts);
+    app.reply(id, Reply::Done, cx);
+    key(cx, "enter");
+    let stroke = keys::pressed("ctrl-enter");
+    hold(cx, stroke.clone());
+    let (id, call) = app.call();
+    assert!(matches!(call, Call::Choose { .. }));
+    app.push(ServerMsg::Account(snapshot(0).accounts.remove(0)), cx);
+    app.push(ServerMsg::Search(false), cx);
+    app.reply(id, Reply::Done, cx);
+    focused(cx, context::CHOOSE_LAYOUT);
+    hold(cx, stroke.clone());
+    cx.simulate_event(KeyUpEvent { keystroke: stroke });
+    focused(cx, context::CHOOSE_LAYOUT);
+    assert!(cx.debug_bounds("section Accounts").is_none());
+    assert!(cx.debug_bounds("Group by project false").is_some());
+    assert!(cx.debug_bounds("Tabs false").is_some());
+}
+
+fn bounds(cx: &mut VisualTestContext, name: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(name)
+        .unwrap_or_else(|| panic!("missing {name}"))
+}
+
+fn click(cx: &mut VisualTestContext, name: &'static str) {
+    let at = bounds(cx, name).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn layout_follows_accounts_and_returns_to_an_existing_project(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, first(false));
+    choose(&app, cx);
+    key(cx, "enter down space");
+    bounds(cx, "Group by project true");
+    bounds(cx, "Tabs true");
+    click(cx, "Group by project dark preview");
+    bounds(cx, "Group by project false");
+    click(cx, "continue layout");
+    assert!(app.shell.read_with(cx, |s, _| s.layer.is_none()));
+    key(cx, "ctrl-n");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1))));
+    focused(cx, context::COMPOSER);
+    bounds(cx, "thread tabs");
+    assert!(cx.debug_bounds("settings dialog").is_none());
+    key(cx, "ctrl-, ctrl-enter");
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    let (id, call) = app.call();
+    assert!(matches!(call, Call::Choose { .. }));
+    app.reply(id, Reply::Done, cx);
+    focused(cx, context::COMPOSER);
+    assert!(cx.debug_bounds("settings dialog").is_none());
+}
+
+#[gpui::test]
+fn escape_returns_to_an_existing_project(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, first(false));
+    choose(&app, cx);
+    key(cx, "escape");
+    assert!(app.shell.read_with(cx, |s, _| s.layer.is_none()));
+    key(cx, "ctrl-n");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1))));
+}
+
+#[gpui::test]
+fn escape_keeps_the_layout_and_goes_on_to_add_a_project(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, first(true));
+    choose(&app, cx);
+    key(cx, "space end enter escape");
+    focused(cx, context::ADD_PROJECT);
+    assert!(matches!(app.call().1, Call::ListFolder { .. }));
+    key(cx, "escape ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "Group by project true");
+    bounds(cx, "Tabs true");
+    assert!(cx.debug_bounds("continue layout").is_none());
+}
+
+fn load(app: &Fixture, path: &Path, cx: &mut VisualTestContext) {
+    cx.update(|w, cx| {
+        app.shell.update(cx, |s, cx| {
+            s.go_on(View::read(path), path.to_owned(), w, cx)
+        })
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn both_layout_switches_survive_closing_the_window_immediately(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        key(cx, "ctrl-, ctrl-, ctrl-, enter down space");
+        cx.update(|window, _| window.remove_window());
+    }
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    key(cx, "ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "Group by project true");
+    bounds(cx, "Tabs true");
+}
+
+#[gpui::test]
+fn closing_during_the_choice_keeps_the_view_and_skips_the_step_next_time(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    {
+        let (app, cx) = setup(cx, first(true));
+        load(&app, &path, cx);
+        choose(&app, cx);
+        key(cx, "enter down space");
+        focused(cx, context::CHOOSE_LAYOUT);
+        cx.update(|window, _| window.remove_window());
+    }
+    let mut data = snapshot(0);
+    data.projects.clear();
+    data.search = Some(false);
+    let (app, cx) = setup(cx, data);
+    load(&app, &path, cx);
+    focused(cx, context::ADD_PROJECT);
+    key(cx, "escape ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "Group by project true");
+    bounds(cx, "Tabs true");
+    assert!(cx.debug_bounds("continue layout").is_none());
+}
+
+fn pictures(app: &Fixture, cx: &VisualTestContext, dark: bool) -> [Weak<RenderImage>; 2] {
+    app.shell.read_with(cx, |s, cx| {
+        let Dialog::Settings(settings, _) = &s.layer.as_ref().unwrap().content else {
+            panic!()
+        };
+        let examples = settings.read(cx).examples.as_ref().unwrap();
+        assert_eq!(examples.dark, dark);
+        examples.pictures.each_ref().map(|image| {
+            let image = image.as_ref().unwrap();
+            let size = image.size(0);
+            assert_eq!((size.width.0, size.height.0), (1120, 352));
+            let pixel = &image.as_bytes(0).unwrap()[..3];
+            assert_eq!(pixel.iter().all(|&channel| channel < 128), dark);
+            Arc::downgrade(image)
+        })
+    })
+}
+
+#[gpui::test]
+fn only_the_visible_look_and_section_keep_the_pictures(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, first(true));
+    choose(&app, cx);
+    let dark = pictures(&app, cx, true);
+    cx.update(|w, cx| {
+        crate::theme::apply(ThemeMode::Light, cx);
+        w.refresh();
+    });
+    cx.run_until_parked();
+    let light = pictures(&app, cx, false);
+    assert!(dark.iter().all(|p| p.upgrade().is_none()));
+    click(cx, "Tabs light preview");
+    bounds(cx, "Tabs true");
+    key(cx, "ctrl-enter");
+    assert!(light.iter().all(|p| p.upgrade().is_none()));
+    key(cx, "escape ctrl-, ctrl-, ctrl-,");
+    let again = pictures(&app, cx, false);
+    click(cx, "section Features");
+    assert!(again.iter().all(|p| p.upgrade().is_none()));
+    key(cx, "ctrl-,");
+    let last = pictures(&app, cx, false);
+    key(cx, "escape");
+    assert!(last.iter().all(|p| p.upgrade().is_none()));
+}
+
+#[gpui::test]
+fn the_rows_fit_or_scroll_above_continue(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, first(true));
+    cx.simulate_resize(size(px(1078.), px(697.)));
+    choose(&app, cx);
+    let list = bounds(cx, "layout");
+    for name in ["Group by project dark preview", "Tabs dark preview"] {
+        let picture = bounds(cx, name);
+        assert_eq!(picture.size, size(px(560.), px(176.)));
+        assert!(picture.top() >= list.top() && picture.bottom() <= list.bottom());
+    }
+    assert!(bounds(cx, "continue layout").bottom() <= px(697.));
+    cx.simulate_resize(size(px(640.), px(400.)));
+    cx.run_until_parked();
+    let list = bounds(cx, "layout");
+    let button = bounds(cx, "continue layout");
+    assert!(
+        button.top() >= list.bottom() && button.bottom() <= px(400.) && button.right() <= px(640.)
+    );
+    assert!(bounds(cx, "layout Tabs").bottom() > list.bottom());
+    for (keys, name) in [
+        ("end", "Tabs dark preview"),
+        ("home", "Group by project dark preview"),
+    ] {
+        key(cx, keys);
+        let picture = bounds(cx, name);
+        assert!(
+            picture.top() >= list.top() && picture.bottom() <= list.bottom(),
+            "{picture:?} {list:?}"
+        );
+        assert!(picture.size.width < px(560.));
+        assert!((picture.size.width * (176. / 560.) - picture.size.height).abs() < px(1.));
+        assert_eq!(bounds(cx, "continue layout"), button);
+    }
+    click(cx, "continue layout");
+    focused(cx, context::ADD_PROJECT);
+}

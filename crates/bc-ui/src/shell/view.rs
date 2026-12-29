@@ -5,9 +5,20 @@ use crate::panel::TABS;
 use crate::system;
 use gpui::{Bounds, WindowBounds, point, size};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Eq, Clone)]
+#[serde(default)]
+pub(super) struct Layout {
+    pub grouped: bool,
+    pub tabs: bool,
+    pub folded: BTreeSet<ProjectId>,
+    pub last: BTreeMap<ProjectId, ThreadId>,
+}
 
 /// Dragging a border changes it with every frame.
 const PAUSE: Duration = Duration::from_millis(200);
@@ -23,6 +34,7 @@ pub struct View {
     /// A new thread in it.
     project: Option<ProjectId>,
     no_sidebar: bool,
+    layout: Arc<Layout>,
     /// The name of a tab.
     panel: Option<String>,
     panel_width: Option<f32>,
@@ -96,6 +108,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.hidden = view.no_sidebar;
+        self.threads
+            .update(cx, |list, _| list.layout = view.layout.clone());
         if let Some(width) = view.panel_width.filter(|width| width.is_finite()) {
             self.panel.width = px(width);
         }
@@ -159,6 +173,7 @@ impl Shell {
                 _ => None,
             },
             no_sidebar: self.hidden,
+            layout: self.threads.read(cx).layout.clone(),
             panel: about.map(|about| about.name.to_owned()),
             panel_width: Some(self.panel.width.into()),
             size,

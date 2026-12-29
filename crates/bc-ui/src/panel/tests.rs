@@ -29,7 +29,7 @@ pub const CONSOLE: About = About {
     // More than fits into the narrowest panel.
     name: "Console with a name that is far too long",
     icon: "bc/workspace.svg",
-    key: "Ctrl+Shift+Y",
+    key: "Ctrl+Shift+9",
     says: |_, _| Says::Quiet,
     make: make::<Console>,
 };
@@ -219,6 +219,20 @@ impl Render for Filtered {
 }
 
 impl Panel {
+    pub fn numbered_tabs(&mut self) {
+        self.said
+            .retain(|(tab, _)| !matches!(tab, Tab::Sample | Tab::Console));
+        for (tab, says) in &mut self.said {
+            *says = match tab {
+                Tab::Subagents => Says::Text("12 running".into()),
+                Tab::Background => Says::Text("9 running".into()),
+                Tab::Terminal => Says::Text("●".into()),
+                Tab::Pictures => Says::Text("1,234".into()),
+                _ => Says::Quiet,
+            };
+        }
+    }
+
     /// In the place of the tab in sight.
     pub fn put<V: View>(&mut self, window: &mut Window, cx: &mut App) {
         let (thread, store) = (self.thread.clone().unwrap(), self.store.clone());

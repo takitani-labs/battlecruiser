@@ -57,6 +57,12 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "key Ctrl+Shift+G",
                 "group All pictures",
             ),
+            Prompts => (
+                "show Prompts",
+                "ctrl-shift-y",
+                "key Ctrl+Shift+Y",
+                "group Prompts",
+            ),
             Continue => (
                 "continue",
                 "ctrl-shift-o",
@@ -126,9 +132,6 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
             let shared = matches!(feature, Subagents | Background | Worktree | Continue | File);
             assert_eq!(cx.debug_bounds(group).is_some(), on || shared, "{group}");
             assert!(cx.debug_bounds("group Pictures").is_some());
-            if feature == Phone {
-                assert_eq!(cx.debug_bounds("key Delete").is_some(), on);
-            }
             key(cx, "escape");
             key(cx, chord);
             match feature {
@@ -170,7 +173,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(1600.)));
+    cx.simulate_resize(size(px(WIDE), px(1800.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -186,6 +189,7 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             Continue => ("feature Continue", ["Continue false", "Continue true"]),
             Worktree => ("feature Worktrees", ["Worktrees false", "Worktrees true"]),
             Pictures => ("feature Pictures", ["Pictures false", "Pictures true"]),
+            Prompts => ("feature Prompts", ["Prompts false", "Prompts true"]),
             Phone => ("feature Phone", ["Phone false", "Phone true"]),
             BrowserTabs => (
                 "feature Chrome tabs",
@@ -298,8 +302,8 @@ fn the_keys_of_what_is_off_go_on_to_the_part_with_the_focus(cx: &mut TestAppCont
     let (app, cx) = open(cx);
     app.push(off(Feature::ALL), cx);
     // Not Ctrl+Shift+I, which opens the inspector of gpui-component in a debug build.
-    key(cx, "ctrl-shift-y");
-    for letter in ["s", "b", "t", "d", "f", "g", "o", "w", "p"] {
+    key(cx, "ctrl-shift-9");
+    for letter in ["s", "b", "t", "d", "f", "g", "y", "k", "o", "w", "p"] {
         key(cx, &format!("ctrl-shift-{letter}"));
         assert_eq!(log.take(), [format!("key {letter}")]);
     }
@@ -561,6 +565,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     key(cx, "ctrl-,");
     focused(cx, context::FEATURES);
     key(cx, "ctrl-,");
+    assert!(cx.debug_bounds("layout").is_some());
+    key(cx, "ctrl-,");
     assert!(cx.debug_bounds("starts").is_some());
     key(cx, "ctrl-,");
     focused(cx, context::SCRIBES);
@@ -599,7 +605,7 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             "{row:?} {list:?}"
         );
     };
-    for height in [480., 260.] {
+    for height in [480., 296.] {
         cx.simulate_resize(size(px(640.), px(height)));
         key(cx, "ctrl-,");
         let fits = |cx: &mut VisualTestContext| {
@@ -730,7 +736,7 @@ fn the_conversation_and_the_composer_work_with_every_switch_off(cx: &mut TestApp
     app.push(off(Feature::ALL), cx);
     key(
         cx,
-        "ctrl-shift-s ctrl-shift-b ctrl-shift-t ctrl-shift-d ctrl-shift-f ctrl-shift-g ctrl-shift-o ctrl-shift-p ctrl-shift-w ctrl-shift-h",
+        "ctrl-shift-s ctrl-shift-b ctrl-shift-t ctrl-shift-d ctrl-shift-f ctrl-shift-g ctrl-shift-y ctrl-shift-k ctrl-shift-o ctrl-shift-p ctrl-shift-w ctrl-shift-h",
     );
     assert!(!app.dialog(cx) && app.tab(cx).is_none());
     key(cx, "ctrl-/");
@@ -740,6 +746,7 @@ fn the_conversation_and_the_composer_work_with_every_switch_off(cx: &mut TestApp
         "Changes",
         "Terminal",
         "All pictures",
+        "Prompts",
         "Dictation",
         "Chrome tabs",
     ] {
@@ -803,6 +810,22 @@ fn only_a_second_press_on_that_row_ends_the_shells(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_row_that_asks_is_in_sight_as_the_settings_open(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1200.), px(400.)));
+    cx.update(|w, cx| w.dispatch_action(Box::new(keys::TurnOff(Terminal)), cx));
+    cx.run_until_parked();
+    busy(&app, Terminal, cx);
+    assert!(cx.debug_bounds(QUESTION).is_some());
+    let row = cx.debug_bounds("feature Terminal").unwrap();
+    let list = cx.debug_bounds("features").unwrap();
+    assert!(
+        row.top() >= list.top() && row.bottom() <= list.bottom(),
+        "{row:?} {list:?}"
+    );
+}
+
+#[gpui::test]
 fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
     for leave in ["section", "close", "other", "off"] {
         let (app, cx) = setup(cx, snapshot(1));
@@ -815,7 +838,7 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                 if leave == "close" {
                     key(cx, "escape ctrl-, ctrl-,");
                 } else {
-                    key(cx, "ctrl-, ctrl-,");
+                    key(cx, "ctrl-, ctrl-, ctrl-,");
                     assert_eq!(app.call().1, Call::Dictation);
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::Translation);

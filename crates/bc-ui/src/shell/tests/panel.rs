@@ -15,7 +15,7 @@ pub(super) const WIDE: f32 = 1600.;
 pub(super) const TILED: f32 = 929.;
 
 const SAMPLE: &str = "ctrl-shift-x";
-const CONSOLE: &str = "ctrl-shift-y";
+const CONSOLE: &str = "ctrl-shift-9";
 
 fn open(cx: &mut TestAppContext, width: f32) -> (Fixture, Log, &mut VisualTestContext) {
     let log = Log::default();
@@ -206,7 +206,7 @@ fn its_border_goes_as_far_as_both_can_be_read(cx: &mut TestAppContext) {
     assert_eq!(width(cx, "panel"), Some(700.));
     key(cx, SAMPLE);
     assert_eq!(app.tab(cx), None);
-    key(cx, "ctrl-2 ctrl-shift-y");
+    key(cx, "ctrl-2 ctrl-shift-9");
     assert_eq!(width(cx, "panel"), Some(700.));
 }
 
@@ -903,4 +903,97 @@ fn the_list_of_keys_has_every_tab(cx: &mut TestAppContext) {
                 .partial_eq(&keys::OpenTab(about.tab) as &dyn gpui::Action)
         );
     }
+}
+
+#[gpui::test]
+fn tab_names_fit_whole_with_counts_and_with_or_without_the_sidebar(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let open = Transcript {
+        subagents: vec![super::subagents::agent(2000, 0, Status::Running)],
+        ..Default::default()
+    };
+    app.opened(ONE, open, cx);
+    let tabs: Vec<_> = TABS
+        .iter()
+        .filter(|about| !matches!(about.tab, Tab::Sample | Tab::Console))
+        .map(|about| {
+            let button: &'static str = format!("tab {}", about.name).leak();
+            let name: &'static str = format!("name {}", about.name).leak();
+            (about.tab, button, name)
+        })
+        .collect();
+    let show = |cx: &mut VisualTestContext, shown, hidden| {
+        cx.update(|window, cx| {
+            app.shell.update(cx, |s, cx| {
+                s.hidden = hidden;
+                s.panel.width = px(1600.);
+                s.open_tab(shown, window, cx);
+                s.panel.numbered_tabs();
+            })
+        });
+        cx.run_until_parked();
+    };
+    resize(cx, 2200.);
+    show(cx, Tab::Prompts, true);
+    let names: Vec<_> = tabs
+        .iter()
+        .map(|&(_, _, name)| cx.debug_bounds(name).unwrap().size.width)
+        .collect();
+    let fits = |cx: &mut VisualTestContext, shown| {
+        for width in (640..=1600).step_by(10).chain([1078]) {
+            cx.simulate_resize(size(px(width as f32), px(697.)));
+            cx.run_until_parked();
+            let row = cx.debug_bounds("tab row").unwrap();
+            let mut buttons = vec![
+                cx.debug_bounds("way out").unwrap(),
+                cx.debug_bounds("close panel").unwrap(),
+            ];
+            let mut named = 0;
+            for (&(tab, button, name), &needed) in tabs.iter().zip(&names) {
+                let bounds = cx.debug_bounds(button).unwrap();
+                buttons.push(bounds);
+                if let Some(label) = cx.debug_bounds(name) {
+                    named += 1;
+                    assert_eq!(label.size.width, needed, "{width} {name}");
+                    assert!(label.left() >= bounds.left() && label.right() <= bounds.right());
+                } else {
+                    assert_ne!(tab, shown, "{width} {name}");
+                }
+            }
+            assert!(named == 1 || named == tabs.len());
+            for (i, b) in buttons.iter().enumerate() {
+                assert!(
+                    b.left() >= row.left()
+                        && b.right() <= row.right()
+                        && b.top() >= row.top()
+                        && b.bottom() <= row.bottom(),
+                    "{width} {shown:?} {b:?} outside {row:?}"
+                );
+                for other in &buttons[..i] {
+                    assert!(
+                        b.right() <= other.left()
+                            || b.left() >= other.right()
+                            || b.top() >= other.bottom()
+                            || b.bottom() <= other.top(),
+                        "{width} {shown:?} {b:?} overlaps {other:?}"
+                    );
+                }
+            }
+        }
+    };
+    for hidden in [false, true] {
+        for &(shown, _, _) in &tabs {
+            show(cx, shown, hidden);
+            fits(cx, shown);
+        }
+    }
+    app.push(ServerMsg::Off([Feature::Subagents].into()), cx);
+    cx.update(|window, cx| {
+        app.shell.update(cx, |s, cx| {
+            s.open_subagent(ItemId(2000), window, cx);
+            assert_eq!(s.panel.guest, Some(Tab::Subagents));
+            s.panel.numbered_tabs();
+        })
+    });
+    fits(cx, Tab::Subagents);
 }

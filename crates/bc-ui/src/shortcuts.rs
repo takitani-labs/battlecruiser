@@ -4,7 +4,7 @@ use crate::conflicts::Chord;
 use bc_proto::Feature;
 use gpui::{App, Global, Keystroke};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -42,6 +42,7 @@ pub enum Command {
     TabChanges,
     TabFile,
     TabPictures,
+    TabPrompts,
 }
 
 impl Command {
@@ -77,6 +78,7 @@ impl Command {
         Self::TabChanges,
         Self::TabFile,
         Self::TabPictures,
+        Self::TabPrompts,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -112,6 +114,7 @@ impl Command {
             Self::TabChanges => "Changes tab",
             Self::TabFile => "File tab",
             Self::TabPictures => "Pictures tab",
+            Self::TabPrompts => "Prompts tab",
         }
     }
 
@@ -145,7 +148,8 @@ impl Command {
             | Self::TabTerminal
             | Self::TabChanges
             | Self::TabFile
-            | Self::TabPictures => "Panel",
+            | Self::TabPictures
+            | Self::TabPrompts => "Panel",
         }
     }
 
@@ -182,6 +186,7 @@ impl Command {
             Self::TabChanges => "Ctrl+Shift+D",
             Self::TabFile => "Ctrl+Shift+F",
             Self::TabPictures => "Ctrl+Shift+G",
+            Self::TabPrompts => "Ctrl+Shift+Y",
         }
     }
 
@@ -199,6 +204,7 @@ impl Command {
             Self::TabChanges => Some(Feature::Changes),
             Self::TabFile => Some(Feature::File),
             Self::TabPictures => Some(Feature::Pictures),
+            Self::TabPrompts => Some(Feature::Prompts),
             _ => None,
         }
     }
@@ -227,12 +233,26 @@ impl CustomShortcuts {
         if let Ok(bytes) = fs::read(&path)
             && let Ok(raw) = serde_json::from_slice::<BTreeMap<Command, String>>(&bytes)
         {
+            let mut taken = HashMap::new();
             for (cmd, display) in raw {
-                if Chord::parse(&display).is_some()
+                if let Some(chord) = Chord::parse(&display)
                     && !is_reserved(&display)
                     && display != cmd.platform_default()
                 {
+                    taken.insert(chord, cmd);
                     overrides.insert(cmd, display);
+                }
+            }
+            for &cmd in Command::ALL {
+                if overrides.contains_key(&cmd) {
+                    continue;
+                }
+                let mut key = cmd.platform_default();
+                while let Some(other) = Chord::parse(&key).and_then(|chord| taken.remove(&chord)) {
+                    key = other.platform_default();
+                }
+                if key != cmd.platform_default() {
+                    overrides.insert(cmd, key);
                 }
             }
         }
@@ -466,6 +486,51 @@ fn is_reserved(display: &str) -> bool {
 mod tests {
     use super::*;
     use crate::keys::called;
+    use Command::{Dictate, TabPrompts, Translate};
+
+    fn load(bindings: &[(Command, &'static str)]) -> std::io::Result<CustomShortcuts> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("shortcuts.json");
+        let mut saved = CustomShortcuts::load(path.clone());
+        for &(cmd, key) in bindings {
+            saved.set(cmd, called(key).to_string());
+        }
+        Ok(CustomShortcuts::load(path))
+    }
+
+    #[test]
+    fn a_new_command_swaps_defaults_with_the_saved_override() -> std::io::Result<()> {
+        let keys = load(&[(Dictate, "Ctrl+Shift+Y")])?;
+        assert_eq!(keys.key(Dictate), *called("Ctrl+Shift+Y"));
+        assert_eq!(keys.key(TabPrompts), *called("Ctrl+Shift+H"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_command_follows_two_saved_overrides() -> std::io::Result<()> {
+        let keys = load(&[(Dictate, "Ctrl+Shift+Y"), (Translate, "Ctrl+Shift+H")])?;
+        assert_eq!(keys.key(Dictate), *called("Ctrl+Shift+Y"));
+        assert_eq!(keys.key(Translate), *called("Ctrl+Shift+H"));
+        assert_eq!(keys.key(TabPrompts), *called("Ctrl+Shift+K"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_command_with_its_own_key_keeps_it_on_load() -> std::io::Result<()> {
+        let keys = load(&[(Dictate, "Ctrl+Shift+Y"), (TabPrompts, "F4")])?;
+        assert_eq!(keys.key(Dictate), *called("Ctrl+Shift+Y"));
+        assert_eq!(keys.key(TabPrompts), "F4");
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_keys_load_without_changing_either_override() -> std::io::Result<()> {
+        let keys = load(&[(Dictate, "Ctrl+Shift+Y"), (Translate, "Ctrl+Shift+Y")])?;
+        assert_eq!(keys.key(Dictate), *called("Ctrl+Shift+Y"));
+        assert_eq!(keys.key(Translate), *called("Ctrl+Shift+Y"));
+        assert_ne!(keys.key(TabPrompts), *called("Ctrl+Shift+Y"));
+        Ok(())
+    }
 
     #[test]
     fn saves_loads_swaps_and_resets_overrides() {

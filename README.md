@@ -60,8 +60,9 @@ You need Linux with Wayland and a Vulkan driver, a Mac with macOS 15 or later, o
 The window asks for the rest:
 
 1. Choose the accounts to use. It finds the agents that you are signed in to. If it finds none, sign in to one in a terminal, for example with `claude` or `codex`, and open the window again.
-2. Add a project, which is any folder. Enter goes into a folder and adds a repository. Ctrl+Enter adds the folder that you are in.
-3. Write what you want done and press Enter.
+2. Choose your layout. Click a row or its picture to turn on grouping or tabs. You can use either, both or neither. Click Continue or press Ctrl+Enter or Esc to keep your choices.
+3. If you have no projects, add one. A project is any folder. Enter goes into a folder and adds a repository. Ctrl+Enter adds the folder that you are in.
+4. Write what you want done and press Enter.
 
 Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. A shield is there instead when the agent did not take full access. Start with a folder that is under version control.
 
@@ -97,19 +98,33 @@ Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in
 
 Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The microphone on the page records on the phone, for up to 3 minutes, and the computer writes it down with the same program. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app. On Windows there is no phone access yet.
 
+## Threads by project
+
+After you first choose accounts, the window shows a picture of each layout option. Both start off. To change them later, press `Ctrl+,` to open Settings and choose Layout. Click anywhere in a row, including its picture, or move with Up and Down and press Enter or Space.
+
+**Group by project** puts each project's open threads under its name. Projects stay in name order. Within a project, threads that need you come first. Click a heading or press Enter on it to fold or unfold its stack. Right-click to start a thread there or fold or unfold all stacks.
+
+**Tabs** shows the current project's threads above the conversation in the order you started them. Scroll with the wheel and use + to start another thread there. With grouping off, the sidebar lists projects. Picking one returns to its last thread, or the first open one if that thread closed.
+
+Ctrl+Tab and Ctrl+Shift+Tab move through tabs when they are on, otherwise through visible threads. Ctrl+1 to Ctrl+9 open rows by number, skipping headings. Ctrl+J still finds threads in folded stacks. Ctrl+K searches all projects and includes closed threads. Clear the filter to return to your layout. The next window remembers the switches, folded stacks and last thread in each project.
+
 ## Data and shutdown
 
 Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecruiser`, and in `%LOCALAPPDATA%\battlecruiser` on Windows. Set `BATTLECRUISER_HOME` to use a separate directory for the window and daemon. Accounts come from the folders where the agents keep their sign-in, such as `~/.claude` and `~/.codex`. More accounts of one agent are found in `~/.claude-profiles/*`, `~/.codex-profiles/*` and `~/.kimi-code-profiles/*`.
 
 The daemon keeps each page or selection in `tabs` as Markdown and HTML, readable only by you. The copies stay there even if you delete a mark. If Chrome keeps its data elsewhere, set `BATTLECRUISER_CHROME` to the directory that contains `DevToolsActivePort` before starting the daemon.
 
-The first window asks which accounts to use and whether to suggest projects from their sessions. It also asks whether new threads start in a git worktree. All three start empty. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Press it again for Features, where you can turn off what you do not use: each tab of the panel, continuing a session, worktrees, the phone, dictation and Chrome tabs. A right-click on the button of one of them does that too. Nothing is deleted, and what belongs to the conversation stays: subagents and pictures still open from there. Turning off the terminal ends the open shells and asks first. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages. The next press shows Worktrees, with the default for new threads, and the one after it Dictation, where you choose the program that writes down what you say.
+The first window asks which accounts to use and whether to suggest projects from their sessions. It also asks whether new threads start in a git worktree. All three start empty. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Each further press goes to Features, Layout, Worktrees, Dictation, Translation, Shortcuts and back to Accounts. In Features you can turn off what you do not use: each tab of the panel, continuing a session, worktrees, the phone, dictation and Chrome tabs. A right-click on the button of one of them does that too. Nothing is deleted, and what belongs to the conversation stays: subagents and pictures still open from there. With Prompts off, the daemon still keeps unsent prompts and Up still recalls them. Turning off the terminal ends the open shells and asks first. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages. Worktrees has the default for new threads. In Dictation you choose the program that writes down what you say.
 
 Ctrl+W or a right-click in the list closes a thread, which ends its agent and its shell. If something still runs in it, the window asks first. Nothing is deleted: "closed threads" below the list shows them, the filter finds them, and Reopen or a new message brings one back.
 
 Ctrl+F finds words in the open conversation, also in what is folded or was not loaded yet. In the panel it does the same for the subagent or the file that is open there. What a command printed is searched only while its row is open. In a shell, Ctrl+F belongs to the program that runs there.
 
-Up brings back what you sent before, first in this thread and then in the others of its project, with no end. Down goes the other way, back to what you were writing. Esc twice clears what you are writing, with its pictures, and Ctrl+Z brings it back.
+The composer saves your draft about every half second while you type. Press Esc twice to clear it, pictures included. Up or Ctrl+Z brings it back right away. Up also goes through earlier prompts, first in this thread and then in the rest of the project. Down takes you back to your draft.
+
+Ctrl+Shift+Y opens Prompts beside the thread. Type to filter the full text. Click a message or press Enter to find it in the conversation. On an unsent draft, the same action puts its text and pictures before what you are writing. The pencil does this for any row. Ctrl+C copies the full text.
+
+The list keeps what you clear, what you or a translation replaces or cuts in one edit of at least half the draft and at least 20 characters, and drafts you leave behind while editing earlier prompts. The daemon removes the unsent copy when a later prompt in the same thread includes its full text as whole words and all its pictures. To remove an unsent prompt yourself, select it and press Delete.
 
 Closing the window leaves the agents running. The next one shows the same thread and the same panel. After the computer was off, a terminal that somebody used shows what was in it, and a new shell starts below that. For this the last 5,000 lines of each terminal are kept in `screens` in the data directory, readable only by you. Ending a shell with `exit` deletes them.
 
@@ -132,7 +147,7 @@ cargo build --release --locked -p bc-daemon -p bc-ui
 BATTLECRUISER_HOME=$HOME/battlecruiser-trial target/release/battlecruiser
 ```
 
-An empty trial directory starts with its own account choices and threads. The first window asks which accounts to use. Once you choose them, their agents use your quota and can change your files. To stop it, close its windows and run
+An empty trial directory has its own accounts, layout and threads. The first window asks which accounts to use, then shows the layout choices. Once you choose accounts, their agents use your quota and can change your files. To stop the trial, close its windows and run
 
 ```sh
 BATTLECRUISER_HOME=$HOME/battlecruiser-trial target/release/battlecruiserd stop

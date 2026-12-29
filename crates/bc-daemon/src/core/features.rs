@@ -85,6 +85,7 @@ impl Core {
             | Feature::Changes
             | Feature::File
             | Feature::Pictures
+            | Feature::Prompts
             | Feature::Continue
             | Feature::Worktree
             | Feature::Phone

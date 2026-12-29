@@ -81,6 +81,9 @@ impl Core {
             | Call::Unfollow(_)
             | Call::QuickReply { .. }
             | Call::Sent { .. }
+            | Call::KeepUnsent { .. }
+            | Call::DeleteUnsent { .. }
+            | Call::Prompts { .. }
             | Call::KeepPicture { .. }
             | Call::KeepSmall { .. }
             | Call::ListFolder { .. }

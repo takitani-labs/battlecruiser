@@ -1,5 +1,5 @@
 use crate::keys;
-use crate::panel::{self, changes, pictures, reader, subagents, terminal};
+use crate::panel::{self, changes, pictures, prompts, reader, subagents, terminal};
 use crate::widgets::open_menu;
 use bc_proto::Feature;
 use gpui::{App, Div, InteractiveElement as _, MouseButton, Stateful};
@@ -47,6 +47,10 @@ pub const fn about(feature: Feature) -> About {
         Feature::Pictures => tab(
             pictures::ABOUT,
             "A list of every picture in a thread. Without it, pictures still show in the conversation and open large.",
+        ),
+        Feature::Prompts => tab(
+            prompts::ABOUT,
+            "A list of sent and unsent prompts in a thread. With the tab off, the daemon still keeps unsent prompts and Up still brings them back.",
         ),
         Feature::Continue => About {
             name: "Continue",

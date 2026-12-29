@@ -12,6 +12,7 @@ use gpui::{
 pub mod changes;
 mod listed;
 pub mod pictures;
+pub mod prompts;
 pub mod reader;
 pub mod subagents;
 pub mod terminal;
@@ -28,6 +29,7 @@ pub enum Tab {
     Changes,
     File,
     Pictures,
+    Prompts,
     #[cfg(test)]
     Sample,
     #[cfg(test)]
@@ -79,6 +81,7 @@ pub const TABS: &[About] = &[
     changes::ABOUT,
     reader::ABOUT,
     pictures::ABOUT,
+    prompts::ABOUT,
     #[cfg(test)]
     tests::SAMPLE,
     #[cfg(test)]

@@ -39,7 +39,7 @@ impl Transcript {
                 return;
             }
             ConversationEvent::Subagents(news) => return self.subagents_changed(news, cx),
-            ConversationEvent::Albums => return,
+            ConversationEvent::Albums | ConversationEvent::Unsent(_) => return,
             // A subagent is one turn, whose rows belong together over all of its pages.
             ConversationEvent::Prepended { turns: 0, items }
                 if page.items.first().is_some_and(|i| i.turn.is_some()) =>

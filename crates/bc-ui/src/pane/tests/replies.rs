@@ -168,3 +168,24 @@ fn escape_dismisses_only_this_turn_and_off_restores_the_placeholder(cx: &mut Tes
     assert_eq!(placeholder(&mut ui), normal);
     assert!(ui.cx.debug_bounds("next prompt").is_none());
 }
+
+#[gpui::test]
+fn how_to_bring_back_what_was_cleared_comes_before_a_suggestion(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    suggest(&mut ui, 7);
+    ui.keys("o l d escape escape");
+    ui.kept(Place::Thread(ONE), "old");
+    assert_eq!(
+        ui.update(|pane, _, _| pane.placeholder.clone()),
+        keys::called("Cleared. Up or Ctrl+Z brings it back.")
+    );
+    assert!(ui.cx.debug_bounds("next prompt").is_none());
+    ui.keys("right");
+    assert_eq!(ui.text(), "");
+    ui.keys("up");
+    assert_eq!(ui.text(), "old");
+    ui.keys("enter");
+    let (send, _) = ui.sent("old");
+    ui.reply(send, Ok(Reply::Done));
+    assert!(ui.cx.debug_bounds("next prompt").is_some());
+}

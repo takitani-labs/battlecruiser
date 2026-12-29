@@ -14,6 +14,26 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn pick_row(
+        &mut self,
+        row: Row,
+        keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let list = self.threads.read(cx);
+        if let Some(id) = list.opening(row) {
+            self.show(Some(Showing::Thread(id)), keyboard, window, cx);
+        } else if let Row::Project(project) = row
+            && (!keyboard || !keys::held(cx))
+        {
+            let fold = !list.layout.folded.contains(&project);
+            self.threads
+                .update(cx, |list, cx| list.fold(Some(project), fold, cx));
+            cx.notify();
+        }
+    }
+
     fn move_cursor(&self, direction: Move, cx: &mut Context<Self>) {
         self.threads
             .update(cx, |list, cx| list.move_cursor(direction, cx));
@@ -94,7 +114,7 @@ impl Shell {
                         .text_color(p.text_2)
                         .child(format!(
                             "{} of {}",
-                            count(list.shown.len() as u64),
+                            count(list.rows.len() as u64),
                             count(list.order.len() as u64)
                         )),
                 )
@@ -170,7 +190,7 @@ impl Shell {
                     self.starting && !matches!(store.link(), crate::store::Link::Down(_)),
                     |d| d.child(empty.child("Starting the daemon")),
                 )
-            } else if list.order.is_empty() || (list.shown.is_empty() && !filters) {
+            } else if list.order.is_empty() || (list.rows.is_empty() && !filters) {
                 let (title, label) = if bare {
                     ("No projects yet", "Add project")
                 } else if closed > 0 {
@@ -197,7 +217,7 @@ impl Shell {
                             .child(keycap(if bare { "Ctrl+O" } else { "Ctrl+N" }, cx)),
                     )
                 }))
-            } else if list.shown.is_empty() {
+            } else if list.rows.is_empty() {
                 let query = self.filter.read(cx).value();
                 d.child(empty.child(format!("No thread matches \"{query}\".")))
             } else {
@@ -225,11 +245,11 @@ impl Shell {
             )
             .on_action(cx.listener(|s, _: &keys::First, _, cx| s.move_cursor(Move::First, cx)))
             .on_action(cx.listener(|s, _: &keys::Last, _, cx| s.move_cursor(Move::Last, cx)))
-            .on_action(
-                cx.listener(|s, _: &keys::Pick, w, cx| {
-                    s.open_row(s.threads.read(cx).cursor, w, cx)
-                }),
-            )
+            .on_action(cx.listener(|s, _: &keys::Pick, w, cx| {
+                if let Some(row) = s.threads.read(cx).cursor {
+                    s.pick_row(row, true, w, cx);
+                }
+            }))
             .child(
                 div()
                     .absolute()

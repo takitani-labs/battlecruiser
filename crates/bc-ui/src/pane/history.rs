@@ -6,7 +6,7 @@ use super::tiles::put_first;
 use super::{Local, Pane};
 use crate::keys;
 use crate::store::Answered;
-use bc_proto::{Call, Place, Prompt, Reply};
+use bc_proto::{Call, ItemId, Place, Prompt, Reply, Unsent};
 use gpui::{Context, Task, Window};
 
 /// So many are here before the person gets to them.
@@ -18,6 +18,8 @@ pub(super) struct History {
     all: Vec<Prompt>,
     at: usize,
     changed: bool,
+    own_kept: bool,
+    own_id: Option<ItemId>,
     more: More,
     /// The person wants the next one, and it is not here yet.
     pub waits: bool,
@@ -30,14 +32,32 @@ enum More {
     None,
 }
 
-impl Default for History {
-    fn default() -> Self {
+impl History {
+    fn new(own: Prompt) -> Self {
         Self {
-            all: vec![Prompt::default()],
+            all: vec![own],
             at: 0,
             changed: false,
+            own_kept: false,
+            own_id: None,
             more: More::After(None),
             waits: false,
+        }
+    }
+
+    /// What was being written, while an old message is in its place.
+    pub fn own(&self) -> Option<&Prompt> {
+        (self.at > 0).then(|| &self.all[0])
+    }
+
+    pub(super) fn unsent(&mut self, news: &Unsent) {
+        if let Some(entry) = &news.added {
+            if self.own_kept && entry.prompt == self.all[0] {
+                self.own_id = Some(entry.id);
+            }
+        } else if self.own_id.is_some_and(|id| news.removed.contains(&id)) {
+            self.all[0] = Prompt::default();
+            self.own_id = None;
         }
     }
 }
@@ -45,7 +65,9 @@ impl Default for History {
 impl Local {
     /// Whether an old message is there that nobody changed. It is no draft: the daemon keeps what was being written.
     pub fn is_recalled(&self) -> bool {
-        (self.history.as_ref()).is_some_and(|h| h.at > 0 && self.draft.matches(&h.all[h.at]))
+        self.history
+            .as_ref()
+            .is_some_and(|h| h.at > 0 && !self.draft.pending() && self.draft.matches(&h.all[h.at]))
     }
 
     /// What was being written, when an old message is in its place. The next Up begins again with the latest one.
@@ -95,6 +117,10 @@ impl Pane {
     pub(super) fn up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if composing(&self.field, window, cx) {
             return;
+        }
+        if self.can_restore_clear() && !keys::held(cx) {
+            cx.stop_propagation();
+            return self.restore_clear(window, cx);
         }
         if !self.is_looking(cx) {
             if self.current().is_some_and(|s| !s.draft.tiles.is_empty()) {
@@ -150,7 +176,9 @@ impl Pane {
 
     fn earlier(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let local = self.local.entry(place).or_default();
-        let history = local.history.get_or_insert_default();
+        let history = local
+            .history
+            .get_or_insert_with(|| History::new(local.draft.prompt()));
         let next = history.at + 1;
         let here = next < history.all.len();
         history.waits = !here && !matches!(history.more, More::None);
@@ -209,8 +237,50 @@ impl Pane {
         }
     }
 
+    pub(super) fn before_edit(
+        &mut self,
+        place: Place,
+        text: &gpui_component::input::Rope,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(local) = self.local.get(&place) else {
+            return;
+        };
+        if local.is_recalled() {
+            if local.draft.text != *text {
+                self.keep_displaced(place, cx);
+            }
+        } else if super::unsent::replaced(&local.draft.text, text) {
+            self.keep_unsent(place, local.draft.capture(), cx);
+        }
+    }
+
+    pub(super) fn keep_displaced(&mut self, place: Place, cx: &mut Context<Self>) {
+        if let Some(h) = self.local.get_mut(&place).and_then(|l| l.history.as_mut())
+            && h.at > 0
+            && !h.own_kept
+        {
+            h.own_kept = true;
+            let own = h.all[0].clone();
+            self.keep_unsent(
+                place,
+                super::unsent::Capture {
+                    prompt: own,
+                    ..Default::default()
+                },
+                cx,
+            );
+        }
+    }
+
     fn go_to(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
+        if let Some(local) = self.local.get(&place)
+            && local.history.as_ref().is_some_and(|h| h.at > 0)
+            && !local.is_recalled()
+        {
+            self.keep_unsent(place, local.draft.capture(), cx);
+        }
         self.debounce = None;
         self.sync_draft(place, cx);
         let local = self.local.entry(place).or_default();
@@ -219,6 +289,10 @@ impl Pane {
         };
         if !local.draft.matches(&history.all[history.at]) {
             history.changed |= history.at > 0;
+            if history.at == 0 {
+                history.own_kept = false;
+                history.own_id = None;
+            }
             history.all[history.at] = local.draft.prompt();
         }
         history.at = at;

@@ -34,8 +34,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Continue a session", &ContinueSession);
     check("Filter threads", &FilterThreads);
     check("Show or hide the sidebar", &ToggleSidebar);
-    check("Next thread", &NextThread);
-    check("Previous thread", &PreviousThread);
+    check("Next tab or visible thread", &NextThread);
+    check("Previous tab or visible thread", &PreviousThread);
     check("Go to the next thread that needs you", &NextNeedsYou);
     check("Rename thread", &RenameThread(None));
     check("Close thread", &CloseThread(None));
@@ -60,9 +60,10 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Show keys", &ShowKeys);
     check("Phone access", &ShowPhone);
     check("Forget the chosen phone", &Remove);
+    check("Delete an unsent prompt", &Remove);
     check("Copy the selection, or the row", &CopyRow);
     check("Toggle a choice", &Toggle);
-    check("Open or expand", &Pick);
+    check("Open, fold or unfold", &Pick);
     check("Answer", &Pick);
     check("Go into the folder, or add the repository", &Pick);
     check("Stop when empty", &Back);
@@ -120,9 +121,9 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
             }));
         }
     }
-    assert!(labels.contains(&("Ctrl+1 to Ctrl+9", "Open that row")));
+    assert!(labels.contains(&("Ctrl+1 to Ctrl+9", "Open by number, skipping headings")));
     assert!(labels.contains(&("1 to 9", "Pick a choice")));
-    assert!(labels.contains(&("Esc twice", "Clear it. Ctrl+Z brings it back")));
+    assert!(labels.contains(&("Esc twice", "Keep as unsent. Up or Ctrl+Z restores it")));
     for i in 1..=9 {
         for (name, action) in [
             (format!("ctrl-{i}"), OpenRow(i - 1).boxed_clone()),

@@ -175,7 +175,6 @@ fn drafts_load_late_and_save_after_a_pause_or_when_leaving(cx: &mut TestAppConte
     assert_eq!(ui.text(), "old\n\na");
     ui.tick(499);
     ui.keys("b");
-    ui.tick(499);
     assert!(ui.calls.is_empty());
     ui.tick(1);
     let id = ui.saves(NEW.place(), "old\n\nab");

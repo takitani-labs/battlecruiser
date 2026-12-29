@@ -554,6 +554,7 @@ pub fn world(
         bodies: HashMap::new(),
         programs: HashMap::new(),
         drafts: HashMap::new(),
+        unsent: HashMap::new(),
         shells: crate::shells::some(),
         pictures: HashMap::new(),
         small: HashMap::new(),
@@ -698,6 +699,14 @@ pub fn world(
             Some((title, project, account, state, ago, unseen)) => {
                 (title.to_string(), *project, *account, *state, *ago, *unseen)
             }
+            None if id == ThreadId(22) => (
+                "Review the café menus".into(),
+                2,
+                0,
+                State::Idle,
+                25 * MINUTE,
+                false,
+            ),
             None if id == albums::SHOTS => (
                 "Photograph every screen of the app".into(),
                 6,
@@ -1139,6 +1148,39 @@ fn write(
         12 => check_the_site(&mut pen, since),
         13 => go_through_the_archive(&mut pen, since),
         14..=20 if agents => codex::write(&mut pen, id),
+        22 => {
+            pen.at = since - 4 * HOUR;
+            for n in 1..=240 {
+                let mut prompt = Prompt::from(format!("Check the prices on café menu {n}."));
+                if n % 9 == 0 {
+                    prompt.text.push_str(" [Image #1]");
+                    prompt.pictures.push(sample(1));
+                }
+                if n % 17 == 0 {
+                    prompt
+                        .text
+                        .push_str(&"\nCompare every line with last week's specials.".repeat(100));
+                }
+                if n % 5 == 0 {
+                    let entry = PromptEntry {
+                        id: ItemId(pen.world.next_id()),
+                        at: pen.at,
+                        unsent: true,
+                        prompt,
+                    };
+                    pen.world
+                        .unsent
+                        .entry(Place::Thread(id))
+                        .or_default()
+                        .push(entry);
+                } else {
+                    pen.message(&prompt.text, prompt.pictures);
+                    pen.text("The prices agree.");
+                    pen.end(Outcome::Completed);
+                }
+                pen.at += MINUTE;
+            }
+        }
         _ if id == albums::SHOTS => {
             pen.at = since - 9 * HOUR;
             let shots = pen.world.shots;

@@ -124,6 +124,31 @@ fn close_waits_for_all_places_and_never_repeats_a_save(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn clearing_during_a_save_survives_leaving_or_closing(cx: &mut TestAppContext) {
+    let here = Place::Thread(ONE);
+    for close in [true, false] {
+        let mut ui = Ui::open(cx, Default::default());
+        ui.keys("a");
+        ui.tick(500);
+        let first = ui.saves(here, "a");
+        ui.keys("escape escape");
+        ui.kept(here, "a");
+        if close {
+            assert!(!ui.cx.simulate_close());
+        } else {
+            ui.show(Showing::Thread(TWO));
+            ui.opened(Default::default());
+            ui.draft("");
+        }
+        assert!(!ui.update(|p, _, _| p.saved()));
+        ui.reply(first, Ok(Reply::Done));
+        let clear = ui.save(here, "a".into(), Default::default());
+        ui.reply(clear, Ok(Reply::Done));
+        assert_eq!(ui.cx.windows().is_empty(), close);
+    }
+}
+
+#[gpui::test]
 fn close_waits_for_the_latest_revision(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.keys("a");
@@ -333,13 +358,28 @@ fn what_comes_back_during_a_load_is_saved_right_after_it(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn a_second_close_does_not_wait_for_the_reply(cx: &mut TestAppContext) {
+fn a_second_close_waits_for_the_same_reply(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.keys("x");
     assert!(!ui.cx.simulate_close());
-    assert!(ui.cx.simulate_close());
-    ui.saves(Place::Thread(ONE), "x");
+    assert!(!ui.cx.simulate_close());
+    let save = ui.saves(Place::Thread(ONE), "x");
     assert!(ui.calls.is_empty());
+    ui.reply(save, Ok(Reply::Done));
+    assert!(ui.cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn a_close_during_save_all_waits_until_the_reason_is_shown(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("x escape escape");
+    ui.unsent(Place::Thread(ONE), "x");
+    ui.update(|p, w, cx| p.save_all(w, cx));
+    ui.tick(900);
+    assert!(!ui.cx.simulate_close());
+    ui.tick(200);
+    assert!(ui.update(|p, _, cx| p.refusal(cx).is_some()));
+    assert!(ui.cx.simulate_close());
 }
 
 #[gpui::test]
@@ -596,4 +636,52 @@ fn a_draft_that_is_stored_in_the_end_has_no_fault(cx: &mut TestAppContext) {
     let id = ui.saves(Place::Thread(ONE), "a");
     ui.reply(id, Ok(Reply::Done));
     assert_eq!(ui.fault(), None);
+}
+
+#[gpui::test]
+fn continuous_typing_saves_every_half_second_across_a_lost_reply(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let here = Place::Thread(ONE);
+    let mut text = String::new();
+    for step in 1..=40 {
+        ui.keys("a");
+        text.push('a');
+        ui.tick(100);
+        if step == 15 {
+            ui.saves(here, &text);
+            disconnect(&mut ui);
+        } else if step == 20 {
+            reconnect(&mut ui);
+            ui.opened(Default::default());
+            ui.draft(&text[..15]);
+            let id = ui.saves(here, &text);
+            ui.reply(id, Ok(Reply::Done));
+        } else if step % 5 == 0 {
+            let id = ui.saves(here, &text);
+            ui.reply(id, Ok(Reply::Done));
+        }
+        assert!(ui.calls.is_empty(), "{step}");
+    }
+    assert_eq!(ui.text(), text);
+    ui.tick(2000);
+    assert!(ui.calls.is_empty());
+}
+
+#[gpui::test]
+fn typing_past_a_slow_save_does_not_restart_the_wait(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let here = Place::Thread(ONE);
+    ui.keys("a");
+    ui.tick(500);
+    let first = ui.saves(here, "a");
+    ui.keys("b");
+    ui.tick(500);
+    ui.keys("c");
+    assert!(ui.calls.is_empty());
+    ui.reply(first, Ok(Reply::Done));
+    let second = ui.saves(here, "abc");
+    ui.reply(second, Ok(Reply::Done));
+    ui.keys("d backspace");
+    ui.tick(600);
+    assert!(ui.calls.is_empty());
 }

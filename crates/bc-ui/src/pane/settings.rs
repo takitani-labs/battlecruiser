@@ -390,6 +390,9 @@ impl Pane {
         let account = config.as_ref().and_then(|c| store.account(c.account));
         let named = account.map(|a| (&a.agent, store.label(a)));
         let prompt = match (self.showing, named) {
+            _ if self.can_restore_clear() => {
+                crate::keys::called("Cleared. Up or Ctrl+Z brings it back.").into()
+            }
             _ if let Some(s) = self.suggestion(cx) => s.text.clone(),
             (Some(Showing::New(id)), named) if let Some(project) = store.project(id) => {
                 let who = named.map_or(String::new(), |(_, label)| format!(" as {label}"));

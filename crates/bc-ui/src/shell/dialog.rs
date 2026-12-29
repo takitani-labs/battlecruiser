@@ -112,11 +112,15 @@ impl Shell {
     }
 
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(
-            self.layer.as_ref().map(|l| &l.content),
-            None | Some(Dialog::Version { .. })
-        ) {
-            return;
+        match self.layer.as_ref().map(|l| &l.content) {
+            None | Some(Dialog::Version { .. }) => return,
+            Some(Dialog::Settings(view, _))
+                if view.read(cx).choosing_layout(cx)
+                    && self.store.read(cx).projects().next().is_none() =>
+            {
+                return self.add_project(window, cx);
+            }
+            _ => {}
         }
         self.close_dialog(window, cx);
     }

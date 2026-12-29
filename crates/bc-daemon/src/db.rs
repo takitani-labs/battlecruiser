@@ -16,7 +16,7 @@ pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
 pub(crate) use quick_replies::*;
 use rusqlite::{Connection, OptionalExtension, Result, Row, config::DbConfig, params};
-pub(crate) use sent::sent;
+pub(crate) use sent::{prompts, sent, update_unsent};
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -47,6 +47,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/translation_keep_alive.sql"),
     include_str!("db/quick_replies.sql"),
     include_str!("db/in_worktree.sql"),
+    include_str!("db/unsent.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 

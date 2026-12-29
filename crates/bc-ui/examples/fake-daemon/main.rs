@@ -18,6 +18,7 @@
 //! last one comes and goes that often. With `--first-run` the person has chosen nothing yet. `--new-accounts N` adds N
 //! undecided accounts across the agents. Thread 8 has a picture of every kind, and all that can be wrong with one. The
 //! agent of thread 21 took 700, or as many as `--pictures` says, and with `--busy` one more every two seconds.
+//! Thread 22 has several pages of prompts, including pictures and unsent text.
 //! There are 40 sessions to continue, or as many as `--sessions` says, and to list them or to read one takes as long as
 //! `--sessions-take` says. `--closed` threads were closed, the ones used longest ago.
 //!
@@ -68,6 +69,7 @@ struct World {
     /// What still runs and prints.
     programs: HashMap<ItemId, data::work::Program>,
     drafts: HashMap<Place, Draft>,
+    unsent: HashMap<Place, Vec<PromptEntry>>,
     shells: HashMap<ThreadId, shells::Shell>,
     /// The file and its version for lists, in base64.
     pictures: HashMap<PictureId, (String, Option<String>)>,
@@ -513,6 +515,9 @@ impl World {
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
                 self.tell(ServerMsg::Project(known), None);
+                if let Some(unsent) = self.unsent.remove(&Place::NewIn(project)) {
+                    self.unsent.insert(Place::Thread(id), unsent);
+                }
                 self.receive(id, request, &prompt);
                 then = Some((id, prompt));
                 Ok(Reply::Thread(id))
@@ -644,6 +649,35 @@ impl World {
                 self.drafts.get(&place).cloned().unwrap_or_default(),
             )),
             Call::SaveDraft { place, was, prompt } => Ok(self.save(place, was, prompt)),
+            Call::Sent { place, .. } | Call::KeepUnsent { place, .. }
+                if self.project_of(place).is_none() =>
+            {
+                Err(not_found("place"))
+            }
+            Call::KeepUnsent { place, prompt } => {
+                self.update_unsent(place, &prompt, true);
+                Ok(Reply::Done)
+            }
+            Call::Prompts { thread, .. } | Call::DeleteUnsent { thread, .. }
+                if !self.threads.contains_key(&thread) =>
+            {
+                Err(not_found("thread"))
+            }
+            Call::Prompts { thread, before } => Ok(Reply::Prompts(self.prompts(thread, before))),
+            Call::DeleteUnsent { thread, id } => {
+                if let Some(all) = self.unsent.get_mut(&Place::Thread(thread))
+                    && let Some(at) = all.iter().position(|row| row.id == id)
+                {
+                    all.remove(at);
+                    let news = Unsent {
+                        thread,
+                        added: None,
+                        removed: vec![id],
+                    };
+                    self.tell(ServerMsg::Unsent(news), Some(thread));
+                }
+                Ok(Reply::Done)
+            }
             Call::Sent { place, after } => Ok(Reply::Sent(self.sent(place, after))),
             Call::KeepPicture {
                 data,
@@ -800,6 +834,7 @@ impl World {
                 if self.threads.values().any(|t| t.project == project) {
                     Err(error(ErrorCode::Busy, "It has threads."))
                 } else {
+                    self.unsent.remove(&Place::NewIn(project));
                     self.projects.retain(|p| p.id != project);
                     self.tell(ServerMsg::ProjectGone(project), None);
                     Ok(Reply::Done)
@@ -963,6 +998,7 @@ impl World {
     }
 
     fn receive(&mut self, thread: ThreadId, request: RequestId, prompt: &Prompt) -> bool {
+        self.update_unsent(Place::Thread(thread), prompt, false);
         let prompt = prompt.clone();
         self.change(thread, |t| {
             let state = PendingState::Waiting;

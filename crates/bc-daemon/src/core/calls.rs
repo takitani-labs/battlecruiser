@@ -65,7 +65,10 @@ impl Core {
             && let Some(id) = db::known(&self.db, *request)?
         {
             let (place, reply) = match &call {
-                Call::Start { project, .. } => (Place::NewIn(*project), Reply::Thread(id)),
+                Call::Start { project, .. } => {
+                    self.assign_unsent(*project, id)?;
+                    (Place::NewIn(*project), Reply::Thread(id))
+                }
                 _ => (Place::Thread(id), Reply::Done),
             };
             // The window may have stored it again since then.
@@ -408,10 +411,63 @@ impl Core {
                 self.out.push(Out::File(token, wanted));
                 return Ok(());
             }
-            Call::SaveDraft { place, .. } | Call::Draft { place } | Call::Sent { place, .. }
+            Call::KeepUnsent { place, .. }
+            | Call::SaveDraft { place, .. }
+            | Call::Draft { place }
+            | Call::Sent { place, .. }
                 if !self.exists(place)? =>
             {
                 Err(error(ErrorCode::NotFound))
+            }
+            Call::KeepUnsent { place, prompt } => {
+                if !prompt.is_blank() {
+                    let (project, thread) = match place {
+                        Place::NewIn(project) => (project, None),
+                        Place::Thread(thread) => {
+                            let project = self
+                                .db
+                                .prepare_cached("SELECT project FROM threads WHERE id=?")?
+                                .query_row([thread.0], |r| r.get(0).map(ProjectId))?;
+                            (project, Some(thread))
+                        }
+                    };
+                    let id = ItemId(self.id()?);
+                    let removed = db::update_unsent(
+                        &self.db,
+                        project,
+                        thread,
+                        &prompt,
+                        Some((id, self.now)),
+                    )?;
+                    if let Some(thread) = thread {
+                        let added = Some(PromptEntry {
+                            id,
+                            at: self.now,
+                            unsent: true,
+                            prompt,
+                        });
+                        self.unsent(thread, added, removed);
+                    }
+                }
+                Ok(Reply::Done)
+            }
+            Call::Prompts { thread, .. } | Call::DeleteUnsent { thread, .. }
+                if !self.exists(Place::Thread(thread))? =>
+            {
+                Err(error(ErrorCode::NotFound))
+            }
+            Call::Prompts { thread, before } => {
+                Ok(Reply::Prompts(db::prompts(&self.db, thread, before)?))
+            }
+            Call::DeleteUnsent { thread, id } => {
+                if self.db.execute(
+                    "DELETE FROM unsent WHERE thread=? AND id=?",
+                    [thread.0, id.0],
+                )? != 0
+                {
+                    self.unsent(thread, None, vec![id]);
+                }
+                Ok(Reply::Done)
             }
             Call::Sent { place, after } => Ok(Reply::Sent(db::sent(&self.db, place, after)?)),
             Call::SaveDraft { place, was, prompt } => {
@@ -611,6 +667,7 @@ impl Core {
                 self.now,
                 worktree.map(db::json).transpose()?
             ])?;
+        self.assign_unsent(project, id)?;
         self.draft(by, Place::NewIn(project), &was, Draft::default())?;
         self.push_project(project)?;
         let for_brief = prompt.clone();
@@ -621,6 +678,32 @@ impl Core {
             .and_then(|r| r.turn.as_ref().map(|t| t.id));
         self.brief_start(id, turn, &for_brief)?;
         Ok(id)
+    }
+
+    fn assign_unsent(&self, project: ProjectId, thread: ThreadId) -> Sql<()> {
+        self.db.execute(
+            "UPDATE unsent SET thread=? WHERE project=? AND thread IS NULL",
+            [thread.0, project.0],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn unsent(
+        &mut self,
+        thread: ThreadId,
+        added: Option<PromptEntry>,
+        removed: Vec<ItemId>,
+    ) {
+        if added.is_some() || !removed.is_empty() {
+            self.send(
+                self.windows_on(thread),
+                ServerMsg::Unsent(Unsent {
+                    thread,
+                    added,
+                    removed,
+                }),
+            );
+        }
     }
 
     pub(super) fn exists(&self, place: Place) -> Sql<bool> {
