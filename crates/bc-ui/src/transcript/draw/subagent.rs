@@ -1,6 +1,6 @@
 use super::{Draw, now};
 use crate::subagent::{calls, doing, is_bare, state};
-use crate::theme::CONTROL;
+use crate::theme::{CONTROL, tall};
 use crate::widgets::{Type as _, icon};
 use bc_proto::Subagent;
 use gpui::{
@@ -14,7 +14,12 @@ impl Draw<'_, '_> {
         let p = self.p;
         let key = self.row.key;
         let hover = p.fill;
-        let title = div().h(px(20.)).cut().t14().medium().text_color(p.text);
+        let title = div()
+            .h(px(tall(20.)))
+            .cut()
+            .read14()
+            .medium()
+            .text_color(p.text);
         let words = div()
             .flex_1()
             .min_w_0()
@@ -22,16 +27,16 @@ impl Draw<'_, '_> {
             .when(!is_bare(s), |d| {
                 d.child(
                     div()
-                        .h(px(16.))
+                        .h(px(tall(16.)))
                         .flex()
-                        .t12()
+                        .read12()
                         .children(doing(s, &s.line, self.cx)),
                 )
             });
         let row = div()
             .id("subagent")
             .debug_selector(|| format!("call {}", s.id.0))
-            .h(px(48.))
+            .h(px(tall(48.)))
             .px(px(8.))
             .flex()
             .items_center()

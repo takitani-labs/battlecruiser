@@ -178,6 +178,7 @@ fn an_upgrade_changes_nothing_that_was_there() {
         let db = upgraded(version);
         let config = |id| thread(&db, ThreadId(id)).unwrap().unwrap().config;
         let chosen = |model: Option<&str>, effort: Option<&str>, account| Config {
+            mode: None,
             account: AccountId(account),
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),

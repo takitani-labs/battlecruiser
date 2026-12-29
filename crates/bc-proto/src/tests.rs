@@ -191,6 +191,7 @@ fn threads_that_need_the_person_come_first() {
         project: ProjectId(1),
         title: String::new(),
         config: Config {
+            mode: None,
             account: AccountId(1),
             model: None,
             effort: None,
@@ -341,7 +342,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 31);
+    assert_eq!(PROTO, 32);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

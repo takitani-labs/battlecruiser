@@ -1,11 +1,12 @@
 use super::{Ask, Card, Pane, view::Block};
-use crate::theme::{CONTROL, GUTTER, LINE, Themed as _};
+use crate::theme::{CONTROL, GUTTER, Themed as _, code_line, fonts_version};
 use crate::transcript::chunks;
 use crate::widgets::Type as _;
 use gpui::{
     Context, Div, IntoElement, ListAlignment, ListState, ParentElement as _, SharedString,
     Styled as _, div, list, prelude::FluentBuilder as _, px,
 };
+use std::cell::Cell;
 use std::ops::Range;
 
 /// More lines than this are drawn only where they can be seen, and so is what takes as much room.
@@ -20,6 +21,7 @@ pub(super) struct Long {
     lines: Vec<Range<usize>>,
     pub list: ListState,
     pub thumb: bool,
+    fonts: Cell<usize>,
 }
 
 impl Long {
@@ -39,10 +41,14 @@ impl Long {
             lines,
             list: if thumb { list.measure_all() } else { list },
             thumb,
+            fonts: Cell::new(fonts_version()),
         })
     }
 
     pub fn draw(&self, cx: &Context<Pane>) -> Div {
+        if self.fonts.replace(fonts_version()) != fonts_version() {
+            self.list.remeasure();
+        }
         let row = cx.processor(|pane: &mut Pane, row, _, cx| {
             let card = pane.current().and_then(|s| s.card.as_ref());
             let row = card.and_then(|card| card.row(row, cx));
@@ -50,7 +56,7 @@ impl Long {
         });
         // The card is never as high as this, and it takes what it has.
         div()
-            .h(px(LINE * MOST as f32))
+            .h(px(code_line() * MOST as f32))
             .child(list(self.list.clone(), row).size_full())
     }
 }
@@ -64,8 +70,8 @@ impl Card {
         let line = long.lines.get(row)?;
         let line = self
             .piece(Block::Body, &long.text, line.clone(), cx)
-            .mono()
-            .min_h(px(LINE))
+            .code()
+            .min_h(px(code_line()))
             .bg(cx.palette().display)
             .px(px(12.))
             .when(row == 0, |d| d.pt(px(4.)).rounded_t(px(CONTROL)))

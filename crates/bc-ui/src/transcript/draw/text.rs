@@ -1,6 +1,6 @@
 use super::Draw;
 use crate::code::{Language, Reader, Span};
-use crate::theme::{MONO_FONT, Palette};
+use crate::theme::{Palette, code_font};
 use crate::transcript::body::{Content, Line};
 use crate::transcript::document::Shape;
 use crate::transcript::links::Link;
@@ -231,7 +231,7 @@ impl Draw<'_, '_> {
         };
         runs.paint(&part, &selected, self.p, |range, style, mono| {
             if mono {
-                code.push((range.clone(), MONO_FONT.into()));
+                code.push((range.clone(), code_font()));
             }
             if style != HighlightStyle::default() {
                 spans.push((range, style));

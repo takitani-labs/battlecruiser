@@ -2,7 +2,7 @@ use super::text::shell;
 use super::{Draw, Key, Kind, now};
 use crate::format::{age, call_time, count};
 use crate::marks::{Mark, mark};
-use crate::theme::{CONTROL, Palette, Type as _};
+use crate::theme::{CONTROL, Palette, Type as _, tall};
 use crate::widgets::icon;
 use bc_proto::{Status, Tool, ToolKind};
 use gpui::{
@@ -32,7 +32,7 @@ impl Draw<'_, '_> {
             .flex()
             .flex_none()
             .gap(px(12.))
-            .t12()
+            .read12()
             .figures()
             .text_color(p.text_3);
         let mut sign = None;
@@ -126,10 +126,10 @@ impl Draw<'_, '_> {
                 .id("toggle")
                 .relative()
                 .w_full()
-                .h(px(24.))
+                .h(px(tall(24.)))
                 .px(px(8.))
                 .gap(px(8.))
-                .t13()
+                .read13()
                 .text_color(p.text_2)
                 .flex()
                 .items_center()
@@ -156,7 +156,7 @@ impl Draw<'_, '_> {
                             true => d.flex_none(),
                             false => d.flex_1(),
                         })
-                        .when(matches!(self.row.kind, Kind::Call { .. }), |d| d.mono())
+                        .when(matches!(self.row.kind, Kind::Call { .. }), |d| d.code())
                         .text_color(p.text_3)
                         .child(self.marked(detail, label.len() + 1, &tokens)),
                 )

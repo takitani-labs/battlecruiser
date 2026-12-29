@@ -6,8 +6,13 @@ use bc_engine_claude::Claude;
 use handed::Handed;
 
 pub fn wire() -> Box<dyn Protocol> {
+    wire_in(None)
+}
+
+pub fn wire_in(mode: Option<&str>) -> Box<dyn Protocol> {
     let session = Claude
         .session(Spec {
+            mode: mode.map(str::to_owned),
             home: "/home/dev/.claude-profiles/work".into(),
             cwd: "/home/dev/demo".into(),
             resume: None,

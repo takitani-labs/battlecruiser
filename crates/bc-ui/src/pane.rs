@@ -81,6 +81,7 @@ pub enum Setting {
     Account,
     Model,
     Effort,
+    Mode,
 }
 
 #[derive(Default)]

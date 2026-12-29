@@ -6,7 +6,7 @@ use super::boxes;
 use super::inks::readable;
 use super::lay::{Glyph, Ground, Laid, Mark, Rows, What, mono, shape};
 use super::select::{cells, columns};
-use crate::theme::{LINE, MONO, Palette, Themed as _};
+use crate::theme::{Palette, Themed as _, code_line, code_size};
 use bc_proto::terminal::{Cursor, Row, Shape, Size};
 use gpui::{
     App, BorderStyle, Bounds, ElementInputHandler, Entity, Global, Hsla, IntoElement,
@@ -31,14 +31,14 @@ impl Cells {
     fn new(bounds: Bounds<Pixels>, window: &Window) -> Self {
         let text = window.text_system();
         let mono = text.resolve_font(&mono(false, false));
-        let width = text.advance(mono, px(MONO), '0');
-        let width = width.map_or(MONO * 0.6, |size| size.width.into());
+        let width = text.advance(mono, px(code_size()), '0');
+        let width = width.map_or(code_size() * 0.6, |size| size.width.into());
         let scale = window.scale_factor();
         let width = px((width * scale).round().max(1.) / scale);
         let fits = |all: Pixels, one: Pixels| (all / one).clamp(1., 1000.) as u16;
         let size = Size {
             columns: fits(bounds.size.width, width),
-            rows: fits(bounds.size.height, px(LINE)),
+            rows: fits(bounds.size.height, px(code_line())),
         };
         Self {
             origin: bounds.origin,
@@ -52,9 +52,9 @@ impl Cells {
         let width = self.width * f32::from(end.saturating_sub(columns.start));
         let corner = point(
             self.width * f32::from(columns.start),
-            px(LINE) * f32::from(row),
+            px(code_line()) * f32::from(row),
         );
-        Bounds::new(self.origin + corner, size(width, px(LINE)))
+        Bounds::new(self.origin + corner, size(width, px(code_line())))
     }
 
     pub fn cursor(&self, column: u16, row: u16) -> Bounds<Pixels> {
@@ -66,8 +66,11 @@ impl Cells {
 fn baseline(window: &Window) -> Pixels {
     let text = window.text_system();
     let mono = text.resolve_font(&mono(false, false));
-    let (up, down) = (text.ascent(mono, px(MONO)), text.descent(mono, px(MONO)));
-    ((px(LINE) - up - down.abs()) / 2. + up).round()
+    let (up, down) = (
+        text.ascent(mono, px(code_size())),
+        text.descent(mono, px(code_size())),
+    );
+    ((px(code_line()) - up - down.abs()) / 2. + up).round()
 }
 
 pub fn grid(view: Entity<Terminal>) -> impl IntoElement {
@@ -216,12 +219,12 @@ impl Painter<'_> {
         else {
             return;
         };
-        let down = px(LINE) * f32::from(place) + self.baseline;
+        let down = px(code_line()) * f32::from(place) + self.baseline;
         let at = self.at.origin + point(at, down);
         // One that the font cannot draw stays a blank.
         let _ = match is_emoji {
-            true => window.paint_emoji(at, font, id, px(MONO)),
-            false => window.paint_glyph(at, font, id, px(MONO), ink),
+            true => window.paint_emoji(at, font, id, px(code_size())),
+            false => window.paint_glyph(at, font, id, px(code_size()), ink),
         };
     }
 
@@ -255,7 +258,7 @@ impl Painter<'_> {
             }
             Shape::Beam => window.paint_quad(fill(
                 Bounds {
-                    size: size(thick, px(LINE)),
+                    size: size(thick, px(code_line())),
                     ..bounds
                 },
                 ink,
@@ -284,7 +287,7 @@ impl Painter<'_> {
         let origin = bounds.origin + point(px(0.), self.baseline);
         for glyph in &shaped.glyphs {
             let at = origin + point(glyph.at, px(0.));
-            let _ = window.paint_glyph(at, glyph.font, glyph.id, px(MONO), self.p.text);
+            let _ = window.paint_glyph(at, glyph.font, glyph.id, px(code_size()), self.p.text);
         }
         let line = UnderlineStyle {
             thickness: px(1.),

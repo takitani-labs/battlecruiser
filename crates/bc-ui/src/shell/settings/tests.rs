@@ -374,3 +374,91 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
     key(cx, "ctrl-tab");
     assert_eq!(section(&app, cx), Section::Shortcuts);
 }
+
+#[gpui::test]
+fn the_fonts_and_the_size_change_at_once_and_are_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    let used = || (theme::text_font(), theme::code_font(), theme::code_line());
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        assert_eq!(
+            used(),
+            (theme::UI_FONT.into(), theme::MONO_FONT.into(), 18.)
+        );
+        key(cx, "ctrl-, ctrl-, ctrl-,");
+        click(cx, "Text font Inter");
+        // Escape only leaves the list.
+        key(cx, "escape");
+        click(cx, "Text font Inter");
+        cx.simulate_input("cantarell");
+        key(cx, "enter");
+        bounds(cx, "Text font Cantarell");
+        click(cx, "Code font JetBrains Mono NL");
+        cx.simulate_input("ubuntu");
+        key(cx, "enter");
+        bounds(cx, "Code font Ubuntu");
+        bounds(cx, "text size 15");
+        for _ in 0..10 {
+            click(cx, "text size +");
+        }
+        bounds(cx, "text size 22");
+        assert_eq!(used(), ("Cantarell".into(), "Ubuntu".into(), 26.));
+        cx.update(|window, _| window.remove_window());
+    }
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    assert_eq!(used(), ("Cantarell".into(), "Ubuntu".into(), 26.));
+    // A font can be gone, and an older window wrote none.
+    for view in [
+        r#"{"layout":{"fonts":{"text":"Gone","code":"Gone"}}}"#,
+        r#"{"layout":{"tabs":true}}"#,
+    ] {
+        std::fs::write(&path, view).unwrap();
+        load(&app, &path, cx);
+        assert_eq!(
+            used(),
+            (theme::UI_FONT.into(), theme::MONO_FONT.into(), 18.)
+        );
+        key(cx, "ctrl-, ctrl-, ctrl-,");
+        bounds(cx, "Text font Inter");
+        bounds(cx, "Code font JetBrains Mono NL");
+        key(cx, "escape");
+    }
+}
+
+#[gpui::test]
+fn the_width_and_the_messages_change_at_once_and_are_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        cx.simulate_resize(size(gpui::px(2400.), gpui::px(900.)));
+        key(cx, "ctrl-j");
+        let width = |cx: &mut VisualTestContext| f32::from(bounds(cx, "composer").size.width);
+        assert_eq!(width(cx), 760.);
+        key(cx, "ctrl-, ctrl-, ctrl-,");
+        bounds(cx, "width Standard true");
+        click(cx, "width Wide false");
+        bounds(cx, "width Wide true");
+        assert_eq!(width(cx), 1100.);
+        click(cx, "width Full false");
+        assert!(width(cx) > 1900.);
+        click(cx, "messages Full width false");
+        bounds(cx, "messages Full width true");
+        cx.update(|window, _| window.remove_window());
+    }
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    key(cx, "ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "width Full true");
+    bounds(cx, "messages Full width true");
+    // An older window wrote none.
+    std::fs::write(&path, r#"{"layout":{"tabs":true}}"#).unwrap();
+    load(&app, &path, cx);
+    bounds(cx, "width Standard true");
+    bounds(cx, "messages Bubble true");
+    bounds(cx, "Tabs true");
+}

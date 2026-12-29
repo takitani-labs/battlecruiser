@@ -1,6 +1,6 @@
 //! Which lines are in sight. All of it is in the numbers that the daemon gives the lines.
 
-use crate::theme::LINE;
+use crate::theme::code_line;
 use bc_proto::terminal::{Frame, Lines, MAX_LINES, Row, Screen};
 use gpui::{Pixels, Point, Size, point, px, size};
 use gpui_component::scroll::ScrollbarHandle;
@@ -105,18 +105,18 @@ impl ScrollbarHandle for Shared {
     fn offset(&self) -> Point<Pixels> {
         let place = self.get();
         let above = place.lines().start.saturating_sub(place.oldest);
-        point(px(0.), px(-LINE * above as f32))
+        point(px(0.), px(-code_line() * above as f32))
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
-        let above = (f32::from(-offset.y) / LINE).round().max(0.);
+        let above = (f32::from(-offset.y) / code_line()).round().max(0.);
         self.change(|place| place.go_to(place.oldest + above as u64));
     }
 
     fn content_size(&self) -> Size<Pixels> {
         let place = self.get();
         let lines = place.end() - place.oldest + place.height;
-        size(px(0.), px(LINE * lines as f32))
+        size(px(0.), px(code_line() * lines as f32))
     }
 }
 
@@ -347,13 +347,13 @@ mod tests {
         place.follow(&screen(500, 5500));
         bar.change(|all| *all = place);
         let all = bar.content_size().height;
-        assert_eq!(all, px(LINE * 5024.));
-        assert_eq!(bar.offset().y, px(LINE * 24.) - all);
-        bar.set_offset(point(px(0.), px(LINE * -100.4)));
+        assert_eq!(all, px(code_line() * 5024.));
+        assert_eq!(bar.offset().y, px(code_line() * 24.) - all);
+        bar.set_offset(point(px(0.), px(code_line() * -100.4)));
         assert_eq!(bar.get().lines(), 600..624);
         bar.set_offset(bar.offset());
         assert_eq!(bar.get().lines(), 600..624);
-        bar.set_offset(point(px(0.), px(LINE * 24.) - all));
+        bar.set_offset(point(px(0.), px(code_line() * 24.) - all));
         assert_eq!(bar.get().below(), 0);
     }
 

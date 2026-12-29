@@ -50,6 +50,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/quick_replies.sql"),
     include_str!("db/in_worktree.sql"),
     include_str!("db/unsent.sql"),
+    include_str!("db/mode.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -328,7 +329,7 @@ pub fn store_account(db: &Connection, a: &Account) -> Result<()> {
 
 pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> {
     db.prepare_cached(
-        "SELECT p.id,p.path,p.name,t.account,t.model,t.effort,t.ultracode,p.in_worktree FROM projects p
+        "SELECT p.id,p.path,p.name,t.account,t.model,t.effort,t.ultracode,p.in_worktree,t.mode FROM projects p
       LEFT JOIN threads t ON t.id=(
         SELECT max(id) FROM threads WHERE project=p.id AND NOT arriving)
       WHERE ?1 IS NULL OR p.id=?1",
@@ -340,6 +341,7 @@ pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> 
                 model: r.get(4)?,
                 effort: r.get(5)?,
                 ultracode: r.get(6)?,
+                mode: r.get(8)?,
             }),
             None => None,
         };
@@ -364,6 +366,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
             model: r.get(4)?,
             effort: r.get(5)?,
             ultracode: r.get(13)?,
+            mode: r.get(17)?,
         },
         state: read(r, 6)?,
         since: r.get(7)?,
@@ -384,7 +387,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db
@@ -473,7 +476,7 @@ pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>
 
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
-        "UPDATE threads SET title=?,account=?,model=?,effort=?,ultracode=?,
+        "UPDATE threads SET title=?,account=?,model=?,effort=?,ultracode=?,mode=?,
          outcome_state=?,since=?,returned=?,unseen=?,closed=?,suggestion_turn=?,suggestion_text=? WHERE id=?",
     )?
     .execute(params![
@@ -482,6 +485,7 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
         t.config.model,
         t.config.effort,
         t.config.ultracode,
+        t.config.mode,
         json(&rest)?,
         t.since,
         t.returned,

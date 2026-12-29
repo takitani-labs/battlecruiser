@@ -1,6 +1,6 @@
 mod lines;
 
-use crate::theme::{ADVANCE, LINE, Themed as _};
+use crate::theme::{Themed as _, code_advance, code_line};
 use crate::transcript::word;
 use crate::widgets::Move;
 use gpui::{
@@ -53,10 +53,10 @@ impl Diff {
     pub fn replace(&mut self, lines: Lines, cx: &mut Context<Self>) {
         let handle = self.scroll.0.borrow().base_handle.clone();
         let mut offset = handle.offset();
-        let top = (-offset.y / px(LINE)).max(0.) as usize;
+        let top = (-offset.y / px(code_line())).max(0.) as usize;
         if top > 0 {
             let now = self.lines.place(top, &lines);
-            offset.y += px((top as f32 - now as f32) * LINE);
+            offset.y += px((top as f32 - now as f32) * code_line());
             handle.set_offset(point(offset.x, offset.y.min(px(0.))));
         }
         let before = std::mem::replace(&mut self.lines, lines);
@@ -74,14 +74,14 @@ impl Diff {
 
     pub fn go(&mut self, to: Move, cx: &mut Context<Self>) {
         let handle = self.scroll.0.borrow().base_handle.clone();
-        let page = handle.bounds().size.height - px(LINE);
+        let page = handle.bounds().size.height - px(code_line());
         let end = handle.max_offset().y;
         let y = -handle.offset().y;
         let y = match to {
             Move::First => px(0.),
             Move::Last => end,
-            Move::Up => y - px(STEP * LINE),
-            Move::Down => y + px(STEP * LINE),
+            Move::Up => y - px(STEP * code_line()),
+            Move::Down => y + px(STEP * code_line()),
             Move::PageUp => y - page,
             Move::PageDown => y + page,
         };
@@ -96,7 +96,7 @@ impl Diff {
     }
 
     pub fn aside(&mut self, right: bool, cx: &mut Context<Self>) {
-        let by = px(ASIDE * ADVANCE);
+        let by = px(ASIDE * code_advance());
         self.shift(if right { by } else { -by }, cx);
     }
 
@@ -160,7 +160,7 @@ impl Diff {
         let handle = self.scroll.0.borrow().base_handle.clone();
         let bounds = handle.bounds();
         let y = to.y.clamp(bounds.top(), bounds.bottom()) - bounds.top() - handle.offset().y;
-        let row = (y / px(LINE)).max(0.) as usize;
+        let row = (y / px(code_line())).max(0.) as usize;
         if !near && row >= self.lines.len() {
             return None;
         }
@@ -251,7 +251,7 @@ impl Diff {
             },
         )
         .w_full()
-        .h(px(LINE))
+        .h(px(code_line()))
     }
 
     /// Hears of the pointer before the list does, which would take a turn of the wheel to the side for one up or down.
@@ -291,6 +291,7 @@ impl Diff {
 
 impl Render for Diff {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.left = self.left.min(self.most());
         let lines = uniform_list(
             "diff",
             self.lines.len(),
@@ -331,9 +332,13 @@ impl Diff {
     /// The number and the text of the line at the top, and how much of it is above.
     pub fn top(&self) -> (Option<u64>, String, Pixels) {
         let y = -self.scroll.0.borrow().base_handle.offset().y;
-        let row = (y / px(LINE)) as usize;
+        let row = (y / px(code_line())) as usize;
         let line = self.lines.get(row).unwrap();
-        (line.new, line.text.to_string(), y - px(row as f32 * LINE))
+        (
+            line.new,
+            line.text.to_string(),
+            y - px(row as f32 * code_line()),
+        )
     }
 
     pub fn left(&self) -> Pixels {
@@ -360,7 +365,7 @@ impl Diff {
         let shown = (self.lines).text(row, self.left, &(0..0), window, cx.palette());
         let shown = shown.unwrap();
         let x = shown.x + shown.text.x_for_index(at - shown.from) + px(1.);
-        let y = handle.offset().y + px(row as f32 * LINE + 5.);
+        let y = handle.offset().y + px(row as f32 * code_line() + 5.);
         handle.bounds().origin + point(x, y)
     }
 }

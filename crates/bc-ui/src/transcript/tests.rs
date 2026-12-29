@@ -146,6 +146,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
         returned: 0,
         unseen: true,
         config: Config {
+            mode: None,
             account: AccountId(1),
             model: None,
             effort: None,
@@ -394,6 +395,23 @@ fn parts_load_once_even_when_the_call_finishes_open(cx: &mut TestAppContext) {
     f.view
         .update(cx, |v, cx| v.activate(Key::More((ITEM, 1), true), cx));
     assert_eq!(f.view.read_with(cx, |v, _| v.rows.len()), 43);
+}
+
+#[gpui::test]
+fn a_message_of_the_person_can_take_the_whole_row(cx: &mut TestAppContext) {
+    use crate::theme::Messages;
+    let mut t = data("Answer");
+    t.page.items[0].content = Content::User("Hello".into());
+    let (_f, cx) = setup(cx, t);
+    let bubble = cx.debug_bounds("mine").unwrap();
+    cx.update(|window, cx| {
+        cx.set_global(Messages::Full);
+        window.refresh();
+    });
+    cx.run_until_parked();
+    let full = cx.debug_bounds("mine").unwrap();
+    assert!(full.left() < bubble.left() && full.size.width > bubble.size.width * 3.);
+    assert_eq!(full.right(), bubble.right());
 }
 
 #[gpui::test]

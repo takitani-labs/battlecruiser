@@ -21,8 +21,8 @@ pub use parallel::in_parallel;
 pub use system::sign_in;
 
 use bc_proto::{
-    Answer, Ask, Content, Failure, Format, Look, Millis, Mode, Model, Original, Outcome, RequestId,
-    SlashCommand, Sort, Status,
+    Answer, Ask, Content, Failure, Format, Look, Millis, Mode, ModeChoice, Model, Original,
+    Outcome, RequestId, SlashCommand, Sort, Status,
 };
 use rows::Paths;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,11 @@ pub trait Engine: Send + Sync {
 
     /// What it starts the agent with. `Event::Mode` says what came of it, where the agent tells.
     fn mode(&self) -> Mode;
+
+    /// The others that the person can choose.
+    fn modes(&self) -> Vec<ModeChoice> {
+        vec![]
+    }
 
     /// The accounts under this person's home directory, in the order to show them. No file is opened.
     fn accounts(&self, person: &Path) -> Vec<Found>;
@@ -216,6 +221,8 @@ pub struct Spec {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub ultracode: bool,
+    /// The id of one of `Engine::modes`. `None` is full access.
+    pub mode: Option<String>,
     /// The first of the account's models, for an agent that has no other way back to its default.
     pub first_model: Option<String>,
     /// What the model runs at by itself, for the same reason.

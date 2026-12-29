@@ -15,7 +15,7 @@ impl Settings {
             .track_scroll(&self.scroll)
             .pr(px(GUTTER))
             .children(
-                Scheme::ALL
+                Scheme::offered()
                     .chunks(COLUMNS)
                     .enumerate()
                     .map(|(row, choices)| {
@@ -27,6 +27,8 @@ impl Settings {
                             .children(choices.iter().enumerate().map(|(column, &scheme)| {
                                 self.choice(row * COLUMNS + column, scheme, cx)
                             }))
+                            // The last row can have gaps, and what is in it is no wider for that.
+                            .children((choices.len()..COLUMNS).map(|_| div().flex_1().p(px(6.))))
                     }),
             )
     }
@@ -116,7 +118,7 @@ impl Settings {
                 s.rows[at.saturating_sub(1)].focus(w, cx)
             }))
             .on_action(cx.listener(move |s, _: &keys::Right, w, cx| {
-                s.rows[(at + 1).min(Scheme::ALL.len() - 1)].focus(w, cx)
+                s.rows[(at + 1).min(Scheme::offered().len() - 1)].focus(w, cx)
             }))
             .on_action(cx.listener(move |s, _: &keys::Up, w, cx| {
                 if at >= COLUMNS {
@@ -124,14 +126,14 @@ impl Settings {
                 }
             }))
             .on_action(cx.listener(move |s, _: &keys::Down, w, cx| {
-                if at + COLUMNS < Scheme::ALL.len() {
+                if at + COLUMNS < Scheme::offered().len() {
                     s.rows[at + COLUMNS].focus(w, cx);
                 }
             }))
             .on_action(cx.listener(|s, _: &keys::First, w, cx| s.rows[0].focus(w, cx)))
-            .on_action(
-                cx.listener(|s, _: &keys::Last, w, cx| s.rows[Scheme::ALL.len() - 1].focus(w, cx)),
-            )
+            .on_action(cx.listener(|s, _: &keys::Last, w, cx| {
+                s.rows[Scheme::offered().len() - 1].focus(w, cx)
+            }))
     }
 }
 

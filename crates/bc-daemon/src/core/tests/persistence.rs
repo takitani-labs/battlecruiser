@@ -114,11 +114,12 @@ fn a_start_says_the_first_model_of_the_account() {
 }
 
 #[test]
-fn ultracode_stays_with_the_thread_and_its_project() {
+fn ultracode_and_the_mode_stay_with_the_thread_and_its_project() {
     let mut c = done();
     c.exit();
     let on = Config {
         ultracode: true,
+        mode: Some("auto".into()),
         ..config(A)
     };
     c.ok(Call::Configure {
@@ -129,7 +130,7 @@ fn ultracode_stays_with_the_thread_and_its_project() {
     let project = |c: &Core| db::projects(&c.db, None).unwrap()[0].config.clone();
     assert_eq!(project(&c), Some(on.clone()));
     let out = c.call_as(1, send(2, A));
-    assert!(launches(&out)[0].config.ultracode);
+    assert_eq!(launches(&out)[0].config, on);
     // Also in a new thread, from its first message on.
     c.ok(Call::Start {
         project: P,
@@ -841,4 +842,35 @@ fn a_thread_of_version_two_goes_on() {
         let out = c.call_as(1, send);
         assert_eq!(launches(&out)[0].resume.as_deref(), resume);
     }
+}
+
+#[test]
+fn a_threads_reported_mode_does_not_change_what_its_account_requests() {
+    let mut c = done();
+    let mut found = account("one");
+    let full = Mode {
+        name: "bypass permissions".into(),
+        full: true,
+    };
+    found.mode = Some(full.clone());
+    found.modes.push(ModeChoice {
+        id: "auto".into(),
+        name: "auto".into(),
+        does: "asks".into(),
+    });
+    c.apply(Input::Accounts(vec![found, account("two")]));
+    let actual = Mode {
+        name: "auto".into(),
+        full: false,
+    };
+    c.ev(Event::Mode(full.clone()));
+    assert_eq!(c.current().live.mode, None);
+    c.ev(Event::Mode(actual.clone()));
+    assert_eq!(c.current().live.mode, Some(actual.clone()));
+    c.ev(Event::Mode(full.clone()));
+    assert_eq!(c.current().live.mode, None);
+    c.ev(Event::Mode(actual));
+    assert_eq!(db::account(&c.db, A).unwrap().unwrap().mode, Some(full));
+    c.ok(configure(B));
+    assert_eq!(c.current().live.mode, None);
 }

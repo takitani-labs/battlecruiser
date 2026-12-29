@@ -394,6 +394,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
         assert_eq!(super::text(&w.ended()), "pong");
         home.write(&format!("{SECOND}/fixture"), fixture);
         let config = Config {
+            mode: None,
             account: AccountId(2),
             model: Some("opus".into()),
             effort: Some("high".into()),

@@ -42,6 +42,7 @@ const STEP: Duration = Duration::from_millis(1100);
 
 pub(super) fn config(account: i64) -> Config {
     Config {
+        mode: None,
         account: AccountId(account),
         model: Some("opus".into()),
         effort: Some("high".into()),
@@ -70,6 +71,7 @@ fn thread(id: ThreadId) -> Thread {
 
 pub(super) fn shell() -> Shell {
     let account = |id, name: &str| Account {
+        modes: vec![],
         id: AccountId(id),
         name: name.into(),
         home: String::new(),

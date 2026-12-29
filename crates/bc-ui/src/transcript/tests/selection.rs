@@ -299,10 +299,10 @@ fn horizontal_scroll_reaches_the_end_and_clamps_after_resize_and_replacement(
         ..Default::default()
     });
     let offset = |cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.horizontal[&key]);
-    assert_eq!(offset(cx), px(243. * 7.2 - 428.));
+    assert_eq!(offset(cx), px(243. * crate::theme::code_advance() - 428.));
     cx.simulate_resize(size(px(900.), px(400.)));
     cx.run_until_parked();
-    assert_eq!(offset(cx), px(243. * 7.2 - 720.));
+    assert_eq!(offset(cx), px(243. * crate::theme::code_advance() - 720.));
     t.page.items[0].parts[0] = part(Format::Output, "ok");
     f.reset(t, cx);
     f.body(0, "ok", cx);
@@ -703,4 +703,28 @@ fn numbers_stay_out_of_the_code_and_its_selection(cx: &mut TestAppContext) {
         cx.read_from_clipboard().unwrap().text().unwrap(),
         "fn main() {\n    hello();\n}\n"
     );
+}
+
+#[gpui::test]
+fn full_width_shows_the_end_of_a_code_line_that_fits(cx: &mut TestAppContext) {
+    let line = format!("{}TAIL", "x".repeat(136));
+    let (f, cx) = setup(cx, ended(&format!("```\n{line}\n```")));
+    cx.update(|_, cx| cx.set_global(crate::theme::Width::Full));
+    cx.simulate_resize(size(px(2100.), px(550.)));
+    cx.run_until_parked();
+    let key = Key::Answer(ITEM, 0);
+    let at = f.view.read_with(cx, |v, _| v.frame.position(key, 4));
+    cx.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(-5000.), px(0.))),
+        ..Default::default()
+    });
+    f.view.read_with(cx, |v, _| {
+        assert_eq!(v.horizontal.get(&key).copied().unwrap_or_default(), px(0.));
+        assert!(v.frame.line(key, 126).is_some());
+        assert!(
+            v.frame.line(key, 137).is_some(),
+            "The end of a 140-column line cannot be seen or reached by scrolling"
+        );
+    });
 }

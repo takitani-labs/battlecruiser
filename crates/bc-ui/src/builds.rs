@@ -2,13 +2,13 @@
 
 #[cfg(target_os = "linux")]
 #[path = "builds/linux.rs"]
-mod news;
+pub(crate) mod news;
 #[cfg(target_os = "macos")]
 #[path = "builds/macos.rs"]
-mod news;
+pub(crate) mod news;
 #[cfg(windows)]
 #[path = "builds/windows.rs"]
-mod news;
+pub(crate) mod news;
 
 use crate::link;
 use bc_proto::home;

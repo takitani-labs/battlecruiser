@@ -54,12 +54,16 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 16 | Learned quick replies and next-prompt suggestions in the window and on the phone, each with its own switch | I can send a frequent reply in one click, edit it first, or accept a suggested follow-up into an empty draft |
 | 17 | The same app on Windows 11, built from source | I can do on Windows what I do on a Mac, with a terminal that runs PowerShell |
 | 18 | Two independent layout choices for threads, stacks by project in the sidebar and tabs above the conversation, with pictures on first use and in Settings | I can keep a project's threads together, fold the ones I am not looking at and return to the last thread I read in each project |
-| 19 | A menu of the agent's commands and skills when a message begins with `/`, the ones used often and lately first. Claude Code only for now | I type `/`, see every skill that I have in the terminal in the same order, and pick one with the keyboard or the mouse |
+| 19 | A conversation width in Settings: Standard, Wide or Full | On a wide screen I can read and write across all the room beside the sidebar |
+| 20 | The text font, the code font and the text size in Settings | I can read and write in the fonts and the size that suit me |
+| 21 | The theme of an Omarchy desktop as a theme of the window | When I switch the theme of the desktop, the open window changes with it |
+| 22 | My messages as bubbles or across the full width, in Settings | I can read what I wrote from the left edge, like the rest of the conversation |
+| 23 | A menu of the agent's commands and skills when a message begins with `/`, the ones used often and lately first. Claude Code only for now | I type `/`, see every skill that I have in the terminal in the same order, and pick one with the keyboard or the mouse |
 
 ## Rules for every milestone
 
 - No list is ever truncated silently. Long lists are virtualized and searchable over the full set.
-- Full access is the default permission mode. The composer shows the mode in the words of the agent's vendor, and says so when the agent did not take full access. Approval UI stays minimal.
+- Full access is the default permission mode. The composer shows the mode in the words of the agent's vendor, and says so when the agent did not take full access. For Claude the person can choose another mode for a thread there. A switch to an agent without that mode says which one it runs in. Approval UI stays minimal.
 - An account is an engine plus a home directory. A thread keeps a session for each engine. When you switch agents, the next message carries the recent conversation the new agent missed.
 - The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
 - The agent's own command signs in to an account. Where that happens in the browser, the daemon runs it when the person asks. Battlecruiser never handles a credential.
@@ -101,9 +105,10 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 ## Decisions
 
 - GPUI comes from the Zed revision that the `takitani-labs/gpui-component` fork uses. Fallback: the `gpui-pre` crate, as monocode does.
-- The window follows the desktop by default. Settings can pin Light, Dark, Dracula, Monokai or Nord in the window's view file. The last desktop appearance stays separate so switching back to System takes effect at once. Each palette covers the conversation, code, changes and the terminal. Failures and deletions keep their own colour. The phone follows its own device.
+- The window follows the desktop by default. Settings can pin Light, Dark, Dracula, Monokai or Nord in the window's view file. The last desktop appearance stays separate so switching back to System takes effect at once. On an Omarchy desktop it can also follow the theme there, which the window reads from `colors.toml` in Omarchy's state folder. Omarchy promises neither that place nor that its colours read well together. So the window moves a colour until it can be read, uses its own where a theme has only greys, and falls back to the desktop's mode without the file. The terminal keeps the theme's hues. Each palette covers the conversation, code, changes and the terminal. Failures and deletions keep their own colour. The phone follows its own device.
 - A wait for the daemon has a spinner beside its words, because still text looks like a window that hangs. It turns twelve steps a second and is the only thing that moves without news. It is gone with the wait and stands still without a connection, so an idle window still paints nothing. What an agent does has no spinner: that can take hours.
 - The window has a small reader of code of its own. A grammar for each language would cost memory, space in the build and time at startup. A wrong colour in a rare case costs nothing.
+- The text font is for the whole window and the code font also for the terminal. The size is for what is read and written: the conversation, the composer, code, changes and the terminal. The sidebar and the controls keep theirs, because their rows have fixed heights. The window keeps the three in its view file, and a font that is no longer installed gives way to the default.
 - Persistence is SQLite through `rusqlite`.
 - When the agent changes, the daemon sends up to 32 KiB of recent conversation text in a separate block before the next prompt. It reads the thread in SQLite back to the last prompt that engine read or the last conversation reset. Only the person's messages and the main agents' replies go along. The window says what the next account will receive, and the transcript and prompt history keep the original prompt.
 - The composer can set a default model for each account and a default effort for each of its models. Battlecruiser keeps these choices in SQLite, leaves the agent's files alone and applies them at session start only where the thread has no choice of its own.

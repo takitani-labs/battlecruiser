@@ -8,8 +8,9 @@ use super::starts::Starts;
 use super::translation::TranslationSettings;
 use super::*;
 use crate::features::{About, about};
+use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::CallFailed;
-use crate::theme::{CONTROL, GUTTER, Scheme};
+use crate::theme::{self, CONTROL, Fonts, GUTTER, Messages, Scheme, Width};
 use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{
@@ -45,6 +46,38 @@ const LAYOUT: [About; 2] = [
     },
 ];
 
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Text,
+    Code,
+}
+
+impl Use {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Text => "Text font",
+            Self::Code => "Code font",
+        }
+    }
+
+    fn own(self) -> &'static str {
+        match self {
+            Self::Text => theme::UI_FONT,
+            Self::Code => theme::MONO_FONT,
+        }
+    }
+
+    fn of(self, fonts: &mut Fonts) -> &mut Option<SharedString> {
+        match self {
+            Self::Text => &mut fonts.text,
+            Self::Code => &mut fonts.code,
+        }
+    }
+}
+
+/// `None` is our own.
+type FontPicker = Picker<Option<SharedString>>;
+
 struct Examples {
     dark: bool,
     pictures: [Option<Arc<RenderImage>>; 2],
@@ -68,6 +101,8 @@ pub(super) struct Settings {
     question: Option<(Feature, SharedString)>,
     focused: Option<usize>,
     examples: Option<Examples>,
+    /// Stands in place of the layout while somebody chooses a font.
+    picker: Option<(Entity<FontPicker>, Subscription)>,
 }
 
 impl Shell {
@@ -163,6 +198,7 @@ impl Settings {
             question: None,
             focused: None,
             examples: None,
+            picker: None,
         }
     }
 
@@ -236,7 +272,9 @@ impl Settings {
             }
             Section::Layout => self.rows[0].focus(window, cx),
             Section::Themes => {
-                let at = Scheme::ALL.iter().position(|&s| s == cx.palette().scheme);
+                let at = Scheme::offered()
+                    .iter()
+                    .position(|&s| s == cx.palette().scheme);
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
@@ -279,6 +317,7 @@ impl Settings {
             self.question = None;
         }
         self.section = section;
+        self.picker = None;
         self.focused = None;
         self.focus(window, cx);
         cx.notify();
@@ -365,6 +404,173 @@ impl Settings {
             });
         }));
         cx.notify();
+    }
+
+    fn choose_width(&mut self, width: Width, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.shell.update(cx, |s, cx| {
+            s.threads.update(cx, |list, _| {
+                Arc::make_mut(&mut list.layout).width = width;
+            });
+            cx.set_global(width);
+            s.save_view_now(window, cx);
+        });
+        // The conversation behind it is drawn from a cache.
+        cx.refresh_windows();
+    }
+
+    fn widths(&self, now: Width, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let choices = Width::ALL.map(|width| {
+            let name = width.name();
+            button(name, name, Look::Secondary, cx)
+                .debug_selector(|| format!("width {name} {}", width == now))
+                .when(width == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| s.choose_width(width, w, cx)))
+        });
+        let about = "Full uses all the room beside the sidebar.";
+        Self::option("Conversation width", about, div().children(choices), cx)
+    }
+
+    fn choose_messages(&mut self, how: Messages, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.shell.update(cx, |s, cx| {
+            s.threads.update(cx, |list, _| {
+                Arc::make_mut(&mut list.layout).messages = how;
+            });
+            cx.set_global(how);
+            s.save_view_now(window, cx);
+        });
+        cx.refresh_windows();
+    }
+
+    fn messages(&self, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let now = Messages::now(cx);
+        let choices = Messages::ALL.map(|how| {
+            let name = how.name();
+            button(name, name, Look::Secondary, cx)
+                .debug_selector(|| format!("messages {name} {}", how == now))
+                .when(how == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| s.choose_messages(how, w, cx)))
+        });
+        let about = "Full width fills the row and starts at the left.";
+        Self::option("Your messages", about, div().children(choices), cx)
+    }
+
+    fn fonts(&self, cx: &App) -> Fonts {
+        let shell = self.shell.upgrade();
+        shell.map_or_else(Fonts::default, |s| {
+            s.read(cx).threads.read(cx).layout.fonts.clone()
+        })
+    }
+
+    fn set_fonts(&mut self, mut fonts: Fonts, window: &mut Window, cx: &mut Context<Self>) {
+        theme::set_fonts(&mut fonts, cx);
+        let _ = self.shell.update(cx, |s, cx| {
+            s.threads.update(cx, |list, _| {
+                Arc::make_mut(&mut list.layout).fonts = fonts;
+            });
+            s.save_view_now(window, cx);
+        });
+        cx.refresh_windows();
+    }
+
+    fn pick_font(&mut self, of: Use, window: &mut Window, cx: &mut Context<Self>) {
+        let now = of.of(&mut self.fonts(cx)).clone();
+        let choice = |value: Option<SharedString>| Choice {
+            symbol: Symbol::None,
+            label: value.clone().unwrap_or(of.own().into()),
+            detail: if value.is_none() { "Default" } else { "" }.into(),
+            note: SharedString::default(),
+            action: None,
+            current: value == now,
+            off: false,
+            value,
+        };
+        // Those with a dot are names that only GPUI knows.
+        let others = cx.text_system().all_font_names().into_iter();
+        let others = others.filter(|name| !name.starts_with('.') && name != of.own());
+        let choices: Vec<_> = std::iter::once(None)
+            .chain(others.map(|name| Some(name.into())))
+            .map(choice)
+            .collect();
+        let at = choices.iter().position(|c| c.current).unwrap_or(0);
+        let picker = cx.new(|cx| Picker::new(of.name(), 608., choices, at, window, cx));
+        picker.update(cx, |picker, cx| picker.focus(window, cx));
+        let told = cx.subscribe_in(&picker, window, move |s, picker, event, w, cx| {
+            if let PickerEvent::Picked(name) = event {
+                if let (Use::Code, Some(name)) = (of, name)
+                    && !theme::is_even(name, cx)
+                {
+                    let why = format!("The letters of {name} are not all equally wide. Code needs a monospaced font.");
+                    return picker.update(cx, |picker, cx| picker.set_note(why, cx));
+                }
+                let mut fonts = s.fonts(cx);
+                *of.of(&mut fonts) = name.clone();
+                s.set_fonts(fonts, w, cx);
+            }
+            s.picker = None;
+            s.focus(w, cx);
+            cx.notify();
+        });
+        self.picker = Some((picker, told));
+        cx.notify();
+    }
+
+    fn option(name: &'static str, text: &'static str, control: Div, cx: &App) -> Div {
+        div()
+            .p(px(10.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(200.))
+                    .child(div().medium().child(name))
+                    .child(div().t12().text_color(cx.palette().text_2).child(text)),
+            )
+            .child(control.flex().items_center().gap(px(4.)))
+    }
+
+    fn font_rows(&self, cx: &Context<Self>) -> [Div; 3] {
+        let mut fonts = self.fonts(cx);
+        let font = |of: Use, text, fonts: &mut Fonts| {
+            let name = of.of(fonts).clone().unwrap_or(of.own().into());
+            let control = button(of.name(), name.clone(), Look::Secondary, cx)
+                .debug_selector(|| format!("{} {name}", of.name()))
+                .on_click(cx.listener(move |s, _, w, cx| s.pick_font(of, w, cx)));
+            Self::option(of.name(), text, div().child(control), cx)
+        };
+        let step = |up: bool, sign| {
+            let size = fonts.step(up);
+            button(sign, sign, Look::Secondary, cx)
+                .debug_selector(|| format!("text size {sign}"))
+                .when(size.is_none(), |d| d.text_color(cx.palette().text_3))
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    let mut fonts = s.fonts(cx);
+                    if let Some(size) = fonts.step(up) {
+                        fonts.size = size;
+                        s.set_fonts(fonts, w, cx);
+                    }
+                }))
+        };
+        let size = div()
+            .debug_selector(|| format!("text size {}", fonts.size))
+            .w(px(48.))
+            .text_center()
+            .figures()
+            .child(format!("{} px", fonts.size));
+        let size = div()
+            .child(step(false, "−"))
+            .child(size)
+            .child(step(true, "+"));
+        let about = "For the conversation, code, changes and the terminal.";
+        [
+            font(Use::Text, "For the whole window.", &mut fonts),
+            font(Use::Code, "Also for the terminal.", &mut fonts),
+            Self::option("Text size", about, size, cx),
+        ]
     }
 
     fn header(&self, first: bool, cx: &Context<Self>) -> Div {
@@ -516,9 +722,9 @@ impl Render for Settings {
             && let Some(at) = focused
         {
             let item = match self.section {
-                Section::Features => at + 1,
                 Section::Themes => at / themes::COLUMNS,
-                _ => at,
+                // Something stands above the rows, except when the layout is chosen for the first time.
+                _ => at + usize::from(!choosing),
             };
             self.scroll.scroll_to_item(item);
             // Before its first frame the list has no size, and it does not scroll.
@@ -533,15 +739,20 @@ impl Render for Settings {
         let p = cx.palette();
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
+            Section::Layout if let Some((picker, _)) = &self.picker => {
+                div().id("fonts").child(picker.clone())
+            }
             Section::Layout => {
                 let shell = self.shell.upgrade();
                 let layout = shell.as_ref().map(|s| &s.read(cx).threads.read(cx).layout);
                 let on = layout.map_or([false; 2], |l| [l.grouped, l.tabs]);
+                let width = layout.map_or(Width::default(), |l| l.width);
                 div().id("layout")
                     .debug_selector(|| "layout".into())
                     .key_context(context::FEATURES)
                     .track_scroll(&self.scroll)
                     .pr(px(GUTTER))
+                    .when(!choosing, |d| d.child(div().children(self.font_rows(cx)).child(self.widths(width, cx)).child(self.messages(cx))))
                     .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
             }
             Section::Themes => self.themes(cx),
@@ -595,7 +806,9 @@ impl Render for Settings {
                     .flex()
                     .flex_col()
                     .child(body.min_h_0().overflow_y_scroll())
-                    .when(switches, |d| d.vertical_scrollbar(&self.scroll)),
+                    .when(switches && self.picker.is_none(), |d| {
+                        d.vertical_scrollbar(&self.scroll)
+                    }),
             )
             .when(choosing, |d| {
                 d.child(

@@ -1,7 +1,7 @@
 use crate::code::Language;
-use crate::theme::{ADVANCE, GUTTER, LINE, MONO, MONO_FONT, Palette};
+use crate::theme::{GUTTER, Palette, code_advance, code_font, code_line, code_size};
 use crate::transcript::body::{Body, Content, Line, RETURN};
-use crate::transcript::{NUMBER, SIGN, colours, visible_line};
+use crate::transcript::{DIGITS, SIGN, colours, visible_line};
 use bc_proto::Format;
 use gpui::{
     App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, TextRun, Window, fill, font,
@@ -38,7 +38,7 @@ pub struct Row {
 fn run(len: usize, color: Hsla) -> TextRun {
     TextRun {
         len,
-        font: font(MONO_FONT),
+        font: font(code_font()),
         color,
         background_color: None,
         underline: None,
@@ -48,15 +48,15 @@ fn run(len: usize, color: Hsla) -> TextRun {
 
 fn shape(text: String, runs: &[TextRun], window: &Window) -> ShapedLine {
     let system = window.text_system();
-    system.shape_line(text.into(), px(MONO), runs, None)
+    system.shape_line(text.into(), px(code_size()), runs, None)
 }
 
 impl Row {
     pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let at = |x| point(bounds.left() + x, bounds.top());
-        let (left, height) = (TextAlign::Left, px(LINE));
+        let (left, height) = (TextAlign::Left, px(code_line()));
         window.paint_quad(fill(bounds, self.ground));
-        let sign = self.around - px((SIGN + ADVANCE) / 2.);
+        let sign = self.around - px((SIGN + code_advance()) / 2.);
         for (x, text) in [(px(0.), &self.numbers), (sign, &self.sign)] {
             let _ = text.paint(at(x), height, left, None, window, cx);
         }
@@ -94,7 +94,7 @@ impl Lines {
             Content::Markdown(_) => [None, None],
         });
         let digits = numbers.flatten().max().map_or(1, |n| n.to_string().len());
-        let digits = digits.max((NUMBER / ADVANCE).round() as usize);
+        let digits = digits.max(DIGITS);
         let only_ends = only_ends(&body);
         Self {
             body,
@@ -149,12 +149,12 @@ impl Lines {
 
     /// The width of the numbers and the sign.
     fn around(&self) -> Pixels {
-        px(2. * self.digits as f32 * ADVANCE + SIGN)
+        px(2. * self.digits as f32 * code_advance() + SIGN)
     }
 
     /// The width of the longest line.
     pub fn width(&self) -> Pixels {
-        self.around() + px(self.body.columns as f32 * ADVANCE + GUTTER)
+        self.around() + px(self.body.columns as f32 * code_advance() + GUTTER)
     }
 
     /// The text of a line that is scrolled aside.
@@ -169,8 +169,8 @@ impl Lines {
         let line = self.get(row)?;
         let sign = usize::from(line.sign.is_some());
         let text = line.text.get(sign..).unwrap_or_default();
-        let room = (window.viewport_size().width / px(ADVANCE)) as usize;
-        let (part, column) = visible_line(text, (left / px(ADVANCE)) as usize, room);
+        let room = (window.viewport_size().width / px(code_advance())) as usize;
+        let (part, column) = visible_line(text, (left / px(code_advance())) as usize, room);
         let part = sign + part.start..sign + part.end;
         let mut runs = Vec::new();
         crate::transcript::Text::line(line, p).paint(&part, selected, p, |piece, style, _| {
@@ -187,7 +187,7 @@ impl Lines {
         Some(Shown {
             text: shape(text, &runs, window),
             from: part.start,
-            x: self.around() + px(column as f32 * ADVANCE) - left,
+            x: self.around() + px(column as f32 * code_advance()) - left,
             marked: runs.iter().any(|run| run.background_color.is_some()),
         })
     }

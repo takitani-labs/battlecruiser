@@ -349,7 +349,10 @@ impl Run {
         self.keys.clear();
         self.hidden.clear();
         self.asks.clear();
-        if !self.live.asks.is_empty() || !self.background.is_empty() {
+        if self.live.mode.take().is_some()
+            || !self.live.asks.is_empty()
+            || !self.background.is_empty()
+        {
             self.live.asks.clear();
             self.background.clear();
             self.changed();
@@ -479,11 +482,19 @@ impl Run {
                 }
             }
             Event::Mode(mode) => {
-                if let Some(mut account) = db::account(&c.db, self.row.config.account)?
-                    && account.mode.as_ref() != Some(&mode)
-                {
-                    account.mode = Some(mode);
-                    c.update(account)?;
+                if let Some(mut account) = db::account(&c.db, self.row.config.account)? {
+                    if !account.modes.is_empty() || self.row.config.mode.is_some() {
+                        let reported = (self.row.config.mode.is_some()
+                            || account.mode.as_ref() != Some(&mode))
+                        .then_some(mode);
+                        if self.live.mode != reported {
+                            self.live.mode = reported;
+                            self.changed();
+                        }
+                    } else if account.mode.as_ref() != Some(&mode) {
+                        account.mode = Some(mode);
+                        c.update(account)?;
+                    }
                 }
             }
             Event::Session(session) => {

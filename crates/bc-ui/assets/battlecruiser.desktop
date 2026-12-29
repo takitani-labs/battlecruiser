@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Battlecruiser
+Comment=Work with coding agents
+Exec=battlecruiser
+Icon=battlecruiser
+Terminal=false
+Categories=Development;
+StartupWMClass=battlecruiser

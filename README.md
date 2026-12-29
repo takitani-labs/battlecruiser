@@ -8,19 +8,19 @@ Battlecruiser is a native app for Linux, the Mac and Windows, for working with c
 
 You need Linux with Wayland and a Vulkan driver, a Mac with macOS 15 or later, or Windows 11, and at least one of the agents installed and signed in.
 
-1. Install what the build needs. On Ubuntu:
+On Linux, one script does steps 1 to 3 and puts Battlecruiser in the application menu:
 
-   ```sh
-   sudo apt install build-essential curl git pkg-config libfontconfig-dev libxkbcommon-x11-dev
-   ```
+```sh
+git clone https://github.com/takitani-labs/battlecruiser.git
+cd battlecruiser
+./install.sh
+```
 
-   On Arch Linux:
+It installs the packages that are missing with `sudo` on Arch, Debian, Ubuntu and their relatives, and Rust if there is no `rustup`. On other distributions it names what the build needs. The script puts both programs in `$CARGO_HOME/bin` (normally `~/.cargo/bin`). Set `CARGO_INSTALL_ROOT` to use another directory instead of `$CARGO_HOME`. Go on with step 4.
 
-   ```sh
-   sudo pacman -S --needed base-devel curl git fontconfig libxkbcommon-x11
-   ```
+On a Mac or Windows:
 
-   On a Mac, Apple's command line tools. Xcode is not needed:
+1. Install what the build needs. On a Mac, Apple's command line tools. Xcode is not needed:
 
    ```sh
    xcode-select --install
@@ -64,17 +64,17 @@ The window asks for the rest:
 3. If you have no projects, add one. A project is any folder. Enter goes into a folder and adds a repository. Ctrl+Enter adds the folder that you are in.
 4. Write what you want done and press Enter.
 
-Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. A shield is there instead when the agent did not take full access. Start with a folder that is under version control.
+Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. For Claude, click it to choose another mode, such as "auto", which blocks or asks about what looks risky. The choice stays with the thread and is what the next thread in the project starts with. A shield is there instead when the agent has no full access. Start with a folder that is under version control.
 
 Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys. On a Mac, press Command where this page says Ctrl.
 
-To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
+To update, run `./install.sh` again, which also pulls. On a Mac or Windows, run `git pull` and the two `cargo install` commands. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
 
 ## What it does
 
 A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket, also on Windows.
 
-The window follows the desktop by default. Press `Ctrl+,` and open Themes to choose Light, Dark, Dracula, Monokai or Nord. Click a preview or use the arrow keys and press Enter or Space. The window remembers your choice for conversations, code, changes and the terminal. Choose System to follow the desktop again. The phone follows its own device.
+The window follows the desktop by default. Press `Ctrl+,` and open Themes to choose Light, Dark, Dracula, Monokai or Nord. Click a preview or use the arrow keys and press Enter or Space. The window remembers your choice for conversations, code, changes and the terminal. Choose System to follow the desktop again. On an Omarchy desktop there is one more, Omarchy, which takes the colours of its theme and changes with it. The phone follows its own device.
 
 Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. An HTML file opens in the browser, which runs its scripts. Turn off "HTML in the browser" in Settings to see its source in the File tab instead, or right-click a link to see it once. A link with a line, like `page.html:12`, always shows the source. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
 
@@ -109,6 +109,10 @@ After you first choose accounts, the window shows a picture of each layout optio
 **Group by project** puts each project's open threads under its name. Projects stay in name order. Within a project, threads that need you come first. Click a heading or press Enter on it to fold or unfold its stack. Right-click to start a thread there or fold or unfold all stacks.
 
 **Tabs** shows the current project's threads above the conversation in the order you started them. Scroll with the wheel and use + to start another thread there. With grouping off, the sidebar lists projects. Picking one returns to its last thread, or the first open one if that thread closed.
+
+**Conversation width**, also in Layout, sets how wide the messages and the composer can get: Standard (760 pixels), Wide (1100) or Full, which uses all the room beside the sidebar. **Your messages** below it shows them as bubbles on the right or across the full width of the conversation, with the text on the left.
+
+**Text font**, **Code font** and **Text size** are in Layout too. The text font is for the whole window. The code font has to be monospaced and is also the one of the terminal. The size, from 11 to 22 pixels, changes the conversation, the composer, code, changes and the terminal. The sidebar and the buttons keep their size.
 
 Ctrl+Tab and Ctrl+Shift+Tab move through tabs when they are on, otherwise through visible threads. Ctrl+1 to Ctrl+9 open rows by number, skipping headings. Ctrl+J still finds threads in folded stacks. Ctrl+K searches all projects and includes closed threads. Clear the filter to return to your layout. The next window remembers the switches, folded stacks and last thread in each project.
 

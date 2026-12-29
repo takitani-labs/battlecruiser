@@ -4,7 +4,7 @@ use crate::panel::changes::Changes;
 use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
-use crate::theme::{HEIGHT, SIDEBAR, UI_FONT};
+use crate::theme::{HEIGHT, SIDEBAR, text_font};
 use crate::transcript::{Named, Wish};
 use crate::widgets::beside_menu;
 use bc_proto::{Call, FileKind, ItemId, Reply};
@@ -28,7 +28,7 @@ const INSET: f32 = 4.;
 const LABEL_GAP: f32 = 6.;
 
 fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window) -> Pixels {
-    let mut font = font(UI_FONT);
+    let mut font = font(text_font());
     font.weight = weight;
     if size == 12. && weight == FontWeight::MEDIUM {
         font.features = FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));

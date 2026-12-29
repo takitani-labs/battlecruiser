@@ -76,6 +76,7 @@ mod tests {
 
     fn account(agent: &str, name: &str) -> Account {
         Account {
+            modes: vec![],
             id: AccountId(1),
             engine: agent.to_lowercase(),
             agent: agent.into(),

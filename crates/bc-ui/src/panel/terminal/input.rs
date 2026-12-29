@@ -4,7 +4,7 @@ use super::select::{Selection, Touch, Unit, text};
 use super::{State, Terminal};
 use crate::clipboard;
 use crate::keys::{self, CopyText, EndShell, PasteText, context, in_part};
-use crate::theme::LINE;
+use crate::theme::code_line;
 use crate::widgets::open_menu;
 use bc_proto::MAX_CALL_BYTES;
 use bc_proto::terminal::{Call, Input, Key, Mods};
@@ -210,7 +210,8 @@ impl Terminal {
         let cell = self.cell(event.position).filter(|_| self.is_live());
         let mouse = self.screen.frame.mouse && cell.is_some();
         let each = if mouse { TURN } else { 1. };
-        let turned = self.wheel + f32::from(event.delta.pixel_delta(px(LINE)).y) / LINE;
+        let turned =
+            self.wheel + f32::from(event.delta.pixel_delta(px(code_line())).y) / code_line();
         let lines = (turned / each).trunc();
         self.wheel = turned - lines * each;
         if lines == 0. {
@@ -236,7 +237,7 @@ impl Terminal {
         let cells = self.cells?;
         let place = self.place.get();
         let from = at - cells.origin;
-        let row = (f32::from(from.y) / LINE).floor() as i64;
+        let row = (f32::from(from.y) / code_line()).floor() as i64;
         let last = i64::from(cells.size.rows) - 1;
         let line = (place.lines().start).saturating_add(row.clamp(0, last) as u64);
         let line = line.min(place.bottom.saturating_sub(1));
