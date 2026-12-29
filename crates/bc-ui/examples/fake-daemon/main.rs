@@ -443,6 +443,7 @@ impl World {
                     "This account is not in use. Choose it under Accounts first.",
                 ))
             }
+            Call::StartFor { .. } => Err(error(ErrorCode::Denied, "No agent runs here.")),
             Call::Open { thread } => match self.transcripts.get(&thread) {
                 None => Err(not_found("thread")),
                 Some(all) => {

@@ -7,6 +7,7 @@ macro_rules! log {
 }
 
 mod agent;
+mod agents;
 mod brief;
 mod browser;
 mod core;
@@ -75,13 +76,14 @@ pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<
             );
             upgrades(&dir.join(DATABASE))
         }
+        [cmd, args @ ..] if cmd == "agents" => agents::main(&path, args),
         // These two are for a daemon that makes way for this one.
         [cmd] if cmd == "rehearse" => handover::rehearse(&dir, &engines),
         [cmd, file] if cmd == "take-over" => {
             let taken = HandOver::receive(&file.to_string_lossy())?;
             serve(&dir, &path, engines, phones, Some(taken))
         }
-        _ => bail!("Usage: battlecruiserd serve | stop [--if-idle] | upgrades"),
+        _ => bail!("Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents"),
     }
 }
 

@@ -1,0 +1,122 @@
+use crate::support::*;
+use bc_proto::*;
+use serde_json::{Value, json};
+use std::fs;
+use std::process::Output;
+
+const FROM: &str = "(Sent by the agent of the thread \"m1\")";
+
+/// What the agent of `T` runs.
+fn agents(home: &Home, args: &[&str]) -> Output {
+    let mut cmd = home.program(DAEMON.as_ref());
+    cmd.env(home::THREAD_VAR, "1").arg("agents").args(args);
+    cmd.output().unwrap()
+}
+
+fn said(home: &Home, args: &[&str]) -> Value {
+    let out = agents(home, args);
+    assert!(out.status.success(), "{args:?}: {}", home.read("log"));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn an_agent_opens_another_in_its_worktree_and_reads_its_answer() {
+    let ask =
+        "\"$BATTLECRUISERD\" agents start --wait b look here > answer-new && mv answer-new answer";
+    let mut home = Home::new(&format!(
+        "in m1\nout begin\nout read\nrun {ask}\ngate answer\nout done\neof"
+    ));
+    crate::worktree::commit(&home);
+    home.write(
+        "b/script",
+        &format!(
+            "in look here\nin \nin {FROM}\nrun env > env-new && mv env-new env\ngate env\nout begin\nout read\nout text\nout One.\nout finish\nout done\neof"
+        ),
+    );
+    let mut w = home.start();
+    let project = w.project(&home);
+    let call = Call::Start {
+        request: RequestId::from_u128(1),
+        project,
+        config: config(1),
+        was: Prompt::default(),
+        prompt: "m1".into(),
+        worktree: true,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    w.ended();
+    let answer: Value = serde_json::from_str(&home.read("project--worktrees/m1/answer")).unwrap();
+    assert_eq!(answer["answer"], "One.");
+    assert_eq!(answer["state"], "idle");
+    assert_eq!(answer["outcome"], "completed");
+    assert_eq!(answer["account"], "b");
+    let env = home.read("project--worktrees/m1/env");
+    assert!(!env.contains("BATTLECRUISERD"), "{env}");
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    let [one, two] = shell.threads.as_slice() else {
+        panic!()
+    };
+    assert_eq!(one.worktree, two.worktree);
+    assert!(one.worktree.is_some());
+    home.stop(true);
+}
+
+#[test]
+fn messages_answers_and_refusals() {
+    let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
+    let turn = |n: u8, gate: &str| {
+        format!(
+            "in q{n}\nin \nin {FROM}\nout begin\nout read\n{gate}out text\nout a{n}\nout finish\nout done\n"
+        )
+    };
+    let script = format!("{}{}eof", turn(1, "gate go\n"), turn(2, ""));
+    home.write("b/script", &script);
+    let mut w = home.start();
+    w.start(&home);
+    w.ended();
+
+    let accounts = said(&home, &["accounts"]);
+    assert_eq!([&accounts[0]["name"], &accounts[1]["name"]], ["a", "b"]);
+    let started = said(&home, &["start", "B", "q1"]);
+    assert_eq!(started["state"], "working");
+    let id = started["thread"].to_string();
+    assert_eq!(said(&home, &["read", &id])["answer"], "");
+    assert_eq!(said(&home, &["list"]).as_array().unwrap().len(), 2);
+    home.gate("go");
+    assert_eq!(said(&home, &["wait", &id])["answer"], "a1");
+    assert_eq!(
+        said(&home, &["prompt", "--wait", &id, "q2"])["answer"],
+        "a2"
+    );
+    assert_eq!(said(&home, &["close", &id]), json!("done"));
+    assert_eq!(said(&home, &["list"]).as_array().unwrap().len(), 1);
+
+    let guide = agents(&home, &[]);
+    assert!(
+        String::from_utf8(guide.stdout)
+            .unwrap()
+            .contains("agents start")
+    );
+    for (args, why) in [
+        (&["start", "nobody", "q"][..], "There is no account nobody"),
+        (&["start", "b"], "There is no prompt"),
+        (&["prompt", "1", "q"], "That is your own thread"),
+        (&["wait", "77"], "There is no thread 77"),
+        (&["dance"], "Unknown command"),
+    ] {
+        fs::write(home.path("log"), "").unwrap();
+        assert!(!agents(&home, args).status.success());
+        let log = home.read("log");
+        assert!(log.contains(why), "{args:?}: {log}");
+    }
+    let off = Call::Switch {
+        feature: Feature::Agents,
+        on: false,
+        stop: false,
+    };
+    assert_eq!(w.call(off), Reply::Done);
+    assert!(!agents(&home, &["list"]).status.success());
+    home.stop(true);
+}

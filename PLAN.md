@@ -58,6 +58,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 20 | The text font, the code font and the text size in Settings | I can read and write in the fonts and the size that suit me |
 | 21 | The theme of an Omarchy desktop as a theme of the window | When I switch the theme of the desktop, the open window changes with it |
 | 22 | My messages as bubbles or across the full width, in Settings | I can read what I wrote from the left edge, like the rest of the conversation |
+| 24 | Agents that open threads with other agents, message them, wait for them and read their answers | A skill of mine can have Codex and Antigravity review what Claude wrote, and I see each of them work |
 
 ## Rules for every milestone
 
@@ -143,6 +144,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - The daemon ranks repeated short messages locally across projects, giving extra weight to the current project. Only a learned reply can be sent in one click. A suggested next prompt comes from the same tool-free request as the completed turn's title and highlight and always goes into the draft first.
 - The window checks for OS shortcut conflicts read-only in the background (Hyprland, Sway, GNOME, KDE, fcitx5 and IBus on Linux; `com.apple.symbolichotkeys.plist` on macOS; `RegisterHotKey` probes on Windows). It never edits OS configuration files; it lists only active conflicts for enabled features during first-use setup and in the Keys sheet (`Ctrl+/`).
 - Custom shortcut overrides are kept in `shortcuts.json` beside the database so they stay local to the machine's keyboard and OS. Rebinding checks both the OS detector and other Battlecruiser shortcuts before applying, updates GPUI's live keymap immediately, and can be reset per shortcut or all at once.
+- An agent opens other threads with `battlecruiserd agents`, a client of the same socket as the window, so nothing types into a terminal or reads a screen. The daemon gives the agent of each thread the path to it and the number of its thread. The new thread works in the same folder and worktree. It gets the permission mode of the first one, and is refused where its vendor has no such mode. It cannot open threads itself, so agents never multiply on their own. The person alone answers approvals and questions. Each message says which thread sent it.
 - The phone uses a web page that the daemon serves over Tailscale, with the HTTPS certificate that Tailscale gets for the machine's name. Without HTTPS a browser does not install a page, shows no notifications and gives it no microphone. There is no second native client.
 - Notifications go through the push service of the phone's browser, which is Google's for Chrome. There is no other way to wake a page. The daemon encrypts them for the phone, so the service learns when one comes and not what it says. Whoever is at the computer is not told on the phone: the window asks the compositor whether somebody touched the mouse or the keyboard in the last two minutes.
 - Code and docs are in English.

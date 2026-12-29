@@ -63,7 +63,7 @@ impl Core {
                     (start.project, cwd),
                     start.config,
                     (start.was, start.prompt),
-                    Some(&worktree),
+                    (Some(&worktree), None),
                 )?;
                 if self.stopping {
                     self.edit(id, |r, c| {

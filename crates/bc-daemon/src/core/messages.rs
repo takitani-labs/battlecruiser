@@ -108,6 +108,7 @@ impl Run {
                 first_model: account.models.into_iter().next().map(|m| m.id),
                 own_effort,
                 worktree,
+                opens: db::opens(&c.db, self.row.id)?,
             },
         ));
         self.send_waiting(c);

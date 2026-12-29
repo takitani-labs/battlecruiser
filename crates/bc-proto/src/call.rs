@@ -131,6 +131,15 @@ pub enum Call {
         /// In a new git worktree. Without one there is no thread, and the draft stays.
         worktree: bool,
     },
+    /// `Thread`: the agent of `by` opens one beside its own, in the same folder and worktree. `Denied` while
+    /// `Feature::Agents` is off, for a thread that was opened like this itself, and when the other agent could not be
+    /// held to the mode that the person chose for `by`. Not for a phone.
+    StartFor {
+        request: RequestId,
+        by: ThreadId,
+        config: Config,
+        prompt: Prompt,
+    },
     /// `Done` once the message is on disk. A thread that works takes it into the running turn.
     /// `account` is the one the person saw while writing: the daemon refuses any other.
     /// The draft goes if it is still `was`.

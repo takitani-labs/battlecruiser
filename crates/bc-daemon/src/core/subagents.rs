@@ -65,6 +65,7 @@ impl Core {
             // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
             Call::Start { .. }
+            | Call::StartFor { .. }
             | Call::Configure { .. }
             | Call::Rename { .. }
             | Call::CloseThread { .. }

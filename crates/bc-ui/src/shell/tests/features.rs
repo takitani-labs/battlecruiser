@@ -89,7 +89,8 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Translation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies | NextPrompt => {
+            Agents | HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies
+            | NextPrompt => {
                 continue;
             }
         };
@@ -175,7 +176,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(1800.)));
+    cx.simulate_resize(size(px(WIDE), px(1900.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -184,6 +185,10 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             Background => (
                 "feature Background",
                 ["Background false", "Background true"],
+            ),
+            Agents => (
+                "feature Agents open threads",
+                ["Agents open threads false", "Agents open threads true"],
             ),
             Terminal => ("feature Terminal", ["Terminal false", "Terminal true"]),
             Changes => ("feature Changes", ["Changes false", "Changes true"]),
