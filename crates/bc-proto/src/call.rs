@@ -448,6 +448,8 @@ pub struct Shell {
     /// Whether dictation and send auto-translate. Default (false) for a phone.
     #[serde(default)]
     pub translation: TranslationFlags,
+    /// Published versions, newest first. Empty for a phone.
+    pub releases: Vec<Release>,
     /// Whether to suggest projects from sessions. None until the first choice.
     pub search: Option<bool>,
     /// Whether a new thread starts in a worktree when its project has no choice of its own. It does until somebody says no.

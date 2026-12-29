@@ -192,14 +192,20 @@ impl Core {
                     }
                 }
                 let mut accounts = db::accounts(&self.db)?;
-                let (search, off, translation) = if self.is_phone(token.0) {
+                let (search, off, translation, releases) = if self.is_phone(token.0) {
                     accounts.iter_mut().for_each(for_phone);
-                    (None, self.off_for_phones()?, TranslationFlags::default())
+                    (
+                        None,
+                        self.off_for_phones()?,
+                        TranslationFlags::default(),
+                        vec![],
+                    )
                 } else {
                     (
                         db::search(&self.db)?,
                         db::off(&self.db)?,
                         db::translation(&self.db)?.flags(),
+                        self.releases.clone(),
                     )
                 };
                 let shell = Shell {
@@ -207,6 +213,7 @@ impl Core {
                     in_worktrees: db::in_worktrees(&self.db)?,
                     off,
                     translation,
+                    releases,
                     accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,

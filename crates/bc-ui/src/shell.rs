@@ -11,6 +11,7 @@ mod kept;
 mod panel;
 mod phone;
 mod pictures;
+mod releases;
 pub mod reload;
 mod scribes;
 mod sessions;
@@ -263,6 +264,7 @@ impl Shell {
         let layer = self.layer.as_ref().map(|layer| &layer.content);
         let feature = match layer {
             Some(dialog::Dialog::Phone(..)) => Feature::Phone,
+            Some(dialog::Dialog::Releases(_)) => Feature::Releases,
             Some(dialog::Dialog::BrowserTabs(..)) => Feature::BrowserTabs,
             Some(dialog::Dialog::Sessions(..)) => Feature::Continue,
             Some(dialog::Dialog::Settings(view, _)) => {
@@ -346,7 +348,10 @@ impl Shell {
 
     /// What is selected looks as if it would be copied, wherever the focus is.
     fn copy_selected(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.layer.is_some() {
+        if let Some(layer) = &self.layer {
+            if let dialog::Dialog::Releases(notice) = &layer.content {
+                notice.view.update(cx, |view, cx| view.copy_selected(cx));
+            }
             return;
         }
         let (here, covered) = (in_part(window, context::PANEL), self.covered(window));

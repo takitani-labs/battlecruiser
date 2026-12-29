@@ -124,6 +124,12 @@ pub const fn about(feature: Feature) -> About {
             key: "",
             text: "Suggests a follow-up after a turn using the thread's account. Press Tab to edit it or Esc to dismiss it.",
         },
+        Feature::Releases => About {
+            name: "New versions",
+            icon: "icons/arrow-up.svg",
+            key: "",
+            text: "Asks GitHub at the start and then once a day whether a newer version is out, and says so below the threads. GitHub sees your IP address and nothing else about you.",
+        },
         Feature::Highlights => About {
             name: "Session highlights",
             icon: "icons/gallery-vertical-end.svg",

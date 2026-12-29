@@ -109,6 +109,7 @@ pub(super) fn shell() -> Shell {
         in_worktrees: false,
         off: Default::default(),
         translation: Default::default(),
+        releases: vec![],
         accounts: vec![
             account(1, "client-max"),
             account(2, "team-max"),

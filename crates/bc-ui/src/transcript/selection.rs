@@ -308,7 +308,7 @@ impl Transcript {
         let i = text.spans.partition_point(|(r, _)| r.end <= at);
         let (range, style) = text.spans.get(i)?;
         let link = style.link.as_ref().filter(|_| range.contains(&at))?;
-        if matches!(link, Link::File(_)) && !self.store.read(cx).has(bc_proto::Feature::File) {
+        if !self.links(cx).allows(link) {
             return None;
         }
         let whole = touching(text, i, |s| s.link.as_ref() == Some(link));

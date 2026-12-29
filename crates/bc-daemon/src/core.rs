@@ -67,6 +67,7 @@ pub enum Input {
     Program(ThreadId, bool),
     Phone(phones::AtDoor),
     PushDead(PhoneId, Address),
+    Releases(Vec<Release>),
     Printed(Client, Printed),
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
@@ -177,6 +178,7 @@ pub enum Out {
     Terminal(bool),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
+    Releases(bool),
     Push(push::Delivery),
     Known(
         oneshot::Sender<Option<phones::Known>>,
@@ -242,6 +244,7 @@ pub struct Core {
     /// Calls that are over, each with the file whose end is on its way here.
     reading: HashMap<ItemId, String>,
     door: phones::Door,
+    releases: Vec<Release>,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -294,8 +297,12 @@ impl Core {
         db::recover(&mut db, now, &kept.threads())?;
         let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
         let (door, mut out) = phones::Door::new(&db)?;
-        if db::off(&db)?.contains(&Feature::Terminal) {
+        let off = db::off(&db)?;
+        if off.contains(&Feature::Terminal) {
             out.push(Out::Terminal(false));
+        }
+        if !off.contains(&Feature::Releases) {
+            out.push(Out::Releases(true));
         }
         let mut core = Self {
             db,
@@ -327,6 +334,7 @@ impl Core {
             held: HashMap::new(),
             reading: HashMap::new(),
             door,
+            releases: vec![],
         };
         core.restore(kept)?;
         core.keep_what_is_left(None)?;
@@ -460,6 +468,12 @@ impl Core {
             Input::Hello(id, _) => self.refuse(id),
             Input::Gone(id) => self.gone(id)?,
             Input::Phone(news) => self.at_door(news)?,
+            Input::Releases(list) => {
+                if self.releases != list && !db::off(&self.db)?.contains(&Feature::Releases) {
+                    self.releases = list;
+                    self.send(self.windows(), ServerMsg::Releases(self.releases.clone()));
+                }
+            }
             Input::PushDead(phone, address) => self.push_dead(phone, &address)?,
             Input::Past(session, news) => self.news(session, news)?,
             Input::Briefed {

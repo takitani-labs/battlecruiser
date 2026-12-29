@@ -47,6 +47,7 @@ fn compare(
                 .filter(|&f| !s.has(f))
                 .collect(),
             translation: s.translation(),
+            releases: s.releases().to_vec(),
             search: s.search(),
             in_worktrees: s.in_worktrees(),
             accounts: s.accounts().cloned().collect(),

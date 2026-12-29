@@ -13,6 +13,7 @@ mod moves;
 mod outside;
 mod phone;
 mod pictures;
+mod releases;
 mod support;
 mod terminal;
 mod window;

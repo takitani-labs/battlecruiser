@@ -2,6 +2,7 @@
 
 use crate::core::Input;
 use crate::core::push::Delivery;
+use crate::https;
 use crate::hub::Sender;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -9,25 +10,17 @@ use bc_proto::{Address, Millis, ThreadId};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::{Method, Request, StatusCode, Uri};
-use hyper_util::rt::TokioIo;
 use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use ring::{aead, agreement, hkdf};
-use rustls::RootCertStore;
-use rustls_pki_types::ServerName;
 use serde::Serialize;
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::net::TcpStream;
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
-use tokio_rustls::TlsConnector;
 
 /// Fixed record plaintext length (JSON + 0x02 delimiter + zero padding), so wire length hides content length.
 const PADDED: usize = 2560;
 const RECORD_SIZE: u32 = 4096;
-const CONNECT_WAIT: Duration = Duration::from_secs(5);
 const TRY_WAIT: Duration = Duration::from_secs(30);
 const RETRIES: [Duration; 3] = [
     Duration::from_secs(5),
@@ -144,14 +137,6 @@ fn audience(uri: &Uri) -> Option<String> {
     })
 }
 
-fn host_header(uri: &Uri) -> Option<String> {
-    let host = uri.host()?;
-    Some(match uri.port_u16() {
-        Some(port) if port != 443 => format!("{host}:{port}"),
-        _ => host.to_owned(),
-    })
-}
-
 fn vapid_authorization(pkcs8: &[u8], uri: &Uri, now_secs: u64) -> Option<String> {
     let aud = audience(uri)?;
     let rng = SystemRandom::new();
@@ -187,7 +172,7 @@ struct Prepared {
 
 fn prepare(delivery: &Delivery, now_secs: u64) -> Option<Prepared> {
     let uri: Uri = delivery.address.endpoint.parse().ok()?;
-    let host_header = host_header(&uri)?;
+    let host_header = https::host_header(&uri).ok()?;
     let payload = Payload {
         thread: delivery.thread,
         title: &delivery.title,
@@ -210,59 +195,12 @@ fn prepare(delivery: &Delivery, now_secs: u64) -> Option<Prepared> {
     })
 }
 
-struct AbortOnDrop(JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 async fn attempt(prepared: &Prepared) -> Option<StatusCode> {
     timeout(TRY_WAIT, post(prepared)).await.ok()?
 }
 
 async fn post(prepared: &Prepared) -> Option<StatusCode> {
-    let loaded = tokio::task::spawn_blocking(rustls_native_certs::load_native_certs)
-        .await
-        .ok()?;
-    let mut roots = RootCertStore::empty();
-    for cert in loaded.certs {
-        let _ = roots.add(cert);
-    }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
-        .ok()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
-
-    let raw_host = prepared.uri.host()?;
-    let host = raw_host.trim_start_matches('[').trim_end_matches(']');
-    let port = prepared.uri.port_u16().unwrap_or(443);
-    let addrs = tokio::net::lookup_host((host, port)).await.ok()?;
-    let mut tcp = None;
-    for addr in addrs {
-        if let Ok(Ok(stream)) = timeout(CONNECT_WAIT, TcpStream::connect(addr)).await {
-            tcp = Some(stream);
-            break;
-        }
-    }
-    let tcp = tcp?;
-    let server = ServerName::try_from(host.to_owned()).ok()?;
-    let tls = TlsConnector::from(Arc::new(config))
-        .connect(server, tcp)
-        .await
-        .ok()?;
-
-    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
-        .await
-        .ok()?;
-    let _driver = AbortOnDrop(tokio::spawn(async move {
-        let _ = conn.await;
-    }));
-
+    let (mut sender, _driver) = https::connect(&prepared.uri).await.ok()?;
     let path = prepared.uri.path_and_query().map_or("/", |pq| pq.as_str());
     let mut builder = Request::builder()
         .method(Method::POST)
