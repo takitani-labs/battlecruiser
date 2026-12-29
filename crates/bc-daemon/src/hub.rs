@@ -7,6 +7,7 @@ use crate::handover::{Fd, HandOver};
 use crate::output::Outputs;
 use crate::pictures::Pictures;
 use crate::socket::Peer;
+use crate::system::{self, Listener};
 use crate::terminal::{Left, Terminals};
 use crate::translation;
 use crate::worktree::Git;
@@ -18,15 +19,10 @@ use bc_proto::{
     PhoneId, Reply, ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
-use std::fs;
-use std::os::fd::AsFd as _;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::net::UnixListener;
 use tokio::runtime::Handle;
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -62,7 +58,7 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
     let mut out = vec![];
     for engine in engines.iter() {
         for found in engine.accounts(&person) {
-            let Ok(home) = found.home.into_os_string().into_string() else {
+            let Some(home) = bc_engine::system::whole_text(&found.home) else {
                 continue;
             };
             let key = (engine.name().to_owned(), home);
@@ -102,8 +98,7 @@ pub async fn serve(
     phones_at: phone::Place,
     taken: Option<HandOver>,
 ) -> Result<Option<Next>> {
-    let mut term = signal(SignalKind::terminate())?;
-    let mut int = signal(SignalKind::interrupt())?;
+    let asked = system::asked_to_end()?;
     let (tx, rx) = mpsc::channel(1024);
     let env: Env = std::env::vars_os().collect();
     let scratch = dir.join(SCRATCH);
@@ -156,15 +151,13 @@ pub async fn serve(
     let mut listens = None;
     if init.await.is_ok() {
         let listener = match listener {
-            // Who came in the meantime waits in there.
-            Some(listener) => UnixListener::from_std(listener.into()),
-            None => UnixListener::bind(path).and_then(|listener| {
-                fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-                Ok(listener)
-            }),
+            Some(listener) => Listener::take(listener),
+            None => Listener::bind(path),
         };
         let listener = listener.and_then(|listener| {
-            listens = Some(listener.as_fd().try_clone_to_owned()?);
+            if system::HANDS_OVER {
+                listens = Some(listener.copy()?);
+            }
             Ok(listener)
         });
         let listener = match listener {
@@ -177,10 +170,7 @@ pub async fn serve(
         };
         tokio::spawn(socket::accept(listener, tx.clone(), terminals));
         tokio::spawn(async move {
-            tokio::select! {
-                _ = term.recv() => {},
-                _ = int.recv() => {},
-            }
+            asked.await;
             let _ = tx.send(Input::Stop(None, false).into()).await;
         });
     }
@@ -643,6 +633,7 @@ impl Hub {
                     task.abort();
                 }
             }
+            Out::CheckBuild if !system::HANDS_OVER => {}
             Out::CheckBuild => {
                 let (path, build) = (self.exe.clone(), self.build.clone());
                 self.blocking(move || {

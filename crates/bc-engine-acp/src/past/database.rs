@@ -1,9 +1,9 @@
 use super::{Store, bytes};
+use bc_engine::system::OsStringExt as _;
 use bc_engine::{Listing, Past, database, millis};
 use rusqlite::{Connection, Row};
 use std::ffi::OsString;
 use std::io;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 fn workspace(json: &str) -> Option<PathBuf> {

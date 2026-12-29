@@ -291,8 +291,8 @@ impl Transcript {
         }
     }
 
-    /// On a Mac it does not.
-    #[cfg(target_os = "macos")]
+    /// Elsewhere it does not.
+    #[cfg(not(target_os = "linux"))]
     fn offer(&mut self, _: &mut Context<Self>) {}
 
     pub(super) fn link_at(&self, point: Point<Pixels>, cx: &App) -> Option<LinkHit> {

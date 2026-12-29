@@ -1,28 +1,32 @@
 //! What a paste takes from the clipboard, and a picture that goes there.
 //!
 //! GPUI asks for text first and never mentions the picture beside it, and it waits for the other program for as long as
-//! that likes. So the types are listed, and all of them are read, over a connection of our own. A Mac has nothing of
-//! this: there the system itself holds what was copied, and GPUI reads all of it.
+//! that likes. So the types are listed, and all of them are read, over a connection of our own. A Mac and Windows have
+//! nothing of this: there the system itself holds what was copied, and GPUI reads all of it.
 
-#![cfg_attr(target_os = "macos", allow(dead_code))]
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 #[cfg(target_os = "linux")]
 mod give;
 #[cfg(target_os = "linux")]
 mod offer;
 
+use crate::system;
 use bc_proto::MAX_PICTURES;
 use gpui::{App, ClipboardEntry, ClipboardItem, Global, Image, ImageFormat};
 #[cfg(target_os = "linux")]
 use offer::Offer;
+#[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+#[cfg(unix)]
 use rustix::io::retry_on_intr;
-use std::fs::File;
-use std::io::{self, PipeReader, Read as _};
-use std::os::unix::ffi::OsStringExt as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+#[cfg(unix)]
+use std::io::PipeReader;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 /// For all that is read while nothing can be drawn. A program answers within some milliseconds, unless the machine is busy.
 const SOON: Duration = Duration::from_secs(2);
@@ -45,6 +49,7 @@ pub(crate) enum Pasted {
 /// A picture that has yet to be read.
 pub(crate) enum Source {
     /// Another program writes into it.
+    #[cfg(unix)]
     Pipe(PipeReader),
     File(PathBuf),
     Bytes(Vec<u8>),
@@ -63,6 +68,7 @@ impl Source {
         let file = match self {
             Self::Bytes(bytes) => Ok(bytes),
             Self::File(path) => read(&path),
+            #[cfg(unix)]
             Self::Pipe(pipe) => drain(pipe, MAX_FILE, Instant::now() + LATER),
         };
         match file {
@@ -74,6 +80,7 @@ impl Source {
 }
 
 /// Waits until `end` for whoever writes.
+#[cfg(unix)]
 pub fn drain(mut pipe: PipeReader, max: usize, end: Instant) -> io::Result<Vec<u8>> {
     let mut bytes = vec![];
     let mut piece = vec![0; 64 * 1024];
@@ -106,11 +113,7 @@ fn why(what: &str, error: &io::Error) -> String {
 }
 
 fn read(path: &Path) -> io::Result<Vec<u8>> {
-    // Or opening a pipe waits for its other end.
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)?;
+    let file = system::open_plain(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -209,6 +212,7 @@ const TEXTS: [&str; 4] = [
 ];
 
 /// With `ask` a program starts to write what it holds of a type.
+#[cfg(unix)]
 fn pick(types: &[String], ask: impl Fn(&str) -> io::Result<PipeReader>) -> Pasted {
     let end = Instant::now() + SOON;
     let files = now(types, &[FILES], end, &ask).and_then(|list| pictures(&list.ok()?));
@@ -244,6 +248,7 @@ fn from_files(files: Vec<PathBuf>) -> Pasted {
     Pasted::Pictures(files.into_iter().map(Source::File).collect())
 }
 
+#[cfg(unix)]
 fn text_of(
     types: &[String],
     end: Instant,
@@ -253,6 +258,7 @@ fn text_of(
     Some(bytes.map(|bytes| String::from_utf8_lossy(&bytes).replace("\r\n", "\n")))
 }
 
+#[cfg(unix)]
 fn now(
     types: &[String],
     kinds: &[&str],
@@ -280,6 +286,7 @@ fn names_picture(text: &str, types: &[String]) -> bool {
 }
 
 /// The files of a list when all of them are pictures.
+#[cfg(unix)]
 fn pictures(list: &[u8]) -> Option<Vec<PathBuf>> {
     let files: Vec<_> = list
         .split(|b| matches!(b, b'\r' | b'\n'))
@@ -287,7 +294,7 @@ fn pictures(list: &[u8]) -> Option<Vec<PathBuf>> {
         .map(|line| {
             let path = line.strip_prefix(b"file://")?;
             let path = path.strip_prefix(b"localhost").unwrap_or(path);
-            let path = PathBuf::from(std::ffi::OsString::from_vec(unescape(path)));
+            let path = system::path(&unescape(path));
             is_picture(&path).then_some(path)
         })
         .collect::<Option<_>>()?;
@@ -321,4 +328,5 @@ fn unescape(path: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;

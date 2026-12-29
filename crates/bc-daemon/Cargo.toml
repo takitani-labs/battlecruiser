@@ -24,10 +24,8 @@ http-body-util.workspace = true
 httparse.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
-libc.workspace = true
 ring.workspace = true
 rusqlite.workspace = true
-rustix = { workspace = true, features = ["fs", "process", "pty", "termios"] }
 rustls = { workspace = true, features = ["tls12"] }
 rustls-native-certs.workspace = true
 rustls-pki-types.workspace = true
@@ -38,6 +36,22 @@ tempfile.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix = { workspace = true, features = ["fs", "process", "pty", "termios"] }
+
+[target.'cfg(windows)'.dependencies]
+socket2.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+] }
 
 [dev-dependencies]
 rcgen.workspace = true

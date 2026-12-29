@@ -2,6 +2,7 @@
 
 use crate::shortcuts::{Command, CustomShortcuts};
 use bc_proto::Feature;
+#[cfg(any(not(windows), test))]
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 

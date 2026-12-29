@@ -1,10 +1,10 @@
 use super::git::{Arg, Git};
 use super::make;
 use super::{Head, Worktree};
+use bc_engine::system::OsStrExt as _;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// What git keeps in its folder while something is half done, as a file or as a reference.

@@ -1,4 +1,4 @@
-use crate::format::{count, counted, short_path};
+use crate::format::{count, counted, has_drive, is_whole, short_path};
 use crate::rank;
 use crate::store::CallFailed;
 use bc_proto::{Entry, ErrorCode, Folder, Millis, Project, ProjectId, Recent};
@@ -15,7 +15,7 @@ pub(super) fn parent(dir: &str) -> &str {
 /// Beside the project that was added last.
 pub(super) fn start<'a>(projects: impl Iterator<Item = &'a Project>, home: &'a str) -> &'a str {
     projects
-        .filter(|p| p.path.starts_with('/'))
+        .filter(|p| is_whole(&p.path))
         .max_by_key(|p| p.id)
         .map_or(home, |p| parent(&p.path))
 }
@@ -24,15 +24,37 @@ pub(super) fn with_slash(dir: &str) -> String {
     format!("{}/", short_path(dir).trim_end_matches('/'))
 }
 
+/// What a person types, with the slashes that all paths have here.
+pub(super) fn typed(text: &str) -> String {
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into()
+    }
+}
+
+/// Without a slash at its end, unless it is the top.
+fn folder(path: &str) -> String {
+    let path = path.trim_end_matches('/');
+    let top = format!("{path}/");
+    if path.is_empty() || top.len() == 3 && has_drive(&top) {
+        top
+    } else {
+        path.into()
+    }
+}
+
 pub(super) fn resolve(text: &str, base: &str, home: &str) -> (String, String) {
     // A whole path that is pasted or typed behind the one in the field takes its place.
-    let again = text.rfind("//").max(text.rfind("/~/"));
+    let mut slashes = text.rmatch_indices('/').map(|(at, _)| at);
+    let drive = slashes.find(|at| has_drive(&text[at + 1..]));
+    let again = text.rfind("//").max(text.rfind("/~/")).max(drive);
     let text = &text[again.map_or(0, |i| i + 1)..];
     if text == "~" {
         return (home.to_owned(), String::new());
     }
     let (prefix, filter) = text.rsplit_once('/').unwrap_or(("", text));
-    let dir = if text.starts_with('/') {
+    let dir = if is_whole(text) {
         prefix.to_owned()
     } else if prefix == "~" {
         home.to_owned()
@@ -41,15 +63,7 @@ pub(super) fn resolve(text: &str, base: &str, home: &str) -> (String, String) {
     } else {
         format!("{}/{prefix}", base.trim_end_matches('/'))
     };
-    let dir = dir.trim_end_matches('/');
-    (
-        if dir.is_empty() {
-            "/".into()
-        } else {
-            dir.into()
-        },
-        filter.into(),
-    )
+    (folder(&dir), filter.into())
 }
 
 /// A folder that a word can find.
@@ -157,13 +171,8 @@ impl Listing {
         rows.sort_by(|a, b| rank::natural(&a.0, &b.0));
         let (names, entries): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         let hidden = entries.iter().filter(|e| e.name.starts_with('.')).count();
-        let path = folder.path.trim_end_matches('/');
         Self {
-            path: if path.is_empty() {
-                "/".into()
-            } else {
-                path.into()
-            },
+            path: self::folder(&folder.path),
             repo: folder.repo,
             entries,
             names,
@@ -204,6 +213,9 @@ impl Listing {
     }
 
     pub fn child(&self, e: &Entry) -> String {
+        if cfg!(windows) && self.path == "/" {
+            return format!("{}/", e.name);
+        }
         format!("{}/{}", self.path.trim_end_matches('/'), e.name)
     }
 

@@ -6,7 +6,7 @@ use crate::{
 };
 use bc_engine::{
     BriefSpec, Engine, Env, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
-    Telling, clean, entries, find_program, rows::Paths, sign_in, small_json, var,
+    Telling, clean, entries, find_program, rows::Paths, sign_in, small_json, system, var,
 };
 use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
@@ -42,7 +42,7 @@ impl Engine for Codex {
         homes.retain(|(_, home)| home.join("auth.json").is_file());
         let own = person.join(".codex");
         if let Some((_, default)) = homes.pop_if(|(_, home)| *home == own) {
-            let same = |home: &Path| home.canonicalize().ok() == default.canonicalize().ok();
+            let same = |home: &Path| system::real(home).ok() == system::real(&default).ok();
             if !homes.iter().any(|(_, home)| same(home)) {
                 homes.push(("default".into(), default));
             }
@@ -92,7 +92,7 @@ impl Engine for Codex {
             let person = var(env, "HOME").map(Path::new);
             let back = sign_in(
                 "CODEX_HOME",
-                &home,
+                Some(&home),
                 person,
                 &format!("codex unarchive {id}"),
             );
@@ -138,7 +138,7 @@ impl Engine for Codex {
             return homes.iter().find_map(|home| conversation(home, &id));
         }
         let folders = homes.iter().map(|home| home.join("sessions"));
-        let folders: Vec<_> = folders.flat_map(|folder| folder.canonicalize()).collect();
+        let folders: Vec<_> = folders.flat_map(|folder| system::real(&folder)).collect();
         let is_session = |path: &PathBuf| {
             let name = path.file_name().and_then(|name| name.to_str());
             name.is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
@@ -221,7 +221,7 @@ impl Engine for Codex {
 fn launch(home: PathBuf, cwd: PathBuf, env: Env) -> Result<(Launch, Paths, String), Failure> {
     let person = var(&env, "HOME").map(PathBuf::from);
     let program = find_program("codex", "BATTLECRUISER_CODEX", &[], &env)?;
-    let login = sign_in("CODEX_HOME", &home, person.as_deref(), "codex login");
+    let login = sign_in("CODEX_HOME", Some(&home), person.as_deref(), "codex login");
     // Codex takes keys and tokens from its variables, and those would pay instead of the account.
     let mut env = clean(env, &["CODEX_", "OPENAI_"]);
     env.push(("CODEX_HOME".into(), home.into_os_string()));

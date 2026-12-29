@@ -18,6 +18,7 @@ pub use line::frame;
 pub use output::{plain_output, without_end};
 pub use outside::{Program, Reader, entries, millis, small_json, written};
 pub use parallel::in_parallel;
+pub use system::sign_in;
 
 use bc_proto::{
     Answer, Ask, Content, Failure, Format, Look, Millis, Mode, Model, Original, Outcome, RequestId,

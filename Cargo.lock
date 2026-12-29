@@ -732,10 +732,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "socket2",
  "tempfile",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -774,6 +776,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -821,6 +824,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "socket2",
  "uuid",
 ]
 
@@ -832,6 +836,7 @@ dependencies = [
  "base64 0.22.1",
  "bc-proto",
  "chrono",
+ "embed-resource",
  "gpui",
  "gpui-component",
  "gpui-component-assets",
@@ -852,6 +857,7 @@ dependencies = [
  "unicode-width",
  "wayland-client",
  "wayland-protocols",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

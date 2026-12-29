@@ -20,13 +20,19 @@ pub(crate) struct Tasks {
 impl Tasks {
     pub fn new(env: &Env) -> Self {
         // On a Mac, Claude does not go by the folder that the system gives to each person.
-        let (set, folder) = match cfg!(target_os = "macos") {
-            true => (&[][..], "/private/tmp"),
-            false => (&["TMPDIR", "TMP", "TEMP"][..], "/tmp"),
+        let (set, folder) = if cfg!(target_os = "macos") {
+            (&[][..], "/private/tmp")
+        } else if cfg!(windows) {
+            (&["TEMP", "TMP"][..], "")
+        } else {
+            (&["TMPDIR", "TMP", "TEMP"][..], "/tmp")
         };
         let set = set.iter().find_map(|name| var(env, name));
         let folder = set.map_or_else(|| folder.into(), PathBuf::from);
-        let root = folder.join(format!("claude-{}", system::uid()));
+        let root = folder.join(match cfg!(windows) {
+            true => "claude".into(),
+            false => format!("claude-{}", system::uid()),
+        });
         Self {
             root: root.is_absolute().then_some(root),
             project: None,
@@ -79,7 +85,9 @@ mod tests {
     use serde_json::json;
 
     fn tasks(env: &[(&str, &str)], cwd: &str) -> Tasks {
-        let env = env.iter().map(|(k, v)| (k.into(), v.into())).collect();
+        let own = cfg!(windows).then_some(&("TEMP", r"C:\Temp"));
+        let env = own.into_iter().chain(env);
+        let env = env.map(|(k, v)| (k.into(), v.into())).collect();
         let mut tasks = Tasks::new(&env);
         tasks.works_in(cwd, None);
         tasks

@@ -6,11 +6,13 @@ mod keys;
 mod session;
 mod shell;
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;
 
 use crate::core::{Client, Input, Token, error};
 use crate::handover::{Fd, base64};
 use crate::hub::Sender;
+use crate::system::{DirBuilderExt as _, OpenOptionsExt as _};
 use bc_engine::Env;
 use bc_proto::terminal::{Call, Size, Update};
 use bc_proto::{CallError, ErrorCode, MAX_QUEUED, Reply, ServerMsg, ThreadId, encode};
@@ -21,7 +23,6 @@ use shell::Pty;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -300,9 +301,10 @@ impl Terminals {
         let mut inner = self.lock();
         for left in shells {
             let (thread, cwd) = (left.thread, left.cwd.clone());
-            let pty = Arc::new(left.pty.take().into());
+            let pty = shell::pty(left.pty.take());
             let begin = Begin::Taken(Box::new(left));
-            if let Err(error) = self.run(&mut inner, thread, &cwd, pty, begin) {
+            let run = pty.and_then(|pty| self.run(&mut inner, thread, &cwd, pty, begin));
+            if let Err(error) = run {
                 log!("Lost the shell of thread {}: {error}", thread.0);
             }
         }

@@ -1,6 +1,7 @@
 use super::*;
 use gpui::{ClipboardItem, Image, ImageFormat, TestAppContext};
 use std::fs;
+use std::fs::File;
 use std::io::Write as _;
 
 /// What a paste takes when a program holds these. Each is read only when it is asked for.

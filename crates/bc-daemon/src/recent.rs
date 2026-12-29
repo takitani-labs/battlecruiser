@@ -3,6 +3,7 @@
 
 use crate::core::Homes;
 use crate::system::mounts;
+use bc_engine::system::{real, whole_text};
 use bc_proto::{Millis, Recent};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -34,7 +35,7 @@ fn homes(chosen: &Homes, engine: &str, name: &str) -> HashSet<PathBuf> {
     chosen
         .iter()
         .filter(|(agent, _)| agent == engine)
-        .filter_map(|(_, home)| Path::new(home).join(name).canonicalize().ok())
+        .filter_map(|(_, home)| real(&Path::new(home).join(name)).ok())
         .collect()
 }
 
@@ -136,7 +137,7 @@ fn repository(dir: &Path, person: &Path) -> Option<PathBuf> {
     let main = || {
         let link = fs::read_to_string(root.join(".git")).ok()?;
         let own = root.join(link.strip_prefix("gitdir:")?.trim());
-        let own = own.canonicalize().ok()?;
+        let own = real(&own).ok()?;
         let git = own.parent().filter(|dir| dir.ends_with(".git/worktrees"))?;
         Some(git.parent()?.parent()?.to_owned())
     };
@@ -169,7 +170,7 @@ pub fn recent(person: &Path, chosen: &Homes) -> Vec<Recent> {
             continue;
         }
         // A folder that is gone still counts for the repository around it.
-        let mut around = dir.ancestors().map(Path::canonicalize);
+        let mut around = dir.ancestors().map(real);
         let there = around.next().and_then(Result::ok);
         let Some(left) = there.clone().or_else(|| around.find_map(Result::ok)) else {
             continue;
@@ -204,7 +205,7 @@ pub fn recent(person: &Path, chosen: &Homes) -> Vec<Recent> {
     let mut found: Vec<_> = repos
         .chain(plain)
         .filter_map(|(path, last, repo)| {
-            let path = path.into_os_string().into_string().ok()?;
+            let path = whole_text(&path)?;
             Some(Recent { path, last, repo })
         })
         .collect();

@@ -1,8 +1,8 @@
 //! Which phones may come in. What opens the door is given out once and never kept: here are only hashes.
 
 use super::*;
+use crate::system;
 use sha2::{Digest as _, Sha256};
-use std::io::Read as _;
 use std::net::IpAddr;
 use tokio::sync::oneshot;
 
@@ -80,10 +80,7 @@ pub fn hash_code(typed: &str) -> Hash {
 
 fn random() -> Result<Hash, CallError> {
     let mut bytes = [0; 32];
-    let source = std::fs::File::open("/dev/urandom");
-    source
-        .and_then(|mut file| file.read_exact(&mut bytes))
-        .map_err(|_| error(ErrorCode::Internal))?;
+    system::random(&mut bytes).map_err(|_| error(ErrorCode::Internal))?;
     Ok(bytes)
 }
 

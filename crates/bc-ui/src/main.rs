@@ -1,3 +1,6 @@
+// Or a console opens with the window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(target_os = "linux")]
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use bc_proto::home;
@@ -11,15 +14,14 @@ use bc_ui::shell::view::View;
 use bc_ui::shell::{Shell, reload};
 use bc_ui::shortcuts::CustomShortcuts;
 use bc_ui::store::Store;
-use bc_ui::{bench, bind_keys, theme};
+use bc_ui::{bench, bind_keys, system, theme};
 use gpui::{
     App, AppContext as _, QuitMode, TitlebarOptions, Window, WindowDecorations, WindowOptions, px,
     size,
 };
 use gpui_component::Root;
 use gpui_component::theme::{Theme, ThemeMode};
-use std::fs::{self, DirBuilder};
-use std::os::unix::fs::DirBuilderExt as _;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -38,6 +40,7 @@ fn main() -> ExitCode {
         libc::sigemptyset(&mut none);
         libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
     }
+    home::name_the_person();
     let Some(home) = home::home() else {
         eprintln!("battlecruiser: there is no home directory to work in");
         return ExitCode::FAILURE;
@@ -127,7 +130,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 fn follow_desktop(_saved: ThemeMode, path: PathBuf, window: &mut Window, cx: &mut App) {
     follow(window.appearance().into(), &path, window, cx);
 }
@@ -170,7 +173,7 @@ fn follow(mode: ThemeMode, path: &Path, window: &mut Window, cx: &mut App) {
         window.refresh();
     }
     if let Some(home) = path.parent() {
-        let _ = DirBuilder::new().recursive(true).mode(0o700).create(home);
+        let _ = system::own_folder(home);
     }
     let name = if mode.is_dark() { "dark" } else { "light" };
     if let Err(error) = fs::write(path, name) {

@@ -17,9 +17,9 @@ mod folders;
 mod handover;
 mod hub;
 mod output;
+#[cfg_attr(windows, path = "phone/windows.rs")]
 pub mod phone;
 mod pictures;
-mod process;
 mod recent;
 mod sessions;
 mod sign_in;
@@ -31,17 +31,16 @@ mod worktree;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use bc_engine::Engine;
+use bc_engine::system::OsStrExt as _;
 use bc_proto::{ClientMsg, encode, home};
 use handover::{Fd, HandOver};
 use serde::Deserialize;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use system::{DirBuilderExt as _, OpenOptionsExt as _};
 
 /// For files that nobody needs once the daemon is gone.
 const SCRATCH: &str = "scratch";
@@ -52,7 +51,8 @@ pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
 }
 
 pub fn main_with(engines: Vec<Box<dyn Engine>>, phones: phone::Place) -> Result<()> {
-    process::hear_signals()?;
+    system::hear_signals()?;
+    home::name_the_person();
     let dir = home::home().context("There is no home directory")?;
     let path = home::socket(&dir);
     ensure!(
@@ -95,8 +95,10 @@ fn lock(dir: &Path) -> Result<Option<File>> {
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
-    fs::set_permissions(dir, Permissions::from_mode(0o700))?;
+    system::set_mode(dir, 0o700)?;
     let file = File::options()
+        // Windows locks only what can be read.
+        .read(true)
         .append(true)
         .create(true)
         .mode(0o600)
@@ -210,7 +212,7 @@ enum Answer {
 fn stop(path: &Path, if_idle: bool) -> Result<()> {
     let start = Instant::now();
     let mut stream = loop {
-        match UnixStream::connect(path) {
+        match home::connect(path) {
             Ok(s) => break s,
             Err(e)
                 if matches!(
@@ -241,7 +243,8 @@ fn stop(path: &Path, if_idle: bool) -> Result<()> {
     input.by_ref().take(4096).read_line(&mut line)?;
     match serde_json::from_str(&line).ok() {
         Some(Answer::Stopping) => {
-            io::copy(&mut input, &mut io::sink())?;
+            // Its end is what we wait for, however the connection breaks.
+            let _ = io::copy(&mut input, &mut io::sink());
             Ok(())
         }
         Some(Answer::Refused { running }) => {

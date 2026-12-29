@@ -3,10 +3,10 @@ pub mod new;
 use super::Worktree;
 use super::git::{Arg, Git};
 use super::{make, remove};
+use bc_engine::system::{OsStrExt, OsStringExt};
 use bc_proto::{ChangeKind, Changed, ChangedFile, Changes, FilePath, Format, Part};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 /// Nobody looks into a file that is larger, except to see whether it is another one. `BIG` tells git.

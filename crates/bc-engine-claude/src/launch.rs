@@ -8,7 +8,7 @@ use crate::{
 };
 use bc_engine::{
     BriefSpec, Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
-    Telling, clean, find_program, rows::Paths, sign_in, var,
+    Telling, clean, find_program, rows::Paths, sign_in, system, var,
 };
 use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
@@ -112,10 +112,10 @@ impl Engine for Claude {
     }
 
     fn session_of(&self, program: &Program, homes: &[PathBuf]) -> Option<PathBuf> {
-        let home = self.outside(program)?.canonicalize().ok()?;
+        let home = system::real(&self.outside(program)?).ok()?;
         let home = homes
             .iter()
-            .find(|h| h.canonicalize().is_ok_and(|h| h == home));
+            .find(|h| system::real(h).is_ok_and(|h| h == home));
         past::open(home?, program.pid)
     }
 
@@ -139,11 +139,12 @@ impl Engine for Claude {
                 person: person.map(Path::to_owned),
             },
             Tasks::new(&spec.env),
-            if default {
-                "env -u CLAUDE_CONFIG_DIR claude auth login".into()
-            } else {
-                sign_in("CLAUDE_CONFIG_DIR", &spec.home, person, "claude auth login")
-            },
+            sign_in(
+                "CLAUDE_CONFIG_DIR",
+                (!default).then_some(spec.home.as_path()),
+                person,
+                "claude auth login",
+            ),
             settings(&spec.home).efforts(),
         );
 
@@ -228,11 +229,12 @@ impl Engine for Claude {
                 person: person.map(Path::to_owned),
             },
             Tasks::new(&spec.env),
-            if default {
-                "env -u CLAUDE_CONFIG_DIR claude auth login".into()
-            } else {
-                sign_in("CLAUDE_CONFIG_DIR", &spec.home, person, "claude auth login")
-            },
+            sign_in(
+                "CLAUDE_CONFIG_DIR",
+                (!default).then_some(spec.home.as_path()),
+                person,
+                "claude auth login",
+            ),
             HashMap::new(),
         );
         let args: Vec<OsString> = [

@@ -27,7 +27,7 @@ impl Store {
                 Self::Muse => home.join("../../.local/share/muse"),
                 _ => home.clone(),
             };
-            match path.canonicalize() {
+            match bc_engine::system::real(&path) {
                 Ok(folder) => stores.entry(folder).or_default().push(home.clone()),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => list.failed(&path, e),

@@ -8,11 +8,10 @@ mod tests;
 pub use follow::Outputs;
 pub use held::Left;
 
+use crate::system::open_plain;
 use bc_engine::{plain_output, rows, without_end};
-use rustix::fs::OFlags;
 use std::fs::{self, File};
 use std::io::{Read as _, Seek as _, SeekFrom};
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 /// The daemon keeps no more of any part, and reads no more of a file at once.
@@ -33,10 +32,7 @@ fn open(path: &Path) -> Option<File> {
     if !path.is_absolute() || !fs::symlink_metadata(path).ok()?.is_file() {
         return None;
     }
-    let flags = OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::NOCTTY;
-    let flags = flags.bits().cast_signed();
-    let file = File::options().read(true).custom_flags(flags).open(path);
-    let file = file.ok()?;
+    let file = open_plain(path, false).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
 

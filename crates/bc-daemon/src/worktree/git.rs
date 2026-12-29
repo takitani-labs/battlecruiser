@@ -2,15 +2,13 @@
 
 use crate::system;
 use bc_engine::rows::line;
+use bc_engine::system::OsStringExt as _;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Read};
-use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::process::CommandExt;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub type Arg<'a> = &'a dyn AsRef<OsStr>;
 
@@ -40,14 +38,6 @@ const ENV: [(&str, &str); 6] = [
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GIT_ASKPASS", ""),
     ("SSH_ASKPASS_REQUIRE", "never"),
-];
-
-/// The end of the daemon is a signal for its child alone, and what git started would go on and write files.
-const ALL_OF_GIT: [&str; 3] = [
-    "-c",
-    // Without `exec`, a function with the name of git that somebody exported runs instead of it.
-    "trap 'trap - TERM; kill 0' TERM; exec \"$@\" & wait $!",
-    "git",
 ];
 
 /// Between asking it to end, so that it can clean up, and killing it.
@@ -184,9 +174,7 @@ impl Git {
         read: &mut dyn FnMut(&[u8]),
     ) -> Result<(bool, String), String> {
         let (mut command, patience) = if writes {
-            let mut shell = Command::new("/bin/sh");
-            shell.args(ALL_OF_GIT).arg(&self.program);
-            (shell, self.work)
+            (system::whole(&self.program), self.work)
         } else {
             (Command::new(&self.program), self.look)
         };
@@ -199,24 +187,13 @@ impl Git {
             .envs(ENV)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
-        let daemon = std::process::id();
-        unsafe {
-            command.pre_exec(move || {
-                let _ = system::end_with_parent();
-                match std::os::unix::process::parent_id() == daemon {
-                    true => Ok(()),
-                    false => Err(io::Error::from_raw_os_error(libc::ESRCH)),
-                }
-            });
-        }
-        let child = command.spawn().map_err(|error| match error.kind() {
+            .stderr(Stdio::piped());
+        let started = system::start(&mut command).map_err(|error| match error.kind() {
             io::ErrorKind::NotFound if dir.is_dir() => "Git is not installed.".into(),
             _ => format!("Git could not be started: {error}."),
         })?;
-        match follow(child, patience, read) {
-            Ok(Some(ended)) => Ok(ended),
+        match system::follow(started, patience, GRACE, read) {
+            Ok(Some((ok, said))) => Ok((ok, why(&said))),
             Ok(None) => Err(format!(
                 "Git did not finish within {} seconds.",
                 patience.as_secs()
@@ -229,82 +206,6 @@ impl Git {
 fn one(mut line: Vec<u8>) -> OsString {
     line.pop_if(|end| *end == b'\n');
     OsString::from_vec(line)
-}
-
-/// `None` when it took too long. Neither it nor its helpers outlive this.
-fn follow(
-    mut child: Child,
-    patience: Duration,
-    read: &mut dyn FnMut(&[u8]),
-) -> io::Result<Option<(bool, String)>> {
-    let pid = child.id() as i32;
-    let kill = |signal| unsafe { libc::kill(-pid, signal) };
-    let exit = match system::end_of(pid) {
-        Ok(exit) => exit,
-        Err(error) => {
-            kill(libc::SIGKILL);
-            child.wait()?;
-            return Err(error);
-        }
-    };
-    let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
-    let fd = |fd: Option<i32>| libc::pollfd {
-        fd: fd.unwrap_or(-1),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    let mut open = [
-        fd(out.as_ref().map(AsRawFd::as_raw_fd)),
-        fd(err.as_ref().map(AsRawFd::as_raw_fd)),
-        fd(Some(exit.as_raw_fd())),
-    ];
-    let mut buf = vec![0; 64 * 1024];
-    let mut said = vec![];
-    let mut deadline = Instant::now() + patience;
-    let mut signals = [libc::SIGTERM, libc::SIGKILL].into_iter();
-    let mut late = false;
-    while open.iter().any(|f| f.fd >= 0) {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            late |= open[2].fd >= 0;
-            let Some(signal) = signals.next() else { break };
-            kill(signal);
-            deadline = Instant::now() + GRACE;
-            continue;
-        }
-        let millis = left.as_millis().clamp(1, 60_000) as i32;
-        if unsafe { libc::poll(open.as_mut_ptr(), 3, millis) } <= 0 {
-            continue;
-        }
-        let ready = open.map(|f| f.fd >= 0 && f.revents != 0);
-        if ready[0] {
-            match out.as_mut().map_or(Ok(0), |out| out.read(&mut buf)) {
-                Ok(n) if n > 0 => read(&buf[..n]),
-                _ => open[0].fd = -1,
-            }
-        }
-        if ready[1] {
-            match err.as_mut().map_or(Ok(0), |err| err.read(&mut buf)) {
-                Ok(n) if n > 0 => {
-                    said.extend_from_slice(&buf[..n]);
-                    said.drain(..said.len().saturating_sub(8192));
-                }
-                _ => open[1].fd = -1,
-            }
-        }
-        if ready[2] {
-            open[2].fd = -1;
-            // A helper that it left behind can hold the pipes for ever.
-            deadline = deadline.min(Instant::now() + GRACE);
-        }
-    }
-    let status = if open[2].fd < 0 {
-        Some(child.wait()?)
-    } else {
-        child.try_wait()?
-    };
-    let ok = status.is_some_and(|status| status.success());
-    Ok((!late).then(|| (ok, why(&said))))
 }
 
 /// What git says last is why it stops, and the last error before that is why it had to. It can also warn about every file.

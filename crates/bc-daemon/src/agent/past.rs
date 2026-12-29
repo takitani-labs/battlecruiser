@@ -1,6 +1,5 @@
-use super::{
-    Agent, Child, ChildStderr, ChildStdin, ChildStdout, Launch, Line, Lines, MAX_LINE, spawn,
-};
+use super::{Child, ChildStderr, ChildStdin, ChildStdout, Launch, Line, Lines, MAX_LINE, spawn};
+use crate::system::Tree;
 use crate::{hub, sign_in};
 use bc_engine::{Event, Teller, Told};
 use bc_proto::Millis;
@@ -28,7 +27,7 @@ pub(crate) fn start(
 struct Reader {
     rt: Handle,
     child: Child,
-    guard: Option<Agent>,
+    guard: Option<Tree>,
     input: Option<ChildStdin>,
     output: Lines<ChildStdout>,
     error: ChildStderr,
@@ -54,10 +53,10 @@ impl Reader {
     ) -> io::Result<Self> {
         let rt = Handle::current();
         let lines = teller.open();
-        let mut child = spawn(&launch)
+        let (mut child, tree) = spawn(&launch)
             .map_err(|e| io::Error::other(format!("{}: {e}", launch.program.display())))?;
         let missing = || io::Error::other("The agent has no pipes.");
-        let guard = Some(Agent::new(child.id().ok_or_else(missing)? as i32));
+        let guard = Some(tree);
         let input = child.stdin.take();
         let output = Lines::new(vec![], child.stdout.take().ok_or_else(missing)?, limit);
         let error = child.stderr.take().ok_or_else(missing)?;

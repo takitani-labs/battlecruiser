@@ -1,16 +1,18 @@
 //! What starting an agent has in common for all of them.
 
+use crate::system;
 use bc_proto::Failure;
 use std::env::split_paths;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 pub type Env = Vec<(OsString, OsString)>;
 
 /// `None` also when it is set to nothing.
 pub fn var<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsStr> {
-    let mut set = env.iter().filter(|(k, v)| k == name && !v.is_empty());
+    // Windows has `Path` for what the others call `PATH`.
+    let is = |k: &OsStr| k == name || cfg!(windows) && k.eq_ignore_ascii_case(name);
+    let mut set = env.iter().filter(|(k, v)| is(k) && !v.is_empty());
     set.next().map(|(_, v)| v.as_os_str())
 }
 
@@ -33,17 +35,24 @@ pub fn find_program(
                 ".npm-global/bin",
                 ".local/share/mise/shims",
                 ".bun/bin",
+                // Where npm puts them on Windows.
+                "AppData/Roaming/npm",
             ];
             let installers = installers.iter().filter_map(under);
             let folders = path.chain(installers);
             let first = first.iter().filter_map(under);
-            first.chain(folders.map(|dir| dir.join(name))).collect()
+            let names = system::names(name);
+            let all = first.chain(folders.map(|dir| dir.join(name)));
+            // Each of them with what the names of programs end with here.
+            let all = all.flat_map(|file| {
+                let own = file.file_name().and_then(OsStr::to_str).map(system::names);
+                let own = own.unwrap_or_else(|| names.clone());
+                own.into_iter().map(move |name| file.with_file_name(name))
+            });
+            all.collect()
         }
     };
-    let runs = |p: &&PathBuf| {
-        let file = p.metadata();
-        file.is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
+    let runs = |p: &&PathBuf| p.metadata().is_ok_and(|file| system::is_program(&file));
     if let Some(program) = candidates.iter().find(runs) {
         return Ok(program.clone());
     }
@@ -76,30 +85,12 @@ pub fn clean(mut env: Env, own: &[&str]) -> Env {
     env
 }
 
-/// A command line that signs in to an account: `var` set to its home, then `command`.
-pub fn sign_in(var: &str, home: &Path, person: Option<&Path>, command: &str) -> String {
-    let relative = person.and_then(|p| home.strip_prefix(p).ok());
-    let name = relative.unwrap_or(home).to_string_lossy();
-    let prefix = if relative.is_some() {
-        if name.is_empty() { "~" } else { "~/" }
-    } else {
-        ""
-    };
-    let quoted = if name
-        .bytes()
-        .all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
-    {
-        name.into_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "'\\''"))
-    };
-    format!("{var}={prefix}{quoted} {command}")
-}
-
 #[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use std::fs::{File, Permissions, create_dir_all, set_permissions};
+    use std::os::unix::fs::PermissionsExt as _;
 
     fn env(all: &[(&str, &str)]) -> Env {
         all.iter().map(|(k, v)| (k.into(), v.into())).collect()
@@ -162,7 +153,8 @@ mod tests {
     #[test]
     fn a_sign_in_command_can_be_pasted_into_a_shell() {
         let person = Some(Path::new("/home/me"));
-        let command = |home| sign_in("A_HOME", Path::new(home), person, "agent login");
+        let command =
+            |home| system::sign_in("A_HOME", Some(Path::new(home)), person, "agent login");
         assert_eq!(command("/home/me/.a/x"), "A_HOME=~/.a/x agent login");
         assert_eq!(command("/home/me"), "A_HOME=~ agent login");
         assert_eq!(

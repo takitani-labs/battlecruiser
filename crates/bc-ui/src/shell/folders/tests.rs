@@ -110,7 +110,7 @@ fn enter_goes_into_a_folder_and_adds_a_repository() {
 #[test]
 fn all_folders_count_and_links_stay_in_natural_order() {
     let list = Listing::new(Folder {
-        path: "/".into(),
+        path: "/srv".into(),
         repo: false,
         folders: vec![
             entry("v10"),
@@ -137,7 +137,7 @@ fn all_folders_count_and_links_stay_in_natural_order() {
     assert!(found("secret").is_empty());
     assert_eq!(found(".s"), [".secret"]);
     assert_eq!(list.count(1, true), "1 of 4 folders");
-    assert_eq!(list.child(&entry("v10")), "/v10");
+    assert_eq!(list.child(&entry("v10")), "/srv/v10");
 }
 
 #[test]
@@ -221,4 +221,36 @@ fn a_word_finds_what_is_new_before_what_is_a_project() {
     let project = &finder.all[4];
     assert_eq!((project.project, project.last), (Some(ProjectId(2)), 80));
     assert_eq!(Finder::new(&[], [].iter()).matches(""), [0; 0]);
+}
+
+#[cfg(windows)]
+#[test]
+fn every_drive_has_a_top_of_its_own() {
+    for (input, dir, filter) in [
+        ("C:/", "C:/", ""),
+        ("C:/Us", "C:/", "Us"),
+        ("C:/Users/", "C:/Users", ""),
+        ("~/code/D:/work/a", "D:/work", "a"),
+        ("//D:/work/", "D:/work", ""),
+        ("/", "/", ""),
+        ("code/a", "C:/work/code", "a"),
+    ] {
+        assert_eq!(
+            resolve(input, "C:/work", "C:/Users/person"),
+            (dir.into(), filter.into()),
+            "{input}"
+        );
+    }
+    assert_eq!(typed(r"C:\Users\a"), "C:/Users/a");
+    assert_eq!(parent("C:/Users"), "C:/");
+    assert_eq!(parent("C:/"), "/");
+    let list = |path: &str| {
+        Listing::new(Folder {
+            path: path.into(),
+            repo: false,
+            folders: vec![],
+        })
+    };
+    assert_eq!(list("/").child(&entry("D:")), "D:/");
+    assert_eq!(list("D:/").child(&entry("work")), "D:/work");
 }

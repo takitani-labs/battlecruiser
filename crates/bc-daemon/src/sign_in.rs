@@ -6,7 +6,6 @@ use crate::system::{self, Other};
 use bc_engine::Spec;
 use bc_engine::system::{children, words};
 use bc_proto::{Account, CallError, ErrorCode, Failure, Reply};
-use rustix::process::{Pid, Signal, kill_process};
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::PathBuf;
@@ -87,16 +86,16 @@ fn start(engines: &Engines, account: Account) -> Result<(Child, File), CallError
         // A browser that this starts can keep it for as long as it runs. The end of a pipe would never come then, and
         // to write to a closed one would end the browser.
         let said = system::nameless("sign-in")?;
-        let child = Command::new(&launch.program)
+        let mut command = Command::new(&launch.program);
+        command
             .args(args)
             .current_dir(&launch.cwd)
             .env_clear()
             .envs(launch.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(said.try_clone()?)
-            .stderr(said.try_clone()?)
-            .process_group(0)
-            .spawn()?;
+            .stderr(said.try_clone()?);
+        let child = system::apart(&mut command).spawn()?;
         io::Result::Ok((child, said))
     };
     spawn().map_err(|error| failed(format!("{}: {error}", launch.program.display())))
@@ -105,15 +104,15 @@ fn start(engines: &Engines, account: Account) -> Result<(Child, File), CallError
 /// Not the whole group: a browser that it started stays.
 async fn end(child: &mut Child) {
     let mut real = None;
-    if let Some(pid) = child.id().and_then(|pid| Pid::from_raw(pid as i32)) {
-        real = behind_launcher(pid.as_raw_nonzero().get());
-        let _ = kill_process(pid, Signal::TERM);
+    if let Some(pid) = child.id().map(|pid| pid as i32) {
+        real = behind_launcher(pid);
+        Other::find(pid).map(|child| child.signal(system::TERM));
     }
     if timeout(GRACE, child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
     if let Some(real) = real {
-        real.signal(libc::SIGTERM);
+        real.signal(system::TERM);
     }
 }
 

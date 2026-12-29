@@ -5,13 +5,12 @@
 use super::*;
 use crate::builds::Builds;
 use crate::store::{Link, StoreEvent};
+use crate::system;
 use crate::widgets::button;
 use gpui::StatefulInteractiveElement as _;
 use gpui_component::tooltip::Tooltip;
 use smol::future;
-use std::fs::File;
 use std::io::{self, Read as _, Write as _};
-use std::os::fd::AsRawFd as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -204,7 +203,5 @@ fn say() {
     let mut stdout = io::stdout();
     let _ = stdout.write_all(b"\n").and_then(|()| stdout.flush());
     // Nobody reads the rest.
-    if let Ok(nothing) = File::options().write(true).open("/dev/null") {
-        unsafe { libc::dup2(nothing.as_raw_fd(), libc::STDOUT_FILENO) };
-    }
+    system::print_nothing();
 }

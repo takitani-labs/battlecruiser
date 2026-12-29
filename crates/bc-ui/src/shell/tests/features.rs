@@ -517,7 +517,7 @@ fn keys_that_overlap_never_switch_the_row_after(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn a_first_choice_has_no_sections(cx: &mut TestAppContext) {
     let mut data = snapshot(0);
     data.search = None;
@@ -534,7 +534,7 @@ fn a_first_choice_has_no_sections(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn a_look_at_the_features_is_not_the_first_choice(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, Snapshot::default());
     menu(cx, "phone", "down down enter");
@@ -659,7 +659,7 @@ fn menu(cx: &mut VisualTestContext, button: &'static str, choose: &str) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn no_tooltip_covers_the_menu(cx: &mut TestAppContext) {
     const HINT: &str = "Phone, Ctrl+Shift+P";
     let (_, cx) = open(cx);
@@ -680,7 +680,7 @@ fn no_tooltip_covers_the_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn the_button_menu_keeps_the_focus_and_can_open_features(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     for (button, feature) in [
@@ -845,7 +845,7 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn a_menu_that_needs_an_answer_opens_the_row_with_the_question(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     menu(cx, "show Terminal", "down enter");
@@ -865,7 +865,7 @@ fn a_menu_that_needs_an_answer_opens_the_row_with_the_question(cx: &mut TestAppC
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     menu(cx, "show Terminal", "down enter");
@@ -883,7 +883,7 @@ fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn the_folder_pill_and_continue_have_the_menu_too(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     key(cx, "ctrl-n");

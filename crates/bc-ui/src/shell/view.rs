@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::panel::TABS;
+use crate::system;
 use gpui::{Bounds, WindowBounds, point, size};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -56,7 +57,9 @@ impl View {
 
     /// `None` for whatever the desktop chooses.
     pub fn bounds(&self, cx: &App) -> Option<WindowBounds> {
-        let (width, height) = self.size?;
+        let Some((width, height)) = self.size else {
+            return system::first_bounds(cx);
+        };
         if !(width >= LEAST.0 && height >= LEAST.1) {
             return None;
         }
@@ -114,6 +117,13 @@ impl Shell {
     fn lies(&self, window: &Window) -> (Option<Pair>, Option<Pair>) {
         let size = window.window_bounds().get_bounds().size;
         (Some((size.width.into(), size.height.into())), None)
+    }
+
+    #[cfg(windows)]
+    fn lies(&self, window: &Window) -> (Option<Pair>, Option<Pair>) {
+        let gpui::Bounds { origin, size } = window.window_bounds().get_bounds();
+        let size = (size.width.into(), size.height.into());
+        (Some(size), Some((origin.x.into(), origin.y.into())))
     }
 
     /// A Mac says how large a window is with its title bar, and wants to hear it without. While the window fills the

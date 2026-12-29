@@ -1,15 +1,15 @@
 //! The databases of agents. They are only read.
 
+use crate::system::OsStrExt as _;
 use rusqlite::{Connection, OpenFlags};
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Without a trace beside the database.
 pub fn open(path: &Path) -> io::Result<Connection> {
-    let path = path.canonicalize()?;
+    let path = crate::system::real(path)?;
     let mut header = [0; 19];
     File::open(&path)?.read_exact(&mut header)?;
     // Even a read-only connection can create the log and its shared memory.

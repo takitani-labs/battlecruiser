@@ -192,6 +192,7 @@ fn a_tab_is_one_link_even_when_its_title_names_other_things() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a path from the top begins with a drive there")]
 fn paths_in_prose_and_code() {
     for (code, text, shown, path, lines) in [
         (
@@ -370,6 +371,7 @@ fn what_looks_like_a_path_is_often_something_else() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a path from the top begins with a drive there")]
 fn markdown_destinations_accept_names_that_prose_does_not() {
     for (address, path, lines) in [
         ("main.rs:12", "main.rs", Some((12, 12))),
@@ -417,6 +419,7 @@ fn markdown_destinations_accept_names_that_prose_does_not() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "a path from the top begins with a drive there")]
 fn a_path_does_not_take_a_piece_of_another_link() {
     let text = "src/a.rs:1 [Tab #2 /tmp/a.png] https://a.org/?x=src/c.rs b.md /tmp/end";
     assert_eq!(

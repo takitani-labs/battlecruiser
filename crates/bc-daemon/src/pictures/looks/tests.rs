@@ -1,6 +1,7 @@
 use super::*;
 use bc_engine::Key;
 use bc_proto::{Content, ErrorCode, Status};
+use std::fs::File;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;

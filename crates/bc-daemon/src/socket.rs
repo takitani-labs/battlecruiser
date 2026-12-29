@@ -1,5 +1,7 @@
 use crate::core::{Client, Input, Token};
 use crate::hub::{Incoming, Sender};
+use crate::system::Stream;
+use crate::system::{Listener, OwnedWriteHalf};
 use crate::terminal::{Caller, Terminals, Window};
 use bc_proto::{Call, ClientMsg, MAX_CALL_BYTES, PROTO};
 use std::io;
@@ -7,8 +9,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::unix::OwnedWriteHalf;
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 pub enum Peer {
@@ -20,11 +20,10 @@ pub enum Peer {
     },
 }
 
-pub async fn accept(listener: UnixListener, hub: Sender, terminals: Arc<Terminals>) {
-    let uid = unsafe { libc::geteuid() };
+pub async fn accept(mut listener: Listener, hub: Sender, terminals: Arc<Terminals>) {
     for id in 1..=u64::MAX {
         match listener.accept().await {
-            Ok((stream, _)) if stream.peer_cred().is_ok_and(|c| c.uid() == uid) => {
+            Ok(stream) => {
                 let (hub, terminals) = (hub.clone(), terminals.clone());
                 tokio::spawn(async move {
                     let _ = client(stream, id, hub.clone(), &terminals).await;
@@ -32,7 +31,9 @@ pub async fn accept(listener: UnixListener, hub: Sender, terminals: Arc<Terminal
                     let _ = hub.send(Input::Gone(id).into()).await;
                 });
             }
-            Ok(_) => log!("Refused a client with another uid"),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                log!("Refused a client with another uid")
+            }
             Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
         }
     }
@@ -71,7 +72,7 @@ async fn message(
 }
 
 async fn client(
-    stream: UnixStream,
+    stream: Stream,
     id: Client,
     hub: Sender,
     terminals: &Arc<Terminals>,

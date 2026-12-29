@@ -1,5 +1,6 @@
 //! The words of the rows. Every engine takes them from here, so that the same thing is called the same everywhere.
 
+use crate::system::text;
 use crate::{NewPart, NewPicture};
 use bc_proto::{Format, Sort, Tool, ToolKind};
 use serde::{Deserialize, Serialize};
@@ -169,18 +170,18 @@ pub struct Paths {
 impl Paths {
     pub fn display(&self, path: &Path) -> String {
         if let Ok(relative) = path.strip_prefix(&self.cwd) {
-            return relative.to_string_lossy().into_owned();
+            return text(relative);
         }
         if let Some(relative) = self.person.as_ref().and_then(|p| path.strip_prefix(p).ok()) {
             if relative.as_os_str().is_empty() {
                 return "~".into();
             }
-            return Path::new("~").join(relative).to_string_lossy().into_owned();
+            return text(&Path::new("~").join(relative));
         }
         if path == Path::new(".") {
             String::new()
         } else {
-            path.to_string_lossy().into_owned()
+            text(path)
         }
     }
 }

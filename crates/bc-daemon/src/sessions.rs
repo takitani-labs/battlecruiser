@@ -3,9 +3,9 @@
 use crate::core::past::{Found, News, Which};
 use crate::hub::Engines;
 use crate::pictures::Pictures;
-use crate::system::mounts;
+use crate::system::{free, mounts};
 use crate::{db, folders};
-use bc_engine::{Engine, Event, NewPart, Telling, Told};
+use bc_engine::{Engine, Event, NewPart, Telling, Told, system::text};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session, Sessions};
 use std::collections::HashSet;
 use std::io;
@@ -82,7 +82,7 @@ pub fn list(
                 copies: engine.copies(),
                 id: past.id,
                 title: past.title,
-                folder: folder.to_string_lossy().into_owned(),
+                folder: text(&folder),
                 last: past.last,
                 person: past.person,
                 running: past.running,
@@ -223,7 +223,7 @@ fn find(
     };
     let (past, told) = found.map_err(|why| unreadable(&why))?;
     let folder = past.folder.unwrap_or_default();
-    let folder = folders::project(&folder.to_string_lossy()).map_err(|why| CallError {
+    let folder = folders::project(&text(&folder)).map_err(|why| CallError {
         message: match why.code {
             ErrorCode::Denied => format!("Permission denied: {}", folder.display()),
             _ => format!("The folder of this session is gone: {}", folder.display()),
@@ -237,11 +237,6 @@ fn find(
         homes: past.homes,
     };
     Ok((found, past.bytes, told))
-}
-
-fn free(file: &Path) -> Option<u64> {
-    let disk = rustix::fs::statvfs(file).ok()?;
-    Some(disk.f_bavail.saturating_mul(disk.f_frsize))
 }
 
 fn unreadable(why: &io::Error) -> CallError {

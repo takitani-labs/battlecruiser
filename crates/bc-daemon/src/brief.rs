@@ -2,12 +2,12 @@
 
 use crate::core::{BriefJob, BriefResult, Input};
 use crate::hub::{Engines, Sender};
+use crate::system::{self, DirBuilderExt as _, Tree};
 use bc_engine::{BriefSpec, Command, Cx, Event, Key, Launch, Protocol};
 use bc_proto::{Answer, Content, RequestId};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -22,21 +22,6 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_TITLE_CHARS: usize = 72;
 const MAX_HIGHLIGHT_CHARS: usize = 140;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
-
-struct KillOnDrop(Option<Child>);
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            if let Some(pid) = child.id() {
-                unsafe {
-                    libc::kill(-(pid as i32), libc::SIGKILL);
-                }
-            }
-            let _ = child.start_kill();
-        }
-    }
-}
 
 pub(crate) async fn run(engines: Engines, scratch: PathBuf, job: BriefJob, hub: Sender) {
     let thread = job.thread;
@@ -100,7 +85,7 @@ async fn run_job(engines: Engines, scratch: PathBuf, job: BriefJob) -> Option<Br
     )
 }
 
-fn spawn(launch: &Launch) -> io::Result<Child> {
+fn spawn(launch: &Launch) -> io::Result<(Child, Tree)> {
     let mut cmd = Program::new(&launch.program);
     cmd.args(&launch.args)
         .current_dir(&launch.cwd)
@@ -108,28 +93,8 @@ fn spawn(launch: &Launch) -> io::Result<Child> {
         .envs(launch.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
-    let parent = std::process::id() as i32;
-    unsafe {
-        cmd.pre_exec(move || {
-            let mut empty = std::mem::zeroed();
-            libc::sigemptyset(&mut empty);
-            for sig in 1..=64 {
-                libc::signal(sig, libc::SIG_DFL);
-            }
-            if libc::sigprocmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut()) != 0
-                || crate::system::end_with_parent().is_err()
-            {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            Ok(())
-        });
-    }
-    cmd.spawn()
+        .stderr(Stdio::null());
+    system::spawn(&mut cmd)
 }
 
 async fn ask_once(
@@ -137,10 +102,9 @@ async fn ask_once(
     mut protocol: Box<dyn Protocol>,
     prompt: String,
 ) -> Option<String> {
-    let mut child = spawn(&launch).ok()?;
+    let (mut child, _tree) = spawn(&launch).ok()?;
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
-    let _guard = KillOnDrop(Some(child));
 
     let mut cx = Cx::default();
     protocol.open(&mut cx);

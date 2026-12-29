@@ -7,7 +7,9 @@ mod sent;
 mod subagents;
 mod worktree;
 
+use crate::system::{OpenOptionsExt as _, set_mode};
 pub(crate) use albums::*;
+use bc_engine::system::whole_text;
 use bc_proto::*;
 pub(crate) use highlights::*;
 pub(crate) use outputs::*;
@@ -54,14 +56,12 @@ const UNUSED: [&str; 3] = ["engine", "session", "session_account"];
 mod tests;
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let file = std::fs::File::options()
+    std::fs::File::options()
         .append(true)
         .create(true)
         .mode(0o600)
         .open(path)?;
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    drop(file);
+    set_mode(path, 0o600)?;
     let (mut db, version) = look(path)?;
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
     if version == 0 {
@@ -290,7 +290,9 @@ pub fn accounts(db: &Connection) -> Result<Vec<Account>> {
 
 pub fn account_at(db: &Connection, engine: &str, home: &Path) -> Result<Option<AccountId>> {
     db.prepare_cached("SELECT id FROM accounts WHERE engine=? AND home=?")?
-        .query_row(params![engine, home.to_str()], |r| r.get(0).map(AccountId))
+        .query_row(params![engine, whole_text(home)], |r| {
+            r.get(0).map(AccountId)
+        })
         .optional()
 }
 

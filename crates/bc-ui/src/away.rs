@@ -3,8 +3,8 @@
 #[cfg(target_os = "linux")]
 #[path = "away/linux.rs"]
 mod lookout;
-#[cfg(target_os = "macos")]
-#[path = "away/macos.rs"]
+#[cfg(not(target_os = "linux"))]
+#[path = "away/looks.rs"]
 mod lookout;
 
 use bc_proto::Millis;

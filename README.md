@@ -2,11 +2,11 @@
 
 <h1 align="center">Battlecruiser</h1>
 
-Battlecruiser is a native app for Linux and the Mac, for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. One window shows all your projects, with as many agents at work as you like, on several accounts.
+Battlecruiser is a native app for Linux, the Mac and Windows, for working with coding agents: Claude Code, Codex, Kimi, Grok, Antigravity, Gemini, OpenCode and Muse. One window shows all your projects, with as many agents at work as you like, on several accounts.
 
 ## Get started
 
-You need Linux with Wayland and a Vulkan driver, or a Mac with macOS 15 or later, and at least one of the agents installed and signed in.
+You need Linux with Wayland and a Vulkan driver, a Mac with macOS 15 or later, or Windows 11, and at least one of the agents installed and signed in.
 
 1. Install what the build needs. On Ubuntu:
 
@@ -26,11 +26,15 @@ You need Linux with Wayland and a Vulkan driver, or a Mac with macOS 15 or later
    xcode-select --install
    ```
 
+   On Windows, [Git](https://git-scm.com/downloads/win) and the [build tools of Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++", which brings the Windows SDK.
+
 2. Install Rust, unless you have `rustup` already. Then open a new terminal.
 
    ```sh
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    ```
+
+   On Windows, run the installer from [rustup.rs](https://rustup.rs).
 
 3. Build and install the two programs. The first build takes about 7 minutes on 10 cores, and 3 GB of disk.
 
@@ -63,11 +67,11 @@ Agents run with full permissions where they allow that: they change files and ru
 
 Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys. On a Mac, press Command where this page says Ctrl.
 
-To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build).
+To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
 
 ## What it does
 
-A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket.
+A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket, also on Windows.
 
 Commands, code and changes have colours on a dark or light ground to match the desktop. Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
 
@@ -85,17 +89,17 @@ The microphone beside Send, or Ctrl+Shift+H, writes down what you say. Press it 
 curl -s http://localhost:9000/v1/audio/transcriptions -F model=whisper-1 -F response_format=text -F file=@"$AUDIO"
 ```
 
-The daemon needs `pw-record`, which comes with PipeWire, to record for Superwhisper or a command. Voxtype records by itself, so its daemon has to run and its own time limit counts.
+The daemon needs `pw-record`, which comes with PipeWire, to record for Superwhisper or a command. Voxtype records by itself, so its daemon has to run and its own time limit counts. On Windows there is no dictation yet.
 
 In a git repository, a new thread can start in a worktree of its own, in a folder called `<repository>--worktrees` beside the repository. A right-click on the thread in the list removes the worktree and keeps its branch. If that would lose something, the window says what, and the worktree stays.
 
 Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in use. Its filter also takes an id, or a whole command with one in it, such as `agy --conversation=<id>`. Picking one opens a new thread with the conversation so far in it. The session itself stays as it was, except with Gemini and Muse, which can't make a copy.
 
-Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The microphone on the page records on the phone, for up to 3 minutes, and the computer writes it down with the same program. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app.
+Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The microphone on the page records on the phone, for up to 3 minutes, and the computer writes it down with the same program. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app. On Windows there is no phone access yet.
 
 ## Data and shutdown
 
-Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecruiser`. Set `BATTLECRUISER_HOME` to use a separate directory for the window and daemon. Accounts come from the folders where the agents keep their sign-in, such as `~/.claude` and `~/.codex`. More accounts of one agent are found in `~/.claude-profiles/*`, `~/.codex-profiles/*` and `~/.kimi-code-profiles/*`.
+Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecruiser`, and in `%LOCALAPPDATA%\battlecruiser` on Windows. Set `BATTLECRUISER_HOME` to use a separate directory for the window and daemon. Accounts come from the folders where the agents keep their sign-in, such as `~/.claude` and `~/.codex`. More accounts of one agent are found in `~/.claude-profiles/*`, `~/.codex-profiles/*` and `~/.kimi-code-profiles/*`.
 
 The daemon keeps each page or selection in `tabs` as Markdown and HTML, readable only by you. The copies stay there even if you delete a mark. If Chrome keeps its data elsewhere, set `BATTLECRUISER_CHROME` to the directory that contains `DevToolsActivePort` before starting the daemon.
 
@@ -117,7 +121,7 @@ Build again, or install again, while the window is open. "New build" then appear
 
 With no window open, the daemon becomes the new build by itself when the last agent is done, so that a phone still finds it. If that would upgrade the data, or something runs in a terminal, the old daemon stays until a window loads the new build.
 
-Daemons from before this was there cannot hand over. The window then waits until nothing runs, or asks before it interrupts something.
+Daemons from before this was there cannot hand over, and on Windows no daemon can. The window then waits until nothing runs, or asks before it interrupts something. Windows also locks the file of a program that runs, so close the window there before you install a new build.
 
 ## Trying a build beside the installed one
 

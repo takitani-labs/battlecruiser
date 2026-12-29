@@ -84,7 +84,7 @@ fn a_crash_left_a_partial_file() {
     let part = store.dir.join("part");
     fs::create_dir(&store.dir).unwrap();
     fs::write(&part, b"incomplete").unwrap();
-    fs::set_permissions(&part, fs::Permissions::from_mode(0o666)).unwrap();
+    system::set_mode(&part, 0o666).unwrap();
     assert_eq!(store.keep(&data, Some(&small), 2, 3).unwrap().id, id);
     assert_eq!(store.data(id, false, false).unwrap(), data);
     assert_eq!(store.data(id, true, false).unwrap(), small);

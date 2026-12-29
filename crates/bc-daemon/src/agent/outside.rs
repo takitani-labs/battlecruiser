@@ -399,8 +399,8 @@ impl Watch {
     fn account(&self, engine: &dyn Engine, home: PathBuf) -> PathBuf {
         let accounts = self.person.as_deref().map(|p| engine.accounts(p));
         let mut homes = accounts.into_iter().flatten().map(|account| account.home);
-        let real = home.canonicalize().ok();
-        let same = |other: &PathBuf| *other == home || other.canonicalize().ok() == real;
+        let real = system::real(&home).ok();
+        let same = |other: &PathBuf| *other == home || system::real(other).ok() == real;
         homes.find(same).unwrap_or(home)
     }
 

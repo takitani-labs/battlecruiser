@@ -1,4 +1,5 @@
 use super::*;
+use crate::format::has_drive;
 use crate::panel::changes::Changes;
 use crate::panel::reader::Reader;
 use crate::panel::subagents::Subagents;
@@ -43,12 +44,18 @@ fn file_url(path: &str) -> String {
         .remove(b'_')
         .remove(b'~')
         .remove(b'/');
+    if has_drive(path) {
+        let (drive, path) = path.split_at(2);
+        return format!("file:///{drive}{}", utf8_percent_encode(path, ENCODE));
+    }
     format!("file://{}", utf8_percent_encode(path, ENCODE))
 }
 
 #[cfg(not(test))]
 fn reveal(path: String, cx: &mut App) {
-    cx.reveal_path(std::path::Path::new(&path));
+    // With the slashes of the system, because Explorer knows no others.
+    let path: std::path::PathBuf = std::path::Path::new(&path).components().collect();
+    cx.reveal_path(&path);
 }
 
 #[cfg(test)]

@@ -1,9 +1,8 @@
 //! Files that git does not track yet.
 
 use super::*;
-use std::fs::File;
+use crate::system::open_plain;
 use std::io::{self, Read};
-use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread;
 use tempfile::TempDir;
@@ -146,8 +145,7 @@ fn count(dir: &Path, file: &mut ChangedFile, left: &AtomicU64, buf: &mut [u8]) -
         return Ok(());
     }
     // Another kind of file can have taken its place, and one of those waits for ever.
-    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let mut open = File::options().read(true).custom_flags(flags).open(path)?;
+    let mut open = open_plain(&path, false)?;
     let mut read = open.read(buf)?;
     // As much as git looks at for this.
     file.binary = found.len() > MOST_IN_FILE || buf[..read.min(8000)].contains(&0);

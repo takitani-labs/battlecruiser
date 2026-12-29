@@ -4,13 +4,13 @@
 pub mod looks;
 mod size;
 
+use crate::system::{self, DirBuilderExt as _, OpenOptionsExt as _};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_engine::Image;
 use bc_proto::{CallError, ErrorCode, MAX_PICTURE_BYTES, Picture, PictureId};
 use sha2::{Digest as _, Sha256};
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -248,7 +248,7 @@ impl Pictures {
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)?;
-        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
+        system::set_mode(&self.dir, 0o700)?;
         if let Some(small) = small {
             put(&self.path(id, true), small, self.later.is_none())?;
         }
@@ -257,7 +257,7 @@ impl Pictures {
         }
         // What names the picture may be on disk a moment later.
         match self.later {
-            None => File::open(&self.dir)?.sync_all(),
+            None => system::sync_folder(&self.dir),
             Some(_) => Ok(()),
         }
     }

@@ -6,6 +6,9 @@ mod news;
 #[cfg(target_os = "macos")]
 #[path = "builds/macos.rs"]
 mod news;
+#[cfg(windows)]
+#[path = "builds/windows.rs"]
+mod news;
 
 use bc_proto::home;
 use news::News;
@@ -69,7 +72,7 @@ impl Builds {
 }
 
 pub(crate) fn daemon_beside(exe: &Path) -> PathBuf {
-    exe.with_file_name("battlecruiserd")
+    exe.with_file_name(format!("battlecruiserd{}", std::env::consts::EXE_SUFFIX))
 }
 
 fn lying(exe: &Path) -> [Build; 2] {

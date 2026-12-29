@@ -167,7 +167,7 @@ async fn storage_errors_name_the_problem() {
         error.message,
         format!(
             "The page could not be stored: {}",
-            std::io::Error::from_raw_os_error(libc::ENOTDIR)
+            std::io::Error::from(std::io::ErrorKind::NotADirectory)
         )
     );
 }

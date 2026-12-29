@@ -191,6 +191,7 @@ fn success_goes_in_and_failures_stay_ticked_for_retry(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the letters have other widths there")]
 fn the_title_makes_room_for_the_whole_reason(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
     let (_, id) = open(&app, cx);

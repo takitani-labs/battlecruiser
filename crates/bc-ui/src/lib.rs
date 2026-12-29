@@ -27,6 +27,7 @@ pub mod shortcuts;
 mod shots;
 pub mod store;
 mod subagent;
+pub mod system;
 pub mod theme;
 mod transcript;
 mod widgets;

@@ -8,7 +8,7 @@ async fn a_client_gets_what_the_daemon_said_before_it_ended() {
         let (hub, mut heard) = mpsc::channel(8);
         let terminals = Terminals::new(vec![], hub.clone(), folder.path().into());
         let terminals = Arc::new(terminals);
-        let (mut window, stream) = UnixStream::pair().unwrap();
+        let (mut window, stream) = Stream::pair().unwrap();
         let build = String::new();
         let hello = bc_proto::encode(&ClientMsg::Hello {
             proto: PROTO,

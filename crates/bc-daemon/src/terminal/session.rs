@@ -1,20 +1,16 @@
 use super::emulator::{Emulator, Kept, fit};
-use super::shell::{self, Pty, Shell};
+use super::shell::{self, Inside, Pty, Shell, Wire};
 use super::{Caller, Command, Commands, Left, Terminals, keys};
 use crate::core::{Client, Input, error};
 use crate::handover::Fd;
-use crate::process::Process;
 use bc_proto::terminal::{Call, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, Read, Write};
-use std::os::fd::OwnedFd;
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 
 pub const PACE: Duration = Duration::from_millis(8);
 /// Whoever starts a program or ends it causes output or input at that moment. A program that ends sooner than this is
@@ -58,7 +54,7 @@ struct Viewer {
 }
 
 pub enum Begin {
-    New(OwnedFd, Size),
+    New(Inside, Size),
     /// From the daemon before this one.
     Taken(Box<Left>),
 }
@@ -80,7 +76,7 @@ pub fn run(
         let begun = runtime.block_on(async {
             match begin {
                 Begin::New(inside, size) => {
-                    let shell = Shell::start(&terminals.env, cwd, inside, &terminals.silent);
+                    let shell = Shell::start(&terminals.env, cwd, &pty, inside, &terminals.silent);
                     let shell = shell.await?;
                     let emulator = match terminals.kept(id) {
                         Some(before) => Emulator::under(before, size),
@@ -89,10 +85,7 @@ pub fn run(
                     Ok((shell, emulator, VecDeque::new(), false))
                 }
                 Begin::Taken(left) => {
-                    let shell = Shell {
-                        process: Process::take(left.pid).map_err(failed)?,
-                        inside: left.inside.take(),
-                    };
+                    let shell = Shell::take(left.pid, left.inside.take()).map_err(failed)?;
                     let emulator = Emulator::take(left.screen);
                     Ok((shell, emulator, left.input.into(), left.used))
                 }
@@ -158,7 +151,7 @@ impl Session {
         commands: &mut Commands,
         tell: impl Fn(bool) -> bool,
     ) -> io::Result<()> {
-        let pty = AsyncFd::new(self.pty.clone())?;
+        let wire = Wire::new(&self.pty, shell)?;
         let mut buf = vec![0; READ];
         while !self.ended {
             self.publish();
@@ -173,16 +166,14 @@ impl Session {
                 biased;
                 Some(command) = commands.recv() => self.obey(command),
                 _ = shell.process.wait() => {
-                    self.rest(&mut buf);
+                    self.rest(&wire, &mut buf).await;
                     self.ended = true;
                 }
-                wrote = pty.async_io(Interest::WRITABLE, |pty| (&**pty).write(self.input.as_slices().0)),
-                    if !self.input.is_empty() =>
-                {
+                wrote = wire.write(self.input.as_slices().0), if !self.input.is_empty() => {
                     self.input.drain(..wrote?);
                     self.input.shrink_to(READ);
                 }
-                n = pty.async_io(Interest::READABLE, |pty| read(pty, &mut buf)) => match n {
+                n = wire.read(&mut buf) => match n {
                     // A Mac closes the terminal of a shell that ends, an instant before the shell is gone.
                     Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                         let _ = tokio::time::timeout(shell::GRACE, shell.process.wait()).await;
@@ -199,16 +190,16 @@ impl Session {
         }
         if self.leaves {
             // A program writes an escape sequence as a whole, so this ends between two.
-            self.rest(&mut buf);
+            self.rest(&wire, &mut buf).await;
         }
         self.release();
         Ok(())
     }
 
     /// What there is to read already.
-    fn rest(&mut self, buf: &mut [u8]) {
+    async fn rest(&mut self, wire: &Wire, buf: &mut [u8]) {
         let mut rest = MAX_REST;
-        while let Ok(n) = read(&self.pty, buf)
+        while let Ok(n) = wire.rest(buf).await
             && n > 0
             && rest > 0
         {
@@ -401,19 +392,4 @@ impl Viewer {
     fn is_behind(&self, version: u64) -> bool {
         self.next.is_some() && self.version != version
     }
-}
-
-/// As much as there is and fits.
-fn read(mut pty: &std::fs::File, buf: &mut [u8]) -> io::Result<usize> {
-    let mut n = 0;
-    while n < buf.len() {
-        match pty.read(&mut buf[n..]) {
-            Ok(0) if n == 0 => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(0) => break,
-            Ok(more) => n += more,
-            Err(_) if n > 0 => break,
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(n)
 }

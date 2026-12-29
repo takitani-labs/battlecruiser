@@ -8,11 +8,10 @@ use crate::core::{Control, Input, Start};
 use crate::handover::{Fd, base64};
 use crate::hub::{Engines, InUse, Sender};
 use crate::pictures::{Pictures, looks};
-use crate::process::Process;
-use crate::system::{self, Other};
+use crate::system::{self, Process, Tree};
 use crate::worktree;
 use anyhow::{Context as _, Result as Checked};
-use bc_engine::system::children;
+use bc_engine::system::native;
 use bc_engine::{Command, Cx, Engine, Event, Key, Launch, Protocol, Session, Spec};
 use bc_proto::{Failure, ThreadId};
 use lines::{Line, Lines};
@@ -20,7 +19,6 @@ use outside::Outside;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io;
-use std::os::unix::process::ExitStatusExt;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -86,6 +84,7 @@ pub enum End {
 struct Running {
     engine: String,
     process: Process,
+    tree: Tree,
     stdin: ChildStdin,
     stdout: ChildStdout,
     stderr: ChildStderr,
@@ -98,9 +97,14 @@ struct Running {
 
 impl Running {
     /// `None` without a pipe.
-    fn new(engine: String, mut child: Child, protocol: Box<dyn Protocol>) -> Option<Self> {
+    fn new(
+        engine: String,
+        (mut child, tree): (Child, Tree),
+        protocol: Box<dyn Protocol>,
+    ) -> Option<Self> {
         Some(Self {
             engine,
+            tree,
             stdin: child.stdin.take()?,
             stdout: child.stdout.take()?,
             stderr: child.stderr.take()?,
@@ -117,6 +121,7 @@ impl Running {
         Ok(Self {
             engine: left.engine,
             process,
+            tree: Tree::take(left.pid),
             stdin: ChildStdin::from_std(left.stdin.take().into())?,
             stdout: ChildStdout::from_std(left.stdout.take().into())?,
             stderr: ChildStderr::from_std(left.stderr.take().into())?,
@@ -140,7 +145,7 @@ fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result
             let _ = hub.blocking_send(Input::Head(id, head, true).into());
         }
     }
-    let cwd = PathBuf::from(&start.cwd);
+    let cwd = native(&start.cwd);
     // The dot asks for the right to enter it too.
     if let Err(error) = cwd.join(".").metadata() {
         return Err(match error.kind() {
@@ -174,7 +179,7 @@ fn not_started(path: &Path, error: &io::Error) -> Failure {
     }
 }
 
-fn spawn(l: &Launch) -> io::Result<Child> {
+fn spawn(l: &Launch) -> io::Result<(Child, Tree)> {
     let mut cmd = Program::new(&l.program);
     cmd.args(&l.args)
         .current_dir(&l.cwd)
@@ -182,30 +187,8 @@ fn spawn(l: &Launch) -> io::Result<Child> {
         .envs(l.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-    let parent = std::process::id() as i32;
-    // The death signal follows the thread that forks. The runtime thread and the blocking reader of a past session
-    // both live until the child is over.
-    unsafe {
-        cmd.pre_exec(move || {
-            let mut empty = std::mem::zeroed();
-            libc::sigemptyset(&mut empty);
-            for sig in 1..=64 {
-                libc::signal(sig, libc::SIG_DFL);
-            }
-            if libc::sigprocmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut()) != 0
-                || system::end_with_parent().is_err()
-            {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            Ok(())
-        });
-    }
-    cmd.spawn()
+        .stderr(Stdio::piped());
+    system::spawn(&mut cmd)
 }
 
 /// One agent waits for its own line, including the protocol's encoding of the pictures.
@@ -377,7 +360,7 @@ pub async fn take(
         }
         Err(error) => {
             log!("Lost the agent on thread {}, pid {pid}: {error:#}", id.0);
-            drop(Agent::new(pid));
+            drop(Tree::take(pid));
             End::Exit(Failure::DaemonStopped)
         }
     };
@@ -459,61 +442,6 @@ enum Stage {
     Draining,
 }
 
-fn signal(pid: i32, sig: i32) {
-    // 0 and -1 have special process-wide meanings.
-    if pid.unsigned_abs() > 1 {
-        unsafe {
-            libc::kill(pid, sig);
-        }
-    }
-}
-
-/// What is left of an agent and its commands when this drops is killed.
-struct Agent {
-    pid: i32,
-    commands: Vec<(i32, Other)>,
-}
-
-impl Agent {
-    fn new(pid: i32) -> Self {
-        Self {
-            pid,
-            commands: vec![],
-        }
-    }
-
-    /// Commands run in groups of their own, and only a living parent leads to them: the agent, or a command that is
-    /// known already.
-    fn find_commands(&mut self) {
-        self.commands.retain(|(_, command)| command.signal(0));
-        let mut tree = vec![self.pid];
-        tree.extend(self.commands.iter().map(|(pid, _)| pid));
-        let known = tree.len();
-        let mut at = 0;
-        while let Some(&parent) = tree.get(at) {
-            at += 1;
-            for child in children(parent) {
-                if !tree.contains(&child) {
-                    tree.push(child);
-                }
-            }
-        }
-        let found = tree.drain(known..);
-        self.commands
-            .extend(found.filter_map(|pid| Some((pid, Other::find(pid)?))));
-    }
-}
-
-impl Drop for Agent {
-    fn drop(&mut self) {
-        self.find_commands();
-        signal(-self.pid, libc::SIGKILL);
-        for (_, command) in &self.commands {
-            command.signal(libc::SIGKILL);
-        }
-    }
-}
-
 /// Writes until there are no more lines, or the agent does not read any more. When `stop` comes it returns what it has
 /// not written yet.
 async fn write(
@@ -560,6 +488,7 @@ async fn supervise(
     let Running {
         engine,
         mut process,
+        tree,
         stdin,
         stdout,
         mut stderr,
@@ -572,7 +501,7 @@ async fn supervise(
     let pid = process.id();
     let mut outside = Outside::new(&known, pid, outside);
     let pictures = &known.pictures;
-    let mut agent = Some(Agent::new(pid));
+    let mut agent = Some(tree);
     let (tx, rx) = mpsc::unbounded_channel::<String>();
     let mut write = Some(tx);
     let (stop, stopped) = oneshot::channel();
@@ -598,7 +527,7 @@ async fn supervise(
         cx = keep(pictures, cx).await;
         for event in cx.events.drain(..) {
             if stage == Stage::Interrupt && matches!(event, Event::TurnEnded(_)) {
-                agent.iter_mut().for_each(Agent::find_commands);
+                agent.iter_mut().for_each(Tree::find_commands);
                 write = None;
                 stage = Stage::Closed;
                 deadline = Instant::now() + Duration::from_secs(2);
@@ -647,20 +576,20 @@ async fn supervise(
                         break Some((protocol, rest));
                     }
                     // Nothing reaches it any more.
-                    agent.iter_mut().for_each(Agent::find_commands);
+                    agent.iter_mut().for_each(Tree::find_commands);
                     write = None;
                     stage = Stage::Closed;
                     deadline = Instant::now() + Duration::from_secs(2);
                 }
                 Some(Control::Force) => {
-                    agent.iter_mut().for_each(Agent::find_commands);
-                    signal(-pid, libc::SIGTERM);
+                    agent.iter_mut().for_each(Tree::find_commands);
+                    agent.iter().for_each(Tree::end_all);
                     let kill = Instant::now() + Duration::from_secs(2);
                     deadline = if stage == Stage::Terminated { deadline.min(kill) } else { kill };
                     stage = Stage::Terminated;
                 }
                 Some(Control::Retire { interrupt }) if stage == Stage::Running => {
-                    agent.iter_mut().for_each(Agent::find_commands);
+                    agent.iter_mut().for_each(Tree::find_commands);
                     if interrupt {
                         protocol.command(Command::Interrupt, &mut cx);
                         stage = Stage::Interrupt;
@@ -686,15 +615,15 @@ async fn supervise(
             _ = sleep_until(events.due), if events.append.is_some() => events.flush().await,
             _ = sleep_until(deadline), if !matches!(stage, Stage::Running | Stage::Killed) => match stage {
                 Stage::Interrupt => {
-                    agent.iter_mut().for_each(Agent::find_commands);
+                    agent.iter_mut().for_each(Tree::find_commands);
                     write = None;
                     stage = Stage::Closed;
                     deadline = Instant::now() + Duration::from_secs(2);
                 }
                 Stage::Closed => {
                     writer.abort();
-                    agent.iter_mut().for_each(Agent::find_commands);
-                    signal(pid, libc::SIGTERM);
+                    agent.iter_mut().for_each(Tree::find_commands);
+                    agent.iter().for_each(Tree::end);
                     stage = Stage::Terminated;
                     deadline = Instant::now() + Duration::from_secs(5);
                 }
@@ -710,14 +639,7 @@ async fn supervise(
     writer.abort();
     if let Some((protocol, (stdin, unsent))) = left {
         let (read, stdout) = lines.leave();
-        let pipes = || {
-            Ok([
-                stdin.into_owned_fd()?,
-                stdout.into_owned_fd()?,
-                stderr.into_owned_fd()?,
-            ])
-        };
-        return match pipes() {
+        return match system::pipes(stdin, stdout, stderr) {
             Ok(pipes) => {
                 let [stdin, stdout, stderr] = pipes.map(Fd::leave);
                 process.leave();
@@ -740,7 +662,7 @@ async fn supervise(
     }
     End::Exit(Failure::Exited {
         code: status.and_then(|s| s.code()),
-        signal: status.and_then(|s| s.signal()),
+        signal: status.and_then(system::signal_of),
         error: bc_engine::plain_output(&String::from_utf8_lossy(&tail)),
     })
 }

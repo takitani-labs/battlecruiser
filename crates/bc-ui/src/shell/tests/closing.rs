@@ -184,7 +184,7 @@ fn a_thread_that_does_not_close_says_why(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn the_menu_of_a_row_closes_that_one(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(4));
     app.opened(ONE, Transcript::default(), cx);
@@ -199,7 +199,7 @@ fn the_menu_of_a_row_closes_that_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, some_closed(3, 5000));
     assert_eq!(app.shown(cx), [ONE, TWO, THREE]);
@@ -255,7 +255,7 @@ fn only_closed_threads_are_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn rename_works_from_sidebar_menu_and_header_double_click(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(2));
     assert!(app.shows(ONE, cx));

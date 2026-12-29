@@ -204,7 +204,7 @@ fn copy_in_a_markdown_part_uses_the_code_block(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn copying_a_block_does_not_open_the_link_under_the_button(cx: &mut TestAppContext) {
     let text = format!("[{}](https://example.org)", "x".repeat(300));
     let mut t = data("");

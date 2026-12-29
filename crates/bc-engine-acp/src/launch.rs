@@ -196,8 +196,10 @@ impl Acp {
         let default = person.is_some_and(|p| spec.home == p.join(agent.home));
         let login = match agent.homes {
             None => agent.login.into(),
-            Some((name, _)) if default => format!("env -u {name} {}", agent.login),
-            Some((name, _)) => sign_in(name, &spec.home, person, agent.login),
+            Some((name, _)) => {
+                let home = (!default).then_some(spec.home.as_path());
+                sign_in(name, home, person, agent.login)
+            }
         };
         let paths = Paths {
             cwd: spec.cwd.clone(),

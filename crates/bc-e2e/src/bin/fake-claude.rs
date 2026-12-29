@@ -106,7 +106,10 @@ fn main() -> Result<ExitCode> {
         } else if let Some(exit) = record.get("exit") {
             let code: i32 = serde_json::from_str(exit.get())?;
             if code == -9 {
-                unsafe { libc::raise(libc::SIGKILL) };
+                #[cfg(unix)]
+                unsafe {
+                    libc::raise(libc::SIGKILL)
+                };
             }
             return Ok(ExitCode::from(u8::try_from(code)?));
         } else {

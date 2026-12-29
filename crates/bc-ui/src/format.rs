@@ -116,6 +116,17 @@ pub fn branch(worktree: &Worktree) -> &str {
     worktree.branch.as_deref().unwrap_or("No branch")
 }
 
+/// Whether it is a path from the top, which on Windows is a drive.
+pub fn is_whole(path: &str) -> bool {
+    path.starts_with('/') || has_drive(path)
+}
+
+/// `C:/`
+pub fn has_drive(path: &str) -> bool {
+    cfg!(windows)
+        && matches!(path.as_bytes(), [drive, b':', b'/', ..] if drive.is_ascii_alphabetic())
+}
+
 /// The path with `~` for the person's home directory.
 pub fn short_path(path: &str) -> String {
     let home = std::env::var("HOME").unwrap_or_default();

@@ -23,17 +23,27 @@ gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-component-assets.workspace = true
 image.workspace = true
-libc.workspace = true
 percent-encoding.workspace = true
 pulldown-cmark.workspace = true
 qrcodegen.workspace = true
 rustc-hash.workspace = true
-rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 smol.workspace = true
 unicode-width.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd.workspace = true
@@ -47,8 +57,13 @@ gpui_platform = { workspace = true, features = ["font-kit"] }
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 rqrr.workspace = true
-rustix = { workspace = true, features = ["time"] }
 tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["time"] }
+
+[build-dependencies]
+embed-resource.workspace = true
 
 [lints]
 workspace = true

@@ -66,7 +66,7 @@ fn the_selection_is_copied_from_anywhere(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(target_os = "macos", ignore = "the system draws the menu")]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn the_right_button_offers_to_copy_the_selection(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     app.opened(ONE, long(ONE), cx);

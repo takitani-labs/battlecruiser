@@ -72,6 +72,7 @@ fn build(exe: &Path) {
 }
 
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the system locks the file of a program that runs")]
 fn another_build_shows_its_button_for_as_long_as_it_lies_there(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("battlecruiser");
@@ -107,6 +108,7 @@ fn somebody_who_comes_back_to_the_window_sees_the_button(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the system locks the file of a program that runs")]
 fn this_window_goes_when_the_other_one_is_there(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     // It says something, which is all that is asked of it.
@@ -116,6 +118,7 @@ fn this_window_goes_when_the_other_one_is_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the system locks the file of a program that runs")]
 fn this_window_stays_when_the_other_one_does_not_open(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(5));
     let ended = "ended (exit status: 1)";
@@ -141,6 +144,7 @@ fn this_window_stays_when_the_other_one_does_not_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the system locks the file of a program that runs")]
 fn the_button_is_beside_the_threads_and_where_the_window_is_too_old(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("battlecruiser");

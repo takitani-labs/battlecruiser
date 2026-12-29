@@ -2,18 +2,15 @@
 //! reconnects for as long as the window lives.
 
 use crate::builds::daemon_beside;
+use crate::system::{self, Stream, quiet};
 use bc_proto::{ClientMsg, PROTO, Reply, ServerMsg, encode, home};
 use smol::channel::{Receiver, Sender, bounded, unbounded};
 use smol::future;
 use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
-use smol::net::unix::UnixStream;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::fs::{DirBuilder, File};
+use std::fs::File;
 use std::io::{self, ErrorKind, Read as _, Seek as _, SeekFrom};
-use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::DirBuilderExt as _;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -68,7 +65,8 @@ impl Daemon {
             program: String::new(),
         };
         let absolute = |(exe, _): &(PathBuf, _)| exe.is_absolute() && exe.to_str().is_some();
-        self.program.as_ref().is_some_and(absolute)
+        !cfg!(windows)
+            && self.program.as_ref().is_some_and(absolute)
             && matches!(
                 say(&self.socket, &nobody).await,
                 Ok((ServerMsg::Refused { .. }, _))
@@ -90,7 +88,8 @@ impl Daemon {
             return Ok(None);
         };
         let mut look = Command::new(exe);
-        look.arg("upgrades")
+        quiet(&mut look)
+            .arg("upgrades")
             .env(home::HOME_VAR, self.socket.with_file_name(""))
             .stdin(Stdio::null());
         let said = smol::unblock(move || look.output()).await?;
@@ -99,7 +98,7 @@ impl Daemon {
             return Err(io::Error::other(why.unwrap_or(said.status.to_string())));
         }
         let path = said.stdout.trim_ascii_end();
-        Ok((!path.is_empty()).then(|| OsStr::from_bytes(path).into()))
+        Ok((!path.is_empty()).then(|| system::path(path)))
     }
 }
 
@@ -450,19 +449,16 @@ fn start(exe: &Path, home_dir: &Path) -> io::Result<Log> {
             Err(error) => return Err(error),
         }
     }
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(home_dir)?;
+    system::own_folder(home_dir)?;
     let path = home_dir.join(LOG);
     let log = File::options().create(true).append(true).open(&path)?;
-    let mut daemon = Command::new(exe)
+    let mut daemon = Command::new(system::may_be_replaced(exe, home_dir)?);
+    // Or Ctrl+C in the terminal that the window was started from ends it, and closing that terminal too.
+    let mut daemon = system::apart(&mut daemon)
         .arg("serve")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)
-        // Or Ctrl+C in the terminal that the window was started from ends it, and closing that terminal too.
-        .process_group(0)
         .spawn()?;
     // Reaps it if it ends before the window does.
     std::thread::spawn(move || daemon.wait());
@@ -500,8 +496,8 @@ async fn stop(socket: &Path, if_idle: bool) -> io::Result<Stopped> {
 }
 
 /// Connects, says one thing and reads the answer.
-async fn say(socket: &Path, msg: &ClientMsg) -> io::Result<(ServerMsg, BufReader<UnixStream>)> {
-    let mut stream = BufReader::new(UnixStream::connect(socket).await?);
+async fn say(socket: &Path, msg: &ClientMsg) -> io::Result<(ServerMsg, BufReader<Stream>)> {
+    let mut stream = BufReader::new(system::connect(socket).await?);
     stream.get_mut().write_all(&encode(msg)).await?;
     let mut line = Vec::new();
     let silent = async {
@@ -513,7 +509,7 @@ async fn say(socket: &Path, msg: &ClientMsg) -> io::Result<(ServerMsg, BufReader
     Ok((answer, stream))
 }
 
-async fn next(stream: &mut BufReader<UnixStream>, line: &mut Vec<u8>) -> io::Result<ServerMsg> {
+async fn next(stream: &mut BufReader<Stream>, line: &mut Vec<u8>) -> io::Result<ServerMsg> {
     line.clear();
     // One long page should not keep its memory for the life of the window.
     line.shrink_to(64 * 1024);
@@ -526,7 +522,7 @@ async fn next(stream: &mut BufReader<UnixStream>, line: &mut Vec<u8>) -> io::Res
 }
 
 async fn read(
-    mut stream: BufReader<UnixStream>,
+    mut stream: BufReader<Stream>,
     events: &Sender<Event>,
     terminal: &Sender<Event>,
 ) -> io::Result<()> {
@@ -546,7 +542,7 @@ async fn read(
     }
 }
 
-async fn write(mut stream: UnixStream, outgoing: Receiver<Vec<u8>>) -> io::Result<()> {
+async fn write(mut stream: Stream, outgoing: Receiver<Vec<u8>>) -> io::Result<()> {
     while let Ok(line) = outgoing.recv().await {
         stream.write_all(&line).await?;
     }
@@ -559,4 +555,5 @@ pub(crate) fn events() -> (Sender<Event>, Receiver<Event>) {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;

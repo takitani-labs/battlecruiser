@@ -1,8 +1,8 @@
 use super::folders::{
-    Enter, Finder, Known, Listing, enter, failure, parent, resolve, start, with_slash,
+    Enter, Finder, Known, Listing, enter, failure, parent, resolve, start, typed, with_slash,
 };
 use super::*;
-use crate::format::{age, count, counted, now, short_path};
+use crate::format::{age, count, counted, is_whole, now, short_path};
 use crate::store::{CallFailed, Link, StoreEvent};
 use crate::theme::{AGE, CONTROL, GUTTER, LOW};
 use crate::widgets::{
@@ -57,14 +57,14 @@ impl AddProject {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let home = std::env::var("HOME")
             .ok()
-            .filter(|s| s.starts_with('/'))
+            .filter(|s| is_whole(s))
             .unwrap_or_else(|| "/".into());
         let base = start(store.read(cx).projects(), &home).to_owned();
         let field =
             cx.new(|cx| InputState::new(window, cx).placeholder("Name of a project, or a path"));
         let typing = cx.subscribe(&field, |this, field, event, cx| {
             if matches!(event, InputEvent::Change) {
-                let text = field.read(cx).value();
+                let text = typed(&field.read(cx).value());
                 if !text.contains('/')
                     && let Some(list) = &this.listing
                 {
@@ -123,7 +123,7 @@ impl AddProject {
         if !self.searching {
             return;
         }
-        let text = self.field.read(cx).value();
+        let text = self.text(cx);
         if !self.searches(&text, cx) {
             if text.is_empty() {
                 let base = self.base.clone();
@@ -145,6 +145,10 @@ impl AddProject {
     fn searches(&self, text: &str, cx: &App) -> bool {
         let path = text.contains('/') || text.starts_with('~');
         !path && (self.finder.new > 0 || self.store.read(cx).recent().is_none())
+    }
+
+    fn text(&self, cx: &App) -> String {
+        typed(&self.field.read(cx).value())
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -250,7 +254,8 @@ impl AddProject {
 
     fn loaded(&mut self, list: Rc<Listing>, cx: &App) {
         // Keep the anchor of a relative path while typing more of that path.
-        if self.field.read(cx).value().starts_with(['/', '~']) {
+        let text = self.text(cx);
+        if is_whole(&text) || text.starts_with('~') {
             self.base.clone_from(&list.path);
         }
         self.listing = Some(list);
@@ -322,7 +327,7 @@ impl AddProject {
                 list,
                 self.selected(),
                 self.edited,
-                &self.field.read(cx).value(),
+                &self.text(cx),
                 self.store.read(cx).projects(),
             );
         }

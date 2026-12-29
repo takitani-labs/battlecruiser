@@ -1,12 +1,12 @@
 //! What agents looked at. All of it comes from an agent, or from a tool that it called.
 
 use super::{Pictures, digest, media_type, size::size};
+use crate::system::open_plain;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use bc_engine::{Event, NewPart, NewPicture, rows};
+use bc_engine::{Event, NewPart, NewPicture, rows, system::text};
 use bc_proto::{Format, Look, MAX_PICTURE_BYTES, MAX_PICTURES, Picture};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{ErrorKind, Read as _};
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 const MOST: u64 = MAX_PICTURE_BYTES as u64;
@@ -70,7 +70,7 @@ impl Pictures {
             }
             NewPicture::Named(path) => {
                 let picture = read(&path).and_then(|bytes| self.keep_seen(&bytes, ""));
-                (picture, Some(path.to_string_lossy().into_owned()), None)
+                (picture, Some(text(&path)), None)
             }
         };
         // Some tools say the whole picture once more where its address belongs.
@@ -133,11 +133,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     if !fs::metadata(path).map_err(cannot)?.is_file() {
         return Err(no_file.into());
     }
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
-        .map_err(cannot)?;
+    let file = open_plain(path, true).map_err(cannot)?;
     // It can be something else by now.
     if !file.metadata().map_err(cannot)?.is_file() {
         return Err(no_file.into());

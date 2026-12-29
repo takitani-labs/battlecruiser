@@ -38,7 +38,7 @@ impl Kept {
 
 impl Core {
     pub(super) fn hand_over(&mut self, client: Client, program: PathBuf) {
-        if !program.is_absolute() {
+        if !crate::system::HANDS_OVER || !program.is_absolute() {
             return self.refuse(client);
         }
         self.send(vec![client], ServerMsg::Stopping);

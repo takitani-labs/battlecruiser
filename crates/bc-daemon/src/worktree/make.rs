@@ -1,11 +1,11 @@
 use super::git::{Arg, Git};
 use super::name::names;
 use super::{Head, Worktree};
+use bc_engine::system::{self, OsStrExt as _};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// A new worktree for a thread of `project`, and the folder in it that is the project's.
@@ -347,8 +347,7 @@ fn repository(git: &Git, root: &Path) -> Result<PathBuf, String> {
 }
 
 fn utf8(path: PathBuf) -> Result<String, String> {
-    let text = path.into_os_string().into_string();
-    text.map_err(|path| {
+    system::whole_text(&path).ok_or_else(|| {
         let path = path.to_string_lossy();
         format!("{path} has a name that Battlecruiser can't store.")
     })

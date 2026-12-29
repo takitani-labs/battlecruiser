@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 /// Of each end of a file. Claude Code writes the names of a session again whenever they are this far from its end.
 const PART: u64 = 128 * 1024;
@@ -39,7 +39,10 @@ fn sessions(homes: &[PathBuf], only: Option<&str>, list: &mut Listing) -> Vec<Se
                 let Some((id, file)) = session(&path, list) else {
                     continue;
                 };
-                match found.entry((file.dev(), file.ino())) {
+                let Some(identity) = system::identity(&path, &file) else {
+                    continue;
+                };
+                match found.entry(identity) {
                     Entry::Occupied(session) => session.into_mut().homes.extend(homes.clone()),
                     Entry::Vacant(place) => {
                         place.insert(Session {
@@ -65,7 +68,7 @@ fn projects(homes: &[PathBuf], list: &mut Listing) -> HashMap<PathBuf, Vec<PathB
     let mut projects: HashMap<_, Vec<_>> = HashMap::new();
     for home in homes {
         let path = home.join("projects");
-        match path.canonicalize() {
+        match system::real(&path) {
             Ok(path) => projects.entry(path).or_default().push(home.clone()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => list.failed(&path, error),
@@ -96,8 +99,9 @@ fn is_id(id: &str) -> bool {
 }
 
 fn written(file: &Metadata) -> Millis {
-    let nanos = file.mtime_nsec() / 1_000_000;
-    file.mtime().saturating_mul(1000).saturating_add(nanos)
+    let written = file.modified().ok();
+    let written = written.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+    written.map_or(0, |at| at.as_millis() as Millis)
 }
 
 pub(crate) fn list(homes: &[PathBuf]) -> Listing {
@@ -149,11 +153,10 @@ impl Open {
     }
 
     /// Nobody says how Claude writes the start of a process here. What an earlier one left is older than this one.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     fn is_since(&self, start: u64, file: &Path) -> bool {
         let written = file.metadata().and_then(|file| file.modified()).ok();
-        let written = written.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
-        written.is_some_and(|at| at.as_micros() >= start.into())
+        written.and_then(system::at).is_some_and(|at| at >= start)
     }
 }
 

@@ -6,11 +6,11 @@ mod tests;
 use crate::core::error;
 use crate::folders::failure;
 use crate::worktree::Git;
+use bc_engine::system::{self, OsStrExt as _};
 use bc_proto::{CallError, ErrorCode, FileKind, MEDIA, Reply};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// More than anybody reads, and what one message can still bring.
@@ -40,13 +40,11 @@ pub fn read(git: &Git, person: Option<PathBuf>, wanted: &Wanted) -> Result<Reply
         };
         failed(ErrorCode::NotFound, what)
     })?;
-    let path = path.canonicalize().map_err(failure)?;
+    let path = system::real(&path).map_err(failure)?;
     if wanted.find {
         let kind = kind(&path)?;
-        let path = path
-            .into_os_string()
-            .into_string()
-            .map_err(|_| failed(ErrorCode::Denied, "The path is not valid UTF-8.".into()))?;
+        let path = system::whole_text(&path)
+            .ok_or_else(|| failed(ErrorCode::Denied, "The path is not valid UTF-8.".into()))?;
         return Ok(Reply::Found { path, kind });
     }
     let mut data = vec![];
@@ -62,7 +60,7 @@ pub fn read(git: &Git, person: Option<PathBuf>, wanted: &Wanted) -> Result<Reply
         return refuse("is not a text.");
     }
     Ok(Reply::File {
-        path: path.to_string_lossy().into_owned(),
+        path: system::text(&path),
         text: String::from_utf8_lossy(&data).into_owned(),
     })
 }

@@ -9,10 +9,21 @@ use std::time::UNIX_EPOCH;
 pub const HOME_VAR: &str = "BATTLECRUISER_HOME";
 pub const CHROME_VAR: &str = "BATTLECRUISER_CHROME";
 
+/// Where the others have `HOME`, Windows has a variable of its own. To be called before any thread starts.
+pub fn name_the_person() {
+    #[cfg(windows)]
+    if let Ok(person) = std::env::var("USERPROFILE") {
+        unsafe { std::env::set_var("HOME", person.replace('\\', "/")) };
+    }
+}
+
 /// The one directory with everything the daemon keeps. `None` without a home directory.
 pub fn home() -> Option<PathBuf> {
     let set = |name| std::env::var_os(name).filter(|v: &OsString| !v.is_empty());
     set(HOME_VAR).map(PathBuf::from).or_else(|| {
+        #[cfg(windows)]
+        return Some(PathBuf::from(set("LOCALAPPDATA")?).join("battlecruiser"));
+        #[cfg(not(windows))]
         set("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| Some(PathBuf::from(set("HOME")?).join(".local/share")))
@@ -22,6 +33,30 @@ pub fn home() -> Option<PathBuf> {
 
 pub fn socket(home: &Path) -> PathBuf {
     home.join("socket")
+}
+
+/// The connection of a client. On Windows the system has such sockets as well, but Rust has no name for them.
+#[cfg(unix)]
+pub type Stream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+pub type Stream = std::net::TcpStream;
+
+pub fn connect(socket: &Path) -> io::Result<Stream> {
+    #[cfg(unix)]
+    return Stream::connect(socket);
+    #[cfg(windows)]
+    {
+        use socket2::{Domain, SockAddr, Socket, Type};
+        let stream = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+        // Without the folder of the socket, Windows says that the network is down.
+        stream
+            .connect(&SockAddr::unix(socket)?)
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NetworkDown => io::ErrorKind::NotFound.into(),
+                _ => error,
+            })?;
+        Ok(stream.into())
+    }
 }
 
 /// What a daemon says in `build`: another string for every build of the executable. A window compares it with the
