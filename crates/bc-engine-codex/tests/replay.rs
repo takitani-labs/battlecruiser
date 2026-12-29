@@ -40,10 +40,14 @@ enum Mode {
     Garbage,
 }
 
-/// The version of this crate must not change what the files are compared with.
+/// The version of this crate must not change what the files are compared with. A recording has the one that made it.
 fn plain(line: &str) -> String {
-    let version = format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION"));
-    line.replace(&version, "\"version\":\"0\"")
+    let ours = r#""title":"Battlecruiser","version":""#;
+    let Some((before, after)) = line.split_once(ours) else {
+        return line.into();
+    };
+    let (_, after) = after.split_once('"').unwrap();
+    format!("{before}{ours}0\"{after}")
 }
 
 struct Player {
