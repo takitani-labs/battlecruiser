@@ -58,7 +58,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 20 | The text font, the code font and the text size in Settings | I can read and write in the fonts and the size that suit me |
 | 21 | The theme of an Omarchy desktop as a theme of the window | When I switch the theme of the desktop, the open window changes with it |
 | 22 | My messages as bubbles or across the full width, in Settings | I can read what I wrote from the left edge, like the rest of the conversation |
-| 23 | A menu of the agent's commands and skills when a message begins with `/`, the ones used often and lately first. Claude Code only for now | I type `/`, see every skill that I have in the terminal in the same order, and pick one with the keyboard or the mouse |
+| 23 | A menu of the agent's commands and skills when a word begins with `/`, the ones used often and lately first. Claude Code only for now | I type `/`, see every skill that I have in the terminal in the same order, and pick one with the keyboard or the mouse |
 
 ## Rules for every milestone
 

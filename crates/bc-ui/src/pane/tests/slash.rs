@@ -160,13 +160,42 @@ fn escape_closes_it_until_the_message_begins_anew(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_path_and_a_sentence_open_nothing(cx: &mut TestAppContext) {
+fn it_opens_at_any_word_and_keeps_what_is_around(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
-    ui.cx.simulate_input("a /");
+    ui.cx.simulate_input("é then  end");
+    ui.cx.simulate_keystrokes("left left left left");
+    ui.cx.simulate_input("/");
+    answer(&mut ui, Place::NewIn(PROJECT), FEW);
+    assert!(is_open(&mut ui));
+    ui.cx.simulate_input("cl");
+    ui.cx.simulate_keystrokes("enter");
+    assert_eq!(ui.text(), "é then /clear  end");
+    ui.cx.simulate_input("x");
+    assert_eq!(ui.text(), "é then /clear x end");
     assert!(!is_open(&mut ui));
-    assert!(!ui.update(|pane, _, _| pane.slash.query.is_some()));
-    let paths = ["/home/alex", "/re view"].map(|t| super::super::slash::query(&t.into()));
-    assert_eq!(paths, [None, None]);
+}
+
+#[gpui::test]
+fn a_space_or_a_name_that_nothing_has_is_just_text(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.cx.simulate_input(" 2 /");
+    answer(&mut ui, Place::NewIn(PROJECT), FEW);
+    assert!(is_open(&mut ui));
+    // Its letters are in `tools:tdd` one after the other, but nobody means that.
+    ui.cx.simulate_input("tsd");
+    assert!(!is_open(&mut ui));
+    ui.cx.simulate_keystrokes("enter");
+    ui.sent("/ 2 /tsd");
+}
+
+#[test]
+fn a_path_an_address_and_a_fraction_are_no_commands() {
+    let query = |text: &str| super::super::slash::query(&text.into(), text.len());
+    for text in ["/home/alex", "https://a", "1/2", "/re view", "and/or"] {
+        assert_eq!(query(text), None, "{text}");
+    }
+    assert_eq!(query("see\n/re").as_deref(), Some("re"));
+    assert_eq!(query(&format!("/{}", "é".repeat(300))), None);
 }
 
 #[gpui::test]

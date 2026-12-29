@@ -1,4 +1,4 @@
-//! The commands and skills of the agent, in a menu while a message is only a `/` and the start of a name.
+//! The commands and skills of the agent, in a menu while somebody types a `/` and the start of a name.
 
 use super::Pane;
 use crate::rank::{fold, rank};
@@ -7,11 +7,12 @@ use crate::theme::{AROUND, GUTTER, Themed as _};
 use crate::widgets::{ROW, Type as _, list_row, popover};
 use bc_proto::{AccountId, Call, Place, Reply, SlashCommand};
 use gpui::{
-    Anchor, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Task, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, px, uniform_list,
+    Anchor, App, Context, Div, EntityInputHandler as _, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, px,
+    uniform_list,
 };
-use gpui_component::input::Rope;
+use gpui_component::input::{Rope, RopeExt as _};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
@@ -26,7 +27,7 @@ const LONGEST: usize = 200;
 pub(super) struct Slash {
     /// What was typed after the `/`, until the person leaves the menu.
     pub(super) query: Option<String>,
-    /// It stays closed until the message begins anew.
+    /// It stays closed until another word begins.
     left: bool,
     /// The one that the menu is open for.
     of: Option<Of>,
@@ -69,7 +70,10 @@ impl Known {
 
     fn find(&self, query: &str) -> Vec<usize> {
         let mut seen = vec![false; self.commands.len()];
+        let typed = fold(query);
+        // Loose matches would catch a path like `/tmp`.
         let found = rank(query, &self.names).into_iter();
+        let found = found.filter(|&name| self.names[name].contains(&typed));
         let found = found.map(|name| self.owners[name]);
         found
             .filter(|&command| !std::mem::replace(&mut seen[command], true))
@@ -126,19 +130,18 @@ impl Slash {
     }
 }
 
-/// `None` for anything but a `/` and what can be the start of a name. A path is not one.
-pub(super) fn query(text: &Rope) -> Option<String> {
-    if text.len() > LONGEST {
-        return None;
-    }
-    let text = text.to_string();
-    let name = text.strip_prefix('/')?;
-    (!name.contains(|c: char| c == '/' || c.is_whitespace())).then(|| name.to_owned())
+/// What stands between a `/` that begins a word and the caret. A path is not one.
+pub(super) fn query(text: &Rope, caret: usize) -> Option<String> {
+    let start = text.floor_char_boundary(caret.saturating_sub(LONGEST));
+    let before = text.slice(start..caret).to_string();
+    let word = before.rsplit(char::is_whitespace).next()?;
+    let name = word.strip_prefix('/')?;
+    (!name.contains('/') && (word.len() < before.len() || start == 0)).then(|| name.to_owned())
 }
 
 impl Pane {
     pub(super) fn type_command(&mut self, text: &Rope, cx: &mut Context<Self>) {
-        let query = query(text);
+        let query = query(text, self.field.read(cx).cursor());
         self.slash.left &= query.is_some();
         if self.slash.left || query.is_none() {
             return self.slash.close();
@@ -220,7 +223,10 @@ impl Pane {
 
     fn shows_commands(&self, window: &Window, cx: &App) -> bool {
         self.slash.query.is_some()
-            && self.slash.query == query(self.field.read(cx).text())
+            && self.slash.query == {
+                let field = self.field.read(cx);
+                query(field.text(), field.cursor())
+            }
             && self.menu.is_none()
             && self.field.focus_handle(cx).is_focused(window)
             && self.current().is_some_and(|s| !s.draft.locked())
@@ -263,16 +269,19 @@ impl Pane {
         if !self.offers_commands(window, cx) {
             return false;
         }
-        let (Some(place), Some(command)) = (self.place(), self.slash.selected()) else {
+        let (Some(query), Some(command)) = (&self.slash.query, self.slash.selected()) else {
             return false;
         };
-        if self.slash.query.as_ref() == Some(&command.name) {
+        if *query == command.name {
             return false;
         }
+        let typed = query.encode_utf16().count() + 1;
         let text = format!("/{} ", command.name);
         self.slash.close();
-        self.put_text(self.field.clone(), &text, 0, window, cx);
-        self.edit(place, Rope::from(text.as_str()), window, cx);
+        self.field.update(cx, |field, cx| {
+            let caret = field.text().offset_to_offset_utf16(field.cursor());
+            field.replace_text_in_range(Some(caret - typed..caret), &text, window, cx);
+        });
         true
     }
 
