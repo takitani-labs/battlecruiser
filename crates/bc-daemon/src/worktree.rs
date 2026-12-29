@@ -171,8 +171,7 @@ impl Job {
                 Input::Looked(thread, look, head.ok()?, there)
             }
             Self::Find { token, folder } => {
-                let root = git.root(Path::new(&folder));
-                let reply = root.map(|root| Reply::InRepository(root.is_some()));
+                let reply = make::can(&git, Path::new(&folder)).map(Reply::InRepository);
                 Input::Answer(token, reply.map_err(failed))
             }
             Self::Place {

@@ -716,7 +716,7 @@ impl World {
                 project: None,
                 worktree,
             } => {
-                self.in_worktrees = worktree.unwrap_or_default();
+                self.in_worktrees = worktree.unwrap_or(true);
                 self.tell(ServerMsg::InWorktrees(self.in_worktrees), None);
                 Ok(Reply::Done)
             }

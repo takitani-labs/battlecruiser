@@ -17,7 +17,7 @@ const ALL: [(bool, &str, &str); 2] = [
     (
         true,
         "In a new worktree",
-        "Each thread gets a folder and a branch of its own, so several agents can work on one project at once. A project without git still uses its folder.",
+        "Each thread gets a folder and a branch of its own, so several agents can work on one project at once. A project without git, or without a commit yet, still uses its folder.",
     ),
 ];
 

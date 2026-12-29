@@ -520,7 +520,9 @@ fn a_group_only_changes_the_rows_left_by_the_filter(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_first_choice_also_asks_where_threads_start(cx: &mut TestAppContext) {
-    let (app, cx) = setup(cx, accounts(2));
+    let mut data = accounts(2);
+    data.in_worktrees = true;
+    let (app, cx) = setup(cx, data);
     dialog(&app, cx);
     click(cx, "start in worktrees");
     key(cx, "ctrl-enter");
@@ -530,7 +532,7 @@ fn the_first_choice_also_asks_where_threads_start(cx: &mut TestAppContext) {
     let (first, call) = app.call();
     let starts = Call::StartInWorktree {
         project: None,
-        worktree: Some(true),
+        worktree: Some(false),
     };
     assert_eq!(call, starts);
     let (second, call) = app.call();

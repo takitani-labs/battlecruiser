@@ -361,7 +361,7 @@ pub struct Shell {
     pub translation: TranslationFlags,
     /// Whether to suggest projects from sessions. None until the first choice.
     pub search: Option<bool>,
-    /// Whether a new thread starts in a worktree when its project has no choice of its own.
+    /// Whether a new thread starts in a worktree when its project has no choice of its own. It does until somebody says no.
     pub in_worktrees: bool,
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,

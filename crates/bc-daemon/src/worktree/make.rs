@@ -8,6 +8,12 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+/// Whether `make` has something to start from: a repository whose last commit has the folder of the project.
+pub fn can(git: &Git, project: &Path) -> Result<bool, String> {
+    let has: [Arg; 4] = [&"rev-parse", &"--verify", &"--quiet", &"HEAD:./"];
+    Ok(git.root(project)?.is_some() && git.find(project, &has)?.is_some())
+}
+
 /// A new worktree for a thread of `project`, and the folder in it that is the project's.
 pub fn make(
     git: &Git,

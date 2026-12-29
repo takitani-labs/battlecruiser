@@ -352,7 +352,7 @@ impl Core {
                     )?,
                     None => self.db.execute(
                         "UPDATE setup SET in_worktrees=?",
-                        [worktree.unwrap_or_default()],
+                        [worktree.unwrap_or(true)],
                     )?,
                 };
                 match project {

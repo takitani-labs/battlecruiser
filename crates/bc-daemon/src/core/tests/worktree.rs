@@ -656,15 +656,15 @@ fn new_threads_start_where_the_person_says() {
         let project = db::projects(&c.db, Some(P)).unwrap().pop().unwrap();
         (db::in_worktrees(&c.db).unwrap(), project.in_worktree)
     };
-    assert_eq!(here(&c), (false, None));
-    let out = c.call_as(1, set(None, Some(true)));
-    assert!(told(&out).any(|m| *m == ServerMsg::InWorktrees(true)));
-    let out = c.call_as(1, set(Some(P), Some(false)));
-    assert!(told(&out).any(|m| matches!(m, ServerMsg::Project(p) if p.in_worktree == Some(false))));
-    assert_eq!(here(&c), (true, Some(false)));
+    assert_eq!(here(&c), (true, None));
+    let out = c.call_as(1, set(None, Some(false)));
+    assert!(told(&out).any(|m| *m == ServerMsg::InWorktrees(false)));
+    let out = c.call_as(1, set(Some(P), Some(true)));
+    assert!(told(&out).any(|m| matches!(m, ServerMsg::Project(p) if p.in_worktree == Some(true))));
+    assert_eq!(here(&c), (false, Some(true)));
     c.ok(set(Some(P), None));
     c.ok(set(None, None));
-    assert_eq!(here(&c), (false, None));
+    assert_eq!(here(&c), (true, None));
     let gone = Some(ProjectId(99));
     assert_eq!(c.err(set(gone, Some(true))), ErrorCode::NotFound);
 }

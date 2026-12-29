@@ -545,7 +545,7 @@ pub fn world(
             })
             .collect(),
         search: Some(true),
-        in_worktrees: false,
+        in_worktrees: true,
         accounts: names.enumerate().map(account).collect(),
         signed_in: BTreeSet::new(),
         projects: vec![],

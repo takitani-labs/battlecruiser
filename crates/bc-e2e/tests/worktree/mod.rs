@@ -292,7 +292,8 @@ fn only_a_project_in_a_repository_can_have_worktrees() {
         fs::create_dir_all(home.path(folder)).unwrap();
     }
     let mut w = home.start();
-    for (folder, is) in [("project", true), ("project/deep", true), ("plain", false)] {
+    // Nothing of the second is committed, so a worktree would not have it.
+    for (folder, is) in [("project", true), ("project/deep", false), ("plain", false)] {
         let path = home.path(folder).display().to_string();
         let Reply::Project(project) = w.call(Call::AddProject { path }) else {
             panic!()

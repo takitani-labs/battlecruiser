@@ -194,6 +194,11 @@ fn a_project_inside_the_repository_is_in_the_same_place_in_the_worktree() {
     // Nothing of this one is committed, so the thread would have nowhere to work.
     let branches = repo.branches();
     repo.write("new/file", "");
+    let can = |folder| make::can(&repo.git, &repo.at(folder));
+    assert_eq!(
+        [can(""), can(inside), can("new")],
+        [Ok(true), Ok(true), Ok(false)]
+    );
     let error = make::make(&repo.git, &repo.at("new"), "y", &[]).unwrap_err();
     let why = "The folder new/ is not in the last commit, so it would not be in the worktree.";
     assert_eq!(error, why);
@@ -234,6 +239,8 @@ fn where_there_is_nothing_to_start_from_a_sentence_says_so() {
     );
     gone(&repo, "");
     let home = repo.around().join("home");
+    let can = |folder: &Path| make::can(&repo.git, folder);
+    assert_eq!([can(&repo.at("")), can(&home)], [Ok(false), Ok(false)]);
     let error = make::make(&repo.git, &home, "x", &[]).unwrap_err();
     let why = "is in no git repository, so it can't have a worktree.";
     assert_eq!(error, format!("{} {why}", home.display()));

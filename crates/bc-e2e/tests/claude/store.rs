@@ -48,7 +48,7 @@ fn compare(
                 .collect(),
             translation: s.translation(),
             search: s.search(),
-            in_worktrees: false,
+            in_worktrees: s.in_worktrees(),
             accounts: s.accounts().cloned().collect(),
             projects: s.projects().cloned().collect(),
             threads,
