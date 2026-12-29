@@ -1,6 +1,7 @@
 use super::*;
 use crate::format::counted;
 use crate::keys;
+use crate::shell::strip;
 use gpui::{Div, Stateful};
 use gpui_component::tooltip::Tooltip;
 
@@ -108,6 +109,7 @@ impl Threads {
     pub(super) fn arrange_tabs(&mut self, store: &Store) {
         self.tabs.clear();
         if !self.layout.tabs {
+            self.tab_edges.clear();
             return;
         }
         if let Some(stack) = self.project.and_then(|p| self.stacks.get(&p)) {
@@ -120,6 +122,7 @@ impl Threads {
             self.tabs.push(id);
         }
         self.tabs.sort_unstable();
+        strip::place_tabs(&mut self.tab_edges, &self.tabs, store);
     }
 
     pub(super) fn project_thread(&self, project: ProjectId) -> Option<ThreadId> {

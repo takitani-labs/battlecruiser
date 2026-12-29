@@ -106,6 +106,94 @@ fn load(app: &Fixture, path: &Path, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn an_unknown_theme_keeps_the_saved_thread_and_layout(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    std::fs::write(
+        &path,
+        r#"{"thread":2,"layout":{"tabs":true},"theme":"future"}"#,
+    )
+    .unwrap();
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(2))));
+    bounds(cx, "thread tabs");
+    cx.read(|cx| assert_eq!(cx.palette().scheme, Scheme::System));
+}
+
+#[gpui::test]
+fn a_fixed_theme_survives_desktop_changes_and_system_uses_the_latest_one(cx: &mut TestAppContext) {
+    let (_app, cx) = setup(cx, snapshot(2));
+    key(cx, "ctrl-,");
+    click(cx, "section Themes");
+    focused(cx, context::THEMES);
+    bounds(cx, "selected theme System");
+    key(cx, "down right");
+    bounds(cx, "selected theme System");
+    key(cx, "enter");
+    bounds(cx, "selected theme Monokai");
+    let display = cx.read(|cx| cx.palette().display);
+    cx.update(|w, cx| {
+        crate::theme::apply(ThemeMode::Light, cx);
+        w.refresh();
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert_eq!(cx.palette().display, display);
+        assert!(Theme::global(cx).mode.is_dark());
+    });
+    key(cx, "up left space");
+    bounds(cx, "selected theme System");
+    cx.read(|cx| assert!(!Theme::global(cx).mode.is_dark()));
+    click(cx, "theme Dark");
+    cx.read(|cx| assert!(Theme::global(cx).mode.is_dark()));
+    click(cx, "theme Light");
+    cx.update(|w, cx| {
+        crate::theme::apply(ThemeMode::Dark, cx);
+        w.refresh();
+    });
+    cx.run_until_parked();
+    cx.read(|cx| assert!(!Theme::global(cx).mode.is_dark()));
+    key(cx, "home enter");
+    cx.read(|cx| assert!(Theme::global(cx).mode.is_dark()));
+}
+
+#[gpui::test]
+fn the_theme_is_saved_at_once_and_focus_returns_to_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        key(cx, "ctrl-, ctrl-, ctrl-, ctrl-,");
+        click(cx, "theme Dracula");
+        cx.update(|window, _| window.remove_window());
+    }
+    let (app, cx) = setup(cx, snapshot(2));
+    cx.update(|w, cx| Scheme::System.select(w, cx));
+    load(&app, &path, cx);
+    cx.read(|cx| assert_eq!(cx.palette().scheme, Scheme::Dracula));
+    cx.simulate_resize(size(px(640.), px(400.)));
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "selected theme Dracula");
+    key(cx, "right enter");
+    bounds(cx, "selected theme Monokai");
+    key(cx, "end space");
+    let list = bounds(cx, "themes");
+    let system = bounds(cx, "theme System");
+    let nord = bounds(cx, "theme Nord");
+    assert!(
+        system.top() >= list.top()
+            && nord.bottom() <= list.bottom()
+            && nord.right() <= list.right(),
+        "{system:?} {nord:?} in {list:?}"
+    );
+    bounds(cx, "selected theme Nord");
+    key(cx, "home enter");
+    bounds(cx, "selected theme System");
+}
+
+#[gpui::test]
 fn both_layout_switches_survive_closing_the_window_immediately(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");
@@ -261,6 +349,7 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
         Section::Accounts,
         Section::Features,
         Section::Layout,
+        Section::Themes,
         Section::Worktrees,
         Section::Translation,
         Section::Shortcuts,
