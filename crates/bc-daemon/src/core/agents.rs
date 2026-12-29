@@ -18,13 +18,29 @@ impl Core {
                 "This thread can't open others: an agent opened it, or the person turned that off.",
             ));
         }
+        if let Some(id) = db::known(&self.db, request)? {
+            return if db::opened_by(&self.db, id)? == Some(by) {
+                Ok(Ok(Reply::Thread(id)))
+            } else {
+                Ok(denied("That request belongs to another thread."))
+            };
+        }
+        if self.starting.contains_key(&request) {
+            return Ok(Err(error(ErrorCode::Busy)));
+        }
         if let Some(error) = self.unavailable(config.account)? {
             return Ok(Err(error));
         }
-        // Modes are the vendor's own, so the agent of another one works in its default.
-        let engine = |id| Ok::<_, rusqlite::Error>(db::account(&self.db, id)?.map(|a| a.engine));
-        let same = engine(config.account)? == engine(from.config.account)?;
-        config.mode = from.config.mode.filter(|_| same);
+        config.mode = from.config.mode;
+        if config.mode.is_some() {
+            let engine =
+                |id| Ok::<_, rusqlite::Error>(db::account(&self.db, id)?.map(|a| a.engine));
+            if engine(config.account)? != engine(from.config.account)? {
+                return Ok(denied(
+                    "The other agent cannot use this thread's permission mode. Open it separately in Battlecruiser.",
+                ));
+            }
+        }
         let (cwd, worktree) = db::worktree(&self.db, by)?;
         let id = self.begin(
             token.0,

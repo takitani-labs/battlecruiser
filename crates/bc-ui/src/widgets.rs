@@ -55,12 +55,12 @@ pub fn open_menu(
     window.defer(cx, move |window, cx| menu.show(at, window, cx));
 }
 
-/// For a button that has a menu too. GPUI shows a tooltip that was due before the press over the menu.
-pub fn beside_menu(
+/// For a button that opens a menu or a dialog. GPUI shows a tooltip that was due before the press over it.
+pub fn unless_covered(
     tooltip: impl Fn(&mut Window, &mut App) -> AnyView,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| {
-        if in_part(window, "PopupMenu") {
+        if in_part(window, "PopupMenu") || in_part(window, context::COVERED) {
             cx.new(|_| EmptyView).into()
         } else {
             tooltip(window, cx)

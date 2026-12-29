@@ -6,7 +6,7 @@ use crate::panel::subagents::Subagents;
 use crate::panel::{About, Says, Tab};
 use crate::theme::{HEIGHT, SIDEBAR, text_font};
 use crate::transcript::{Named, Wish};
-use crate::widgets::beside_menu;
+use crate::widgets::unless_covered;
 use bc_proto::{Call, FileKind, ItemId, Reply};
 use gpui::{
     DragMoveEvent, EmptyView, FontFeatures, FontWeight, Pixels, SharedString, Stateful, TextRun,
@@ -452,7 +452,7 @@ impl Shell {
             .px(px(8.))
             .text_color(ink)
             .when(shown, |d| d.bg(p.selected))
-            .tooltip(beside_menu(move |window, cx| {
+            .tooltip(unless_covered(move |window, cx| {
                 Tooltip::new(format!("{} ({})", about.name, keys::called(about.key)))
                     .build(window, cx)
             }))

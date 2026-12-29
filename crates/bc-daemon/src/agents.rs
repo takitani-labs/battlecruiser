@@ -110,6 +110,13 @@ impl Daemon {
         if let Value::Array(threads) = shell["threads"].take() {
             threads.into_iter().for_each(|thread| daemon.know(thread));
         }
+        ensure!(
+            daemon
+                .threads
+                .get(&own)
+                .is_some_and(|t| t["closed"].is_null()),
+            "The calling thread is no longer open"
+        );
         Ok(daemon)
     }
 
@@ -273,6 +280,12 @@ impl Daemon {
         let known = id.parse().ok().filter(|id| self.threads.contains_key(id));
         let id = known.with_context(|| format!("There is no thread {id}"))?;
         ensure!(id != self.own, "That is your own thread");
+        let target = &self.threads[&id];
+        ensure!(
+            target["project"] == self.threads[&self.own]["project"],
+            "That thread is in another project"
+        );
+        ensure!(target["closed"].is_null(), "That thread is closed");
         Ok(id)
     }
 
@@ -291,8 +304,12 @@ impl Daemon {
     }
 
     fn sent(&mut self, id: i64, wait: bool) -> Result<Value> {
+        let thread = self
+            .threads
+            .get(&id)
+            .context("The thread did not appear in the sidebar")?;
         if !wait {
-            return Ok(self.about(&self.threads[&id]));
+            return Ok(self.about(thread));
         }
         loop {
             while self.threads[&id]["state"] == "working" {

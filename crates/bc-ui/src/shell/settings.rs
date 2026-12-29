@@ -10,7 +10,7 @@ use super::*;
 use crate::features::{About, about};
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::CallFailed;
-use crate::theme::{self, CONTROL, Fonts, GUTTER, Messages, Scheme, Width};
+use crate::theme::{self, CARD, CONTROL, Fonts, GUTTER, Messages, Scheme, Width};
 use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{
@@ -30,6 +30,58 @@ pub(super) enum Section {
     Translation,
     Shortcuts,
 }
+
+impl Section {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Accounts => "Accounts",
+            Self::Features => "Features",
+            Self::Layout => "Layout",
+            Self::Themes => "Themes",
+            Self::Worktrees => "Worktrees",
+            Self::Dictation => "Dictation",
+            Self::Translation => "Translation",
+            Self::Shortcuts => "Shortcuts",
+        }
+    }
+
+    const fn icon(self) -> &'static str {
+        match self {
+            Self::Accounts => "icons/user.svg",
+            Self::Features => "icons/settings-2.svg",
+            Self::Layout => "icons/layout-dashboard.svg",
+            Self::Themes => "icons/palette.svg",
+            Self::Worktrees => "bc/worktree.svg",
+            Self::Dictation => "bc/microphone.svg",
+            Self::Translation => "bc/translate.svg",
+            Self::Shortcuts => "bc/keyboard.svg",
+        }
+    }
+}
+
+/// Logical groups for `Feature::ALL`, matching its contiguous order.
+const FEATURE_GROUPS: [(&str, std::ops::Range<usize>); 4] = [
+    ("Thread panel", 0..8),
+    ("Workflow and tools", 8..16),
+    ("Threads and suggestions", 16..20),
+    ("Updates", 20..Feature::ALL.len()),
+];
+
+/// Direct-child index of feature row `at` inside the scrollable Features list (intro + group headers + rows).
+fn feature_scroll_index(at: usize) -> usize {
+    let headers = FEATURE_GROUPS
+        .iter()
+        .filter(|(_, range)| range.start <= at)
+        .count();
+    1 + headers + at
+}
+
+const fn is_sub_feature(feature: Feature) -> bool {
+    matches!(feature, Feature::HtmlInBrowser | Feature::HidePrivateTabs)
+}
+
+/// Below this viewport width Settings switches from a left sidebar to a compact top strip.
+const SIDEBAR_MIN_WIDTH: f32 = 760.;
 
 const LAYOUT: [About; 2] = [
     About {
@@ -257,6 +309,14 @@ impl Settings {
         self.accounts.read(cx).first_saved
     }
 
+    pub(super) fn has_sections(&self, cx: &App) -> bool {
+        let switches = matches!(
+            self.section,
+            Section::Features | Section::Layout | Section::Themes
+        );
+        !(self.choosing_layout(cx) || !switches && self.store.read(cx).search().is_none())
+    }
+
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
         match self.section {
             Section::Accounts => {
@@ -272,9 +332,7 @@ impl Settings {
             }
             Section::Layout => self.rows[0].focus(window, cx),
             Section::Themes => {
-                let at = Scheme::offered()
-                    .iter()
-                    .position(|&s| s == cx.palette().scheme);
+                let at = Scheme::ALL.iter().position(|&s| s == cx.palette().scheme);
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
@@ -315,6 +373,7 @@ impl Settings {
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         if section != self.section {
             self.question = None;
+            self.scroll.set_offset(Default::default());
         }
         self.section = section;
         self.picker = None;
@@ -573,6 +632,108 @@ impl Settings {
         ]
     }
 
+    fn close_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        button("close", "Close", Look::Ghost, cx)
+            .debug_selector(|| "close settings".into())
+            .px(px(6.))
+            .child(keycap("Esc", cx))
+            .on_click(|_, w, cx| w.dispatch_action(Box::new(keys::Back), cx))
+    }
+
+    fn nav_item(&self, section: Section, name: &'static str, cx: &Context<Self>) -> Stateful<Div> {
+        let p = cx.palette();
+        let active = section == self.section;
+        let fill = p.fill;
+        let text = p.text;
+        div()
+            .id(name)
+            .debug_selector(|| format!("section {name}"))
+            .h(px(34.))
+            .w_full()
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(CONTROL))
+            .t13()
+            .focus_stop(cx)
+            .when(active, |d| d.bg(p.selected).text_color(p.text).medium())
+            .when(!active, |d| {
+                d.text_color(p.text_2)
+                    .hover(move |s| s.bg(fill).text_color(text))
+            })
+            .child(icon(
+                section.icon(),
+                16.,
+                if active { p.text } else { p.text_3 },
+            ))
+            .child(div().cut().child(name))
+            .on_click(cx.listener(move |s, _, w, cx| s.show(section, w, cx)))
+    }
+
+    fn sidebar(&self, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let sections: Vec<_> = self.sections(cx).collect();
+        let has_tools = sections.iter().any(|(s, _)| {
+            matches!(
+                s,
+                Section::Worktrees | Section::Dictation | Section::Translation
+            )
+        });
+        let divider = || div().my(px(6.)).mx(px(4.)).h(px(1.)).bg(p.line);
+        let mut items = Vec::new();
+        let mut separated_tools = false;
+        for (section, name) in sections {
+            let tool = matches!(
+                section,
+                Section::Worktrees | Section::Dictation | Section::Translation
+            );
+            if matches!(section, Section::Shortcuts) || (has_tools && tool && !separated_tools) {
+                items.push(divider().into_any_element());
+                separated_tools |= tool;
+            }
+            items.push(self.nav_item(section, name, cx).into_any_element());
+        }
+        div()
+            .debug_selector(|| "settings sidebar".into())
+            .w(px(200.))
+            .flex_none()
+            .bg(p.sidebar)
+            .border_r_1()
+            .border_color(p.line)
+            .rounded_tl(px(CARD - 1.))
+            .rounded_bl(px(CARD - 1.))
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .pt(px(4.))
+                    .pb(px(12.))
+                    .child(icon("icons/settings.svg", 18., p.text_2))
+                    .child(div().t16().child("Settings")),
+            )
+            .child(div().flex_1().flex().flex_col().gap(px(2.)).children(items))
+            .child(
+                div()
+                    .flex_none()
+                    .pt(px(12.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .t12()
+                    .text_color(p.text_3)
+                    .child(keycap("Ctrl+Tab", cx))
+                    .child("Switch tab"),
+            )
+    }
+
     fn header(&self, first: bool, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let line = div().flex_none().flex().gap(px(8.)).items_center();
@@ -593,13 +754,7 @@ impl Settings {
             line.child(icon("icons/settings.svg", 20., p.text_2))
                 .child(div().flex_1().t16().child("Settings"))
         };
-        let line = line.child(
-            button("close", "Close", Look::Ghost, cx)
-                .debug_selector(|| "close settings".into())
-                .px(px(6.))
-                .child(keycap("Esc", cx))
-                .on_click(|_, w, cx| w.dispatch_action(Box::new(keys::Back), cx)),
-        );
+        let line = line.child(self.close_button(cx));
         let sections = (!first).then(|| {
             let sections = self.sections(cx).map(|(section, name)| {
                 button(name, name, Look::Ghost, cx)
@@ -655,10 +810,17 @@ impl Settings {
                 let shown = crate::shortcuts::display_for_default(info.key, cx);
                 d.child(keycap_exact(shown, cx))
             });
+        let indented = self.section == Section::Features && is_sub_feature(Feature::ALL[at]);
         div()
             .id((kind, at))
             .debug_selector(|| format!("{kind} {}", info.name))
-            .p(px(10.))
+            .px(px(10.))
+            .py(px(if self.section == Section::Features {
+                7.
+            } else {
+                10.
+            }))
+            .when(indented, |d| d.ml(px(20.)))
             .rounded(px(CONTROL))
             .focus_stop(cx)
             .track_focus(&self.rows[at])
@@ -723,7 +885,9 @@ impl Render for Settings {
         {
             let item = match self.section {
                 Section::Themes => at / themes::COLUMNS,
-                // Something stands above the rows, except when the layout is chosen for the first time.
+                Section::Features => feature_scroll_index(at),
+                // The first focusable row comes after the font and width controls.
+                Section::Layout if self.focused.is_none() => 0,
                 _ => at + usize::from(!choosing),
             };
             self.scroll.scroll_to_item(item);
@@ -747,13 +911,26 @@ impl Render for Settings {
                 let layout = shell.as_ref().map(|s| &s.read(cx).threads.read(cx).layout);
                 let on = layout.map_or([false; 2], |l| [l.grouped, l.tabs]);
                 let width = layout.map_or(Width::default(), |l| l.width);
-                div().id("layout")
+                div()
+                    .id("layout")
                     .debug_selector(|| "layout".into())
                     .key_context(context::FEATURES)
                     .track_scroll(&self.scroll)
                     .pr(px(GUTTER))
-                    .when(!choosing, |d| d.child(div().children(self.font_rows(cx)).child(self.widths(width, cx)).child(self.messages(cx))))
-                    .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
+                    .when(!choosing, |d| {
+                        d.child(
+                            div()
+                                .children(self.font_rows(cx))
+                                .child(self.widths(width, cx))
+                                .child(self.messages(cx)),
+                        )
+                    })
+                    .children(
+                        LAYOUT
+                            .iter()
+                            .enumerate()
+                            .map(|(at, info)| self.row(at, info, on[at], cx)),
+                    )
             }
             Section::Themes => self.themes(cx),
             Section::Worktrees => div().id("worktree settings").child(self.starts.clone()),
@@ -767,22 +944,69 @@ impl Render for Settings {
                 .flex()
                 .flex_col()
                 .child(self.shortcuts.clone()),
-            Section::Features => div()
-                .id("features")
-                .debug_selector(|| "features".into())
-                .key_context(context::FEATURES)
-                .track_scroll(&self.scroll)
-                .pr(px(GUTTER))
-                .child(div().text_color(p.text_2).pb(px(8.)).child("Turn off what you do not use. It leaves the window with its keys, and nothing is deleted."))
-                .children(Feature::ALL.iter().enumerate().map(|(at, &feature)| self.row(at, &about(feature), self.store.read(cx).has(feature), cx))),
+            Section::Features => {
+                let store = self.store.read(cx);
+                let mut children = Vec::new();
+                children.push(
+                    div()
+                        .text_color(p.text_2)
+                        .pb(px(6.))
+                        .child("Turn off what you do not use. It leaves the window with its keys, and nothing is deleted.")
+                        .into_any_element(),
+                );
+                for (group_index, (title, range)) in FEATURE_GROUPS.iter().enumerate() {
+                    let total = range.len();
+                    let enabled = Feature::ALL[range.clone()]
+                        .iter()
+                        .filter(|&&f| store.has(f))
+                        .count();
+                    let heading = div()
+                        .debug_selector(move || format!("feature group {title}"))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(10.))
+                        .pt(px(if group_index == 0 { 4. } else { 12. }))
+                        .pb(px(4.))
+                        .when(group_index > 0, |d| {
+                            d.mt(px(10.)).border_t_1().border_color(p.line)
+                        })
+                        .child(div().t12().bold().text_color(p.text_2).child(*title))
+                        .child(
+                            div()
+                                .t12()
+                                .figures()
+                                .text_color(p.text_3)
+                                .child(format!("{enabled} of {total} on")),
+                        );
+                    children.push(heading.into_any_element());
+                    for at in range.clone() {
+                        let feature = Feature::ALL[at];
+                        children.push(
+                            self.row(at, &about(feature), store.has(feature), cx)
+                                .into_any_element(),
+                        );
+                    }
+                }
+                div()
+                    .id("features")
+                    .debug_selector(|| "features".into())
+                    .key_context(context::FEATURES)
+                    .track_scroll(&self.scroll)
+                    .pr(px(GUTTER))
+                    .children(children)
+            }
         };
-        div()
+        let form = matches!(
+            self.section,
+            Section::Worktrees | Section::Dictation | Section::Translation
+        );
+        let body = body.when(form, |d| d.track_scroll(&self.scroll).pr(px(GUTTER)));
+        let avail = size.height - titled_top(window) - px(GUTTER);
+        let wide = !first && size.width >= px(SIDEBAR_MIN_WIDTH);
+        let root = div()
             .debug_selector(|| "settings dialog".into())
-            .max_h(size.height - titled_top(window) - px(GUTTER))
-            .p(px(GUTTER))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
+            .max_h(avail)
             .when(choosing, |d| {
                 d.key_context(context::CHOOSE_LAYOUT)
                     .on_action(|_: &keys::Pick, w, cx| {
@@ -797,29 +1021,68 @@ impl Render for Settings {
                     .on_action(
                         cx.listener(|s, _: &keys::PreviousThread, w, cx| s.step(false, w, cx)),
                     )
-            })
-            .child(self.header(first, cx))
-            .child(
-                div()
-                    .relative()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(body.min_h_0().overflow_y_scroll())
-                    .when(switches && self.picker.is_none(), |d| {
-                        d.vertical_scrollbar(&self.scroll)
-                    }),
-            )
-            .when(choosing, |d| {
-                d.child(
-                    div().flex_none().flex().justify_end().child(
-                        button("continue", "Continue", Look::Primary, cx)
-                            .debug_selector(|| "continue layout".into())
-                            .child(keycap_on_primary("Ctrl+Enter", true, cx))
-                            .on_click(|_, w, cx| w.dispatch_action(Box::new(keys::Back), cx)),
-                    ),
+            });
+        let content = div()
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(body.min_h_0().overflow_y_scroll())
+            .when((switches || form) && self.picker.is_none(), |d| {
+                d.vertical_scrollbar(&self.scroll)
+            });
+        if wide {
+            let section_bar = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(20.))
+                .py(px(12.))
+                .border_b_1()
+                .border_color(p.line)
+                .child(div().t16().child(self.section.name()))
+                .child(self.close_button(cx));
+            root.min_h(avail.min(px(620.)))
+                .flex()
+                .child(self.sidebar(cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(section_bar)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .px(px(20.))
+                                .py(px(14.))
+                                .child(content.flex_1()),
+                        ),
                 )
-            })
+        } else {
+            root.p(px(GUTTER))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(self.header(first, cx))
+                .child(content)
+                .when(choosing, |d| {
+                    d.child(
+                        div().flex_none().flex().justify_end().child(
+                            button("continue", "Continue", Look::Primary, cx)
+                                .debug_selector(|| "continue layout".into())
+                                .child(keycap_on_primary("Ctrl+Enter", true, cx))
+                                .on_click(|_, w, cx| w.dispatch_action(Box::new(keys::Back), cx)),
+                        ),
+                    )
+                })
+        }
     }
 }
 

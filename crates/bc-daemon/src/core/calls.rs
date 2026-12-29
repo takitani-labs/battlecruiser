@@ -78,7 +78,9 @@ impl Core {
             return Ok(());
         }
         // A phone that slept can come with it hours later.
-        if let Call::Start { request, .. } | Call::Send { request, .. } = &call
+        if let Call::Start { request, .. }
+        | Call::StartFor { request, .. }
+        | Call::Send { request, .. } = &call
             && db::taken_back(&self.db, *request)?
         {
             let gone = CallError {

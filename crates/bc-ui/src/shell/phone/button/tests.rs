@@ -137,6 +137,18 @@ fn an_open_tooltip_follows_the_phones(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_tooltip_that_was_due_does_not_come_over_the_dialog(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    let button = cx.debug_bounds("phone").unwrap().center();
+    cx.simulate_mouse_move(button, None, Modifiers::none());
+    cx.simulate_click(button, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(app.dialog(cx));
+    assert!(hints().iter().all(|hint| cx.debug_bounds(hint).is_none()));
+}
+
+#[gpui::test]
 fn the_dialog_asks_for_nothing_that_the_window_knows(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
     say(&app, &phones(3, &[2]), cx);

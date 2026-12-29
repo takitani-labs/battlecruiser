@@ -424,7 +424,7 @@ pub fn opens(db: &Connection, id: ThreadId) -> Result<bool> {
     if off(db)?.contains(&Feature::Agents) {
         return Ok(false);
     }
-    db.prepare_cached("SELECT opened_by IS NULL FROM threads WHERE id=?")?
+    db.prepare_cached("SELECT opened_by IS NULL AND closed IS NULL FROM threads WHERE id=?")?
         .query_row([id.0], |r| r.get(0))
 }
 

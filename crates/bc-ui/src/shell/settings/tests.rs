@@ -106,6 +106,22 @@ fn load(app: &Fixture, path: &Path, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn layout_starts_at_the_fonts_after_scrolling_features(cx: &mut TestAppContext) {
+    let (_app, cx) = setup(cx, snapshot(2));
+    for width in [900., 640.] {
+        cx.simulate_resize(size(px(width), px(500.)));
+        key(cx, "ctrl-, ctrl-, end ctrl-,");
+        let layout = bounds(cx, "layout");
+        let font = bounds(cx, "Text font Inter");
+        assert!(font.top() >= layout.top() && font.bottom() <= layout.bottom());
+        key(cx, "down");
+        let tabs = bounds(cx, "Tabs false");
+        assert!(tabs.top() >= layout.top() && tabs.top() < layout.bottom());
+        key(cx, "escape");
+    }
+}
+
+#[gpui::test]
 fn an_unknown_theme_keeps_the_saved_thread_and_layout(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");
@@ -461,4 +477,53 @@ fn the_width_and_the_messages_change_at_once_and_are_kept(cx: &mut TestAppContex
     bounds(cx, "width Standard true");
     bounds(cx, "messages Bubble true");
     bounds(cx, "Tabs true");
+}
+
+#[test]
+fn feature_groups_cover_every_feature_contiguously() {
+    let mut next = 0;
+    for (_, range) in FEATURE_GROUPS {
+        assert_eq!(range.start, next);
+        assert!(range.end > range.start);
+        next = range.end;
+    }
+    assert_eq!(next, Feature::ALL.len());
+}
+
+#[gpui::test]
+fn settings_uses_a_sidebar_when_wide_and_groups_features_and_shortcuts(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx, snapshot(1));
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    key(cx, "ctrl-, ctrl-tab");
+
+    let sidebar = bounds(cx, "settings sidebar");
+    let features = bounds(cx, "features");
+    assert!(sidebar.right() <= features.left());
+    for group in [
+        "feature group Thread panel",
+        "feature group Workflow and tools",
+        "feature group Threads and suggestions",
+        "feature group Updates",
+    ] {
+        bounds(cx, group);
+    }
+    // Sub-features are indented relative to their parent feature.
+    assert!(bounds(cx, "feature HTML in the browser").left() > bounds(cx, "feature File").left());
+
+    // Shortcuts are grouped cleanly too.
+    click(cx, "section Shortcuts");
+    for group in [
+        "shortcut group Threads",
+        "shortcut group Composer",
+        "shortcut group Window",
+        "shortcut group Panel",
+    ] {
+        bounds(cx, group);
+    }
+
+    // Narrow viewports collapse the sidebar back into the top strip.
+    cx.simulate_resize(size(px(640.), px(480.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("settings sidebar").is_none());
+    bounds(cx, "section Shortcuts");
 }

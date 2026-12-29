@@ -2,7 +2,7 @@ use super::*;
 use crate::format::{clock, now};
 use crate::previews::{View, words};
 use crate::theme::{CONTROL, Themed as _};
-use crate::widgets::{Type as _, icon, ring};
+use crate::widgets::{Type as _, icon, ring, unless_covered};
 use gpui::{
     Bounds, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, canvas, div, prelude::FluentBuilder as _,
@@ -80,7 +80,9 @@ impl Grid {
                 d.bg(p.selected).shadow(vec![ring(p.focus, 2., false)])
             })
             .on_click(cx.listener(move |this, _, window, cx| this.open(Some(shown), window, cx)))
-            .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+            .tooltip(unless_covered(move |window, cx| {
+                Tooltip::new(whole.clone()).build(window, cx)
+            }))
             .child(
                 div()
                     .h(width * SHAPE)

@@ -113,6 +113,7 @@ fn messages_answers_and_refusals() {
         (&["start", "b"], "There is no prompt"),
         (&["prompt", "1", "q"], "That is your own thread"),
         (&["wait", "77"], "There is no thread 77"),
+        (&["prompt", &id, "again"], "That thread is closed"),
         (&["dance"], "Unknown command"),
     ] {
         fs::write(home.path("log"), "").unwrap();

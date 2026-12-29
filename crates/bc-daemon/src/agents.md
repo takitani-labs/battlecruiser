@@ -20,6 +20,7 @@ Options come before ACCOUNT or THREAD. PROMPT can be "-": then it is read from s
   that you opened: read what it asks in full, and allow only what the person asked for. When in doubt, or when it
   deletes, publishes or sends something, ask the person first. Where they chose a permission mode, only they can
   allow, in the window.
+- Use only open threads in this project. If the person chose a permission mode, the new agent must be from the same vendor and inherits that mode.
 - The new agent works in your folder and your worktree, at the same time as you. Say in the prompt whether it may
   change files. It knows nothing of your conversation, so the prompt has to say all that it needs.
 - To run several at once, start each without --wait and then wait for each. A wait can take long: run it in the

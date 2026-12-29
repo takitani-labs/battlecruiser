@@ -92,7 +92,7 @@ fn no_agent_opens_one_when_the_person_turned_it_off() {
 }
 
 #[test]
-fn the_mode_goes_along_only_to_the_same_vendor() {
+fn a_restricted_thread_cannot_open_an_agent_without_its_mode() {
     let mut c = empty();
     c.ok(start());
     c.db.execute("UPDATE threads SET mode='plan'", []).unwrap();
@@ -101,20 +101,32 @@ fn the_mode_goes_along_only_to_the_same_vendor() {
     let mut other = db::account(&c.db, B).unwrap().unwrap();
     other.engine = "other".into();
     db::store_account(&c.db, &other).unwrap();
-    let out = c.call_as(1, beside(3, T, B));
+    assert_eq!(c.err(beside(3, T, B)), ErrorCode::Denied);
+    c.db.execute("UPDATE threads SET mode=NULL", []).unwrap();
+    let out = c.call_as(1, beside(4, T, B));
     assert_eq!(opens(&out), Some(("/two", "/p", None, false)));
-    // What the first agent may not do itself, it does not allow the other one either.
-    let Ok(Reply::Thread(other)) = reply(out, 1) else {
+}
+
+#[test]
+fn retrying_a_start_returns_the_same_thread_before_and_after_delivery() {
+    let mut c = empty();
+    c.ok(start());
+    let Reply::Thread(other) = c.ok(beside(2, T, B)) else {
         panic!()
     };
-    c.apply(Input::Agent(other, begin()));
-    c.apply(Input::Agent(other, asked("one")));
-    let allow = Call::AnswerFor {
-        by: T,
-        thread: other,
-        ask: c.active[&other].live.asks[0].id,
-        answer: Answer::Allow,
-    };
-    let refused = reply(c.call_as(1, allow), 1).unwrap_err();
-    assert_eq!(refused.code, ErrorCode::Denied);
+    for delivered in [false, true] {
+        if delivered {
+            c.apply(Input::Agent(other, begin()));
+            c.apply(Input::Agent(other, Event::Read(req(2))));
+        }
+        let retry = c.call_as(2, beside(2, T, B));
+        assert!(
+            !retry
+                .iter()
+                .any(|o| matches!(o, Out::Drop(_) | Out::Start(..)))
+        );
+        assert_eq!(reply(retry, 2), Ok(Reply::Thread(other)));
+        assert_eq!(db::threads(&c.db).unwrap().len(), 2);
+    }
+    assert_eq!(c.err(beside(1, T, B)), ErrorCode::Denied);
 }

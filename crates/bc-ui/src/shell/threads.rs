@@ -10,7 +10,7 @@ use crate::place::Apart;
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, avatar, beside_menu, icon, open_menu, ring};
+use crate::widgets::{Clock, Move, Type as _, avatar, icon, open_menu, ring, unless_covered};
 use bc_proto::{Feature, Millis, ProjectId, State, Thread, ThreadId};
 use gpui::{
     App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
@@ -691,6 +691,7 @@ impl Render for Threads {
             .child(rows)
             .child(
                 div()
+                    .debug_selector(|| "threads bar".into())
                     .absolute()
                     .inset_0()
                     .child(Scrollbar::vertical(&self.scroll)),
@@ -705,7 +706,7 @@ pub(super) fn row_tooltip(
     store: Entity<Store>,
     id: ThreadId,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    beside_menu(move |window, cx| {
+    unless_covered(move |window, cx| {
         let store = store.clone();
         Tooltip::element(move |_, cx| {
             let p = cx.palette();

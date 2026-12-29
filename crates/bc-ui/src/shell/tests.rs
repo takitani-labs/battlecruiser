@@ -154,7 +154,7 @@ impl Fixture {
         cx.update(|window, cx| self.shell.read(cx).visible(window))
     }
 
-    fn dialog(&self, cx: &VisualTestContext) -> bool {
+    pub fn dialog(&self, cx: &VisualTestContext) -> bool {
         self.shell.read_with(cx, |s, _| s.layer.is_some())
     }
 }
@@ -467,6 +467,43 @@ fn rename_selects_the_title_respects_escape_and_sends_once(cx: &mut TestAppConte
     app.reply(id, Reply::Done, cx);
     assert!(!app.dialog(cx));
     focused(cx, "Input");
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn the_menu_of_a_field_is_over_its_dialog(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    key(cx, "ctrl-k f2");
+    // On the title, which is selected.
+    let field = cx.debug_bounds("new title").unwrap();
+    let at = point(field.left() + px(30.), field.center().y);
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    // Cut comes first.
+    cx.simulate_click(at + point(px(20.), px(15.)), Modifiers::none());
+    let cut = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(cut.as_deref(), Some("Issue number 1"));
+    assert!(app.dialog(cx));
+}
+
+#[gpui::test]
+fn a_click_in_a_dialog_leaves_the_threads_behind_it_alone(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(100));
+    let bar = cx.debug_bounds("threads bar").unwrap();
+    let at = point(bar.right() - px(6.), bar.top() + px(200.));
+    let scrolled = |cx: &mut VisualTestContext| {
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+        let threads = app.shell.read_with(cx, |s, _| s.threads.clone());
+        threads.read_with(cx, |list, _| {
+            list.scroll.0.borrow().base_handle.offset().y < px(0.)
+        })
+    };
+    key(cx, "ctrl-,");
+    assert!(!scrolled(cx) && app.dialog(cx));
+    key(cx, "escape");
+    assert!(scrolled(cx));
 }
 
 #[gpui::test]
