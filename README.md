@@ -8,19 +8,19 @@ Battlecruiser is a native app for Linux, the Mac and Windows, for working with c
 
 You need Linux with Wayland and a Vulkan driver, a Mac with macOS 15 or later, or Windows 11, and at least one of the agents installed and signed in.
 
-1. Install what the build needs. On Ubuntu:
+On Linux, one script does steps 1 to 3 and puts Battlecruiser in the application menu:
 
-   ```sh
-   sudo apt install build-essential curl git pkg-config libfontconfig-dev libxkbcommon-x11-dev
-   ```
+```sh
+git clone https://github.com/takitani-labs/battlecruiser.git
+cd battlecruiser
+./install.sh
+```
 
-   On Arch Linux:
+It installs the packages that are missing with `sudo` on Arch, Debian, Ubuntu and their relatives, and Rust if there is no `rustup`. On other distributions it names what the build needs. The script puts both programs in `$CARGO_HOME/bin` (normally `~/.cargo/bin`). Set `CARGO_INSTALL_ROOT` to use another directory instead of `$CARGO_HOME`. Go on with step 4.
 
-   ```sh
-   sudo pacman -S --needed base-devel curl git fontconfig libxkbcommon-x11
-   ```
+On a Mac or Windows:
 
-   On a Mac, Apple's command line tools. Xcode is not needed:
+1. Install what the build needs. On a Mac, Apple's command line tools. Xcode is not needed:
 
    ```sh
    xcode-select --install
@@ -68,7 +68,7 @@ Agents run with full permissions where they allow that: they change files and ru
 
 Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys. On a Mac, press Command where this page says Ctrl.
 
-To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
+To update, run `./install.sh` again, which also pulls. On a Mac or Windows, run `git pull` and the two `cargo install` commands. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
 
 ## What it does
 
