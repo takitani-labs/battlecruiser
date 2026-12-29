@@ -22,6 +22,8 @@ struct Working {
     #[serde(default)]
     send_after_reload: bool,
     activity: Activity,
+    #[serde(default)]
+    mode: Option<Mode>,
     background: Vec<String>,
     asks: HashMap<String, AskId>,
     open: Vec<OpenAsk>,
@@ -75,6 +77,7 @@ impl Core {
                 history: run.history,
                 send_after_reload: run.send_after_reload,
                 activity: run.live.activity,
+                mode: run.live.mode,
                 background: run.background,
                 asks: run.asks,
                 open: run.live.asks,
@@ -110,6 +113,7 @@ impl Core {
             run.streaming = was.streaming.into_iter().map(|i| (i.id, i)).collect();
             run.hidden = was.hidden;
             run.live.activity = was.activity;
+            run.live.mode = was.mode;
             run.live.asks = was.open;
             run.live.background = run.in_background(self)?;
             run.row.state = run.state();

@@ -4,6 +4,7 @@ use bc_proto::{AccountId, ProjectId, Prompt, ThreadId};
 #[test]
 fn draft_and_delivery_transitions() {
     let config = Config {
+        mode: None,
         account: AccountId(1),
         model: None,
         effort: None,
@@ -68,6 +69,7 @@ fn text_bound_is_in_bytes() {
         let mut d = Draft::default();
         d.edit(Rope::from("ø".repeat(n).as_str()));
         let config = Config {
+            mode: None,
             account: AccountId(1),
             model: None,
             effort: None,

@@ -351,6 +351,7 @@ fn switching_after_a_limit_offers_continue_and_reports_fallback(cx: &mut TestApp
     assert!(ui.focused());
     let (id, call) = ui.next();
     let config = Config {
+        mode: None,
         account: AccountId(2),
         model: None,
         effort: None,
@@ -452,6 +453,7 @@ fn a_new_project_needs_an_explicit_choice(cx: &mut TestAppContext) {
     assert_eq!(
         config,
         Config {
+            mode: None,
             account: AccountId(2),
             model: Some("opus".into()),
             effort: Some("low".into()),
@@ -640,6 +642,7 @@ fn project_choices_stay_with_the_draft(cx: &mut TestAppContext) {
     assert_eq!(
         ui.update(|p, _, cx| p.config(cx)),
         Some(Config {
+            mode: None,
             account: AccountId(2),
             model: Some("haiku".into()),
             effort: None,
@@ -751,6 +754,7 @@ fn a_project_without_threads_does_not_start_on_an_account_that_is_gone(cx: &mut 
     let mut one = several.clone();
     one.accounts.remove(1);
     let only = Config {
+        mode: None,
         account: AccountId(1),
         model: None,
         effort: None,
@@ -1164,4 +1168,81 @@ fn an_agent_that_needs_a_terminal_has_only_its_command(cx: &mut TestAppContext) 
     press(&mut ui, "command");
     let copied = ui.cx.read_from_clipboard().unwrap().text();
     assert_eq!(copied.unwrap(), "claude auth login");
+}
+
+#[gpui::test]
+fn the_mode_beside_send_opens_its_choices(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let mut account = shell().accounts[0].clone();
+    account.mode = Some(bc_proto::Mode {
+        name: "bypass permissions".into(),
+        full: true,
+    });
+    ui.push(ServerMsg::Account(account.clone()));
+    // Without a choice it only tells.
+    ui.click("mode");
+    assert!(ui.update(|p, _, _| p.menu.is_none()));
+    account.modes = vec![bc_proto::ModeChoice {
+        id: "auto".into(),
+        name: "auto".into(),
+        does: "asks at times".into(),
+    }];
+    ui.push(ServerMsg::Account(account));
+    ui.click("mode");
+    assert_eq!(
+        ui.update(|p, _, _| p.menu.as_ref().unwrap().what),
+        Setting::Mode
+    );
+    ui.click("mode");
+    assert!(ui.update(|p, _, _| p.menu.is_none()));
+    ui.click("mode");
+    ui.keys("down enter");
+    let Call::Configure { config, .. } = ui.next().1 else {
+        panic!()
+    };
+    assert_eq!(config.mode.as_deref(), Some("auto"));
+}
+
+#[gpui::test]
+fn the_only_remaining_account_waits_for_another_send_if_it_drops_the_mode(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.accounts[0].present = false;
+    s.accounts[0].modes = vec![bc_proto::ModeChoice {
+        id: "default".into(),
+        name: "manual".into(),
+        does: "asks".into(),
+    }];
+    s.threads[0].config.mode = Some("default".into());
+    s.accounts[1].engine = "codex".into();
+    s.accounts[1].agent = "Codex".into();
+    s.accounts[1].mode = Some(bc_proto::Mode {
+        name: "danger full access".into(),
+        full: true,
+    });
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("a enter");
+    let (id, Call::Configure { config, .. }) = ui.next() else {
+        panic!()
+    };
+    assert_eq!(config.mode, None);
+    ui.push(ServerMsg::Thread(Thread {
+        config,
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert!(ui.calls.is_empty());
+    let warning = ui.update(|p, _, cx| p.next_message(cx)).unwrap();
+    assert!(warning.contains("no manual mode"));
+    assert!(warning.contains("danger full access"));
+    ui.keys("enter");
+    assert!(matches!(
+        ui.next().1,
+        Call::Send {
+            account: AccountId(2),
+            ..
+        }
+    ));
 }

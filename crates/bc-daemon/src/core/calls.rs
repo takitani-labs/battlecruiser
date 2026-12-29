@@ -651,8 +651,8 @@ impl Core {
         self.db
             .prepare_cached(
                 "INSERT INTO threads
-            (id,project,cwd,title,account,model,effort,ultracode,outcome_state,since,returned,unseen,worktree)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?)",
+            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?)",
             )?
             .execute(params![
                 id.0,
@@ -663,6 +663,7 @@ impl Core {
                 config.model,
                 config.effort,
                 config.ultracode,
+                config.mode,
                 db::json(&State::Idle)?,
                 self.now,
                 self.now,
@@ -883,7 +884,9 @@ impl Core {
                 }
                 a.limited_until = old.limited_until;
                 // Until the agent says something else.
-                if let Some(refused) = old.mode.as_ref().filter(|mode| !mode.full) {
+                if a.modes.is_empty()
+                    && let Some(refused) = old.mode.as_ref().filter(|mode| !mode.full)
+                {
                     a.mode = Some(refused.clone());
                 }
                 if !old.models.is_empty() {

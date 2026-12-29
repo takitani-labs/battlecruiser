@@ -51,8 +51,12 @@ pub struct Account {
     pub defaults: Defaults,
     /// It hit a usage limit, which resets then.
     pub limited_until: Option<Millis>,
+    /// The one it works in when the person chose none.
     #[serde(default)]
     pub mode: Option<Mode>,
+    /// The others that `Config::mode` can name.
+    #[serde(default)]
+    pub modes: Vec<ModeChoice>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
@@ -77,6 +81,14 @@ pub struct Mode {
     pub name: String,
     /// It acts without asking. The agent can refuse to run that way.
     pub full: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ModeChoice {
+    /// The vendor's own.
+    pub id: String,
+    pub name: String,
+    pub does: String,
 }
 
 fn previously_used() -> Option<bool> {
@@ -173,6 +185,9 @@ pub struct Config {
     /// Claude hands work to workflows of many agents without being asked, at any effort.
     #[serde(default)]
     pub ultracode: bool,
+    /// One of `Account::modes`.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -464,6 +479,9 @@ pub enum Notice {
 /// What goes on in a thread besides its transcript.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Live {
+    /// The permission mode the running agent reported for this thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
     pub activity: Activity,
     /// Messages the agent has not read, oldest first. One it reads turns into an item.
     pub pending: Vec<Pending>,

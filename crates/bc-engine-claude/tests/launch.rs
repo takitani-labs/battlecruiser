@@ -99,6 +99,7 @@ fn discovery_includes_links_and_unreadable_settings_in_account_order() {
 
 fn spec(person: &Path) -> Spec {
     Spec {
+        mode: None,
         home: person.join(".claude-profiles/work"),
         cwd: person.join("repo"),
         env: vec![
@@ -344,4 +345,22 @@ fn a_past_session_goes_on_in_a_copy_until_the_copy_is_whole() {
     fs::remove_file(projects.join("old.jsonl")).unwrap();
     assert_eq!(resumed("new"), goes_on);
     assert_eq!(resumed("old"), copies);
+}
+
+#[test]
+fn a_thread_starts_in_the_mode_that_was_chosen() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    let chosen = Claude.modes().into_iter().map(|mode| Some(mode.id));
+    for mode in chosen.chain([None]) {
+        let mut s = spec(person);
+        s.mode.clone_from(&mode);
+        let args = Claude.session(s).unwrap().launch.args;
+        let at = args.iter().position(|a| a == "--permission-mode").unwrap();
+        assert_eq!(
+            args[at + 1].to_str(),
+            mode.as_deref().or(Some("bypassPermissions"))
+        );
+    }
 }

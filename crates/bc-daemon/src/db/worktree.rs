@@ -81,6 +81,7 @@ fn threads_from_before_are_as_they_were() {
         project: ProjectId(1),
         title: title.into(),
         config: Config {
+            mode: None,
             account: AccountId(1),
             model: (id == 1).then(|| "opus".into()),
             effort: (id == 1).then(|| "high".into()),
