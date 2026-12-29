@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::format::counted;
-use crate::widgets::{action, beside_menu, dotted, icon};
+use crate::widgets::{action, dotted, icon, unless_covered};
 use gpui::{SharedString, Stateful};
 use gpui_component::tooltip::Tooltip;
 
@@ -42,7 +42,7 @@ impl Shell {
             .map(|d| crate::features::menu(d, Feature::Phone))
             .px(px(8.))
             .child(dotted(icon, on, cx).debug_selector(|| "phone icon".into()))
-            .tooltip(beside_menu(move |window, cx| {
+            .tooltip(unless_covered(move |window, cx| {
                 // It can stay open while a phone comes or goes.
                 let store = store.clone();
                 let text = move |_: &mut Window, cx: &mut App| {

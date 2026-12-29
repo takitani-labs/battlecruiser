@@ -118,6 +118,8 @@ impl Command {
         }
     }
 
+    pub const GROUPS: &[&str] = &["Threads", "Composer", "Window", "Panel"];
+
     pub const fn group(self) -> &'static str {
         match self {
             Self::NewThread
@@ -130,18 +132,17 @@ impl Command {
             | Self::PreviousThread
             | Self::NextNeedsYou
             | Self::RenameThread
-            | Self::CloseThread => "Threads",
-            Self::ShowBrowserTabs => "Chrome tabs",
-            Self::Find => "Find",
+            | Self::CloseThread
+            | Self::Find => "Threads",
             Self::PickAccount
             | Self::PickModel
             | Self::PickEffort
             | Self::ToggleWorktree
+            | Self::ShowBrowserTabs
+            | Self::Dictate
+            | Self::Translate
             | Self::StopTurn => "Composer",
-            Self::Dictate => "Dictation",
-            Self::Translate => "Translation",
-            Self::ShowKeys | Self::ShowSettings | Self::Reload => "Window",
-            Self::ShowPhone => "Phone",
+            Self::ShowKeys | Self::ShowSettings | Self::ShowPhone | Self::Reload => "Window",
             Self::TabSubagents
             | Self::TabBackground
             | Self::TabWorktrees

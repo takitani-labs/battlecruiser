@@ -4,7 +4,7 @@ use crate::features;
 use crate::previews::{FEW, Previews};
 use crate::store::Conversation;
 use crate::transcript::Transcript;
-use crate::widgets::{beside_menu, button};
+use crate::widgets::{button, unless_covered};
 use bc_proto::{Release, Version};
 use gpui::{ClipboardItem, SharedString};
 use gpui_component::tooltip::Tooltip;
@@ -73,7 +73,7 @@ impl Shell {
         let control = button("whats-new", "What's new", Look::Secondary, cx)
             .debug_selector(|| "what's new".into())
             .on_click(cx.listener(|s, _, w, cx| s.show_releases(w, cx)))
-            .tooltip(beside_menu(|window, cx| {
+            .tooltip(unless_covered(|window, cx| {
                 Tooltip::new(format!("You have {}", Version::OURS)).build(window, cx)
             }));
         let label = format!("Version {version}");

@@ -37,9 +37,9 @@ use bc_proto::{AskId, Feature, ProjectId, ThreadId};
 use dialog::Layer;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    prelude::FluentBuilder as _, px,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyContext, MouseButton,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, InputEvent, InputState, Paste};
@@ -767,6 +767,11 @@ impl Render for Shell {
                     .children(self.side(window, cx)),
             );
         let p = cx.palette();
+        let mut own = KeyContext::default();
+        own.add(context::SHELL);
+        if self.layer.is_some() {
+            own.add(context::COVERED);
+        }
         div()
             .relative()
             .size_full()
@@ -774,7 +779,7 @@ impl Render for Shell {
             .bg(p.display)
             .text_color(p.text)
             .t13()
-            .key_context(context::SHELL)
+            .key_context(own)
             .track_focus(&self.focus)
             .capture_key_up(keys::released)
             .capture_any_mouse_down(|_, _, cx| keys::stay(cx))

@@ -72,13 +72,15 @@ impl Shortcuts {
 
     fn visible_indices(&self, cx: &App) -> impl Iterator<Item = usize> + use<> {
         let off = conflicts::off_features(self.store.read(cx));
-        Command::ALL
-            .iter()
-            .enumerate()
-            .filter(move |(_, cmd)| cmd.feature().is_none_or(|f| !off.contains(&f)))
-            .map(|(i, _)| i)
-            .collect::<Vec<_>>()
-            .into_iter()
+        let mut out = Vec::new();
+        for &group in Command::GROUPS {
+            for (i, cmd) in Command::ALL.iter().enumerate() {
+                if cmd.group() == group && cmd.feature().is_none_or(|f| !off.contains(&f)) {
+                    out.push(i);
+                }
+            }
+        }
+        out.into_iter()
     }
 
     fn begin_capture(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
@@ -247,7 +249,7 @@ impl Shortcuts {
                 p.ask,
             ))
         } else {
-            Some((cmd.group().to_owned(), p.text_3))
+            None
         };
 
         let right = if capturing {
@@ -301,7 +303,8 @@ impl Shortcuts {
             .flex()
             .items_center()
             .gap(px(12.))
-            .p(px(10.))
+            .px(px(10.))
+            .py(px(7.))
             .rounded(px(CONTROL))
             .when(capturing, |d| d.bg(p.selected))
             .when(!capturing, |d| d.hover(move |d| d.bg(fill)))
@@ -350,13 +353,39 @@ impl Render for Shortcuts {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
         let visible: Vec<usize> = self.visible_indices(cx).collect();
+        let mut children = Vec::new();
+        let mut scroll_indices = Vec::with_capacity(visible.len());
+        let mut last_group: Option<&str> = None;
+        let mut first_group = true;
+        for &i in &visible {
+            let group = Command::ALL[i].group();
+            if last_group != Some(group) {
+                let heading = div()
+                    .debug_selector(move || format!("shortcut group {group}"))
+                    .px(px(10.))
+                    .pt(px(if first_group { 4. } else { 12. }))
+                    .pb(px(4.))
+                    .when(!first_group, |d| {
+                        d.mt(px(10.)).border_t_1().border_color(p.line)
+                    })
+                    .t12()
+                    .bold()
+                    .text_color(p.text_2)
+                    .child(group);
+                children.push(heading.into_any_element());
+                last_group = Some(group);
+                first_group = false;
+            }
+            scroll_indices.push(children.len() + 1);
+            children.push(self.row(i, Command::ALL[i], cx).into_any_element());
+        }
         let focused = visible
             .iter()
             .position(|&i| self.rows[i].is_focused(window));
         if focused != self.focused
             && let Some(pos) = focused
         {
-            self.scroll.scroll_to_item(pos + 1);
+            self.scroll.scroll_to_item(scroll_indices[pos]);
         }
         self.focused = focused;
         let has_custom = cx
@@ -368,7 +397,7 @@ impl Render for Shortcuts {
             .flex()
             .items_center()
             .gap(px(8.))
-            .pb(px(8.))
+            .pb(px(6.))
             .child(
                 div()
                     .flex_1()
@@ -404,11 +433,7 @@ impl Render for Shortcuts {
                     .overflow_y_scroll()
                     .pr(px(GUTTER))
                     .child(header)
-                    .children(
-                        visible
-                            .into_iter()
-                            .map(|i| self.row(i, Command::ALL[i], cx)),
-                    ),
+                    .children(children),
             )
             .vertical_scrollbar(&self.scroll)
     }

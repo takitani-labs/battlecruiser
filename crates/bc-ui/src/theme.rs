@@ -10,6 +10,7 @@ use gpui::{
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
 pub use omarchy::follow as follow_omarchy;
+pub(crate) use omarchy::is_there as is_omarchy;
 pub(crate) use scheme::Scheme;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -595,7 +596,7 @@ fn install(scheme: Scheme, desktop: ThemeMode, cx: &mut App) {
 pub(crate) fn palettes() -> impl Iterator<Item = Palette> {
     Scheme::ALL
         .into_iter()
-        .filter(|s| ![Scheme::System, Scheme::Omarchy].contains(s))
+        .filter(|s| *s != Scheme::System)
         .map(|s| s.palette(ThemeMode::Dark))
         .chain(omarchy::stock().map(|(_, p)| p))
 }

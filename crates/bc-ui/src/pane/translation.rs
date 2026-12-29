@@ -6,7 +6,7 @@ use crate::features;
 use crate::keys;
 use crate::store::{Answered, CallFailed};
 use crate::theme::Themed as _;
-use crate::widgets::{Look, action, beside_menu, icon, open_menu};
+use crate::widgets::{Look, action, icon, open_menu, unless_covered};
 use bc_proto::{Call, Config, ErrorCode, Feature, Place, Reply};
 use gpui::{
     App, ClickEvent, Context, Div, EntityInputHandler as _, Focusable as _,
@@ -342,7 +342,7 @@ impl Pane {
             .px(px(8.))
             .child(icon(about.icon, 16., ink))
             .when(!label.is_empty(), |d| d.child(label))
-            .tooltip(beside_menu(move |window, cx| {
+            .tooltip(unless_covered(move |window, cx| {
                 Tooltip::new(hint.clone()).build(window, cx)
             }))
             .on_click(cx.listener(move |this, click: &ClickEvent, window, cx| {
