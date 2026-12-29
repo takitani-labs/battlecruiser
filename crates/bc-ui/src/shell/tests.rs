@@ -3,8 +3,8 @@ use super::*;
 use crate::link::{Down, Event};
 use crate::store::next_call;
 use bc_proto::{
-    Account, AccountId, Call, Config, Project, Recent, Reply, ServerMsg, Shell as Snapshot, State,
-    Thread,
+    Account, AccountId, Call, Config, Defaults, Project, Recent, Reply, ServerMsg,
+    Shell as Snapshot, State, Thread,
 };
 use gpui::{Keystroke, Modifiers, TestAppContext, VisualTestContext, point, size};
 use gpui_component::{Root, theme::ThemeMode};
@@ -68,6 +68,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             models: vec![],
             model: None,
             effort: None,
+            defaults: Defaults::default(),
             limited_until: None,
             mode: None,
         }],

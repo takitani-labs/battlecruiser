@@ -18,13 +18,35 @@ fn choices_and_defaults(cx: &mut TestAppContext) {
             (Setting::Effort, vec!["Default", "low", "high"]),
         ] {
             for busy in [true, false] {
-                let rows = choices(store, what, Some(&config(1)), busy, 0);
+                let (rows, bar) = choices(store, what, Some(&config(1)), busy, 0);
                 assert_eq!(
                     rows.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
                     labels
                 );
                 assert!(rows.iter().all(|c| c.off == busy));
                 assert_eq!(rows.iter().filter(|c| c.current).count(), 1);
+                if what == Setting::Account {
+                    assert!(bar.is_none());
+                    assert!(rows.iter().all(|c| c.action.is_none()));
+                } else {
+                    let bar = bar.unwrap();
+                    assert!(!bar.reset);
+                    assert_eq!(
+                        bar.label,
+                        if what == Setting::Model {
+                            "Default for client-max"
+                        } else {
+                            "Default for Opus 5.6"
+                        }
+                    );
+                    assert_eq!(rows[0].action, None);
+                    assert_eq!(rows[1].note, "default");
+                    assert_eq!(rows[1].action, None);
+                    assert_eq!(
+                        rows[2].action,
+                        Some(ChoiceAction::Set("Set default".into()))
+                    );
+                }
                 match what {
                     Setting::Account => assert!(
                         rows[0]
@@ -38,8 +60,130 @@ fn choices_and_defaults(cx: &mut TestAppContext) {
             }
         }
         assert_eq!(
-            choices(store, Setting::Account, None, false, 100)[0].detail,
+            choices(store, Setting::Account, None, false, 100).0[0].detail,
             "2 threads working"
+        );
+    });
+}
+
+#[gpui::test]
+fn an_unknown_vendor_alias_keeps_its_own_defaults(cx: &mut TestAppContext) {
+    let alias = "claude-opus-4-6";
+    for custom in [false, true] {
+        let mut data = shell();
+        let a = &mut data.accounts[0];
+        a.model = Some(alias.into());
+        a.defaults.efforts.insert("opus".into(), "high".into());
+        if custom {
+            a.defaults.efforts.insert(alias.into(), "high".into());
+        }
+        let config = default_config(a);
+        let store = cx.new(|cx| Store::fake(data, cx).0);
+        store.read_with(cx, |store, _| {
+            let (rows, _) = choices(store, Setting::Model, Some(&config), false, 0);
+            assert_eq!(rows[0].detail, alias);
+            assert!(rows[1].note.is_empty());
+            assert_eq!(
+                rows[1].action,
+                Some(ChoiceAction::Set("Set default".into()))
+            );
+            let (rows, bar) = choices(store, Setting::Effort, Some(&config), false, 0);
+            assert_eq!(rows[0].detail, "low");
+            assert_eq!(rows[0].action, custom.then_some(ChoiceAction::Reset));
+            assert!(rows[1..].iter().all(|row| row.action.is_none()));
+            assert_eq!(bar.is_some(), custom);
+            if let Some(bar) = bar {
+                assert!(bar.reset);
+                assert_eq!(bar.label, "Custom default for claude-opus-4-6");
+            }
+        });
+    }
+}
+
+#[gpui::test]
+fn a_saved_effort_is_visible_before_models_arrive(cx: &mut TestAppContext) {
+    let mut data = shell();
+    let a = &mut data.accounts[0];
+    a.models.clear();
+    let config = default_config(a);
+    assert_eq!(
+        effort_label(Some(a), Some(&config)),
+        "Default effort for now"
+    );
+    a.defaults.efforts.insert("opus".into(), "high".into());
+    assert_eq!(effort_label(Some(a), Some(&config)), "high (default)");
+    let store = cx.new(|cx| Store::fake(data, cx).0);
+    store.read_with(cx, |store, _| {
+        let (rows, bar) = choices(store, Setting::Effort, Some(&config), false, 0);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].detail, "high");
+        assert_eq!(rows[0].action, Some(ChoiceAction::Reset));
+        let bar = bar.unwrap();
+        assert_eq!(bar.label, "Custom default for opus");
+        assert!(bar.reset);
+    });
+}
+
+#[gpui::test]
+fn disabled_accounts_offer_no_default_actions(cx: &mut TestAppContext) {
+    let mut data = shell();
+    let a = &mut data.accounts[0];
+    a.used = Some(false);
+    a.defaults.model = Some("opus".into());
+    a.defaults.efforts.insert("opus".into(), "high".into());
+    let store = cx.new(|cx| Store::fake(data, cx).0);
+    store.read_with(cx, |store, _| {
+        for what in [Setting::Model, Setting::Effort] {
+            let (rows, bar) = choices(store, what, Some(&config(1)), true, 0);
+            assert_eq!(rows.len(), 3);
+            assert!(rows.iter().all(|row| row.off && row.action.is_none()));
+            assert!(bar.is_none());
+        }
+    });
+}
+
+#[gpui::test]
+fn custom_defaults_agree_across_chips_choices_and_normalization(cx: &mut TestAppContext) {
+    let mut data = shell();
+    let a = &mut data.accounts[0];
+    a.models[1].efforts = vec!["low".into(), "medium".into()];
+    a.defaults.model = Some("haiku".into());
+    a.defaults.efforts.insert("opus".into(), "high".into());
+    a.defaults.efforts.insert("haiku".into(), "medium".into());
+    let mut c = default_config(a);
+    assert_eq!(model_label(Some(a), Some(&c)), "Haiku (default)");
+    assert_eq!(effort_label(Some(a), Some(&c)), "medium (default)");
+    assert_eq!(efforts(a, &c), Efforts::Offered);
+    c.effort = Some("high".into());
+    assert!(normalize(&mut c, a, "client", None).is_some());
+    assert_eq!(c, default_config(a));
+    let store = cx.new(|cx| Store::fake(data, cx).0);
+    store.read_with(cx, |store, _| {
+        for (what, name, detail) in [
+            (Setting::Model, "client-max", "Haiku"),
+            (Setting::Effort, "Haiku", "medium"),
+        ] {
+            let (rows, bar) = choices(store, what, Some(&c), false, 0);
+            let bar = bar.unwrap();
+            assert!(bar.reset);
+            assert_eq!(bar.label.as_str(), format!("Custom default for {name}"));
+            assert!(rows[0].current);
+            assert_eq!(rows[0].detail.as_str(), detail);
+            assert_eq!(rows[0].action, Some(ChoiceAction::Reset));
+            assert_eq!(
+                rows[1].action,
+                Some(ChoiceAction::Set("Set default".into()))
+            );
+            assert!(rows[1].note.is_empty());
+            assert_eq!(rows[2].note, "default");
+            assert_eq!(rows[2].action, None);
+        }
+        c.model = Some("opus".into());
+        let (rows, _) = choices(store, Setting::Effort, Some(&c), false, 0);
+        assert_eq!(rows[0].detail, "high");
+        assert_eq!(
+            effort_label(store.account(c.account), Some(&c)),
+            "high (default)"
         );
     });
 }
@@ -150,10 +294,12 @@ fn ultracode_is_beside_the_efforts_of_the_models_that_have_it(cx: &mut TestAppCo
             (&off, &on, "Turn on ultracode"),
             (&on, &off, "Turn off ultracode"),
         ] {
-            let rows = choices(store, Setting::Effort, Some(is), false, 0);
+            let (rows, _) = choices(store, Setting::Effort, Some(is), false, 0);
             let labels: Vec<_> = rows.iter().map(|c| c.label.as_str()).collect();
             assert_eq!(labels, ["Default", "low", "high", label]);
             assert_eq!(&rows[3].value, other);
+            assert!(rows[3].note.is_empty());
+            assert_eq!(rows[3].action, None);
             // Another effort leaves it as it is.
             assert!(rows[..3].iter().all(|c| c.value.ultracode == is.ultracode));
             let current: Vec<_> = rows.iter().map(|c| c.current).collect();
@@ -203,7 +349,7 @@ fn accounts_stand_with_their_agent_and_are_found_by_either_word(cx: &mut TestApp
     ];
     let store = cx.new(|cx| Store::fake(shell, cx).0);
     store.read_with(cx, |store, _| {
-        let rows = choices(store, Setting::Account, Some(&config(1)), false, 0);
+        let (rows, _) = choices(store, Setting::Account, Some(&config(1)), false, 0);
         let labels: Vec<_> = rows.iter().map(|c| c.label.to_string()).collect();
         assert_eq!(
             labels,
@@ -238,7 +384,7 @@ fn the_account_list_leaves_out_declined_and_undecided_accounts(cx: &mut TestAppC
     data.accounts[2].present = true;
     let store = cx.new(|cx| Store::fake(data, cx).0);
     store.read_with(cx, |store, _| {
-        let rows = choices(store, Setting::Account, Some(&config(1)), false, 0);
+        let (rows, _) = choices(store, Setting::Account, Some(&config(1)), false, 0);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].value.account, AccountId(3));
     });
@@ -265,7 +411,7 @@ fn the_modes_of_an_agent_are_a_choice_and_never_widen_in_silence(cx: &mut TestAp
         ..full.clone()
     };
     store.read_with(cx, |store, _| {
-        let rows = choices(store, Setting::Mode, Some(&auto), false, 0);
+        let (rows, _) = choices(store, Setting::Mode, Some(&auto), false, 0);
         let rows: Vec<_> = rows
             .iter()
             .map(|c| (c.label.as_str(), &c.value, c.current))

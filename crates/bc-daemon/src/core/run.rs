@@ -54,6 +54,7 @@ impl Run {
             process: Process::None,
             history: None,
             send_after_reload: false,
+            retire_when_idle: false,
             live: db::live(db, id)?,
             background: vec![],
             asks: HashMap::new(),
@@ -71,6 +72,10 @@ impl Run {
 
     pub(super) fn busy(&self) -> bool {
         self.turn.is_some() || !self.live.asks.is_empty() || !self.background.is_empty()
+    }
+
+    pub(super) fn idle(&self) -> bool {
+        !self.busy() && self.waiting().next().is_none()
     }
 
     pub(super) fn state(&self) -> State {
@@ -125,6 +130,9 @@ impl Run {
         if background != self.live.background {
             self.live.background = background;
             self.changed();
+        }
+        if self.retire_when_idle && self.process == Process::Up && self.idle() {
+            self.release(c, Outcome::Stopped, false)?;
         }
         self.row.state = self.state();
         if self.row.state != before.state {
@@ -324,6 +332,7 @@ impl Run {
     }
 
     pub(super) fn release(&mut self, c: &mut Core, outcome: Outcome, force: bool) -> Sql<()> {
+        self.retire_when_idle = false;
         if self.process == Process::Up || (self.process == Process::Leaving && force) {
             let cmd = if force {
                 Control::Force

@@ -226,6 +226,7 @@ pub fn accounts() -> Value {
         models: vec![],
         model: None,
         effort: None,
+        defaults: Defaults::default(),
         limited_until: None,
         mode: None,
     };

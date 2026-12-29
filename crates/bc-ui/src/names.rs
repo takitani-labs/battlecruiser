@@ -71,7 +71,7 @@ pub fn initials(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bc_proto::AccountId;
+    use bc_proto::{AccountId, Defaults};
     use std::collections::HashSet;
 
     fn account(agent: &str, name: &str) -> Account {
@@ -89,6 +89,7 @@ mod tests {
             models: vec![],
             model: None,
             effort: None,
+            defaults: Defaults::default(),
             limited_until: None,
             mode: None,
         }

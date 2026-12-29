@@ -1,6 +1,77 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
 
+/// What default to change on an account. `None` returns it to the agent's own.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultChoice {
+    Model(Option<String>),
+    Effort {
+        model: String,
+        effort: Option<String>,
+    },
+}
+
+impl DefaultChoice {
+    /// Returns whether the account changed. A reset also works after a model disappears.
+    pub fn apply(&self, account: &mut Account) -> Result<bool, CallError> {
+        let check = |id: &str, effort: Option<&String>| {
+            if id.trim().is_empty() || effort.is_some_and(|e| e.trim().is_empty()) {
+                return Err(CallError {
+                    code: ErrorCode::Internal,
+                    message: "Model and effort cannot be blank.".into(),
+                });
+            }
+            if !account.models.is_empty() {
+                let Some(model) = account.models.iter().find(|m| m.id == id) else {
+                    return Err(CallError {
+                        code: ErrorCode::NotFound,
+                        message: "This account has no such model.".into(),
+                    });
+                };
+                if effort.is_some_and(|e| !model.efforts.contains(e)) {
+                    return Err(CallError {
+                        code: ErrorCode::NotFound,
+                        message: "This model has no such effort.".into(),
+                    });
+                }
+            }
+            Ok(())
+        };
+        let defaults = &mut account.defaults;
+        match self {
+            Self::Model(model) => {
+                if let Some(id) = model {
+                    check(id, None)?;
+                }
+                let changed = defaults.model != *model;
+                defaults.model.clone_from(model);
+                Ok(changed)
+            }
+            Self::Effort {
+                model,
+                effort: Some(effort),
+            } => {
+                check(model, Some(effort))?;
+                let old = defaults.efforts.insert(model.clone(), effort.clone());
+                Ok(old.as_ref() != Some(effort))
+            }
+            Self::Effort {
+                model,
+                effort: None,
+            } => {
+                if model.trim().is_empty() {
+                    return Err(CallError {
+                        code: ErrorCode::Internal,
+                        message: "Model cannot be blank.".into(),
+                    });
+                }
+                Ok(defaults.efforts.remove(model).is_some())
+            }
+        }
+    }
+}
+
 /// All subscribed clients, including the caller, receive the changes a call makes before its reply. Only a draft is not
 /// repeated to the client that changed it.
 /// Every call gets exactly one `Reply`. The comment names the one a successful call gets.
@@ -20,6 +91,11 @@ pub enum Call {
     Choose {
         accounts: Vec<(AccountId, bool)>,
         search: bool,
+    },
+    /// `Done`. Not for a phone.
+    SetDefault {
+        account: AccountId,
+        choice: DefaultChoice,
     },
     /// `Done` at once. Changes follow as `Account`.
     LookForAccounts,

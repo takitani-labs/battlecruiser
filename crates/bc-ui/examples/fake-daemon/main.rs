@@ -417,6 +417,21 @@ impl World {
                 }
                 Ok(Reply::Done)
             }
+            Call::SetDefault { account, choice } => {
+                let Some(a) = self.accounts.iter_mut().find(|a| a.id == account && a.in_use()) else {
+                    return (Err(not_found("account")), None);
+                };
+                match choice.apply(a) {
+                    Err(error) => Err(error),
+                    Ok(changed) => {
+                        if changed {
+                            let msg = ServerMsg::Account(a.clone());
+                            self.tell(msg, None);
+                        }
+                        Ok(Reply::Done)
+                    }
+                }
+            }
             Call::Start { ref config, .. } | Call::Configure { ref config, .. }
                 if !self
                     .accounts

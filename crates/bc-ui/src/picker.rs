@@ -1,14 +1,14 @@
 //! A short list with a filter, for choosing one thing: an account, a model, a project.
 
-use crate::keys::{Back, Down, PageDown, PageUp, Pick, Up, context};
+use crate::keys::{Back, Down, PageDown, PageUp, Pick, SetDefault, Up, context};
 use crate::rank::{fold, rank};
-use crate::theme::{AROUND, GUTTER, Themed as _};
+use crate::theme::{AROUND, CONTROL, GUTTER, HEIGHT, Themed as _};
 use crate::widgets::{
     Look, ROW, Type as _, avatar, button, icon, input, keycap, list_row, row_icon_colored,
 };
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
+    IntoElement, MouseButton, ParentElement as _, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, prelude::FluentBuilder as _, px, uniform_list,
 };
@@ -23,6 +23,18 @@ pub enum Symbol {
     None,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChoiceAction {
+    Set(SharedString),
+    /// Keyboard only. The Reset button lives in the footer.
+    Reset,
+}
+
+pub struct DefaultsBar {
+    pub label: SharedString,
+    pub reset: bool,
+}
+
 pub struct Choice<T> {
     pub value: T,
     pub symbol: Symbol,
@@ -30,6 +42,7 @@ pub struct Choice<T> {
     pub detail: SharedString,
     /// At the right end, for example an age.
     pub note: SharedString,
+    pub action: Option<ChoiceAction>,
     pub current: bool,
     /// Cannot be picked, and `detail` says why.
     pub off: bool,
@@ -37,11 +50,13 @@ pub struct Choice<T> {
 
 pub enum PickerEvent<T> {
     Picked(T),
+    SetDefault(T),
+    ResetDefault,
     ChooseAccounts,
     Closed,
 }
 
-/// The owner draws it in `widgets::popover`, focuses it, and drops it after either event.
+/// The owner draws it in `widgets::popover` and focuses it.
 pub struct Picker<T> {
     choices: Vec<Choice<T>>,
     names: Vec<String>,
@@ -54,6 +69,7 @@ pub struct Picker<T> {
     width: f32,
     note: SharedString,
     unused: Option<usize>,
+    defaults: Option<DefaultsBar>,
     _typing: Subscription,
 }
 
@@ -86,6 +102,7 @@ impl<T: Clone + 'static> Picker<T> {
             width,
             note: SharedString::default(),
             unused: None,
+            defaults: None,
             _typing: typing,
         }
     }
@@ -99,6 +116,42 @@ impl<T: Clone + 'static> Picker<T> {
     pub fn accounts(mut self, unused: Option<usize>) -> Self {
         self.unused = unused;
         self
+    }
+
+    pub fn defaults(mut self, defaults: Option<DefaultsBar>) -> Self {
+        self.defaults = defaults;
+        self
+    }
+
+    pub fn refresh_choices(
+        &mut self,
+        choices: Vec<Choice<T>>,
+        note: SharedString,
+        defaults: Option<DefaultsBar>,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .choices
+            .iter()
+            .map(|c| &c.label)
+            .ne(choices.iter().map(|c| &c.label))
+        {
+            let before = self
+                .shown
+                .get(self.cursor)
+                .and_then(|i| self.choices.get(*i))
+                .map(|c| c.label.clone());
+            self.names = choices.iter().map(|c| fold(&c.label)).collect();
+            self.shown = rank(&self.filter.read(cx).value(), &self.names);
+            let cursor = before
+                .and_then(|label| self.shown.iter().position(|&i| choices[i].label == label))
+                .unwrap_or_default();
+            self.move_to(cursor, cx);
+        }
+        self.choices = choices;
+        self.note = note;
+        self.defaults = defaults;
+        cx.notify();
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -123,6 +176,17 @@ impl<T: Clone + 'static> Picker<T> {
         }
     }
 
+    fn act_on(&self, row: usize, cx: &mut Context<Self>) {
+        let Some(choice) = self.shown.get(row).and_then(|i| self.choices.get(*i)) else {
+            return;
+        };
+        match choice.action {
+            Some(ChoiceAction::Set(_)) => cx.emit(PickerEvent::SetDefault(choice.value.clone())),
+            Some(ChoiceAction::Reset) => cx.emit(PickerEvent::ResetDefault),
+            None => {}
+        }
+    }
+
     fn row(&self, row: usize, cx: &mut Context<Self>) -> Option<impl IntoElement + use<T>> {
         let p = cx.palette();
         let choice = self.choices.get(*self.shown.get(row)?)?;
@@ -131,8 +195,36 @@ impl<T: Clone + 'static> Picker<T> {
         } else {
             (p.text, p.text_2)
         };
+        let action = match &choice.action {
+            Some(ChoiceAction::Set(label)) => Some(
+                div()
+                    .id(("set-default", row))
+                    .debug_selector(move || format!("set default {row}"))
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(CONTROL))
+                    .t12()
+                    .text_color(p.text_2)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.fill_hover).text_color(p.text))
+                    .when(row != self.cursor, |d| {
+                        d.invisible().group_hover("choice", |s| s.visible())
+                    })
+                    .child(label.clone())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.act_on(row, cx);
+                    })),
+            ),
+            _ => None,
+        };
         Some(
             list_row(row, row == self.cursor, choice.off, cx)
+                .group("choice")
                 .map(|d| match choice.symbol {
                     Symbol::Project(tint) => d.child(avatar(&choice.label, tint, 20., cx)),
                     Symbol::Icon(path) => {
@@ -183,6 +275,7 @@ impl<T: Clone + 'static> Picker<T> {
                             .child("current"),
                     )
                 })
+                .children(action)
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(row, cx))),
         )
     }
@@ -190,12 +283,13 @@ impl<T: Clone + 'static> Picker<T> {
 
 impl<T: Clone + 'static> Render for Picker<T> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let available = window.viewport_size().height - px(AROUND);
-        let available = if self.unused.is_some() {
-            available - px(44.)
-        } else {
-            available
-        };
+        let mut available = window.viewport_size().height - px(AROUND);
+        if self.unused.is_some() {
+            available -= px(44.);
+        }
+        if self.defaults.is_some() {
+            available -= px(44.);
+        }
         let page = ((available / px(ROW)) as usize).clamp(1, VISIBLE);
         let p = cx.palette();
         let field = div()
@@ -248,6 +342,17 @@ impl<T: Clone + 'static> Render for Picker<T> {
         )
         .track_scroll(&self.scroll)
         .h(px(ROW * self.shown.len().min(page) as f32));
+        let footer = || {
+            div()
+                .pt(px(4.))
+                .mt(px(4.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .border_t_1()
+                .border_color(p.line)
+        };
         div()
             .key_context(context::PICKER)
             .debug_selector(|| "picker".into())
@@ -266,6 +371,7 @@ impl<T: Clone + 'static> Render for Picker<T> {
                 this.move_to(this.cursor.saturating_add(page), cx)
             }))
             .on_action(cx.listener(|this, _: &Pick, _, cx| this.pick(this.cursor, cx)))
+            .on_action(cx.listener(|this, _: &SetDefault, _, cx| this.act_on(this.cursor, cx)))
             .on_action(cx.listener(|_, _: &Back, _, cx| cx.emit(PickerEvent::Closed)))
             .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Closed)))
             .child(field)
@@ -285,15 +391,7 @@ impl<T: Clone + 'static> Render for Picker<T> {
                     ),
             )
             .children(self.unused.map(|unused| {
-                div()
-                    .pt(px(4.))
-                    .mt(px(4.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .border_t_1()
-                    .border_color(p.line)
+                footer()
                     .child(div().t12().text_color(p.text_2).child(match unused {
                         0 => String::new(),
                         1 => "1 account is not in use".into(),
@@ -310,6 +408,42 @@ impl<T: Clone + 'static> Render for Picker<T> {
                                 cx.listener(|_, _, _, cx| cx.emit(PickerEvent::ChooseAccounts)),
                             ),
                     )
+            }))
+            .children(self.defaults.as_ref().map(|bar| {
+                footer()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .cut()
+                            .t12()
+                            .text_color(if bar.reset { p.text_2 } else { p.text_3 })
+                            .child(bar.label.clone()),
+                    )
+                    .map(|d| {
+                        if bar.reset {
+                            d.child(
+                                button("reset-default", "Reset", Look::Ghost, cx)
+                                    .debug_selector(|| "reset default".into())
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(PickerEvent::ResetDefault)
+                                    })),
+                            )
+                        } else {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .h(px(HEIGHT))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .t12()
+                                    .text_color(p.text_3)
+                                    .child(keycap("Ctrl+Enter", cx))
+                                    .child("sets default"),
+                            )
+                        }
+                    })
             }))
     }
 }

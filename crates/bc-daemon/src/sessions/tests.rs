@@ -1,6 +1,6 @@
 use super::*;
 use bc_engine::{Engine, Key, Past, Session as Agent, Spec};
-use bc_proto::Failure;
+use bc_proto::{Defaults, Failure};
 use std::cell::RefCell;
 use std::io;
 use std::sync::Arc;
@@ -26,6 +26,7 @@ fn account(name: &str, present: bool) -> Account {
         models: vec![],
         model: None,
         effort: None,
+        defaults: Defaults::default(),
         limited_until: None,
         mode: None,
     }

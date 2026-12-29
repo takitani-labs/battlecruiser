@@ -89,6 +89,7 @@ impl Core {
             | Call::ListFolder { .. }
             | Call::Switch { .. }
             | Call::Choose { .. }
+            | Call::SetDefault { .. }
             | Call::LookForAccounts
             | Call::SignIn { .. }
             | Call::Recent

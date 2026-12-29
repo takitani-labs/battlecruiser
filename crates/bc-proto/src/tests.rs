@@ -342,12 +342,19 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 30);
+    assert_eq!(PROTO, 31);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
     });
     let mut account: Account = serde_json::from_value(old).unwrap();
+    assert_eq!(account.defaults, Defaults::default());
+    assert!(
+        serde_json::to_value(&account)
+            .unwrap()
+            .get("defaults")
+            .is_none()
+    );
     assert!(account.in_use());
     account.present = false;
     assert!(!account.in_use());
@@ -359,6 +366,47 @@ fn account_choices_survive_storage_and_the_wire() {
         let back: Account = serde_json::from_value(stored).unwrap();
         assert_eq!(back.used, used);
         assert_eq!(back.in_use(), used == Some(true));
+    }
+    account.defaults = Defaults {
+        model: Some("opus".into()),
+        efforts: [
+            ("opus".into(), "high".into()),
+            ("sonnet".into(), "low".into()),
+        ]
+        .into(),
+    };
+    let stored = serde_json::to_value(&account).unwrap();
+    assert_eq!(
+        stored["defaults"],
+        serde_json::json!({
+            "model":"opus", "efforts":{"opus":"high","sonnet":"low"}
+        })
+    );
+    assert_eq!(serde_json::from_value::<Account>(stored).unwrap(), account);
+    for choice in [
+        DefaultChoice::Model(Some("opus".into())),
+        DefaultChoice::Model(None),
+        DefaultChoice::Effort {
+            model: "opus".into(),
+            effort: Some("high".into()),
+        },
+        DefaultChoice::Effort {
+            model: "opus".into(),
+            effort: None,
+        },
+    ] {
+        assert_eq!(
+            serde_json::from_slice::<DefaultChoice>(&encode(&choice)).unwrap(),
+            choice
+        );
+        let call = Call::SetDefault {
+            account: account.id,
+            choice,
+        };
+        assert_eq!(
+            serde_json::from_slice::<Call>(&encode(&call)).unwrap(),
+            call
+        );
     }
     for call in [
         Call::Choose {
@@ -384,6 +432,85 @@ fn account_choices_survive_storage_and_the_wire() {
         serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
         msg
     );
+}
+
+#[test]
+fn defaults_round_trip_with_either_field_missing() {
+    for value in [
+        serde_json::json!({"model": "opus"}),
+        serde_json::json!({"efforts": {"opus": "high"}}),
+    ] {
+        let defaults: Defaults = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(defaults).unwrap(), value);
+    }
+}
+
+#[test]
+fn account_defaults_follow_the_chosen_model_and_its_available_efforts() {
+    let mut a: Account = serde_json::from_value(serde_json::json!({
+        "id": 4, "name":"work", "engine":"test", "home":"/work", "present":true,
+        "model":"b", "effort":"low", "models":[
+            {"id":"a", "name":"A", "efforts":["medium","high"], "effort":"medium"},
+            {"id":"b", "name":"B", "efforts":["low","high"]}
+        ],
+        "defaults":{"model":"a","efforts":{"a":"high","b":"high"}}
+    }))
+    .unwrap();
+    assert_eq!(a.default_model_override(), Some("a"));
+    assert_eq!(a.default_model_id(), Some("a"));
+    assert_eq!(a.default_model_name(), Some("A"));
+    assert_eq!(a.effective_model(None), a.models.first());
+    assert_eq!(a.effective_model(Some("b")), a.models.get(1));
+    assert_eq!(a.effective_model(Some("gone")), None);
+    assert_eq!(a.default_effort_override(Some("gone")), None);
+    assert_eq!(a.effective_default_effort(None), Some("high"));
+    a.defaults.efforts.insert("a".into(), "obsolete".into());
+    assert_eq!(a.default_effort_override(None), None);
+    assert_eq!(a.effective_default_effort(None), Some("medium"));
+    a.defaults.model = Some("gone".into());
+    assert_eq!(a.default_model_override(), None);
+    assert_eq!(a.default_model_name(), Some("B"));
+    assert_eq!(a.effective_model(None), a.models.get(1));
+    assert_eq!(a.default_effort_override(None), Some("high"));
+    a.defaults.efforts.remove("b");
+    assert_eq!(a.effective_default_effort(None), Some("low"));
+    a.model = Some("alias".into());
+    a.defaults.efforts.insert("a".into(), "high".into());
+    assert_eq!(a.default_model_name(), Some("alias"));
+    assert_eq!(a.default_model_id(), Some("alias"));
+    assert_eq!(a.default_effort_model_id(None), Some("alias"));
+    assert_eq!(a.default_effort_model_id(Some("a")), Some("a"));
+    assert_eq!(a.effective_model(None), a.models.first());
+    assert_eq!(a.default_effort_override(Some("a")), Some("high"));
+    assert_eq!(a.default_effort_override(None), None);
+    a.defaults.efforts.insert("alias".into(), "high".into());
+    assert_eq!(a.default_effort_override(None), None);
+    assert_eq!(a.effective_default_effort(None), Some("medium"));
+    a.defaults.efforts.clear();
+    a.model = None;
+    assert_eq!(a.default_model_id(), Some("a"));
+    assert_eq!(a.default_model_name(), Some("A"));
+    a.models[0].effort = None;
+    assert_eq!(a.effective_default_effort(None), None);
+}
+
+#[test]
+fn overrides_work_before_the_agent_reports_its_models() {
+    let mut a: Account = serde_json::from_value(serde_json::json!({
+        "id": 4, "name":"work", "engine":"test", "home":"/work", "present":true,
+        "models":[], "model":"a", "defaults":{"model":"b","efforts":{"a":"low","b":"high"}}
+    }))
+    .unwrap();
+    assert_eq!(a.default_model_name(), Some("b"));
+    assert_eq!(a.default_model_override(), Some("b"));
+    assert_eq!(a.effective_model(None), None);
+    assert_eq!(a.effective_default_effort(None), Some("high"));
+    assert_eq!(a.effective_default_effort(Some("a")), Some("low"));
+    assert_eq!(a.default_effort_override(None), Some("high"));
+    assert_eq!(a.default_effort_override(Some("a")), Some("low"));
+    a.defaults.model = None;
+    assert_eq!(a.default_effort_override(None), Some("low"));
+    assert_eq!(a.effective_default_effort(None), Some("low"));
 }
 
 #[test]

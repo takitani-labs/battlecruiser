@@ -18,6 +18,42 @@ fn daemon() -> &'static Path {
 }
 
 #[test]
+fn a_reloaded_daemon_passes_account_defaults_to_claude() -> anyhow::Result<()> {
+    use crate::claude::{WORK, accounts, launch, shell};
+
+    let mut home = accounts("tools", "tools");
+    let mut w = launch(&mut home);
+    for choice in [
+        DefaultChoice::Model(Some("sonnet".into())),
+        DefaultChoice::Effort {
+            model: "sonnet".into(),
+            effort: Some("high".into()),
+        },
+    ] {
+        assert_eq!(
+            w.call(Call::SetDefault {
+                account: AccountId(1),
+                choice
+            }),
+            Reply::Done
+        );
+    }
+    let mut w = home.hand_over(daemon(), daemon());
+    w.start(&home);
+    w.ended();
+    let args: serde_json::Value = serde_json::from_str(&home.read(&format!("{WORK}/launch.json")))?;
+    let args = args["args"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("missing launch arguments"))?;
+    assert!(args.windows(2).any(|pair| pair == ["--model", "sonnet"]));
+    assert!(args.windows(2).any(|pair| pair == ["--effort", "high"]));
+    assert_eq!(shell(&mut w).threads[0].config, config(1));
+    assert_eq!(home.read(&format!("{WORK}/settings.json")), "{}");
+    home.stop(true);
+    Ok(())
+}
+
+#[test]
 fn an_agent_goes_on_in_the_next_daemon_in_the_middle_of_a_turn() {
     let mut home = Home::new(
         "child own-group\nin m1\nout begin\nout read\nout text\nout olá\ngate next\nout  mundo\n\

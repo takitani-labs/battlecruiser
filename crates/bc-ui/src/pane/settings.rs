@@ -1,11 +1,11 @@
 use super::{Pane, PaneEvent, Setting, Showing, knows::Knows, now};
 use crate::format::{clock, counted};
 use crate::names::logo;
-use crate::picker::{Choice, Picker, PickerEvent, Symbol};
+use crate::picker::{Choice, ChoiceAction, DefaultsBar, Picker, PickerEvent, Symbol};
 use crate::store::Store;
 use bc_proto::{
-    Account, AccountId, Call, Config, Failure, Mode, ModeChoice, Model, Outcome, Place, Reply,
-    State,
+    Account, AccountId, Call, Config, DefaultChoice, Failure, Mode, ModeChoice, Model, Outcome,
+    Place, Reply, State,
 };
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::time::Duration;
@@ -46,33 +46,15 @@ pub(super) fn mode(account: &Account, config: &Config) -> Option<Mode> {
 }
 
 fn model<'a>(account: &'a Account, config: &Config) -> Option<&'a Model> {
-    let named = |id: &String| account.models.iter().find(|m| m.id == *id);
-    match &config.model {
-        Some(id) => named(id),
-        // An account can name its model as the list does not. The first is the agent's own default.
-        None => (account.model.as_ref().and_then(named)).or(account.models.first()),
-    }
+    account.effective_model(config.model.as_deref())
 }
 
-/// What it runs on when nobody chooses. One that the list lacks has only its id.
-fn default_model(account: &Account) -> Option<&String> {
-    let first = account.models.first().map(|m| &m.name);
-    let Some(id) = &account.model else {
-        return first;
-    };
-    let named = account.models.iter().find(|m| m.id == *id);
-    Some(named.map_or(id, |m| &m.name))
+fn default_model(account: &Account) -> Option<&str> {
+    account.default_model_name()
 }
 
-fn default_effort<'a>(account: &'a Account, config: &Config) -> Option<&'a String> {
-    let model = model(account, config)?;
-    // An agent takes another one when the model lacks what the account is set to, and does not say which.
-    let has = |effort: &&String| model.efforts.contains(effort);
-    model
-        .effort
-        .as_ref()
-        .or(account.effort.as_ref())
-        .filter(has)
+fn default_effort<'a>(account: &'a Account, config: &Config) -> Option<&'a str> {
+    account.effective_default_effort(config.model.as_deref())
 }
 
 /// It does nothing on the other models, also when it is on.
@@ -93,14 +75,21 @@ pub(super) fn efforts(account: &Account, config: &Config) -> Efforts {
     match model(account, config) {
         _ if config.effort.is_some() => Efforts::Offered,
         Some(model) if model.efforts_later => Efforts::Later,
-        Some(model) if model.efforts.is_empty() => Efforts::None,
+        Some(model) if model.efforts.is_empty() => {
+            let target = account.default_effort_model_id(config.model.as_deref());
+            if target.is_some_and(|id| account.defaults.efforts.contains_key(id)) {
+                Efforts::Offered
+            } else {
+                Efforts::None
+            }
+        }
         None if account.models.is_empty() => Efforts::Later,
         _ => Efforts::Offered,
     }
 }
 
 /// What runs when nobody chose, by its name where that is known.
-fn default_label(name: Option<&String>, what: &str) -> String {
+fn default_label(name: Option<&str>, what: &str) -> String {
     match name {
         Some(name) => format!("{name} (default)"),
         None => format!("Default {what}"),
@@ -119,19 +108,20 @@ pub(super) fn model_label(account: Option<&Account>, config: Option<&Config>) ->
 
 pub(super) fn effort_label(account: Option<&Account>, config: Option<&Config>) -> String {
     let set = account.zip(config);
-    let chosen = config.and_then(|c| c.effort.as_ref());
+    let chosen = config.and_then(|c| c.effort.as_deref());
     let default = set.and_then(|(a, c)| default_effort(a, c));
     if set.is_some_and(|(a, c)| ultracode(a, c)) {
         // There is no room for more words in a small window.
-        let effort = chosen.or(default).map_or("Default effort", |e| e);
+        let effort = chosen.or(default).unwrap_or("Default effort");
         return format!("{effort}, ultracode");
     }
-    match chosen {
-        Some(effort) => effort.clone(),
-        None if set.is_some_and(|(a, c)| efforts(a, c) == Efforts::Later) => {
+    match (chosen, default) {
+        (Some(effort), _) => effort.to_owned(),
+        (None, Some(effort)) => default_label(Some(effort), "effort"),
+        (None, None) if set.is_some_and(|(a, c)| efforts(a, c) == Efforts::Later) => {
             "Default effort for now".into()
         }
-        None => default_label(default, "effort"),
+        (None, None) => default_label(None, "effort"),
     }
 }
 
@@ -210,19 +200,18 @@ fn choices(
     config: Option<&Config>,
     busy: bool,
     now: i64,
-) -> Vec<Choice<Config>> {
+) -> (Vec<Choice<Config>>, Option<DefaultsBar>) {
     let mut choices = Vec::new();
-    let mut add = |value: Config, symbol: Symbol, label: &str, detail: String| {
-        let current = Some(&value) == config;
-        choices.push(Choice {
-            symbol,
-            value,
-            label: label.to_owned().into(),
-            detail: detail.into(),
-            note: "".into(),
-            current,
-            off: busy,
-        });
+    let mut defaults = None;
+    let choice = |value: Config, symbol: Symbol, label: &str, detail: &str| Choice {
+        symbol,
+        current: Some(&value) == config,
+        value,
+        label: label.to_owned().into(),
+        detail: detail.to_owned().into(),
+        note: "".into(),
+        action: None,
+        off: busy,
     };
     if what == Setting::Account {
         let mut working = std::collections::HashMap::new();
@@ -244,23 +233,51 @@ fn choices(
             let mut value = config.cloned().unwrap_or_else(|| default_config(account));
             value.account = account.id;
             let symbol = logo(account).map_or(Symbol::None, Symbol::Icon);
-            add(value, symbol, &store.label(account), detail);
+            choices.push(choice(value, symbol, &store.label(account), &detail));
         }
     } else if let Some(config) = config
         && let Some(account) = store.account(config.account)
     {
+        let in_use = account.in_use();
+        let bar = |name: &str, reset| DefaultsBar {
+            label: if reset {
+                format!("Custom default for {name}")
+            } else {
+                format!("Default for {name}")
+            }
+            .into(),
+            reset,
+        };
+        let first = |value, detail, custom: bool| Choice {
+            action: (in_use && custom).then_some(ChoiceAction::Reset),
+            ..choice(value, Symbol::None, "Default", detail)
+        };
+        let option = |value, label, is_default: bool, can_set: bool| Choice {
+            note: if is_default { "default" } else { "" }.into(),
+            action: (can_set && !is_default).then(|| ChoiceAction::Set("Set default".into())),
+            ..choice(value, Symbol::None, label, "")
+        };
         let mut value = config.clone();
         if what == Setting::Model {
+            let effective = account.default_model_id();
+            let custom = account.defaults.model.is_some();
             value.model = None;
-            add(
+            choices.push(first(
                 value.clone(),
-                Symbol::None,
-                "Default",
-                default_model(account).cloned().unwrap_or_default(),
-            );
+                default_model(account).unwrap_or_default(),
+                custom,
+            ));
             for m in &account.models {
                 value.model = Some(m.id.clone());
-                add(value.clone(), Symbol::None, &m.name, String::new());
+                choices.push(option(
+                    value.clone(),
+                    &m.name,
+                    Some(m.id.as_str()) == effective,
+                    in_use,
+                ));
+            }
+            if in_use && (!account.models.is_empty() || custom) {
+                defaults = Some(bar(&store.label(account), custom));
             }
         } else if what == Setting::Mode {
             value.mode = None;
@@ -269,25 +286,37 @@ fn choices(
                 Some(mode) => (&*mode.name, ""),
                 None => ("Default", ""),
             };
-            add(value.clone(), Symbol::None, usual, does.into());
+            choices.push(choice(value.clone(), Symbol::None, usual, does));
             for mode in &account.modes {
                 value.mode = Some(mode.id.clone());
-                add(value.clone(), Symbol::None, &mode.name, mode.does.clone());
+                choices.push(choice(value.clone(), Symbol::None, &mode.name, &mode.does));
             }
         } else {
+            let active = model(account, config);
+            let effective = default_effort(account, config);
+            let target_id = account.default_effort_model_id(config.model.as_deref());
+            let target = active.filter(|m| Some(m.id.as_str()) == target_id);
+            let custom = target_id.is_some_and(|id| account.defaults.efforts.contains_key(id));
             value.effort = None;
-            add(
-                value.clone(),
-                Symbol::None,
-                "Default",
-                default_effort(account, config).cloned().unwrap_or_default(),
-            );
-            let model = model(account, config);
-            for effort in model.into_iter().flat_map(|m| &m.efforts) {
-                value.effort = Some(effort.clone());
-                add(value.clone(), Symbol::None, effort, String::new());
+            choices.push(first(value.clone(), effective.unwrap_or_default(), custom));
+            if let Some(m) = active {
+                for effort in &m.efforts {
+                    value.effort = Some(effort.clone());
+                    choices.push(option(
+                        value.clone(),
+                        effort,
+                        Some(effort.as_str()) == effective,
+                        in_use && target.is_some(),
+                    ));
+                }
             }
-            if model.is_some_and(|m| m.ultracode) {
+            if in_use
+                && let Some(id) = target_id
+                && (custom || target.is_some_and(|m| !m.efforts.is_empty()))
+            {
+                defaults = Some(bar(target.map_or(id, |m| m.name.as_str()), custom));
+            }
+            if active.is_some_and(|m| m.ultracode) {
                 let (label, detail) = match config.ultracode {
                     true => ("Turn off ultracode", ""),
                     false => ("Turn on ultracode", "many agents, at any effort"),
@@ -296,11 +325,11 @@ fn choices(
                     ultracode: !config.ultracode,
                     ..config.clone()
                 };
-                add(value, Symbol::None, label, detail.into());
+                choices.push(choice(value, Symbol::None, label, detail));
             }
         }
     }
-    choices
+    (choices, defaults)
 }
 
 fn note(agent: &str, busy: bool, asks: bool, background: usize) -> String {
@@ -420,9 +449,20 @@ impl Pane {
         let live = self.conversation(cx).map(|t| &t.live);
         let asks = live.is_some_and(|live| !live.asks.is_empty());
         let background = live.map_or(0, |live| live.background.len());
-        let mut note = note(&self.agent(cx), self.running(cx), asks, background);
-        let config = self.config(cx);
-        if let Some(missing) = config.and_then(|c| missing(self.store.read(cx), what, &c)) {
+        let busy = self.running(cx);
+        let store = self.store.read(cx);
+        let config = self
+            .config(cx)
+            .filter(|c| store.account(c.account).is_some_and(Account::in_use));
+        let mut note = if busy && what != Setting::Account && config.is_some() {
+            format!(
+                "{} is working. You can still change the default.",
+                self.agent(cx)
+            )
+        } else {
+            note(&self.agent(cx), busy, asks, background)
+        };
+        if let Some(missing) = config.and_then(|c| missing(store, what, &c)) {
             if !note.is_empty() {
                 note.push(' ');
             }
@@ -525,7 +565,19 @@ impl Pane {
             Some(Showing::Thread(id)) => Some(&store.thread(id)?.config),
             _ => None,
         });
-        let choices = choices(store, what, base, disabled, now());
+        let (choices, defaults) = choices(store, what, base, disabled, now());
+        if let Some(menu) = &mut self.menu
+            && what != Setting::Account
+            && menu.what == what
+            && menu.config == config
+        {
+            menu.disabled = disabled;
+            menu.note = note.clone();
+            menu.picker.update(cx, |p, cx| {
+                p.refresh_choices(choices, note.into(), defaults, cx)
+            });
+            return;
+        }
         if what == Setting::Account && choices.is_empty() && store.accounts().any(|a| a.present) {
             self.close_picker(window, cx);
             cx.emit(PaneEvent::ChooseAccounts);
@@ -543,21 +595,29 @@ impl Pane {
             .unwrap_or_default();
         let (title, width) = match what {
             Setting::Account => ("Account for this thread", 440.),
-            Setting::Model => ("Model", 320.),
-            Setting::Effort => ("Effort", 320.),
+            Setting::Model => ("Model", 380.),
+            Setting::Effort => ("Effort", 380.),
             Setting::Mode => ("Mode", 440.),
         };
         let picker = cx.new(|cx| {
             Picker::new(title, width, choices, current, window, cx)
                 .note(note.clone())
                 .accounts(unused)
+                .defaults(defaults)
         });
-        let events = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
-            this.focus_composer(window, cx);
+        let events = cx.subscribe_in(&picker, window, move |this, _, event, window, cx| {
             match event {
-                PickerEvent::Picked(value) => this.configure(value.clone(), false, window, cx),
-                PickerEvent::ChooseAccounts => cx.emit(PaneEvent::ChooseAccounts),
-                PickerEvent::Closed => {}
+                PickerEvent::Picked(value) => {
+                    this.focus_composer(window, cx);
+                    this.configure(value.clone(), false, window, cx);
+                }
+                PickerEvent::SetDefault(value) => this.set_default(what, value.clone(), window, cx),
+                PickerEvent::ResetDefault => this.reset_default(what, window, cx),
+                PickerEvent::ChooseAccounts => {
+                    this.focus_composer(window, cx);
+                    cx.emit(PaneEvent::ChooseAccounts);
+                }
+                PickerEvent::Closed => this.focus_composer(window, cx),
             }
             cx.notify();
         });
@@ -571,6 +631,91 @@ impl Pane {
             _events: events,
         });
         cx.notify();
+    }
+
+    fn set_default(
+        &mut self,
+        what: Setting,
+        value: Config,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = match what {
+            Setting::Account | Setting::Mode => return,
+            Setting::Model => value.model,
+            Setting::Effort => value.effort,
+        };
+        self.save_default(what, value, window, cx);
+    }
+
+    fn reset_default(&mut self, what: Setting, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_default(what, None, window, cx);
+    }
+
+    fn save_default(
+        &mut self,
+        what: Setting,
+        value: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(place), Some(config)) = (self.place(), self.config(cx)) else {
+            return;
+        };
+        let store = self.store.read(cx);
+        let Some(account) = store.account(config.account).filter(|a| a.in_use()) else {
+            return;
+        };
+        let choice = match what {
+            Setting::Account | Setting::Mode => return,
+            Setting::Model => DefaultChoice::Model(value),
+            Setting::Effort => {
+                let Some(model) = account.default_effort_model_id(config.model.as_deref()) else {
+                    return;
+                };
+                if value.is_some()
+                    && !account.models.is_empty()
+                    && !account.models.iter().any(|m| m.id == model)
+                {
+                    return;
+                }
+                DefaultChoice::Effort {
+                    model: model.to_owned(),
+                    effort: value,
+                }
+            }
+        };
+        let reply = self.call(
+            Call::SetDefault {
+                account: account.id,
+                choice,
+            },
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            const PREFIX: &str = "Could not save default.";
+            let result = reply.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let here = this.place() == Some(place);
+                let error = &mut this.local.entry(place).or_default().draft.error;
+                match result {
+                    Ok(Reply::Done) if error.as_deref().is_some_and(|e| e.starts_with(PREFIX)) => {
+                        *error = None;
+                    }
+                    Err(why) => {
+                        *error = Some(format!("{PREFIX} {why}"));
+                        if here && this.menu.as_ref().is_some_and(|m| m.what == what) {
+                            this.focus_composer(window, cx);
+                        }
+                    }
+                    _ => return,
+                }
+                if here {
+                    this.refresh(window, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn configure(
