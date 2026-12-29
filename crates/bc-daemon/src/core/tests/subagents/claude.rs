@@ -7,6 +7,7 @@ use std::{fs, path::Path};
 
 pub fn wire() -> Box<dyn Protocol> {
     let spec = Spec {
+        mode: None,
         home: "/home/dev/.claude-profiles/work".into(),
         cwd: "/home/dev/demo".into(),
         resume: None,

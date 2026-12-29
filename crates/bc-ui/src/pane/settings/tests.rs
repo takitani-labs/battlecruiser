@@ -55,6 +55,7 @@ fn choices_and_defaults(cx: &mut TestAppContext) {
                     ),
                     Setting::Model => assert_eq!(rows[0].detail, "Opus 5.6"),
                     Setting::Effort => assert_eq!(rows[0].detail, "low"),
+                    Setting::Mode => unreachable!(),
                 }
             }
         }
@@ -386,5 +387,86 @@ fn the_account_list_leaves_out_declined_and_undecided_accounts(cx: &mut TestAppC
         let (rows, _) = choices(store, Setting::Account, Some(&config(1)), false, 0);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].value.account, AccountId(3));
+    });
+}
+
+#[gpui::test]
+fn the_modes_of_an_agent_are_a_choice_and_never_widen_in_silence(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    let account = &mut shell.accounts[0];
+    account.mode = Some(Mode {
+        name: "bypass permissions".into(),
+        full: true,
+    });
+    account.modes = vec![ModeChoice {
+        id: "auto".into(),
+        name: "auto".into(),
+        does: "asks at times".into(),
+    }];
+    let account = account.clone();
+    let store = cx.new(|cx| Store::fake(shell, cx).0);
+    let full = config(1);
+    let auto = Config {
+        mode: Some("auto".into()),
+        ..full.clone()
+    };
+    store.read_with(cx, |store, _| {
+        let (rows, _) = choices(store, Setting::Mode, Some(&auto), false, 0);
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|c| (c.label.as_str(), &c.value, c.current))
+            .collect();
+        assert_eq!(
+            rows,
+            [("bypass permissions", &full, false), ("auto", &auto, true)]
+        );
+    });
+    let named = |account: &Account, config: &Config| {
+        let mode = mode(account, config).unwrap();
+        (mode.name, mode.full)
+    };
+    assert_eq!(named(&account, &full), ("bypass permissions".into(), true));
+    assert_eq!(named(&account, &auto), ("auto".into(), false));
+
+    let other = Account {
+        mode: Some(Mode {
+            name: "danger full access".into(),
+            full: true,
+        }),
+        modes: vec![],
+        ..account.clone()
+    };
+    // It would run with full access, whatever was chosen for another agent.
+    assert_eq!(named(&other, &auto), ("danger full access".into(), true));
+    let mut config = auto.clone();
+    assert_eq!(normalize(&mut config, &account, "Claude", None), None);
+    assert_eq!(config, auto);
+    assert_eq!(
+        normalize(&mut config, &other, "Codex", Some(&account)).unwrap(),
+        "Codex has no auto mode. The next message runs in danger full access."
+    );
+    assert_eq!(config, full);
+}
+
+#[gpui::test]
+fn a_refused_default_does_not_relabel_the_full_access_choice(cx: &mut TestAppContext) {
+    let mut s = shell();
+    let account = &mut s.accounts[0];
+    account.mode = Some(Mode {
+        name: "auto".into(),
+        full: false,
+    });
+    account.modes = vec![ModeChoice {
+        id: "auto".into(),
+        name: "auto".into(),
+        does: "asks at times".into(),
+    }];
+    let store = cx.new(|cx| Store::fake(s, cx).0);
+    store.read_with(cx, |store, _| {
+        let (rows, _) = choices(store, Setting::Mode, Some(&config(1)), false, 0);
+        assert_eq!(rows[0].value.mode, None);
+        assert_eq!(rows[1].value.mode.as_deref(), Some("auto"));
+        assert_eq!(rows[0].label, "Full access");
+        assert_eq!(rows[1].label, "auto");
     });
 }

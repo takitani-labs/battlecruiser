@@ -68,6 +68,7 @@ pub fn add(world: &mut World, rows: usize) {
         };
         (account.model, account.effort) = (None, None);
         let config = Config {
+            mode: None,
             account: account.id,
             model: None,
             effort: None,

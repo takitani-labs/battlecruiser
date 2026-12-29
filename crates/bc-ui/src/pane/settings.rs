@@ -4,7 +4,8 @@ use crate::names::logo;
 use crate::picker::{Choice, ChoiceAction, DefaultsBar, Picker, PickerEvent, Symbol};
 use crate::store::Store;
 use bc_proto::{
-    Account, AccountId, Call, Config, DefaultChoice, Failure, Model, Outcome, Place, Reply, State,
+    Account, AccountId, Call, Config, DefaultChoice, Failure, Mode, ModeChoice, Model, Outcome,
+    Place, Reply, State,
 };
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::time::Duration;
@@ -24,6 +25,23 @@ fn default_config(account: &Account) -> Config {
         model: None,
         effort: None,
         ultracode: false,
+        mode: None,
+    }
+}
+
+fn chosen_mode<'a>(account: &'a Account, config: &Config) -> Option<&'a ModeChoice> {
+    let id = config.mode.as_ref()?;
+    account.modes.iter().find(|m| m.id == *id)
+}
+
+/// What the agent may do in this thread.
+pub(super) fn mode(account: &Account, config: &Config) -> Option<Mode> {
+    match chosen_mode(account, config) {
+        Some(chosen) => Some(Mode {
+            name: chosen.name.clone(),
+            full: false,
+        }),
+        None => account.mode.clone(),
     }
 }
 
@@ -154,6 +172,21 @@ fn normalize(
             format!("{name} has no ultracode. The next message runs without it.")
         });
     }
+    if config.mode.is_some() && chosen_mode(account, config).is_none() {
+        let name = previous
+            .and_then(|a| chosen_mode(a, config))
+            .map_or("such", |m| &m.name);
+        let mut told = format!("{label} has no {name} mode.");
+        if let Some(mode) = &account.mode {
+            told.push_str(&format!(" The next message runs in {}.", mode.name));
+        }
+        config.mode = None;
+        // It can allow more than the person chose, so the others do not hide it.
+        fallback = Some(match fallback {
+            Some(other) => format!("{told} {other}"),
+            None => told,
+        });
+    }
     fallback
 }
 
@@ -246,6 +279,17 @@ fn choices(
             if in_use && (!account.models.is_empty() || custom) {
                 defaults = Some(bar(&store.label(account), custom));
             }
+        } else if what == Setting::Mode {
+            value.mode = None;
+            let (usual, does) = match &account.mode {
+                Some(mode) if mode.full => (&*mode.name, "never asks"),
+                _ => ("Full access", "request full access"),
+            };
+            choices.push(choice(value.clone(), Symbol::None, usual, does));
+            for mode in &account.modes {
+                value.mode = Some(mode.id.clone());
+                choices.push(choice(value.clone(), Symbol::None, &mode.name, &mode.does));
+            }
         } else {
             let active = model(account, config);
             let effective = default_effort(account, config);
@@ -305,7 +349,7 @@ fn note(agent: &str, busy: bool, asks: bool, background: usize) -> String {
 /// Why the list is shorter than it will be. Some agents say what there is only once they run.
 fn missing(store: &Store, what: Setting, config: &Config) -> Option<String> {
     let account = store.account(config.account)?;
-    if what == Setting::Account {
+    if matches!(what, Setting::Account | Setting::Mode) {
         return None;
     }
     if account.models.is_empty() {
@@ -552,6 +596,7 @@ impl Pane {
             Setting::Account => ("Account for this thread", 440.),
             Setting::Model => ("Model", 380.),
             Setting::Effort => ("Effort", 380.),
+            Setting::Mode => ("Mode", 440.),
         };
         let picker = cx.new(|cx| {
             Picker::new(title, width, choices, current, window, cx)
@@ -595,7 +640,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         let value = match what {
-            Setting::Account => return,
+            Setting::Account | Setting::Mode => return,
             Setting::Model => value.model,
             Setting::Effort => value.effort,
         };
@@ -621,7 +666,7 @@ impl Pane {
             return;
         };
         let choice = match what {
-            Setting::Account => return,
+            Setting::Account | Setting::Mode => return,
             Setting::Model => DefaultChoice::Model(value),
             Setting::Effort => {
                 let Some(model) = account.default_effort_model_id(config.model.as_deref()) else {
@@ -691,11 +736,19 @@ impl Pane {
         {
             return;
         }
-        let previous = self.config(cx).and_then(|c| store.account(c.account));
+        let previous = match place {
+            Place::Thread(id) => store
+                .thread(id)
+                .and_then(|row| store.account(row.config.account)),
+            Place::NewIn(_) => self.config(cx).and_then(|c| store.account(c.account)),
+        };
         let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
         let told = self.told(cx);
+        let had_mode = config.mode.is_some();
         let fallback = normalize(&mut config, account, &store.label(account), previous)
             .map(|text| (config.clone(), turn.map(|t| t.id), text));
+        // Let the person read the warning and send again if the replacement drops their mode.
+        let send = send && (!had_mode || config.mode.is_some());
         let failed = match turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome) {
             Some(Outcome::Failed(Failure::Limit { .. })) => true,
             // A sign-in can fail before the agent has the message.

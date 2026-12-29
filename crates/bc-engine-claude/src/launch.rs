@@ -10,7 +10,7 @@ use bc_engine::{
     BriefSpec, Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
     Telling, clean, find_program, rows::Paths, sign_in, system, var,
 };
-use bc_proto::{Failure, Mode, Model};
+use bc_proto::{Failure, Mode, ModeChoice, Model};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -33,6 +33,24 @@ impl Engine for Claude {
 
     fn mode(&self) -> Mode {
         bc_engine::mode_in_words(FULL, FULL)
+    }
+
+    fn modes(&self) -> Vec<ModeChoice> {
+        [
+            ("auto", "auto", "blocks or asks about what looks risky"),
+            (
+                "acceptEdits",
+                "accept edits",
+                "edits files, asks before commands",
+            ),
+            ("default", "manual", "asks before edits and commands"),
+        ]
+        .map(|(id, name, does)| ModeChoice {
+            id: id.into(),
+            name: name.into(),
+            does: does.into(),
+        })
+        .into()
     }
 
     fn accounts(&self, person: &Path) -> Vec<Found> {
@@ -133,7 +151,7 @@ impl Engine for Claude {
         let first = [".local/bin/claude"];
         let program = find_program("claude", "BATTLECRUISER_CLAUDE", &first, &spec.env)?;
         let default = person.is_some_and(|p| spec.home == p.join(".claude"));
-        let protocol = Wire::new(
+        let mut protocol = Wire::new(
             Paths {
                 cwd: spec.cwd.clone(),
                 person: person.map(Path::to_owned),
@@ -147,6 +165,7 @@ impl Engine for Claude {
             ),
             settings(&spec.home).efforts(),
         );
+        protocol.chosen.clone_from(&spec.mode);
 
         let mut args: Vec<OsString> = [
             "-p",
@@ -157,7 +176,7 @@ impl Engine for Claude {
             "--verbose",
             "--include-partial-messages",
             "--permission-mode",
-            FULL,
+            spec.mode.as_deref().unwrap_or(FULL),
             "--permission-prompt-tool",
             "stdio",
             "--disallowedTools",
