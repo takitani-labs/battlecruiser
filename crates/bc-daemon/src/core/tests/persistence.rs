@@ -843,3 +843,29 @@ fn a_thread_of_version_two_goes_on() {
         assert_eq!(launches(&out)[0].resume.as_deref(), resume);
     }
 }
+
+#[test]
+fn a_threads_reported_mode_does_not_change_what_its_account_requests() {
+    let mut c = done();
+    let mut found = account("one");
+    let full = Mode {
+        name: "bypass permissions".into(),
+        full: true,
+    };
+    found.mode = Some(full.clone());
+    found.modes.push(ModeChoice {
+        id: "auto".into(),
+        name: "auto".into(),
+        does: "asks".into(),
+    });
+    c.apply(Input::Accounts(vec![found, account("two")]));
+    let actual = Mode {
+        name: "auto".into(),
+        full: false,
+    };
+    c.ev(Event::Mode(actual.clone()));
+    assert_eq!(c.current().live.mode, Some(actual));
+    assert_eq!(db::account(&c.db, A).unwrap().unwrap().mode, Some(full));
+    c.ok(configure(B));
+    assert_eq!(c.current().live.mode, None);
+}

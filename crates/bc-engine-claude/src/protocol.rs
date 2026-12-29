@@ -86,22 +86,20 @@ impl Wire {
                 let mode = nonempty(&frame["permissionMode"]);
                 if let Some(mode) = mode.filter(|mode| self.mode.as_deref() != Some(mode)) {
                     self.mode = Some(mode.into());
-                    match &self.chosen {
-                        None => cx.events.push(Event::Mode(mode_in_words(mode, FULL))),
-                        Some(chosen) if chosen != mode => {
-                            let [is, not] = [mode, chosen].map(|id| mode_in_words(id, FULL).name);
-                            let text =
-                                format!("Claude runs in the mode \"{is}\", not in \"{not}\".");
-                            self.blocks.notice(
-                                None,
-                                Notice::Said {
-                                    warning: true,
-                                    text,
-                                },
-                                cx,
-                            );
-                        }
-                        Some(_) => {}
+                    cx.events.push(Event::Mode(mode_in_words(mode, FULL)));
+                    if let Some(chosen) = &self.chosen
+                        && chosen != mode
+                    {
+                        let [is, not] = [mode, chosen].map(|id| mode_in_words(id, FULL).name);
+                        let text = format!("Claude runs in the mode \"{is}\", not in \"{not}\".");
+                        self.blocks.notice(
+                            None,
+                            Notice::Said {
+                                warning: true,
+                                text,
+                            },
+                            cx,
+                        );
                     }
                 }
             }

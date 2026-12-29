@@ -479,6 +479,9 @@ pub enum Notice {
 /// What goes on in a thread besides its transcript.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Live {
+    /// The permission mode the running agent reported for this thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
     pub activity: Activity,
     /// Messages the agent has not read, oldest first. One it reads turns into an item.
     pub pending: Vec<Pending>,

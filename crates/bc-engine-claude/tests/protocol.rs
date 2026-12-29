@@ -582,7 +582,7 @@ fn the_mode_is_the_one_that_claude_says_it_runs_in() {
 }
 
 #[test]
-fn a_chosen_mode_is_not_that_of_the_account_and_a_refused_one_is_told() {
+fn claude_reports_the_actual_mode_and_warns_if_it_differs_from_the_choice() {
     for (runs_in, told) in [
         ("auto", None),
         (
@@ -595,6 +595,9 @@ fn a_chosen_mode_is_not_that_of_the_account_and_a_refused_one_is_told() {
             json!({"type":"system","subtype":"init","session_id":"s","permissionMode":runs_in});
         let mut events = line(wire.as_mut(), init);
         events.retain(|event| !matches!(event, Event::Session(_)));
+        assert!(
+            matches!(events.remove(0), Event::Mode(mode) if mode.name == runs_in && !mode.full)
+        );
         let said: Vec<_> = events
             .iter()
             .map(|event| match event {

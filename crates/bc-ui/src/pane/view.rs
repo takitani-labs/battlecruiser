@@ -193,8 +193,9 @@ impl Pane {
         cx: &Context<Self>,
     ) -> Option<Div> {
         let set = account.zip(config);
-        let mode = set
-            .and_then(|(a, c)| mode(a, c))
+        let reported = self.conversation(cx).and_then(|t| t.live.mode.clone());
+        let mode = reported
+            .or_else(|| set.and_then(|(a, c)| mode(a, c)))
             .or_else(|| account?.mode.clone());
         let start = self.start(cx);
         let mode = account.zip(mode).map(|(a, m)| mode_sign(&a.agent, m));

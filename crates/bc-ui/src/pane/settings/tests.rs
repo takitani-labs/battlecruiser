@@ -447,3 +447,26 @@ fn the_modes_of_an_agent_are_a_choice_and_never_widen_in_silence(cx: &mut TestAp
     );
     assert_eq!(config, full);
 }
+
+#[gpui::test]
+fn a_refused_default_does_not_relabel_the_full_access_choice(cx: &mut TestAppContext) {
+    let mut s = shell();
+    let account = &mut s.accounts[0];
+    account.mode = Some(Mode {
+        name: "auto".into(),
+        full: false,
+    });
+    account.modes = vec![ModeChoice {
+        id: "auto".into(),
+        name: "auto".into(),
+        does: "asks at times".into(),
+    }];
+    let store = cx.new(|cx| Store::fake(s, cx).0);
+    store.read_with(cx, |store, _| {
+        let (rows, _) = choices(store, Setting::Mode, Some(&config(1)), false, 0);
+        assert_eq!(rows[0].value.mode, None);
+        assert_eq!(rows[1].value.mode.as_deref(), Some("auto"));
+        assert_eq!(rows[0].label, "Full access");
+        assert_eq!(rows[1].label, "auto");
+    });
+}

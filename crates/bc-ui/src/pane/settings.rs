@@ -283,8 +283,7 @@ fn choices(
             value.mode = None;
             let (usual, does) = match &account.mode {
                 Some(mode) if mode.full => (&*mode.name, "never asks"),
-                Some(mode) => (&*mode.name, ""),
-                None => ("Default", ""),
+                _ => ("Full access", "request full access"),
             };
             choices.push(choice(value.clone(), Symbol::None, usual, does));
             for mode in &account.modes {
@@ -737,11 +736,19 @@ impl Pane {
         {
             return;
         }
-        let previous = self.config(cx).and_then(|c| store.account(c.account));
+        let previous = match place {
+            Place::Thread(id) => store
+                .thread(id)
+                .and_then(|row| store.account(row.config.account)),
+            Place::NewIn(_) => self.config(cx).and_then(|c| store.account(c.account)),
+        };
         let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
         let told = self.told(cx);
+        let had_mode = config.mode.is_some();
         let fallback = normalize(&mut config, account, &store.label(account), previous)
             .map(|text| (config.clone(), turn.map(|t| t.id), text));
+        // Let the person read the warning and send again if the replacement drops their mode.
+        let send = send && (!had_mode || config.mode.is_some());
         let failed = match turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome) {
             Some(Outcome::Failed(Failure::Limit { .. })) => true,
             // A sign-in can fail before the agent has the message.

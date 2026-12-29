@@ -1199,3 +1199,47 @@ fn the_mode_beside_send_opens_its_choices(cx: &mut TestAppContext) {
     };
     assert_eq!(config.mode.as_deref(), Some("auto"));
 }
+
+#[gpui::test]
+fn the_only_remaining_account_waits_for_another_send_if_it_drops_the_mode(cx: &mut TestAppContext) {
+    let mut s = shell();
+    s.accounts[0].present = false;
+    s.accounts[0].modes = vec![bc_proto::ModeChoice {
+        id: "default".into(),
+        name: "manual".into(),
+        does: "asks".into(),
+    }];
+    s.threads[0].config.mode = Some("default".into());
+    s.accounts[1].engine = "codex".into();
+    s.accounts[1].agent = "Codex".into();
+    s.accounts[1].mode = Some(bc_proto::Mode {
+        name: "danger full access".into(),
+        full: true,
+    });
+    let mut ui = Ui::new(cx, s);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("a enter");
+    let (id, Call::Configure { config, .. }) = ui.next() else {
+        panic!()
+    };
+    assert_eq!(config.mode, None);
+    ui.push(ServerMsg::Thread(Thread {
+        config,
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert!(ui.calls.is_empty());
+    let warning = ui.update(|p, _, cx| p.next_message(cx)).unwrap();
+    assert!(warning.contains("no manual mode"));
+    assert!(warning.contains("danger full access"));
+    ui.keys("enter");
+    assert!(matches!(
+        ui.next().1,
+        Call::Send {
+            account: AccountId(2),
+            ..
+        }
+    ));
+}
