@@ -164,6 +164,7 @@ fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result
         model: start.config.model,
         effort: start.config.effort,
         ultracode: start.config.ultracode,
+        mode: start.config.mode,
         first_model: start.first_model,
         own_effort: start.own_effort,
         env: std::env::vars_os().collect(),

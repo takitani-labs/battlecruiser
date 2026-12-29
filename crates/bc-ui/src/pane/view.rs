@@ -2,20 +2,21 @@ use super::{
     Local, Pane, Setting, Showing,
     message::composing,
     now,
-    settings::{Efforts, effort_label, efforts, limit, model_label},
+    settings::{Efforts, effort_label, efforts, limit, mode, model_label},
 };
 use crate::format::short_path;
 use crate::keys::{self, context};
 use crate::names::logo;
-use crate::theme::{CARD, COLUMN, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _};
+use crate::theme::{CARD, COLUMN, CONTROL, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _};
 use crate::widgets::{
-    Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input, popover,
+    Focusable as _, Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input,
+    popover,
 };
-use bc_proto::{Account, Call, Mode, Place, ProjectId};
+use bc_proto::{Account, Call, Config, Mode, Place, ProjectId};
 use gpui::{
     Anchor, AnyView, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::input::{Backspace, Enter, Escape, MoveDown, MoveUp, Paste, Undo};
@@ -26,14 +27,13 @@ fn setting_ink(what: Setting, quiet: bool, p: &Palette) -> Option<gpui::Hsla> {
         _ if quiet => Some(p.text_3),
         Setting::Model => Some(p.sort),
         Setting::Effort => Some(p.title),
-        Setting::Account => None,
+        Setting::Account | Setting::Mode => None,
     }
 }
 
-/// What the agent may do, in words or as an icon. Nothing changes it here.
-fn mode(account: &Account) -> Option<impl Fn(bool, &App) -> Stateful<Div> + use<>> {
-    let Mode { name, full } = account.mode.clone()?;
-    let agent = &account.agent;
+/// What the agent may do, in words or as an icon.
+fn mode_sign(agent: &str, mode: Mode) -> impl Fn(bool, &App) -> Stateful<Div> + use<> {
+    let Mode { name, full } = mode;
     let (path, does) = if full {
         let does = "changes files and runs commands, and hardly ever asks before";
         ("bc/unlocked.svg", does)
@@ -43,7 +43,7 @@ fn mode(account: &Account) -> Option<impl Fn(bool, &App) -> Stateful<Div> + use<
     };
     let told = format!("Mode: {name}. {agent} {does}.");
     let (name, told) = (SharedString::from(name), SharedString::from(told));
-    Some(move |whole: bool, cx: &App| {
+    move |whole: bool, cx: &App| {
         let (ink, told) = (cx.palette().text_3, told.clone());
         let words = || {
             div()
@@ -65,7 +65,7 @@ fn mode(account: &Account) -> Option<impl Fn(bool, &App) -> Stateful<Div> + use<
             .child(icon(path, 14., ink))
             .children(whole.then(words))
             .tooltip(move |window, cx| Tooltip::new(told.clone()).build(window, cx))
-    })
+    }
 }
 
 impl Pane {
@@ -133,6 +133,7 @@ impl Pane {
             Setting::Account => "account",
             Setting::Model => "model",
             Setting::Effort => "effort",
+            Setting::Mode => "mode",
         };
         let menu = self.menu.as_ref().filter(|m| m.what == what);
         let open = menu.is_some();
@@ -185,8 +186,22 @@ impl Pane {
     }
 
     /// Where the next message runs, and the mode of the agent, which loses its words first.
-    fn beside_settings(&self, account: Option<&Account>, cx: &Context<Self>) -> Option<Div> {
-        let (start, mode) = (self.start(cx), account.and_then(mode));
+    fn beside_settings(
+        &self,
+        account: Option<&Account>,
+        config: Option<&Config>,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let set = account.zip(config);
+        let reported = self.conversation(cx).and_then(|t| t.live.mode.clone());
+        let mode = reported
+            .or_else(|| set.and_then(|(a, c)| mode(a, c)))
+            .or_else(|| account?.mode.clone());
+        let start = self.start(cx);
+        let mode = account.zip(mode).map(|(a, m)| mode_sign(&a.agent, m));
+        let offers = set.is_some_and(|(a, _)| !a.modes.is_empty());
+        let menu = self.menu.as_ref().filter(|m| m.what == Setting::Mode);
+        let open = menu.is_some();
         let (starts, some) = (start.is_some(), mode.is_some());
         let least = match u8::from(starts) + u8::from(some) {
             0 => return None,
@@ -194,6 +209,7 @@ impl Pane {
             _ => 68.,
         };
         let pane = cx.weak_entity();
+        let picks = pane.clone();
         let told = move |step, cx: &mut App| {
             if starts {
                 Self::cut_start(&pane, step == 2, cx);
@@ -204,9 +220,61 @@ impl Pane {
                 .flex()
                 .gap(px(8.))
                 .children(start.as_ref().map(|start| start(step < 2, cx)))
-                .children(mode.as_ref().map(|mode| mode(step < 1, cx).ml_auto()))
+                .children(mode.as_ref().map(|mode| {
+                    let sign = mode(step < 1, cx).ml_auto();
+                    if offers {
+                        Self::picks_mode(sign, open, step < 1, picks.clone(), cx)
+                    } else {
+                        sign
+                    }
+                }))
         };
-        Some(fitted(2, told, row).min_w(px(least)))
+        let corner = if matches!(self.showing, Some(Showing::New(_))) {
+            (LOW + 26., Anchor::TopRight)
+        } else {
+            (-8., Anchor::BottomRight)
+        };
+        let row = fitted(2, told, row).min_w(px(least)).relative();
+        Some(row.when_some(menu, |d, menu| {
+            let (top, corner) = corner;
+            let picker = popover(corner, menu.picker.clone(), cx);
+            d.child(div().absolute().top(px(top)).right_0().child(picker))
+        }))
+    }
+
+    fn picks_mode(
+        sign: Stateful<Div>,
+        open: bool,
+        whole: bool,
+        pane: WeakEntity<Self>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let p = cx.palette();
+        let hover = p.fill_hover;
+        let closes = pane.clone();
+        sign.rounded(px(CONTROL))
+            .bg(if open { p.selected } else { p.fill })
+            .text_color(p.text_2)
+            .hover(move |s| s.bg(hover))
+            .focus_stop(cx)
+            .when(whole, |d| {
+                d.child(icon("icons/chevron-down.svg", 14., p.text_2))
+            })
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                // As in `setting`.
+                let _ = closes.update(cx, |this, _| {
+                    this.closing = open.then_some(Setting::Mode);
+                });
+            })
+            .on_click(move |_, window, cx| {
+                let _ = pane.update(cx, |this, cx| {
+                    if this.closing.take() == Some(Setting::Mode) {
+                        this.focus_composer(window, cx);
+                    } else {
+                        this.pick(Setting::Mode, window, cx);
+                    }
+                });
+            })
     }
 
     /// Quiet while it would do nothing.
@@ -250,7 +318,7 @@ impl Pane {
             .when(efforts != Efforts::None, |d| {
                 d.child(self.setting(Setting::Effort, effort, later, cx))
             })
-            .children(self.beside_settings(account, cx))
+            .children(self.beside_settings(account, config.as_ref(), cx))
             .child(
                 div()
                     .flex()

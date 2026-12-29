@@ -213,6 +213,7 @@ pub fn orders() -> Value {
 /// What people read where an account is named.
 pub fn accounts() -> Value {
     let account = |(id, (agent, name)): (i64, &(&str, &str))| Account {
+        modes: vec![],
         id: AccountId(id),
         name: name.to_string(),
         home: String::new(),
@@ -252,6 +253,7 @@ pub fn accounts() -> Value {
 
 fn config() -> Config {
     Config {
+        mode: None,
         account: AccountId(1),
         model: None,
         effort: None,

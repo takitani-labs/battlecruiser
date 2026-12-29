@@ -26,6 +26,7 @@ const B: AccountId = AccountId(2);
 const P: ProjectId = ProjectId(1);
 fn account(name: &str) -> Account {
     Account {
+        modes: vec![],
         id: AccountId(0),
         name: name.into(),
         engine: "test".into(),
@@ -56,6 +57,7 @@ fn picture(n: u8) -> Picture {
 }
 fn config(account: AccountId) -> Config {
     Config {
+        mode: None,
         account,
         model: None,
         effort: None,

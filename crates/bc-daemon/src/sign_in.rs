@@ -72,6 +72,7 @@ fn start(engines: &Engines, account: Account) -> Result<(Child, File), CallError
         model: None,
         effort: None,
         ultracode: false,
+        mode: None,
         first_model: None,
         own_effort: None,
         env: std::env::vars_os().collect(),
