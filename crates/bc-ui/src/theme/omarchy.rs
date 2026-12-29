@@ -30,28 +30,31 @@ pub fn follow(cx: &mut App) {
         return;
     };
     let folder = PathBuf::from(home).join(".local/state/omarchy/current");
-    let Some(now) = read(&folder) else {
+    if !folder.is_dir() {
         return;
-    };
-    NOW.set(Some(now));
+    }
     let Ok(news) = News::new() else {
+        NOW.set(read(&folder));
         return;
     };
-    // The theme itself is another folder after each switch.
+    // Omarchy replaces the theme directory. A repair can also write colors.toml in place.
     news.watch(&folder);
+    let theme = folder.join("theme");
+    news.watch(&theme);
+    NOW.set(read(&folder));
     cx.spawn(async move |cx| {
         while news.next().await.is_ok() {
-            // In the middle of a switch there is none.
-            if let Some(next) = read(&folder) {
-                cx.update(|cx| show(next, cx));
-            }
+            // Allow a directory swap to finish before falling back to the desktop.
+            smol::Timer::after(std::time::Duration::from_millis(50)).await;
+            news.watch(&theme);
+            let next = read(&folder);
+            cx.update(|cx| show(next, cx));
         }
     })
     .detach();
 }
 
-fn show(next: Table, cx: &mut App) {
-    let next = Some(next);
+fn show(next: Option<Table>, cx: &mut App) {
     if NOW.with_borrow(|now| *now == next) {
         return;
     }
@@ -365,12 +368,15 @@ mod tests {
             apply(ThemeMode::Dark, cx);
             assert_eq!(Scheme::offered().last(), Some(&Scheme::Nord));
             let before = display(cx);
-            show(theme("#101820"), cx);
+            show(Some(theme("#101820")), cx);
             assert_eq!(Scheme::offered().last(), Some(&Scheme::Omarchy));
             assert_eq!(display(cx), before);
             install(Scheme::Omarchy, ThemeMode::Dark, cx);
             assert_eq!(display(cx), rgb(0x101820).into());
-            show(theme("#201018"), cx);
+            show(None, cx);
+            assert_eq!(display(cx), before);
+            assert_eq!(cx.palette().scheme, Scheme::Omarchy);
+            show(Some(theme("#201018")), cx);
             assert_eq!(display(cx), rgb(0x201018).into());
         });
     }
