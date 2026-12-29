@@ -3,7 +3,7 @@ use crate::{
     calls::Calls,
     failure::{self, failure},
     list, nonempty,
-    options::{Offer, Setting},
+    options::{KnownEfforts, Offer, Setting},
     permission::Permission,
     tools::is_diff,
     words::{Words, notice},
@@ -39,6 +39,9 @@ pub(crate) struct Wire {
     /// Those that are still to be made.
     unset: VecDeque<Setting>,
     offer: Offer,
+    /// Per-model efforts read from a local catalog for agents that take effort via CLI config.
+    #[serde(default)]
+    catalog_efforts: BTreeMap<String, KnownEfforts>,
     step: Step,
     /// The number of our last request. Each waits for the answer to the one before.
     sent: u64,
@@ -132,6 +135,7 @@ impl Wire {
         session: Option<String>,
         settings: Vec<Setting>,
         source: Option<std::path::PathBuf>,
+        catalog_efforts: BTreeMap<String, KnownEfforts>,
     ) -> Self {
         Self {
             agent,
@@ -143,6 +147,7 @@ impl Wire {
             settings,
             unset: VecDeque::new(),
             offer: Offer::default(),
+            catalog_efforts,
             step: Step::Hello,
             sent: 0,
             pictures: false,
@@ -220,7 +225,7 @@ impl Wire {
                 }
                 match answer {
                     Ok(answer) => {
-                        let model = self.offer.answered(answer, &setting);
+                        let model = self.offer.answered(answer, &setting, &self.catalog_efforts);
                         cx.events.extend(model.map(Event::Model));
                     }
                     Err(error) => {
@@ -303,6 +308,7 @@ impl Wire {
 
     fn opened(&mut self, answer: &Value, cx: &mut Cx) {
         self.offer = Offer::read(answer);
+        self.offer.with_known_efforts(&self.catalog_efforts);
         let models = if self.session.is_none() {
             let Some(id) = nonempty(&answer["sessionId"]) else {
                 let message = format!("{} did not open a conversation.", self.agent.title);
@@ -310,7 +316,9 @@ impl Wire {
             };
             self.session = Some(id.into());
             self.offer.is_new();
-            let models = self.offer.models(self.agent.efforts);
+            let models = self
+                .offer
+                .models(self.agent.efforts, self.agent.effort_config);
             (!models.is_empty()).then_some(Event::Models(models))
         } else {
             // It runs on what it was set to, so nothing says which model comes first.

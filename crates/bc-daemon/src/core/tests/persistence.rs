@@ -269,6 +269,84 @@ fn a_scan_brings_the_models_of_an_account_that_has_none_yet() {
 }
 
 #[test]
+fn a_scan_fills_missing_efforts_without_replacing_the_model_list() {
+    let mut c = done();
+    let model = |id: &str, name: &str, efforts: &[&str], later: bool, effort: Option<&str>| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts_later: later,
+        effort: effort.map(str::to_owned),
+        ultracode: false,
+    };
+    let mut initial = account("one");
+    initial.models = vec![
+        model("k3", "K3", &[], true, None),
+        model("grok-4.6", "Grok 4.6", &[], false, None),
+        model("haiku", "Haiku 4.5", &[], false, None),
+        model("kept", "Kept", &["low"], false, Some("low")),
+    ];
+    c.apply(Input::Accounts(vec![initial]));
+
+    let mut scanned = account("one");
+    scanned.models = vec![
+        model("k3", "K3", &["low", "high", "max"], false, Some("high")),
+        model(
+            "grok-4.6",
+            "Grok 4.6",
+            &["xhigh", "high", "low"],
+            false,
+            Some("high"),
+        ),
+        // A static placeholder with a different display name does not overwrite a known empty list.
+        model("haiku", "Haiku", &["low", "high"], false, None),
+        model("kept", "Kept", &["max"], false, Some("max")),
+        model("extra", "Extra", &["high"], false, None),
+    ];
+    c.apply(Input::Accounts(vec![scanned]));
+
+    assert_eq!(
+        db::accounts(&c.db).unwrap()[0].models,
+        vec![
+            model("k3", "K3", &["low", "high", "max"], false, Some("high")),
+            model(
+                "grok-4.6",
+                "Grok 4.6",
+                &["xhigh", "high", "low"],
+                false,
+                Some("high")
+            ),
+            model("haiku", "Haiku 4.5", &[], false, None),
+            model("kept", "Kept", &["low"], false, Some("low")),
+        ]
+    );
+
+    // A stale disjoint placeholder list is replaced once the scan includes the account's default model.
+    let mut proxy = account("two");
+    proxy.model = Some("k3.1-pro".into());
+    proxy.models = vec![
+        model("opus", "Opus", &["high"], false, None),
+        model("haiku", "Haiku", &["high"], false, None),
+    ];
+    c.apply(Input::Accounts(vec![proxy]));
+
+    let mut proxy_scanned = account("two");
+    proxy_scanned.model = Some("k3.1-pro".into());
+    proxy_scanned.models = vec![
+        model("k3.1-pro", "k3.1-pro", &["low", "high", "max"], false, None),
+        model(
+            "k3.2-flash",
+            "k3.2-flash",
+            &["low", "high", "max"],
+            false,
+            None,
+        ),
+    ];
+    c.apply(Input::Accounts(vec![proxy_scanned.clone()]));
+    assert_eq!(db::accounts(&c.db).unwrap()[1].models, proxy_scanned.models);
+}
+
+#[test]
 fn an_account_has_the_mode_that_its_agent_said_last() {
     let mode = |name: &str, full| {
         let name = name.into();

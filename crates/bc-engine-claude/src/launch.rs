@@ -80,8 +80,21 @@ impl Engine for Claude {
         )
     }
 
-    fn models(&self, _home: &Path) -> Vec<Model> {
+    fn models(&self, home: &Path) -> Vec<Model> {
         let efforts = ["low", "medium", "high", "xhigh", "max"];
+        let settings = settings(home);
+        let custom = settings.custom_models();
+        if !custom.is_empty() {
+            let per_model = settings.efforts();
+            return custom
+                .into_iter()
+                .map(|id| {
+                    let mut model = with_efforts(&id, &id, efforts.into_iter());
+                    model.effort = per_model.get(&id).cloned();
+                    model
+                })
+                .collect();
+        }
         let model =
             |name: &str| with_efforts(&name.to_ascii_lowercase(), name, efforts.into_iter());
         ["Opus", "Fable", "Sonnet", "Haiku"].map(model).into()
@@ -151,6 +164,7 @@ impl Engine for Claude {
         let first = [".local/bin/claude"];
         let program = find_program("claude", "BATTLECRUISER_CLAUDE", &first, &spec.env)?;
         let default = person.is_some_and(|p| spec.home == p.join(".claude"));
+        let settings = settings(&spec.home);
         let mut protocol = Wire::new(
             Paths {
                 cwd: spec.cwd.clone(),
@@ -163,7 +177,8 @@ impl Engine for Claude {
                 person,
                 "claude auth login",
             ),
-            settings(&spec.home).efforts(),
+            settings.efforts(),
+            settings.custom_models(),
         );
         protocol.chosen.clone_from(&spec.mode);
 
@@ -255,6 +270,7 @@ impl Engine for Claude {
                 "claude auth login",
             ),
             HashMap::new(),
+            vec![],
         );
         let args: Vec<OsString> = [
             "-p",
@@ -362,6 +378,30 @@ impl Settings {
             Some((model.clone(), effort.to_owned()))
         });
         efforts.collect()
+    }
+
+    /// Configured models for a custom non-Anthropic endpoint (`ANTHROPIC_BASE_URL`), default first.
+    fn custom_models(&self) -> Vec<String> {
+        if nonempty(&self.env["ANTHROPIC_BASE_URL"]).is_none() {
+            return vec![];
+        }
+        let mut out = Vec::new();
+        for key in [
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "CLAUDE_CODE_SUBAGENT_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_SMALL_FAST_MODEL",
+        ] {
+            let Some(id) = nonempty(&self.env[key]) else {
+                continue;
+            };
+            if !out.iter().any(|existing| existing == id) {
+                out.push(id.to_owned());
+            }
+        }
+        out
     }
 }
 

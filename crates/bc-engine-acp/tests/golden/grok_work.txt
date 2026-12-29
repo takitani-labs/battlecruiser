@@ -2,7 +2,7 @@
 < {"message":"2aa4a7ea-2610-4222-8a5b-c3ed97dcfd0e","text":"SCENE RUN please","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa50-33f4-7fe3-8fb1-1cb565deaa34","prompt":[{"type":"text","text":"SCENE RUN please"}]}}
-Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [later] grok-4.5 "Grok 4.5" [later] other "Other" [later]
 Session("01a2aa50-33f4-7fe3-8fb1-1cb565deaa34")
 TurnStarted { by_agent: false }
 Read(2aa4a7ea-2610-4222-8a5b-c3ed97dcfd0e)

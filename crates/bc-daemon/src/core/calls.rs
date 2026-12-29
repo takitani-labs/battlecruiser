@@ -957,8 +957,35 @@ impl Core {
                 {
                     a.mode = Some(refused.clone());
                 }
-                if !old.models.is_empty() {
-                    a.models = old.models.clone();
+                let stale_placeholder = a.model.as_deref().is_some_and(|default| {
+                    !old.models.iter().any(|m| m.id == default)
+                        && a.models.iter().any(|m| m.id == default)
+                        && old
+                            .models
+                            .iter()
+                            .all(|m| !a.models.iter().any(|s| s.id == m.id))
+                });
+                if !old.models.is_empty() && !stale_placeholder {
+                    let scanned = std::mem::replace(&mut a.models, old.models.clone());
+                    for model in &mut a.models {
+                        let Some(found) = scanned
+                            .iter()
+                            .find(|m| m.id == model.id && !m.efforts_later)
+                        else {
+                            continue;
+                        };
+                        let missing = model.efforts_later
+                            || (model.efforts.is_empty()
+                                && !found.efforts.is_empty()
+                                && found.name == model.name);
+                        if missing {
+                            model.efforts.clone_from(&found.efforts);
+                            model.efforts_later = false;
+                            if model.effort.is_none() {
+                                model.effort.clone_from(&found.effort);
+                            }
+                        }
+                    }
                 }
                 if *old == a {
                     continue;

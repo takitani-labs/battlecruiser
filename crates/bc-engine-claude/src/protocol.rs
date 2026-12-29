@@ -45,11 +45,12 @@ impl Wire {
         tasks: Tasks,
         login: String,
         efforts: HashMap<String, String>,
+        custom_models: Vec<String>,
     ) -> Self {
         Self {
             paths,
             login,
-            control: Control::new(efforts),
+            control: Control::new(efforts, custom_models),
             session: None,
             mode: None,
             chosen: None,

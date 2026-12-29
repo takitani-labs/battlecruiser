@@ -1,13 +1,14 @@
 use crate::{
     agents::{Agent, CopySession},
-    options::Setting,
+    catalog,
+    options::{KnownEfforts, Setting},
     protocol::{Replay, Wire},
 };
 use bc_engine::{
     BriefSpec, Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program,
     rows::Paths, sign_in, var,
 };
-use bc_proto::{Failure, Mode};
+use bc_proto::{Failure, Mode, Model};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ pub(crate) struct Acp(pub &'static Agent);
 const MOST: u64 = 1024 * 1024;
 
 /// What a file says that anybody may have put there. To open a pipe would wait for its other end.
-fn words(file: &Path) -> Option<String> {
+pub(crate) fn words(file: &Path) -> Option<String> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -72,6 +73,14 @@ impl Engine for Acp {
             .filter(|(_, home)| self.signed_in(home))
             .map(|(name, home)| Found { name, home })
             .collect()
+    }
+
+    fn settings(&self, home: &Path) -> (Option<String>, Option<String>) {
+        catalog::settings(self.0.name, home)
+    }
+
+    fn models(&self, home: &Path) -> Vec<Model> {
+        catalog::models(self.0.name, home)
     }
 
     fn restore(&self, saved: Value) -> serde_json::Result<Box<dyn Protocol>> {
@@ -219,12 +228,16 @@ impl Acp {
             None if resumed => spec.first_model.map(Setting::DefaultModel),
             model => model.map(Setting::Model),
         };
-        let effort = match spec.effort {
-            None if resumed => Some(match spec.own_effort {
-                Some(own) => Setting::OwnEffort(own),
-                None => Setting::DefaultEffort,
-            }),
-            effort => effort.map(Setting::Effort),
+        let effort = if agent.effort_config {
+            None
+        } else {
+            match spec.effort.clone() {
+                None if resumed => Some(match spec.own_effort {
+                    Some(own) => Setting::OwnEffort(own),
+                    None => Setting::DefaultEffort,
+                }),
+                effort => effort.map(Setting::Effort),
+            }
         };
         let mode = agent.mode.map(|mode| Setting::Mode(mode.into()));
         let settings = mode.into_iter().chain(model).chain(effort).collect();
@@ -241,7 +254,32 @@ impl Acp {
             }
             spec.cwd.clone()
         });
-        let protocol = Wire::new(agent, paths, login, spec.resume, settings, source);
+        let catalog_efforts = if agent.effort_config {
+            catalog::models(agent.name, &spec.home)
+                .into_iter()
+                .filter(|m| !m.efforts.is_empty())
+                .map(|m| {
+                    (
+                        m.id,
+                        KnownEfforts {
+                            efforts: m.efforts,
+                            own: m.effort,
+                        },
+                    )
+                })
+                .collect()
+        } else {
+            Default::default()
+        };
+        let protocol = Wire::new(
+            agent,
+            paths,
+            login,
+            spec.resume,
+            settings,
+            source,
+            catalog_efforts,
+        );
 
         let folders = person.into_iter().chain(spec.cwd.ancestors());
         let settings = folders.flat_map(|folder| agent.settings.iter().map(|at| folder.join(at)));
@@ -255,10 +293,22 @@ impl Acp {
             env.push((name.into(), spec.home.into_os_string()));
         }
         env.extend(agent.env.iter().map(|(k, v)| (k.into(), v.into())));
+        let mut args: Vec<OsString> = agent.args.iter().map(Into::into).collect();
+        if agent.effort_config
+            && let Some(effort) = spec.effort
+            && let Ok(json) = serde_json::to_string(&effort)
+        {
+            args.extend([
+                "-c".into(),
+                format!("reasoning_effort={json}").into(),
+                "-c".into(),
+                "model_reasoning_efforts={}".into(),
+            ]);
+        }
         Ok((
             Launch {
                 program,
-                args: agent.args.iter().map(Into::into).collect(),
+                args,
                 cwd: spec.cwd,
                 env,
             },

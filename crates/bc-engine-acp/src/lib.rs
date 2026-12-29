@@ -3,6 +3,7 @@
 
 mod agents;
 mod calls;
+mod catalog;
 mod commands;
 mod diff;
 mod failure;

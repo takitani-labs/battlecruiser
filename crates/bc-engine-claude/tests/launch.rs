@@ -364,3 +364,108 @@ fn a_thread_starts_in_the_mode_that_was_chosen() {
         );
     }
 }
+
+#[test]
+fn a_custom_endpoint_account_lists_its_configured_models() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    let s = spec(person);
+    fs::create_dir_all(&s.home).unwrap();
+    let settings = json!({
+        "model": "opus[1m]",
+        "effortLevel": "xhigh",
+        "modelSettings": {
+            "k3.2-flash": { "effortLevel": "low" }
+        },
+        "env": {
+            "ANTHROPIC_BASE_URL": "https://api.kimi.com/coding",
+            "ANTHROPIC_AUTH_TOKEN": "secret-do-not-read",
+            "ANTHROPIC_MODEL": "k3.1-pro",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "k3.1-pro",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "k3.1-pro",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "k3.2-flash",
+            "ANTHROPIC_SMALL_FAST_MODEL": "k3.2-flash"
+        }
+    });
+    fs::write(s.home.join("settings.json"), settings.to_string()).unwrap();
+
+    assert_eq!(
+        Claude.settings(&s.home),
+        (Some("k3.1-pro".into()), Some("xhigh".into()))
+    );
+    let from_disk = Claude.models(&s.home);
+    assert_eq!(
+        from_disk
+            .iter()
+            .map(|m| (&*m.id, &*m.name, m.effort.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            ("k3.1-pro", "k3.1-pro", None),
+            ("k3.2-flash", "k3.2-flash", Some("low"))
+        ]
+    );
+
+    let mut wire = Claude.session(s).unwrap().protocol;
+    let mut cx = Cx::default();
+    let entry = |id: &str, display: &str, resolved: &str, efforts: &[&str]| {
+        json!({
+            "value": id,
+            "displayName": display,
+            "resolvedModel": resolved,
+            "supportedEffortLevels": efforts
+        })
+    };
+    let models = json!([
+        entry(
+            "default",
+            "Default",
+            "k3.1-pro[1m]",
+            &["low", "high", "max"]
+        ),
+        entry("opus", "k3.1-pro", "k3.1-pro", &["low", "high", "max"]),
+        entry(
+            "fable",
+            "Fable",
+            "claude-fable-5-2",
+            &["low", "high", "max"]
+        ),
+        entry("sonnet", "k3.1-pro", "k3.1-pro", &["low", "high", "max"]),
+        entry("haiku", "k3.2-flash", "k3.2-flash", &["low", "high"])
+    ]);
+    let answer = json!({"type":"control_response","response":{
+        "subtype":"success","request_id":"1","response":{"models":models}
+    }});
+    wire.open(&mut cx);
+    wire.line(answer.to_string().as_bytes(), &mut cx);
+    let [Event::Models(live)] = &cx.events[..] else {
+        panic!("{:?}", cx.events)
+    };
+    assert_eq!(
+        live.iter()
+            .map(|m| (&*m.id, &*m.name, m.efforts.clone(), m.effort.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "k3.1-pro",
+                "k3.1-pro",
+                vec!["low".into(), "high".into(), "max".into()],
+                None
+            ),
+            (
+                "k3.2-flash",
+                "k3.2-flash",
+                vec!["low".into(), "high".into()],
+                Some("low")
+            ),
+        ]
+    );
+
+    // An older saved Wire without `custom_models` still restores cleanly.
+    let mut saved = wire.save().unwrap();
+    saved["control"]
+        .as_object_mut()
+        .unwrap()
+        .remove("custom_models");
+    assert!(Claude.restore(saved).is_ok());
+}

@@ -6,11 +6,10 @@ Models scripted-1 "scripted-1" []
 > {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"01a2aa59-0478-7d23-8d23-ff2c56e3df85","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
 Mode(Mode { name: "allow all", full: true })
 #1 Done Notice(Said { warning: true, text: "Muse has no model \"nonesuch\" here, so it runs on its own." })
-#2 Done Notice(Said { warning: true, text: "Muse has no effort \"nonesuch\" for this model, so it runs on its own." })
 Session("01a2aa59-0478-7d23-8d23-ff2c56e3df85")
 TurnStarted { by_agent: false }
 Read(8abe2b3a-99f1-4afe-afe2-efd516f34e8a)
-#3 Running Text("Hello ")
-+3 "there."
-#3 Done Text("Hello there.")
+#2 Running Text("Hello ")
++2 "there."
+#2 Done Text("Hello there.")
 TurnEnded(Completed)

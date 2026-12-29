@@ -1,7 +1,8 @@
 #![cfg(test)]
 
 use bc_engine::{Cx, Engine, Event, Spec};
-use bc_proto::{Failure, Outcome};
+use bc_proto::{Failure, Model, Outcome};
+use serde_json::json;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -414,4 +415,497 @@ fn the_agents_that_open_a_page_can_sign_in_without_a_terminal() {
             ("muse", None),
         ]
     );
+}
+
+#[test]
+fn discovery_leaves_settings_and_catalogs_unread() {
+    let person = tempfile::tempdir().unwrap();
+    let root = person.path();
+    let before = std::time::SystemTime::UNIX_EPOCH;
+    let put = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        let file = fs::File::open(&path).unwrap();
+        file.set_times(fs::FileTimes::new().set_accessed(before))
+            .unwrap();
+        file
+    };
+    write(root.join(".kimi-code/credentials/me.json"));
+    write(root.join(".grok/auth.json"));
+    write(root.join(".config/muse/auth.json"));
+    write(root.join(".gemini/oauth_creds.json"));
+    write(root.join(".local/share/opencode/auth.json"));
+    let files = [
+        put(".kimi-code/config.toml", "default_model = \"k\"\n"),
+        put(".grok/config.toml", "[models]\ndefault = \"g\"\n"),
+        put(".grok/models_cache.json", r#"{"models":{}}"#),
+        put(".config/muse/settings.json", r#"{"model":"m"}"#),
+        put(".local/share/muse/model-catalog/a.json", r#"{"rows":[]}"#),
+        put(".gemini/settings.json", r#"{"model":{"name":"gem"}}"#),
+        put(".config/opencode/opencode.jsonc", r#"{"model":"oc/a"}"#),
+    ];
+    for agent in ["kimi", "grok", "muse", "gemini", "opencode"] {
+        assert_eq!(engine(agent).accounts(root).len(), 1, "{agent}");
+    }
+    for file in &files {
+        assert_eq!(file.metadata().unwrap().accessed().unwrap(), before);
+    }
+}
+
+#[test]
+fn kimi_settings_and_models_come_from_config() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let kimi = engine("kimi");
+    assert_eq!(kimi.settings(home), (None, None));
+    assert!(kimi.models(home).is_empty());
+
+    let config = r#"
+default_model = "kimi-code/k3.1-pro"
+
+[thinking]
+enabled = true
+effort = "max"
+
+[providers."managed:kimi-code"]
+api_key = "secret-do-not-read"
+
+[models."kimi-code/k3"]
+display_name = "K3"
+support_efforts = ["low", "high", "max"]
+default_effort = "high"
+capabilities = ["thinking"]
+
+[models."kimi-code/k3.1-pro"]
+display_name = "K3.1 Pro"
+support_efforts = ["low", "high", "max"]
+default_effort = "high"
+capabilities = ["thinking", "always_thinking"]
+
+[models."kimi-code/highspeed"]
+display_name = "K2.7 Highspeed"
+capabilities = ["thinking"]
+
+[models."kimi-code/plain"]
+model = "plain-name"
+capabilities = ["tool_use"]
+
+[models."kimi-code/limited"]
+display_name = "Limited"
+support_efforts = ["low", "high"]
+default_effort = "high"
+"#;
+    fs::write(home.join("config.toml"), config).unwrap();
+    assert_eq!(
+        kimi.settings(home),
+        (Some("kimi-code/k3.1-pro".into()), Some("max".into()))
+    );
+    let model = |id: &str, name: &str, efforts: &[&str], later: bool, effort: Option<&str>| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts_later: later,
+        effort: effort.map(str::to_owned),
+        ultracode: false,
+    };
+    let expected = vec![
+        model(
+            "kimi-code/k3.1-pro",
+            "K3.1 Pro",
+            &["low", "high", "max"],
+            false,
+            None,
+        ),
+        model("kimi-code/highspeed", "K2.7 Highspeed", &[], true, None),
+        model("kimi-code/k3", "K3", &["low", "high", "max"], false, None),
+        model(
+            "kimi-code/limited",
+            "Limited",
+            &["low", "high"],
+            false,
+            Some("high"),
+        ),
+        model("kimi-code/plain", "plain-name", &[], false, None),
+    ];
+    assert_eq!(kimi.models(home), expected);
+
+    // Without a global thinking effort, each model keeps its own default.
+    let no_global = r#"
+default_model = "kimi-code/k3"
+
+[models."kimi-code/k3"]
+display_name = "K3"
+support_efforts = ["low", "high", "max"]
+default_effort = "high"
+"#;
+    fs::write(home.join("config.toml"), no_global).unwrap();
+    assert_eq!(kimi.settings(home), (Some("kimi-code/k3".into()), None));
+    assert_eq!(kimi.models(home)[0].effort.as_deref(), Some("high"));
+
+    // Explicit thinking disabled reports "off".
+    fs::write(
+        home.join("config.toml"),
+        "default_model = \"a\"\n[thinking]\nenabled = false\neffort = \"high\"\n",
+    )
+    .unwrap();
+    assert_eq!(kimi.settings(home), (Some("a".into()), Some("off".into())));
+
+    for broken in ["", "default_model = [", "default_model = 7\n"] {
+        fs::write(home.join("config.toml"), broken).unwrap();
+        assert_eq!(kimi.settings(home), (None, None), "{broken}");
+        assert!(kimi.models(home).is_empty(), "{broken}");
+    }
+}
+
+#[test]
+fn grok_settings_and_models_come_from_config_and_cache() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let grok = engine("grok");
+    assert_eq!(grok.settings(home), (None, None));
+    assert!(grok.models(home).is_empty());
+
+    fs::write(
+        home.join("config.toml"),
+        "[models]\ndefault = \"grok-4.7\"\ndefault_reasoning_effort = \"xhigh\"\n",
+    )
+    .unwrap();
+    let level = |value: &str, default: bool| json!({"id":value,"value":value,"default":default});
+    let cache = json!({
+        "models": {
+            "grok-4.6": {
+                "api_key": "secret-do-not-read",
+                "info": {
+                    "id": "grok-4.6",
+                    "name": "Grok 4.6",
+                    "hidden": false,
+                    "supported_in_api": true,
+                    "supports_reasoning_effort": true,
+                    "reasoning_effort": "high",
+                    "reasoning_efforts": [level("xhigh", false), level("high", true), level("low", false)]
+                }
+            },
+            "grok-4.7": {
+                "info": {
+                    "id": "grok-4.7",
+                    "name": "Grok 4.7",
+                    "hidden": false,
+                    "supported_in_api": true,
+                    "supports_reasoning_effort": true,
+                    "reasoning_effort": "high",
+                    "reasoning_efforts": [level("xhigh", false), level("high", true), level("medium", false), level("low", false)]
+                }
+            },
+            "grok-4.5": {
+                "info": {
+                    "id": "grok-4.5",
+                    "name": "Grok 4.5",
+                    "hidden": false,
+                    "supported_in_api": true,
+                    "supports_reasoning_effort": true,
+                    "reasoning_effort": "high",
+                    "reasoning_efforts": [level("high", true), level("medium", false), level("low", false)]
+                }
+            },
+            "grok-fast": {
+                "info": {
+                    "id": "grok-fast",
+                    "name": "Grok Fast",
+                    "hidden": false,
+                    "supported_in_api": true,
+                    "supports_reasoning_effort": false
+                }
+            },
+            "hidden": {
+                "info": { "id": "hidden", "name": "Hidden", "hidden": true, "supported_in_api": true }
+            },
+            "unsupported": {
+                "info": { "id": "unsupported", "name": "No API", "hidden": false, "supported_in_api": false }
+            }
+        }
+    });
+    fs::write(home.join("models_cache.json"), cache.to_string()).unwrap();
+
+    assert_eq!(
+        grok.settings(home),
+        (Some("grok-4.7".into()), Some("xhigh".into()))
+    );
+    let model = |id: &str, name: &str, efforts: &[&str], effort: Option<&str>| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts_later: false,
+        effort: effort.map(str::to_owned),
+        ultracode: false,
+    };
+    assert_eq!(
+        grok.models(home),
+        vec![
+            model(
+                "grok-4.7",
+                "Grok 4.7",
+                &["xhigh", "high", "medium", "low"],
+                None
+            ),
+            model("grok-4.6", "Grok 4.6", &["xhigh", "high", "low"], None),
+            model(
+                "grok-4.5",
+                "Grok 4.5",
+                &["high", "medium", "low"],
+                Some("high")
+            ),
+            model("grok-fast", "Grok Fast", &[], None),
+        ]
+    );
+
+    // Without a global default effort, every reasoning model keeps its own default.
+    fs::remove_file(home.join("config.toml")).unwrap();
+    let models = grok.models(home);
+    assert_eq!(models[0].id, "grok-4.6");
+    assert_eq!(models[0].effort.as_deref(), Some("high"));
+    assert_eq!(models[1].effort.as_deref(), Some("high"));
+    assert_eq!(models[2].effort.as_deref(), Some("high"));
+    assert_eq!(models[3].effort, None);
+
+    for broken in ["", "[]", "{\"models\":4}", "{"] {
+        fs::write(home.join("models_cache.json"), broken).unwrap();
+        assert!(grok.models(home).is_empty(), "{broken}");
+    }
+}
+
+#[test]
+fn muse_settings_and_models_come_from_config_and_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let home = person.join(".config/muse");
+    let catalog = person.join(".local/share/muse/model-catalog");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&catalog).unwrap();
+    write(person.join("bin/muse"));
+    let muse = engine("muse");
+
+    fs::write(
+        home.join("settings.json"),
+        r#"{
+            "provider":"meta",
+            "model":"muse-spark-1.3",
+            "reasoning_effort":"xhigh",
+            "model_reasoning_efforts":{"muse-spark-1.3":"xhigh","muse-ember-1.1":"medium"}
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        muse.settings(&home),
+        (Some("muse-spark-1.3".into()), Some("xhigh".into()))
+    );
+
+    let variants = json!([
+        {"tier":"minimal"},
+        {"tier":"low"},
+        {"tier":"medium"},
+        {"tier":"high"},
+        {"tier":"xhigh"},
+        {"tier":"max"}
+    ]);
+    fs::write(
+        catalog.join("other.json"),
+        json!({
+            "provider_id": "other",
+            "rows": [{"model_id":"other-1","display_label":"Other","visibility":"visible"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        catalog.join("meta.json"),
+        json!({
+            "provider_id": "meta",
+            "rows": [
+                {"model_id":"muse-image-2.0","display_label":"Muse Image","visibility":"hidden"},
+                {"model_id":"muse-wonder-1.0","display_label":"muse-wonder-1.0","visibility":"visible","is_default":true,"display_order":2,"reasoning_effort_variants":variants},
+                {"model_id":"muse-ember-1.1","display_label":"Muse Ember 1.1","visibility":"visible","display_order":1,"reasoning_effort_variants":variants},
+                {"model_id":"muse-spark-1.3","display_label":"muse-spark-1.3","visibility":"visible","is_current":true,"reasoning_effort_variants":variants}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let tiers: Vec<String> = ["minimal", "low", "medium", "high", "xhigh", "max"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let names: Vec<_> = muse
+        .models(&home)
+        .into_iter()
+        .map(|m| (m.id, m.name, m.efforts, m.efforts_later, m.effort))
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            (
+                "muse-spark-1.3".into(),
+                "muse-spark-1.3".into(),
+                tiers.clone(),
+                false,
+                None
+            ),
+            (
+                "muse-ember-1.1".into(),
+                "Muse Ember 1.1".into(),
+                tiers.clone(),
+                false,
+                Some("medium".into())
+            ),
+            (
+                "muse-wonder-1.0".into(),
+                "muse-wonder-1.0".into(),
+                tiers.clone(),
+                false,
+                None
+            ),
+        ]
+    );
+
+    // Passing an effort to Muse adds `-c` overrides and preserves catalog efforts on session/new.
+    let mut s = spec(person, ".config/muse");
+    s.effort = Some("high".into());
+    let mut session = muse.session(s).unwrap();
+    let args: Vec<_> = session
+        .launch
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        args,
+        [
+            "acp",
+            "--disable-sandbox",
+            "--trust-workspace",
+            "-c",
+            "reasoning_effort=\"high\"",
+            "-c",
+            "model_reasoning_efforts={}",
+        ]
+    );
+    let mut cx = Cx::default();
+    session.protocol.open(&mut cx);
+    session.protocol.line(
+        br#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#,
+        &mut cx,
+    );
+    let opened = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "sessionId": "s",
+            "configOptions": [{
+                "id": "model",
+                "category": "model",
+                "currentValue": "muse-spark-1.3",
+                "options": [
+                    {"value": "muse-spark-1.3", "name": "muse-spark-1.3"},
+                    {"value": "muse-ember-1.1", "name": "Muse Ember 1.1"}
+                ]
+            }]
+        }
+    });
+    cx.events.clear();
+    session
+        .protocol
+        .line(opened.to_string().as_bytes(), &mut cx);
+    assert_eq!(
+        cx.events,
+        [Event::Models(vec![
+            Model {
+                id: "muse-spark-1.3".into(),
+                name: "muse-spark-1.3".into(),
+                efforts: tiers.clone(),
+                efforts_later: false,
+                effort: None,
+                ultracode: false,
+            },
+            Model {
+                id: "muse-ember-1.1".into(),
+                name: "Muse Ember 1.1".into(),
+                efforts: tiers,
+                efforts_later: false,
+                effort: Some("medium".into()),
+                ultracode: false,
+            },
+        ])]
+    );
+    assert!(
+        cx.lines
+            .iter()
+            .all(|line| !line.contains("session/set_config_option"))
+    );
+}
+
+#[test]
+fn gemini_opencode_and_antigravity_settings_on_disk() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+
+    let gemini_home = person.join(".gemini");
+    fs::create_dir_all(&gemini_home).unwrap();
+    fs::write(
+        gemini_home.join("settings.json"),
+        r#"{"model":{"name":"gemini-3.1-pro-preview"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        engine("gemini").settings(&gemini_home),
+        (Some("gemini-3.1-pro-preview".into()), None)
+    );
+    fs::write(
+        gemini_home.join("settings.json"),
+        r#"{"model":"gemini-2.5-pro"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        engine("gemini").settings(&gemini_home),
+        (Some("gemini-2.5-pro".into()), None)
+    );
+
+    let oc_home = person.join(".local/share/opencode");
+    let oc_cfg = person.join(".config/opencode");
+    fs::create_dir_all(&oc_home).unwrap();
+    fs::create_dir_all(&oc_cfg).unwrap();
+    fs::write(oc_cfg.join("opencode.json"), r#"{"model":"a/from-json"}"#).unwrap();
+    assert_eq!(
+        engine("opencode").settings(&oc_home),
+        (Some("a/from-json".into()), None)
+    );
+    fs::write(
+        oc_cfg.join("opencode.jsonc"),
+        r#"{
+            "$schema": "https://opencode.ai/config.json",
+            // comment with "quotes" and https://example.com
+            "model": "opencode-go/deepseek-v4-pro",
+            "agent": { "build": { "variant": "high" } },
+            /* block comment */
+            "note": "keep /* not a comment */ and // too \"escaped\"",
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        engine("opencode").settings(&oc_home),
+        (
+            Some("opencode-go/deepseek-v4-pro".into()),
+            Some("high".into())
+        )
+    );
+
+    // Antigravity stores a display label in settings.json that does not match ACP model ids.
+    let agy_home = person.join(".gemini/antigravity-cli");
+    fs::create_dir_all(&agy_home).unwrap();
+    fs::write(
+        agy_home.join("settings.json"),
+        r#"{"model":"Gemini 4 Neon (XHigh)"}"#,
+    )
+    .unwrap();
+    assert_eq!(engine("antigravity").settings(&agy_home), (None, None));
+    assert!(engine("antigravity").models(&agy_home).is_empty());
 }

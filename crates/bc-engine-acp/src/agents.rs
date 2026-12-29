@@ -70,6 +70,8 @@ pub(crate) struct Agent {
     pub mode_name: &'static str,
     /// A session offers the efforts of the model that it runs on.
     pub efforts: bool,
+    /// Effort is passed via `-c reasoning_effort=...` at process launch rather than ACP `thought_level`.
+    pub effort_config: bool,
     /// The changes that it shows are only the parts of a file, and do not say where they are.
     pub excerpts: bool,
     /// It begins a call with the name of the tool as its title, and says what the call does after that.
@@ -152,6 +154,7 @@ pub(crate) static ALL: [Agent; 6] = [
         mode: Some("auto"),
         mode_name: "auto",
         efforts: true,
+        effort_config: false,
         excerpts: true,
         names_first: true,
         limit: &["usage limit", "rate_limit"],
@@ -199,7 +202,8 @@ pub(crate) static ALL: [Agent; 6] = [
         browser: true,
         mode: None,
         mode_name: "always approve",
-        efforts: false,
+        efforts: true,
+        effort_config: false,
         excerpts: true,
         names_first: true,
         limit: &["usage limit", "rate_limit", "status 429"],
@@ -262,6 +266,7 @@ pub(crate) static ALL: [Agent; 6] = [
         mode: None,
         mode_name: "skip permissions",
         efforts: true,
+        effort_config: false,
         excerpts: false,
         names_first: false,
         limit: &["resource_exhausted", "error 429"],
@@ -313,6 +318,7 @@ pub(crate) static ALL: [Agent; 6] = [
         mode: None,
         mode_name: "yolo",
         efforts: false,
+        effort_config: false,
         excerpts: false,
         names_first: false,
         limit: &["\"code\":429"],
@@ -369,6 +375,7 @@ pub(crate) static ALL: [Agent; 6] = [
         mode: None,
         mode_name: "allow all",
         efforts: true,
+        effort_config: false,
         excerpts: false,
         names_first: false,
         limit: &["provider.quota", "usage limit"],
@@ -412,6 +419,7 @@ pub(crate) static ALL: [Agent; 6] = [
         mode: Some("allowAll"),
         mode_name: "allow all",
         efforts: false,
+        effort_config: true,
         excerpts: false,
         names_first: false,
         limit: &["usage limit", "[rate_limited]"],

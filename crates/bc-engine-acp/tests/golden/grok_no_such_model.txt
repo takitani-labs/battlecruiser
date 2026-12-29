@@ -2,7 +2,7 @@
 < {"message":"1f3f1412-04ce-44a4-962a-42fa04f7f831","text":"SCENE HELLO x","pictures":[]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa57-d2f4-7b23-8459-90dc00c50c8e","prompt":[{"type":"text","text":"SCENE HELLO x"}]}}
-Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [later] grok-4.5 "Grok 4.5" [later] other "Other" [later]
 #1 Done Notice(Said { warning: true, text: "Grok has no model \"nonesuch\" here, so it runs on its own." })
 #2 Done Notice(Said { warning: true, text: "Grok has no effort \"nonesuch\" for this model, so it runs on its own." })
 Session("01a2aa57-d2f4-7b23-8459-90dc00c50c8e")

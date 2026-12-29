@@ -19,6 +19,9 @@ pub(crate) struct Control {
     /// What the account sets for single models, by the full name of each.
     #[serde(default)]
     efforts: HashMap<String, String>,
+    /// Configured models for a custom endpoint (`ANTHROPIC_BASE_URL`), default first.
+    #[serde(default)]
+    custom_models: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -28,9 +31,10 @@ struct Open {
 }
 
 impl Control {
-    pub fn new(efforts: HashMap<String, String>) -> Self {
+    pub fn new(efforts: HashMap<String, String>, custom_models: Vec<String>) -> Self {
         Self {
             efforts,
+            custom_models,
             ..Self::default()
         }
     }
@@ -113,20 +117,46 @@ impl Control {
             });
         }
         if let Some(models) = body["models"].as_array() {
-            let resolved = |model: &Value| nonempty(&model["resolvedModel"]).map(str::to_owned);
-            let default = models.iter().find(|model| model["value"] == DEFAULT);
-            let default = default.and_then(resolved);
-            let mut shown: Vec<_> = models
-                .iter()
-                .filter_map(|value| {
-                    let (resolved, mut model) = (resolved(value), model(value)?);
-                    model.effort = resolved.as_ref().and_then(|r| self.efforts.get(r)).cloned();
-                    Some((default.is_none() || resolved != default, model))
-                })
-                .collect();
-            // The default comes first.
-            shown.sort_by_key(|(other, _)| *other);
-            let shown = shown.into_iter().map(|(_, model)| model).collect();
+            let shown = if !self.custom_models.is_empty() {
+                let fallback = models
+                    .iter()
+                    .find(|model| model["value"] == DEFAULT)
+                    .or_else(|| models.first());
+                self.custom_models
+                    .iter()
+                    .map(|id| {
+                        let entry = models
+                            .iter()
+                            .find(|value| {
+                                nonempty(&value["resolvedModel"])
+                                    .is_some_and(|r| strip_context(r) == id)
+                            })
+                            .or(fallback);
+                        let efforts = entry
+                            .into_iter()
+                            .flat_map(|v| list(&v["supportedEffortLevels"]).iter())
+                            .filter_map(nonempty);
+                        let mut model = with_efforts(id, id, efforts);
+                        model.effort = self.efforts.get(id).cloned();
+                        model
+                    })
+                    .collect()
+            } else {
+                let resolved = |model: &Value| nonempty(&model["resolvedModel"]).map(str::to_owned);
+                let default = models.iter().find(|model| model["value"] == DEFAULT);
+                let default = default.and_then(resolved);
+                let mut shown: Vec<_> = models
+                    .iter()
+                    .filter_map(|value| {
+                        let (resolved, mut model) = (resolved(value), model(value)?);
+                        model.effort = resolved.as_ref().and_then(|r| self.efforts.get(r)).cloned();
+                        Some((default.is_none() || resolved != default, model))
+                    })
+                    .collect();
+                // The default comes first.
+                shown.sort_by_key(|(other, _)| *other);
+                shown.into_iter().map(|(_, model)| model).collect()
+            };
             cx.events.push(Event::Models(shown));
         }
         for id in list(&body["cancelled"]).iter().filter_map(uuid) {
@@ -238,6 +268,10 @@ impl Open {
 
 pub(crate) fn uuid(value: &Value) -> Option<RequestId> {
     value.as_str()?.parse().ok()
+}
+
+fn strip_context(model: &str) -> &str {
+    model.split('[').next().unwrap_or(model)
 }
 
 fn model(value: &Value) -> Option<Model> {

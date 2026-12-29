@@ -2,7 +2,7 @@
 < {"message":"adb5a8a8-a9c7-4c3e-b992-42c019f2296d","text":"SCENE PICTURE what is it","pictures":[{"mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAL0lEQVR4nO3NMQ0AAAgDsGmafwHIwgQJT5P+zbQvIhaLxWKxWCwWi8VisVgsFt9ZZ2RTand3OIAAAAAASUVORK5CYII="}]}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/project","mcpServers":[]}}
 > {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"01a2aa63-2e30-7db1-a0a7-b85ad2538963","prompt":[{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAL0lEQVR4nO3NMQ0AAAgDsGmafwHIwgQJT5P+zbQvIhaLxWKxWCwWi8VisVgsFt9ZZ2RTand3OIAAAAAASUVORK5CYII="},{"type":"text","text":"SCENE PICTURE what is it"}]}}
-Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [] grok-4.5 "Grok 4.5" [] other "Other" []
+Models scripted "Scripted" [] grok-4.6 "Grok 4.6" [later] grok-4.5 "Grok 4.5" [later] other "Other" [later]
 Session("01a2aa63-2e30-7db1-a0a7-b85ad2538963")
 TurnStarted { by_agent: false }
 Read(adb5a8a8-a9c7-4c3e-b992-42c019f2296d)

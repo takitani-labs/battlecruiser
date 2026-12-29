@@ -478,3 +478,132 @@ fn muse_and_an_existing_copy_resume_directly() {
         assert_eq!(line["params"]["sessionId"], id);
     }
 }
+
+#[test]
+fn grok_session_new_reads_per_model_efforts_from_meta() {
+    let level = |value: &str, default: bool| json!({"id":value,"value":value,"default":default});
+    let session = |current_effort: &str| {
+        json!({
+            "sessionId": "s",
+            "models": {
+                "currentModelId": "grok-4.7",
+                "availableModels": [
+                    {
+                        "modelId": "grok-4.7",
+                        "name": "Grok 4.7",
+                        "_meta": {
+                            "supportsReasoningEffort": true,
+                            "reasoningEffort": current_effort,
+                            "reasoningEfforts": [level("xhigh", false), level("high", true), level("low", false)]
+                        }
+                    },
+                    {
+                        "modelId": "grok-4.6",
+                        "name": "Grok 4.6",
+                        "_meta": {
+                            "supportsReasoningEffort": true,
+                            "reasoningEffort": "high",
+                            "reasoningEfforts": [level("xhigh", false), level("high", true), level("low", false)]
+                        }
+                    },
+                    {
+                        "modelId": "grok-4.5",
+                        "name": "Grok 4.5",
+                        "_meta": {
+                            "supportsReasoningEffort": true,
+                            "reasoningEffort": "high",
+                            "reasoningEfforts": [level("high", true), level("low", false)]
+                        }
+                    },
+                    {
+                        "modelId": "grok-plain",
+                        "name": "Grok Plain",
+                        "_meta": { "supportsReasoningEffort": false }
+                    }
+                ]
+            },
+            "configOptions": [
+                {
+                    "id": "model",
+                    "category": "model",
+                    "currentValue": "grok-4.7",
+                    "options": [
+                        {"value":"grok-4.7","name":"Grok 4.7"},
+                        {"value":"grok-4.6","name":"Grok 4.6"},
+                        {"value":"grok-4.5","name":"Grok 4.5"},
+                        {"value":"grok-plain","name":"Grok Plain"}
+                    ]
+                },
+                {
+                    "id": "reasoning_effort",
+                    "category": "thought_level",
+                    "currentValue": current_effort,
+                    "options": [{"value":"xhigh"},{"value":"high"},{"value":"low"}]
+                }
+            ]
+        })
+    };
+    let model = |id: &str, name: &str, efforts: &[&str], effort: Option<&str>| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts_later: false,
+        effort: effort.map(str::to_owned),
+        ultracode: false,
+    };
+
+    // With a global override ("xhigh" != grok-4.7's default "high"), models that support it inherit
+    // account.effort (effort: None), while grok-4.5 keeps its own "high" fallback.
+    let mut talk = Talk::new(json!({"agent":"grok"}));
+    talk.hello(json!({}));
+    assert_eq!(
+        talk.answer(session("xhigh")),
+        [Event::Models(vec![
+            model(
+                "grok-4.7",
+                "Grok 4.7",
+                &["xhigh", "high", "low"],
+                Some("xhigh")
+            ),
+            model("grok-4.6", "Grok 4.6", &["xhigh", "high", "low"], None),
+            model("grok-4.5", "Grok 4.5", &["high", "low"], Some("high")),
+            model("grok-plain", "Grok Plain", &[], None),
+        ])]
+    );
+
+    // Without a global override ("high" == grok-4.7's default "high"), each model keeps its own.
+    let mut talk = Talk::new(json!({"agent":"grok"}));
+    talk.hello(json!({}));
+    assert_eq!(
+        talk.answer(session("high")),
+        [Event::Models(vec![
+            model(
+                "grok-4.7",
+                "Grok 4.7",
+                &["xhigh", "high", "low"],
+                Some("high")
+            ),
+            model(
+                "grok-4.6",
+                "Grok 4.6",
+                &["xhigh", "high", "low"],
+                Some("high")
+            ),
+            model("grok-4.5", "Grok 4.5", &["high", "low"], Some("high")),
+            model("grok-plain", "Grok Plain", &[], None),
+        ])]
+    );
+
+    // A saved session from an older build without `model_efforts` or `catalog_efforts` still restores cleanly.
+    let mut saved = common::wire(&json!({"agent":"grok"})).save().unwrap();
+    saved["offer"]
+        .as_object_mut()
+        .unwrap()
+        .remove("model_efforts");
+    saved.as_object_mut().unwrap().remove("catalog_efforts");
+    let engine = bc_engine_acp::engines()
+        .into_iter()
+        .find(|e| e.name() == "grok")
+        .unwrap();
+    assert!(engine.restore(saved).is_ok());
+}
