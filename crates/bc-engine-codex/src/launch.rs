@@ -191,6 +191,11 @@ impl Engine for Codex {
         })
     }
 
+    fn commands(&self, spec: BriefSpec) -> Result<Option<bc_engine::Question>, Failure> {
+        let (launch, _, _) = launch(spec.home, spec.cwd, spec.env)?;
+        Ok(Some(crate::commands::question(launch)))
+    }
+
     fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
         let settings = settings(&spec.home);
         let (launch, paths, login) = launch(spec.home, spec.cwd, spec.env)?;

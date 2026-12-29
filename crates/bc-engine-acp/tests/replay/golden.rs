@@ -88,6 +88,10 @@ pub fn listing(steps: Vec<Step>) -> String {
             writeln!(out, "> {line}").unwrap();
         }
         for event in step.events {
+            // The menu is separate from the transcript. Check it against each agent below.
+            if matches!(event, Event::Commands(_)) {
+                continue;
+            }
             if let Event::Append { key, text } = event {
                 if let Some((last, body)) = &mut append
                     && *last == key
@@ -164,4 +168,27 @@ fn golden() {
         }
     }
     assert!(wrong.is_empty(), "these changed: {wrong:?}");
+}
+
+#[test]
+fn live_sessions_advertise_their_own_commands() {
+    for (agent, first) in [
+        ("kimi", "/compact"),
+        ("grok", "/compact"),
+        ("antigravity", "/goal"),
+        ("gemini", "/memory"),
+        ("opencode", "/init"),
+        ("muse", "/compact"),
+    ] {
+        let steps = replay(&format!("{agent}_work"), false);
+        let list = steps
+            .into_iter()
+            .flat_map(|step| step.events)
+            .find_map(|event| match event {
+                Event::Commands(list) => Some(list),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(list[0].name, first, "{agent}");
+    }
 }

@@ -345,6 +345,31 @@ impl Core {
                     Err(error(ErrorCode::NotFound))
                 }
             }
+            Call::Commands { account, place } => {
+                let folder = match place {
+                    Place::Thread(id) => self.folder(id)?,
+                    Place::NewIn(project) => (db::projects(&self.db, Some(project))?.pop())
+                        .map(|project| project.path)
+                        .ok_or_else(|| error(ErrorCode::NotFound)),
+                };
+                match (db::account(&self.db, account)?, folder) {
+                    (Some(account), Ok(folder)) if account.in_use() => {
+                        if let Place::Thread(id) = place
+                            && let Some(run) = self.active.get(&id)
+                            && run.process == Process::Up
+                            && let Some((owner, list)) = &run.commands
+                            && *owner == account.id
+                        {
+                            Ok(Reply::Commands(list.clone()))
+                        } else {
+                            self.out.push(Out::Commands(token, account, folder));
+                            return Ok(());
+                        }
+                    }
+                    (_, Err(why)) => Err(why),
+                    _ => Err(error(ErrorCode::NotFound)),
+                }
+            }
             Call::InRepository { project } => match db::projects(&self.db, Some(project))?.pop() {
                 Some(Project { path: folder, .. }) => {
                     self.out.push(Out::Git(Job::Find { token, folder }));

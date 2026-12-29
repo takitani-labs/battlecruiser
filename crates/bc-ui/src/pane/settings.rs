@@ -742,6 +742,9 @@ impl Pane {
                 .and_then(|row| store.account(row.config.account)),
             Place::NewIn(_) => self.config(cx).and_then(|c| store.account(c.account)),
         };
+        if previous.is_none_or(|a| a.id != account.id) {
+            self.slash.reset();
+        }
         let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
         let told = self.told(cx);
         let had_mode = config.mode.is_some();

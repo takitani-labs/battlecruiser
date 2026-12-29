@@ -18,7 +18,7 @@ mod replay;
 mod turn;
 pub(crate) use replay::Replay;
 
-const VERSION: u64 = 1;
+pub(crate) const VERSION: u64 = 1;
 
 /// The number of the request that follows an empty prompt.
 const AFTER: &str = "after";
@@ -403,17 +403,21 @@ impl Wire {
     }
 }
 
+pub(crate) fn initialize() -> Value {
+    json!({
+        "protocolVersion":VERSION,
+        "clientCapabilities":{
+            "fs":{"readTextFile":false,"writeTextFile":false},"terminal":false
+        },
+        "clientInfo":{
+            "name":"battlecruiser","title":"Battlecruiser","version":env!("CARGO_PKG_VERSION")
+        }
+    })
+}
+
 impl Protocol for Wire {
     fn open(&mut self, cx: &mut Cx) {
-        let params = json!({
-            "protocolVersion":VERSION,
-            "clientCapabilities":{
-                "fs":{"readTextFile":false,"writeTextFile":false},"terminal":false
-            },
-            "clientInfo":{
-                "name":"battlecruiser","title":"Battlecruiser","version":env!("CARGO_PKG_VERSION")
-            }
-        });
+        let params = initialize();
         self.send(Step::Hello, "initialize", &params, cx);
     }
 
@@ -468,8 +472,16 @@ impl Protocol for Wire {
         match frame["method"].as_str() {
             Some(method) if asks => self.request(id, method, &frame["params"], cx),
             Some("session/update") => {
-                self.update(&frame["params"], cx);
-                self.rests(&frame["params"], cx);
+                let params = &frame["params"];
+                if self.is_open()
+                    && params["sessionId"].as_str() == self.session.as_deref()
+                    && let Some(commands) = crate::commands::advertised(&params["update"])
+                {
+                    cx.events.push(Event::Commands(commands));
+                    return;
+                }
+                self.update(params, cx);
+                self.rests(params, cx);
             }
             Some("$/cancel_request") => {
                 let ask = frame["params"]["requestId"].to_string();

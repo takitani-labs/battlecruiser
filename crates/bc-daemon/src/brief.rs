@@ -85,7 +85,7 @@ async fn run_job(engines: Engines, scratch: PathBuf, job: BriefJob) -> Option<Br
     )
 }
 
-fn spawn(launch: &Launch) -> io::Result<(Child, Tree)> {
+pub(crate) fn spawn(launch: &Launch) -> io::Result<(Child, Tree)> {
     let mut cmd = Program::new(&launch.program);
     cmd.args(&launch.args)
         .current_dir(&launch.cwd)
@@ -197,7 +197,10 @@ async fn ask_once(
     (!combined.is_empty()).then_some(combined)
 }
 
-async fn write_lines(stdin: &mut tokio::process::ChildStdin, lines: &[String]) -> io::Result<()> {
+pub(crate) async fn write_lines(
+    stdin: &mut tokio::process::ChildStdin,
+    lines: &[String],
+) -> io::Result<()> {
     for line in lines {
         stdin.write_all(line.as_bytes()).await?;
         stdin.write_all(b"\n").await?;
