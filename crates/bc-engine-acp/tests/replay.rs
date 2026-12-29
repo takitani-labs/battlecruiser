@@ -115,6 +115,7 @@ fn command(told: &Value) -> Command {
         let pictures = told["pictures"].as_array().unwrap();
         Command::Message {
             request: id(&told["message"]),
+            history: None,
             text: told["text"].as_str().unwrap().into(),
             pictures: pictures
                 .iter()

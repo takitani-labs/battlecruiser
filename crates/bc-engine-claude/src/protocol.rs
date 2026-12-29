@@ -270,8 +270,7 @@ impl Wire {
                 None,
                 Notice::Said {
                     warning: false,
-                    text: "The conversation was cleared. The agent no longer knows what is above."
-                        .into(),
+                    text: bc_engine::told::CLEARED.into(),
                 },
                 cx,
             ),

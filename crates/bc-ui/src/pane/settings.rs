@@ -556,7 +556,12 @@ impl Pane {
             _ => false,
         };
         let knows = self.conversation(cx).map(|t| Knows::of(t, account, store));
-        let goes_on = failed && matches!(knows, Some(Knows::All | Knows::Perhaps));
+        let goes_on = failed
+            && match knows {
+                Some(Knows::All | Knows::Perhaps) => true,
+                Some(Knows::History) => told,
+                _ => false,
+            };
         let local = self.local.entry(place).or_default();
         let Place::Thread(thread) = place else {
             local.fallback = fallback;

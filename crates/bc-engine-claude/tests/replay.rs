@@ -152,6 +152,7 @@ fn command(input: &Value) -> Option<Command> {
             }
             Command::Message {
                 request: request(&input["uuid"]),
+                history: None,
                 text,
                 pictures,
             }

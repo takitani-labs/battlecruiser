@@ -33,6 +33,7 @@ fn message(wire: &mut dyn Protocol, id: u128) -> RequestId {
         wire,
         Command::Message {
             request,
+            history: None,
             text: text.into(),
             pictures: vec![],
         },
@@ -484,6 +485,7 @@ fn user_lines_put_pictures_first_and_keep_the_command_last() {
         common::wire().command(
             Command::Message {
                 request: RequestId::from_u128(1),
+                history: None,
                 text: text.into(),
                 pictures,
             },

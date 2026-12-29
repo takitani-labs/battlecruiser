@@ -28,6 +28,7 @@ use std::time::Duration;
 
 const ROW: f32 = 72.;
 const COMPACT: f32 = 52.;
+const INSET: f32 = 8.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Row {
@@ -493,6 +494,7 @@ impl Threads {
         let label = label(thread, now);
         let quiet = label.state.is_none() && self.selected != Some(id);
         let title = div()
+            .debug_selector(|| format!("thread title {}", id.0))
             .cut()
             .t13()
             .text_color(if quiet { p.text_2 } else { p.text })
@@ -572,7 +574,7 @@ impl Threads {
             .id((kind, id as u64))
             .w_full()
             .h(px(height - 4.))
-            .px(px(if self.compact() { 8. } else { 12. }))
+            .px(px(if self.compact() { INSET } else { 12. }))
             .py(px(4.))
             .rounded(px(CONTROL))
             .when(selected, |d| {
@@ -585,7 +587,7 @@ impl Threads {
                     .shadow(vec![ring(p.focus, 2., true)])
             })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(row)));
-        let mut inset = 8.;
+        let mut guide = None;
         let card = match row {
             Row::Project(id) => self
                 .project_card(card, id, cx)
@@ -593,9 +595,14 @@ impl Threads {
             Row::Thread(id) => {
                 if self.layout.grouped
                     && !self.filtering
-                    && self.store.read(cx).thread(id)?.closed.is_none()
+                    && let Some(thread) = self.store.read(cx).thread(id)
+                    && thread.closed.is_none()
                 {
-                    inset += 20.;
+                    let last = self.stacks.get(&thread.project)?.threads.last() == Some(&id);
+                    guide = Some(
+                        projects::guide(last, cx)
+                            .debug_selector(|| format!("branch {} {last}", id.0)),
+                    );
                 }
                 card.child(self.thread_row(id, now, cx)?)
                     .on_mouse_down(
@@ -613,10 +620,17 @@ impl Threads {
                     Row::Thread(_) => format!("row {id}"),
                     Row::Project(_) => format!("project {id}"),
                 })
+                .relative()
                 .w_full()
                 .h(px(height))
-                .pl(px(inset))
+                .pl(px(INSET
+                    + if guide.is_some() {
+                        projects::INDENT
+                    } else {
+                        0.
+                    }))
                 .pr(px(GUTTER))
+                .children(guide)
                 .child(card),
         )
     }

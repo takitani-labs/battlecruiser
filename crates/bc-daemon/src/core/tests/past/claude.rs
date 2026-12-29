@@ -69,6 +69,7 @@ fn live(recording: &str) -> Seen {
         match subagents::claude::command(&record["in"]) {
             Some(Command::Message {
                 request,
+                history,
                 text,
                 pictures,
             }) => {
@@ -100,6 +101,7 @@ fn live(recording: &str) -> Seen {
                 wire.command(
                     Command::Message {
                         request,
+                        history,
                         text,
                         pictures,
                     },

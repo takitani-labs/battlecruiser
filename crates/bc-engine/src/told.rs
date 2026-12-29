@@ -13,6 +13,8 @@ pub fn continued(agent: &str, copied: bool) -> String {
     }
 }
 
+pub const CLEARED: &str = "The conversation was cleared. The agent no longer knows what is above.";
+
 /// Stands below the message that they came with.
 pub fn left_out(count: usize, what: &str) -> Option<String> {
     match count {

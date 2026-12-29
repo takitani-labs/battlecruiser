@@ -80,7 +80,9 @@ impl Walk {
                 Out::Control(_, control) => {
                     assert!(self.agent.up);
                     match control {
-                        Control::Message { request, prompt } => {
+                        Control::Message {
+                            request, prompt, ..
+                        } => {
                             assert_eq!(prompt, self.messages[&request]);
                             assert!(self.handed.insert(request));
                             assert!(self.agent.queue.iter().all(|earlier| *earlier < request));
@@ -334,7 +336,12 @@ impl Walk {
                         agent.up = true;
                     }
                     Out::Control(_, Control::Retire { .. }) => agent.leaving = true,
-                    Out::Control(_, Control::Message { request, prompt }) => {
+                    Out::Control(
+                        _,
+                        Control::Message {
+                            request, prompt, ..
+                        },
+                    ) => {
                         assert_eq!(prompt, self.messages[&request]);
                         assert!(
                             !self.handed.contains(&request) && !self.stopped.contains(&request)

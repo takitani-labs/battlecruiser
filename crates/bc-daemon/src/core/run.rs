@@ -52,6 +52,8 @@ impl Run {
             turn,
             begun: false,
             process: Process::None,
+            history: None,
+            send_after_reload: false,
             live: db::live(db, id)?,
             background: vec![],
             asks: HashMap::new(),
@@ -298,6 +300,16 @@ impl Run {
         if force || (self.turn.is_some() && self.process != Process::Up) {
             self.release(c, Outcome::Stopped, force)?;
         } else if self.turn.is_some() {
+            if self.history.is_some() {
+                for id in self
+                    .waiting()
+                    .skip(1)
+                    .map(|p| p.request)
+                    .collect::<Vec<_>>()
+                {
+                    self.resolve(c, id, false)?;
+                }
+            }
             self.command(c, Command::Interrupt);
             // From here on the agent hears no answer.
             self.asks.clear();
@@ -324,6 +336,7 @@ impl Run {
             self.process = Process::Leaving;
         }
         self.stop_items(c)?;
+        self.history = None;
         self.keys.clear();
         self.hidden.clear();
         self.asks.clear();
@@ -526,9 +539,9 @@ impl Run {
                 }
             }
             Event::TurnEnded(_) => {}
-            Event::Read(request) => self.resolve(c, request, true)?,
+            Event::Read(request) => self.delivered(c, request, true)?,
             Event::Unread(request) => {
-                self.resolve(c, request, false)?;
+                self.delivered(c, request, false)?;
                 self.end_unbegun(c)?;
             }
             // The agent asked before it heard of the stop.

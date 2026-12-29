@@ -34,6 +34,7 @@ fn a_failure_after_which_the_agent_goes_on_is_a_warning() {
 fn a_picture_that_the_agent_does_not_take_comes_back() {
     let picture = |n| Command::Message {
         request: RequestId::from_u128(n),
+        history: None,
         text: " ".into(),
         pictures: vec![Image {
             media_type: "image/webp",

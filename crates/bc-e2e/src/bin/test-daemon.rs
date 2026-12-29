@@ -112,6 +112,7 @@ impl Protocol for Script {
         cx.lines.push(match command {
             Command::Message {
                 request,
+                history,
                 text,
                 pictures,
             } => {
@@ -119,7 +120,7 @@ impl Protocol for Script {
                 let pictures = pictures
                     .iter()
                     .map(|p| format!("{} {}, ", p.media_type, p.base64));
-                pictures.chain([text]).collect()
+                history.into_iter().chain(pictures).chain([text]).collect()
             }
             Command::Interrupt => "interrupt".into(),
             Command::Answer { .. } => "answer".into(),

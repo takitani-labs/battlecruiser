@@ -50,30 +50,24 @@ impl Control {
         match command {
             Command::Message {
                 request,
+                history,
                 text,
                 pictures,
             } => {
                 self.pending.insert(request);
-                // Claude looks for a "/name" command only in the last block, and numbers the pictures itself.
-                let mut content = Vec::with_capacity(pictures.len() + 1);
-                for picture in pictures {
+                let content = bc_engine::prompt_blocks(history, text, pictures, |picture| {
                     let mut block = json!({"type":"image","source":{
                         "type":"base64","media_type":picture.media_type
                     }});
                     block["source"]["data"] = Value::String(picture.base64);
-                    content.push(block);
-                }
-                if content.is_empty() || !text.trim().is_empty() {
-                    let mut block = json!({"type":"text"});
-                    block["text"] = Value::String(text);
-                    content.push(block);
-                }
+                    block
+                });
                 // Passing content through json! would copy every picture again.
                 let mut line = json!({
                     "type":"user", "uuid":request, "parent_tool_use_id":null,
                     "message":{"role":"user"}
                 });
-                line["message"]["content"] = Value::Array(content);
+                line["message"]["content"] = content;
                 cx.lines.push(line.to_string());
             }
             Command::TakeBack(id) => self.send(

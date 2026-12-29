@@ -103,6 +103,7 @@ impl Player {
                     let text = text.into();
                     return Command::Message {
                         request,
+                        history: None,
                         text,
                         pictures,
                     };

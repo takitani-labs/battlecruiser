@@ -201,7 +201,11 @@ async fn tell(
 ) -> (Box<dyn Protocol>, Cx) {
     match what {
         Control::Command(command) => protocol.command(command, &mut cx),
-        Control::Message { request, prompt } => {
+        Control::Message {
+            request,
+            history,
+            prompt,
+        } => {
             let tabs = bc_proto::tab_marks(&prompt.text).next().is_some();
             let blocking = tabs || !prompt.pictures.is_empty();
             let home = tabs.then(|| home.to_owned());
@@ -222,6 +226,7 @@ async fn tell(
                     Ok(pictures) => protocol.command(
                         Command::Message {
                             request,
+                            history,
                             text,
                             pictures,
                         },
@@ -689,6 +694,7 @@ async fn encoding_a_picture_line_runs_off_the_socket_thread() {
     let store = Arc::new(Pictures::new(home.path().join("pictures")));
     let what = Control::Message {
         request: RequestId::from_u128(1),
+        history: None,
         prompt: Prompt {
             text: String::new(),
             pictures: vec![store.keep("/9j/", None, 1, 1).unwrap()],

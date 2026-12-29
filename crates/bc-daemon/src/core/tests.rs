@@ -7,6 +7,7 @@ mod brief;
 mod closed;
 mod features;
 mod files;
+mod history;
 mod outputs;
 mod past;
 mod persistence;

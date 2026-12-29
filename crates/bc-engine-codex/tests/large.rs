@@ -68,6 +68,7 @@ fn pictures_reach_no_event_and_are_passed_on_once() {
     let mut cx = Cx::default();
     let message = Command::Message {
         request: RequestId::from_u128(1),
+        history: None,
         text: "Look".into(),
         pictures: vec![Image {
             media_type: "image/png",

@@ -289,6 +289,8 @@ pub enum Command {
     /// Begins a turn, or joins the running one. Ends in `Event::Read` or `Event::Unread`.
     Message {
         request: RequestId,
+        /// Earlier exchanges with other agents, in a separate text block before the new message.
+        history: Option<String>,
         text: String,
         /// In the person's order. The agent gets them before the text.
         pictures: Vec<Image>,

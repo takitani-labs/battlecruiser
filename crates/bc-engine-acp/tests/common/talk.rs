@@ -107,6 +107,7 @@ impl Talk {
     pub fn message(&mut self, n: u128) -> Vec<Event> {
         self.told(Command::Message {
             request: RequestId::from_u128(n),
+            history: None,
             text: n.to_string(),
             pictures: vec![],
         })

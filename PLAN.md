@@ -59,7 +59,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 
 - No list is ever truncated silently. Long lists are virtualized and searchable over the full set.
 - Full access is the default permission mode. The composer shows the mode in the words of the agent's vendor, and says so when the agent did not take full access. Approval UI stays minimal.
-- Accounts are a core concept: an account is an engine plus a home directory, and a thread that moves to another account keeps its conversation.
+- An account is an engine plus a home directory. A thread keeps a session for each engine. When you switch agents, the next message carries the recent conversation the new agent missed.
 - The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
 - The agent's own command signs in to an account. Where that happens in the browser, the daemon runs it when the person asks. Battlecruiser never handles a credential.
 - Only with the person's permission does the daemon read session files for project suggestions. It takes only the folder and time of each session, only from accounts in use.
@@ -103,6 +103,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - One table holds every colour for a dark and a light desktop. There is no choice of themes. Blue marks links, calls and keys, green names and strings, orange strong words and numbers, purple headings, keywords and effort, teal list marks, shell operators and the branch, gold types and the model, and pink command options. Red is only for what failed or is gone.
 - The window has a small reader of code of its own. A grammar for each language would cost memory, space in the build and time at startup. A wrong colour in a rare case costs nothing.
 - Persistence is SQLite through `rusqlite`.
+- When the agent changes, the daemon sends up to 32 KiB of recent conversation text in a separate block before the next prompt. It reads the thread in SQLite back to the last prompt that engine read or the last conversation reset. Only the person's messages and the main agents' replies go along. The window says what the next account will receive, and the transcript and prompt history keep the original prompt.
 - A picture of a message is a file that the daemon keeps under its SHA-256. The agent gets the bytes that were pasted, unless it would see something else than the person does. The window draws small versions of them. Nothing deletes these files yet, because threads cannot be deleted either.
 - The daemon keeps what leaves the composer unsent, including its pictures, until a later prompt contains it or the person deletes it. A prompt cleared before a thread starts goes to the next thread in that project. Sent and unsent prompts share the order of conversation items so the composer and the Prompts tab agree.
 - Where a person puts a picture into a message, the text has `[Image #N]`, which the agents know from their own programs. N is the place of the picture in that message. The pictures count, not the marks: a mark can be deleted and its picture is still sent, and one that is removed takes its mark along.

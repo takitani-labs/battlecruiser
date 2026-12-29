@@ -94,17 +94,16 @@ fn choose(
 #[gpui::test]
 fn a_change_of_account_says_what_the_next_agent_knows(cx: &mut TestAppContext) {
     let goes = "The next message runs on Claude client. The conversation goes with it.";
-    let kimi = "Kimi knows only its own part of this thread. The next message runs on Kimi client.";
-    let claude =
-        "Claude knows only its own part of this thread. The next message runs on Claude personal.";
-    let codex =
-        "Codex knows only its own part of this thread. The next message runs on Codex personal.";
+    let kimi = "Kimi client will receive recent messages from this thread when you send.";
+    let claude = "Claude personal will receive recent messages from this thread when you send.";
+    let codex = "Codex personal will receive recent messages from this thread when you send.";
     let only = "Kimi personal had this conversation last. Choose that one to go on, or start a new thread.";
     for (turns, sessions, to, text) in [
         (&[1][..], &[1][..], 2, goes),
         // It was asked nothing yet, or it lost what it had.
         (&[1], &[], 2, "The next message runs on Claude client."),
         (&[1], &[1], 4, kimi),
+        (&[1], &[], 6, codex),
         // Kimi did not get as far as a conversation.
         (&[1, 3], &[1], 4, kimi),
         (&[1, 3], &[1, 3], 1, claude),
@@ -217,14 +216,16 @@ fn continue_is_offered_only_to_who_knows_what(cx: &mut TestAppContext) {
     };
     for (outcome, from, to, told, text) in [
         (&limit, 1, 2, true, "Continue."),
-        (&limit, 1, 3, true, ""),
-        (&limit, 3, 1, true, ""),
+        (&limit, 1, 3, true, "Continue."),
+        (&limit, 3, 1, true, "Continue."),
+        (&limit, 1, 6, true, "Continue."),
+        (&limit, 1, 6, false, ""),
         (&limit, 3, 4, true, ""),
         (&limit, 6, 7, true, "Continue."),
         (&out, 1, 2, true, "Continue."),
         // It never got the message.
         (&out, 1, 2, false, ""),
-        (&out, 1, 5, true, ""),
+        (&out, 1, 5, true, "Continue."),
         (&Outcome::Completed, 1, 2, true, ""),
         (&limit, 1, 1, true, ""),
     ] {
@@ -253,7 +254,7 @@ fn what_an_account_does_not_have_is_said_until_the_next_message(cx: &mut TestApp
     };
     let claude = "Claude client has no Opus 5.6. The next message runs on its default model.";
     let grok = "Grok has no Opus 5.6. The next message runs on its default model.";
-    let part = format!("Grok knows only its own part of this thread. {grok}");
+    let part = format!("{grok} It will also receive recent messages from this thread.");
     let mut ui = Ui::new(cx, world());
     let next = |ui: &mut Ui<'_>| ui.update(|p, _, cx| p.next_message(cx));
     ui.show(NEW);

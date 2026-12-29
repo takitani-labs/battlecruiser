@@ -93,6 +93,31 @@ fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_count_and_branches_line_up_with_the_project_name(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, GROUP);
+    refresh(cx);
+    let name = bounds(cx, "project name 1");
+    for row in ["project total 1", "thread title 2", "thread title 4"] {
+        assert_eq!(bounds(cx, row).left(), name.left());
+    }
+    let first = bounds(cx, "branch 2 false");
+    let last = bounds(cx, "branch 4 true");
+    assert_eq!(first.left(), last.left());
+    assert_eq!(first.bottom(), last.top());
+    assert!(last.right() < name.left());
+    assert!(last.bottom() < bounds(cx, "row 4").bottom());
+    click_on(cx, "project 1");
+    assert!(cx.debug_bounds("branch 2 false").is_none());
+    assert_eq!(bounds(cx, "project total 1").left(), name.left());
+    key(cx, "ctrl-k i s s");
+    refresh(cx);
+    assert_eq!(rows(&app, cx), [t(1), t(2), t(3), t(4)]);
+    assert!(cx.debug_bounds("branch 4 true").is_none());
+    assert!(bounds(cx, "thread title 4").left() < name.left());
+}
+
+#[gpui::test]
 fn projects_keep_their_places_and_sum_the_live_marks(cx: &mut TestAppContext) {
     use State::*;
     let mut data = snapshot(16);
@@ -128,7 +153,9 @@ fn projects_keep_their_places_and_sum_the_live_marks(cx: &mut TestAppContext) {
     key(cx, TABS);
     assert_eq!(rows(&app, cx), [p(2), p(3), p(1)]);
     refresh(cx);
-    let mut end = px(0.);
+    let total = bounds(cx, "project total 2");
+    assert_eq!(total.left(), bounds(cx, "project name 2").left());
+    let mut end = total.right();
     for mark in [
         "Approval 2",
         "Question 1",

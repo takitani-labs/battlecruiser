@@ -17,6 +17,10 @@ struct Working {
     thread: ThreadId,
     agent: agent::Left,
     begun: bool,
+    #[serde(default)]
+    history: Option<String>,
+    #[serde(default)]
+    send_after_reload: bool,
     activity: Activity,
     background: Vec<String>,
     asks: HashMap<String, AskId>,
@@ -68,6 +72,8 @@ impl Core {
                 thread,
                 agent,
                 begun: run.begun,
+                history: run.history,
+                send_after_reload: run.send_after_reload,
                 activity: run.live.activity,
                 background: run.background,
                 asks: run.asks,
@@ -97,6 +103,7 @@ impl Core {
             run.process = Process::Up;
             run.touched = self.now;
             run.begun = was.begun;
+            run.history = was.history;
             run.background = was.background;
             run.asks = was.asks;
             run.keys = was.keys;
@@ -106,8 +113,11 @@ impl Core {
             run.live.asks = was.open;
             run.live.background = run.in_background(self)?;
             run.row.state = run.state();
-            self.active.insert(was.thread, run);
             self.out.push(Out::Take(was.thread, was.agent));
+            if was.send_after_reload {
+                run.send_waiting(self);
+            }
+            self.active.insert(was.thread, run);
         }
         Ok(())
     }

@@ -43,6 +43,7 @@ pub fn command(input: &Value) -> Option<Command> {
     }
     Some(Command::Message {
         request: input["uuid"].as_str()?.parse().unwrap(),
+        history: None,
         text: input["message"]["content"][0]["text"].as_str()?.into(),
         pictures: vec![],
     })

@@ -12,8 +12,8 @@ pub(super) enum Knows {
     All,
     /// Its agent goes on with what another account had, but nobody has seen that with two real accounts yet.
     Perhaps,
-    /// Another agent was at work here since, or its own never was.
-    Part,
+    /// The daemon sends what was said while another agent was here.
+    History,
     /// The account with this label had the conversation, and another one can be refused it.
     Elsewhere(String),
 }
@@ -30,18 +30,24 @@ impl Knows {
                 let seen = had.id == account.id || account.engine == "claude";
                 if seen { Self::All } else { Self::Perhaps }
             }
-            None if t.live.sessions.is_empty() => Self::Nothing,
-            _ => Self::Part,
+            None if last.is_some() && t.live.sessions.is_empty() => Self::Nothing,
+            None if t.page.turns.is_empty() => Self::Nothing,
+            _ => Self::History,
         }
     }
 
-    fn text(&self, agent: &str, label: &str, fallback: Option<&str>) -> String {
+    fn text(&self, label: &str, fallback: Option<&str>) -> String {
         let runs = format!("The next message runs on {label}.");
         let runs = fallback.unwrap_or(&runs);
         match self {
             Self::All if fallback.is_none() => format!("{runs} The conversation goes with it."),
             Self::Nothing | Self::All | Self::Perhaps => runs.into(),
-            Self::Part => format!("{agent} knows only its own part of this thread. {runs}"),
+            Self::History if fallback.is_none() => {
+                format!("{label} will receive recent messages from this thread when you send.")
+            }
+            Self::History => {
+                format!("{runs} It will also receive recent messages from this thread.")
+            }
             Self::Elsewhere(had) => elsewhere(had),
         }
     }
@@ -68,6 +74,6 @@ impl Pane {
         let knows = t.map_or(Knows::Nothing, |t| Knows::of(t, account, store));
         let moved = t.and_then(self::last).is_some_and(|id| id != account.id);
         (moved || fallback.is_some() || matches!(knows, Knows::Elsewhere(_)))
-            .then(|| knows.text(&account.agent, &store.label(account), fallback))
+            .then(|| knows.text(&store.label(account), fallback))
     }
 }

@@ -1,5 +1,6 @@
 mod albums;
 mod highlights;
+mod history;
 mod outputs;
 mod page;
 mod quick_replies;
@@ -12,6 +13,7 @@ pub(crate) use albums::*;
 use bc_engine::system::whole_text;
 use bc_proto::*;
 pub(crate) use highlights::*;
+pub(crate) use history::history;
 pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
 pub(crate) use quick_replies::*;

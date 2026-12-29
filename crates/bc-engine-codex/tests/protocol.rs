@@ -56,6 +56,7 @@ fn note(method: &str, mut params: Value) -> Value {
 fn message(id: u128) -> Command {
     Command::Message {
         request: RequestId::from_u128(id),
+        history: None,
         text: format!("Message {id}"),
         pictures: vec![],
     }
@@ -335,6 +336,7 @@ fn pictures_go_before_the_text() {
             wire.as_mut(),
             Command::Message {
                 request: RequestId::from_u128(1),
+                history: None,
                 text: text.into(),
                 pictures: vec![picture("image/webp", "AAA"), picture("image/jpeg", "BBB")],
             },

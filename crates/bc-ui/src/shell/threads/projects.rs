@@ -4,6 +4,36 @@ use crate::keys;
 use gpui::{Div, Stateful};
 use gpui_component::tooltip::Tooltip;
 
+const ARROW: f32 = 14.;
+const TILE: f32 = 20.;
+const GAP: f32 = 6.;
+pub(super) const INDENT: f32 = ARROW + GAP + TILE + GAP;
+const GUIDE: f32 = INDENT - GAP - TILE / 2.;
+const CENTER: f32 = 4. + TILE / 2.;
+
+pub(super) fn guide(last: bool, cx: &App) -> Div {
+    div()
+        .absolute()
+        .left(px(2. * INSET + GUIDE))
+        .top_0()
+        .w(px(INDENT - GUIDE - INSET))
+        .h(px(if last { CENTER + 1. } else { COMPACT }))
+        .border_l_1()
+        .border_color(cx.palette().line)
+        .when(last, |d| d.border_b_1().rounded_bl(px(5.)))
+        .when(!last, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(CENTER))
+                    .w_full()
+                    .h(px(1.))
+                    .bg(cx.palette().line),
+            )
+        })
+}
+
 const STATES: [Mark; 7] = [
     Mark::Approval,
     Mark::Question,
@@ -138,47 +168,63 @@ impl Threads {
         let name = &store.project(id)?.name;
         let tint = store.tint(id);
         let p = cx.palette();
-        let arrow = if self.layout.folded.contains(&id) {
-            "icons/chevron-right.svg"
-        } else {
+        let expanded = self.layout.grouped && !self.layout.folded.contains(&id);
+        let summary = !expanded || stack.threads.len() > 1;
+        let arrow = if expanded {
             "icons/chevron-down.svg"
+        } else {
+            "icons/chevron-right.svg"
         };
         let top = div()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .when(self.layout.grouped, |d| d.child(icon(arrow, 14., p.text_2)))
-            .child(avatar(name, tint, 20., cx))
+            .gap(px(GAP))
+            .when(self.layout.grouped, |d| {
+                d.child(icon(arrow, ARROW, p.text_2))
+            })
+            .child(avatar(name, tint, TILE, cx))
             .child(
                 div()
+                    .debug_selector(|| format!("project name {}", id.0))
                     .flex_1()
                     .cut()
+                    .t14()
+                    .medium()
                     .text_color(p.project(tint).0)
                     .when(stack.unread, |d| d.bold())
                     .child(name.clone()),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .t12()
-                    .figures()
-                    .text_color(p.text_3)
-                    .child(label(first, now).time),
-            );
-        let counts = stack.counts(now).collect::<Vec<_>>();
+            .when(summary, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .t12()
+                        .figures()
+                        .text_color(p.text_3)
+                        .child(label(first, now).time),
+                )
+            });
+        let counts = stack.counts(now).filter(|_| summary).collect::<Vec<_>>();
         let digits: usize = counts.iter().map(|(_, n)| n.ilog10() as usize + 1).sum();
-        let tight = counts.len() * 22 + digits * 8 > 152;
+        let indent = if self.layout.grouped {
+            INDENT
+        } else {
+            TILE + GAP
+        };
+        let tight = counts.len() * 22 + digits * 8 > 152 - indent as usize;
         let total = counted(stack.threads.len() as u64, "open thread");
         let bottom = div()
             .t12()
             .flex()
             .items_center()
-            .text_color(p.text_2)
+            .pl(px(indent))
+            .text_color(p.text_3)
             .gap(px(if tight { 2. } else { 6. }))
             .when(tight, |d| d.text_size(px(10.)))
             .child(
                 div()
                     .id("total")
+                    .debug_selector(|| format!("project total {}", id.0))
                     .flex_1()
                     .whitespace_nowrap()
                     .child(if tight {
@@ -202,7 +248,26 @@ impl Threads {
                     .child(n.to_string())
                     .tooltip(move |w, cx| Tooltip::new(word).build(w, cx))
             }));
-        Some(div().flex().flex_col().gap(px(2.)).child(top).child(bottom))
+        Some(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(top)
+                .child(bottom)
+                .when(expanded, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(GUIDE))
+                            .top(px(TILE + 4.))
+                            .w(px(1.))
+                            .h(px(COMPACT - TILE - 8.))
+                            .bg(p.line),
+                    )
+                }),
+        )
     }
 
     pub(super) fn project_card(

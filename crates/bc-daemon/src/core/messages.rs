@@ -48,9 +48,16 @@ impl Run {
         self.changed();
         self.open(c, false)?;
         match self.process {
-            Process::Up => self.tell(c, Control::Message { request, prompt }),
+            Process::Up if self.sent_to_agent(request) => self.tell(
+                c,
+                Control::Message {
+                    request,
+                    history: self.history.clone(),
+                    prompt,
+                },
+            ),
             Process::None => self.start(c)?,
-            Process::Leaving => {}
+            Process::Up | Process::Leaving => {}
         }
         Ok(())
     }
@@ -66,9 +73,12 @@ impl Run {
                  LEFT JOIN sessions s ON s.thread=t.id AND s.engine=? WHERE t.id=?",
             )?
             .query_row(params![account.engine, self.row.id.0], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get::<_, Option<String>>(1)?, r.get(2)?))
             })?;
         let (_, worktree) = db::worktree(&c.db, self.row.id)?;
+        if self.last.is_some() {
+            self.history = db::history(&c.db, self.row.id, &account.engine, resume.is_some())?;
+        }
         let named = |m: &&Model| config.model.as_ref().is_none_or(|id| m.id == *id);
         let own_effort = (account.models.iter().find(named)).and_then(|m| m.effort.clone());
         self.process = Process::Up;
@@ -86,17 +96,46 @@ impl Run {
                 worktree,
             },
         ));
+        self.send_waiting(c);
+        if c.next_program.is_some() {
+            self.tell(c, Control::Leave);
+        }
+        Ok(())
+    }
+
+    fn sent_to_agent(&self, request: RequestId) -> bool {
+        self.history.is_none() || self.waiting().next().is_some_and(|p| p.request == request)
+    }
+
+    pub(super) fn send_waiting(&self, c: &mut Core) {
         for p in self.waiting() {
             self.tell(
                 c,
                 Control::Message {
                     request: p.request,
+                    history: self.history.clone(),
                     prompt: p.prompt.clone(),
                 },
             );
+            if self.history.is_some() {
+                break;
+            }
         }
-        if c.next_program.is_some() {
-            self.tell(c, Control::Leave);
+    }
+
+    pub(super) fn delivered(&mut self, c: &mut Core, request: RequestId, read: bool) -> Sql<()> {
+        let first = self.history.is_some() && self.sent_to_agent(request);
+        self.resolve(c, request, read)?;
+        if first {
+            if read {
+                self.history = None;
+            }
+            if c.next_program.is_some() {
+                // Leave already went down the pipe. Only the new daemon can send the rest.
+                self.send_after_reload = true;
+            } else {
+                self.send_waiting(c);
+            }
         }
         Ok(())
     }
@@ -110,7 +149,10 @@ impl Run {
         let Some(p) = self.live.pending.iter().find(|p| p.request == request) else {
             return Ok(Some(Err(error(ErrorCode::Gone))));
         };
-        if p.state == PendingState::Waiting && self.process == Process::Up {
+        if p.state == PendingState::Waiting
+            && self.process == Process::Up
+            && self.sent_to_agent(request)
+        {
             let calls = self.back.entry(request).or_default();
             calls.push(token);
             if calls.len() == 1 {

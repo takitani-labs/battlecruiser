@@ -442,10 +442,11 @@ impl Protocol for Wire {
         match command {
             Command::Message {
                 request,
+                history,
                 text,
                 pictures,
             } => {
-                let input = input(text, pictures);
+                let input = input(history, text, pictures);
                 if self.items.main.is_empty() {
                     self.waiting.push((request, input));
                     if let Some(failure) = self.unopened.clone() {
@@ -475,7 +476,7 @@ impl Protocol for Wire {
             }
             Command::Answer { ask, answer } => {
                 if let Some((thread, text)) = self.asks.answer(&ask, answer, cx) {
-                    self.message(&thread, None, input(text, vec![]), cx);
+                    self.message(&thread, None, input(None, text, vec![]), cx);
                 }
             }
         }
@@ -506,20 +507,11 @@ impl Protocol for Wire {
     }
 }
 
-fn input(text: String, pictures: Vec<Image>) -> Value {
-    let mut input: Vec<Value> = pictures
-        .into_iter()
-        .map(|p| {
-            let url = format!("data:{};base64,{}", p.media_type, p.base64);
-            let mut block = json!({"type":"image"});
-            block["url"] = url.into();
-            block
-        })
-        .collect();
-    if input.is_empty() || !text.trim().is_empty() {
-        let mut block = json!({"type":"text"});
-        block["text"] = text.into();
-        input.push(block);
-    }
-    Value::Array(input)
+fn input(history: Option<String>, text: String, pictures: Vec<Image>) -> Value {
+    bc_engine::prompt_blocks(history, text, pictures, |p| {
+        let url = format!("data:{};base64,{}", p.media_type, p.base64);
+        let mut block = json!({"type":"image"});
+        block["url"] = url.into();
+        block
+    })
 }

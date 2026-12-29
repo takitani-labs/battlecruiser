@@ -106,6 +106,7 @@ pub enum Control {
     /// `Command::Message`, before its pictures are read.
     Message {
         request: RequestId,
+        history: Option<String>,
         prompt: Prompt,
     },
     Command(Command),
@@ -258,6 +259,9 @@ struct Run {
     turn: Option<Turn>,
     begun: bool,
     process: Process,
+    /// Until a message carrying these words is read, only the first waiting message goes out.
+    history: Option<String>,
+    send_after_reload: bool,
     live: Live,
     /// What the agent left running, in its own words.
     background: Vec<String>,

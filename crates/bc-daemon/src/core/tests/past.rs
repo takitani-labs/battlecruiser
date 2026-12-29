@@ -216,6 +216,10 @@ fn the_first_message_takes_a_copy_and_the_later_ones_go_on_with_that() {
     let thread = c.continues("old");
     let out = c.call_as(1, message(thread, 1, A));
     assert_eq!(resumes(&out), (Some("old"), Some("old")));
+    assert!(matches!(
+        commands(&out).as_slice(),
+        [Control::Message { history: None, .. }]
+    ));
     // It ended before there was a copy.
     c.apply(Input::Exit(thread, crashed()));
     let out = c.call_as(1, message(thread, 2, A));
@@ -294,8 +298,17 @@ fn a_session_can_be_continued_again_when_its_thread_went_to_another_agent() {
     assert_eq!(c.taken(), ["old"]);
     let out = c.call_as(1, message(thread, 1, other));
     assert_eq!(resumes(&out), (None, None));
+    assert!(matches!(commands(&out).as_slice(),
+        [Control::Message { history: Some(history), .. }] if history.contains("fixed")));
     c.agent(thread, Event::Session("elsewhere".into()));
+    // The other agent opened a session but did not read its first message.
+    c.apply(Input::Exit(thread, crashed()));
+    let out = c.call_as(1, message(thread, 2, other));
+    assert_eq!(resumes(&out), (Some("elsewhere"), None));
+    assert!(matches!(commands(&out).as_slice(),
+        [Control::Message { history: Some(history), .. }] if history.contains("fixed")));
     c.agent(thread, begin());
+    c.agent(thread, Event::Read(req(2)));
     c.agent(thread, end());
     assert_eq!(c.taken(), ["elsewhere"]);
     assert_eq!(c.current().live.sessions, [other, A]);
@@ -313,7 +326,7 @@ fn a_session_can_be_continued_again_when_its_thread_went_to_another_agent() {
     assert_ne!(second, thread);
     assert_eq!(c.ok(session()), Reply::Thread(second));
     assert_eq!(c.current().live.sessions, [other]);
-    let out = c.call_as(1, message(second, 2, A));
+    let out = c.call_as(1, message(second, 3, A));
     assert_eq!(resumes(&out), (Some("old"), Some("old")));
 
     // Its own copy stays with a thread, wherever that goes.
@@ -325,7 +338,7 @@ fn a_session_can_be_continued_again_when_its_thread_went_to_another_agent() {
         thread: second,
         config: config(other),
     });
-    c.ok(message(second, 3, other));
+    c.ok(message(second, 4, other));
     c.agent(second, begin());
     let mut taken = c.taken();
     taken.sort();

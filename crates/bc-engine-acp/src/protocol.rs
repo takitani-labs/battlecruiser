@@ -103,24 +103,23 @@ enum Stage {
 }
 
 impl Message {
-    fn new(request: RequestId, text: String, pictures: Vec<Image>) -> Self {
-        let mut prompt = Vec::with_capacity(pictures.len() + 1);
+    fn new(
+        request: RequestId,
+        history: Option<String>,
+        text: String,
+        pictures: Vec<Image>,
+    ) -> Self {
         let any = !pictures.is_empty();
-        for picture in pictures {
+        let prompt = bc_engine::prompt_blocks(history, text, pictures, |picture| {
             let mut block = json!({"type":"image","mimeType":picture.media_type});
             // Inside json! it would be copied.
             block["data"] = Value::String(picture.base64);
-            prompt.push(block);
-        }
-        if !any || !text.trim().is_empty() {
-            let mut block = json!({"type":"text"});
-            block["text"] = Value::String(text);
-            prompt.push(block);
-        }
+            block
+        });
         Self {
             request,
             pictures: any,
-            prompt: Value::Array(prompt),
+            prompt,
         }
     }
 }
@@ -422,11 +421,12 @@ impl Protocol for Wire {
         match command {
             Command::Message {
                 request,
+                history,
                 text,
                 pictures,
             } => {
                 self.waiting
-                    .push_back(Message::new(request, text, pictures));
+                    .push_back(Message::new(request, history, text, pictures));
                 match &self.step {
                     Step::Over(failure) => self.give_up(failure.clone(), cx),
                     _ => self.next(cx),

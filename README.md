@@ -76,7 +76,7 @@ A Rust daemon runs the agents and stores conversations in SQLite. The window, ma
 
 Commands, code and changes have colours on a dark or light ground to match the desktop. Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
 
-A thread can move to another account and go on with the same conversation. It can also move to another agent, which sees only its own part.
+You can change accounts or agents in the composer. If you switch from Claude to Codex, your next message includes the recent conversation, up to 32 KiB of text. When you switch back, Claude resumes its session and gets the messages it missed. Pictures, Chrome page contents, tool output and private reasoning stay out of that history.
 
 A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that they or the agent left running, with what they print (Ctrl+Shift+B), the worktrees of its repository and who works in each (Ctrl+Shift+J), a terminal (Ctrl+Shift+T), the changes in its folder (Ctrl+Shift+D) and its pictures: the ones that its agents looked at and the ones that you sent (Ctrl+Shift+G). Click a text file in the conversation to read it in the File tab (Ctrl+Shift+F). It formats Markdown and shows other text as code with line numbers. A link like `src/main.rs:12-20` takes you to the marked lines. Follow a link in a document and use Back to return to it.
 

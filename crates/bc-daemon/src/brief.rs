@@ -111,6 +111,7 @@ async fn ask_once(
     protocol.command(
         Command::Message {
             request: RequestId::new_v4(),
+            history: None,
             text: prompt,
             pictures: vec![],
         },

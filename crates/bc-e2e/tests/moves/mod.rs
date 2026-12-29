@@ -105,6 +105,26 @@ fn folders(home: &Home, account: i64) -> Vec<String> {
     folders
 }
 
+fn last_message(home: &Home, account: i64) -> Vec<String> {
+    let (file, blocks) = match account {
+        CLAUDE => (format!("{CLAUDE_HOME}/told.ndjson"), "/message/content"),
+        CODEX => (format!("{CODEX_HOME}/told.ndjson"), "/params/input"),
+        _ => ("bin/kimi.told".into(), "/params/prompt"),
+    };
+    let message = home.read(&file).lines().rev().find_map(|line| {
+        let frame: Value = serde_json::from_str(line).unwrap();
+        Some(
+            frame
+                .pointer(blocks)?
+                .as_array()?
+                .iter()
+                .map(|block| block["text"].as_str().unwrap().to_owned())
+                .collect(),
+        )
+    });
+    message.unwrap()
+}
+
 fn moves(accounts: &[i64], worktree: bool) -> Home {
     let (mut home, mut w) = start();
     let mut folder = home.path("project");
@@ -137,6 +157,37 @@ fn moves(accounts: &[i64], worktree: bool) -> Home {
         assert_eq!(t.page.turns.len(), turn);
         let end = t.page.turns.last().unwrap().end.as_ref().unwrap();
         assert_eq!(end.outcome, Outcome::Completed, "{accounts:?} {turn}");
+        let sent = last_message(&home, *account);
+        assert_eq!(sent.last().unwrap(), &format!("m{turn}"));
+        assert_eq!(sent.len(), if turn == 1 { 1 } else { 2 });
+        let last = accounts[..turn - 1].iter().rposition(|a| a == account);
+        let heard: Vec<_> = t
+            .page
+            .items
+            .iter()
+            .filter_map(|i| match &i.content {
+                Content::User(p) => Some(&p.text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(heard.len(), turn);
+        for (index, text) in heard.iter().enumerate() {
+            assert_eq!(**text, format!("m{}", index + 1));
+            if turn > 1 {
+                let missed = last.is_none_or(|at| index > at) && index < turn - 1;
+                assert_eq!(
+                    sent[0].contains(&format!(r#"["user","{text}"]"#)),
+                    missed,
+                    "{accounts:?} {turn}: {sent:?}"
+                );
+            }
+        }
+        if turn == 2 && accounts[0] == CLAUDE {
+            assert!(sent[0].contains(r#"["claude","pong"]"#));
+        }
+        if turn == 2 && accounts[0] == CODEX {
+            assert!(sent[0].contains(r#"["codex","One."]"#));
+        }
         if !again {
             known.push(*account);
         }
@@ -149,6 +200,45 @@ fn moves(accounts: &[i64], worktree: bool) -> Home {
     }
     home.stop(true);
     home
+}
+
+#[test]
+fn codex_gets_the_conversation_but_no_tool_output_or_old_attachments() {
+    let (mut home, mut w) = start();
+    play(&home, CLAUDE, false);
+    play(&home, CODEX, false);
+    let project = w.project(&home);
+    let begin = Call::Start {
+        request: RequestId::from_u128(1),
+        project,
+        config: config(CLAUDE),
+        was: Prompt::default(),
+        prompt: "Check [Tab #27 Old tab] first.".into(),
+        worktree: false,
+    };
+    assert_eq!(w.call(begin), Reply::Thread(T));
+    w.ended();
+    assert_eq!(w.call(send(2, CLAUDE)), Reply::Done);
+    w.ended();
+    assert_eq!(last_message(&home, CLAUDE), ["m2"]);
+    assert_eq!(
+        w.call(Call::Configure {
+            thread: T,
+            config: config(CODEX)
+        }),
+        Reply::Done
+    );
+    assert_eq!(w.call(send(3, CODEX)), Reply::Done);
+    w.ended();
+    let sent = last_message(&home, CODEX);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1], "m3");
+    let history = &sent[0];
+    assert!(history.contains("Check Old tab first."));
+    assert!(!history.contains("[Tab #"));
+    assert!(history.contains("I changed `beta` to `BETA` on line 2."));
+    assert!(!history.contains("gamma"));
+    home.stop(true);
 }
 
 #[test]
@@ -166,7 +256,7 @@ fn codex_goes_on_after_claude() {
 }
 
 #[test]
-fn every_agent_goes_on_with_its_own_part_and_in_the_worktree_after_two_others() {
+fn each_agent_resumes_in_the_worktree_and_gets_what_the_other_two_said() {
     let home = moves(&[CLAUDE, KIMI, CODEX, CLAUDE, KIMI, CODEX], true);
     assert_eq!(opened(&home, CLAUDE), [Some(CLAUDE_SESSION.into())]);
     assert_eq!(opened(&home, CODEX), [None, Some(CODEX_SESSION.into())]);
