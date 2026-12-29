@@ -64,6 +64,30 @@ impl Width {
 pub(crate) fn column(cx: &App) -> f32 {
     cx.try_global::<Width>().copied().unwrap_or_default().most()
 }
+/// How a message from the person stands in the conversation.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) enum Messages {
+    #[default]
+    Bubble,
+    Full,
+}
+
+impl Global for Messages {}
+
+impl Messages {
+    pub const ALL: [Self; 2] = [Self::Bubble, Self::Full];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bubble => "Bubble",
+            Self::Full => "Full width",
+        }
+    }
+
+    pub fn now(cx: &App) -> Self {
+        cx.try_global().copied().unwrap_or_default()
+    }
+}
 /// The width of the centered composer for a new thread.
 pub(crate) const NEW_COLUMN: f32 = 840.;
 /// In a window with less, the sidebar floats and what stands in two columns stands in one.

@@ -398,6 +398,23 @@ fn parts_load_once_even_when_the_call_finishes_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_message_of_the_person_can_take_the_whole_row(cx: &mut TestAppContext) {
+    use crate::theme::Messages;
+    let mut t = data("Answer");
+    t.page.items[0].content = Content::User("Hello".into());
+    let (_f, cx) = setup(cx, t);
+    let bubble = cx.debug_bounds("mine").unwrap();
+    cx.update(|window, cx| {
+        cx.set_global(Messages::Full);
+        window.refresh();
+    });
+    cx.run_until_parked();
+    let full = cx.debug_bounds("mine").unwrap();
+    assert!(full.left() < bubble.left() && full.size.width > bubble.size.width * 3.);
+    assert_eq!(full.right(), bubble.right());
+}
+
+#[gpui::test]
 fn enter_asks_to_take_a_message_back(cx: &mut TestAppContext) {
     let mut t = data("wait");
     let request = RequestId::new_v4();

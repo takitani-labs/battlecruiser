@@ -429,7 +429,7 @@ fn the_fonts_and_the_size_change_at_once_and_are_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_width_of_the_conversation_changes_at_once_and_is_kept(cx: &mut TestAppContext) {
+fn the_width_and_the_messages_change_at_once_and_are_kept(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");
     {
@@ -446,15 +446,19 @@ fn the_width_of_the_conversation_changes_at_once_and_is_kept(cx: &mut TestAppCon
         assert_eq!(width(cx), 1100.);
         click(cx, "width Full false");
         assert!(width(cx) > 1900.);
+        click(cx, "messages Full width false");
+        bounds(cx, "messages Full width true");
         cx.update(|window, _| window.remove_window());
     }
     let (app, cx) = setup(cx, snapshot(2));
     load(&app, &path, cx);
     key(cx, "ctrl-, ctrl-, ctrl-,");
     bounds(cx, "width Full true");
+    bounds(cx, "messages Full width true");
     // An older window wrote none.
     std::fs::write(&path, r#"{"layout":{"tabs":true}}"#).unwrap();
     load(&app, &path, cx);
     bounds(cx, "width Standard true");
+    bounds(cx, "messages Bubble true");
     bounds(cx, "Tabs true");
 }

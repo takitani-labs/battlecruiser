@@ -10,7 +10,7 @@ use super::*;
 use crate::features::{About, about};
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::CallFailed;
-use crate::theme::{self, CONTROL, Fonts, GUTTER, Scheme, Width};
+use crate::theme::{self, CONTROL, Fonts, GUTTER, Messages, Scheme, Width};
 use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{
@@ -431,6 +431,31 @@ impl Settings {
         Self::option("Conversation width", about, div().children(choices), cx)
     }
 
+    fn choose_messages(&mut self, how: Messages, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.shell.update(cx, |s, cx| {
+            s.threads.update(cx, |list, _| {
+                Arc::make_mut(&mut list.layout).messages = how;
+            });
+            cx.set_global(how);
+            s.save_view_now(window, cx);
+        });
+        cx.refresh_windows();
+    }
+
+    fn messages(&self, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let now = Messages::now(cx);
+        let choices = Messages::ALL.map(|how| {
+            let name = how.name();
+            button(name, name, Look::Secondary, cx)
+                .debug_selector(|| format!("messages {name} {}", how == now))
+                .when(how == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| s.choose_messages(how, w, cx)))
+        });
+        let about = "Full width fills the row and starts at the left.";
+        Self::option("Your messages", about, div().children(choices), cx)
+    }
+
     fn fonts(&self, cx: &App) -> Fonts {
         let shell = self.shell.upgrade();
         shell.map_or_else(Fonts::default, |s| {
@@ -727,7 +752,7 @@ impl Render for Settings {
                     .key_context(context::FEATURES)
                     .track_scroll(&self.scroll)
                     .pr(px(GUTTER))
-                    .when(!choosing, |d| d.child(div().children(self.font_rows(cx)).child(self.widths(width, cx))))
+                    .when(!choosing, |d| d.child(div().children(self.font_rows(cx)).child(self.widths(width, cx)).child(self.messages(cx))))
                     .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
             }
             Section::Themes => self.themes(cx),

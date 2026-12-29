@@ -16,7 +16,7 @@ use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count};
 use crate::marks::Mark;
-use crate::theme::{CARD, CONTROL, Palette, Themed as _, column, tall};
+use crate::theme::{CARD, CONTROL, Messages, Palette, Themed as _, column, tall};
 use crate::widgets::{self, Type as _, icon};
 use bc_proto::PendingState;
 use gpui::{
@@ -355,7 +355,7 @@ impl Draw<'_, '_> {
             _ => return div(),
         };
         let expanded = self.view.model.open.contains(&key);
-        let bubble = pending.is_none() && first && last;
+        let bubble = pending.is_none() && first && last && Messages::now(cx) == Messages::Bubble;
         let mut text = div()
             .when(!bubble, |d| d.flex_1())
             .min_w_0()
@@ -394,6 +394,7 @@ impl Draw<'_, '_> {
             );
         }
         let mut block = div()
+            .debug_selector(|| "mine".into())
             .when(!bubble, |d| d.w_full())
             .when(bubble, |d| d.max_w(gpui::relative(0.9)))
             .flex()
