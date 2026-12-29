@@ -2,6 +2,7 @@
 
 use super::Pane;
 use crate::rank::{fold, rank};
+use crate::store::Answered;
 use crate::theme::{AROUND, GUTTER, Themed as _};
 use crate::widgets::{ROW, Type as _, list_row, popover};
 use bc_proto::{AccountId, Call, Place, Reply, SlashCommand};
@@ -11,9 +12,13 @@ use gpui::{
     Task, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, px, uniform_list,
 };
 use gpui_component::input::Rope;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
 
 const WIDTH: f32 = 680.;
 const VISIBLE: usize = 10;
+const PAUSE: Duration = Duration::from_millis(300);
 /// No name is longer.
 const LONGEST: usize = 200;
 
@@ -23,18 +28,26 @@ pub(super) struct Slash {
     pub(super) query: Option<String>,
     /// It stays closed until the message begins anew.
     left: bool,
-    known: Option<Known>,
+    /// The one that the menu is open for.
+    of: Option<Of>,
+    known: Option<Rc<Known>>,
+    lists: HashMap<Of, Rc<Known>>,
     fault: Option<SharedString>,
     /// Indexes into the commands, best match first.
     pub(super) shown: Vec<usize>,
     /// Index into `shown`.
     cursor: usize,
     scroll: UniformListScrollHandle,
-    asking: Option<Task<()>>,
+    asking: Option<(Of, Task<()>)>,
+    soon: Option<Task<()>>,
+    /// Most tests count the calls of something else.
+    #[cfg(test)]
+    pub(super) expects: bool,
 }
 
+type Of = (AccountId, Place);
+
 struct Known {
-    of: (AccountId, Place),
     commands: Vec<SlashCommand>,
     /// To search in, each with the index of its command. The aliases come after all the names.
     names: Vec<String>,
@@ -42,13 +55,12 @@ struct Known {
 }
 
 impl Known {
-    fn new(of: (AccountId, Place), commands: Vec<SlashCommand>) -> Self {
+    fn new(commands: Vec<SlashCommand>) -> Self {
         let names = commands.iter().map(|c| &c.name).enumerate();
         let aliases = commands.iter().enumerate();
         let aliases = aliases.flat_map(|(i, c)| c.aliases.iter().map(move |alias| (i, alias)));
         let (owners, names) = names.chain(aliases).map(|(i, n)| (i, fold(n))).unzip();
         Self {
-            of,
             commands,
             names,
             owners,
@@ -80,6 +92,34 @@ impl Slash {
         self.scroll.scroll_to_item(cursor, ScrollStrategy::Nearest);
     }
 
+    fn answered(&mut self, of: Of, answer: Answered) {
+        let commands = match answer {
+            Ok(Reply::Commands(commands)) => commands,
+            Err(why) if self.known.is_none() && self.of == Some(of) => {
+                self.fault = Some(why.to_string().into());
+                return;
+            }
+            _ => return,
+        };
+        // Most worktrees have the same ones, and a list can be long.
+        let same = self.lists.values().find(|known| known.commands == commands);
+        let known = same
+            .cloned()
+            .unwrap_or_else(|| Rc::new(Known::new(commands)));
+        self.lists.insert(of, known.clone());
+        if self.of != Some(of) || self.query.is_none() {
+            return;
+        }
+        let before = self.selected().map(|c| c.name.clone());
+        self.known = Some(known);
+        self.search();
+        let cursor = (0..self.shown.len()).find(|&row| {
+            self.cursor = row;
+            self.selected().map(|c| &c.name) == before.as_ref()
+        });
+        self.move_to(cursor.unwrap_or_default());
+    }
+
     fn search(&mut self) {
         let query = self.query.as_deref().unwrap_or_default();
         self.shown = self.known.as_ref().map_or(vec![], |k| k.find(query));
@@ -103,9 +143,14 @@ impl Pane {
         if self.slash.left || query.is_none() {
             return self.slash.close();
         }
-        let opens = self.slash.query.is_none();
+        let of = self.commands_of(cx);
+        let opens = self.slash.query.is_none() || self.slash.of != of;
         self.slash.query = query;
         if opens {
+            self.slash.of = of;
+            self.slash.fault = None;
+            // Those from before show until the answer comes.
+            self.slash.known = of.and_then(|of| self.slash.lists.get(&of).cloned());
             self.ask_for_commands(cx);
         }
         self.slash.search();
@@ -113,37 +158,64 @@ impl Pane {
         cx.notify();
     }
 
-    /// Those from before show until the answer comes.
-    fn ask_for_commands(&mut self, cx: &mut Context<Self>) {
-        let (Some(place), Some(config)) = (self.place(), self.config(cx)) else {
+    /// So that they are there when somebody types the `/`. Not for each thread that somebody only passes.
+    pub(super) fn expect_commands(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if !self.slash.expects {
             return;
-        };
-        let account = config.account;
-        let of = (account, place);
-        self.slash.fault = None;
-        self.slash.known.take_if(|known| known.of != of);
-        let answer = self.call(Call::Commands { account, place }, cx);
-        self.slash.asking = Some(cx.spawn(async move |this, cx| {
-            let answer = answer.await;
+        }
+        self.slash.soon = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PAUSE).await;
             let _ = this.update(cx, |this, cx| {
-                let slash = &mut this.slash;
-                match answer {
-                    Ok(Reply::Commands(commands)) => {
-                        let before = slash.selected().map(|c| c.name.clone());
-                        slash.known = Some(Known::new(of, commands));
-                        slash.search();
-                        let cursor = (0..slash.shown.len()).find(|&row| {
-                            slash.cursor = row;
-                            slash.selected().map(|c| &c.name) == before.as_ref()
-                        });
-                        slash.move_to(cursor.unwrap_or_default());
-                    }
-                    Err(why) if slash.known.is_none() => slash.fault = Some(why.to_string().into()),
-                    _ => {}
+                let of = this.commands_of(cx);
+                if of.is_some_and(|of| !this.slash.lists.contains_key(&of)) {
+                    this.ask_for_commands(cx);
                 }
-                cx.notify();
             });
         }));
+    }
+
+    /// Threads in the folder of their project have the same ones. A worktree that was removed is not there to look in.
+    fn commands_of(&self, cx: &App) -> Option<Of> {
+        let place = self.place()?;
+        let account = self.config(cx)?.account;
+        let place = match place {
+            Place::Thread(id) => match self.store.read(cx).thread(id)? {
+                thread if thread.worktree.as_ref().is_none_or(|w| w.removed) => {
+                    Place::NewIn(thread.project)
+                }
+                _ => place,
+            },
+            Place::NewIn(_) => place,
+        };
+        Some((account, place))
+    }
+
+    fn ask_for_commands(&mut self, cx: &mut Context<Self>) {
+        let Some(of) = self.commands_of(cx) else {
+            return;
+        };
+        if self
+            .slash
+            .asking
+            .as_ref()
+            .is_some_and(|(now, _)| *now == of)
+        {
+            return;
+        }
+        let (account, place) = of;
+        let answer = self.call(Call::Commands { account, place }, cx);
+        let task = cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                this.slash.asking = None;
+                this.slash.answered(of, answer);
+                if this.slash.query.is_some() {
+                    cx.notify();
+                }
+            });
+        });
+        self.slash.asking = Some((of, task));
     }
 
     fn shows_commands(&self, window: &Window, cx: &App) -> bool {

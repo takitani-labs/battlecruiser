@@ -1,10 +1,17 @@
 use super::*;
 use bc_proto::SlashCommand;
 
+fn asked(ui: &mut Ui<'_>) -> (u64, (AccountId, Place)) {
+    loop {
+        if let (id, Call::Commands { account, place }) = crate::store::any_call(&ui.calls) {
+            return (id, (account, place));
+        }
+    }
+}
+
 fn answer(ui: &mut Ui<'_>, place: Place, commands: &[(&str, &[&str])]) {
-    let (id, call) = ui.next();
-    let account = AccountId(1);
-    assert_eq!(call, Call::Commands { account, place });
+    let (id, asked) = asked(ui);
+    assert_eq!(asked, (AccountId(1), place));
     let commands = commands.iter().map(|(name, aliases)| SlashCommand {
         name: (*name).into(),
         description: "Does it".into(),
@@ -23,8 +30,63 @@ const FEW: &[(&str, &[&str])] = &[
 fn open<'a>(cx: &'a mut TestAppContext) -> Ui<'a> {
     let mut ui = Ui::open(cx, Default::default());
     ui.cx.simulate_input("/");
-    answer(&mut ui, Place::Thread(ONE), FEW);
+    answer(&mut ui, Place::NewIn(PROJECT), FEW);
     ui
+}
+
+fn wait(ui: &mut Ui<'_>) {
+    ui.cx.executor().advance_clock(Duration::from_millis(301));
+    ui.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_thread_that_stays_open_has_them_before_the_slash(cx: &mut TestAppContext) {
+    let mut ui = Ui::new(cx, shell());
+    ui.update(|pane, _, _| pane.slash.expects = true);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    wait(&mut ui);
+    // Typed while they are on their way: nobody asks twice.
+    ui.cx.simulate_input("/");
+    answer(&mut ui, Place::NewIn(PROJECT), FEW);
+    assert!(is_open(&mut ui));
+    ui.cx.simulate_keystrokes("backspace");
+    wait(&mut ui);
+    // The second thread works in the same folder.
+    ui.show(Showing::Thread(TWO));
+    wait(&mut ui);
+    while !ui.calls.is_empty() {
+        let (_, call) = crate::store::any_call(&ui.calls);
+        assert!(!matches!(call, Call::Commands { .. }), "known already");
+    }
+    ui.cx.simulate_input("/");
+    assert!(is_open(&mut ui));
+    assert_eq!(asked(&mut ui).1, (AccountId(1), Place::NewIn(PROJECT)));
+    while !ui.calls.is_empty() {
+        let (_, call) = crate::store::any_call(&ui.calls);
+        assert!(!matches!(call, Call::Commands { .. }), "asked twice");
+    }
+}
+
+#[gpui::test]
+fn a_worktree_has_its_own(cx: &mut TestAppContext) {
+    let mut shell = shell();
+    shell.threads[0].worktree = Some(bc_proto::Worktree {
+        branch: None,
+        base: None,
+        folder: "/repo/importer--worktrees/x".into(),
+        removed: false,
+    });
+    let mut ui = Ui::new(cx, shell);
+    ui.update(|pane, _, _| pane.slash.expects = true);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    wait(&mut ui);
+    let draws = ui.draws.get();
+    answer(&mut ui, Place::Thread(ONE), FEW);
+    assert_eq!(ui.draws.get(), draws);
 }
 
 fn is_open(ui: &mut Ui<'_>) -> bool {
@@ -121,7 +183,7 @@ fn a_new_thread_has_the_commands_of_its_project(cx: &mut TestAppContext) {
 fn a_failure_says_so_and_enter_still_sends(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.cx.simulate_input("/");
-    let (id, _) = ui.next();
+    let (id, _) = asked(&mut ui);
     ui.error(id, ErrorCode::Internal);
     assert!(is_open(&mut ui));
     ui.cx.simulate_input("pr");
@@ -135,7 +197,7 @@ fn thousands_draw_only_what_fits_and_all_can_be_reached(cx: &mut TestAppContext)
     ui.cx.simulate_input("/");
     let names: Vec<String> = (0..5000).map(|n| format!("skill-{n}")).collect();
     let many: Vec<(&str, &[&str])> = names.iter().map(|n| (n.as_str(), &[][..])).collect();
-    answer(&mut ui, Place::Thread(ONE), &many);
+    answer(&mut ui, Place::NewIn(PROJECT), &many);
     assert!(ui.cx.debug_bounds("command 0").is_some());
     assert!(ui.cx.debug_bounds("command 100").is_none());
     ui.cx.simulate_keystrokes("up");

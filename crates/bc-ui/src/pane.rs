@@ -505,6 +505,7 @@ impl Pane {
             self.restore_field(window, cx);
             self.restore_answer(window, cx);
             self.load_draft(place, cx);
+            self.expect_commands(cx);
         } else {
             self.set_text(self.field.clone(), "", window, cx);
         }
