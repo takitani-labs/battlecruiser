@@ -482,6 +482,7 @@ impl Shell {
                     .child(div().t16().child("Rename thread"))
                     .child(
                         field(title.focus_handle(cx).is_focused(window), cx)
+                            .debug_selector(|| "new title".into())
                             .bg(p.display)
                             .px(px(8.))
                             .py(px(6.))

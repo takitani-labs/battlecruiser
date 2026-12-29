@@ -4,7 +4,7 @@ use crate::marks::mark;
 use crate::names::logo;
 use crate::shortcuts::{Command, key_of};
 use crate::theme::{CONTROL, SIDEBAR};
-use crate::widgets::{Clock, open_menu};
+use crate::widgets::{Clock, open_menu, unless_covered};
 use gpui::{
     Hsla, MouseDownEvent, Pixels, ScrollHandle, Stateful, linear_color_stop, linear_gradient, point,
 };
@@ -210,14 +210,14 @@ impl Shell {
             .mx(px(INSET))
             .px(px(0.))
             .child(icon("icons/plus.svg", 18., p.text_2))
-            .tooltip(|w, cx| {
+            .tooltip(unless_covered(|w, cx| {
                 let hint = format!("New thread, {}", key_of(Command::NewThread, cx));
                 let text = move |_: &mut Window, _: &mut App| {
                     let hint = hint.clone();
                     div().debug_selector(|| hint.clone()).child(hint)
                 };
                 Tooltip::element(text).build(w, cx)
-            })
+            }))
             .on_click(cx.listener(|s, _, w, cx| s.new_thread(false, w, cx)));
         Some(
             div()
