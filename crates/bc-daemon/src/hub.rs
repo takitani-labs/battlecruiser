@@ -15,8 +15,8 @@ use crate::{agent, db, files, folders, handover, phone, recent, sessions, sign_i
 use anyhow::Result;
 use bc_engine::{Engine, Env};
 use bc_proto::{
-    Account, AccountId, Call, CallError, ErrorCode, Failure, Feature, MAX_QUEUED, Millis, PROTO,
-    PhoneId, Reply, ServerMsg, ThreadId, encode, home,
+    Account, AccountId, Call, CallError, Defaults, ErrorCode, Failure, Feature, MAX_QUEUED, Millis,
+    PROTO, PhoneId, Reply, ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,7 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
                 models,
                 model,
                 effort,
+                defaults: Defaults::default(),
                 limited_until: None,
             });
         }

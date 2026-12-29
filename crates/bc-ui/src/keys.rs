@@ -67,6 +67,7 @@ actions!(
         First,
         Last,
         Pick,
+        SetDefault,
         CopyRow,
         /// In the card: mark a choice, allow, deny.
         Toggle,
@@ -625,11 +626,10 @@ fn bind_all(cx: &mut App) {
             KeyBinding::new("escape", Back, Some(&field)),
         ]);
     }
-    cx.bind_keys([KeyBinding::new(
-        "tab",
-        TickTab,
-        Some(&field(context::BROWSER_TABS)),
-    )]);
+    cx.bind_keys([
+        KeyBinding::new("tab", TickTab, Some(&field(context::BROWSER_TABS))),
+        KeyBinding::new("secondary-enter", SetDefault, Some(&field(context::PICKER))),
+    ]);
     for around in [context::SIDEBAR, &panel] {
         let field = field(around);
         cx.bind_keys([

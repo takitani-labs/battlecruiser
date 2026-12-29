@@ -3,8 +3,8 @@ use crate::keys;
 use crate::link::{Down, Event};
 use crate::store::next_call;
 use bc_proto::{
-    Account, AccountId, Activity, Ask, AskId, CallError, Change, Choice, ErrorCode, Live, Model,
-    OpenAsk, Page, Project, Question, Reply, ServerMsg, Shell, State, Thread, Turn,
+    Account, AccountId, Activity, Ask, AskId, CallError, Change, Choice, Defaults, ErrorCode, Live,
+    Model, OpenAsk, Page, Project, Question, Reply, ServerMsg, Shell, State, Thread, Turn,
 };
 use gpui::{
     ClipboardItem, EntityInputHandler as _, Image, InteractiveElement as _, IntoElement, Modifiers,
@@ -98,6 +98,7 @@ pub(super) fn shell() -> Shell {
         ],
         model: Some("opus".into()),
         effort: Some("low".into()),
+        defaults: Defaults::default(),
         limited_until: None,
         mode: None,
     };

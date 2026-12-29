@@ -79,9 +79,23 @@ impl Run {
         if self.last.is_some() {
             self.history = db::history(&c.db, self.row.id, &account.engine, resume.is_some())?;
         }
-        let named = |m: &&Model| config.model.as_ref().is_none_or(|id| m.id == *id);
-        let own_effort = (account.models.iter().find(named)).and_then(|m| m.effort.clone());
+        let chosen = config.model.as_deref();
+        let own_effort = account
+            .effective_model(chosen)
+            .and_then(|m| m.effort.clone());
+        let effort = config
+            .effort
+            .or_else(|| account.default_effort_override(chosen).map(str::to_owned));
+        let model = config
+            .model
+            .or_else(|| account.default_model_override().map(str::to_owned));
+        let start_config = Config {
+            model,
+            effort,
+            ..config
+        };
         self.process = Process::Up;
+        self.retire_when_idle = false;
         c.out.push(Out::Start(
             self.row.id,
             Start {
@@ -90,7 +104,7 @@ impl Run {
                 cwd,
                 resume,
                 copy_of,
-                config,
+                config: start_config,
                 first_model: account.models.into_iter().next().map(|m| m.id),
                 own_effort,
                 worktree,

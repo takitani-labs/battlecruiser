@@ -1,5 +1,7 @@
 use super::*;
-use bc_proto::{Access, Content, ErrorCode, Item, ItemId, Phone, PhoneId, Printed, Status};
+use bc_proto::{
+    Access, Content, Defaults, ErrorCode, Item, ItemId, Phone, PhoneId, Printed, Status,
+};
 use gpui::TestAppContext;
 use smol::channel::Receiver;
 use std::cell::{Cell, RefCell};
@@ -317,6 +319,7 @@ fn account(id: i64, agent: &str) -> Account {
         models: vec![],
         model: None,
         effort: None,
+        defaults: Defaults::default(),
         limited_until: None,
         mode: None,
     }

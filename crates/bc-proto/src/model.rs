@@ -1,6 +1,7 @@
 use crate::{Look, Prompt, Tree, Worktree};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 macro_rules! ids {
     ($($name:ident)*) => {$(
@@ -43,13 +44,30 @@ pub struct Account {
     pub used: Option<bool>,
     /// The one that the agent uses by itself comes first.
     pub models: Vec<Model>,
-    /// What the account itself is set to. The first thread that uses it starts from these.
+    /// What the agent itself is set to.
     pub model: Option<String>,
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Defaults::is_empty")]
+    pub defaults: Defaults,
     /// It hit a usage limit, which resets then.
     pub limited_until: Option<Millis>,
     #[serde(default)]
     pub mode: Option<Mode>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct Defaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub efforts: BTreeMap<String, String>,
+}
+
+impl Defaults {
+    fn is_empty(&self) -> bool {
+        self.model.is_none() && self.efforts.is_empty()
+    }
 }
 
 /// What the agent may do.
@@ -68,6 +86,65 @@ fn previously_used() -> Option<bool> {
 impl Account {
     pub fn in_use(&self) -> bool {
         self.present && self.used == Some(true)
+    }
+
+    fn named(&self, id: &str) -> Option<&Model> {
+        self.models.iter().find(|m| m.id == id)
+    }
+
+    pub fn default_model_override(&self) -> Option<&str> {
+        let id = self.defaults.model.as_deref()?;
+        (self.models.is_empty() || self.named(id).is_some()).then_some(id)
+    }
+
+    pub fn default_model_id(&self) -> Option<&str> {
+        self.default_model_override()
+            .or(self.model.as_deref())
+            .or_else(|| self.models.first().map(|m| m.id.as_str()))
+    }
+
+    pub fn default_effort_model_id<'a>(&'a self, chosen_model: Option<&'a str>) -> Option<&'a str> {
+        chosen_model.or_else(|| self.default_model_id())
+    }
+
+    pub fn effective_model(&self, chosen: Option<&str>) -> Option<&Model> {
+        if let Some(id) = chosen {
+            return self.named(id);
+        }
+        self.defaults
+            .model
+            .as_deref()
+            .and_then(|id| self.named(id))
+            .or_else(|| self.model.as_deref().and_then(|id| self.named(id)))
+            .or_else(|| self.models.first())
+    }
+
+    pub fn default_model_name(&self) -> Option<&str> {
+        let id = self.default_model_id()?;
+        Some(self.named(id).map_or(id, |m| m.name.as_str()))
+    }
+
+    pub fn default_effort_override(&self, chosen_model: Option<&str>) -> Option<&str> {
+        let id = self.default_effort_model_id(chosen_model)?;
+        let effort = self.defaults.efforts.get(id).map(String::as_str)?;
+        if self.models.is_empty() {
+            return Some(effort);
+        }
+        let model = self.named(id)?;
+        model.efforts.iter().any(|e| e == effort).then_some(effort)
+    }
+
+    pub fn effective_default_effort(&self, chosen_model: Option<&str>) -> Option<&str> {
+        if let Some(effort) = self.default_effort_override(chosen_model) {
+            return Some(effort);
+        }
+        let model = self.effective_model(chosen_model)?;
+        model
+            .effort
+            .as_ref()
+            .or(self.effort.as_ref())
+            .filter(|e| model.efforts.contains(e))
+            .map(String::as_str)
     }
 }
 

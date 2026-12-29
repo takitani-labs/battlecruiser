@@ -265,6 +265,7 @@ impl Core {
                     Err(error(ErrorCode::NotFound))
                 }
             }
+            Call::SetDefault { account, choice } => self.set_default(account, choice)?,
             Call::LookForAccounts => {
                 self.out.push(Out::Scan(self.homes()?));
                 Ok(Reply::Done)
@@ -814,6 +815,50 @@ impl Core {
         })
     }
 
+    fn set_default(
+        &mut self,
+        account: AccountId,
+        choice: DefaultChoice,
+    ) -> Sql<Result<Reply, CallError>> {
+        if let Some(error) = self.unavailable(account)? {
+            return Ok(Err(error));
+        }
+        let Some(mut a) = db::account(&self.db, account)? else {
+            return Ok(Err(error(ErrorCode::NotFound)));
+        };
+        match choice.apply(&mut a) {
+            Err(error) => return Ok(Err(error)),
+            Ok(false) => return Ok(Ok(Reply::Done)),
+            Ok(true) => self.update(a.clone())?,
+        }
+        let mut retire = Vec::new();
+        for r in self.active.values_mut() {
+            let config = &r.row.config;
+            if config.account != account || r.process != Process::Up {
+                continue;
+            }
+            let affected = match &choice {
+                DefaultChoice::Model(_) => config.model.is_none(),
+                DefaultChoice::Effort { model, .. } => {
+                    config.effort.is_none()
+                        && a.default_effort_model_id(config.model.as_deref())
+                            == Some(model.as_str())
+                }
+            };
+            if affected {
+                if r.idle() {
+                    retire.push(r.row.id);
+                } else {
+                    r.retire_when_idle = true;
+                }
+            }
+        }
+        for id in retire {
+            self.edit(id, |r, c| r.release(c, Outcome::Stopped, false))?;
+        }
+        Ok(Ok(Reply::Done))
+    }
+
     pub fn homes(&self) -> Sql<Homes> {
         Ok(chosen(&db::accounts(&self.db)?))
     }
@@ -830,6 +875,7 @@ impl Core {
             if let Some(&old) = by_home.get(&(&a.engine, &a.home)) {
                 a.id = old.id;
                 a.used = old.used;
+                a.defaults = old.defaults.clone();
                 if !a.in_use() {
                     a.model = None;
                     a.effort = None;
@@ -878,6 +924,7 @@ impl Core {
 /// It chooses no model, and an agent can have hundreds.
 fn for_phone(account: &mut Account) {
     account.models.clear();
+    account.defaults = Defaults::default();
 }
 
 pub(super) fn title(prompt: &Prompt) -> String {

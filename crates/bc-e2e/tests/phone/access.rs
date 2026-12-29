@@ -2,7 +2,7 @@
 use super::limits::from_elsewhere;
 use super::*;
 use bc_proto::terminal::{Call as Terminal, Colors, Input, Size};
-use bc_proto::{Dictation, Translation};
+use bc_proto::{DefaultChoice, Dictation, Translation};
 use std::collections::BTreeSet;
 
 pub const DONE: &str = "in m1\nout begin\nout read\nout done\neof";
@@ -427,6 +427,13 @@ fn calls() -> Vec<(Call, bool)> {
             Call::Choose {
                 accounts: vec![],
                 search: true,
+            },
+            false,
+        ),
+        (
+            Call::SetDefault {
+                account,
+                choice: DefaultChoice::Model(None),
             },
             false,
         ),

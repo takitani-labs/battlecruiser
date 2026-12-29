@@ -785,9 +785,29 @@ fn only_windows_choose_accounts_or_hear_about_search() {
         accounts: vec![(A, false)],
         search: false,
     };
-    for call in [choose.clone(), Call::LookForAccounts] {
+    let set = Call::SetDefault {
+        account: A,
+        choice: DefaultChoice::Model(Some("custom".into())),
+    };
+    for call in [choose.clone(), Call::LookForAccounts, set.clone()] {
         assert_eq!(ask(&mut c, call).unwrap_err().code, ErrorCode::Denied);
     }
+    let out = c.call_as(1, set);
+    let defaults = |client| {
+        out.iter().find_map(|o| match o {
+            Out::Send(to, msg) if to.contains(&client) => match msg.as_ref() {
+                ServerMsg::Account(a) => Some(a.defaults.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    assert_eq!(defaults(1).unwrap().model.as_deref(), Some("custom"));
+    assert_eq!(defaults(50), Some(Defaults::default()));
+    let Reply::Shell(snapshot) = ask(&mut c, Call::Watch).unwrap() else {
+        panic!()
+    };
+    assert_eq!(snapshot.accounts[0].defaults, Defaults::default());
     let out = c.call_as(1, choose);
     let heard: Vec<_> = out
         .iter()

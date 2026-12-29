@@ -191,6 +191,7 @@ impl Shell {
             label: name.to_owned().into(),
             detail: short_path(path).into(),
             note: note.into(),
+            action: None,
             current: false,
             off: false,
         };
@@ -225,6 +226,7 @@ impl Shell {
         let picker =
             cx.new(|cx| Picker::new("New thread in project", 558., choices, at, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this, _, event, window, cx| match event {
+            PickerEvent::SetDefault(_) | PickerEvent::ResetDefault => {}
             PickerEvent::Closed | PickerEvent::ChooseAccounts => this.dismiss(window, cx),
             PickerEvent::Picked(target) => {
                 this.layer = None;

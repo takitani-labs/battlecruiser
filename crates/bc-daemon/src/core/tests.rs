@@ -38,6 +38,7 @@ fn account(name: &str) -> Account {
         models: vec![],
         model: None,
         effort: None,
+        defaults: Defaults::default(),
         limited_until: None,
         mode: None,
     }

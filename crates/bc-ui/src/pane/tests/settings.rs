@@ -1,6 +1,288 @@
 use super::*;
 use crate::transcript::SignIn;
-use bc_proto::{AccountId, End, Failure, Outcome};
+use bc_proto::{AccountId, DefaultChoice, End, Failure, Outcome};
+
+fn save(ui: &mut Ui<'_>, choice: DefaultChoice) {
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::SetDefault {
+            account: AccountId(1),
+            choice: choice.clone()
+        }
+    );
+    assert!(!ui.focused());
+    assert!(ui.cx.debug_bounds("picker").is_some());
+    let picker = ui.update(|p, _, _| p.menu.as_ref().unwrap().picker.clone());
+    let mut a = ui.update(|p, _, cx| p.store.read(cx).account(AccountId(1)).unwrap().clone());
+    assert_eq!(choice.apply(&mut a), Ok(true));
+    ui.push(ServerMsg::Account(a));
+    assert_eq!(
+        picker,
+        ui.update(|p, _, _| p.menu.as_ref().unwrap().picker.clone())
+    );
+    ui.reply(id, Ok(Reply::Done));
+    assert!(ui.cx.debug_bounds("picker").is_some());
+    assert!(!ui.focused());
+    assert!(ui.calls.is_empty());
+}
+
+#[gpui::test]
+fn clicking_set_default_and_reset_keeps_the_model_picker_open(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("ctrl-shift-m down");
+    assert!(ui.cx.debug_bounds("reset default").is_none());
+    ui.click("set default 2");
+    save(&mut ui, DefaultChoice::Model(Some("haiku".into())));
+    assert!(ui.cx.debug_bounds("set default 2").is_none());
+    assert!(ui.cx.debug_bounds("set default 1").is_some());
+    ui.click("reset default");
+    save(&mut ui, DefaultChoice::Model(None));
+    assert!(ui.cx.debug_bounds("reset default").is_none());
+    ui.keys("escape");
+    assert!(ui.focused());
+    assert_eq!(ui.update(|p, _, cx| p.config(cx)), Some(config(1)));
+}
+
+#[gpui::test]
+fn keyboard_defaults_work_while_busy_and_leave_other_models_alone(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, running(Default::default()));
+    let mut a = shell().accounts.remove(0);
+    a.models[0].ultracode = true;
+    a.models[1].efforts = vec!["low".into(), "high".into()];
+    a.defaults.efforts.insert("haiku".into(), "high".into());
+    ui.push(ServerMsg::Account(a));
+    ui.keys("ctrl-shift-e down ctrl-enter");
+    assert!(ui.calls.is_empty());
+    assert!(ui.cx.debug_bounds("set default 3").is_none());
+    ui.keys("up ctrl-enter");
+    let effort = |effort| DefaultChoice::Effort {
+        model: "opus".into(),
+        effort,
+    };
+    save(&mut ui, effort(Some("high".into())));
+    assert!(ui.cx.debug_bounds("reset default").is_some());
+    ui.keys("up up ctrl-enter");
+    save(&mut ui, effort(None));
+    ui.keys("escape ctrl-shift-m h a i ctrl-enter");
+    save(&mut ui, DefaultChoice::Model(Some("haiku".into())));
+    ui.keys("ctrl-enter");
+    assert!(ui.calls.is_empty());
+    ui.click("reset default");
+    save(&mut ui, DefaultChoice::Model(None));
+    assert!(ui.cx.debug_bounds("set default 0").is_some());
+    ui.update(|p, _, cx| {
+        assert!(p.running(cx));
+        assert_eq!(p.config(cx), Some(config(1)));
+        let a = p.store.read(cx).account(AccountId(1)).unwrap();
+        assert_eq!(a.effective_default_effort(Some("haiku")), Some("high"));
+        assert_eq!(a.effective_default_effort(Some("opus")), Some("low"));
+    });
+}
+
+#[gpui::test]
+fn a_saved_effort_can_be_reset_after_the_model_stops_offering_it(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.threads[0].config.model = Some("haiku".into());
+    data.threads[0].config.effort = None;
+    data.accounts[0]
+        .defaults
+        .efforts
+        .insert("haiku".into(), "high".into());
+    let mut ui = Ui::new(cx, data);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.click("effort");
+    ui.click("reset default");
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::SetDefault {
+            account: AccountId(1),
+            choice: DefaultChoice::Effort {
+                model: "haiku".into(),
+                effort: None
+            },
+        }
+    );
+    ui.push(ServerMsg::Account(shell().accounts.remove(0)));
+    ui.reply(id, Ok(Reply::Done));
+    assert!(ui.cx.debug_bounds("effort").is_none());
+    assert!(ui.focused());
+}
+
+#[gpui::test]
+fn reset_targets_the_stored_effort_even_without_a_listed_model(cx: &mut TestAppContext) {
+    for listed in [false, true] {
+        let mut data = shell();
+        data.threads[0].config.model = None;
+        data.threads[0].config.effort = None;
+        let a = &mut data.accounts[0];
+        if !listed {
+            a.models.clear();
+        }
+        a.model = Some("alias".into());
+        a.defaults.efforts.insert("alias".into(), "high".into());
+        a.defaults.efforts.insert("opus".into(), "high".into());
+        let mut ui = Ui::new(cx, data);
+        ui.show(Showing::Thread(ONE));
+        ui.opened(Default::default());
+        ui.draft("");
+        ui.click("effort");
+        assert!(ui.cx.debug_bounds("reset default").is_some());
+        ui.keys("ctrl-enter");
+        save(
+            &mut ui,
+            DefaultChoice::Effort {
+                model: "alias".into(),
+                effort: None,
+            },
+        );
+        assert!(ui.cx.debug_bounds("reset default").is_none());
+        ui.keys("down down ctrl-enter");
+        assert!(ui.calls.is_empty());
+    }
+}
+
+#[gpui::test]
+fn effort_defaults_target_the_inherited_model_and_report_save_errors(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.accounts[0].models[1].efforts = vec!["low".into(), "high".into()];
+    data.accounts[0].defaults.model = Some("haiku".into());
+    data.threads[0].config.model = None;
+    data.threads[0].config.effort = None;
+    let mut ui = Ui::new(cx, data);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.keys("ctrl-shift-e down down");
+    ui.click("set default 2");
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::SetDefault {
+            account: AccountId(1),
+            choice: DefaultChoice::Effort {
+                model: "haiku".into(),
+                effort: Some("high".into())
+            }
+        }
+    );
+    ui.error(id, ErrorCode::NotFound);
+    assert!(ui.focused());
+    assert!(ui.cx.debug_bounds("picker").is_none());
+    assert_eq!(
+        ui.fault().as_deref(),
+        Some("Could not save default. Try later.")
+    );
+    assert!(ui.calls.is_empty());
+}
+
+#[gpui::test]
+fn a_late_default_error_leaves_another_picker_open_and_clears_on_retry(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("ctrl-shift-m down ctrl-enter");
+    let (id, call) = ui.next();
+    assert!(matches!(call, Call::SetDefault { .. }));
+    ui.keys("escape ctrl-shift-e");
+    ui.error(id, ErrorCode::NotFound);
+    assert_eq!(
+        ui.update(|p, _, _| p.menu.as_ref().unwrap().what),
+        Setting::Effort
+    );
+    assert!(!ui.focused());
+    assert_eq!(
+        ui.fault().as_deref(),
+        Some("Could not save default. Try later.")
+    );
+    ui.keys("escape ctrl-shift-m down ctrl-enter");
+    save(&mut ui, DefaultChoice::Model(Some("haiku".into())));
+    assert_eq!(ui.fault(), None);
+}
+
+#[gpui::test]
+fn a_successful_default_save_leaves_other_errors_alone(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("ctrl-shift-m down enter");
+    let (id, _) = ui.next();
+    ui.error(id, ErrorCode::Busy);
+    ui.keys("ctrl-shift-m down ctrl-enter");
+    save(&mut ui, DefaultChoice::Model(Some("haiku".into())));
+    assert_eq!(ui.fault().as_deref(), Some("Try later."));
+}
+
+#[gpui::test]
+fn a_filtered_picker_tracks_the_highlight_when_work_ends_and_models_arrive(
+    cx: &mut TestAppContext,
+) {
+    let mut t = running(Default::default());
+    let mut ui = Ui::open(cx, t.clone());
+    ui.keys("ctrl-shift-m a down enter");
+    assert!(ui.calls.is_empty());
+    let picker = ui.update(|p, _, _| p.menu.as_ref().unwrap().picker.clone());
+    assert!(ui.cx.debug_bounds("note").is_some());
+    t.page.turns[0].end = Some(End {
+        at: now(),
+        outcome: Outcome::Completed,
+    });
+    ui.push(ServerMsg::Change(Change {
+        thread: ONE,
+        turns: t.page.turns,
+        items: vec![],
+        removed: vec![],
+        live: None,
+    }));
+    assert!(ui.cx.debug_bounds("note").is_none());
+    assert!(ui.cx.debug_bounds("set default 1").is_some());
+    let mut a = shell().accounts.remove(0);
+    a.models.insert(
+        1,
+        Model {
+            id: "amber".into(),
+            name: "Amber".into(),
+            ..a.models[0].clone()
+        },
+    );
+    ui.push(ServerMsg::Account(a));
+    assert_eq!(
+        picker,
+        ui.update(|p, _, _| p.menu.as_ref().unwrap().picker.clone())
+    );
+    assert!(ui.cx.debug_bounds("set default 3").is_none());
+    ui.keys("enter");
+    let Call::Configure { config, .. } = ui.next().1 else {
+        panic!()
+    };
+    assert_eq!(config.model.as_deref(), Some("haiku"));
+}
+
+#[gpui::test]
+fn disabling_a_running_account_removes_default_controls_and_updates_the_note(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::open(cx, running(Default::default()));
+    let mut a = shell().accounts.remove(0);
+    a.defaults.model = Some("opus".into());
+    a.defaults.efforts.insert("opus".into(), "high".into());
+    ui.push(ServerMsg::Account(a.clone()));
+    ui.keys("ctrl-shift-m down");
+    assert!(ui.cx.debug_bounds("reset default").is_some());
+    a.used = Some(false);
+    ui.push(ServerMsg::Account(a));
+    assert_eq!(ui.next().1, Call::Recent);
+    for keys in ["ctrl-enter", "escape ctrl-shift-e up ctrl-enter"] {
+        ui.keys(keys);
+        assert_eq!(
+            ui.update(|p, _, _| p.menu.as_ref().unwrap().note.clone()),
+            "Claude is working. Stop the turn or wait for it to end."
+        );
+        assert!(ui.cx.debug_bounds("reset default").is_none());
+        assert!(ui.cx.debug_bounds("set default 1").is_none());
+        assert!(ui.cx.debug_bounds("set default 2").is_none());
+        assert!(ui.calls.is_empty());
+    }
+}
 
 #[gpui::test]
 fn chip_click_and_escape_close_the_menu(cx: &mut TestAppContext) {

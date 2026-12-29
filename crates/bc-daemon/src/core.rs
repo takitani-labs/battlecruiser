@@ -262,6 +262,7 @@ struct Run {
     /// Until a message carrying these words is read, only the first waiting message goes out.
     history: Option<String>,
     send_after_reload: bool,
+    retire_when_idle: bool,
     live: Live,
     /// What the agent left running, in its own words.
     background: Vec<String>,
@@ -538,7 +539,7 @@ impl Core {
                 let idle = self
                     .active
                     .values()
-                    .filter(|r| r.process == Process::Up && !r.busy())
+                    .filter(|r| r.process == Process::Up && r.idle())
                     .filter(|r| self.now.saturating_sub(r.touched) >= 600_000)
                     .map(|r| r.row.id)
                     .collect::<Vec<_>>();

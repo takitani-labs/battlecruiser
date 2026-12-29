@@ -518,6 +518,7 @@ pub fn world(
         models: models(agent),
         model: (*name != "client-max").then(|| models(agent)[0].id.clone()),
         effort: Some("xhigh".into()),
+        defaults: Defaults::default(),
         limited_until: (*name == "studio-max").then(|| now() + 70 * MINUTE),
         mode: Some(Mode {
             name: match *agent {
