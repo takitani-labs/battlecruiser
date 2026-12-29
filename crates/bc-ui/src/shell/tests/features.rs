@@ -573,6 +573,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     key(cx, "ctrl-,");
     assert!(cx.debug_bounds("layout").is_some());
     key(cx, "ctrl-,");
+    focused(cx, context::THEMES);
+    key(cx, "ctrl-,");
     assert!(cx.debug_bounds("starts").is_some());
     key(cx, "ctrl-,");
     focused(cx, context::SCRIBES);
@@ -844,7 +846,7 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                 if leave == "close" {
                     key(cx, "escape ctrl-, ctrl-,");
                 } else {
-                    key(cx, "ctrl-, ctrl-, ctrl-,");
+                    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-,");
                     assert_eq!(app.call().1, Call::Dictation);
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::Translation);

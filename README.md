@@ -8,19 +8,19 @@ Battlecruiser is a native app for Linux, the Mac and Windows, for working with c
 
 You need Linux with Wayland and a Vulkan driver, a Mac with macOS 15 or later, or Windows 11, and at least one of the agents installed and signed in.
 
-1. Install what the build needs. On Ubuntu:
+On Linux, one script does steps 1 to 3 and puts Battlecruiser in the application menu:
 
-   ```sh
-   sudo apt install build-essential curl git pkg-config libfontconfig-dev libxkbcommon-x11-dev
-   ```
+```sh
+git clone https://github.com/takitani-labs/battlecruiser.git
+cd battlecruiser
+./install.sh
+```
 
-   On Arch Linux:
+It installs the packages that are missing with `sudo` on Arch, Debian, Ubuntu and their relatives, and Rust if there is no `rustup`. On other distributions it names what the build needs. The script puts both programs in `$CARGO_HOME/bin` (normally `~/.cargo/bin`). Set `CARGO_INSTALL_ROOT` to use another directory instead of `$CARGO_HOME`. Go on with step 4.
 
-   ```sh
-   sudo pacman -S --needed base-devel curl git fontconfig libxkbcommon-x11
-   ```
+On a Mac or Windows:
 
-   On a Mac, Apple's command line tools. Xcode is not needed:
+1. Install what the build needs. On a Mac, Apple's command line tools. Xcode is not needed:
 
    ```sh
    xcode-select --install
@@ -68,13 +68,15 @@ Agents run with full permissions where they allow that: they change files and ru
 
 Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys. On a Mac, press Command where this page says Ctrl.
 
-To update, run `git pull` and the two `cargo install` commands again. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
+To update, run `./install.sh` again, which also pulls. On a Mac or Windows, run `git pull` and the two `cargo install` commands. An open window then offers to [load the new build](#loading-a-new-build). On Windows, close the window first.
 
 ## What it does
 
 A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket, also on Windows.
 
-Commands, code and changes have colours on a dark or light ground to match the desktop. Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. An HTML file opens in the browser, which runs its scripts. Turn off "HTML in the browser" in Settings to see its source in the File tab instead, or right-click a link to see it once. A link with a line, like `page.html:12`, always shows the source. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
+The window follows the desktop by default. Press `Ctrl+,` and open Themes to choose Light, Dark, Dracula, Monokai or Nord. Click a preview or use the arrow keys and press Enter or Space. The window remembers your choice for conversations, code, changes and the terminal. Choose System to follow the desktop again. On an Omarchy desktop there is one more, Omarchy, which takes the colours of its theme and changes with it. The phone follows its own device.
+
+Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. An HTML file opens in the browser, which runs its scripts. Turn off "HTML in the browser" in Settings to see its source in the File tab instead, or right-click a link to see it once. A link with a line, like `page.html:12`, always shows the source. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
 
 You can change accounts or agents in the composer. If you switch from Claude to Codex, your next message includes the recent conversation, up to 32 KiB of text. When you switch back, Claude resumes its session and gets the messages it missed. Pictures, Chrome page contents, tool output and private reasoning stay out of that history.
 
@@ -118,7 +120,7 @@ Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecru
 
 The daemon keeps each page or selection in `tabs` as Markdown and HTML, readable only by you. The copies stay there even if you delete a mark. If Chrome keeps its data elsewhere, set `BATTLECRUISER_CHROME` to the directory that contains `DevToolsActivePort` before starting the daemon.
 
-The first window asks which accounts to use and whether to suggest projects from their sessions. Both start empty. It also asks whether new threads start in a git worktree, which they do unless you untick it. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Each further press goes to Features, Layout, Worktrees, Dictation, Translation, Shortcuts and back to Accounts. In Features you can turn off what you do not use: each tab of the panel, continuing a session, worktrees, the phone, dictation and Chrome tabs. A right-click on the button of one of them does that too. HTML files in the browser have a switch there as well. Nothing is deleted, and what belongs to the conversation stays: subagents and pictures still open from there. With Prompts off, the daemon still keeps unsent prompts and Up still recalls them. Turning off the terminal ends the open shells and asks first. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages. Worktrees has the default for new threads. In Dictation you choose the program that writes down what you say.
+The first window asks which accounts to use and whether to suggest projects from their sessions. Both start empty. It also asks whether new threads start in a git worktree, which they do unless you untick it. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Each further press goes to Features, Layout, Themes, Worktrees, Dictation, Translation, Shortcuts and back to Accounts. In Features you can turn off what you do not use: each tab of the panel, continuing a session, worktrees, the phone, dictation and Chrome tabs. A right-click on the button of one of them does that too. HTML files in the browser have a switch there as well. Nothing is deleted, and what belongs to the conversation stays: subagents and pictures still open from there. With Prompts off, the daemon still keeps unsent prompts and Up still recalls them. Turning off the terminal ends the open shells and asks first. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages. Worktrees has the default for new threads. In Dictation you choose the program that writes down what you say.
 
 Ctrl+W or a right-click in the list closes a thread, which ends its agent and its shell. If something still runs in it, the window asks first. Nothing is deleted: "closed threads" below the list shows them, the filter finds them, and Reopen or a new message brings one back.
 

@@ -230,3 +230,34 @@ fn the_lines_have_the_colours_of_the_file_that_is_open(cx: &mut TestAppContext) 
         );
     }
 }
+
+#[gpui::test]
+fn shrinking_the_font_keeps_the_end_of_an_open_diff_in_sight(cx: &mut TestAppContext) {
+    let (app, cx) = with(cx, vec![changed("a")]);
+    key(cx, "enter");
+    let text = format!("@@ -1 +1 @@\n+{}END\n", "x".repeat(320));
+    app.reply(app.asks_for("a"), diff(&text), cx);
+    for _ in 0..46 {
+        key(cx, "shift-right");
+    }
+    let left = |cx: &VisualTestContext| app.lines(cx).read_with(cx, |d, _| d.left());
+    let old = left(cx);
+    cx.update(|_, cx| {
+        crate::theme::set_fonts(
+            &mut crate::theme::Fonts {
+                size: 11,
+                ..Default::default()
+            },
+            cx,
+        );
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    let new = left(cx);
+    key(cx, "shift-right");
+    assert_eq!(
+        new,
+        left(cx),
+        "Offset after shrinking is out of range. Before shrinking: {old:?}"
+    );
+}

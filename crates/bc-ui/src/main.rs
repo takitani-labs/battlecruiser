@@ -14,13 +14,14 @@ use bc_ui::shell::view::View;
 use bc_ui::shell::{Shell, reload};
 use bc_ui::shortcuts::CustomShortcuts;
 use bc_ui::store::Store;
+use bc_ui::theme::Themed as _;
 use bc_ui::{bench, bind_keys, system, theme};
 use gpui::{
     App, AppContext as _, QuitMode, TitlebarOptions, Window, WindowDecorations, WindowOptions, px,
     size,
 };
 use gpui_component::Root;
-use gpui_component::theme::{Theme, ThemeMode};
+use gpui_component::theme::ThemeMode;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -62,6 +63,7 @@ fn main() -> ExitCode {
                 eprintln!("battlecruiser: cannot load its fonts: {error:#}");
             }
             gpui_component::init(cx);
+            theme::follow_omarchy(cx);
             theme::apply(mode, cx);
             cx.set_global(CustomShortcuts::load(shortcuts_at));
             bind_keys(cx);
@@ -142,7 +144,7 @@ fn follow_desktop(saved: ThemeMode, path: PathBuf, window: &mut Window, cx: &App
         .spawn(cx, async move |cx| {
             let mode = desktop_mode(scheme.await, saved);
             let _ = cx.update(|window, cx| {
-                if Theme::global(cx).mode != mode {
+                if cx.palette().desktop != mode {
                     follow(mode, &path, window, cx);
                 }
             });
@@ -168,7 +170,7 @@ fn last_mode(path: &Path) -> ThemeMode {
 }
 
 fn follow(mode: ThemeMode, path: &Path, window: &mut Window, cx: &mut App) {
-    if Theme::global(cx).mode != mode {
+    if cx.palette().desktop != mode {
         theme::apply(mode, cx);
         window.refresh();
     }
@@ -184,8 +186,8 @@ fn follow(mode: ThemeMode, path: &Path, window: &mut Window, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bc_ui::theme::Themed as _;
     use gpui::TestAppContext;
+    use gpui_component::theme::Theme;
 
     #[test]
     #[cfg(target_os = "linux")]

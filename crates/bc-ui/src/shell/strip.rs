@@ -3,20 +3,46 @@ use crate::format::now;
 use crate::marks::mark;
 use crate::names::logo;
 use crate::shortcuts::{Command, key_of};
-use crate::theme::SIDEBAR;
+use crate::theme::{CONTROL, SIDEBAR};
 use crate::widgets::{Clock, open_menu};
-use gpui::{MouseDownEvent, Pixels, ScrollHandle, Stateful, point};
+use gpui::{
+    Hsla, MouseDownEvent, Pixels, ScrollHandle, Stateful, linear_color_stop, linear_gradient, point,
+};
 use gpui_component::tooltip::Tooltip;
 use std::cell::Cell;
+use unicode_width::UnicodeWidthChar;
 
-pub(super) const HEIGHT: f32 = 36.;
-const WIDTH: f32 = 176.;
+const INSET: f32 = 4.;
+pub(super) const HEIGHT: f32 = crate::theme::HEIGHT + 2. * INSET;
+const MAX_COLUMNS: usize = 21;
+
+// Size a tab without shaping titles outside the viewport. Leave room for its
+// status and close button regardless of which tab has the pointer.
+fn tab_width(title: &str) -> Pixels {
+    let columns: usize = title
+        .chars()
+        .take(MAX_COLUMNS)
+        .filter_map(UnicodeWidthChar::width)
+        .sum();
+    px(71. + 7. * columns.clamp(6, MAX_COLUMNS) as f32)
+}
+
+pub(super) fn place_tabs(edges: &mut Vec<Pixels>, ids: &[ThreadId], store: &Store) {
+    let mut edge = px(0.);
+    edges.clear();
+    edges.push(edge);
+    for &id in ids {
+        edge += tab_width(store.thread(id).map_or("", |t| t.title.as_str()));
+        edges.push(edge);
+    }
+    edges.push(edge + tab_width("New thread"));
+}
 
 #[derive(Default)]
 pub(super) struct Strip {
     pub clock: Clock,
     scroll: ScrollHandle,
-    revealed: Cell<Option<(Showing, usize, Pixels)>>,
+    revealed: Cell<Option<(Showing, Pixels, Pixels, Pixels)>>,
 }
 
 impl Shell {
@@ -42,22 +68,39 @@ impl Shell {
             });
         let closed = thread.closed.is_some();
         Some(
-            tab(id.0, selected, cx)
+            tab(id.0, selected, store.tint(thread.project), cx)
                 .debug_selector(|| format!("thread tab {}", id.0))
                 .children(sign)
                 .child(
                     div()
+                        .debug_selector(|| format!("tab title {}", id.0))
                         .flex_1()
                         .cut()
+                        .when(selected && !closed, |d| d.mr(px(20.)))
                         .when(threads::unread(thread), |d| d.bold())
                         .when(closed, |d| d.text_color(p.text_3).italic())
                         .child(thread.title.clone()),
                 )
                 .when(!closed, |d| {
-                    d.child(
+                    d.when(!selected, |d| {
+                        d.child(
+                            fade(90., p.panel, 0.45)
+                                .right(px(8.))
+                                .top(px(10.))
+                                .h(px(20.))
+                                .w(px(44.))
+                                .invisible()
+                                .group_hover("thread tab", |s| s.visible()),
+                        )
+                    })
+                    .child(
                         action("close", Look::Ghost, cx)
                             .debug_selector(|| format!("close tab {}", id.0))
+                            .absolute()
+                            .right(px(8.))
+                            .top(px((HEIGHT - 20.) / 2.))
                             .size(px(20.))
+                            .rounded(px(5.))
                             .px(px(0.))
                             .when(!selected, |d| {
                                 d.invisible().group_hover("thread tab", |s| s.visible())
@@ -85,7 +128,8 @@ impl Shell {
 
     pub(super) fn thread_tabs(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let showing = self.pane.read(cx).showing()?;
-        let ids = &self.threads.read(cx).tabs;
+        let threads = self.threads.read(cx);
+        let ids = &threads.tabs;
         let selected = match showing {
             Showing::Thread(id) => ids.binary_search(&id).ok()?,
             Showing::New(_) => ids.len(),
@@ -96,39 +140,63 @@ impl Shell {
         } else {
             0.
         };
-        let width = (window.viewport_size().width - px(side + HEIGHT)).max(px(0.));
-        let total = px(WIDTH * count as f32);
+        let width = (window.viewport_size().width - px(side + HEIGHT + INSET)).max(px(0.));
+        let edges = threads.tab_edges.get(..=count)?;
+        // If a little less space per tab avoids scrolling, keep the whole project in view.
+        let full = edges[count];
+        let scale = if width < full && width >= full * 0.85 {
+            width / full
+        } else {
+            1.
+        };
+        let edge = |i: usize| (edges[i] * scale).round();
+        let total = edge(count);
         let end = (total - width).max(px(0.));
         let scroll = &self.strip.scroll;
         let mut left = -scroll.offset().x;
-        let here = Some((showing, selected, width));
+        let (start, finish) = (edge(selected), edge(selected + 1));
+        let here = Some((showing, start, finish, width));
         if self.strip.revealed.replace(here) != here {
-            let start = px(WIDTH * selected as f32);
-            left = left.max(start + px(WIDTH) - width).min(start);
+            left = left.max(finish - width).min(start);
         }
         left = left.clamp(px(0.), end);
         scroll.set_offset(point(-left, px(0.)));
-        let first = (left / px(WIDTH)) as usize;
-        let last = ((left + width) / px(WIDTH)).ceil() as usize;
+        let first = edges[1..].partition_point(|&x| (x * scale).round() <= left);
+        let last = edges[..count].partition_point(|&x| (x * scale).round() < left + width);
         let p = cx.palette();
-        let tabs = (first..last.min(count)).filter_map(|i| {
-            if let Some(&id) = ids.get(i) {
-                self.thread_tab(id, i == selected, cx)
+        let tabs = (first..last).filter_map(|i| {
+            let item = if let Some(&id) = ids.get(i) {
+                self.thread_tab(id, i == selected, cx)?
             } else {
-                Some(
-                    tab(0, true, cx)
-                        .debug_selector(|| "new thread tab".into())
-                        .child(icon("bc/compose.svg", 14., p.text_2))
-                        .child("New thread"),
-                )
-            }
+                let Showing::New(project) = showing else {
+                    return None;
+                };
+                tab(0, true, self.store.read(cx).tint(project), cx)
+                    .debug_selector(|| "new thread tab".into())
+                    .child(icon("bc/compose.svg", 14., p.text_2))
+                    .child("New thread")
+            };
+            Some(item.w(edge(i + 1) - edge(i)).when(
+                i > 0 && i != selected && i != selected + 1,
+                |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(12.))
+                            .w(px(1.))
+                            .h(px(16.))
+                            .bg(p.line),
+                    )
+                },
+            ))
         });
         let row = div()
             .flex()
             .flex_none()
             .w(total)
             .h_full()
-            .pl(px(first as f32 * WIDTH))
+            .pl(edge(first))
             .children(tabs);
         let list = div()
             .id("thread tabs")
@@ -138,9 +206,10 @@ impl Shell {
             .child(row);
         let plus = action("add tab", Look::Ghost, cx)
             .debug_selector(|| "add tab".into())
-            .size(px(HEIGHT))
+            .size(px(crate::theme::HEIGHT))
+            .mx(px(INSET))
             .px(px(0.))
-            .child(icon("icons/plus.svg", 16., p.text_2))
+            .child(icon("icons/plus.svg", 18., p.text_2))
             .tooltip(|w, cx| {
                 let hint = format!("New thread, {}", key_of(Command::NewThread, cx));
                 let text = move |_: &mut Window, _: &mut App| {
@@ -156,15 +225,23 @@ impl Shell {
                 .size_full()
                 .flex()
                 .items_center()
+                .pl(px(INSET))
                 .bg(p.sidebar)
                 .child(
                     div()
+                        .debug_selector(|| "tab viewport".into())
                         .relative()
                         .flex_1()
                         .min_w_0()
                         .h_full()
                         .overflow_hidden()
                         .child(list)
+                        .when(left > edge(first), |d| {
+                            d.child(fade(270., p.sidebar, 1.).left_0())
+                        })
+                        .when(left + width < edge(last), |d| {
+                            d.child(fade(90., p.sidebar, 1.).right_0())
+                        })
                         .when(end > px(0.), |d| {
                             let thumb = (width * (width / total)).max(px(24.)).min(width);
                             d.child(
@@ -174,8 +251,9 @@ impl Shell {
                                     .bottom_0()
                                     .left((width - thumb) * (left / end))
                                     .w(thumb)
-                                    .h(px(3.))
-                                    .bg(p.thumb),
+                                    .h(px(2.))
+                                    .rounded(px(1.))
+                                    .bg(p.thumb.opacity(0.55)),
                             )
                         }),
                 )
@@ -184,27 +262,45 @@ impl Shell {
     }
 }
 
-fn tab(id: i64, selected: bool, cx: &App) -> Stateful<Div> {
+fn fade(angle: f32, color: Hsla, solid: f32) -> Div {
+    div()
+        .absolute()
+        .top(px(INSET))
+        .h(px(crate::theme::HEIGHT))
+        .w(px(24.))
+        .bg(linear_gradient(
+            angle,
+            linear_color_stop(color.opacity(0.), 0.),
+            linear_color_stop(color, solid),
+        ))
+}
+
+fn tab(id: i64, selected: bool, tint: usize, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
+    let ground = div()
+        .absolute()
+        .top(px(INSET))
+        .bottom(px(INSET))
+        .left(px(3.))
+        .right(px(3.))
+        .rounded(px(CONTROL))
+        .when(selected, |d| d.bg(p.project(tint).1))
+        .when(!selected, |d| {
+            d.group_hover("thread tab", |s| s.bg(p.panel))
+        });
     div()
         .id(("thread tab", id as u64))
         .group("thread tab")
+        .relative()
         .flex_none()
-        .w(px(WIDTH))
         .h_full()
         .flex()
         .items_center()
-        .pl(px(10.))
-        .pr(px(6.))
-        .gap(px(6.))
-        .border_r_1()
-        .border_color(p.line)
+        .px(px(14.))
+        .gap(px(8.))
+        .t13()
         .text_color(p.text_2)
-        .when(selected, |d| {
-            d.bg(p.selected)
-                .text_color(p.text)
-                .border_t_2()
-                .border_color(p.link)
-        })
-        .when(!selected, |d| d.hover(|s| s.bg(p.panel)))
+        .when(selected, |d| d.medium().text_color(p.text))
+        .when(!selected, |d| d.hover(|s| s.text_color(p.text)))
+        .child(ground)
 }

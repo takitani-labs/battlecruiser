@@ -1,11 +1,16 @@
 //! Every colour, font, size and radius of the window, and their mapping onto gpui-component.
 
+mod omarchy;
+mod scheme;
+
 use gpui::{
     App, FontFeatures, FontWeight, Global, Hsla, SharedString, Styled, font, px, rgb,
     transparent_black,
 };
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
+pub use omarchy::follow as follow_omarchy;
+pub(crate) use scheme::Scheme;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
@@ -148,17 +153,16 @@ thread_local!(static FACE: RefCell<Face> = const {
 });
 
 /// A font that is gone since it was chosen is as if nobody chose one. The caller refreshes the windows.
-pub(crate) fn set_fonts(fonts: &Fonts, cx: &mut App) {
-    let chosen = fonts.text.is_some() || fonts.code.is_some();
-    let there = chosen.then(|| cx.text_system().all_font_names());
-    let find = |name: &Option<SharedString>, own| {
-        let there = there.iter().flatten();
-        let name = name
-            .clone()
-            .filter(|name| there.into_iter().any(|n| n == name.as_ref()));
-        name.unwrap_or(SharedString::new_static(own))
-    };
-    let (text, code) = (find(&fonts.text, UI_FONT), find(&fonts.code, MONO_FONT));
+pub(crate) fn set_fonts(fonts: &mut Fonts, cx: &mut App) {
+    if fonts.text.is_some() || fonts.code.is_some() {
+        let names = cx.text_system().all_font_names();
+        for choice in [&mut fonts.text, &mut fonts.code] {
+            choice.take_if(|name| !names.iter().any(|n| n == name.as_ref()));
+        }
+    }
+    fonts.size = fonts.size.clamp(SIZES.0, SIZES.1);
+    let text = fonts.text.clone().unwrap_or(UI_FONT.into());
+    let code = fonts.code.clone().unwrap_or(MONO_FONT.into());
     let advance = widths(&code, cx).map_or(0.6, |[width, _]| width);
     let theme = Theme::global_mut(cx);
     theme.font_family = text.clone();
@@ -167,7 +171,7 @@ pub(crate) fn set_fonts(fonts: &Fonts, cx: &mut App) {
         *face = Face {
             text,
             code,
-            scale: f32::from(fonts.size.clamp(SIZES.0, SIZES.1)) / f32::from(PROSE),
+            scale: f32::from(fonts.size) / f32::from(PROSE),
             advance,
             version: face.version + 1,
         }
@@ -280,6 +284,8 @@ pub trait Type: Styled + Sized {
 impl<T: Styled> Type for T {}
 
 pub struct Palette {
+    pub(crate) scheme: Scheme,
+    pub desktop: ThemeMode,
     pub sidebar: Hsla,
     /// Under the conversation.
     pub display: Hsla,
@@ -365,6 +371,8 @@ impl Palette {
         let green = pair(0x70d7ac, 0x076945);
         let red = pair(0xff908b, 0xae2927);
         Self {
+            scheme: Scheme::System,
+            desktop: mode,
             sidebar: pair(0x08090d, 0xf8f8f8),
             display: pair(0x0d0e13, 0xffffff),
             well: pair(0x14161d, 0xf6f6f6),
@@ -506,6 +514,10 @@ impl Palette {
         };
         c.background = self.display;
         c.foreground = self.text;
+        c.primary = self.primary;
+        c.primary_foreground = self.on_primary;
+        c.primary_hover = self.primary_hover;
+        c.primary_active = self.primary_press;
         c.muted = self.well;
         c.muted_foreground = self.text_3;
         c.accent = self.fill;
@@ -535,10 +547,36 @@ impl Themed for App {
     }
 }
 
-/// The only way to change the mode. `Theme::change` brings gpui-component's own colours back, so ours go in after it.
+fn luminance(c: Hsla) -> f32 {
+    let linear = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let c = gpui::Rgba::from(c);
+    0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+}
+
+fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let ratio = (luminance(a) + 0.05) / (luminance(b) + 0.05);
+    ratio.max(1. / ratio)
+}
+
+/// The desktop can change while the window has its own theme.
 pub fn apply(mode: ThemeMode, cx: &mut App) {
+    let scheme = cx
+        .try_global::<Palette>()
+        .map_or(Scheme::System, |p| p.scheme);
+    install(scheme, mode, cx);
+}
+
+/// `Theme::change` brings gpui-component's own colours back, so ours go in after it.
+fn install(scheme: Scheme, desktop: ThemeMode, cx: &mut App) {
+    let mode = scheme.mode(desktop);
     Theme::change(mode, None, cx);
-    let palette = Palette::new(mode);
+    let palette = scheme.palette(desktop);
     let colors = palette.component_colors(mode);
     let theme = Theme::global_mut(cx);
     theme.tokens = (&colors).into();
@@ -554,31 +592,27 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
 }
 
 #[cfg(test)]
+pub(crate) fn palettes() -> impl Iterator<Item = Palette> {
+    Scheme::ALL
+        .into_iter()
+        .filter(|s| ![Scheme::System, Scheme::Omarchy].contains(s))
+        .map(|s| s.palette(ThemeMode::Dark))
+        .chain(omarchy::stock().map(|(_, p)| p))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     fn check(a: Hsla, b: Hsla, minimum: f32) {
-        fn linear(c: f32) -> f32 {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        }
-        let luminance = |c| {
-            let c = gpui::Rgba::from(c);
-            0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b) + 0.05
-        };
-        let ratio = luminance(a) / luminance(b);
-        let ratio = ratio.max(1. / ratio);
+        let ratio = contrast(a, b);
         assert!(ratio >= minimum, "{ratio} for {a:?} on {b:?}");
     }
 
     #[test]
     fn code_uses_the_same_inks_as_prose() {
         use crate::code::Token::*;
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             let inks = [
                 Comment, Text, Word, Number, Call, Type, Option, Sign, Added, Removed,
             ]
@@ -599,8 +633,7 @@ mod tests {
 
     #[test]
     fn each_ink_has_its_own_hue() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             let inks = inks(&p);
             for (i, a) in inks.iter().enumerate() {
                 for b in inks[..i].iter().chain([&p.fault]) {
@@ -612,9 +645,8 @@ mod tests {
     }
 
     #[test]
-    fn contrast_in_both_modes() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+    fn contrast_in_every_theme() {
+        for p in palettes() {
             let grounds = [
                 p.sidebar, p.display, p.well, p.panel, p.raised, p.fill, p.selected,
             ];
@@ -752,8 +784,7 @@ mod tests {
 
     #[test]
     fn every_agent_logo_has_a_palette_tint() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             for engine in [
                 "claude",
                 "codex",
@@ -779,8 +810,7 @@ mod tests {
             let turn = (a.h - b.h).abs();
             grey(a) != grey(b) || !grey(a) && turn.min(1. - turn) > 15. / 360.
         };
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Palette::new(mode);
+        for p in palettes() {
             assert!(!apart(p.focus, p.primary));
             let states = [p.ask, p.working, p.background, p.done, p.limit, p.fault];
             for (i, a) in states.into_iter().enumerate() {
