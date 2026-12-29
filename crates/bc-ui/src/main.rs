@@ -22,11 +22,53 @@ use gpui::{
 };
 use gpui_component::Root;
 use gpui_component::theme::ThemeMode;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+const HELP: &str = r#"Usage: battlecruiser [--help | --version]
+
+Run without arguments to open the Battlecruiser window.
+  -h, --help     Show this help
+  -V, --version  Show the version
+
+To message other threads, run "$BATTLECRUISERD" agents for instructions."#;
+
 fn main() -> ExitCode {
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [] => window(false),
+        [arg] if arg == reload::ARGUMENT => window(true),
+        _ => terminal(&args),
+    }
+}
+
+fn terminal(args: &[OsString]) -> ExitCode {
+    // A Windows GUI program does not get its parent's console on startup.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    match args {
+        [arg] if arg == "--help" || arg == "-h" => println!("{HELP}"),
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("battlecruiser {}", env!("CARGO_PKG_VERSION"));
+        }
+        [arg] => {
+            eprintln!("battlecruiser: unknown argument {arg:?}. Try 'battlecruiser --help'.");
+            return ExitCode::FAILURE;
+        }
+        _ => {
+            eprintln!("battlecruiser: too many arguments. Try 'battlecruiser --help'.");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn window(after_reload: bool) -> ExitCode {
     // Or each of GPUI's threads keeps what it freed, and long conversations add up.
     #[cfg(target_os = "linux")]
     unsafe {
@@ -48,7 +90,6 @@ fn main() -> ExitCode {
     };
     // Another build can lie there soon.
     let exe = std::env::current_exe();
-    let after_reload = std::env::args().any(|argument| argument == reload::ARGUMENT);
     let view_at = home.join("view");
     let view = View::read(&view_at);
     let path = home.join("appearance");

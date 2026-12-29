@@ -42,7 +42,7 @@ use handover::{Fd, HandOver};
 use serde::Deserialize;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use system::{DirBuilderExt as _, OpenOptionsExt as _};
@@ -50,6 +50,13 @@ use system::{DirBuilderExt as _, OpenOptionsExt as _};
 /// For files that nobody needs once the daemon is gone.
 const SCRATCH: &str = "scratch";
 const DATABASE: &str = "state.db";
+const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents";
+const HELP: &str = "Run battlecruiserd agents to learn how to open threads and send messages.
+
+  serve           Start the daemon
+  stop            Stop the daemon
+  stop --if-idle  Stop the daemon only if it is idle
+  upgrades        Show where a database upgrade would save a backup";
 
 pub fn main(engines: Vec<Box<dyn Engine>>) -> Result<()> {
     main_with(
@@ -66,14 +73,16 @@ pub fn main_with(
 ) -> Result<()> {
     system::hear_signals()?;
     home::name_the_person();
-    let dir = home::home().context("There is no home directory")?;
-    let path = home::socket(&dir);
-    ensure!(
-        path.as_os_str().len() <= system::SOCKET_PATH,
-        "The socket path is longer than {} bytes",
-        system::SOCKET_PATH
-    );
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [cmd] if cmd == "--help" || cmd == "-h" => {
+            writeln!(io::stdout(), "{USAGE}\n\n{HELP}")?;
+            return Ok(());
+        }
+        [cmd, args @ ..] if cmd == "agents" => return agents::main(args),
+        _ => {}
+    }
+    let (dir, path) = paths()?;
     match args.as_slice() {
         [cmd] if cmd == "serve" => serve(&dir, &path, engines, phones, releases, None),
         [cmd] if cmd == "stop" => stop(&path, false),
@@ -88,15 +97,25 @@ pub fn main_with(
             );
             upgrades(&dir.join(DATABASE))
         }
-        [cmd, args @ ..] if cmd == "agents" => agents::main(&path, args),
         // These two are for a daemon that makes way for this one.
         [cmd] if cmd == "rehearse" => handover::rehearse(&dir, &engines),
         [cmd, file] if cmd == "take-over" => {
             let taken = HandOver::receive(&file.to_string_lossy())?;
             serve(&dir, &path, engines, phones, releases, Some(taken))
         }
-        _ => bail!("Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents"),
+        _ => bail!(USAGE),
     }
+}
+
+fn paths() -> Result<(PathBuf, PathBuf)> {
+    let dir = home::home().context("There is no home directory")?;
+    let path = home::socket(&dir);
+    ensure!(
+        path.as_os_str().len() <= system::SOCKET_PATH,
+        "The socket path is longer than {} bytes",
+        system::SOCKET_PATH
+    );
+    Ok((dir, path))
 }
 
 /// Says where `serve` would leave a copy of the data, if an older build wrote it. The window asks before it starts one.

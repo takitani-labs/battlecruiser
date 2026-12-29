@@ -13,18 +13,19 @@ use std::path::Path;
 
 const GUIDE: &str = include_str!("agents.md");
 
-pub fn main(socket: &Path, args: &[OsString]) -> Result<()> {
+pub fn main(args: &[OsString]) -> Result<()> {
     let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
     let args: Vec<_> = args.iter().map(|arg| &**arg).collect();
     let said = match args.as_slice() {
         [] | ["help" | "--help" | "-h"] => GUIDE.to_owned(),
         [command, rest @ ..] => {
+            let (_, socket) = crate::paths()?;
             let options = Options::read(rest)?;
             let own = std::env::var(THREAD_VAR)
                 .ok()
                 .and_then(|id| id.parse().ok());
             let own = own.context("This works only for the agent of a Battlecruiser thread")?;
-            let mut said = Daemon::connect(socket, own)?
+            let mut said = Daemon::connect(&socket, own)?
                 .run(command, options)?
                 .to_string();
             said.push('\n');
