@@ -121,6 +121,7 @@ impl Engine for Acp {
             return Ok(None);
         };
         let spec = Spec {
+            mode: None,
             home: home.clone(),
             cwd: past.folder.clone().unwrap_or_default(),
             resume: Some(past.id.clone()),
@@ -155,6 +156,7 @@ impl Engine for Acp {
 
     fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
         let (launch, protocol) = self.prepare(Spec {
+            mode: None,
             home: spec.home,
             cwd: spec.cwd,
             resume: None,

@@ -62,7 +62,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 ## Rules for every milestone
 
 - No list is ever truncated silently. Long lists are virtualized and searchable over the full set.
-- Full access is the default permission mode. The composer shows the mode in the words of the agent's vendor, and says so when the agent did not take full access. Approval UI stays minimal.
+- Full access is the default permission mode. The composer shows the mode in the words of the agent's vendor, and says so when the agent did not take full access. For Claude the person can choose another mode for a thread there. A switch to an agent without that mode says which one it runs in. Approval UI stays minimal.
 - An account is an engine plus a home directory. A thread keeps a session for each engine. When you switch agents, the next message carries the recent conversation the new agent missed.
 - The daemon uses an account only after the person chooses it. Until then it checks which files and folders exist and reads nothing in the account's home. Accounts that turn up later wait for the same choice.
 - The agent's own command signs in to an account. Where that happens in the browser, the daemon runs it when the person asks. Battlecruiser never handles a credential.

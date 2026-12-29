@@ -90,6 +90,7 @@ fn every_folder_of_kimi_profiles_is_an_account() {
 
 fn spec(person: &Path, home: &str) -> Spec {
     Spec {
+        mode: None,
         home: person.join(home),
         cwd: person.join("project"),
         resume: None,

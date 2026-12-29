@@ -64,7 +64,7 @@ The window asks for the rest:
 3. If you have no projects, add one. A project is any folder. Enter goes into a folder and adds a repository. Ctrl+Enter adds the folder that you are in.
 4. Write what you want done and press Enter.
 
-Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. A shield is there instead when the agent did not take full access. Start with a folder that is under version control.
+Agents run with full permissions where they allow that: they change files and run commands without asking. The mode stands beside Send in the words of each agent, such as "bypass permissions" or "yolo", with an open padlock. For Claude, click it to choose another mode, such as "auto", which blocks or asks about what looks risky. The choice stays with the thread and is what the next thread in the project starts with. A shield is there instead when the agent has no full access. Start with a folder that is under version control.
 
 Ctrl+N starts another thread, Ctrl+O adds another project, and Ctrl+/ lists all keys. On a Mac, press Command where this page says Ctrl.
 

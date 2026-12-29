@@ -17,6 +17,7 @@ pub(super) fn thread(i: i64) -> Thread {
         project: ProjectId(1 + i % 2),
         title: format!("Issue number {i}"),
         config: Config {
+            mode: None,
             account: AccountId(1),
             model: None,
             effort: None,
@@ -54,6 +55,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
         threads: (1..=n).map(thread).collect(),
         projects: vec![project(1, "café"), project(2, "zebra"), project(3, "empty")],
         accounts: vec![Account {
+            modes: vec![],
             id: AccountId(1),
             name: "personal".into(),
             home: "/account".into(),
