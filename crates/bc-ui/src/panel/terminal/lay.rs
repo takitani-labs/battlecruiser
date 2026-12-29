@@ -78,8 +78,8 @@ pub struct Shaped {
     pub width: Pixels,
 }
 
-/// Width of a cell, columns, the ground of the panel, which stands for all colours, and the fonts.
-type Look = (Pixels, u16, Hsla, usize);
+/// Two themes can have the same background but different text and ANSI colours.
+type Look = (Pixels, u16, usize, Hsla, Hsla, [Hsla; 16], [Hsla; 16]);
 
 /// What the last frame showed, by the hash of each row, and every character that was drawn, as the font has it.
 #[derive(Default)]
@@ -100,7 +100,15 @@ impl Rows {
         p: &Palette,
         window: &Window,
     ) -> Vec<Rc<Laid>> {
-        let look = Some((width, columns, p.display, fonts_version()));
+        let look = Some((
+            width,
+            columns,
+            fonts_version(),
+            p.display,
+            p.text,
+            p.inks,
+            p.grounds,
+        ));
         let mut last = std::mem::take(&mut self.laid);
         if self.look != look {
             last.clear();
@@ -304,6 +312,30 @@ mod tests {
             lay(&row, px(8.), 9, &p, &mut Chars::default(), window)
         });
         assert_eq!(laid.grounds, [(2..7, rgb(0xc80000)), (8..9, rgb(0xc80000))]);
+    }
+
+    #[gpui::test]
+    fn a_new_foreground_recolours_an_unchanged_row(cx: &mut TestAppContext) {
+        let mut p = Palette::new(ThemeMode::Dark);
+        let row = Row {
+            runs: vec![Run {
+                text: "a".into(),
+                columns: 1,
+                wide: false,
+                style: Style::default(),
+            }],
+            continues: false,
+        };
+        let cx = cx.add_empty_window();
+        cx.update(|window, _| {
+            let mut rows = Rows::default();
+            let mut ink = |p: &Palette| {
+                rows.next([Some(&row)].into_iter(), (px(8.), 80), p, window)[0].marks[0].ink
+            };
+            let before = ink(&p);
+            p.text = rgb(0x00ffff).into();
+            assert_ne!(ink(&p), before);
+        });
     }
 
     #[gpui::test]

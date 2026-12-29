@@ -854,6 +854,7 @@ dependencies = [
  "sha2",
  "smol",
  "tempfile",
+ "toml 1.1.2+spec-1.1.0",
  "unicode-width",
  "wayland-client",
  "wayland-protocols",

@@ -1,5 +1,6 @@
 //! Every colour, font, size and radius of the window, and their mapping onto gpui-component.
 
+mod omarchy;
 mod scheme;
 
 use gpui::{
@@ -8,6 +9,7 @@ use gpui::{
 };
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
+pub use omarchy::follow as follow_omarchy;
 pub(crate) use scheme::Scheme;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -521,6 +523,23 @@ impl Themed for App {
     }
 }
 
+fn luminance(c: Hsla) -> f32 {
+    let linear = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let c = gpui::Rgba::from(c);
+    0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+}
+
+fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let ratio = (luminance(a) + 0.05) / (luminance(b) + 0.05);
+    ratio.max(1. / ratio)
+}
+
 /// The desktop can change while the window has its own theme.
 pub fn apply(mode: ThemeMode, cx: &mut App) {
     let scheme = cx
@@ -552,8 +571,9 @@ fn install(scheme: Scheme, desktop: ThemeMode, cx: &mut App) {
 pub(crate) fn palettes() -> impl Iterator<Item = Palette> {
     Scheme::ALL
         .into_iter()
-        .filter(|s| *s != Scheme::System)
+        .filter(|s| ![Scheme::System, Scheme::Omarchy].contains(s))
         .map(|s| s.palette(ThemeMode::Dark))
+        .chain(omarchy::stock().map(|(_, p)| p))
 }
 
 #[cfg(test)]
@@ -561,19 +581,7 @@ mod tests {
     use super::*;
 
     fn check(a: Hsla, b: Hsla, minimum: f32) {
-        fn linear(c: f32) -> f32 {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        }
-        let luminance = |c| {
-            let c = gpui::Rgba::from(c);
-            0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b) + 0.05
-        };
-        let ratio = luminance(a) / luminance(b);
-        let ratio = ratio.max(1. / ratio);
+        let ratio = contrast(a, b);
         assert!(ratio >= minimum, "{ratio} for {a:?} on {b:?}");
     }
 

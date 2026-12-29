@@ -10,20 +10,28 @@ pub(crate) enum Scheme {
     Dracula,
     Monokai,
     Nord,
+    Omarchy,
     #[default]
     #[serde(other)]
     System,
 }
 
 impl Scheme {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::System,
         Self::Light,
         Self::Dark,
         Self::Dracula,
         Self::Monokai,
         Self::Nord,
+        Self::Omarchy,
     ];
+
+    /// The last one only exists on such a desktop.
+    pub fn offered() -> &'static [Self] {
+        let without = Self::ALL.len() - usize::from(!omarchy::is_there());
+        &Self::ALL[..without]
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -33,6 +41,7 @@ impl Scheme {
             Self::Dracula => "Dracula",
             Self::Monokai => "Monokai",
             Self::Nord => "Nord",
+            Self::Omarchy => "Omarchy",
         }
     }
 
@@ -40,6 +49,7 @@ impl Scheme {
         match self {
             Self::System => desktop,
             Self::Light => ThemeMode::Light,
+            Self::Omarchy => omarchy::mode().unwrap_or(desktop),
             _ => ThemeMode::Dark,
         }
     }
@@ -52,11 +62,12 @@ impl Scheme {
     }
 
     pub fn palette(self, desktop: ThemeMode) -> Palette {
-        let mut p = Palette::new(self.mode(desktop));
+        let theirs = (self == Self::Omarchy).then(omarchy::palette).flatten();
+        let mut p = theirs.unwrap_or_else(|| Palette::new(self.mode(desktop)));
         p.desktop = desktop;
         p.scheme = self;
         let pick = match self {
-            Self::System | Self::Light | Self::Dark => return p,
+            Self::System | Self::Light | Self::Dark | Self::Omarchy => return p,
             Self::Dracula => 0,
             Self::Monokai => 1,
             Self::Nord => 2,
