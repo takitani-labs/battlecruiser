@@ -57,6 +57,15 @@ You need Linux with Wayland and a Vulkan driver, a Mac with macOS 15 or later, o
    battlecruiser
    ```
 
+   To start it from the application menu on Linux too, run this once in the repository:
+
+   ```sh
+   data="${XDG_DATA_HOME:-$HOME/.local/share}"
+   install -Dm644 crates/bc-ui/assets/logo/icon.png "$data/icons/hicolor/512x512/apps/battlecruiser.png"
+   install -Dm644 crates/bc-ui/assets/battlecruiser.desktop "$data/applications/battlecruiser.desktop"
+   sed -i "s|^Exec=.*|Exec=$(command -v battlecruiser)|" "$data/applications/battlecruiser.desktop"
+   ```
+
 The window asks for the rest:
 
 1. Choose the accounts to use. It finds the agents that you are signed in to. If it finds none, sign in to one in a terminal, for example with `claude` or `codex`, and open the window again.
