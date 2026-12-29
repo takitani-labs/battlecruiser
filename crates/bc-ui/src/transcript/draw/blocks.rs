@@ -100,7 +100,7 @@ impl Draw<'_, '_> {
                         (origin, left) = (right, right);
                         continue;
                     }
-                    if left > offset + px(column(self.cx)) {
+                    if left > offset + self.width {
                         break;
                     }
                     line = line.child(
@@ -329,7 +329,8 @@ impl Draw<'_, '_> {
         let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
         let left = (offset / px(advance)) as usize;
         let text = self.row.text().get(base..).unwrap_or_default();
-        let (range, origin) = visible_line(text, left, 128);
+        let room = (self.width / px(advance)).ceil() as usize;
+        let (range, origin) = visible_line(text, left, room);
         let whole = range.end == text.len();
         let mut line = self
             .range(base + range.start..base + range.end)
