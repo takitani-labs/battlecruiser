@@ -77,9 +77,9 @@ const write = writing(localStorage, link.call, () => crypto.randomUUID(), () => 
 const speech = voice(
 	$,
 	link.call,
-	(thread, said) => {
+	(thread, said, why) => {
 		const { mine } = write.draft(thread);
-		write.type(thread, { ...mine, text: `${mine.text}${/(^|\s)$/.test(mine.text) ? "" : " "}${said} ` });
+		write.type(thread, { ...mine, text: `${mine.text}${/(^|\s)$/.test(mine.text) ? "" : " "}${said} ` }, why);
 		write.save(thread);
 	},
 	() => later(),

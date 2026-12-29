@@ -17,7 +17,8 @@ const calls = [];
 const sockets = [];
 let off = [];
 // The answer to what was said. A function answers later.
-let heard = { Ok: { heard: "two words" } };
+const words = (text, translated = null) => ({ Ok: { heard: { text, translated } } });
+let heard = words("two words");
 let waits = null;
 
 class Socket {
@@ -131,7 +132,7 @@ const go = (id) => {
 };
 
 beforeEach(async () => {
-	[heard, waits, refuse, asks] = [{ Ok: { heard: "two words" } }, null, null, null];
+	[heard, waits, refuse, asks] = [words("two words"), null, null, null];
 	await until(() => $("offline").hidden && !$("mic").hidden && !$("mic").disabled);
 	calls.length = 0;
 	$("text").enter("");
@@ -220,9 +221,40 @@ test("a program that fails says why, and can try again", async () => {
 	button("Try again").click();
 	await until(() => written().length === 2);
 	await says("voxtype is not installed.");
-	heard = { Ok: { heard: "at last" } };
+	heard = words("at last");
 	button("Try again").click();
 	await until(() => $("text").value === "at last ");
+});
+
+test("words that nobody translated come as they were said, with the reason until the next edit", async () => {
+	const why = "Not translated. No answer from Ollama.";
+	const failed = words("duas palavras", { Err: "No answer from Ollama." });
+	const before = sound;
+	sound = [new Float32Array(3_000_001).fill(0.25)];
+	waits = [];
+	await listening();
+	$("mic").click();
+	await until(() => waits.length);
+	heard = failed;
+	waits.pop()();
+	await until(() => waits.length);
+	heard = words("two words", { Ok: null });
+	waits.pop()();
+	await until(() => $("text").value === "duas palavras two words ");
+	sound = before;
+	assert.equal($("voice").children.length, 0);
+	assert.equal($("why").textContent, why);
+	await until(() => calls.some(([what]) => what === "save_draft"));
+	assert.equal($("why").textContent, why);
+	$("text").enter("duas palavras");
+	await until(() => !$("why").textContent);
+	await listening();
+	heard = words("two words", { Ok: null });
+	$("mic").click();
+	await until(() => waits.length);
+	waits.pop()();
+	await until(() => $("text").value === "duas palavras two words ");
+	assert.equal($("why").textContent, "");
 });
 
 test("a microphone that is blocked is explained, and the button asks again", async () => {

@@ -59,6 +59,11 @@ fn busy(message: &str) -> CallError {
     }
 }
 
+fn said(text: String) -> Reply {
+    let translated = None;
+    Reply::Heard { text, translated }
+}
+
 #[derive(Debug)]
 pub enum Wish {
     Listen(Dictation),
@@ -108,8 +113,8 @@ impl Microphone {
                 async {
                     let gone = Err(error(ErrorCode::Gone));
                     match heard {
-                        Some(heard) => heard.await.unwrap_or(gone).map(Reply::Heard),
-                        None => gone.map(Reply::Heard),
+                        Some(heard) => heard.await.unwrap_or(gone).map(said),
+                        None => gone.map(said),
                     }
                 }
                 .boxed()
@@ -129,7 +134,7 @@ impl Microphone {
                 let samples = BASE64_STANDARD.decode(samples);
                 let samples = samples.map_err(|_| fault("This is not a recording."))?;
                 let text = programs.write_down(scribe, &dictation.command, samples);
-                text.await.and_then(words).map(Reply::Heard)
+                text.await.and_then(words).map(said)
             }
             .boxed(),
             Wish::Found(dictation) => {

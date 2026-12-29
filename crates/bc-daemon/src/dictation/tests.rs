@@ -90,7 +90,7 @@ fn command(command: &str) -> Dictation {
 }
 
 fn heard(text: &str) -> Answer<Reply> {
-    Ok(Reply::Heard(text.into()))
+    Ok(said(text.into()))
 }
 
 fn why<T: std::fmt::Debug>(answer: Answer<T>) -> String {

@@ -73,7 +73,9 @@ fn the_page_itself_answers_and_sends_each_message_once() {
         "in m1\nout begin\nout read\nout choose\nin answer\nout text\nout olá\nin from the phone\nout read\n\
          in once more\nout read\nout  **mundo**\nout finish\nout done\neof",
     );
+    dictation::install(&home);
     let mut window = home.start();
+    window.call(dictation::without_translator());
     window.start(&home);
     let mut seen = window.open(T);
     window.fold(&mut seen, |t| !t.live.asks.is_empty());
@@ -84,6 +86,7 @@ fn the_page_itself_answers_and_sends_each_message_once() {
     let mut node = Command::new("node");
     node.arg(script).arg(site.origin());
     node.arg(code(&mut window));
+    node.arg(dictation::UNTRANSLATED);
     node.env("NODE_EXTRA_CA_CERTS", ca.path());
     node.stdin(Stdio::piped()).stdout(Stdio::piped());
     let log = fs::File::options().append(true).open(home.path("log"));

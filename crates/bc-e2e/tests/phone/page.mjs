@@ -1,6 +1,7 @@
-// The page itself against the real daemon, in a stand-in for a browser: `node page.mjs ORIGIN CODE`. It pairs, answers,
-// and sends two messages over a line that breaks at the worst moments. It says "sent", sends one more between the lines
-// that it hears, and ends when it is thrown out.
+// The page itself against the real daemon, in a stand-in for a browser: `node page.mjs ORIGIN CODE UNTRANSLATED`. It
+// pairs, answers, dictates words that nobody translates for the reason in UNTRANSLATED, and sends two messages over a line
+// that breaks at the worst moments. It says "sent", sends one more between the lines that it hears, and ends when it is
+// thrown out.
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { createInterface } from "node:readline";
 import vm from "node:vm";
 import { show, until } from "./browser.mjs";
 
-const [origin, code] = process.argv.slice(2);
+const [origin, code, untranslated] = process.argv.slice(2);
 const { host } = new URL(origin);
 
 // What a browser does about cookies and origins.
@@ -74,7 +75,26 @@ assert(!cookie.includes(kept.getItem("secret")));
 const inside = await get("/");
 assert.equal(inside.status, 200);
 const html = await inside.text();
-const document = show(html, { location, fetch: get, WebSocket: Line, localStorage: kept });
+// A microphone that hears a hundred samples.
+class MediaRecorder {
+  state = "inactive";
+  start() {
+    this.state = "recording";
+  }
+  stop() {
+    this.state = "inactive";
+    this.ondataavailable({ data: "sound" });
+    this.onstop();
+  }
+}
+class OfflineAudioContext {
+  async decodeAudioData() {
+    return { numberOfChannels: 1, getChannelData: () => new Float32Array(100).fill(0.5) };
+  }
+}
+const mediaDevices = { getUserMedia: async () => ({ getTracks: () => [] }) };
+Object.defineProperty(navigator, "mediaDevices", { value: mediaDevices });
+const document = show(html, { location, fetch: get, WebSocket: Line, localStorage: kept, MediaRecorder, OfflineAudioContext });
 const $ = (id) => document.getElementById(id);
 await import(await files(html));
 
@@ -154,6 +174,15 @@ performance.now = () => (clock += 1000);
 choice.click();
 await until(() => $("rows").find("div.answer", "olá"));
 assert(!$("ask").children.length);
+
+$("mic").click();
+await until(() => $("mic").ariaPressed === "true");
+$("mic").click();
+await until(() => $("text").value);
+assert.equal($("text").value, "244 bytes ");
+assert.equal($("why").textContent, `Not translated. ${untranslated}`);
+$("text").enter("");
+await until(() => !$("why").textContent);
 
 for (const [when, text] of [["before", "from the phone"], ["after", "once more"]]) {
   $("text").enter(text);

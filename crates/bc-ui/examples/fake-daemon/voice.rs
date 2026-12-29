@@ -46,7 +46,10 @@ pub fn call(world: &Arc<Mutex<World>>, send: &Sender<Vec<u8>>, id: u64, call: Ca
             let _ = to.send(encode(&ServerMsg::Reply { id, result }));
         });
     };
-    let words = || Reply::Heard("Look at the tests of the importer first.".into());
+    let words = || Reply::Heard {
+        text: "Look at the tests of the importer first.".into(),
+        translated: None,
+    };
     let voice = &mut lock(world).voice;
     let writes = voice.writes();
     match call {

@@ -282,8 +282,12 @@ pub enum Reply {
     },
     /// The mark to put in the message for the copy on disk.
     Tab(String),
-    /// Never blank.
-    Heard(String),
+    /// `text` is never blank. `translated` is there when the person wants what they say translated. With `Err`, which
+    /// says why, `text` is still what they said.
+    Heard {
+        text: String,
+        translated: Option<Result<(), String>>,
+    },
     /// `found` are those that are installed, the first choice first. `Scribe::Command` is not among them.
     Dictation {
         dictation: Dictation,

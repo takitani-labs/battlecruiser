@@ -27,7 +27,7 @@ function base64(samples) {
 	return btoa(text);
 }
 
-/** `wrote(thread, text)` has the text, and `changed()` draws. */
+/** `wrote(thread, text, why)` has the text, and why it is not translated. `changed()` draws. */
 export function voice($, call, wrote, changed) {
 	const { mediaDevices } = navigator;
 	const able = mediaDevices && window.MediaRecorder && window.OfflineAudioContext;
@@ -56,14 +56,17 @@ export function voice($, call, wrote, changed) {
 	async function write(thread, one) {
 		set(thread, one, { is: "writing", why: "", lost: false });
 		const said = [];
+		let fault;
 		for (let at = 0; !at || at < one.sound.length; at += MOST) {
 			const answer = await call({ write_down: { samples: base64(one.sound.subarray(at, at + MOST)) } });
 			if (!answer?.Ok) return set(thread, one, { is: "failed", lost: !answer, why: answer?.Err.message ?? LOST });
-			said.push(answer.Ok.heard);
+			const { text, translated } = answer.Ok.heard;
+			said.push(text);
+			fault ??= translated?.Err;
 		}
 		if (!set(thread, one)) return;
 		all.delete(thread);
-		wrote(thread, said.join(" "));
+		wrote(thread, said.join(" "), fault && `Not translated. ${fault}`);
 	}
 
 	async function listen(thread) {

@@ -110,7 +110,7 @@ export function writing(store, call, id, changed) {
 		save,
 		// The messages of a thread that are on their way.
 		waiting: (thread) => waiting.filter((one) => one.thread === thread && one.what.send).map(({ what }) => what.send),
-		type: (thread, mine) => put(thread, { mine, why: "" }),
+		type: (thread, mine, why = "") => put(thread, { mine, why }),
 		// The draft of a thread that is open, now and when the connection is back.
 		async load(thread) {
 			loaded.delete(thread);

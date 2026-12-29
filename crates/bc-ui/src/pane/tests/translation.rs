@@ -175,7 +175,11 @@ fn dictated_and_already_translated_text_is_not_translated_again_on_send(cx: &mut
     };
     ui.keys("ctrl-shift-h");
     let _ = ui.next();
-    ui.reply(hear, Ok(Reply::Heard("fix the build".into())));
+    let words = Reply::Heard {
+        text: "fix the build".into(),
+        translated: Some(Ok(())),
+    };
+    ui.reply(hear, Ok(words));
     assert_eq!(ui.text(), "fix the build ");
     // Sending immediately skips Call::Translate.
     ui.keys("enter");

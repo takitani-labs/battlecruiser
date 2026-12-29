@@ -1,11 +1,16 @@
 use super::*;
 use crate::widgets::Look;
-use bc_proto::Feature;
+use bc_proto::{Feature, TranslationFlags};
 
 const MIC: &str = "microphone";
 
 fn heard(text: &str) -> Result<Reply, CallError> {
-    Ok(Reply::Heard(text.into()))
+    translated(text, None)
+}
+
+fn translated(text: &str, translated: Option<Result<(), String>>) -> Result<Reply, CallError> {
+    let text = text.into();
+    Ok(Reply::Heard { text, translated })
 }
 
 impl Ui<'_> {
@@ -216,4 +221,69 @@ fn turned_off_it_leaves_without_a_word(cx: &mut TestAppContext) {
     assert!(ui.cx.debug_bounds(MIC).is_none());
     ui.keys("ctrl-shift-h");
     ui.is_quiet();
+}
+
+#[gpui::test]
+fn words_that_nobody_translated_are_there_with_the_reason(cx: &mut TestAppContext) {
+    let why = "Not translated. No answer from Ollama.";
+    let failed = || translated("arruma isso", Some(Err("No answer from Ollama.".into())));
+    let mut ui = Ui::open(cx, Default::default());
+    ui.push(ServerMsg::TranslationFlags(TranslationFlags {
+        on_dictation: true,
+        on_send: true,
+    }));
+    let hears = ui.dictate();
+    ui.keys("ctrl-shift-h");
+    ui.stops(true);
+    ui.reply(hears, failed());
+    assert_eq!(ui.text(), "arruma isso ");
+    assert_eq!(ui.fault().as_deref(), Some(why));
+    // It is stored like what was typed, and the reason stays until the next edit.
+    ui.tick(500);
+    let save = ui.saves(Place::Thread(ONE), "arruma isso ");
+    ui.reply(save, Ok(Reply::Done));
+    assert_eq!(ui.fault().as_deref(), Some(why));
+    ui.keys("a");
+    assert_eq!(ui.fault(), None);
+    // They still wait for a translator.
+    ui.keys("enter");
+    ui.asks(Call::Translate {
+        text: "arruma isso a".into(),
+    });
+    ui.keys("escape");
+
+    // And where they were said, when that is another thread by now.
+    let hears = ui.dictate();
+    ui.keys("ctrl-shift-h");
+    ui.stops(true);
+    ui.show(Showing::Thread(TWO));
+    ui.reply(hears, failed());
+    assert_eq!((ui.text(), ui.fault()), (String::new(), None));
+    ui.show(Showing::Thread(ONE));
+    assert_eq!(ui.text(), "arruma isso a\n\narruma isso");
+    assert_eq!(ui.fault().as_deref(), Some(why));
+}
+
+#[gpui::test]
+fn only_the_daemon_knows_whether_it_translated_what_was_said(cx: &mut TestAppContext) {
+    for (done, asks) in [(Some(Ok(())), false), (None, true)] {
+        let mut ui = Ui::open(cx, Default::default());
+        let hears = ui.dictate();
+        // Too late for this recording.
+        ui.push(ServerMsg::TranslationFlags(TranslationFlags {
+            on_dictation: true,
+            on_send: true,
+        }));
+        ui.keys("ctrl-shift-h");
+        ui.stops(true);
+        ui.reply(hears, translated("fix this", done));
+        ui.keys("enter");
+        if asks {
+            ui.asks(Call::Translate {
+                text: "fix this ".into(),
+            });
+        } else {
+            ui.sent("fix this ");
+        }
+    }
 }

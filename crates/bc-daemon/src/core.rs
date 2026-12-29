@@ -129,7 +129,7 @@ pub enum Out {
     SignIn(Token, Account),
     Browser(Token, Wish),
     Dictate(Token, dictation::Wish),
-    /// Dictation whose spoken text is then translated before returning `Reply::Heard`.
+    /// Dictation whose spoken text is then translated. When that fails, `Reply::Heard` has it as it was said.
     DictateAndTranslate(Token, dictation::Wish, Translation),
     Translate(Token, translation::Wish),
     /// Whoever listens stops, and what was said is gone.

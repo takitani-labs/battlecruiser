@@ -4,7 +4,7 @@
 use super::phone::{Site, home as with_phone};
 use super::*;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use bc_proto::Scribe;
+use bc_proto::{Scribe, Translation, Translator};
 
 /// `$HOME/said` says when the recording is on, ended or dropped.
 const VOXTYPE: &str = r#"#!/bin/sh
@@ -28,7 +28,41 @@ case "$1 $2" in
 esac
 "#;
 
-fn install(home: &Home) {
+/// What the daemon says about `without_translator`.
+pub const UNTRANSLATED: &str = "No answer from Ollama at http://127.0.0.1:1, or no models are installed. Configure Translation in Settings.";
+
+/// What is said gets translated by a program that is not there.
+pub fn without_translator() -> Call {
+    Call::TranslateWith(Translation {
+        ollama_url: "http://127.0.0.1:1".into(),
+        on_dictation: true,
+        ..Default::default()
+    })
+}
+
+fn heard(text: &str, translated: Option<Result<(), &str>>) -> Reply {
+    Reply::Heard {
+        text: text.into(),
+        translated: translated.map(|t| t.map_err(str::to_owned)),
+    }
+}
+
+/// Its answer waits, and that of another call does not wait for it.
+fn dictates(window: &mut Window) -> Reply {
+    window.call(Call::Listen);
+    window.request(Call::Hear);
+    window.request(Call::StopListening { keep: true });
+    let mut replies = vec![];
+    while replies.len() < 2 {
+        if let ServerMsg::Reply { result, .. } = window.message() {
+            replies.push(result.unwrap());
+        }
+    }
+    assert_eq!(replies[0], Reply::Done);
+    replies.remove(1)
+}
+
+pub fn install(home: &Home) {
     let path = home.path(".local/bin/voxtype");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, VOXTYPE).unwrap();
@@ -51,17 +85,7 @@ fn a_window_gets_the_words_and_another_one_can_go_on() {
         panic!()
     };
     assert_eq!(found, [Scribe::Voxtype]);
-    window.call(Call::Listen);
-    window.request(Call::Hear);
-    // Its answer waits, and that of another call does not wait for it.
-    window.request(Call::StopListening { keep: true });
-    let mut replies = vec![];
-    while replies.len() < 2 {
-        if let ServerMsg::Reply { result, .. } = window.message() {
-            replies.push(result.unwrap());
-        }
-    }
-    assert_eq!(replies, [Reply::Done, Reply::Heard("Look here.".into())]);
+    assert_eq!(dictates(&mut window), heard("Look here.", None));
     said(&home, "on\nended\n");
     // A window that goes away does not leave the microphone on.
     window.call(Call::Listen);
@@ -70,6 +94,40 @@ fn a_window_gets_the_words_and_another_one_can_go_on() {
     let mut next = home.window();
     next.call(Call::Listen);
     next.call(Call::StopListening { keep: false });
+    home.stop(false);
+}
+
+#[test]
+fn what_nobody_could_translate_comes_as_it_was_said() {
+    let mut home = with_phone("");
+    install(&home);
+    symlink("/bin/sh", home.path(".local/bin/sh")).unwrap();
+    let mut window = home.start();
+    let site = Site::open(&mut window);
+    let pass = site.pair(&mut window);
+    let mut phone = site.talk(&pass);
+    window.call(without_translator());
+    let why = Some(Err(UNTRANSLATED));
+    assert_eq!(dictates(&mut window), heard("Look here.", why));
+    let samples = BASE64_STANDARD.encode([7u8; 100]);
+    let said = phone.call(Call::WriteDown { samples });
+    assert_eq!(said, heard("144 bytes", why));
+    for (command, text, translated) in [
+        (
+            "echo No credit. >&2; exit 1",
+            "Look here.",
+            Err("No credit."),
+        ),
+        ("echo Olhe aqui.", "Olhe aqui.", Ok(())),
+    ] {
+        window.call(Call::TranslateWith(Translation {
+            translator: Some(Translator::Command),
+            command: command.into(),
+            on_dictation: true,
+            ..Default::default()
+        }));
+        assert_eq!(dictates(&mut window), heard(text, Some(translated)));
+    }
     home.stop(false);
 }
 
@@ -93,8 +151,8 @@ fn a_phone_sends_the_longest_recording() {
     let mut phone = site.talk(&pass);
     phone.call(Call::Watch);
     let samples = BASE64_STANDARD.encode([7u8, 7].repeat(3_000_000));
-    let heard = phone.call(Call::WriteDown { samples });
-    assert_eq!(heard, Reply::Heard("6000044 bytes".into()));
+    let said = phone.call(Call::WriteDown { samples });
+    assert_eq!(said, heard("6000044 bytes", None));
     let denied = phone.result(Call::Listen).unwrap_err();
     assert_eq!(denied.code, ErrorCode::Denied);
     window.call(Call::Switch {

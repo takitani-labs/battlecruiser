@@ -450,12 +450,11 @@ impl Hub {
                 let translator = self.translator.clone();
                 let answer = self.microphone.call(token.0, wish);
                 self.rt.spawn(async move {
-                    let reply = match answer.await {
-                        Ok(Reply::Heard(text)) => {
-                            translator.translate(&config, &text).await.map(Reply::Heard)
-                        }
-                        other => other,
-                    };
+                    let mut reply = answer.await;
+                    if let Ok(Reply::Heard { text, translated }) = &mut reply {
+                        let done = translator.translate(&config, text).await;
+                        *translated = Some(done.map(|new| *text = new).map_err(|e| e.message));
+                    }
                     let _ = tx.send(Input::Answer(token, reply).into()).await;
                 });
             }
