@@ -178,7 +178,11 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(WIDE), px(1800.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
-    for &feature in Feature::ALL {
+    for (at, &feature) in Feature::ALL.iter().enumerate() {
+        if at > 0 {
+            // Into sight.
+            key(cx, "down");
+        }
         let (row, ticks) = match feature {
             Subagents => ("feature Subagents", ["Subagents false", "Subagents true"]),
             Background => (

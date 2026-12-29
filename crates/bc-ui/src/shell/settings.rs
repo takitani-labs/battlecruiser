@@ -31,6 +31,9 @@ pub(super) enum Section {
     Shortcuts,
 }
 
+/// Unless the window is lower.
+const HIGH: f32 = 900.;
+
 const LAYOUT: [About; 2] = [
     About {
         name: "Group by project",
@@ -315,6 +318,7 @@ impl Settings {
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         if section != self.section {
             self.question = None;
+            self.scroll.set_offset(Default::default());
         }
         self.section = section;
         self.picker = None;
@@ -716,7 +720,7 @@ impl Render for Settings {
             Section::Features | Section::Layout | Section::Themes
         );
         let first = choosing || !switches && self.store.read(cx).search().is_none();
-        let size = window.viewport_size();
+        let room = window.viewport_size().height - titled_top(window) - px(GUTTER);
         let focused = self.rows.iter().position(|row| row.is_focused(window));
         if focused != self.focused
             && let Some(at) = focused
@@ -736,6 +740,9 @@ impl Render for Settings {
             }
         }
         self.focused = focused;
+        // The others hold a list that scrolls by itself.
+        let scrolls = self.picker.is_none()
+            && !matches!(self.section, Section::Accounts | Section::Shortcuts);
         let p = cx.palette();
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
@@ -756,10 +763,12 @@ impl Render for Settings {
                     .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
             }
             Section::Themes => self.themes(cx),
-            Section::Worktrees => div().id("worktree settings").child(self.starts.clone()),
-            Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
+            Section::Worktrees => div().id("worktree settings").track_scroll(&self.scroll).pr(px(GUTTER)).child(self.starts.clone()),
+            Section::Dictation => div().id("dictation settings").track_scroll(&self.scroll).pr(px(GUTTER)).child(self.scribes.clone()),
             Section::Translation => div()
                 .id("translation settings")
+                .track_scroll(&self.scroll)
+                .pr(px(GUTTER))
                 .child(self.translation.clone()),
             Section::Shortcuts => div()
                 .id("shortcut settings")
@@ -778,7 +787,9 @@ impl Render for Settings {
         };
         div()
             .debug_selector(|| "settings dialog".into())
-            .max_h(size.height - titled_top(window) - px(GUTTER))
+            .max_h(room)
+            // Every section has the same place, whatever is in it. What asks on first use has no sections.
+            .when(!first, |d| d.h(room.min(px(HIGH))))
             .p(px(GUTTER))
             .flex()
             .flex_col()
@@ -802,13 +813,12 @@ impl Render for Settings {
             .child(
                 div()
                     .relative()
+                    .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_col()
                     .child(body.min_h_0().overflow_y_scroll())
-                    .when(switches && self.picker.is_none(), |d| {
-                        d.vertical_scrollbar(&self.scroll)
-                    }),
+                    .when(scrolls, |d| d.vertical_scrollbar(&self.scroll)),
             )
             .when(choosing, |d| {
                 d.child(

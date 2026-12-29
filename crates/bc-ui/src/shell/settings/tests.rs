@@ -106,6 +106,31 @@ fn load(app: &Fixture, path: &Path, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn every_section_has_the_same_place_and_long_ones_scroll(cx: &mut TestAppContext) {
+    let (_app, cx) = setup(cx, snapshot(2));
+    for (height, high) in [(1100., 900.), (500., 461.5)] {
+        cx.simulate_resize(size(px(900.), px(height)));
+        key(cx, "ctrl-,");
+        let first = bounds(cx, "settings dialog");
+        assert_eq!(first.size.height, px(high));
+        for section in [
+            "section Features",
+            "section Layout",
+            "section Themes",
+            "section Worktrees",
+            "section Dictation",
+            "section Translation",
+            "section Shortcuts",
+            "section Accounts",
+        ] {
+            click(cx, section);
+            assert_eq!(bounds(cx, "settings dialog"), first, "{section}");
+        }
+        key(cx, "escape");
+    }
+}
+
+#[gpui::test]
 fn an_unknown_theme_keeps_the_saved_thread_and_layout(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");
