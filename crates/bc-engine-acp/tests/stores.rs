@@ -367,3 +367,43 @@ fn the_teller_prefers_a_signed_in_home_of_the_shared_store() {
     );
     assert!(kimi.tell(&homes, &env, "../s", None).unwrap().is_none());
 }
+
+#[test]
+fn relocating_agents_run_tell_in_the_moved_folder() {
+    for (name, can) in [
+        ("antigravity", true),
+        ("kimi", true),
+        ("grok", true),
+        ("muse", true),
+        ("opencode", false),
+        ("gemini", false),
+    ] {
+        assert_eq!(engine(name).relocates(), can, "{name}");
+    }
+    let person = tempdir().unwrap();
+    let moved = person.path().join("lexradar");
+    fs::create_dir(&moved).unwrap();
+    for (name, id) in [
+        ("antigravity", "0bc9598d-dce7-426a-8234-f99709b6eb47"),
+        ("kimi", "session_8366444f-e37e-4696-a2d4-62ed16cafc43"),
+        ("grok", "01a2b80f-eaaf-7a22-a2bd-fc2eb68cd18f"),
+        ("muse", "01a2b812-9dc5-7be1-8bb4-5bdcdef6e55d"),
+    ] {
+        let home = sample(person.path(), name, id);
+        let env = [
+            ("HOME".into(), person.path().into()),
+            (
+                format!("BATTLECRUISER_{}", name.to_uppercase()).into(),
+                std::env::current_exe().unwrap().into(),
+            ),
+        ];
+        let (_, bc_engine::Telling::Agent(launch, _)) = engine(name)
+            .tell(&[home], &env, id, Some(&moved))
+            .unwrap()
+            .unwrap()
+        else {
+            panic!("{name}")
+        };
+        assert_eq!(launch.cwd, moved, "{name}");
+    }
+}

@@ -131,7 +131,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "kimi",
         copy: CopySession::Fork,
-        relocates: false,
+        relocates: true,
         history: None,
         own_words: &[],
         store: Store::Kimi,
@@ -233,7 +233,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "antigravity",
         copy: CopySession::Fork,
-        relocates: false,
+        relocates: true,
         history: None,
         own_words: &[],
         store: Store::Antigravity,
@@ -402,7 +402,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "muse",
         copy: CopySession::Never,
-        relocates: false,
+        relocates: true,
         history: None,
         own_words: &[],
         store: Store::Muse,

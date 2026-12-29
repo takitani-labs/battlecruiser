@@ -303,8 +303,16 @@ fn find(
                         Some(moved) => {
                             let resolved = folders::project(&text(&moved))
                                 .map_err(|err| folder_error(&moved, err))?;
-                            if let Telling::Agent(ref mut launch, _) = told {
-                                launch.cwd = PathBuf::from(&resolved.0);
+                            if let Some((_, retold)) = engine
+                                .tell(
+                                    &homes(accounts, &**engine),
+                                    &env,
+                                    &id.1,
+                                    Some(Path::new(&resolved.0)),
+                                )
+                                .map_err(|err| unreadable(&err))?
+                            {
+                                told = retold;
                             }
                             resolved
                         }

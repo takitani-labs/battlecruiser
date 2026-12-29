@@ -137,7 +137,10 @@ impl Engine for Acp {
         let spec = Spec {
             mode: None,
             home: home.clone(),
-            cwd: past.folder.clone().unwrap_or_default(),
+            cwd: match folder {
+                Some(dir) if self.0.copy != CopySession::Grok => dir.to_path_buf(),
+                _ => past.folder.clone().unwrap_or_default(),
+            },
             resume: Some(past.id.clone()),
             copy_of: None,
             model: None,
