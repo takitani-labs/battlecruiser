@@ -328,14 +328,17 @@ fn only_the_picked_session_counts_its_messages_and_parts() {
         std::env::current_exe().unwrap().into(),
     )];
     let (past, _) = engine("opencode")
-        .tell(std::slice::from_ref(&home), &env, id)
+        .tell(std::slice::from_ref(&home), &env, id, None)
         .unwrap()
         .unwrap();
     // Three of the parts have no message in the sample.
     assert_eq!(past.bytes, 957 + 987);
     db.execute("DELETE FROM session_part WHERE session_id=?1", [id])
         .unwrap();
-    let (past, _) = engine("opencode").tell(&[home], &env, id).unwrap().unwrap();
+    let (past, _) = engine("opencode")
+        .tell(&[home], &env, id, None)
+        .unwrap()
+        .unwrap();
     assert_eq!(past.bytes, 957);
 }
 
@@ -350,10 +353,11 @@ fn the_teller_prefers_a_signed_in_home_of_the_shared_store() {
     let homes = [home, profile.clone()];
     let kimi = engine("kimi");
     let mut env = [("BATTLECRUISER_KIMI".into(), "/missing/kimi".into())];
-    let err = kimi.tell(&homes, &env, "s").err().unwrap();
+    let err = kimi.tell(&homes, &env, "s", None).err().unwrap();
     assert_eq!(err.to_string(), "There is nothing to run at /missing/kimi.");
     env[0].1 = std::env::current_exe().unwrap().into();
-    let (_, bc_engine::Telling::Agent(launch, _)) = kimi.tell(&homes, &env, "s").unwrap().unwrap()
+    let (_, bc_engine::Telling::Agent(launch, _)) =
+        kimi.tell(&homes, &env, "s", None).unwrap().unwrap()
     else {
         panic!()
     };
@@ -361,5 +365,5 @@ fn the_teller_prefers_a_signed_in_home_of_the_shared_store() {
         bc_engine::var(&launch.env, "KIMI_CODE_HOME"),
         Some(profile.as_os_str())
     );
-    assert!(kimi.tell(&homes, &env, "../s").unwrap().is_none());
+    assert!(kimi.tell(&homes, &env, "../s", None).unwrap().is_none());
 }

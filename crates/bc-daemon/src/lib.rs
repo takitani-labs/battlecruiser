@@ -25,6 +25,7 @@ pub mod phone;
 mod pictures;
 mod recent;
 pub mod releases;
+mod relocate;
 mod sessions;
 mod sign_in;
 mod socket;

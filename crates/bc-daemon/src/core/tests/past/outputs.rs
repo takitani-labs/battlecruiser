@@ -43,6 +43,7 @@ fn nobody_hears_of_half_a_thread_and_its_outputs_are_read_when_it_is_there() {
         Call::Continue {
             engine: "test".into(),
             session,
+            folder: None,
         },
     );
     c.hear("old", found(&["/one"]));

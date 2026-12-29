@@ -453,6 +453,7 @@ fn calls() -> Vec<(Call, bool)> {
             Call::Continue {
                 engine: "claude".into(),
                 session: RequestId::nil().to_string(),
+                folder: None,
             },
             false,
         ),

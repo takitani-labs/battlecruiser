@@ -70,6 +70,9 @@ impl Engine for Old {
                 }
                 .into(),
             ],
+            git_commit: None,
+            git_origin: None,
+            file: None,
         });
         let there = |past: &Past| homes.contains(&past.homes[0]);
         Some(bc_engine::Listing {
@@ -83,6 +86,7 @@ impl Engine for Old {
         homes: &[PathBuf],
         _: &[(std::ffi::OsString, std::ffi::OsString)],
         id: &str,
+        _: Option<&Path>,
     ) -> io::Result<Option<(Past, Telling)>> {
         let Some(past) = self
             .past(homes)
@@ -135,7 +139,17 @@ fn read(
         News::Over(result) => *over.borrow_mut() = Some(result),
         news => tell(news),
     };
-    super::read(engines, pictures, accounts, stop, id, database, tell);
+    super::read(
+        engines,
+        pictures,
+        accounts,
+        stop,
+        id,
+        None,
+        &[],
+        database,
+        tell,
+    );
     over.into_inner()
 }
 
@@ -291,7 +305,7 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
             .iter()
             .map(|id| ("old".into(), id.to_string()))
             .collect();
-        let list = list(&engines, accounts, &taken, &[], &scratch)
+        let list = list(&engines, accounts, &taken, &[], &[], &scratch)
             .sessions
             .into_iter();
         list.map(|session| (session.id, session.blocked)).collect()
@@ -331,5 +345,180 @@ fn only_these_accounts_are_asked_and_one_of_them_has_to_be_there() {
     assert_eq!(
         listed(&[account("two", false)], &[]),
         [found("3", Some(Blocked::NoFolder))]
+    );
+}
+
+#[test]
+fn a_relocating_engine_recovers_a_renamed_folder_automatically() {
+    struct Reloc {
+        gone: PathBuf,
+        sha: String,
+        relocates: bool,
+    }
+    impl Engine for Reloc {
+        fn name(&self) -> &'static str {
+            if self.relocates { "reloc" } else { "fixed" }
+        }
+        fn title(&self) -> &'static str {
+            "Reloc"
+        }
+        fn shares(&self) -> bool {
+            false
+        }
+        fn mode(&self) -> bc_proto::Mode {
+            bc_engine::mode_in_words("all", "all")
+        }
+        fn accounts(&self, _: &Path) -> Vec<bc_engine::Found> {
+            vec![]
+        }
+        fn relocates(&self) -> bool {
+            self.relocates
+        }
+        fn past(&self, _: &[PathBuf]) -> Option<bc_engine::Listing> {
+            Some(bc_engine::Listing {
+                sessions: vec![Past {
+                    id: "s1".into(),
+                    title: "Renamed".into(),
+                    folder: Some(self.gone.clone()),
+                    last: 100,
+                    bytes: 10,
+                    person: true,
+                    running: false,
+                    homes: vec!["/one".into()],
+                    git_commit: Some(self.sha.clone()),
+                    git_origin: None,
+                    file: None,
+                }],
+                errors: vec![],
+            })
+        }
+        fn tell(
+            &self,
+            homes: &[PathBuf],
+            _: &[(std::ffi::OsString, std::ffi::OsString)],
+            id: &str,
+            _: Option<&Path>,
+        ) -> io::Result<Option<(Past, Telling)>> {
+            let past = self
+                .past(homes)
+                .unwrap()
+                .sessions
+                .into_iter()
+                .find(|p| p.id == id);
+            let Some(past) = past else { return Ok(None) };
+            let told = std::iter::once(Ok((
+                1,
+                Event::Append {
+                    key: Key(1),
+                    text: "hi".into(),
+                },
+            )));
+            Ok(Some((past, Telling::File(Box::new(told)))))
+        }
+        fn session(&self, _: Spec) -> Result<Agent, Failure> {
+            Err(Failure::NoSession)
+        }
+        fn restore(
+            &self,
+            _: serde_json::Value,
+        ) -> serde_json::Result<Box<dyn bc_engine::Protocol>> {
+            Err(serde::de::Error::custom("none"))
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let repos = root.path().join("repos");
+    let old = repos.join("datajud");
+    std::fs::create_dir_all(&old).unwrap();
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&old)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "T")
+            .env("GIT_AUTHOR_EMAIL", "t@e")
+            .env("GIT_COMMITTER_NAME", "T")
+            .env("GIT_COMMITTER_EMAIL", "t@e")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    run(&["init", "-b", "master"]);
+    std::fs::write(old.join("a.txt"), "1\n").unwrap();
+    run(&["add", "."]);
+    run(&["commit", "-m", "init"]);
+    let sha = run(&["rev-parse", "HEAD"]);
+    let new = repos.join("lexradar");
+    std::fs::rename(&old, &new).unwrap();
+    let real_new = bc_engine::system::real(&new).unwrap();
+
+    let engines: Engines = Arc::new(vec![
+        Box::new(Reloc {
+            gone: old.clone(),
+            sha: sha.clone(),
+            relocates: true,
+        }),
+        Box::new(Reloc {
+            gone: old.clone(),
+            sha,
+            relocates: false,
+        }),
+    ]);
+    let mut a_reloc = account("one", true);
+    a_reloc.engine = "reloc".into();
+    let mut a_fixed = account("one", true);
+    a_fixed.engine = "fixed".into();
+    let accounts = [a_reloc, a_fixed];
+    let listed = list(
+        &engines,
+        &accounts,
+        &HashSet::new(),
+        &[],
+        &[],
+        &root.path().join("scratch"),
+    );
+    let reloc = listed
+        .sessions
+        .iter()
+        .find(|s| s.engine == "reloc")
+        .unwrap();
+    assert_eq!(reloc.blocked, None);
+    assert_eq!(reloc.folder, bc_engine::system::text(&real_new));
+    assert_eq!(
+        reloc.moved_from.as_deref(),
+        Some(bc_engine::system::text(&old).as_str())
+    );
+    let fixed = listed
+        .sessions
+        .iter()
+        .find(|s| s.engine == "fixed")
+        .unwrap();
+    assert_eq!(fixed.blocked, Some(Blocked::NoFolder));
+    assert_eq!(fixed.moved_from, None);
+
+    // Continuing even without passing `folder` still resolves automatically via `resolve_one`.
+    let pictures = Pictures::new(root.path().join("pictures"));
+    let found_folder = RefCell::new(None);
+    let over = read(
+        &engines,
+        &pictures,
+        &accounts,
+        watch::channel(false).1,
+        &("reloc".into(), "s1".into()),
+        root.path(),
+        |news| match news {
+            News::Found(found, more) => {
+                *found_folder.borrow_mut() = Some(found.folder.0);
+                more.send(()).unwrap();
+            }
+            News::Told(_, more) => more.send(()).unwrap(),
+            News::Over(_) => {}
+        },
+    );
+    assert_eq!(over, Some(Ok(())));
+    assert_eq!(
+        found_folder.into_inner().as_deref(),
+        Some(bc_engine::system::text(&real_new).as_str())
     );
 }

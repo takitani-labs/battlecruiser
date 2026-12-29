@@ -144,8 +144,14 @@ pub enum Out {
     LeaveMicrophone,
     LeaveBrowser,
     /// Of these accounts, without those that threads have.
-    Sessions(Token, Vec<Account>, HashSet<past::Which>, Vec<String>),
-    Continue(past::Which, Vec<Account>),
+    Sessions(
+        Token,
+        Vec<Account>,
+        HashSet<past::Which>,
+        Vec<String>,
+        Vec<PathBuf>,
+    ),
+    Continue(past::Which, Vec<Account>, Option<String>, Vec<PathBuf>),
     /// For the next part of a session. Whoever waited while this one was stored comes first.
     Room(oneshot::Sender<()>),
     Add(Token, String),

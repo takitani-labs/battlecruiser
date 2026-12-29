@@ -335,7 +335,26 @@ fn past(session: &Session, running: &HashSet<String>) -> io::Result<Option<Past>
         person: read.person || !read.program,
         running: running.contains(&session.id),
         homes: session.homes.clone(),
+        git_commit: None,
+        git_origin: None,
+        file: Some(session.path.clone()),
     }))
+}
+
+/// Path to a session file stored under another project folder when the session continues in `cwd`.
+pub(crate) fn relocated_file(home: &Path, cwd: &Path, id: &str) -> Option<PathBuf> {
+    if !is_id(id) {
+        return None;
+    }
+    let name = format!("{id}.jsonl");
+    let projects = home.join("projects");
+    let current: String = cwd.to_string_lossy().chars().map(letter).collect();
+    if projects.join(&current).join(&name).is_file() {
+        return None;
+    }
+    entries(&projects)
+        .map(|folder| folder.join(&name))
+        .find(|path| path.is_file())
 }
 
 /// Whether the copy of a session was made. Claude Code names it first, and writes the conversation only later.

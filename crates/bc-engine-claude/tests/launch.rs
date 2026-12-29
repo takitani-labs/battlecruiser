@@ -348,6 +348,53 @@ fn a_past_session_goes_on_in_a_copy_until_the_copy_is_whole() {
 }
 
 #[test]
+fn a_relocated_session_passes_its_original_file_to_resume() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    executable(&person.join(".local/bin/claude"));
+    let id = "00000000-0000-4000-8000-000000000042";
+    let old_dir = person.join(".claude-profiles/work/projects/-old-datajud");
+    fs::create_dir_all(&old_dir).unwrap();
+    let old_file = old_dir.join(format!("{id}.jsonl"));
+    fs::write(
+        &old_file,
+        r#"{"type":"user","uuid":"u1","message":{"content":"hi"}}"#,
+    )
+    .unwrap();
+
+    // Continuing from a renamed cwd passes the full .jsonl path so Claude finds it.
+    let mut s = spec(person);
+    s.cwd = person.join("lexradar");
+    s.resume = Some(id.into());
+    s.copy_of = Some(id.into());
+    let args = Claude.session(s).unwrap().launch.args;
+    let at = args.iter().position(|a| a == "--resume").unwrap();
+    assert_eq!(args[at + 1], old_file.as_os_str());
+    assert!(args.iter().any(|a| a == "--fork-session"));
+
+    // Once a file exists under the current cwd's project folder, plain UUID is passed.
+    let encoded: String = person
+        .join("lexradar")
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let new_dir = person.join(".claude-profiles/work/projects").join(encoded);
+    fs::create_dir_all(&new_dir).unwrap();
+    fs::write(
+        new_dir.join(format!("{id}.jsonl")),
+        r#"{"type":"user","uuid":"u1","message":{"content":"hi"}}"#,
+    )
+    .unwrap();
+    let mut s2 = spec(person);
+    s2.cwd = person.join("lexradar");
+    s2.resume = Some(id.into());
+    let args = Claude.session(s2).unwrap().launch.args;
+    let at = args.iter().position(|a| a == "--resume").unwrap();
+    assert_eq!(args[at + 1], id);
+}
+
+#[test]
 fn a_thread_starts_in_the_mode_that_was_chosen() {
     let temp = tempfile::tempdir().unwrap();
     let person = temp.path();

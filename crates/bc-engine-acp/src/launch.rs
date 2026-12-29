@@ -112,11 +112,16 @@ impl Engine for Acp {
         self.0.copy != CopySession::Never
     }
 
+    fn relocates(&self) -> bool {
+        self.0.relocates
+    }
+
     fn tell(
         &self,
         homes: &[PathBuf],
         env: &[(OsString, OsString)],
         id: &str,
+        folder: Option<&Path>,
     ) -> io::Result<Option<(bc_engine::Past, bc_engine::Telling)>> {
         let Some(past) = self.0.store.find(homes, id)? else {
             return Ok(None);
@@ -142,12 +147,15 @@ impl Engine for Acp {
             own_effort: None,
             env: env.to_vec(),
         };
-        let (launch, wire) = self.prepare(spec).map_err(|error| {
+        let (mut launch, wire) = self.prepare(spec).map_err(|error| {
             io::Error::other(match error {
                 Failure::NoProgram { path } => format!("There is nothing to run at {path}."),
                 _ => format!("{} could not start.", self.title()),
             })
         })?;
+        if let Some(dir) = folder {
+            launch.cwd = dir.to_path_buf();
+        }
         let replay = Replay::new(wire, past.last);
         Ok(Some((
             past,

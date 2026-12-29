@@ -873,9 +873,9 @@ impl World {
                     failed,
                 }))
             }
-            Call::Continue { engine, session } => {
-                data::past::go_on(self, &engine, &session).map(Reply::Thread)
-            }
+            Call::Continue {
+                engine, session, ..
+            } => data::past::go_on(self, &engine, &session).map(Reply::Thread),
             Call::Recent
                 if self.search == Some(true) && self.accounts.iter().any(Account::in_use) =>
             {

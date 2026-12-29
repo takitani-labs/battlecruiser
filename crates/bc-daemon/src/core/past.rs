@@ -56,11 +56,21 @@ impl Core {
             .map(|a| a.engine.clone())
             .collect();
         accounts.retain(|a| a.used == Some(true));
-        self.out.push(Out::Sessions(token, accounts, taken, unused));
+        let projects = db::projects(&self.db, None)?
+            .into_iter()
+            .map(|p| PathBuf::from(p.path))
+            .collect();
+        self.out
+            .push(Out::Sessions(token, accounts, taken, unused, projects));
         Ok(())
     }
 
-    pub(super) fn continue_session(&mut self, token: Token, session: Which) -> Sql<()> {
+    pub(super) fn continue_session(
+        &mut self,
+        token: Token,
+        session: Which,
+        folder: Option<String>,
+    ) -> Sql<()> {
         let thread = self
             .db
             .prepare_cached(&format!("SELECT thread {TAKEN} AND engine=? AND session=?"))?
@@ -71,10 +81,15 @@ impl Core {
             return Ok(());
         }
         let accounts = self.chosen()?;
+        let projects = db::projects(&self.db, None)?
+            .into_iter()
+            .map(|p| PathBuf::from(p.path))
+            .collect();
         let arriving = self.arriving.entry(session.clone()).or_default();
         arriving.tokens.push(token);
         if arriving.tokens.len() == 1 {
-            self.out.push(Out::Continue(session, accounts));
+            self.out
+                .push(Out::Continue(session, accounts, folder, projects));
         }
         Ok(())
     }

@@ -1,13 +1,14 @@
 //! The conversations that agents have on disk. The engines read them, and a thread can go on with one.
 
 use crate::core::past::{Found, News, Which};
-use crate::hub::Engines;
+use crate::hub::{Engines, person};
 use crate::pictures::Pictures;
+use crate::relocate::{self, Clues};
 use crate::system::{free, mounts};
 use crate::{db, folders};
-use bc_engine::{Engine, Event, NewPart, Telling, Told, system::text};
+use bc_engine::{Engine, Event, NewPart, Past, Telling, Told, system::text};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session, Sessions};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
@@ -33,17 +34,28 @@ pub fn list(
     accounts: &[Account],
     taken: &HashSet<Which>,
     unused: &[String],
+    projects: &[PathBuf],
     scratch: &Path,
 ) -> Sessions {
     let far = mounts().into_iter().filter(|m| m.far);
     let far: Vec<_> = far.map(|m| m.path).collect();
-    let is_there = |folder: &Path| {
+    let mut exists_cache = HashMap::<PathBuf, bool>::new();
+    let mut is_there = |folder: &Path| -> bool {
+        if let Some(&yes) = exists_cache.get(folder) {
+            return yes;
+        }
         // Nobody waits for a server that is gone.
         let far = far.iter().any(|mount| folder.starts_with(mount));
-        folder.is_absolute() && (far || folder.is_dir())
+        let yes = folder.is_absolute() && (far || folder.is_dir());
+        exists_cache.insert(folder.to_path_buf(), yes);
+        yes
     };
     let mut result = Sessions::default();
-    for engine in engines.iter() {
+    let mut raw: Vec<(usize, Past)> = Vec::new();
+    let mut missing: HashMap<PathBuf, Clues> = HashMap::new();
+    let mut any_relocates = false;
+
+    for (index, engine) in engines.iter().enumerate() {
         let name = engine.name();
         let Some(list) = engine.past(&homes(accounts, &**engine)) else {
             continue;
@@ -56,55 +68,89 @@ pub fn list(
             }
             result.failed.push((engine.title().into(), first));
         }
+        for past in list.sessions {
+            if taken.contains(&(name.to_owned(), past.id.clone())) {
+                continue;
+            }
+            if let Some(folder) = &past.folder {
+                if crate::brief::is_brief_dir(folder, scratch) {
+                    continue;
+                }
+                if !is_there(folder) && folder.is_absolute() {
+                    if engine.relocates() {
+                        any_relocates = true;
+                    }
+                    missing.entry(folder.clone()).or_default().record(&past);
+                }
+            }
+            raw.push((index, past));
+        }
+    }
+
+    let relocated = if any_relocates && !missing.is_empty() {
+        let person = person();
+        relocate::resolve(&mut missing, projects, person.as_deref(), &far)
+    } else {
+        HashMap::new()
+    };
+
+    for (index, past) in raw {
+        let engine = &engines[index];
+        let name = engine.name();
         let can = |home: &PathBuf| {
             accounts
                 .iter()
                 .any(|a| a.in_use() && a.engine == name && home == Path::new(&a.home))
         };
-        for past in list.sessions {
-            if taken.contains(&(name.to_owned(), past.id.clone())) {
-                continue;
-            }
-            let folder = past.folder.unwrap_or_default();
-            if crate::brief::is_brief_dir(&folder, scratch) {
-                continue;
-            }
-            let blocked = if !is_there(&folder) {
-                Some(Blocked::NoFolder)
-            } else if !past.homes.iter().any(can) {
-                Some(Blocked::NoAccount)
-            } else {
-                None
-            };
-            result.sessions.push(Session {
-                engine: name.into(),
-                agent: engine.title().into(),
-                copies: engine.copies(),
-                id: past.id,
-                title: past.title,
-                folder: text(&folder),
-                last: past.last,
-                person: past.person,
-                running: past.running,
-                blocked,
-            });
-        }
+        let orig = past.folder.unwrap_or_default();
+        let (folder, moved_from, exists) = if is_there(&orig) {
+            (text(&orig), None, true)
+        } else if engine.relocates()
+            && let Some(found) = relocated.get(&orig)
+        {
+            (text(found), Some(text(&orig)), true)
+        } else {
+            (text(&orig), None, false)
+        };
+        let blocked = if !exists {
+            Some(Blocked::NoFolder)
+        } else if !past.homes.iter().any(can) {
+            Some(Blocked::NoAccount)
+        } else {
+            None
+        };
+        result.sessions.push(Session {
+            engine: name.into(),
+            agent: engine.title().into(),
+            copies: engine.copies(),
+            id: past.id,
+            title: past.title,
+            folder,
+            moved_from,
+            last: past.last,
+            person: past.person,
+            running: past.running,
+            blocked,
+        });
     }
     result
 }
 
 /// Reads one of `accounts` from its beginning and says how that ended, unless nobody wants to know any more. The thread
 /// goes into `database`. What its agent looked at is kept, as while one runs.
+#[allow(clippy::too_many_arguments)]
 pub fn read(
     engines: &Engines,
     pictures: &Pictures,
     accounts: &[Account],
     stop: watch::Receiver<bool>,
     id: &Which,
+    folder: Option<&str>,
+    projects: &[PathBuf],
     database: &Path,
     tell: impl Fn(News),
 ) {
-    let (found, mut told) = match begin(engines, accounts, stop, id, database) {
+    let (found, mut told) = match begin(engines, accounts, stop, id, folder, projects, database) {
         Ok(Some(begun)) => begun,
         Ok(None) => return,
         Err(error) => return tell(News::Over(Err(error))),
@@ -124,9 +170,11 @@ fn begin(
     accounts: &[Account],
     stop: watch::Receiver<bool>,
     id: &Which,
+    folder: Option<&str>,
+    projects: &[PathBuf],
     database: &Path,
 ) -> Result<Option<(Found, Peekable<Told>)>, CallError> {
-    let (found, bytes, told) = find(engines, accounts, id)?;
+    let (found, bytes, told) = find(engines, accounts, id, folder, projects)?;
     // A thread takes less than the file that it is made of. The daemon ends when the disk is full.
     let need = bytes.saturating_add(SPARE);
     if free(database).is_some_and(|free| free < need) {
@@ -207,36 +255,83 @@ fn find(
     engines: &Engines,
     accounts: &[Account],
     id: &Which,
+    override_folder: Option<&str>,
+    projects: &[PathBuf],
 ) -> Result<(Found, u64, Telling), CallError> {
     let env: bc_engine::Env = std::env::vars_os().collect();
-    let engine = engines.iter().find(|engine| engine.name() == id.0);
-    let found = engine.and_then(|engine| {
-        engine
-            .tell(&homes(accounts, &**engine), &env, &id.1)
-            .transpose()
-    });
-    let Some(found) = found else {
+    let Some(engine) = engines.iter().find(|engine| engine.name() == id.0) else {
         return Err(CallError {
             code: ErrorCode::NotFound,
             message: "This session is not there any more.".into(),
         });
     };
-    let (past, told) = found.map_err(|why| unreadable(&why))?;
-    let folder = past.folder.unwrap_or_default();
-    let folder = folders::project(&text(&folder)).map_err(|why| CallError {
-        message: match why.code {
-            ErrorCode::Denied => format!("Permission denied: {}", folder.display()),
-            _ => format!("The folder of this session is gone: {}", folder.display()),
-        },
-        ..why
-    })?;
+    let target = match override_folder.filter(|_| engine.relocates()) {
+        Some(path) => {
+            Some(folders::project(path).map_err(|why| folder_error(Path::new(path), why))?)
+        }
+        None => None,
+    };
+    let override_path = target.as_ref().map(|(path, _)| Path::new(path.as_str()));
+    let Some(found) = engine
+        .tell(&homes(accounts, &**engine), &env, &id.1, override_path)
+        .transpose()
+    else {
+        return Err(CallError {
+            code: ErrorCode::NotFound,
+            message: "This session is not there any more.".into(),
+        });
+    };
+    let (past, mut told) = found.map_err(|why| unreadable(&why))?;
+    let folder = match target {
+        Some(target) => target,
+        None => {
+            let orig = past.folder.clone().unwrap_or_default();
+            match folders::project(&text(&orig)) {
+                Ok(folder) => folder,
+                Err(why)
+                    if why.code == ErrorCode::NotFound
+                        && engine.relocates()
+                        && orig.is_absolute() =>
+                {
+                    let far: Vec<_> = mounts()
+                        .into_iter()
+                        .filter(|m| m.far)
+                        .map(|m| m.path)
+                        .collect();
+                    let person = person();
+                    match relocate::resolve_one(&past, projects, person.as_deref(), &far) {
+                        Some(moved) => {
+                            let resolved = folders::project(&text(&moved))
+                                .map_err(|err| folder_error(&moved, err))?;
+                            if let Telling::Agent(ref mut launch, _) = told {
+                                launch.cwd = PathBuf::from(&resolved.0);
+                            }
+                            resolved
+                        }
+                        None => return Err(folder_error(&orig, why)),
+                    }
+                }
+                Err(why) => return Err(folder_error(&orig, why)),
+            }
+        }
+    };
     let found = Found {
-        copies: engine.is_some_and(|e| e.copies()),
+        copies: engine.copies(),
         folder,
         title: past.title,
         homes: past.homes,
     };
     Ok((found, past.bytes, told))
+}
+
+fn folder_error(folder: &Path, why: CallError) -> CallError {
+    CallError {
+        message: match why.code {
+            ErrorCode::Denied => format!("Permission denied: {}", folder.display()),
+            _ => format!("The folder of this session is gone: {}", folder.display()),
+        },
+        ..why
+    }
 }
 
 fn unreadable(why: &io::Error) -> CallError {

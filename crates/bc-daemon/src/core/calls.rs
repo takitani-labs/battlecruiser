@@ -649,8 +649,12 @@ impl Core {
                 Ok(Reply::Done)
             }
             Call::Sessions => return self.sessions(token),
-            Call::Continue { engine, session } => {
-                return self.continue_session(token, (engine, session));
+            Call::Continue {
+                engine,
+                session,
+                folder,
+            } => {
+                return self.continue_session(token, (engine, session), folder);
             }
             Call::AddProject { path } => {
                 self.out.push(Out::Add(token, path));

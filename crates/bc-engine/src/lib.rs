@@ -73,13 +73,20 @@ pub trait Engine: Send + Sync {
         true
     }
 
+    /// Whether a past session can be continued in another folder when its original folder is gone.
+    fn relocates(&self) -> bool {
+        false
+    }
+
     /// One of those from its beginning, as the agent would have told it, and that it goes on somewhere else now. In the end
-    /// nothing runs or is open. Nothing at all if nobody said anything.
+    /// nothing runs or is open. Nothing at all if nobody said anything. `folder` overrides the process directory when the
+    /// session's own folder is gone.
     fn tell(
         &self,
         _homes: &[PathBuf],
         _env: &[(OsString, OsString)],
         _id: &str,
+        _folder: Option<&Path>,
     ) -> io::Result<Option<(Past, Telling)>> {
         Ok(None)
     }
@@ -152,6 +159,12 @@ pub struct Past {
     pub running: bool,
     /// The home directories of the accounts that can go on with it.
     pub homes: Vec<PathBuf>,
+    /// Git commit hash recorded in the session, if the agent keeps one.
+    pub git_commit: Option<String>,
+    /// Git remote origin URL recorded in the session, if the agent keeps one.
+    pub git_origin: Option<String>,
+    /// Path to a session file on disk, used to match referenced files if the folder is gone.
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Default)]

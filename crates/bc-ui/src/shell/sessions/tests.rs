@@ -19,6 +19,7 @@ fn session(i: usize) -> Session {
         id: format!("s{i}"),
         title: format!("Session number {i}"),
         folder: format!("/work/place{}", i % 7),
+        moved_from: None,
         last: 1_000_000 - i as i64,
         person: true,
         running: false,
@@ -57,7 +58,8 @@ fn continues(app: &Fixture, session: &str) -> u64 {
         call,
         Call::Continue {
             engine: "kimi".into(),
-            session
+            session,
+            folder: None,
         }
     );
     id
@@ -324,7 +326,8 @@ fn a_new_connection_reads_the_list_again_but_picks_nothing(cx: &mut TestAppConte
         next_call(&sent).1,
         Call::Continue {
             engine: "kimi".into(),
-            session
+            session,
+            folder: None,
         }
     );
     let sent = reconnect(cx, true);
@@ -526,7 +529,8 @@ fn filters_by_agent_and_lines_up_titles_even_without_a_logo(cx: &mut TestAppCont
         app.call().1,
         Call::Continue {
             engine: "antigravity".into(),
-            session: "s0".into()
+            session: "s0".into(),
+            folder: None,
         }
     );
 }
@@ -594,5 +598,52 @@ fn the_list_closes_but_the_picked_session_still_arrives(cx: &mut TestAppContext)
     assert!(
         app.store
             .read_with(cx, |s, _| s.thread(ThreadId(9)).is_some())
+    );
+}
+
+#[gpui::test]
+fn a_moved_session_matches_both_folders_and_continues_in_the_new_one(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let (view, id) = open(&app, cx);
+    let moved = Session {
+        engine: "codex".into(),
+        agent: "Codex".into(),
+        folder: "/work/repos/exato/lexradar".into(),
+        moved_from: Some("/work/repos/exato/datajud".into()),
+        title: "Desenhe um site incrível".into(),
+        ..session(1)
+    };
+    let moved_elsewhere = Session {
+        engine: "codex".into(),
+        agent: "Codex".into(),
+        folder: "/work/repos/exato/lexradar".into(),
+        moved_from: Some("/work/old/datajud".into()),
+        title: "Another".into(),
+        ..session(2)
+    };
+    app.reply(id, listed(vec![moved.clone(), moved_elsewhere.clone()]), cx);
+    assert_eq!(
+        continuation(&moved, &short_path(&moved.folder)),
+        "continues a copy with Codex in /work/repos/exato/lexradar (was datajud)"
+    );
+    assert_eq!(
+        continuation(&moved_elsewhere, &short_path(&moved_elsewhere.folder)),
+        "continues a copy with Codex in /work/repos/exato/lexradar (was /work/old/datajud)"
+    );
+    assert!(cx.debug_bounds("moved").is_some());
+    // Filtering by the old folder name finds the session.
+    key(cx, "d a t a j u d");
+    assert_eq!(view.read_with(cx, |s, _| s.lines.len()), 2);
+    // Filtering by the new folder name also finds it.
+    key(cx, "ctrl-a l e x r a d a r");
+    assert_eq!(view.read_with(cx, |s, _| s.lines.len()), 2);
+    key(cx, "enter");
+    assert_eq!(
+        app.call().1,
+        Call::Continue {
+            engine: "codex".into(),
+            session: "s1".into(),
+            folder: Some("/work/repos/exato/lexradar".into()),
+        }
     );
 }

@@ -167,7 +167,7 @@ fn the_home_where_it_went_on_last_tells_it() {
         ("OPENAI_API_KEY".into(), "another account".into()),
     ];
     let told_by = |homes: &[PathBuf], id: &str| {
-        let (past, telling) = Codex.tell(homes, &env, id).unwrap()?;
+        let (past, telling) = Codex.tell(homes, &env, id, None).unwrap()?;
         let Telling::Agent(launch, _) = telling else {
             panic!()
         };
@@ -198,7 +198,63 @@ fn one_in_the_archive_says_how_it_comes_back() {
     let homes = slice::from_ref(&home);
     assert_eq!(list(homes).sessions.len(), 2);
     let env = [("HOME".into(), person.path().into())];
-    let error = Codex.tell(homes, &env, PARTS).err().unwrap().to_string();
+    let error = Codex
+        .tell(homes, &env, PARTS, None)
+        .err()
+        .unwrap()
+        .to_string();
     let command = format!("CODEX_HOME=~/.codex-profiles/work codex unarchive {PARTS}");
     assert!(error.ends_with(&command), "{error}");
+}
+
+#[test]
+fn git_metadata_and_relocated_cwd_are_supported() {
+    let person = tempdir().unwrap();
+    let home = sample(person.path(), "work");
+    let sha = "edda6fccf8369a80aa30701558c640bd4cba2584";
+    let origin = "https://github.com/exatodigital-legacy/datajud.git";
+    let text = read("whole.jsonl").replace(
+        r#""cwd":"/home/me/demo""#,
+        &format!(
+            r#""cwd":"/home/me/demo","git":{{"commit_hash":"{sha}","repository_url":"{origin}"}}"#
+        ),
+    );
+    put(&file(&home, WHOLE), &text);
+    let idx = index(&home);
+    idx.execute(
+        "UPDATE threads SET git_sha=?1, git_origin_url=?2 WHERE id=?3",
+        [sha, origin, PARTS],
+    )
+    .unwrap();
+    // Remove WHOLE from the index so it exercises the rollout session_meta fallback path.
+    idx.execute("DELETE FROM threads WHERE id=?1", [WHOLE])
+        .unwrap();
+    drop(idx);
+
+    let listed = list(slice::from_ref(&home)).sessions;
+    for id in [PARTS, WHOLE] {
+        let s = listed.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(s.git_commit.as_deref(), Some(sha));
+        assert_eq!(s.git_origin.as_deref(), Some(origin));
+        assert!(s.file.as_ref().is_some_and(|p| p.is_file()));
+    }
+
+    let moved = person.path().join("lexradar");
+    fs::create_dir(&moved).unwrap();
+    let env = [
+        ("HOME".into(), person.path().into()),
+        (
+            "BATTLECRUISER_CODEX".into(),
+            std::env::current_exe().unwrap().into(),
+        ),
+    ];
+    let (_, Telling::Agent(launch, _)) = Codex
+        .tell(slice::from_ref(&home), &env, PARTS, Some(&moved))
+        .unwrap()
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(launch.cwd, moved);
+    assert!(Codex.relocates());
 }

@@ -159,7 +159,7 @@ fn of_two_files_with_one_id_the_newest_is_the_session() {
         let list = person.list();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].title, folders[newest]);
-        let told = Claude.tell(&person.homes(), &[], &id(1)).unwrap();
+        let told = Claude.tell(&person.homes(), &[], &id(1), None).unwrap();
         assert_eq!(told.unwrap().0, list[0]);
     }
 }
@@ -176,7 +176,7 @@ fn only_the_homes_that_were_named_are_read() {
     };
     assert_eq!(ids(&work), [(id(1), work.to_vec())]);
     assert_eq!(ids(&[]), []);
-    let tell = |n| Claude.tell(&work, &[], &id(n)).unwrap();
+    let tell = |n| Claude.tell(&work, &[], &id(n), None).unwrap();
     assert!(tell(1).is_some() && tell(2).is_none());
 }
 
@@ -367,7 +367,7 @@ fn a_session_is_found_by_its_id_and_nothing_else_is() {
     let person = Person::new();
     person.write(DEMO, 1, &talk().bytes());
     person.write(".claude/projects", 2, &talk().bytes());
-    let tell = |id: &str| Claude.tell(&person.homes(), &[], id).unwrap();
+    let tell = |id: &str| Claude.tell(&person.homes(), &[], id, None).unwrap();
     let (past, told) = tell(&id(1)).unwrap();
     assert_eq!(past, person.list()[0]);
     let bc_engine::Telling::File(told) = told else {

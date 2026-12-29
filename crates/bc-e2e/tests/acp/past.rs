@@ -85,6 +85,7 @@ fn pick(name: &str, id: &str) -> Call {
     Call::Continue {
         engine: name.into(),
         session: id.into(),
+        folder: None,
     }
 }
 

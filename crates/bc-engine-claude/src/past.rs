@@ -9,7 +9,7 @@ mod words;
 use bc_engine::{Event, frame, rows::Paths};
 use bc_proto::Millis;
 use chain::{Chain, Line};
-pub(crate) use list::{find, list, open, whole};
+pub(crate) use list::{find, list, open, relocated_file, whole};
 pub(crate) use outside::Transcript;
 use replay::Replay;
 use serde_json::Value;

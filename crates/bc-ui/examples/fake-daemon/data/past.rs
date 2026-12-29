@@ -73,6 +73,7 @@ impl Past {
                 id: uuid(i),
                 title,
                 folder: format!("{home}/work/repos/{folder}"),
+                moved_from: (i == 9).then(|| format!("{home}/work/repos/studio/relay-old")),
                 last: now() - (i * i) as Millis * 11 * MINUTE,
                 person: i < known.len() || i % 5 < 3,
                 running: matches!(i, 0 | 11 | 16),

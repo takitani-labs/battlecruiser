@@ -43,15 +43,26 @@ struct About {
     /// Empty in old files.
     origin: String,
     subagent: bool,
+    git_commit: Option<String>,
+    git_origin: Option<String>,
 }
 
 impl About {
-    fn new(folder: String, source: String, kind: &str, origin: String) -> Self {
+    fn new(
+        folder: String,
+        source: String,
+        kind: &str,
+        origin: String,
+        git_commit: Option<String>,
+        git_origin: Option<String>,
+    ) -> Self {
         Self {
             subagent: kind == "subagent" || source.starts_with(r#"{"subagent""#),
             folder,
             source,
             origin,
+            git_commit: git_commit.filter(|s| !s.trim().is_empty()),
+            git_origin: git_origin.filter(|s| !s.trim().is_empty()),
         }
     }
 
@@ -62,11 +73,14 @@ impl About {
             .as_str()
             .map_or_else(|| source.to_string(), Into::into);
         let of = |field| string(head, field);
+        let git = &head["git"];
         Self::new(
             of("cwd").into(),
             source,
             of("thread_source"),
             of("originator").into(),
+            nonempty(&git["commit_hash"]).map(str::to_owned),
+            nonempty(&git["repository_url"]).map(str::to_owned),
         )
     }
 }
@@ -177,14 +191,16 @@ fn index(home: &Path, list: &mut Listing) -> HashMap<String, Known> {
 fn rows(path: &Path) -> io::Result<Vec<(String, Known)>> {
     const ALL: &str =
         "SELECT id, substr(coalesce(nullif(trim(name), ''), preview), 1, 1000), cwd, source,
-        coalesce(thread_source, ''), originator, updated_at_ms FROM threads";
+        coalesce(thread_source, ''), originator, updated_at_ms, git_sha, git_origin_url FROM threads";
     let known = |row: &Row<'_>| {
         let title: String = row.get(1)?;
         let (folder, source): (_, String) = (row.get(2)?, row.get(3)?);
         let (kind, origin): (String, Option<String>) = (row.get(4)?, row.get(5)?);
+        let (git_commit, git_origin): (Option<String>, Option<String>) = (row.get(7)?, row.get(8)?);
         let known = Known {
             title: Some(title).filter(|title| !title.trim().is_empty()),
-            about: origin.map(|origin| About::new(folder, source, &kind, origin)),
+            about: origin
+                .map(|origin| About::new(folder, source, &kind, origin, git_commit, git_origin)),
             last: row.get(6)?,
         };
         Ok((row.get(0)?, known))
@@ -246,6 +262,9 @@ impl Rollout {
             person: about.source != "exec" && about.origin != PLUGIN,
             running: false,
             homes: vec![self.home.clone()],
+            git_commit: about.git_commit.clone(),
+            git_origin: about.git_origin.clone(),
+            file: Some(self.path.clone()),
         };
         Ok(Some(Session {
             past,

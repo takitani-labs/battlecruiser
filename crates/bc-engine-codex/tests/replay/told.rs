@@ -14,7 +14,7 @@ fn teller(id: &str) -> Box<dyn Teller> {
     let home = store::sample(person.path(), "personal");
     let program = std::env::current_exe().unwrap().into();
     let env = [("BATTLECRUISER_CODEX".into(), program)];
-    let (_, telling) = Codex.tell(&[home], &env, id).unwrap().unwrap();
+    let (_, telling) = Codex.tell(&[home], &env, id, None).unwrap().unwrap();
     let Telling::Agent(_, teller) = telling else {
         panic!()
     };

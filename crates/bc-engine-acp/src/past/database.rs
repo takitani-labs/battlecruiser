@@ -103,6 +103,9 @@ impl Store {
             person: true,
             running: false,
             homes: vec![],
+            git_commit: None,
+            git_origin: None,
+            file: None,
         };
         match self {
             Self::Antigravity => {

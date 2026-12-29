@@ -28,6 +28,8 @@ pub(crate) struct History {
 pub(crate) struct Agent {
     /// How to copy a session before the first prompt.
     pub copy: CopySession,
+    /// Whether a past session can be continued in another folder when its original folder is gone.
+    pub relocates: bool,
     /// What else to listen for during `session/load`.
     pub history: Option<History>,
     /// How the messages begin that it writes in the name of the person.
@@ -129,6 +131,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "kimi",
         copy: CopySession::Fork,
+        relocates: false,
         history: None,
         own_words: &[],
         store: Store::Kimi,
@@ -174,6 +177,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "grok",
         copy: CopySession::Grok,
+        relocates: true,
         history: Some(History {
             method: "_x.ai/session/update",
             end: "turn_completed",
@@ -229,6 +233,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "antigravity",
         copy: CopySession::Fork,
+        relocates: false,
         history: None,
         own_words: &[],
         store: Store::Antigravity,
@@ -286,6 +291,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "gemini",
         copy: CopySession::Never,
+        relocates: false,
         history: None,
         own_words: GEMINI_OWN,
         store: Store::Gemini,
@@ -338,6 +344,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "opencode",
         copy: CopySession::Fork,
+        relocates: false,
         history: None,
         own_words: &[],
         store: Store::OpenCode,
@@ -395,6 +402,7 @@ pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "muse",
         copy: CopySession::Never,
+        relocates: false,
         history: None,
         own_words: &[],
         store: Store::Muse,

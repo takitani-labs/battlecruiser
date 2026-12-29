@@ -40,7 +40,10 @@ impl Found {
             titles: all.iter().map(|s| fold(&s.title)).collect(),
             places: all
                 .iter()
-                .map(|s| fold(&format!("{} {}", short_path(&s.folder), s.agent)))
+                .map(|s| {
+                    let from = s.moved_from.as_deref().map(short_path).unwrap_or_default();
+                    fold(&format!("{} {} {}", short_path(&s.folder), from, s.agent))
+                })
                 .collect(),
             all,
         }
@@ -272,14 +275,21 @@ impl Sessions {
     fn pick(&mut self, cx: &mut Context<Self>) {
         let ready = self.picked.is_none() && matches!(self.read, Read::Ready);
         let session = self.session(self.cursor).filter(|s| s.blocked.is_none());
-        let Some((engine, session)) = session
-            .filter(|_| ready)
-            .map(|s| (s.engine.clone(), s.id.clone()))
-        else {
+        let Some((engine, session, folder)) = session.filter(|_| ready).map(|s| {
+            (
+                s.engine.clone(),
+                s.id.clone(),
+                s.moved_from.is_some().then(|| s.folder.clone()),
+            )
+        }) else {
             return;
         };
         let reply = (self.store).update(cx, |store, _| {
-            store.call(Call::Continue { engine, session })
+            store.call(Call::Continue {
+                engine,
+                session,
+                folder,
+            })
         });
         self.error = None;
         self.picked = Some(cx.spawn(async move |this, cx| {
@@ -412,6 +422,7 @@ impl Sessions {
             Some(Blocked::NoFolder) => "folder is gone",
             Some(Blocked::NoAccount) => "no account can open it",
             None if session.running => "running now",
+            None if session.moved_from.is_some() => "moved",
             None => "",
         };
         let title = match session.title.as_str() {
@@ -475,7 +486,19 @@ fn continuation(session: &Session, folder: &str) -> String {
     } else {
         "the session itself"
     };
-    format!("continues {what} with {} in {folder}", session.agent)
+    match session.moved_from.as_deref() {
+        Some(old) => {
+            let was = match (session.folder.rsplit_once('/'), old.rsplit_once('/')) {
+                (Some((a, _)), Some((b, name))) if a == b && !name.is_empty() => name.into(),
+                _ => short_path(old),
+            };
+            format!(
+                "continues {what} with {} in {folder} (was {was})",
+                session.agent
+            )
+        }
+        None => format!("continues {what} with {} in {folder}", session.agent),
+    }
 }
 
 pub(super) fn failure(error: CallFailed) -> String {

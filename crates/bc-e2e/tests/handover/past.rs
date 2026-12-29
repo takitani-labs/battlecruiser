@@ -20,6 +20,7 @@ fn reloaded(program: &Path) -> Option<(Home, ThreadId)> {
     w.request(Call::Continue {
         engine: "claude".into(),
         session: ID.into(),
+        folder: None,
     });
     until(WAIT, || {
         matches!(other.message(), ServerMsg::Project(_)).then_some(())

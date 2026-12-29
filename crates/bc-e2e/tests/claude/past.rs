@@ -43,6 +43,7 @@ pub fn continues(w: &mut Window, id: &str) -> ThreadId {
     let Reply::Thread(thread) = w.call(Call::Continue {
         engine: "claude".into(),
         session,
+        folder: None,
     }) else {
         panic!()
     };
@@ -242,6 +243,7 @@ fn a_session_that_cannot_be_continued_says_why() {
             .result(Call::Continue {
                 engine: "claude".into(),
                 session,
+                folder: None,
             })
             .unwrap_err();
         assert_eq!((error.code, error.message), (ErrorCode::NotFound, why));
@@ -319,6 +321,7 @@ fn a_daemon_that_is_killed_while_it_reads_leaves_no_half_thread() {
     let session = || Call::Continue {
         engine: "claude".into(),
         session: ID.into(),
+        folder: None,
     };
     let killed = || {
         let mut home = accounts("tools", "tools");

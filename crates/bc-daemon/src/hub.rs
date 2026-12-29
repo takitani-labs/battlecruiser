@@ -485,16 +485,16 @@ impl Hub {
                     let _ = tx.send(Input::Answer(token, reply).into()).await;
                 });
             }
-            Out::Sessions(token, accounts, taken, unused) => {
+            Out::Sessions(token, accounts, taken, unused, projects) => {
                 let engines = self.engines.clone();
                 let scratch = self.scratch.clone();
                 self.answer(token, move || {
                     Ok(Reply::Sessions(sessions::list(
-                        &engines, &accounts, &taken, &unused, &scratch,
+                        &engines, &accounts, &taken, &unused, &projects, &scratch,
                     )))
                 })
             }
-            Out::Continue(id, accounts) => {
+            Out::Continue(id, accounts, folder, projects) => {
                 let (engines, tx) = (self.engines.clone(), self.tx.clone());
                 let pictures = self.pictures.clone();
                 let database = self.database.clone();
@@ -507,7 +507,15 @@ impl Hub {
                             let _ = hub.blocking_send(Input::Past(session.clone(), news).into());
                         };
                         sessions::read(
-                            &engines, &pictures, &accounts, stop, &session, &database, tell,
+                            &engines,
+                            &pictures,
+                            &accounts,
+                            stop,
+                            &session,
+                            folder.as_deref(),
+                            &projects,
+                            &database,
+                            tell,
                         )
                     });
                     // What an engine makes of a file can panic.

@@ -78,11 +78,16 @@ impl Engine for Codex {
         Some(past::list_all(homes))
     }
 
+    fn relocates(&self) -> bool {
+        true
+    }
+
     fn tell(
         &self,
         homes: &[PathBuf],
         env: &[(OsString, OsString)],
         id: &str,
+        folder: Option<&Path>,
     ) -> io::Result<Option<(Past, Telling)>> {
         let Some(past::Session { past, path, .. }) = past::find(homes, id)? else {
             return Ok(None);
@@ -99,13 +104,19 @@ impl Engine for Codex {
             let why = format!("It is in the archive of Codex. This command brings it back: {back}");
             return Err(io::Error::other(why));
         }
-        let cwd = past.folder.clone().unwrap_or_default();
-        let (launch, paths, login) = launch(home, cwd, env.to_vec()).map_err(|error| {
+        let old_cwd = past.folder.clone().unwrap_or_default();
+        let run_cwd = folder
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| old_cwd.clone());
+        let (launch, mut paths, login) = launch(home, run_cwd, env.to_vec()).map_err(|error| {
             io::Error::other(match error {
                 Failure::NoProgram { path } => format!("There is nothing to run at {path}."),
                 _ => "Codex could not start.".into(),
             })
         })?;
+        if !old_cwd.as_os_str().is_empty() {
+            paths.cwd = old_cwd;
+        }
         let turns = Turns::new(paths, login, past.id.clone());
         Ok(Some((past, Telling::Agent(launch, Box::new(turns)))))
     }

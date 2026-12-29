@@ -313,7 +313,13 @@ pub enum Call {
     Sessions,
     /// `Thread`, once all of the conversation is in it. While the thread holds the original session,
     /// the same call gets the same thread. The first message makes a copy if `Session::copies`.
-    Continue { engine: String, session: String },
+    /// When the original folder is gone and the agent can continue elsewhere, `folder` names where it moved.
+    Continue {
+        engine: String,
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
+    },
 
     /// About the shell of a thread. `terminal::Call` names the replies.
     Terminal {

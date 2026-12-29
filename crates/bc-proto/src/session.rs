@@ -24,8 +24,11 @@ pub struct Session {
     pub id: String,
     /// Empty if nothing in it can be one.
     pub title: String,
-    /// Where the agent worked.
+    /// Where the agent worked, or where that folder was found when it moved.
     pub folder: String,
+    /// Where the session originally ran, when that folder is gone and it was found in `folder`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
     /// When it was last written to.
     pub last: Millis,
     /// Somebody wrote in it, and not only a program.

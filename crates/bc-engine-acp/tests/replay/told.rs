@@ -22,7 +22,7 @@ fn open(name: &str, id: &str) -> Box<dyn Teller> {
         ),
     ];
     let (past, telling) = store::engine(name)
-        .tell(&[home], &env, id)
+        .tell(&[home], &env, id, None)
         .unwrap()
         .unwrap();
     assert!(past.folder.is_some());

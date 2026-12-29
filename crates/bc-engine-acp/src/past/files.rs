@@ -133,6 +133,9 @@ fn gemini(path: &Path, root: &str, only: Option<&str>) -> io::Result<Option<Past
         person: true,
         running: false,
         homes: vec![],
+        git_commit: None,
+        git_origin: None,
+        file: Some(path.to_path_buf()),
     }))
 }
 
@@ -194,6 +197,9 @@ fn kimi(folder: &Path, state: &Value, _: Option<&str>) -> io::Result<Option<Past
         person,
         running: false,
         homes: vec![],
+        git_commit: None,
+        git_origin: None,
+        file: Some(file),
     }))
 }
 
@@ -238,5 +244,8 @@ fn grok(folder: &Path, state: &Value, only: Option<&str>) -> io::Result<Option<P
         person: kind != "headless",
         running: false,
         homes: vec![],
+        git_commit: None,
+        git_origin: None,
+        file: Some(file),
     }))
 }

@@ -104,17 +104,26 @@ impl Engine for Claude {
         Some(past::list(homes))
     }
 
+    fn relocates(&self) -> bool {
+        true
+    }
+
     fn tell(
         &self,
         homes: &[PathBuf],
         env: &[(OsString, OsString)],
         id: &str,
+        folder: Option<&Path>,
     ) -> io::Result<Option<(Past, Telling)>> {
         let Some((path, past)) = past::find(homes, id) else {
             return Ok(None);
         };
         let paths = Paths {
-            cwd: past.folder.clone().unwrap_or_default(),
+            cwd: past
+                .folder
+                .clone()
+                .or_else(|| folder.map(Path::to_path_buf))
+                .unwrap_or_default(),
             person: var(env, "HOME").map(PathBuf::from),
         };
         Ok(Some((
@@ -213,11 +222,11 @@ impl Engine for Claude {
                 .copy_of
                 .filter(|source| *source == id || !past::whole(&spec.home, &id, source));
             let copy = source.is_some();
-            args.extend([
-                "--resume".into(),
-                source.unwrap_or(id).into(),
-                "--allow-account-switch".into(),
-            ]);
+            let target = source.unwrap_or(id);
+            let resume = past::relocated_file(&spec.home, &spec.cwd, &target)
+                .map(PathBuf::into_os_string)
+                .unwrap_or_else(|| target.into());
+            args.extend(["--resume".into(), resume, "--allow-account-switch".into()]);
             if copy {
                 args.push("--fork-session".into());
             }
