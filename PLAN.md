@@ -56,6 +56,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 18 | Two independent layout choices for threads, stacks by project in the sidebar and tabs above the conversation, with pictures on first use and in Settings | I can keep a project's threads together, fold the ones I am not looking at and return to the last thread I read in each project |
 | 19 | A conversation width in Settings: Standard, Wide or Full | On a wide screen I can read and write across all the room beside the sidebar |
 | 20 | The text font, the code font and the text size in Settings | I can read and write in the fonts and the size that suit me |
+| 21 | My messages as bubbles or across the full width, in Settings | I can read what I wrote from the left edge, like the rest of the conversation |
 
 ## Rules for every milestone
 

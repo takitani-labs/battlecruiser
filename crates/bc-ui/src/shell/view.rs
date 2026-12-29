@@ -3,7 +3,7 @@
 use super::*;
 use crate::panel::TABS;
 use crate::system;
-use crate::theme::{self, Fonts, Width};
+use crate::theme::{self, Fonts, Messages, Width};
 use gpui::{Bounds, WindowBounds, point, size};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +18,7 @@ pub(super) struct Layout {
     pub grouped: bool,
     pub tabs: bool,
     pub width: Width,
+    pub messages: Messages,
     pub fonts: Fonts,
     pub folded: BTreeSet<ProjectId>,
     pub last: BTreeMap<ProjectId, ThreadId>,
@@ -112,6 +113,7 @@ impl Shell {
     ) {
         self.hidden = view.no_sidebar;
         cx.set_global(view.layout.width);
+        cx.set_global(view.layout.messages);
         theme::set_fonts(&view.layout.fonts, cx);
         self.threads
             .update(cx, |list, _| list.layout = view.layout.clone());

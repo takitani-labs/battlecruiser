@@ -26,7 +26,7 @@ use crate::format::now;
 use crate::keys::{self, context};
 use crate::previews::{Previews, View};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
-use crate::theme::{LOW, Themed as _, column, fonts_version};
+use crate::theme::{LOW, Messages, Themed as _, column, fonts_version};
 use crate::widgets::{self, Focusable as _, Type as _};
 use bc_proto::{AccountId, Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
 use gpui::{
@@ -60,7 +60,7 @@ pub struct Transcript {
     rows: Vec<Row>,
     model: Model,
     list: ListState,
-    metrics: Option<(f32, f32, usize)>,
+    metrics: Option<(f32, f32, usize, Messages)>,
     following: bool,
     cursor: Option<Key>,
     /// The line that a person has just opened, until the start of what it holds is in sight.
@@ -509,7 +509,12 @@ impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.previews
             .update(cx, |cache, cx| cache.begin(View::Transcript, window, cx));
-        let metrics = (window.scale_factor(), column(cx), fonts_version());
+        let metrics = (
+            window.scale_factor(),
+            column(cx),
+            fonts_version(),
+            Messages::now(cx),
+        );
         if self
             .metrics
             .replace(metrics)

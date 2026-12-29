@@ -106,7 +106,7 @@ After you first choose accounts, the window shows a picture of each layout optio
 
 **Tabs** shows the current project's threads above the conversation in the order you started them. Scroll with the wheel and use + to start another thread there. With grouping off, the sidebar lists projects. Picking one returns to its last thread, or the first open one if that thread closed.
 
-**Conversation width**, also in Layout, sets how wide the messages and the composer can get: Standard (760 pixels), Wide (1100) or Full, which uses all the room beside the sidebar.
+**Conversation width**, also in Layout, sets how wide the messages and the composer can get: Standard (760 pixels), Wide (1100) or Full, which uses all the room beside the sidebar. **Your messages** below it shows them as bubbles on the right or across the full width of the conversation, with the text on the left.
 
 **Text font**, **Code font** and **Text size** are in Layout too. The text font is for the whole window. The code font has to be monospaced and is also the one of the terminal. The size, from 11 to 22 pixels, changes the conversation, the composer, code, changes and the terminal. The sidebar and the buttons keep their size.
 
