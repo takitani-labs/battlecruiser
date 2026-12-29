@@ -2,6 +2,7 @@
 
 mod blocks;
 mod calls;
+mod commands;
 mod control;
 mod launch;
 mod past;

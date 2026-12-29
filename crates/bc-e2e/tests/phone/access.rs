@@ -477,6 +477,13 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::RemoveWorktree { thread }, false),
         (Call::CloseThread { thread, stop: true }, false),
         (Call::ReopenThread { thread }, false),
+        (
+            Call::Commands {
+                account: AccountId(1),
+                place: Place::NewIn(project),
+            },
+            false,
+        ),
         (Call::InRepository { project }, false),
         (
             Call::StartInWorktree {

@@ -52,6 +52,7 @@ impl Run {
             turn,
             begun: false,
             process: Process::None,
+            commands: None,
             history: None,
             send_after_reload: false,
             retire_when_idle: false,
@@ -453,6 +454,9 @@ impl Run {
             self.activity(Activity::Working);
         }
         match event {
+            Event::Commands(list) => {
+                self.commands = Some((self.row.config.account, list));
+            }
             Event::Models(mut models) => {
                 if let Some(mut account) = db::account(&c.db, self.row.config.account)? {
                     for known in account.models.iter().filter(|m| !m.efforts_later) {

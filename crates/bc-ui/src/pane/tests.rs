@@ -27,6 +27,7 @@ mod pictures;
 mod replies;
 mod sending;
 mod settings;
+mod slash;
 mod stopping;
 mod translation;
 mod two_windows;

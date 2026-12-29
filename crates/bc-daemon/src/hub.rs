@@ -12,7 +12,8 @@ use crate::terminal::{Left, Terminals};
 use crate::translation;
 use crate::worktree::Git;
 use crate::{
-    agent, db, files, folders, handover, phone, recent, releases, sessions, sign_in, socket,
+    agent, commands, db, files, folders, handover, phone, recent, releases, sessions, sign_in,
+    socket,
 };
 use anyhow::Result;
 use bc_engine::{Engine, Env};
@@ -424,6 +425,13 @@ impl Hub {
                 let found = person().map(|person| recent::recent(&person, &homes));
                 Ok(Reply::Recent(found.unwrap_or_default()))
             }),
+            Out::Commands(token, account, folder) => {
+                let (engines, tx) = (self.engines.clone(), self.tx.clone());
+                self.rt.spawn(async move {
+                    let answer = commands::run(engines, account, folder).await;
+                    let _ = tx.send(Input::Answer(token, answer).into()).await;
+                });
+            }
             Out::SignIn(token, account) => {
                 let id = account.id;
                 let before = self.sign_ins.remove(&id);

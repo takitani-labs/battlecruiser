@@ -300,3 +300,21 @@ fn a_codex_that_dies_leaves_plain_words() {
     assert!(error.contains("ERROR codex_core") && !error.contains('\u{1b}'));
     home.stop(true);
 }
+
+#[test]
+fn commands_list_skills_in_the_project_without_starting_a_turn() {
+    let (mut home, mut w) = launch("../told/skills");
+    let place = Place::NewIn(w.project(&home));
+    let Reply::Commands(commands) = w.call(Call::Commands {
+        account: AccountId(1),
+        place,
+    }) else {
+        panic!()
+    };
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].name, "$lint");
+    let requests = told(&home, PERSONAL, "skills/list");
+    assert_eq!(requests[0]["cwds"], json!([home.path("project")]));
+    assert!(told(&home, PERSONAL, "turn/start").is_empty());
+    home.stop(true);
+}

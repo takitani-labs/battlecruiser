@@ -4,6 +4,7 @@ mod agents;
 mod asks;
 mod changes;
 mod command;
+mod commands;
 mod failure;
 mod items;
 mod launch;

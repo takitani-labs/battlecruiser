@@ -215,8 +215,13 @@ fn a_question_or_a_failure_can_begin_what_the_agent_does_by_itself() {
 fn a_turn_of_its_own_begins_with_something_to_show() {
     for agent in EVERY {
         let mut talk = Talk::rested(agent);
-        for quiet in [
+        let menu = talk.update(
             json!({"sessionUpdate":"available_commands_update","availableCommands":[{"name":"x"}]}),
+        );
+        assert!(
+            matches!(&menu[..], [Event::Commands(list)] if list.len() == 1 && list[0].name == "/x")
+        );
+        for quiet in [
             json!({"sessionUpdate":"current_mode_update","currentModeId":"x"}),
             json!({"sessionUpdate":"plan","entries":[]}),
             json!({"sessionUpdate":"tool_call","title":"x"}),

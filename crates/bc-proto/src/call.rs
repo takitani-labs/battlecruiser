@@ -189,6 +189,8 @@ pub enum Call {
     /// something would be lost: the message says what. If some of it can't be deleted, the message says where that is
     /// left, and the worktree is removed all the same.
     RemoveWorktree { thread: ThreadId },
+    /// `Commands`: what a message there can begin with after a `/`, for this account. Not for a phone.
+    Commands { account: AccountId, place: Place },
     /// `InRepository`: whether a thread of this project can start in a worktree.
     InRepository { project: ProjectId },
     /// `Done`. Whether new threads of this project start in a worktree. Without a project it is for every one that has no
@@ -344,6 +346,8 @@ pub enum Reply {
     Older(Page),
     Body(String),
     Thread(ThreadId),
+    /// The one that the person is most likely to want first. Empty if the agent cannot say.
+    Commands(Vec<SlashCommand>),
     InRepository(bool),
     Worktrees(Option<Vec<Tree>>),
     Changes(Option<Changes>),

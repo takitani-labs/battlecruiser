@@ -132,6 +132,8 @@ pub enum Out {
     List(Token, String),
     Recent(Token, Homes),
     SignIn(Token, Account),
+    /// In this folder.
+    Commands(Token, Account, String),
     Browser(Token, Wish),
     Dictate(Token, dictation::Wish),
     /// Dictation whose spoken text is then translated. When that fails, `Reply::Heard` has it as it was said.
@@ -265,6 +267,8 @@ struct Run {
     turn: Option<Turn>,
     begun: bool,
     process: Process,
+    /// The current session's advertised commands, if it sent any.
+    commands: Option<(AccountId, Vec<SlashCommand>)>,
     /// Until a message carrying these words is read, only the first waiting message goes out.
     history: Option<String>,
     send_after_reload: bool,

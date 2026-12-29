@@ -767,6 +767,7 @@ impl World {
                 Ok(Reply::Done)
             }
             Call::ListFolder { path } => list(&path, self.folders),
+            Call::Commands { .. } => Ok(Reply::Commands(commands())),
             Call::InRepository { project } => Ok(changes::in_repository(project)),
             Call::StartInWorktree {
                 project: None,
@@ -1350,6 +1351,38 @@ fn error(code: ErrorCode, message: &str) -> CallError {
         code,
         message: message.into(),
     }
+}
+
+fn commands() -> Vec<SlashCommand> {
+    let command = |name: &str, description: &str| SlashCommand {
+        name: format!("/{name}"),
+        description: description.into(),
+        aliases: vec![],
+    };
+    let named = [
+        (
+            "review-pr",
+            "Review a pull request and write down what to change",
+        ),
+        (
+            "code-review",
+            "Review the current diff for bugs, broken rules and code that can be simpler, at the effort you name",
+        ),
+        (
+            "team-tools:release-notes",
+            "Write the release notes from the merged pull requests",
+        ),
+        (
+            "compact",
+            "Free up context by summarizing the conversation so far",
+        ),
+    ];
+    let many = (1..=2000).map(|n| command(&format!("skill-{n}"), "One of very many"));
+    named
+        .map(|(name, does)| command(name, does))
+        .into_iter()
+        .chain(many)
+        .collect()
 }
 
 #[cfg(test)]

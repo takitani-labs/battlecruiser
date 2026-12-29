@@ -72,6 +72,7 @@ impl Core {
             | Call::CloseThread { .. }
             | Call::ReopenThread { .. }
             | Call::RemoveWorktree { .. }
+            | Call::Commands { .. }
             | Call::InRepository { .. }
             | Call::StartInWorktree { .. }
             | Call::Worktrees { .. }
