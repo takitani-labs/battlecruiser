@@ -56,6 +56,60 @@ impl Pane {
         self.tiles_changed(place, window, cx);
     }
 
+    pub fn discard_new(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(place @ Place::NewIn(_)) = self.place() else {
+            return false;
+        };
+        if self.current().is_some_and(|local| local.draft.locked()) {
+            return false;
+        }
+        if self.dictates_here() {
+            self.drop_dictation(cx);
+        }
+        if self.translates_here() {
+            self.translation = None;
+        }
+        self.debounce = None;
+        self.clear = Default::default();
+        if let Some(local) = self.local.get_mut(&place) {
+            let recalled = local.is_recalled();
+            let own_kept = local.history.as_ref().is_some_and(|h| h.own_kept());
+            let own = local.leave_history();
+            let capture = if recalled {
+                (!own_kept).then(|| Capture {
+                    prompt: own,
+                    ..Default::default()
+                })
+            } else {
+                Some(local.draft.capture())
+            };
+            let had_work = !local.draft.is_empty()
+                || local.draft.worktree.is_some()
+                || local.draft.has_stored();
+            local.chosen = None;
+            local.kept = None;
+            local.fallback = None;
+            local.removal_error = None;
+            local.translated = None;
+            local.draft.worktree = None;
+            local.draft.error = None;
+            local.draft.missing = None;
+            local.draft.note = None;
+            if had_work {
+                local.draft.put(&bc_proto::Prompt::default());
+            }
+            if let Some(capture) = capture {
+                self.keep_unsent(place, capture, cx);
+            }
+            if had_work {
+                self.forget_text(self.field.clone(), window, cx);
+                self.forget_refusal();
+                self.sync_draft(place, cx);
+            }
+        }
+        true
+    }
+
     pub(super) fn cleared_news(&mut self, news: &Unsent, cx: &mut Context<Self>) {
         if let Some(history) = self
             .local

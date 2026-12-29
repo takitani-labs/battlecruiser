@@ -72,6 +72,8 @@ pub struct Shell {
     strip: strip::Strip,
     /// What to show before anybody chose something.
     first: Option<Showing>,
+    /// Thread shown before opening a new-thread composer.
+    before_new: Option<ThreadId>,
     saved: Option<Saved>,
     reload: Reload,
     _subscriptions: Vec<Subscription>,
@@ -128,6 +130,7 @@ impl Shell {
                 }
                 PaneEvent::Saved => this.all_saved(window, cx),
                 PaneEvent::Started(id) => {
+                    this.before_new = None;
                     this.threads.update(cx, |list, cx| {
                         list.select(Some(Showing::Thread(*id)), false, cx)
                     });
@@ -196,6 +199,7 @@ impl Shell {
             bars: Bars::new(cx),
             strip: strip::Strip::default(),
             first: None,
+            before_new: None,
             saved: None,
             reload: Reload::default(),
             _subscriptions: subscriptions,
@@ -290,7 +294,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.pane.read(cx).showing() != what {
+        let previous = self.pane.read(cx).showing();
+        match (previous, what) {
+            (Some(Showing::Thread(id)), Some(Showing::New(_))) => self.before_new = Some(id),
+            (_, Some(Showing::New(_))) => {}
+            _ => self.before_new = None,
+        }
+        if previous != what {
             self.finding_file = None;
             self.uncover(window, cx);
         }

@@ -115,6 +115,10 @@ fn the_next_thread_comes_when_the_open_one_closes(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), Some(Showing::New(thread(1).project)));
     assert!(app.shown(cx).is_empty());
     key(cx, "ctrl-w");
+    assert_eq!(app.showing(cx), None);
+    assert_eq!(app.asks(), []);
+    key(cx, "ctrl-w");
+    assert_eq!(app.showing(cx), None);
     assert_eq!(app.asks(), []);
     assert!(app.part("closed threads", cx).is_some());
 }
@@ -341,4 +345,130 @@ fn hovering_a_row_shows_highlights_newest_first_until_feature_is_off(cx: &mut Te
     cx.run_until_parked();
     assert!(cx.debug_bounds("thread tip 1").is_some());
     assert!(cx.debug_bounds("highlight 1 0").is_none());
+}
+
+#[gpui::test]
+fn closing_a_new_thread_returns_without_putting_it_in_closed(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, "ctrl-2 ctrl-n");
+    assert_eq!(app.showing(cx), Some(Showing::New(thread(2).project)));
+    key(cx, "ctrl-w");
+    assert!(app.shows(TWO, cx));
+    focused(cx, context::COMPOSER);
+    assert_eq!(app.asks(), []);
+    assert!(app.part("closed threads", cx).is_none());
+
+    // Closing a new thread opened in another (even empty) project returns where the person came from.
+    key(cx, "ctrl-shift-n e m p enter");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(3))));
+    key(cx, "ctrl-w");
+    assert!(app.shows(TWO, cx));
+    assert_eq!(app.asks(), []);
+
+    // Holding Ctrl+W closes the new thread only, not the thread underneath.
+    key(cx, "ctrl-n");
+    let press = keys::pressed("ctrl-w");
+    hold(cx, press.clone());
+    assert!(app.shows(TWO, cx));
+    hold(cx, press.clone());
+    hold(cx, press.clone());
+    assert_eq!(app.asks(), []);
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: press });
+
+    // If the thread before it closed meanwhile, fall back to an open thread of the project.
+    key(cx, "ctrl-n");
+    app.push(ServerMsg::Thread(closed(2)), cx);
+    key(cx, "ctrl-w");
+    assert!(app.shows(FOUR, cx));
+    assert_eq!(app.asks(), []);
+}
+
+#[gpui::test]
+fn closing_a_new_thread_when_all_threads_are_closed_returns_to_empty(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, some_closed(0, 3));
+    assert_eq!(app.showing(cx), None);
+    key(cx, "ctrl-shift-n enter");
+    assert!(matches!(app.showing(cx), Some(Showing::New(_))));
+    key(cx, "ctrl-w");
+    assert_eq!(app.showing(cx), None);
+    assert_eq!(app.asks(), []);
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn closing_another_thread_from_its_menu_leaves_a_new_thread_open(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    key(cx, "ctrl-n");
+    let new = Some(Showing::New(thread(1).project));
+    assert_eq!(app.showing(cx), new);
+    app.menu("row 3", cx);
+    app.closes(THREE, false, cx);
+    assert_eq!(app.showing(cx), new);
+    assert_eq!(app.shown(cx), [ONE, TWO, FOUR]);
+}
+
+#[gpui::test]
+fn closing_a_new_thread_discards_its_draft_and_keeps_it_unsent(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(2));
+    key(cx, "ctrl-n");
+    let place = bc_proto::Place::NewIn(thread(1).project);
+    let mut draft_id = None;
+    while !app.sent.is_empty() {
+        let (id, call) = next_call(&app.sent);
+        if call == (Call::Draft { place }) {
+            draft_id = Some(id);
+        }
+    }
+    app.reply(draft_id.unwrap(), Reply::Draft(Default::default()), cx);
+    key(cx, "h e l l o");
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    let mut saved = false;
+    while !app.sent.is_empty() {
+        let (id, call) = next_call(&app.sent);
+        if let Call::SaveDraft {
+            place: p, prompt, ..
+        } = call
+            && p == place
+            && prompt.prompt.text == "hello"
+        {
+            saved = true;
+            app.reply(id, Reply::Done, cx);
+        }
+    }
+    assert!(saved);
+
+    key(cx, "ctrl-w");
+    assert!(app.shows(ONE, cx));
+    let mut kept = false;
+    let mut cleared = false;
+    while !app.sent.is_empty() {
+        let (id, call) = next_call(&app.sent);
+        match call {
+            Call::CloseThread { .. } => panic!("must not close a thread"),
+            Call::KeepUnsent { place: p, prompt } if p == place && prompt.text == "hello" => {
+                kept = true;
+                app.reply(id, Reply::Done, cx);
+            }
+            Call::SaveDraft {
+                place: p, prompt, ..
+            } if p == place && prompt.prompt.is_empty() => {
+                cleared = true;
+                app.reply(id, Reply::Done, cx);
+            }
+            _ => {}
+        }
+    }
+    assert!(kept && cleared);
+
+    // Reopening a new thread starts clean.
+    key(cx, "ctrl-n");
+    while !app.sent.is_empty() {
+        let (id, call) = next_call(&app.sent);
+        if call == (Call::Draft { place }) {
+            app.reply(id, Reply::Draft(Default::default()), cx);
+        }
+    }
+    let text = app.shell.read_with(cx, |s, cx| s.pane.read(cx).text(cx));
+    assert_eq!(text, "");
 }

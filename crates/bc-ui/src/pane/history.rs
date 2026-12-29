@@ -50,6 +50,10 @@ impl History {
         (self.at > 0).then(|| &self.all[0])
     }
 
+    pub fn own_kept(&self) -> bool {
+        self.own_kept
+    }
+
     pub(super) fn unsent(&mut self, news: &Unsent) {
         if let Some(entry) = &news.added {
             if self.own_kept && entry.prompt == self.all[0] {

@@ -368,6 +368,29 @@ impl Threads {
         .or_else(|| self.open().iter().copied().find(other))
     }
 
+    pub fn after_new(
+        &self,
+        project: ProjectId,
+        previous: Option<ThreadId>,
+        cx: &App,
+    ) -> Option<ThreadId> {
+        let store = self.store.read(cx);
+        let open = |id: ThreadId| store.thread(id).is_some_and(|t| t.closed.is_none());
+        if let Some(id) = previous.filter(|&id| open(id)) {
+            return Some(id);
+        }
+        if let Some(&id) = self.layout.last.get(&project)
+            && open(id)
+        {
+            return Some(id);
+        }
+        self.open()
+            .iter()
+            .copied()
+            .find(|&id| store.thread(id).is_some_and(|t| t.project == project))
+            .or_else(|| self.open().first().copied())
+    }
+
     pub(super) fn thread_menu(&self, id: ThreadId, cx: &App) -> Option<NativeMenu> {
         let thread = self.store.read(cx).thread(id)?;
         let other = (self.selected != Some(id)).then_some(id);

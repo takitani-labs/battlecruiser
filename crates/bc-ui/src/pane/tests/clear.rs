@@ -448,3 +448,75 @@ fn a_paste_cleared_and_restored_offline_uploads_once(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui::test]
+fn discarding_a_new_thread_clears_draft_keeps_unsent_and_refuses_while_sending(
+    cx: &mut TestAppContext,
+) {
+    let mut s = shell();
+    s.projects[0].config = Some(config(1));
+    let mut ui = Ui::new(cx, s);
+    let place = NEW.place();
+
+    // Empty new thread sends nothing.
+    ui.show(NEW);
+    ui.draft("");
+    assert!(ui.update(|p, w, cx| p.discard_new(w, cx)));
+    assert!(ui.calls.is_empty());
+
+    // Stored draft is kept unsent and cleared in the daemon.
+    ui.push(ServerMsg::Draft {
+        place,
+        prompt: "saved".into(),
+    });
+    assert!(ui.update(|p, w, cx| p.discard_new(w, cx)));
+    assert_eq!(ui.text(), "");
+    ui.kept(place, "saved");
+    let clear = ui.save(place, "saved".into(), Prompt::default());
+    ui.reply(clear, Ok(Reply::Done));
+
+    // Recalled prompt keeps what the person wrote, not the recalled history entry.
+    ui.keys("m i n e up");
+    let (sent_id, call) = ui.next();
+    assert_eq!(call, Call::Sent { place, after: None });
+    ui.reply(
+        sent_id,
+        Ok(Reply::Sent(bc_proto::Sent {
+            prompts: vec!["earlier".into()],
+            more: None,
+        })),
+    );
+    assert_eq!(ui.text(), "earlier");
+    let save = ui.saves(place, "mine");
+    ui.reply(save, Ok(Reply::Done));
+    assert!(ui.update(|p, w, cx| p.discard_new(w, cx)));
+    assert_eq!(ui.text(), "");
+    ui.kept(place, "mine");
+    let clear = ui.save(place, "mine".into(), Prompt::default());
+    ui.reply(clear, Ok(Reply::Done));
+    assert!(ui.calls.is_empty());
+
+    // Pending picture upload stays alive and is sent to unsent once uploaded.
+    ui.paste_picture(1, "ctrl-v");
+    let upload = ui.keep(1);
+    let pic = prompt(&ui.text(), &[1]);
+    assert!(ui.update(|p, w, cx| p.discard_new(w, cx)));
+    assert_eq!(ui.text(), "");
+    assert!(ui.tiles().is_empty());
+    ui.reply(upload, Ok(Reply::Picture(pic.pictures[0])));
+    ui.kept(place, pic);
+
+    // Active dictation is dropped when discarding.
+    ui.update(|p, w, cx| p.dictate(w, cx));
+    assert_eq!(ui.next().1, Call::Listen);
+    assert!(ui.update(|p, w, cx| p.discard_new(w, cx)));
+    assert_eq!(ui.next().1, Call::StopListening { keep: false });
+    assert!(!ui.update(|p, _, _| p.is_dictating()));
+
+    // A new thread whose first message is already being sent cannot be discarded.
+    ui.keys("g o enter");
+    let (_, start) = ui.next();
+    assert!(matches!(start, Call::Start { .. }));
+    assert!(!ui.update(|p, w, cx| p.discard_new(w, cx)));
+    assert_eq!(ui.text(), "go");
+}

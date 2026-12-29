@@ -966,3 +966,24 @@ fn a_folded_project_in_the_middle_takes_both_directions(cx: &mut TestAppContext)
     key(cx, "ctrl-j ctrl-shift-tab");
     shown(&app, cx, 8);
 }
+
+#[gpui::test]
+fn closing_the_new_thread_tab_returns_without_closing_a_thread(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(5));
+    key(cx, TABS);
+    click_on(cx, "thread tab 3");
+    shown(&app, cx, 3);
+    click_on(cx, "add tab");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
+    assert!(bounds(cx, "new thread tab title").right() < bounds(cx, "close new thread tab").left());
+    click_on(cx, "close new thread tab");
+    shown(&app, cx, 3);
+    assert_eq!(app.asks(), []);
+    assert!(cx.debug_bounds("new thread tab").is_none());
+
+    key(cx, "ctrl-n");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
+    key(cx, "ctrl-w");
+    shown(&app, cx, 3);
+    assert_eq!(app.asks(), []);
+}

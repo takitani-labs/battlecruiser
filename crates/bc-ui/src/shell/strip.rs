@@ -15,6 +15,7 @@ use unicode_width::UnicodeWidthChar;
 const INSET: f32 = 4.;
 pub(super) const HEIGHT: f32 = crate::theme::HEIGHT + 2. * INSET;
 const MAX_COLUMNS: usize = 21;
+const NEW_TAB: f32 = 156.;
 
 // Size a tab without shaping titles outside the viewport. Leave room for its
 // status and close button regardless of which tab has the pointer.
@@ -35,7 +36,7 @@ pub(super) fn place_tabs(edges: &mut Vec<Pixels>, ids: &[ThreadId], store: &Stor
         edge += tab_width(store.thread(id).map_or("", |t| t.title.as_str()));
         edges.push(edge);
     }
-    edges.push(edge + tab_width("New thread"));
+    edges.push(edge + px(NEW_TAB));
 }
 
 #[derive(Default)]
@@ -134,6 +135,36 @@ impl Shell {
         )
     }
 
+    fn new_thread_tab(&self, project: ProjectId, cx: &Context<Self>) -> Stateful<Div> {
+        let p = cx.palette();
+        tab(0, true, self.store.read(cx).tint(project), cx)
+            .debug_selector(|| "new thread tab".into())
+            .child(icon("bc/compose.svg", 14., p.text_2))
+            .child(
+                div()
+                    .debug_selector(|| "new thread tab title".into())
+                    .flex_1()
+                    .cut()
+                    .mr(px(20.))
+                    .child("New thread"),
+            )
+            .child(
+                action("close", Look::Ghost, cx)
+                    .debug_selector(|| "close new thread tab".into())
+                    .absolute()
+                    .right(px(8.))
+                    .top(px((HEIGHT - 20.) / 2.))
+                    .size(px(20.))
+                    .rounded(px(5.))
+                    .px(px(0.))
+                    .child(icon("icons/close.svg", 14., p.text_2))
+                    .on_click(cx.listener(|s, _, w, cx| {
+                        cx.stop_propagation();
+                        s.close(None, w, cx);
+                    })),
+            )
+    }
+
     pub(super) fn thread_tabs(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let showing = self.pane.read(cx).showing()?;
         let threads = self.threads.read(cx);
@@ -195,10 +226,7 @@ impl Shell {
                 let Showing::New(project) = showing else {
                     return None;
                 };
-                tab(0, true, self.store.read(cx).tint(project), cx)
-                    .debug_selector(|| "new thread tab".into())
-                    .child(icon("bc/compose.svg", 14., p.text_2))
-                    .child("New thread")
+                self.new_thread_tab(project, cx)
             };
             Some(item.w(edge(i + 1) - edge(i)).when(
                 i > 0 && i != selected && i != selected + 1,

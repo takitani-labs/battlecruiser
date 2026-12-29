@@ -87,6 +87,10 @@ impl Draft {
         self.tiles.is_empty() && self.text.chars().all(char::is_whitespace)
     }
 
+    pub fn has_stored(&self) -> bool {
+        self.loaded && (!self.stored.prompt.is_empty() || self.saving.is_some())
+    }
+
     /// Whatever happens to the tiles, the tags in the text go along. Says where each of them is now.
     pub fn arrange(&mut self, change: impl FnOnce(&mut Vec<Tile>)) -> Vec<Option<usize>> {
         let was: Vec<_> = self.tiles.iter().map(Tile::name).collect();

@@ -22,16 +22,36 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if keys::held(cx) {
+            return;
+        }
+        if id.is_none()
+            && let Some(Showing::New(project)) = self.pane.read(cx).showing()
+        {
+            return self.close_new(project, window, cx);
+        }
         let showing = match self.pane.read(cx).showing() {
             Some(Showing::Thread(id)) => Some(id),
             _ => None,
         };
         let thread = id.or(showing).and_then(|id| self.store.read(cx).thread(id));
-        if let Some(thread) = thread.filter(|t| t.closed.is_none())
-            && !keys::held(cx)
-        {
+        if let Some(thread) = thread.filter(|t| t.closed.is_none()) {
             self.ask_to_close(thread.id, false, window, cx);
         }
+    }
+
+    fn close_new(&mut self, project: ProjectId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self
+            .pane
+            .update(cx, |pane, cx| pane.discard_new(window, cx))
+        {
+            return;
+        }
+        let next = self
+            .threads
+            .read(cx)
+            .after_new(project, self.before_new, cx);
+        self.show(next.map(Showing::Thread), true, window, cx);
     }
 
     fn ask_to_close(

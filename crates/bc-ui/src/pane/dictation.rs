@@ -297,7 +297,7 @@ impl Pane {
         }
     }
 
-    fn drop_dictation(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn drop_dictation(&mut self, cx: &mut Context<Self>) {
         self.dictation = None;
         drop(self.call(Call::StopListening { keep: false }, cx));
         cx.notify();
