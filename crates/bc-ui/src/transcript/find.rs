@@ -500,7 +500,7 @@ impl Transcript {
         self.seeking = None;
         if let Some(ix) = self.index(key) {
             if let Some((block, x)) = draw::aside(&self.rows[ix], range.start) {
-                self.scroll_aside(block, x);
+                self.scroll_aside(block, x, cx);
             }
             if !self.visible().any(|(row, _)| row.key == key) {
                 self.list.scroll_to(ListOffset {
@@ -538,9 +538,9 @@ impl Transcript {
     }
 
     /// In a block with lines that are longer than there is room.
-    fn scroll_aside(&mut self, block: Key, x: gpui::Pixels) {
+    fn scroll_aside(&mut self, block: Key, x: gpui::Pixels, cx: &App) {
         let room = self.list.viewport_bounds().size.width;
-        let room = room.min(px(crate::theme::COLUMN)) - px(96.);
+        let room = room.min(px(crate::theme::column(cx))) - px(96.);
         let offset = self.horizontal.get(&block).copied().unwrap_or_default();
         if x < offset || x > offset + room * 0.8 {
             let offset = (x - room * 0.4).max(px(0.));

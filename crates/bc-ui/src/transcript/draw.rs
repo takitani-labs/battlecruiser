@@ -16,7 +16,7 @@ use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count};
 use crate::marks::Mark;
-use crate::theme::{CARD, COLUMN, CONTROL, Palette, Themed as _};
+use crate::theme::{CARD, CONTROL, Palette, Themed as _, column};
 use crate::widgets::{self, Type as _, icon};
 use bc_proto::PendingState;
 use gpui::{
@@ -32,6 +32,7 @@ struct Draw<'a, 'b> {
     view: &'a Transcript,
     cx: &'a Context<'b, Transcript>,
     p: &'a Palette,
+    width: gpui::Pixels,
     ix: usize,
     row: &'a Row,
     marks: Marks,
@@ -45,6 +46,7 @@ impl Transcript {
         let p = cx.palette();
         let draw = Draw {
             view: self,
+            width: window.viewport_size().width.min(px(column(cx))),
             cx,
             p,
             ix,
@@ -58,7 +60,7 @@ impl Transcript {
             .id(("transcript", ix))
             .relative()
             .w_full()
-            .max_w(px(COLUMN))
+            .max_w(px(column(cx)))
             .child(draw.content())
             .when(focus, |d| {
                 d.child(

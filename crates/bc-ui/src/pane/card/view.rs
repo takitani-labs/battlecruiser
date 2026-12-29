@@ -1,7 +1,7 @@
 use super::{Answer, Ask, Card, Pane, Question};
 use crate::keys::{self, context};
 use crate::marks::Mark;
-use crate::theme::{CARD, COLUMN, CONTROL, GUTTER, SMALL, Themed as _};
+use crate::theme::{CARD, CONTROL, GUTTER, SMALL, Themed as _, column};
 use crate::widgets::{
     Look, Type as _, button, field, input, keycap, keycap_on_primary, notice, ring,
 };
@@ -196,7 +196,10 @@ impl Card {
             });
         let header = div()
             .child(title)
-            .child(self.text(Block::Body, &q.text, cx).max_w(px(664.)))
+            .child(
+                self.text(Block::Body, &q.text, cx)
+                    .max_w(px(column(cx) - 96.)),
+            )
             .when(q.multi, |d| {
                 d.child(
                     div()
@@ -386,7 +389,7 @@ impl Pane {
             .key_context(context::CARD)
             .track_focus(&self.card_focus)
             .focus_visible(|style| style.shadow(vec![ring(p.focus, 2., false)]))
-            .flex_basis(px(COLUMN))
+            .flex_basis(px(column(cx)))
             .min_w_0()
             .flex()
             .flex_col()

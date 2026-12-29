@@ -7,7 +7,7 @@ use super::{
 use crate::format::short_path;
 use crate::keys::{self, context};
 use crate::names::logo;
-use crate::theme::{CARD, COLUMN, CONTROL, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _};
+use crate::theme::{CARD, CONTROL, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _, column};
 use crate::widgets::{
     Focusable as _, Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input,
     popover,
@@ -340,7 +340,7 @@ impl Pane {
         let (width, padding, gap, field_min_h) = if fresh {
             (NEW_COLUMN, 16., 12., 108.)
         } else {
-            (COLUMN, 12., 8., 40.)
+            (column(cx), 12., 8., 40.)
         };
         let sending = self.current().is_some_and(|s| s.draft.locked());
         let offered = self.suggestion(cx).is_some();
@@ -483,7 +483,7 @@ impl Render for Pane {
         let width = if matches!(self.showing, Some(Showing::New(_))) {
             NEW_COLUMN
         } else {
-            COLUMN
+            column(cx)
         };
         if self.status.read(cx).taken != taken || self.status.read(cx).width != width {
             self.status.update(cx, |status, _| {

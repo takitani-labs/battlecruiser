@@ -374,3 +374,34 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
     key(cx, "ctrl-tab");
     assert_eq!(section(&app, cx), Section::Shortcuts);
 }
+
+#[gpui::test]
+fn the_width_of_the_conversation_changes_at_once_and_is_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        cx.simulate_resize(size(gpui::px(2400.), gpui::px(900.)));
+        key(cx, "ctrl-j");
+        let width = |cx: &mut VisualTestContext| f32::from(bounds(cx, "composer").size.width);
+        assert_eq!(width(cx), 760.);
+        key(cx, "ctrl-, ctrl-, ctrl-,");
+        bounds(cx, "width Standard true");
+        click(cx, "width Wide false");
+        bounds(cx, "width Wide true");
+        assert_eq!(width(cx), 1100.);
+        click(cx, "width Full false");
+        assert!(width(cx) > 1900.);
+        cx.update(|window, _| window.remove_window());
+    }
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    key(cx, "ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "width Full true");
+    // An older window wrote none.
+    std::fs::write(&path, r#"{"layout":{"tabs":true}}"#).unwrap();
+    load(&app, &path, cx);
+    bounds(cx, "width Standard true");
+    bounds(cx, "Tabs true");
+}

@@ -54,6 +54,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 16 | Learned quick replies and next-prompt suggestions in the window and on the phone, each with its own switch | I can send a frequent reply in one click, edit it first, or accept a suggested follow-up into an empty draft |
 | 17 | The same app on Windows 11, built from source | I can do on Windows what I do on a Mac, with a terminal that runs PowerShell |
 | 18 | Two independent layout choices for threads, stacks by project in the sidebar and tabs above the conversation, with pictures on first use and in Settings | I can keep a project's threads together, fold the ones I am not looking at and return to the last thread I read in each project |
+| 19 | A conversation width in Settings: Standard, Wide or Full | On a wide screen I can read and write across all the room beside the sidebar |
 
 ## Rules for every milestone
 
