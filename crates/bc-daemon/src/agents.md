@@ -7,15 +7,19 @@ Run these with "$BATTLECRUISERD" in front, which is set for you.
   agents prompt THREAD PROMPT        Send a message. A thread that works takes it into its turn
   agents wait THREAD                 Wait until it stops working
   agents read THREAD                 Its last answer, without waiting
+  agents answer THREAD ASK ANSWER    Answer what it asks: allow or deny, or one argument for each question
   agents stop THREAD                 End its turn
   agents close THREAD                Take it out of the list. Nothing is deleted
 
-start also takes --model ID and --effort LEVEL. start and prompt take --wait, which waits and gives the answer.
+start also takes --model ID and --effort LEVEL. start, prompt and answer take --wait, which waits and gives the answer.
 Options come before ACCOUNT or THREAD. PROMPT can be "-": then it is read from standard input.
 
 - Every command prints JSON. The answer is in "answer". "state" is idle when it is done, or background when something
-  it started still runs. With approval or question the person has to answer in Battlecruiser: tell them.
-  failed and limited come with the reason in "outcome".
+  it started still runs. failed and limited come with the reason in "outcome".
+- With approval or question it waits for an answer, and "asks" has the id and the words. You can answer in a thread
+  that you opened: read what it asks in full, and allow only what the person asked for. When in doubt, or when it
+  deletes, publishes or sends something, ask the person first. Where they chose a permission mode, only they can
+  allow, in the window.
 - The new agent works in your folder and your worktree, at the same time as you. Say in the prompt whether it may
   change files. It knows nothing of your conversation, so the prompt has to say all that it needs.
 - To run several at once, start each without --wait and then wait for each. A wait can take long: run it in the

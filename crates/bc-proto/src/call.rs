@@ -164,6 +164,14 @@ pub enum Call {
         ask: AskId,
         answer: Answer,
     },
+    /// The same by the agent of `by`. `Denied` for a thread that it did not open, and for `Answer::Allow` where the
+    /// person chose a permission mode. Not for a phone.
+    AnswerFor {
+        by: ThreadId,
+        thread: ThreadId,
+        ask: AskId,
+        answer: Answer,
+    },
     /// `Done`. The next message runs with it. A change ends the process and what it left running. `Busy` while a turn
     /// runs.
     Configure { thread: ThreadId, config: Config },

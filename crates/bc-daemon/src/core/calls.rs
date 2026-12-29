@@ -7,6 +7,7 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
         | Call::Stop { thread, .. }
         | Call::TakeBack { thread, .. }
         | Call::Answer { thread, .. }
+        | Call::AnswerFor { thread, .. }
         | Call::Configure { thread, .. }
         | Call::Rename { thread, .. }
         | Call::CloseThread { thread, .. }
@@ -136,6 +137,14 @@ impl Core {
                     Call::Stop { force, .. } => r.stop(c, force)?,
                     Call::TakeBack { request, .. } => result = r.take_back(c, token, request)?,
                     Call::Answer { ask, answer, .. } => result = Some(r.answer(c, ask, answer)),
+                    Call::AnswerFor {
+                        by, ask, answer, ..
+                    } => {
+                        result = Some(match c.may_answer(by, &r.row, &answer)? {
+                            Ok(()) => r.answer(c, ask, answer),
+                            Err(why) => Err(why),
+                        })
+                    }
                     Call::Configure { config, .. } => {
                         if r.turn.is_some() {
                             result = Some(Err(error(ErrorCode::Busy)));

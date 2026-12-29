@@ -66,6 +66,7 @@ impl Core {
             | Call::Picture { .. } => Ok(false),
             Call::Start { .. }
             | Call::StartFor { .. }
+            | Call::AnswerFor { .. }
             | Call::Configure { .. }
             | Call::Rename { .. }
             | Call::CloseThread { .. }

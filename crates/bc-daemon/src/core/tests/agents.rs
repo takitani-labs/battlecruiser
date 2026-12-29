@@ -47,6 +47,37 @@ fn one_works_beside_the_other_and_opens_none_itself() {
 }
 
 #[test]
+fn it_answers_where_it_opened_and_allows_nothing_past_the_mode() {
+    let mut c = empty();
+    c.ok(start());
+    let Reply::Thread(other) = c.ok(beside(2, T, B)) else {
+        panic!()
+    };
+    let ask = |c: &mut Core, key: &str| {
+        c.apply(Input::Agent(other, begin()));
+        c.apply(Input::Agent(other, asked(key)));
+        c.active[&other].live.asks[0].id
+    };
+    let first = ask(&mut c, "one");
+    let answer = |by, ask, answer| Call::AnswerFor {
+        by,
+        thread: other,
+        ask,
+        answer,
+    };
+    let refused = reply(c.call_as(1, answer(other, first, Answer::Allow)), 1).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Denied);
+    assert_eq!(c.ok(answer(T, first, Answer::Allow)), Reply::Done);
+    assert!(c.active[&other].live.asks.is_empty());
+
+    c.active.get_mut(&other).unwrap().row.config.mode = Some("plan".into());
+    let second = ask(&mut c, "two");
+    let refused = reply(c.call_as(1, answer(T, second, Answer::Allow)), 1).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Denied);
+    assert_eq!(c.ok(answer(T, second, Answer::Deny)), Reply::Done);
+}
+
+#[test]
 fn no_agent_opens_one_when_the_person_turned_it_off() {
     let mut c = empty();
     c.ok(Call::Switch {

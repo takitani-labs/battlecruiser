@@ -71,7 +71,11 @@ fn messages_answers_and_refusals() {
             "in q{n}\nin \nin {FROM}\nout begin\nout read\n{gate}out text\nout a{n}\nout finish\nout done\n"
         )
     };
-    let script = format!("{}{}eof", turn(1, "gate go\n"), turn(2, ""));
+    let script = format!(
+        "{}{}eof",
+        turn(1, "gate go\nout choose\nin answer\n"),
+        turn(2, "")
+    );
     home.write("b/script", &script);
     let mut w = home.start();
     w.start(&home);
@@ -85,7 +89,12 @@ fn messages_answers_and_refusals() {
     assert_eq!(said(&home, &["read", &id])["answer"], "");
     assert_eq!(said(&home, &["list"]).as_array().unwrap().len(), 2);
     home.gate("go");
-    assert_eq!(said(&home, &["wait", &id])["answer"], "a1");
+    let asks = said(&home, &["wait", &id]);
+    assert_eq!(asks["state"], "question");
+    assert_eq!(asks["asks"][0]["ask"]["questions"][0]["text"], "Which one?");
+    let ask = asks["asks"][0]["id"].to_string();
+    let answered = said(&home, &["answer", "--wait", &id, &ask, "SQLite"]);
+    assert_eq!(answered["answer"], "a1");
     assert_eq!(
         said(&home, &["prompt", "--wait", &id, "q2"])["answer"],
         "a2"

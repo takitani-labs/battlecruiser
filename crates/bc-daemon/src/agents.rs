@@ -2,7 +2,9 @@
 
 use anyhow::{Context as _, Result, bail, ensure};
 use bc_proto::home::{self, THREAD_VAR};
-use bc_proto::{AccountId, Call, ClientMsg, Config, PROTO, Prompt, RequestId, ThreadId, encode};
+use bc_proto::{
+    AccountId, Answer, AskId, Call, ClientMsg, Config, PROTO, Prompt, RequestId, ThreadId, encode,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -196,6 +198,22 @@ impl Daemon {
                 self.call(call)?;
                 self.sent(id, options.wait)
             }
+            ("answer", [thread, ask, words @ ..]) => {
+                let id = self.thread(thread)?;
+                let answer = match words {
+                    [] => bail!("There is no answer"),
+                    ["allow"] => Answer::Allow,
+                    ["deny"] => Answer::Deny,
+                    words => Answer::Choices(words.iter().map(|w| vec![(*w).into()]).collect()),
+                };
+                self.call(Call::AnswerFor {
+                    by: ThreadId(self.own),
+                    thread: ThreadId(id),
+                    ask: AskId(ask.parse().context("That is no id of an ask")?),
+                    answer,
+                })?;
+                self.sent(id, options.wait)
+            }
             ("wait", [thread]) => {
                 let id = self.thread(thread)?;
                 self.sent(id, true)
@@ -318,6 +336,10 @@ impl Daemon {
 
     fn answer(&self, id: i64, transcript: &Value) -> Value {
         let mut about = self.about(&self.threads[&id]);
+        let asks = &transcript["live"]["asks"];
+        if asks.as_array().is_some_and(|asks| !asks.is_empty()) {
+            about["asks"] = asks.clone();
+        }
         about["answer"] = last_words(&transcript["page"]).into();
         let turn = transcript["page"]["turns"]
             .as_array()

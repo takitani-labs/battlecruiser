@@ -428,6 +428,11 @@ pub fn opens(db: &Connection, id: ThreadId) -> Result<bool> {
         .query_row([id.0], |r| r.get(0))
 }
 
+pub fn opened_by(db: &Connection, id: ThreadId) -> Result<Option<ThreadId>> {
+    db.prepare_cached("SELECT opened_by FROM threads WHERE id=?")?
+        .query_row([id.0], |r| Ok(r.get::<_, Option<i64>>(0)?.map(ThreadId)))
+}
+
 pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {
     db.prepare_cached("SELECT cwd FROM threads WHERE id=?")?
         .query_row([id.0], |r| r.get(0))
