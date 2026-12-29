@@ -77,7 +77,7 @@ fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
     key(cx, "end space");
     assert_eq!(rows(&app, cx), grouped);
     assert_eq!(tabs(&app, cx), [1, 3]);
-    assert_eq!(bounds(cx, "thread tabs").size.height, px(36.));
+    assert_eq!(bounds(cx, "thread tabs").size.height, px(40.));
     key(cx, "home space");
     assert_eq!(rows(&app, cx), [p(1), p(2)]);
     click_on(cx, "layout Tabs");
@@ -587,22 +587,102 @@ fn thousands_of_threads_and_hundreds_of_projects_remain_reachable(cx: &mut TestA
 }
 
 #[gpui::test]
+fn short_tabs_leave_room_for_long_titles_and_stay_put_when_selected(cx: &mut TestAppContext) {
+    let mut data = snapshot(5);
+    data.threads[0].title = "public".into();
+    data.threads[2].title = "Check the sidebar after merging the latest changes".into();
+    data.threads[4].title = "進捗を確認する".into();
+    let (app, cx) = setup(cx, data);
+    key(cx, TABS);
+    let positions = |cx: &mut VisualTestContext| {
+        ["thread tab 1", "thread tab 3", "thread tab 5", "add tab"].map(|name| bounds(cx, name))
+    };
+    let before = positions(cx);
+    let [short, long, wide, plus] = before;
+    assert!(short.size.width < wide.size.width && wide.size.width < long.size.width);
+    assert_eq!(short.right(), long.left());
+    assert_eq!(long.right(), wide.left());
+    assert!(wide.right() <= plus.left());
+    let title = bounds(cx, "tab title 3");
+    cx.simulate_mouse_move(long.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(positions(cx), before);
+    assert_eq!(bounds(cx, "tab title 3"), title);
+    click_on(cx, "thread tab 3");
+    shown(&app, cx, 3);
+    assert_eq!(positions(cx), before);
+    assert!(bounds(cx, "tab title 3").right() < bounds(cx, "close tab 3").left());
+    assert_eq!(bounds(cx, "close tab 3").center().y, long.center().y);
+}
+
+#[gpui::test]
+fn a_small_overflow_fits_without_scrolling(cx: &mut TestAppContext) {
+    let mut data = snapshot(8);
+    for thread in &mut data.threads {
+        thread.title = "Review the worktree changes before merging".into();
+    }
+    let (_, cx) = setup(cx, data);
+    key(cx, TABS);
+    cx.simulate_resize(size(px(1120.), px(760.)));
+    refresh(cx);
+    assert!(cx.debug_bounds("tab scroll").is_none());
+    assert_eq!(
+        bounds(cx, "thread tab 7").right(),
+        bounds(cx, "tab viewport").right()
+    );
+    cx.simulate_resize(size(px(956.), px(760.)));
+    refresh(cx);
+    bounds(cx, "tab scroll");
+    key(cx, "ctrl-shift-tab");
+    assert_eq!(
+        bounds(cx, "thread tab 7").right(),
+        bounds(cx, "tab viewport").right()
+    );
+}
+
+#[gpui::test]
+fn a_rename_and_a_resize_keep_the_selected_tab_in_view(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(20));
+    key(cx, TABS);
+    key(cx, "ctrl-tab ctrl-tab ctrl-tab ctrl-tab ctrl-tab");
+    shown(&app, cx, 11);
+    let right = bounds(cx, "tab viewport").right();
+    assert_eq!(bounds(cx, "thread tab 11").right(), right);
+    let mut longer = thread(3);
+    longer.title = "A much longer title before the selected thread".into();
+    app.push(ServerMsg::Thread(longer), cx);
+    assert_eq!(bounds(cx, "thread tab 11").right(), right);
+    cx.simulate_resize(size(px(942.), px(760.)));
+    refresh(cx);
+    assert_eq!(
+        bounds(cx, "thread tab 11").right(),
+        bounds(cx, "tab viewport").right()
+    );
+    key(cx, "ctrl-shift-tab");
+    shown(&app, cx, 9);
+    assert!(bounds(cx, "thread tab 9").left() >= bounds(cx, "thread tabs").left());
+}
+
+#[gpui::test]
 fn overflow_keeps_tab_bounds_and_the_line_tracks_the_wheel(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(8));
     key(cx, TABS);
     let first = bounds(cx, "thread tab 1");
     assert!(cx.debug_bounds("tab scroll").is_none());
     for id in [9, 11, 13, 15] {
-        app.push(ServerMsg::Thread(thread(id)), cx);
+        let mut row = thread(id);
+        row.title = thread(1).title;
+        app.push(ServerMsg::Thread(row), cx);
     }
     assert_eq!(bounds(cx, "thread tab 1"), first);
     let strip = bounds(cx, "thread tabs");
-    let right = bounds(cx, "add tab").left();
+    let right = bounds(cx, "tab viewport").right();
     let line = bounds(cx, "tab scroll");
-    assert_eq!(line.left(), strip.left());
+    assert_eq!(line.left(), first.left());
+    assert!(line.left() > strip.left());
     assert_eq!(line.bottom(), strip.bottom());
-    assert_eq!(line.size.height, px(3.));
-    let width = right - strip.left();
+    assert_eq!(line.size.height, px(2.));
+    let width = right - first.left();
     let expected = width * (width / (first.size.width * 8.));
     assert!((line.size.width - expected).abs() < px(1.));
     let scroll = |cx: &mut VisualTestContext, amount| {
@@ -632,9 +712,11 @@ fn only_visible_tabs_are_built_and_scrolling_leaves_the_plus_in_place(cx: &mut T
     assert_eq!(tabs(&app, cx).len(), 5000);
     refresh(cx);
     let plus = bounds(cx, "add tab");
+    let right = bounds(cx, "tab viewport").right();
+    assert!(right < plus.left());
     let first = bounds(cx, "thread tab 1");
     assert_eq!(bounds(cx, "tab scroll").size.width, px(24.));
-    assert!(cx.debug_bounds("thread tab 6").is_none());
+    assert!(cx.debug_bounds("thread tab 7").is_none());
     assert!(cx.debug_bounds("thread tab 5000").is_none());
     cx.simulate_event(ScrollWheelEvent {
         position: first.center(),
@@ -647,16 +729,19 @@ fn only_visible_tabs_are_built_and_scrolling_leaves_the_plus_in_place(cx: &mut T
     assert_eq!(bounds(cx, "add tab"), plus);
     key(cx, "ctrl-shift-tab");
     shown(&app, cx, 5000);
-    assert_eq!(bounds(cx, "thread tab 5000").right(), plus.left());
-    assert_eq!(bounds(cx, "tab scroll").right(), plus.left());
+    assert_eq!(bounds(cx, "thread tab 5000").right(), right);
+    assert_eq!(bounds(cx, "tab scroll").right(), right);
     assert!(cx.debug_bounds("thread tab 1").is_none());
     key(cx, "ctrl-tab");
     assert_eq!(bounds(cx, "thread tab 1"), first);
     click_on(cx, "add tab");
-    assert_eq!(bounds(cx, "new thread tab").right(), plus.left());
+    assert_eq!(bounds(cx, "new thread tab").right(), right);
     assert_eq!(bounds(cx, "add tab"), plus);
     key(cx, "ctrl-b");
-    assert_eq!(bounds(cx, "new thread tab").right(), plus.left());
+    assert_eq!(
+        bounds(cx, "new thread tab").right(),
+        bounds(cx, "tab viewport").right()
+    );
 }
 
 #[gpui::test]
