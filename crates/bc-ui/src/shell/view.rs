@@ -106,7 +106,7 @@ impl Shell {
     /// Shows what the window before it did, as soon as the daemon has said what there is, and keeps that up to date.
     pub fn go_on(
         &mut self,
-        view: View,
+        mut view: View,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -114,7 +114,7 @@ impl Shell {
         view.theme.select(window, cx);
         self.hidden = view.no_sidebar;
         cx.set_global(view.layout.width);
-        theme::set_fonts(&view.layout.fonts, cx);
+        theme::set_fonts(&mut Arc::make_mut(&mut view.layout).fonts, cx);
         self.threads
             .update(cx, |list, _| list.layout = view.layout.clone());
         if let Some(width) = view.panel_width.filter(|width| width.is_finite()) {

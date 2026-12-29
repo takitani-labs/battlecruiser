@@ -291,6 +291,7 @@ impl Diff {
 
 impl Render for Diff {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.left = self.left.min(self.most());
         let lines = uniform_list(
             "diff",
             self.lines.len(),

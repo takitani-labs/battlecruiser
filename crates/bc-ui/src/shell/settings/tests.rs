@@ -421,6 +421,10 @@ fn the_fonts_and_the_size_change_at_once_and_are_kept(cx: &mut TestAppContext) {
             used(),
             (theme::UI_FONT.into(), theme::MONO_FONT.into(), 18.)
         );
+        key(cx, "ctrl-, ctrl-, ctrl-,");
+        bounds(cx, "Text font Inter");
+        bounds(cx, "Code font JetBrains Mono NL");
+        key(cx, "escape");
     }
 }
 
