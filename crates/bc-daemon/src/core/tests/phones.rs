@@ -905,3 +905,34 @@ fn phones_get_the_composer_switches_and_can_read_but_not_manage_replies() {
     }
     assert_eq!(ask(&mut c, list), Ok(Reply::QuickReplies(vec![])));
 }
+
+#[test]
+fn only_watching_windows_hear_of_releases_and_only_on_change() {
+    let mut c = on();
+    c.paired();
+    assert!(c.hello(50, 1));
+    c.ok(Call::Watch);
+    let watch = |c: &mut Core, client| {
+        let out = c.apply(Input::Call(Token(client, 7), Call::Watch));
+        let Ok(Reply::Shell(shell)) = reply(out, 7) else {
+            panic!()
+        };
+        shell.releases
+    };
+    assert!(watch(&mut c, 50).is_empty());
+    let list = vec![Release {
+        version: Version::OURS,
+        notes: "notes".into(),
+    }];
+    let out = c.apply(Input::Releases(list.clone()));
+    assert!(
+        matches!(&out[..], [Out::Send(to, msg)] if to == &[1] && **msg == ServerMsg::Releases(list.clone()))
+    );
+    assert!(c.apply(Input::Releases(list.clone())).is_empty());
+    assert_eq!(watch(&mut c, 2), list);
+    assert!(watch(&mut c, 50).is_empty());
+    let out = c.apply(Input::Releases(vec![]));
+    assert!(
+        matches!(&out[..], [Out::Send(to, msg)] if to.len() == 2 && to.contains(&1) && to.contains(&2) && **msg == ServerMsg::Releases(vec![]))
+    );
+}

@@ -12,7 +12,8 @@ use crate::terminal::{Left, Terminals};
 use crate::translation;
 use crate::worktree::Git;
 use crate::{
-    agent, commands, db, files, folders, handover, phone, recent, sessions, sign_in, socket,
+    agent, commands, db, files, folders, handover, phone, recent, releases, sessions, sign_in,
+    socket,
 };
 use anyhow::Result;
 use bc_engine::{Engine, Env};
@@ -99,7 +100,7 @@ pub async fn serve(
     engines: Engines,
     exe: PathBuf,
     build: String,
-    phones_at: phone::Place,
+    (phones_at, releases_at): (phone::Place, Option<releases::Place>),
     taken: Option<HandOver>,
 ) -> Result<Option<Next>> {
     let asked = system::asked_to_end()?;
@@ -137,6 +138,8 @@ pub async fn serve(
         tick: false,
         phones_at,
         phones: None,
+        releases_at,
+        releases: None,
         pushes: HashMap::new(),
         briefs: HashMap::new(),
         sign_ins: HashMap::new(),
@@ -225,6 +228,8 @@ struct Hub {
     tick: bool,
     phones_at: phone::Place,
     phones: Option<JoinHandle<()>>,
+    releases_at: Option<releases::Place>,
+    releases: Option<JoinHandle<()>>,
     pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
     briefs: HashMap<ThreadId, JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
@@ -237,6 +242,9 @@ struct Hub {
 impl Drop for Hub {
     fn drop(&mut self) {
         self.stop_readers.send_replace(true);
+        if let Some(task) = self.releases.take() {
+            task.abort();
+        }
         for (_, task) in self.briefs.drain() {
             task.abort();
         }
@@ -571,6 +579,15 @@ impl Hub {
                 })
             }
             Out::Terminal(on) => self.terminals.switch(on),
+            Out::Releases(on) => {
+                if let Some(task) = self.releases.take() {
+                    task.abort();
+                }
+                if on && let Some(place) = &self.releases_at {
+                    self.releases =
+                        Some(self.rt.spawn(releases::run(place.clone(), self.tx.clone())));
+                }
+            }
             Out::Phones(on) => {
                 if !on {
                     for (_, task) in self.pushes.drain() {

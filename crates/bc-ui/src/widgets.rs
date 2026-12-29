@@ -8,7 +8,7 @@ pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, BoxShadow, Context,
-    Div, ElementId, EmptyView, Entity, FocusHandle, Focusable as _, Global, Hsla, Img,
+    Deferred, Div, ElementId, EmptyView, Entity, FocusHandle, Focusable as _, Global, Hsla, Img,
     InteractiveElement, IntoElement, ParentElement as _, Pixels, Point, RenderOnce, ScrollStrategy,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task, Transformation,
     UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, img, percentage,
@@ -439,7 +439,7 @@ pub fn popover(corner: Anchor, content: impl IntoElement, cx: &App) -> impl Into
 }
 
 /// The surface of what shows for as long as the pointer or the keyboard is on something. It takes no click.
-pub fn floating(at: Point<Pixels>, content: impl IntoElement, cx: &App) -> impl IntoElement {
+pub fn floating(at: Point<Pixels>, content: impl IntoElement, cx: &App) -> Deferred {
     let surface = surface(cx).p(px(4.)).child(content);
     deferred(anchored().position(at).child(surface)).with_priority(1)
 }

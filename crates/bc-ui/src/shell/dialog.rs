@@ -61,6 +61,7 @@ pub(super) enum Dialog {
         _checking: Option<Task<()>>,
     },
     Phone(Entity<PhoneView>, Subscription),
+    Releases(super::releases::Notice),
     Pictures(Box<super::pictures::Viewer>),
     Version {
         /// `None` for a daemon that this window is too old for.
@@ -95,6 +96,7 @@ impl Shell {
                 let handle = field.focus_handle(cx);
                 window.focus(&handle, cx);
             }
+            Dialog::Releases(notice) => notice.view.focus_handle(cx).focus(window, cx),
             Dialog::Phone(view, _) => {
                 view.update(cx, |view, cx| view.focus(focus.clone(), window, cx))
             }
@@ -499,6 +501,7 @@ impl Shell {
                     );
                 (480., form)
             }
+            Dialog::Releases(notice) => (800., self.release_dialog(notice, window, cx)),
             Dialog::Close(refused) => (480., self.close_form(refused, cx)),
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
@@ -711,7 +714,7 @@ impl Shell {
 }
 
 /// What stands over a search.
-fn titled(symbol: &'static str, title: &'static str, cx: &App) -> Div {
+pub(super) fn titled(symbol: &'static str, title: impl IntoElement, cx: &App) -> Div {
     let line = div()
         .h(px(TITLE))
         .px(px(12.))

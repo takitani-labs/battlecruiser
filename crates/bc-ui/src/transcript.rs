@@ -50,6 +50,7 @@ pub struct Transcript {
     within: Option<(Entity<Conversation>, Subscription)>,
     /// It is no conversation: it begins at its start, and nothing comes after its end.
     document: bool,
+    web_only: bool,
     code: Option<crate::code::Language>,
     lines: Option<(u32, u32)>,
     /// It was out of sight and shows what it had then, until the same pages are here again.
@@ -161,6 +162,7 @@ impl Transcript {
             open: None,
             within: None,
             document: false,
+            web_only: false,
             code: None,
             lines: None,
             returning: false,
@@ -244,15 +246,32 @@ impl Transcript {
         }
     }
 
-    /// Before `show`, of a `Conversation::document`.
-    pub fn read(&mut self, document: Entity<Conversation>, named: &Named, cx: &mut Context<Self>) {
+    /// An unnamed Markdown document has no folder in which to look up files.
+    pub fn read(
+        &mut self,
+        document: Entity<Conversation>,
+        named: Option<&Named>,
+        cx: &mut Context<Self>,
+    ) {
         self.document = true;
-        if !links::is_document(&named.path) {
+        self.web_only = named.is_none();
+        self.focus = self.focus.clone().tab_stop(named.is_none());
+        if let Some(named) = named.filter(|n| !links::is_document(&n.path)) {
             self.code = Some(crate::code::Language::file(&named.path));
             self.lines = named.lines;
         }
         self.list.set_follow_mode(FollowMode::Normal);
         self.show(Some(document), cx);
+    }
+
+    fn links(&self, cx: &App) -> links::Allowed {
+        if self.web_only {
+            links::Allowed::Web
+        } else if self.store.read(cx).has(bc_proto::Feature::File) {
+            links::Allowed::All
+        } else {
+            links::Allowed::NoFiles
+        }
     }
 
     pub fn go_to_lines(&mut self, lines: (u32, u32), cx: &mut Context<Self>) -> bool {

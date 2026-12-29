@@ -556,6 +556,7 @@ pub fn world(
     };
     let mut world = World {
         off: BTreeSet::new(),
+        releases: vec![],
         replies: ["Run the tests", "Go ahead", "Show the diff", "Commit"]
             .into_iter()
             .map(|text| QuickReply {

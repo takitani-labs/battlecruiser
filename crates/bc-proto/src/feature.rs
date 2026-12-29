@@ -32,6 +32,7 @@ pub enum Feature {
     Highlights,
     QuickReplies,
     NextPrompt,
+    Releases,
 }
 
 impl Feature {
@@ -56,5 +57,6 @@ impl Feature {
         Self::Highlights,
         Self::QuickReplies,
         Self::NextPrompt,
+        Self::Releases,
     ];
 }

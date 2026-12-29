@@ -291,5 +291,11 @@ fn main() -> anyhow::Result<()> {
         address: Some(([127, 0, 0, 1], 0).into()),
         tailscale,
     };
-    bc_daemon::main_with(engines, phones)
+    let releases = std::env::var("TEST_RELEASES")
+        .ok()
+        .map(|address| bc_daemon::releases::Place {
+            address,
+            first: std::time::Duration::ZERO,
+        });
+    bc_daemon::main_with(engines, phones, releases)
 }

@@ -49,6 +49,28 @@ pub enum Link {
     Picture(usize),
 }
 
+#[derive(Default, Clone, Copy)]
+pub(super) enum Allowed {
+    #[default]
+    All,
+    NoFiles,
+    Web,
+}
+
+impl Allowed {
+    pub fn allows(self, link: &Link) -> bool {
+        match self {
+            Self::All => true,
+            Self::NoFiles => !matches!(link, Link::File(_)),
+            Self::Web => {
+                matches!(link, Link::Web(url) if url.split_once(':').is_some_and(|(scheme, _)| {
+                    scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+                }))
+            }
+        }
+    }
+}
+
 pub type Found = (Range<usize>, Link);
 
 /// No file is named with more than that, and looking for the start of a name ends there.

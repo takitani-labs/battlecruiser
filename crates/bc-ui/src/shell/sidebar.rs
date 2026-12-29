@@ -7,6 +7,20 @@ use crate::widgets::{
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
 
+pub(super) fn notice(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .pl(px(16.))
+        .pr(px(12.))
+        .py(px(6.))
+        .mr(px(1.))
+        .border_t_1()
+        .border_color(cx.palette().line)
+}
+
 impl Shell {
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
         let query = self.filter.read(cx).value();
@@ -295,7 +309,7 @@ impl Shell {
                         .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
                 )
             })
-            .children(self.reload_row(cx))
+            .children(self.reload_row(cx).or_else(|| self.release_row(cx)))
             .child(kept(&self.bars.footer, BAR, cx))
     }
 }
