@@ -5,7 +5,7 @@ use super::body::Body;
 use super::rows::{Key, PartId};
 use super::update::item;
 use crate::output::Output;
-use crate::theme::LINE;
+use crate::theme::code_line;
 use bc_proto::{Follow, Item, ItemId, Status};
 use gpui::{AppContext as _, Context, Entity, ListOffset, Pixels, Subscription, Task, px};
 
@@ -73,7 +73,7 @@ impl Transcript {
             self.list.scroll_by(far);
             cx.notify();
         } else if let Some(row) = far_below {
-            let lines = (self.list.viewport_bounds().size.height / px(LINE)) as usize;
+            let lines = (self.list.viewport_bounds().size.height / px(code_line())) as usize;
             self.list.scroll_to(ListOffset {
                 item_ix: (row + 2).saturating_sub(lines),
                 offset_in_item: px(0.),

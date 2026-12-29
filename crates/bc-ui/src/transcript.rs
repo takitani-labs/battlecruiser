@@ -17,7 +17,7 @@ mod subagents;
 mod update;
 
 pub(crate) use document::chunks;
-pub(crate) use draw::{NUMBER, SIGN, Text, colours, command, visible_line};
+pub(crate) use draw::{DIGITS, SIGN, Text, colours, command, visible_line};
 pub(crate) use failure::{SignIn, elsewhere};
 pub(crate) use links::{Named, Wish};
 pub(crate) use selection::word;
@@ -26,7 +26,7 @@ use crate::format::now;
 use crate::keys::{self, context};
 use crate::previews::{Previews, View};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
-use crate::theme::{LOW, Themed as _, column};
+use crate::theme::{LOW, Themed as _, column, fonts_version};
 use crate::widgets::{self, Focusable as _, Type as _};
 use bc_proto::{AccountId, Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
 use gpui::{
@@ -60,7 +60,7 @@ pub struct Transcript {
     rows: Vec<Row>,
     model: Model,
     list: ListState,
-    metrics: Option<(Pixels, f32, f32)>,
+    metrics: Option<(f32, f32, usize)>,
     following: bool,
     cursor: Option<Key>,
     /// The line that a person has just opened, until the start of what it holds is in sight.
@@ -509,7 +509,7 @@ impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.previews
             .update(cx, |cache, cx| cache.begin(View::Transcript, window, cx));
-        let metrics = (window.rem_size(), window.scale_factor(), column(cx));
+        let metrics = (window.scale_factor(), column(cx), fonts_version());
         if self
             .metrics
             .replace(metrics)
@@ -542,7 +542,7 @@ impl Render for Transcript {
             .overflow_hidden()
             .track_focus(&self.focus)
             .key_context(context::TRANSCRIPT)
-            .t14()
+            .read14()
             .text_color(p.text)
             .on_action(cx.listener(|this, _: &keys::Up, _, cx| this.arrow(false, cx)))
             .on_action(cx.listener(|this, _: &keys::Down, _, cx| this.arrow(true, cx)))

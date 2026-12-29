@@ -1,7 +1,7 @@
 use crate::format::{clock, counted, now};
 use crate::keys::{self, UsePrompt};
 use crate::rank;
-use crate::theme::{CONTROL, GUTTER, Themed as _, Type as _};
+use crate::theme::{CONTROL, GUTTER, Themed as _, Type as _, fonts_version};
 use crate::widgets::icon;
 use bc_proto::{
     Change, Content, ItemId, Millis, Pending, PendingState, Prompt, PromptEntry, Prompts,
@@ -114,6 +114,7 @@ pub(super) struct Rows {
     shown: Vec<usize>,
     pub query: String,
     pub mark: usize,
+    fonts: usize,
     #[cfg(test)]
     pub drawings: usize,
 }
@@ -128,6 +129,7 @@ impl Rows {
             shown: vec![],
             query: String::new(),
             mark: 0,
+            fonts: fonts_version(),
             #[cfg(test)]
             drawings: 0,
         }
@@ -516,6 +518,9 @@ impl Render for Rows {
         #[cfg(test)]
         {
             self.drawings += 1;
+        }
+        if std::mem::replace(&mut self.fonts, fonts_version()) != fonts_version() {
+            self.list.remeasure();
         }
         let list = list(
             self.list.clone(),

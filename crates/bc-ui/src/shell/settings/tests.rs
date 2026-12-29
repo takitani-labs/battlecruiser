@@ -287,6 +287,55 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
 }
 
 #[gpui::test]
+fn the_fonts_and_the_size_change_at_once_and_are_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    let used = || (theme::text_font(), theme::code_font(), theme::code_line());
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        assert_eq!(
+            used(),
+            (theme::UI_FONT.into(), theme::MONO_FONT.into(), 18.)
+        );
+        key(cx, "ctrl-, ctrl-, ctrl-,");
+        click(cx, "Text font Inter");
+        // Escape only leaves the list.
+        key(cx, "escape");
+        click(cx, "Text font Inter");
+        cx.simulate_input("cantarell");
+        key(cx, "enter");
+        bounds(cx, "Text font Cantarell");
+        click(cx, "Code font JetBrains Mono NL");
+        cx.simulate_input("ubuntu");
+        key(cx, "enter");
+        bounds(cx, "Code font Ubuntu");
+        bounds(cx, "text size 15");
+        for _ in 0..10 {
+            click(cx, "text size +");
+        }
+        bounds(cx, "text size 22");
+        assert_eq!(used(), ("Cantarell".into(), "Ubuntu".into(), 26.));
+        cx.update(|window, _| window.remove_window());
+    }
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    assert_eq!(used(), ("Cantarell".into(), "Ubuntu".into(), 26.));
+    // A font can be gone, and an older window wrote none.
+    for view in [
+        r#"{"layout":{"fonts":{"text":"Gone","code":"Gone"}}}"#,
+        r#"{"layout":{"tabs":true}}"#,
+    ] {
+        std::fs::write(&path, view).unwrap();
+        load(&app, &path, cx);
+        assert_eq!(
+            used(),
+            (theme::UI_FONT.into(), theme::MONO_FONT.into(), 18.)
+        );
+    }
+}
+
+#[gpui::test]
 fn the_width_of_the_conversation_changes_at_once_and_is_kept(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");

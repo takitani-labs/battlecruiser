@@ -113,6 +113,11 @@ impl<T: Clone + 'static> Picker<T> {
         self
     }
 
+    pub fn set_note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.note = note.into();
+        cx.notify();
+    }
+
     pub fn accounts(mut self, unused: Option<usize>) -> Self {
         self.unused = unused;
         self

@@ -55,6 +55,7 @@ Each milestone ends with something usable. Milestones 0 to 6 have landed. Milest
 | 17 | The same app on Windows 11, built from source | I can do on Windows what I do on a Mac, with a terminal that runs PowerShell |
 | 18 | Two independent layout choices for threads, stacks by project in the sidebar and tabs above the conversation, with pictures on first use and in Settings | I can keep a project's threads together, fold the ones I am not looking at and return to the last thread I read in each project |
 | 19 | A conversation width in Settings: Standard, Wide or Full | On a wide screen I can read and write across all the room beside the sidebar |
+| 20 | The text font, the code font and the text size in Settings | I can read and write in the fonts and the size that suit me |
 
 ## Rules for every milestone
 
@@ -104,6 +105,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 - One table holds every colour for a dark and a light desktop. There is no choice of themes. Blue marks links, calls and keys, green names and strings, orange strong words and numbers, purple headings, keywords and effort, teal list marks, shell operators and the branch, gold types and the model, and pink command options. Red is only for what failed or is gone.
 - A wait for the daemon has a spinner beside its words, because still text looks like a window that hangs. It turns twelve steps a second and is the only thing that moves without news. It is gone with the wait and stands still without a connection, so an idle window still paints nothing. What an agent does has no spinner: that can take hours.
 - The window has a small reader of code of its own. A grammar for each language would cost memory, space in the build and time at startup. A wrong colour in a rare case costs nothing.
+- The text font is for the whole window and the code font also for the terminal. The size is for what is read and written: the conversation, the composer, code, changes and the terminal. The sidebar and the controls keep theirs, because their rows have fixed heights. The window keeps the three in its view file, and a font that is no longer installed gives way to the default.
 - Persistence is SQLite through `rusqlite`.
 - When the agent changes, the daemon sends up to 32 KiB of recent conversation text in a separate block before the next prompt. It reads the thread in SQLite back to the last prompt that engine read or the last conversation reset. Only the person's messages and the main agents' replies go along. The window says what the next account will receive, and the transcript and prompt history keep the original prompt.
 - The composer can set a default model for each account and a default effort for each of its models. Battlecruiser keeps these choices in SQLite, leaves the agent's files alone and applies them at session start only where the thread has no choice of its own.

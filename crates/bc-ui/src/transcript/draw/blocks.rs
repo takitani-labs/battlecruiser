@@ -1,5 +1,7 @@
 use super::{AGENT, Draw};
-use crate::theme::{ADVANCE, CONTROL, LINE, Palette, SMALL, UI_FONT, column};
+use crate::theme::{
+    CONTROL, Palette, SMALL, code_advance, code_line, column, letter, scaled, tall, text_font,
+};
 use crate::transcript::body::{Content, Line, RETURN};
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind, Row};
@@ -12,11 +14,19 @@ use gpui::{
 };
 use pulldown_cmark::Alignment;
 
-/// The width of the numbers of lines up to 99,999, and of the sign of a line.
-pub(crate) const NUMBER: f32 = 36.;
+/// The digits of the numbers of lines that always have room, and the width of the sign of a line.
+pub(crate) const DIGITS: usize = 5;
 pub(crate) const SIGN: f32 = 26.;
+
+/// The width of the number of a line.
+pub(crate) fn number() -> f32 {
+    DIGITS as f32 * code_advance()
+}
+
 /// How wide each letter of code in an answer is.
-const CODE: f32 = 7.8;
+fn wide() -> f32 {
+    letter(13.)
+}
 
 impl Draw<'_, '_> {
     pub(super) fn markdown(&self, segment: &Segment, thinking: bool, last: bool) -> Div {
@@ -29,7 +39,7 @@ impl Draw<'_, '_> {
         let first = index == segment.block;
         // What an agent was asked and wrote is quieter than the conversation.
         let part = matches!(self.row.key, Key::Body(..));
-        let height = if part { 20. } else { 24. };
+        let height = tall(if part { 20. } else { 24. });
 
         let content = match &segment.shape {
             Shape::Rule => div().my(px(6.)).h(px(1.)).bg(p.line),
@@ -39,9 +49,9 @@ impl Draw<'_, '_> {
                     2 => 18.,
                     _ => 16.,
                 };
-                self.plain().min_h(px(height)).when(*level > 0, |d| {
-                    d.bold().text_size(px(size)).line_height(px(size * 1.5))
-                })
+                self.plain()
+                    .min_h(px(height))
+                    .when(*level > 0, |d| d.bold().read(size, size * 1.5))
             }
             Shape::Code { columns, .. } if self.view.code.is_some() => {
                 let n = index + 1;
@@ -53,7 +63,7 @@ impl Draw<'_, '_> {
                 let number = div()
                     .debug_selector(move || format!("line {n}"))
                     .flex_none()
-                    .w(px(digits as f32 * CODE))
+                    .w(px(digits as f32 * wide()))
                     .text_right()
                     .text_color(p.text_3)
                     .child(n.to_string());
@@ -61,31 +71,31 @@ impl Draw<'_, '_> {
                     .flex()
                     .px(px(12.))
                     .gap(px(12.))
-                    .mono()
-                    .t13()
-                    .line_height(px(20.))
+                    .code()
+                    .read13()
                     .whitespace_nowrap()
                     .bg(p.well)
                     .when(marked, |d| {
                         d.bg(p.found).debug_selector(move || format!("named {n}"))
                     })
                     .child(number)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(self.mono_line(key, *columns, 0, CODE, 20.)),
-                    );
+                    .child(div().flex_1().min_w_0().child(self.mono_line(
+                        key,
+                        *columns,
+                        0,
+                        wide(),
+                        tall(20.),
+                    )));
                 return self.copy_on_hover(line.relative(), key, first);
             }
             Shape::Code { columns, .. } => div()
                 .bg(p.well)
                 .px(px(12.))
-                .mono()
-                .t13()
+                .code()
+                .read13()
                 .when(first, |d| d.pt(px(12.)).rounded_t(px(CONTROL)))
                 .when(segment.last, |d| d.pb(px(12.)).rounded_b(px(CONTROL)))
-                .child(self.mono_line(key, *columns, 0, CODE, 20.)),
+                .child(self.mono_line(key, *columns, 0, wide(), tall(20.))),
             Shape::Table { columns, cells } => {
                 let offset = self.view.horizontal.get(&key).copied().unwrap_or_default();
                 // Wide columns share what there is and wrap. The table scrolls when that leaves them too narrow.
@@ -106,7 +116,7 @@ impl Draw<'_, '_> {
                     line = line.child(
                         div()
                             .flex()
-                            .flex_basis(px(*width as f32))
+                            .flex_basis(px(scaled(*width as f32)))
                             .flex_shrink_1()
                             .min_w(least(*width))
                             .px(px(10.))
@@ -115,7 +125,7 @@ impl Draw<'_, '_> {
                             .when(*align == Alignment::Center, |d| d.justify_center())
                             .child(self.range(r.clone())),
                     );
-                    natural += px(*width as f32);
+                    natural += px(scaled(*width as f32));
                     left = right;
                 }
                 self.sideways(
@@ -209,7 +219,7 @@ impl Draw<'_, '_> {
             return text;
         }
         // The line begins under the middle of the agent's icon.
-        let text = text.t13().text_color(p.text_2);
+        let text = text.read13().text_color(p.text_2);
         let text = text.pl(px(AGENT - 17.)).border_l_1().border_color(p.edge);
         div().pl(px(24.)).when(last, |d| d.pb(px(12.))).child(text)
     }
@@ -230,7 +240,7 @@ impl Draw<'_, '_> {
         let pad = px(if line.kind == Format::Diff { 4. } else { 6. });
         let mut well = div()
             .w_full()
-            .mono()
+            .code()
             .bg(p.well)
             .relative()
             .text_color(p.text)
@@ -244,12 +254,12 @@ impl Draw<'_, '_> {
                 .when(first, |d| {
                     d.child(div().flex_none().text_color(p.title).child("$ "))
                 })
-                .child(self.plain().flex_1().min_h(px(LINE))),
+                .child(self.plain().flex_1().min_h(px(code_line()))),
             Format::Diff | Format::Source { .. } => {
                 let (bg, ink, num) = colours(line.sign, p);
-                let number = |n: Option<u64>| {
+                let shown = |n: Option<u64>| {
                     div()
-                        .w(px(NUMBER))
+                        .w(px(number()))
                         .flex_none()
                         .text_right()
                         .text_color(num)
@@ -259,11 +269,11 @@ impl Draw<'_, '_> {
                 let row = div()
                     .w_full()
                     .flex()
-                    .h(px(LINE))
+                    .h(px(code_line()))
                     .bg(bg)
                     .whitespace_nowrap()
-                    .when(diff && numbers, |d| d.child(number(line.old)))
-                    .when(numbers, |d| d.child(number(line.new)))
+                    .when(diff && numbers, |d| d.child(shown(line.old)))
+                    .when(numbers, |d| d.child(shown(line.new)))
                     .child(
                         div()
                             .w(px(if diff { SIGN } else { 12. }))
@@ -278,14 +288,15 @@ impl Draw<'_, '_> {
                         key,
                         columns,
                         usize::from(line.sign.is_some()),
-                        ADVANCE,
-                        LINE,
+                        code_advance(),
+                        code_line(),
                     )));
                 well.child(row)
             }
-            _ => well
-                .px(px(12.))
-                .child(self.mono_line(key, columns, 0, ADVANCE, LINE)),
+            _ => {
+                well.px(px(12.))
+                    .child(self.mono_line(key, columns, 0, code_advance(), code_line()))
+            }
         };
         well = self.copy_on_hover(well, key, first);
         div()
@@ -308,7 +319,7 @@ impl Draw<'_, '_> {
             .top(px(2.))
             .right(px(4.))
             .px(px(6.))
-            .font_family(UI_FONT)
+            .font_family(text_font())
             .t12()
             .text_color(self.p.text_2)
             .bg(self.p.raised)
@@ -422,7 +433,7 @@ pub(crate) fn aside(row: &Row, at: usize) -> Option<(Key, Pixels)> {
             _ => return None,
         };
         return match &segment.shape {
-            Shape::Code { .. } => Some((block, after(CODE))),
+            Shape::Code { .. } => Some((block, after(wide()))),
             Shape::Table { columns, cells } => {
                 let before = cells.iter().take_while(|cell| cell.end < at).count();
                 let widths = columns.iter().take(before).map(|(width, _)| least(*width));
@@ -434,7 +445,7 @@ pub(crate) fn aside(row: &Row, at: usize) -> Option<(Key, Pixels)> {
     match (&row.kind, row.key) {
         (Kind::Part { content, .. }, Key::Body(id, _)) => match content.as_ref() {
             Content::Text(line) if line.kind != Format::Command => {
-                Some((Key::Body(id, 0), after(ADVANCE)))
+                Some((Key::Body(id, 0), after(code_advance())))
             }
             _ => None,
         },
@@ -444,7 +455,7 @@ pub(crate) fn aside(row: &Row, at: usize) -> Option<(Key, Pixels)> {
 
 /// The least width of a column in a table.
 fn least(natural: usize) -> Pixels {
-    px(natural.min(160) as f32)
+    px(scaled(natural.min(160) as f32))
 }
 
 /// The ground, the sign and the numbers of a line in a diff.

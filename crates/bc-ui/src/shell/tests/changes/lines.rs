@@ -80,9 +80,9 @@ fn long_lines_go_aside_as_far_as_they_reach(cx: &mut TestAppContext) {
     key(cx, "shift-left");
     assert_eq!(left(&app, cx), px(0.));
     key(cx, "shift-right shift-right");
-    assert_eq!(left(&app, cx), px(2. * 8. * 7.2));
+    assert_eq!(left(&app, cx), px(2. * 8. * crate::theme::code_advance()));
     key(cx, "shift-left");
-    assert_eq!(left(&app, cx), px(8. * 7.2));
+    assert_eq!(left(&app, cx), px(8. * crate::theme::code_advance()));
     // Without the long line nothing is left there to see.
     key(cx, "ctrl-r");
     app.reply(app.asks_all(), all(vec![changed("a"), changed("b")]), cx);
