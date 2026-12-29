@@ -3,7 +3,10 @@ use crate::format::{clock, counted};
 use crate::names::logo;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::Store;
-use bc_proto::{Account, AccountId, Call, Config, Failure, Model, Outcome, Place, Reply, State};
+use bc_proto::{
+    Account, AccountId, Call, Config, Failure, Mode, ModeChoice, Model, Outcome, Place, Reply,
+    State,
+};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::time::Duration;
 
@@ -22,6 +25,23 @@ fn default_config(account: &Account) -> Config {
         model: None,
         effort: None,
         ultracode: false,
+        mode: None,
+    }
+}
+
+fn chosen_mode<'a>(account: &'a Account, config: &Config) -> Option<&'a ModeChoice> {
+    let id = config.mode.as_ref()?;
+    account.modes.iter().find(|m| m.id == *id)
+}
+
+/// What the agent may do in this thread.
+pub(super) fn mode(account: &Account, config: &Config) -> Option<Mode> {
+    match chosen_mode(account, config) {
+        Some(chosen) => Some(Mode {
+            name: chosen.name.clone(),
+            full: false,
+        }),
+        None => account.mode.clone(),
     }
 }
 
@@ -162,6 +182,21 @@ fn normalize(
             format!("{name} has no ultracode. The next message runs without it.")
         });
     }
+    if config.mode.is_some() && chosen_mode(account, config).is_none() {
+        let name = previous
+            .and_then(|a| chosen_mode(a, config))
+            .map_or("such", |m| &m.name);
+        let mut told = format!("{label} has no {name} mode.");
+        if let Some(mode) = &account.mode {
+            told.push_str(&format!(" The next message runs in {}.", mode.name));
+        }
+        config.mode = None;
+        // It can allow more than the person chose, so the others do not hide it.
+        fallback = Some(match fallback {
+            Some(other) => format!("{told} {other}"),
+            None => told,
+        });
+    }
     fallback
 }
 
@@ -227,6 +262,18 @@ fn choices(
                 value.model = Some(m.id.clone());
                 add(value.clone(), Symbol::None, &m.name, String::new());
             }
+        } else if what == Setting::Mode {
+            value.mode = None;
+            let (usual, does) = match &account.mode {
+                Some(mode) if mode.full => (&*mode.name, "never asks"),
+                Some(mode) => (&*mode.name, ""),
+                None => ("Default", ""),
+            };
+            add(value.clone(), Symbol::None, usual, does.into());
+            for mode in &account.modes {
+                value.mode = Some(mode.id.clone());
+                add(value.clone(), Symbol::None, &mode.name, mode.does.clone());
+            }
         } else {
             value.effort = None;
             add(
@@ -274,7 +321,7 @@ fn note(agent: &str, busy: bool, asks: bool, background: usize) -> String {
 /// Why the list is shorter than it will be. Some agents say what there is only once they run.
 fn missing(store: &Store, what: Setting, config: &Config) -> Option<String> {
     let account = store.account(config.account)?;
-    if what == Setting::Account {
+    if matches!(what, Setting::Account | Setting::Mode) {
         return None;
     }
     if account.models.is_empty() {
@@ -498,6 +545,7 @@ impl Pane {
             Setting::Account => ("Account for this thread", 440.),
             Setting::Model => ("Model", 320.),
             Setting::Effort => ("Effort", 320.),
+            Setting::Mode => ("Mode", 440.),
         };
         let picker = cx.new(|cx| {
             Picker::new(title, width, choices, current, window, cx)

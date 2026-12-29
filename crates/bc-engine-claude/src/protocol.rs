@@ -27,6 +27,9 @@ pub(crate) struct Wire {
     /// The mode it said last.
     #[serde(default)]
     mode: Option<String>,
+    /// The mode that the person chose. `None` is full access.
+    #[serde(default)]
+    pub chosen: Option<String>,
     turn: bool,
     paused: bool,
     /// Said once: some refusals come back whenever the conversation is resumed.
@@ -49,6 +52,7 @@ impl Wire {
             control: Control::new(efforts),
             session: None,
             mode: None,
+            chosen: None,
             turn: false,
             paused: false,
             dropped_picture: false,
@@ -82,7 +86,23 @@ impl Wire {
                 let mode = nonempty(&frame["permissionMode"]);
                 if let Some(mode) = mode.filter(|mode| self.mode.as_deref() != Some(mode)) {
                     self.mode = Some(mode.into());
-                    cx.events.push(Event::Mode(mode_in_words(mode, FULL)));
+                    match &self.chosen {
+                        None => cx.events.push(Event::Mode(mode_in_words(mode, FULL))),
+                        Some(chosen) if chosen != mode => {
+                            let [is, not] = [mode, chosen].map(|id| mode_in_words(id, FULL).name);
+                            let text =
+                                format!("Claude runs in the mode \"{is}\", not in \"{not}\".");
+                            self.blocks.notice(
+                                None,
+                                Notice::Said {
+                                    warning: true,
+                                    text,
+                                },
+                                cx,
+                            );
+                        }
+                        Some(_) => {}
+                    }
                 }
             }
             // It runs a program, and Claude needs a file for that before it goes back into a worktree.

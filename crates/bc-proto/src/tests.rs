@@ -191,6 +191,7 @@ fn threads_that_need_the_person_come_first() {
         project: ProjectId(1),
         title: String::new(),
         config: Config {
+            mode: None,
             account: AccountId(1),
             model: None,
             effort: None,

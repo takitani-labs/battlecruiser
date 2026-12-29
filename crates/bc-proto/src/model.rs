@@ -48,8 +48,12 @@ pub struct Account {
     pub effort: Option<String>,
     /// It hit a usage limit, which resets then.
     pub limited_until: Option<Millis>,
+    /// The one it works in when the person chose none.
     #[serde(default)]
     pub mode: Option<Mode>,
+    /// The others that `Config::mode` can name.
+    #[serde(default)]
+    pub modes: Vec<ModeChoice>,
 }
 
 /// What the agent may do.
@@ -59,6 +63,14 @@ pub struct Mode {
     pub name: String,
     /// It acts without asking. The agent can refuse to run that way.
     pub full: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ModeChoice {
+    /// The vendor's own.
+    pub id: String,
+    pub name: String,
+    pub does: String,
 }
 
 fn previously_used() -> Option<bool> {
@@ -96,6 +108,9 @@ pub struct Config {
     /// Claude hands work to workflows of many agents without being asked, at any effort.
     #[serde(default)]
     pub ultracode: bool,
+    /// One of `Account::modes`.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

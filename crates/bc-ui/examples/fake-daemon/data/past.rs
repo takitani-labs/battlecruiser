@@ -180,6 +180,7 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
             title => title.into(),
         },
         config: Config {
+            mode: None,
             account,
             model: None,
             effort: None,

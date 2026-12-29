@@ -3,7 +3,7 @@
 mod common;
 
 use bc_engine::{Command, Cx, Event, Image, Key, Protocol};
-use bc_proto::{Answer, Ask, Content, Failure, Mode, Model, Outcome, RequestId, Status};
+use bc_proto::{Answer, Ask, Content, Failure, Mode, Model, Notice, Outcome, RequestId, Status};
 use serde_json::{Value, json};
 
 fn send(wire: &mut dyn Protocol, command: Command) -> Value {
@@ -579,4 +579,36 @@ fn the_mode_is_the_one_that_claude_says_it_runs_in() {
     }
     let full = mode("bypass permissions", true);
     assert_eq!(init(json!("bypassPermissions")), full);
+}
+
+#[test]
+fn a_chosen_mode_is_not_that_of_the_account_and_a_refused_one_is_told() {
+    for (runs_in, told) in [
+        ("auto", None),
+        (
+            "default",
+            Some("Claude runs in the mode \"default\", not in \"auto\"."),
+        ),
+    ] {
+        let mut wire = common::wire_in(Some("auto"));
+        let init =
+            json!({"type":"system","subtype":"init","session_id":"s","permissionMode":runs_in});
+        let mut events = line(wire.as_mut(), init);
+        events.retain(|event| !matches!(event, Event::Session(_)));
+        let said: Vec<_> = events
+            .iter()
+            .map(|event| match event {
+                Event::Item {
+                    content:
+                        Content::Notice(Notice::Said {
+                            warning: true,
+                            text,
+                        }),
+                    ..
+                } => &**text,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(said, told.into_iter().collect::<Vec<_>>());
+    }
 }

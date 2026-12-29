@@ -114,11 +114,12 @@ fn a_start_says_the_first_model_of_the_account() {
 }
 
 #[test]
-fn ultracode_stays_with_the_thread_and_its_project() {
+fn ultracode_and_the_mode_stay_with_the_thread_and_its_project() {
     let mut c = done();
     c.exit();
     let on = Config {
         ultracode: true,
+        mode: Some("auto".into()),
         ..config(A)
     };
     c.ok(Call::Configure {
@@ -129,7 +130,7 @@ fn ultracode_stays_with_the_thread_and_its_project() {
     let project = |c: &Core| db::projects(&c.db, None).unwrap()[0].config.clone();
     assert_eq!(project(&c), Some(on.clone()));
     let out = c.call_as(1, send(2, A));
-    assert!(launches(&out)[0].config.ultracode);
+    assert_eq!(launches(&out)[0].config, on);
     // Also in a new thread, from its first message on.
     c.ok(Call::Start {
         project: P,

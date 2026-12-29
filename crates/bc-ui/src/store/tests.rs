@@ -305,6 +305,7 @@ fn a_refusal_reaches_the_caller(cx: &mut TestAppContext) {
 
 fn account(id: i64, agent: &str) -> Account {
     Account {
+        modes: vec![],
         id: AccountId(id),
         name: "personal".into(),
         home: String::new(),

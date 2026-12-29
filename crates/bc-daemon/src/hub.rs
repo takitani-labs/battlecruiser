@@ -74,6 +74,7 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
                 agent: engine.title().into(),
                 shares: engine.shares(),
                 mode: Some(engine.mode()),
+                modes: engine.modes(),
                 signs_in: engine.sign_in().is_some(),
                 name: found.name,
                 home: key.1,
