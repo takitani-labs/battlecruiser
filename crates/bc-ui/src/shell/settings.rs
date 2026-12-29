@@ -7,7 +7,7 @@ use super::translation::TranslationSettings;
 use super::*;
 use crate::features::{About, about};
 use crate::store::CallFailed;
-use crate::theme::{CONTROL, GUTTER};
+use crate::theme::{CONTROL, GUTTER, Width};
 use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{
@@ -359,6 +359,48 @@ impl Settings {
         cx.notify();
     }
 
+    fn choose_width(&mut self, width: Width, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.shell.update(cx, |s, cx| {
+            s.threads.update(cx, |list, _| {
+                Arc::make_mut(&mut list.layout).width = width;
+            });
+            cx.set_global(width);
+            s.save_view_now(window, cx);
+        });
+        // The conversation behind it is drawn from a cache.
+        cx.refresh_windows();
+    }
+
+    fn widths(&self, now: Width, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let choices = Width::ALL.map(|width| {
+            let name = width.name();
+            button(name, name, Look::Secondary, cx)
+                .debug_selector(|| format!("width {name} {}", width == now))
+                .when(width == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| s.choose_width(width, w, cx)))
+        });
+        div()
+            .p(px(10.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(200.))
+                    .child(div().medium().child("Conversation width"))
+                    .child(
+                        div()
+                            .t12()
+                            .text_color(p.text_2)
+                            .child("Full uses all the room beside the sidebar."),
+                    ),
+            )
+            .child(div().flex().gap(px(4.)).children(choices))
+    }
+
     fn header(&self, first: bool, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let line = div().flex_none().flex().gap(px(8.)).items_center();
@@ -504,7 +546,8 @@ impl Render for Settings {
         if focused != self.focused
             && let Some(at) = focused
         {
-            let item = at + usize::from(self.section == Section::Features);
+            // Something stands above the rows, except when the layout is chosen for the first time.
+            let item = at + usize::from(!choosing);
             self.scroll.scroll_to_item(item);
             // Before its first frame the list has no size, and it does not scroll.
             if self.scroll.bounds().is_empty() {
@@ -522,11 +565,13 @@ impl Render for Settings {
                 let shell = self.shell.upgrade();
                 let layout = shell.as_ref().map(|s| &s.read(cx).threads.read(cx).layout);
                 let on = layout.map_or([false; 2], |l| [l.grouped, l.tabs]);
+                let width = layout.map_or(Width::default(), |l| l.width);
                 div().id("layout")
                     .debug_selector(|| "layout".into())
                     .key_context(context::FEATURES)
                     .track_scroll(&self.scroll)
                     .pr(px(GUTTER))
+                    .when(!choosing, |d| d.child(self.widths(width, cx)))
                     .children(LAYOUT.iter().enumerate().map(|(at, info)| self.row(at, info, on[at], cx)))
             }
             Section::Worktrees => div().id("worktree settings").child(self.starts.clone()),

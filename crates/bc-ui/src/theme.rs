@@ -3,6 +3,7 @@
 use gpui::{App, FontFeatures, FontWeight, Global, Hsla, Styled, px, rgb, transparent_black};
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
+use serde::{Deserialize, Serialize};
 
 pub(crate) const UI_FONT: &str = "Inter";
 pub(crate) const MONO_FONT: &str = "JetBrains Mono NL";
@@ -18,8 +19,42 @@ pub(crate) const GUTTER: f32 = 16.;
 /// The bars at the top and the bottom of the window.
 pub(crate) const BAR: f32 = 48.;
 pub(crate) const SIDEBAR: f32 = 304.;
-/// The width of the conversation.
-pub(crate) const COLUMN: f32 = 760.;
+/// How much of the window the conversation takes at most.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) enum Width {
+    #[default]
+    Standard,
+    Wide,
+    Full,
+}
+
+impl Global for Width {}
+
+impl Width {
+    pub const ALL: [Self; 3] = [Self::Standard, Self::Wide, Self::Full];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::Wide => "Wide",
+            Self::Full => "Full",
+        }
+    }
+
+    pub fn most(self) -> f32 {
+        match self {
+            Self::Standard => 760.,
+            Self::Wide => 1100.,
+            // More than any window has.
+            Self::Full => 100_000.,
+        }
+    }
+}
+
+/// The width of the conversation, if there is room.
+pub(crate) fn column(cx: &App) -> f32 {
+    cx.try_global::<Width>().copied().unwrap_or_default().most()
+}
 /// The width of the centered composer for a new thread.
 pub(crate) const NEW_COLUMN: f32 = 840.;
 /// In a window with less, the sidebar floats and what stands in two columns stands in one.

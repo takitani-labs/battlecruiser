@@ -1,5 +1,5 @@
 use super::{AGENT, Draw};
-use crate::theme::{ADVANCE, COLUMN, CONTROL, LINE, Palette, SMALL, UI_FONT};
+use crate::theme::{ADVANCE, CONTROL, LINE, Palette, SMALL, UI_FONT, column};
 use crate::transcript::body::{Content, Line, RETURN};
 use crate::transcript::document::{Marker, Segment, Shape, columns};
 use crate::transcript::rows::{Key, Kind, Row};
@@ -100,7 +100,7 @@ impl Draw<'_, '_> {
                         (origin, left) = (right, right);
                         continue;
                     }
-                    if left > offset + px(COLUMN) {
+                    if left > offset + px(column(self.cx)) {
                         break;
                     }
                     line = line.child(
@@ -200,7 +200,11 @@ impl Draw<'_, '_> {
                 0.
             }))
             .when(last, |d| d.pb(px(4.)))
-            .child(div().when(prose, |d| d.max_w(px(720.))).child(body));
+            .child(
+                div()
+                    .when(prose, |d| d.max_w(px(column(self.cx) - 40.)))
+                    .child(body),
+            );
         if !part {
             return text;
         }

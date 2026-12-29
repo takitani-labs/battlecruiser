@@ -1,7 +1,7 @@
 use super::{Pane, Showing, message::composing};
 use crate::features;
 use crate::keys;
-use crate::theme::{COLUMN, Themed as _, Type as _};
+use crate::theme::{Themed as _, Type as _, column};
 use crate::widgets::{beside_menu, keycap, open_menu, pill};
 use bc_proto::{Call, Feature, ProjectId, QuickReplyAction, Reply, Suggestion, ThreadId};
 use gpui::{
@@ -200,7 +200,7 @@ impl Pane {
         Some(
             div()
                 .w_full()
-                .max_w(px(COLUMN))
+                .max_w(px(column(cx)))
                 .flex()
                 .flex_wrap()
                 .gap(px(6.))

@@ -3,7 +3,7 @@ use crate::format::running;
 use crate::keys::{self, Leaving, NextNeedsYou, context, in_part};
 use crate::marks::{Mark, mark};
 use crate::store::{CallFailed, Conversation};
-use crate::theme::{COLUMN, Themed as _};
+use crate::theme::{Themed as _, Width};
 use crate::widgets::{Clock, Look, Type as _, action, button, icon, keycap};
 use bc_proto::{
     Activity, Ask, Call, Content, PendingState, Place, Reply, RequestId, State, Status, ThreadId,
@@ -184,7 +184,7 @@ impl StatusLine {
             clock: Clock::default(),
             line: Line::Idle,
             taken: false,
-            width: COLUMN,
+            width: Width::default().most(),
         }
     }
 

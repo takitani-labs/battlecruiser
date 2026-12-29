@@ -26,7 +26,7 @@ use crate::format::now;
 use crate::keys::{self, context};
 use crate::previews::{Previews, View};
 use crate::store::{Conversation, ConversationEvent, Loaded, Store, StoreEvent};
-use crate::theme::{COLUMN, LOW, Themed as _};
+use crate::theme::{LOW, Themed as _, column};
 use crate::widgets::{self, Focusable as _, Type as _};
 use bc_proto::{AccountId, Call, ItemId, Outcome, Reply, RequestId, Status, ThreadId, TurnId};
 use gpui::{
@@ -60,7 +60,7 @@ pub struct Transcript {
     rows: Vec<Row>,
     model: Model,
     list: ListState,
-    metrics: Option<(Pixels, f32)>,
+    metrics: Option<(Pixels, f32, f32)>,
     following: bool,
     cursor: Option<Key>,
     /// The line that a person has just opened, until the start of what it holds is in sight.
@@ -492,7 +492,7 @@ impl Transcript {
             .tooltip(|window, cx| Tooltip::new("Go to the end").build(window, cx))
             .child(widgets::icon("icons/arrow-down.svg", 16., p.text_2))
             .on_click(cx.listener(|this, _, _, cx| this.go_to_end(cx)));
-        let column = div().w_full().max_w(px(COLUMN)).flex().justify_end();
+        let row = div().w_full().max_w(px(column(cx))).flex().justify_end();
         div()
             .absolute()
             .bottom(px(8.))
@@ -501,7 +501,7 @@ impl Transcript {
             .px(px(16.))
             .flex()
             .justify_center()
-            .child(column.child(button))
+            .child(row.child(button))
     }
 }
 
@@ -509,7 +509,7 @@ impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.previews
             .update(cx, |cache, cx| cache.begin(View::Transcript, window, cx));
-        let metrics = (window.rem_size(), window.scale_factor());
+        let metrics = (window.rem_size(), window.scale_factor(), column(cx));
         if self
             .metrics
             .replace(metrics)

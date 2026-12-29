@@ -1130,7 +1130,10 @@ fn a_new_thread_centers_a_larger_composer_and_opens_pickers_below_it(cx: &mut Te
     ui.show(Showing::Thread(ONE));
     let thread_card = ui.cx.debug_bounds("composer").unwrap();
     let thread_field = ui.cx.debug_bounds("field").unwrap();
-    assert_eq!(thread_card.size.width, gpui::px(crate::theme::COLUMN));
+    assert_eq!(
+        thread_card.size.width,
+        gpui::px(crate::theme::Width::Standard.most())
+    );
     assert!(thread_field.size.height < new_field.size.height);
     assert!(thread_card.bottom() > gpui::px(850.));
 
