@@ -589,10 +589,23 @@ impl Core {
             }
             Call::Listen => {
                 let dictation = db::dictation(&self.db)?;
+                if let Some(client) = self.clients.get_mut(&token.0) {
+                    client.listening.get_or_insert((token.1, token.1));
+                }
                 return self.dictate(token, dictation::Wish::Listen(dictation));
             }
-            Call::Hear => return self.dictate_heard(token, dictation::Wish::Hear),
+            Call::Hear => {
+                if let Some(client) = self.clients.get_mut(&token.0)
+                    && let Some((_, wait)) = &mut client.listening
+                {
+                    *wait = token.1;
+                }
+                return self.dictate_heard(token, dictation::Wish::Hear);
+            }
             Call::StopListening { keep } => {
+                if let Some(client) = self.clients.get_mut(&token.0) {
+                    client.listening = None;
+                }
                 return self.dictate(token, dictation::Wish::Stop { keep });
             }
             Call::WriteDown { samples } => {

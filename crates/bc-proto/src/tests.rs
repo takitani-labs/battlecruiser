@@ -257,6 +257,17 @@ fn the_handshake_keeps_its_shape() {
 }
 
 #[test]
+fn sound_levels_survive_the_wire() {
+    for level in [0, 1, 128, 255] {
+        let msg = ServerMsg::SoundLevel { listen: 42, level };
+        assert_eq!(
+            serde_json::from_slice::<ServerMsg>(&encode(&msg)).unwrap(),
+            msg
+        );
+    }
+}
+
+#[test]
 fn a_reply_survives_the_wire() {
     for result in [
         Ok(Reply::Opened(Transcript {
@@ -342,7 +353,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 34);
+    assert_eq!(PROTO, 35);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

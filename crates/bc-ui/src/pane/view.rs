@@ -475,6 +475,7 @@ impl Pane {
             .pt(px(top))
             .pb(px(bottom))
             .children(self.reply_buttons(cx))
+            .children(self.recording_bar(width, cx))
             .child(
                 div()
                     .relative()

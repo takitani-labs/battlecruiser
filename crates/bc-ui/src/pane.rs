@@ -439,6 +439,7 @@ impl Pane {
 
     /// Something covers it. Nothing here counts time until it is drawn again.
     pub fn rest(&self, cx: &mut App) {
+        self.rest_recording(cx);
         self.status.update(cx, |status, cx| status.rest(cx));
         self.transcript.update(cx, |view, cx| view.rest(cx));
     }
@@ -460,6 +461,7 @@ impl Pane {
         if self.showing == what {
             return;
         }
+        self.rest_recording(cx);
         self.debounce = None;
         self.clear = Default::default();
         if let Some(place) = self.place() {
@@ -564,6 +566,9 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let StoreEvent::SoundLevel(level) = event {
+            return self.sound_level(*level, cx);
+        }
         if let StoreEvent::Draft(place, news) = event {
             return self.draft_news(*place, news, window, cx);
         }
@@ -586,10 +591,14 @@ impl Pane {
             self.sync_drafts(cx);
             self.keep_tiles(window, cx);
         }
-        if *event == StoreEvent::Features
-            && (self.current()).is_some_and(|local| local.start.is_unknown())
-        {
-            self.look_for_repository(cx);
+        if *event == StoreEvent::Features {
+            if !self.store.read(cx).has(bc_proto::Feature::Dictation) {
+                // A completed Hear in this batch still belongs in the draft.
+                self.rest_recording(cx);
+            }
+            if (self.current()).is_some_and(|local| local.start.is_unknown()) {
+                self.look_for_repository(cx);
+            }
         }
         if *event == StoreEvent::Accounts {
             self.refresh_picker(window, cx);

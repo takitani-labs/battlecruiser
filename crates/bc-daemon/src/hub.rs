@@ -107,7 +107,7 @@ pub async fn serve(
     let (tx, rx) = mpsc::channel(1024);
     let env: Env = std::env::vars_os().collect();
     let scratch = dir.join(SCRATCH);
-    let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone());
+    let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone(), tx.clone());
     let translator = translation::Service::new(env.clone());
     let terminals = Arc::new(Terminals::new(env, tx.clone(), dir.join("screens")));
     let (kept, listener) = match taken {
@@ -459,7 +459,7 @@ impl Hub {
             Out::LeaveMicrophone => drop(self.microphone.leave()),
             Out::Dictate(token, wish) => {
                 let tx = self.tx.clone();
-                let answer = self.microphone.call(token.0, wish);
+                let answer = self.microphone.call(token, wish);
                 self.rt.spawn(async move {
                     let _ = tx.send(Input::Answer(token, answer.await).into()).await;
                 });
@@ -467,7 +467,7 @@ impl Hub {
             Out::DictateAndTranslate(token, wish, config) => {
                 let tx = self.tx.clone();
                 let translator = self.translator.clone();
-                let answer = self.microphone.call(token.0, wish);
+                let answer = self.microphone.call(token, wish);
                 self.rt.spawn(async move {
                     let mut reply = answer.await;
                     if let Ok(Reply::Heard { text, translated }) = &mut reply {

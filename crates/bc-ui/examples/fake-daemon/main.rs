@@ -302,7 +302,15 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
                     | Call::Hear
                     | Call::StopListening { .. }
                     | Call::WriteDown { .. }),
-            } => voice::call(world, &send, id, call),
+            } => {
+                let mut world = lock(world);
+                if world.off.contains(&Feature::Dictation) {
+                    let result = Err(error(ErrorCode::Denied, "Dictation is off."));
+                    let _ = send.send(encode(&ServerMsg::Reply { id, result }));
+                } else {
+                    voice::call(&mut world.voice, &send, id, call);
+                }
+            }
             ClientMsg::Call { id, call } => {
                 let (world, send) = (world.clone(), send.clone());
                 let pause = match &call {
@@ -337,7 +345,9 @@ fn serve(stream: UnixStream, world: &Arc<Mutex<World>>) {
             }
         }
     }
-    lock(world).clients.remove(&client);
+    let mut world = lock(world);
+    world.voice.stop(client);
+    world.clients.remove(&client);
 }
 
 fn now() -> Millis {
@@ -394,6 +404,9 @@ impl World {
                     self.off.insert(feature)
                 };
                 if changed {
+                    if !on && feature == Feature::Dictation {
+                        self.voice.off();
+                    }
                     if !on && feature == Feature::NextPrompt {
                         for thread in self.threads.values_mut() {
                             thread.suggestion = None;
@@ -1562,6 +1575,42 @@ mod tests {
         assert!(
             matches!(message(), ServerMsg::Reply {result: Ok(Reply::Terminal(u)), ..} if !u.frame.ended)
         );
+    }
+
+    #[test]
+    fn disabled_dictation_refuses_every_recording_call() {
+        let mut world = data::world(0, 0, 0, 0, 0, true, false);
+        world.off.insert(Feature::Dictation);
+        let (socket, mut peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let reader = thread::spawn(move || serve(socket, &Arc::new(Mutex::new(world))));
+        let calls = [
+            Call::Listen,
+            Call::Hear,
+            Call::StopListening { keep: false },
+            Call::WriteDown {
+                samples: String::new(),
+            },
+        ];
+        for (id, call) in (1..).zip(calls) {
+            peer.write_all(&encode(&ClientMsg::Call { id, call }))
+                .unwrap();
+        }
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        let replies = BufReader::new(peer).lines().map(|line| {
+            let msg: ServerMsg = serde_json::from_str(&line.unwrap()).unwrap();
+            let ServerMsg::Reply {
+                id,
+                result: Err(error),
+            } = msg
+            else {
+                panic!("{msg:?}");
+            };
+            assert_eq!(error.code, ErrorCode::Denied);
+            id
+        });
+        assert_eq!(replies.collect::<Vec<_>>(), [1, 2, 3, 4]);
+        reader.join().unwrap();
     }
 
     #[test]

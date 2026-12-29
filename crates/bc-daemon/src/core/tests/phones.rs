@@ -665,6 +665,69 @@ fn a_phone_cannot_see_or_change_the_switches() {
 }
 
 #[test]
+fn only_the_listening_window_gets_sound_levels() {
+    let mut c = on();
+    c.paired();
+    assert!(c.hello(50, 1));
+    for client in [1, 2, 50] {
+        c.apply(Input::Call(Token(client, 1), Call::Watch));
+    }
+    let level = |client, listen| Input::SoundLevel(Token(client, listen), 103);
+    c.call_as(2, Call::Listen);
+    assert!(matches!(
+        &c.apply(level(1, 2))[..],
+        [Out::Send(to, msg)] if to == &[1] && **msg == ServerMsg::SoundLevel { listen: 2, level: 103 }
+    ));
+    assert!(c.apply(level(50, 2)).is_empty());
+    assert!(c.apply(level(2, 2)).is_empty());
+    c.call_as(3, Call::StopListening { keep: true });
+    assert!(c.apply(level(1, 2)).is_empty());
+    c.call_as(4, Call::Listen);
+    c.apply(Input::Answer(Token(1, 4), Err(error(ErrorCode::Busy))));
+    assert!(c.apply(level(1, 4)).is_empty());
+    c.call_as(5, Call::Listen);
+    c.call_as(6, Call::Hear);
+    c.apply(Input::Answer(Token(1, 6), Err(error(ErrorCode::Gone))));
+    assert!(c.apply(level(1, 5)).is_empty());
+    c.call_as(7, Call::Listen);
+    c.apply(Input::Gone(1));
+    assert!(c.apply(level(1, 7)).is_empty());
+}
+
+#[test]
+fn a_duplicate_listen_and_late_levels_cannot_replace_the_current_recording() {
+    let mut c = on();
+    c.ok(Call::Watch);
+    let level = |listen| Input::SoundLevel(Token(1, listen), 103);
+    c.call_as(2, Call::Listen);
+    c.apply(Input::Answer(Token(1, 2), Ok(Reply::Done)));
+    c.call_as(3, Call::Hear);
+    c.call_as(4, Call::Listen);
+    assert!(c.apply(level(4)).is_empty());
+    c.apply(Input::Answer(Token(1, 4), Err(error(ErrorCode::Busy))));
+    assert!(matches!(
+        &c.apply(level(2))[..],
+        [Out::Send(to, msg)] if to == &[1] && **msg == ServerMsg::SoundLevel { listen: 2, level: 103 }
+    ));
+
+    c.call_as(5, Call::StopListening { keep: false });
+    c.call_as(6, Call::Listen);
+    c.apply(Input::Answer(Token(1, 3), Err(error(ErrorCode::Gone))));
+    assert!(c.apply(level(2)).is_empty());
+    assert!(matches!(
+        &c.apply(level(6))[..],
+        [Out::Send(to, msg)] if to == &[1] && **msg == ServerMsg::SoundLevel { listen: 6, level: 103 }
+    ));
+    c.call_as(7, Call::Hear);
+    let heard = Reply::Heard {
+        text: "Done.".into(),
+        translated: None,
+    };
+    c.apply(Input::Answer(Token(1, 7), Ok(heard)));
+    assert!(c.apply(level(6)).is_empty());
+}
+
+#[test]
 fn a_phone_sends_what_was_said_and_hears_when_it_cannot() {
     let mut c = on();
     c.paired();

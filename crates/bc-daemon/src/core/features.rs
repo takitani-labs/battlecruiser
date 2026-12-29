@@ -57,7 +57,12 @@ impl Core {
                 self.allow_phones(false)?;
                 self.tell_of_phones()?;
             }
-            Feature::Dictation if !on => self.out.push(Out::LeaveMicrophone),
+            Feature::Dictation if !on => {
+                for client in self.clients.values_mut() {
+                    client.listening = None;
+                }
+                self.out.push(Out::LeaveMicrophone);
+            }
             Feature::BrowserTabs if !on => self.out.push(Out::LeaveBrowser),
             Feature::AutoName | Feature::Highlights | Feature::NextPrompt if !on => {
                 if feature == Feature::NextPrompt {

@@ -55,6 +55,7 @@ pub struct Store {
 
     send: Option<Sender<Vec<u8>>>,
     waiting: BTreeMap<u64, Waiting>,
+    listening: Option<u64>,
     /// They are asked for as soon as there is room.
     wanted: VecDeque<pictures::Wanted>,
     last_call: u64,
@@ -91,6 +92,7 @@ pub(crate) enum StoreEvent {
     Programs,
     Recent,
     Phones,
+    SoundLevel(u8),
     Draft(Place, Box<DraftNews>),
     Removal {
         thread: ThreadId,
@@ -121,6 +123,8 @@ enum Waiting {
     Older(ThreadId),
     Draft(Place, Box<dyn FnOnce(Answered) -> DraftNews>),
     Caller(Sender<Answered>),
+    /// A cancelled recording can finish after the next Listen.
+    Hear(u64, Sender<Answered>),
     /// How many bytes the answer has at most.
     Picture(u64, Sender<Answered>),
 }
@@ -208,6 +212,7 @@ impl Store {
             log: None,
             send: None,
             waiting: BTreeMap::new(),
+            listening: None,
             wanted: VecDeque::new(),
             last_call: 0,
             away: None,
@@ -432,7 +437,11 @@ impl Store {
     /// Nothing is kept for later: offline it fails at once, so that no old message is sent after a reconnect.
     pub fn call(&mut self, call: Call) -> impl Future<Output = Answered> + Send + use<> {
         let (tell, answer) = bounded(1);
-        let sent = self.ask(call, Waiting::Caller(tell));
+        let waiting = match (&call, self.listening) {
+            (Call::Hear, Some(listen)) => Waiting::Hear(listen, tell),
+            _ => Waiting::Caller(tell),
+        };
+        let sent = self.ask(call, waiting);
         async move {
             match sent {
                 true => answer.recv().await.unwrap_or(Err(CallFailed::Unanswered)),
@@ -552,12 +561,18 @@ impl Store {
         };
         self.last_call += 1;
         let id = self.last_call;
+        let listening = match call {
+            Call::Listen => self.listening.or(Some(id)),
+            Call::StopListening { .. } => None,
+            _ => self.listening,
+        };
         if send
             .try_send(encode(&ClientMsg::Call { id, call }))
             .is_err()
         {
             return false;
         }
+        self.listening = listening;
         self.waiting.insert(id, waiting);
         true
     }
@@ -594,6 +609,7 @@ impl Store {
                 }
                 Event::Down(down) => {
                     self.send = None;
+                    self.listening = None;
                     self.wanted.clear();
                     self.link = Link::Down(down);
                     cx.set_global(Unplugged(true));
@@ -604,7 +620,9 @@ impl Store {
                                 let news = news(Err(CallFailed::Unanswered));
                                 cx.emit(StoreEvent::Draft(place, Box::new(news)));
                             }
-                            Waiting::Caller(tell) | Waiting::Picture(_, tell) => {
+                            Waiting::Caller(tell)
+                            | Waiting::Hear(_, tell)
+                            | Waiting::Picture(_, tell) => {
                                 let _ = tell.try_send(Err(CallFailed::Unanswered));
                             }
                             Waiting::Watch
@@ -716,6 +734,12 @@ impl Store {
                 }
                 Some(StoreEvent::Programs)
             }
+            ServerMsg::SoundLevel { listen, level } => {
+                if self.listening == Some(listen) {
+                    cx.emit(StoreEvent::SoundLevel(level));
+                }
+                None
+            }
             ServerMsg::Draft { place, prompt } => {
                 cx.emit(StoreEvent::Draft(
                     place,
@@ -788,6 +812,15 @@ impl Store {
                         cx.emit(StoreEvent::Draft(place, Box::new(news)));
                     }
                     (Waiting::Caller(tell), result) => {
+                        if result.is_err() && self.listening == Some(id) {
+                            self.listening = None;
+                        }
+                        let _ = tell.try_send(result.map_err(CallFailed::Refused));
+                    }
+                    (Waiting::Hear(listen, tell), result) => {
+                        if self.listening == Some(listen) {
+                            self.listening = None;
+                        }
                         let _ = tell.try_send(result.map_err(CallFailed::Refused));
                     }
                     (Waiting::Picture(_, tell), result) => {

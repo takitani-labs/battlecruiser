@@ -69,6 +69,7 @@ pub enum Input {
     PushDead(PhoneId, Address),
     Releases(Vec<Release>),
     Printed(Client, Printed),
+    SoundLevel(Token, u8),
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
     /// Of the session that somebody continues.
@@ -198,6 +199,8 @@ pub enum Out {
 #[derive(Clone, Default)]
 struct ClientState {
     watching: bool,
+    /// The original Listen id and the call still awaiting an answer (Listen, then Hear).
+    listening: Option<(u64, u64)>,
     open: HashSet<ThreadId>,
     /// With the file that it comes from.
     follows: HashMap<Follow, Option<String>>,
@@ -361,6 +364,11 @@ impl Core {
 
     pub fn batch(&mut self, now: Millis, inputs: Vec<Input>) -> Sql<Vec<Out>> {
         self.now = now;
+        // A meter tick alone needs no SQLite write lock.
+        if let [Input::SoundLevel(token, level)] = inputs.as_slice() {
+            self.sound_level(*token, *level);
+            return Ok(std::mem::take(&mut self.out));
+        }
         // If the power fails, nobody misses half an old conversation. Its end waits for the disk, and so for all of it.
         let half = |input: &Input| matches!(input, Input::Past(_, past::News::Told(..)));
         let level = if inputs.iter().all(half) {
@@ -488,7 +496,16 @@ impl Core {
                 result,
             } if !self.stopping => self.briefed(thread, turn, stage, suggestion_epoch, result)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call)?,
-            Input::Answer(token, result) if self.accept(token) => self.reply(token, result),
+            Input::Answer(token, result) if self.accept(token) => {
+                if matches!(result, Err(_) | Ok(Reply::Heard { .. }))
+                    && let Some(client) = self.clients.get_mut(&token.0)
+                    && let Some((_, wait)) = client.listening
+                    && wait == token.1
+                {
+                    client.listening = None;
+                }
+                self.reply(token, result);
+            }
             Input::SignedIn(token, result) => {
                 // An agent can take an account's credentials away for as long as this takes.
                 if result.is_ok() {
@@ -540,6 +557,7 @@ impl Core {
                 self.send(self.windows(), ServerMsg::Program { thread, runs });
             }
             Input::Printed(client, news) => self.printed(client, news),
+            Input::SoundLevel(token, level) => self.sound_level(token, level),
             Input::Read(item, tail) => self.has_read(item, tail)?,
             Input::Made(request, made) => self.made(request, made)?,
             Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
@@ -620,6 +638,16 @@ impl Core {
                 build: self.build.clone(),
             },
         );
+    }
+
+    fn sound_level(&mut self, Token(client, listen): Token, level: u8) {
+        if !self.stopping
+            && let Some(window) = self.clients.get(&client)
+            && window.phone.is_none()
+            && window.listening.is_some_and(|(id, _)| id == listen)
+        {
+            self.send(vec![client], ServerMsg::SoundLevel { listen, level });
+        }
     }
 
     fn is_phone(&self, id: Client) -> bool {

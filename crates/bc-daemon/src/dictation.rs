@@ -6,7 +6,8 @@
 #[cfg(test)]
 mod tests;
 
-use crate::core::{Client, error};
+use crate::core::{Client, Input, Token, error};
+use crate::hub;
 use crate::sign_in::last_line;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bc_engine::{Env, find_program};
@@ -39,6 +40,7 @@ const AGAIN: Duration = Duration::from_millis(200);
 /// A microphone that is on is never this quiet, of 32,768. One that is muted gives zeros, and a model makes words up
 /// for them.
 const SILENCE: u16 = 16;
+const LEVEL_INTERVAL: Duration = Duration::from_millis(80);
 
 type Answer<T> = Result<T, CallError>;
 /// `()` ends the recording. When the other end is gone, so is what was said.
@@ -88,8 +90,9 @@ pub struct Microphone {
 }
 
 impl Microphone {
-    pub fn new(rt: Handle, env: Env, scratch: PathBuf) -> Self {
+    pub fn new(rt: Handle, env: Env, scratch: PathBuf, hub: hub::Sender) -> Self {
         let programs = Programs {
+            hub,
             env: env.into(),
             scratch: scratch.into(),
             one: Arc::default(),
@@ -101,15 +104,15 @@ impl Microphone {
         }
     }
 
-    pub fn call(&mut self, client: Client, wish: Wish) -> BoxFuture<'static, Answer<Reply>> {
+    pub fn call(&mut self, token: Token, wish: Wish) -> BoxFuture<'static, Answer<Reply>> {
         let programs = self.programs.clone();
         match wish {
-            Wish::Listen(dictation) => match self.listen(client, dictation) {
+            Wish::Listen(dictation) => match self.listen(token, dictation) {
                 Ok(on) => async { on.await.unwrap_or(Err(error(ErrorCode::Gone))) }.boxed(),
                 Err(error) => async { Err(error) }.boxed(),
             },
             Wish::Hear => {
-                let heard = self.of(client).and_then(|l| l.heard.take());
+                let heard = self.of(token.0).and_then(|l| l.heard.take());
                 async {
                     let gone = Err(error(ErrorCode::Gone));
                     match heard {
@@ -120,7 +123,7 @@ impl Microphone {
                 .boxed()
             }
             Wish::Stop { keep } => {
-                match self.of(client) {
+                match self.of(token.0) {
                     Some(Listening {
                         stop: Some(stop), ..
                     }) if keep => drop(stop.send(())),
@@ -151,7 +154,7 @@ impl Microphone {
     /// The answer comes when the microphone is on.
     fn listen(
         &mut self,
-        client: Client,
+        token: Token,
         dictation: Dictation,
     ) -> Answer<oneshot::Receiver<Answer<Reply>>> {
         let taken = |l: &Listening| l.stop.is_some() && !l.task.is_finished();
@@ -173,7 +176,9 @@ impl Microphone {
                 Scribe::Voxtype => programs.voxtype_listens(&mut on, stopped).await,
                 _ => {
                     let command = &dictation.command;
-                    programs.listen(scribe, command, &mut on, stopped).await
+                    programs
+                        .listen(token, scribe, command, &mut on, stopped)
+                        .await
                 }
             };
             let said = said.and_then(words);
@@ -184,7 +189,7 @@ impl Microphone {
             }
         });
         self.listening = Some(Listening {
-            client,
+            client: token.0,
             stop: Some(stop),
             heard: Some(heard),
             task,
@@ -211,6 +216,27 @@ fn words(text: String) -> Answer<String> {
     }
 }
 
+fn amplitude(sample: &[u8; 2]) -> u16 {
+    i16::from_le_bytes(*sample).unsigned_abs()
+}
+
+fn loudness(bytes: &[u8]) -> u8 {
+    let (samples, _) = bytes.as_chunks::<2>();
+    let mut peak = 0;
+    let mut energy = 0u64;
+    for value in samples.iter().map(amplitude) {
+        peak = peak.max(value);
+        energy += u64::from(value).pow(2);
+    }
+    if peak < SILENCE {
+        return 0;
+    }
+    let rms = (energy as f64 / samples.len() as f64).sqrt();
+    // Seven doublings from room noise (-48 dB) to half scale (-6 dB).
+    let fraction = (rms / 128.0).log2() / 7.0;
+    1 + (254.0 * fraction.clamp(0.0, 1.0)).round() as u8
+}
+
 /// The header says how to read the samples and how many there are.
 fn wav(samples: &[u8]) -> Vec<u8> {
     let bytes = samples.len() as u32;
@@ -234,6 +260,7 @@ fn wav(samples: &[u8]) -> Vec<u8> {
 
 #[derive(Clone)]
 struct Programs {
+    hub: hub::Sender,
     env: Arc<[(std::ffi::OsString, std::ffi::OsString)]>,
     scratch: Arc<Path>,
     /// A model can fill the memory of a graphics card, so files are written down one after the other.
@@ -367,12 +394,13 @@ impl Programs {
 
     async fn listen(
         &self,
+        token: Token,
         scribe: Scribe,
         command: &str,
         on: &mut On,
         mut stop: Stop,
     ) -> Answer<String> {
-        let samples = self.record(on, &mut stop).await?;
+        let samples = self.record(token, on, &mut stop).await?;
         let text = self.write_down(scribe, command, samples);
         tokio::pin!(text);
         loop {
@@ -385,39 +413,64 @@ impl Programs {
         }
     }
 
-    async fn record(&self, on: &mut On, stop: &mut Stop) -> Answer<Vec<u8>> {
+    async fn record(&self, token: Token, on: &mut On, stop: &mut Stop) -> Answer<Vec<u8>> {
         let rate = SAMPLE_RATE.to_string();
         let args = ["--raw", "--rate", &rate, "--channels", "1", "--format"];
         let mut recorder = self.command("pw-record", &args)?;
         let recorder = recorder.args(["s16", "-"]);
         let recorder = recorder.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut recorder = recorder.spawn().map_err(failed)?;
-        let out = recorder.stdout.take();
-        let mut out = out.ok_or_else(|| fault("No output."))?;
-        let mut samples = vec![];
-        let begun = Instant::now();
-        loop {
-            tokio::select! {
-                word = stop.recv() => {
-                    return word.map(|()| samples).ok_or_else(|| error(ErrorCode::Gone));
-                }
-                read = out.read_buf(&mut samples) => match read {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => if let Some(on) = on.take() {
-                        let _ = on.send(Ok(Reply::Done));
-                    },
-                },
-                () = sleep_until(begun + START), if on.is_some() => {
-                    return Err(fault("The microphone gives no sound. Is one connected?"));
-                }
-                () = sleep_until(begun + LONGEST) => return Ok(samples),
-            }
+        let out = recorder.stdout.take().ok_or_else(|| fault("No output."))?;
+        if let Some(samples) = self.read_samples(token, out, on, stop).await? {
+            return Ok(samples);
         }
         let ended = recorder.wait_with_output().await.map_err(failed)?;
         let why = last_line(&ended.stderr);
         Err(fault(
             why.unwrap_or_else(|| "pw-record ended by itself.".into()),
         ))
+    }
+
+    /// None means the recorder closed its pipe. Its stderr says why.
+    async fn read_samples(
+        &self,
+        token: Token,
+        mut out: impl tokio::io::AsyncRead + Unpin,
+        on: &mut On,
+        stop: &mut Stop,
+    ) -> Answer<Option<Vec<u8>>> {
+        let mut samples = Vec::with_capacity(4096);
+        let begun = Instant::now();
+        let mut next = begun;
+        let mut metered = 0;
+        loop {
+            tokio::select! {
+                biased;
+                word = stop.recv() => {
+                    return word.map(|()| Some(samples)).ok_or_else(|| error(ErrorCode::Gone));
+                }
+                () = sleep_until(begun + START), if on.is_some() => {
+                    return Err(fault("The microphone gives no sound. Is one connected?"));
+                }
+                () = sleep_until(begun + LONGEST) => return Ok(Some(samples)),
+                read = out.read_buf(&mut samples) => match read {
+                    Ok(0) | Err(_) => return Ok(None),
+                    Ok(_) => {
+                        if samples.len() >= 2 && let Some(on) = on.take() {
+                            let _ = on.send(Ok(Reply::Done));
+                        }
+                        let now = Instant::now();
+                        let end = samples.len() / 2 * 2;
+                        if now >= next && end > metered {
+                            let level = loudness(&samples[metered..end]);
+                            let _ = self.hub.try_send(Input::SoundLevel(token, level).into());
+                            metered = end;
+                            next = now + LEVEL_INTERVAL;
+                        }
+                    }
+                },
+            }
+        }
     }
 
     async fn write_down(
@@ -427,8 +480,13 @@ impl Programs {
         mut samples: Vec<u8>,
     ) -> Answer<String> {
         samples.truncate(samples.len() / 2 * 2);
-        let loud = |s: &[u8; 2]| i16::from_le_bytes(*s).unsigned_abs() >= SILENCE;
-        if !samples.as_chunks::<2>().0.iter().any(loud) {
+        if !samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(amplitude)
+            .any(|v| v >= SILENCE)
+        {
             let why = "There was only silence. The microphone may be muted.";
             return Err(fault(why));
         }

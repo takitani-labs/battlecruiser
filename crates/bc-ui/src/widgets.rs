@@ -479,12 +479,24 @@ impl Global for Start {}
 pub struct Clock(Option<(Duration, Task<()>)>);
 
 impl Clock {
-    #[cfg(test)]
     pub fn runs(&self) -> bool {
         self.0.is_some()
     }
 
     pub fn set<V: 'static>(&mut self, every: Option<Duration>, cx: &mut Context<V>) {
+        self.set_from(every, None, cx);
+    }
+
+    pub fn seconds_since<V: 'static>(&mut self, start: Instant, cx: &mut Context<V>) {
+        self.set_from(Some(Duration::from_secs(1)), Some(start), cx);
+    }
+
+    fn set_from<V: 'static>(
+        &mut self,
+        every: Option<Duration>,
+        start: Option<Instant>,
+        cx: &mut Context<V>,
+    ) {
         if self.0.as_ref().map(|(now, _)| *now) == every {
             return;
         }
@@ -493,7 +505,7 @@ impl Clock {
             if !cx.has_global::<Start>() {
                 cx.set_global(Start(now));
             }
-            let start = cx.global::<Start>().0;
+            let start = start.unwrap_or_else(|| cx.global::<Start>().0);
             let ticks = cx.spawn(async move |this, cx| {
                 loop {
                     let past = cx.background_executor().now().duration_since(start);

@@ -77,6 +77,46 @@ fn said(home: &Home, expected: &str) {
 }
 
 #[test]
+fn a_command_records_with_levels_for_its_window_only() {
+    let mut home = Home::new("");
+    let bin = home.path(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    symlink("/bin/sh", bin.join("sh")).unwrap();
+    let record = bin.join("pw-record");
+    fs::write(
+        &record,
+        "#!/bin/sh\nprintf '\\000\\100'\nexec /bin/sleep 60\n",
+    )
+    .unwrap();
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut window = home.start();
+    let mut other = home.window();
+    other.call(Call::Watch);
+    window.call(Call::DictateWith(Dictation {
+        scribe: Some(Scribe::Command),
+        command: "echo Recorded.".into(),
+    }));
+    window.request(Call::Listen);
+    let messages = [window.message(), window.message()];
+    let listen = messages
+        .iter()
+        .find_map(|msg| match msg {
+            ServerMsg::Reply {
+                id,
+                result: Ok(Reply::Done),
+            } => Some(*id),
+            _ => None,
+        })
+        .unwrap();
+    assert!(messages.contains(&ServerMsg::SoundLevel { listen, level: 255 }));
+    other.request(Call::Dictation);
+    assert!(matches!(other.message(), ServerMsg::Reply { .. }));
+    window.call(Call::StopListening { keep: true });
+    assert_eq!(window.call(Call::Hear), heard("Recorded.", None));
+    home.stop(false);
+}
+
+#[test]
 fn a_window_gets_the_words_and_another_one_can_go_on() {
     let mut home = Home::new("");
     install(&home);

@@ -1,5 +1,6 @@
 use super::*;
 use tempfile::tempdir;
+use tokio::io::{AsyncWriteExt as _, duplex};
 
 /// Whoever follows has a pipe of their own. One that is about to end would take a line from the next.
 const VOXTYPE: &str = r#"
@@ -21,6 +22,7 @@ const DROP: Wish = Wish::Stop { keep: false };
 struct Desk {
     home: TempDir,
     microphone: Microphone,
+    levels: mpsc::Receiver<hub::Incoming>,
 }
 
 impl Desk {
@@ -43,12 +45,17 @@ impl Desk {
             ("HOME".into(), home.path().into()),
             ("PATH".into(), at("bin").into()),
         ];
-        let microphone = Microphone::new(Handle::current(), env, at("scratch"));
-        Self { home, microphone }
+        let (tx, levels) = mpsc::channel(4);
+        let microphone = Microphone::new(Handle::current(), env, at("scratch"), tx);
+        Self {
+            home,
+            microphone,
+            levels,
+        }
     }
 
     async fn ask(&mut self, wish: Wish) -> Answer<Reply> {
-        self.microphone.call(1, wish).await
+        self.microphone.call(Token(1, 1), wish).await
     }
 
     async fn listen(&mut self) -> Answer<Reply> {
@@ -101,18 +108,134 @@ fn code<T: std::fmt::Debug>(answer: Answer<T>) -> ErrorCode {
     answer.unwrap_err().code
 }
 
+#[test]
+fn loudness_follows_sample_energy_and_reserves_zero_for_silence() {
+    assert_eq!(loudness(&[]), 0);
+    assert_eq!(loudness(&[255]), 0);
+    assert_eq!(loudness(&[0, 0, 15, 0, 241, 255, 255]), 0);
+    assert_eq!(loudness(&[16, 0, 0, 0]), 1);
+    for sample in -128i16..=128 {
+        let expected = u8::from(sample.unsigned_abs() >= 16);
+        assert_eq!(loudness(&sample.to_le_bytes()), expected);
+    }
+    let levels =
+        [128i16, -256, 512, -1024, 2048, -4096, 8192, -16384].map(|v| loudness(&v.to_le_bytes()));
+    assert_eq!(levels, [1, 37, 74, 110, 146, 182, 219, 255]);
+    for sample in [i16::MIN, i16::MAX] {
+        assert_eq!(loudness(&sample.to_le_bytes()), 255);
+    }
+    assert_eq!(loudness(&[0, 16, 0, 0, 255]), loudness(&[0, 16, 0, 0]));
+    assert!(loudness(&[0, 16, 0, 0]) < loudness(&[0, 16]));
+}
+
+#[tokio::test]
+async fn only_the_recording_window_gets_levels_until_it_stops_or_cancels() {
+    let record = r#"
+printf '\000\000\000'
+while [ ! -e "$HOME/more" ]; do /bin/sleep 0.01; done
+printf '\100'
+while :; do /bin/sleep 0.1; printf '\000\000'; done"#;
+    for keep in [true, false] {
+        let mut desk = Desk::new(&[("pw-record", record)]);
+        let listen = Wish::Listen(command("echo yes"));
+        assert_eq!(
+            desk.microphone.call(Token(7, 12), listen).await,
+            Ok(Reply::Done)
+        );
+        assert!(matches!(
+            desk.levels.try_recv().unwrap().input,
+            Input::SoundLevel(Token(7, 12), 0)
+        ));
+        sleep(LEVEL_INTERVAL).await;
+        fs::write(desk.home.path().join("more"), "").unwrap();
+        let next = timeout(START, desk.levels.recv()).await.unwrap().unwrap();
+        assert!(matches!(next.input, Input::SoundLevel(Token(7, 12), 255)));
+        let hears = desk.microphone.call(Token(7, 13), Wish::Hear);
+        desk.microphone
+            .call(Token(7, 14), Wish::Stop { keep })
+            .await
+            .unwrap();
+        if keep {
+            assert_eq!(hears.await, heard("yes"));
+        } else {
+            assert_eq!(code(hears.await), ErrorCode::Gone);
+        }
+        assert!(desk.levels.is_empty());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_full_sample_starts_listening_and_levels_are_rate_limited() {
+    let mut desk = Desk::new(&[]);
+    let (mut recorder, out) = duplex(16);
+    let (on, mut reply) = oneshot::channel();
+    let mut on = Some(on);
+    let (_stop, mut stopped) = mpsc::unbounded_channel();
+    let token = Token(7, 42);
+    let recording = desk
+        .microphone
+        .programs
+        .read_samples(token, out, &mut on, &mut stopped);
+    tokio::pin!(recording);
+
+    recorder.write_all(&[0]).await.unwrap();
+    assert!((&mut recording).now_or_never().is_none());
+    assert!((&mut reply).now_or_never().is_none());
+    assert!(desk.levels.is_empty());
+
+    recorder.write_all(&[64]).await.unwrap();
+    assert!((&mut recording).now_or_never().is_none());
+    assert_eq!(reply.try_recv(), Ok(Ok(Reply::Done)));
+    assert!(matches!(
+        desk.levels.try_recv().unwrap().input,
+        Input::SoundLevel(Token(7, 42), 255)
+    ));
+
+    for delay in [Duration::ZERO, LEVEL_INTERVAL - Duration::from_millis(1)] {
+        tokio::time::advance(delay).await;
+        recorder.write_all(&[0, 0]).await.unwrap();
+        assert!((&mut recording).now_or_never().is_none());
+        assert!(desk.levels.is_empty());
+    }
+    tokio::time::advance(Duration::from_millis(1)).await;
+    recorder.write_all(&[0, 0]).await.unwrap();
+    assert!((&mut recording).now_or_never().is_none());
+    assert!(matches!(
+        desk.levels.try_recv().unwrap().input,
+        Input::SoundLevel(Token(7, 42), 0)
+    ));
+    assert!(desk.levels.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_single_byte_does_not_disarm_the_start_timeout() {
+    let desk = Desk::new(&[]);
+    let (mut recorder, out) = duplex(1);
+    let (on, _reply) = oneshot::channel();
+    let mut on = Some(on);
+    let (_stop, mut stopped) = mpsc::unbounded_channel();
+    recorder.write_all(&[0]).await.unwrap();
+    let recording = desk
+        .microphone
+        .programs
+        .read_samples(Token(1, 2), out, &mut on, &mut stopped);
+    assert!(why(recording.await).contains("no sound"));
+    assert!(on.is_some() && desk.levels.is_empty());
+}
+
 #[tokio::test]
 async fn voxtype_listens_by_itself_and_the_text_comes_back() {
     let mut desk = Desk::new(&[("voxtype", VOXTYPE)]);
     for _ in 0..2 {
         assert_eq!(desk.listen().await, Ok(Reply::Done));
-        let hears = desk.microphone.call(1, Wish::Hear);
+        let hears = desk.microphone.call(Token(1, 1), Wish::Hear);
         assert_eq!(desk.ask(KEEP).await, Ok(Reply::Done));
         assert_eq!(hears.await, heard("Hello there."));
         assert_eq!(code(desk.ask(Wish::Hear).await), ErrorCode::Gone);
     }
     let calls = "status --follow\nrecord start\nrecord stop\n";
     assert_eq!(desk.read("calls"), calls.repeat(2));
+    assert!(desk.levels.is_empty());
     assert_eq!(desk.left(), 0);
 }
 
@@ -134,7 +257,7 @@ async fn what_was_said_is_gone_with_the_window_or_when_nobody_wants_it() {
     let mut desk = Desk::new(&[("voxtype", VOXTYPE)]);
     for end in 0..3 {
         assert_eq!(desk.listen().await, Ok(Reply::Done));
-        let hears = desk.microphone.call(1, Wish::Hear);
+        let hears = desk.microphone.call(Token(1, 1), Wish::Hear);
         match end {
             0 => drop(desk.ask(DROP).await),
             1 => desk.microphone.gone(1),
@@ -157,13 +280,16 @@ async fn one_window_listens_and_no_other_hears_or_ends_it() {
     let mut desk = Desk::new(&[("voxtype", VOXTYPE)]);
     assert_eq!(desk.listen().await, Ok(Reply::Done));
     let listen = Wish::Listen(Dictation::default());
-    let other = desk.microphone.call(2, listen).await;
+    let other = desk.microphone.call(Token(2, 1), listen).await;
     assert_eq!(code(other), ErrorCode::Busy);
     assert_eq!(code(desk.listen().await), ErrorCode::Busy);
-    let hears = desk.microphone.call(2, Wish::Hear).await;
+    let hears = desk.microphone.call(Token(2, 1), Wish::Hear).await;
     assert_eq!(code(hears), ErrorCode::Gone);
     for wish in [KEEP, DROP] {
-        assert_eq!(desk.microphone.call(2, wish).await, Ok(Reply::Done));
+        assert_eq!(
+            desk.microphone.call(Token(2, 1), wish).await,
+            Ok(Reply::Done)
+        );
     }
     desk.microphone.gone(2);
     assert_eq!(desk.ask(KEEP).await, Ok(Reply::Done));
@@ -240,12 +366,8 @@ async fn a_recorder_or_a_program_that_fails_says_why() {
     let failing = r#"echo; echo "No such device" >&2; exit 1"#;
     let mut desk = Desk::new(&[("pw-record", failing)]);
     let listen = desk.ask(Wish::Listen(command("echo you"))).await;
-    // It gave a byte first, which is no sound yet.
-    let said = match listen {
-        Ok(_) => desk.ask(Wish::Hear).await,
-        failed => failed,
-    };
-    assert_eq!(why(said), "No such device");
+    assert_eq!(why(listen), "No such device");
+    assert!(desk.levels.is_empty());
     for (run, says) in [
         ("echo one; echo 'two\nthree' >&2; exit 1", "three"),
         ("exit 3", "The command ended with exit status: 3."),

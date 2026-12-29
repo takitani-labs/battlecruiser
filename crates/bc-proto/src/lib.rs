@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 34;
+pub const PROTO: u32 = 35;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -91,6 +91,11 @@ pub enum ServerMsg {
     Reply {
         id: u64,
         result: Result<Reply, CallError>,
+    },
+    /// Microphone loudness for the window's Listen call. Zero means silence.
+    SoundLevel {
+        listen: u64,
+        level: u8,
     },
 
     // After `Call::Watch`, whole rows that replace the one with the same id.
