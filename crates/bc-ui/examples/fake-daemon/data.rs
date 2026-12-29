@@ -453,6 +453,7 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
 fn config(accounts: &[Account], at: usize) -> Config {
     let account = &accounts[at];
     Config {
+        mode: None,
         account: account.id,
         model: account.models.first().map(|m| m.id.clone()),
         effort: account.effort.clone(),
@@ -506,6 +507,24 @@ pub fn world(
         ],
     };
     let account = |(i, (agent, name)): (usize, &(&str, &str))| Account {
+        modes: match *agent {
+            "Claude" => [
+                ("auto", "auto", "blocks or asks about what looks risky"),
+                (
+                    "acceptEdits",
+                    "accept edits",
+                    "edits files, asks before commands",
+                ),
+                ("default", "manual", "asks before edits and commands"),
+            ]
+            .map(|(id, name, does)| ModeChoice {
+                id: id.into(),
+                name: name.into(),
+                does: does.into(),
+            })
+            .into(),
+            _ => vec![],
+        },
         id: AccountId(i as i64 + 1),
         engine: agent.to_lowercase(),
         agent: agent.to_string(),

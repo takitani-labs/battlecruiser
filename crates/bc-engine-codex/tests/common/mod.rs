@@ -8,6 +8,7 @@ use std::path::Path;
 
 pub fn spec(person: &Path) -> Spec {
     Spec {
+        mode: None,
         home: person.join(".codex-profiles/personal"),
         cwd: "/home/me/demo".into(),
         resume: None,
@@ -46,6 +47,7 @@ pub fn opened(spec: Spec) -> Box<dyn Protocol> {
 #[allow(dead_code, reason = "not every test file needs two")]
 pub fn copy(spec: &Spec) -> Spec {
     Spec {
+        mode: None,
         home: spec.home.clone(),
         cwd: spec.cwd.clone(),
         resume: spec.resume.clone(),

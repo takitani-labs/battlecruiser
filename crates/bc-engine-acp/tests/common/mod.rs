@@ -17,6 +17,7 @@ pub fn wire_of(open: &Value, person: &str) -> Box<dyn Protocol> {
     let mut engines = bc_engine_acp::engines().into_iter();
     let engine = engines.find(|engine| engine.name() == name).unwrap();
     let session = engine.session(Spec {
+        mode: None,
         home: format!("{person}/.agent").into(),
         cwd: format!("{person}/project").into(),
         resume: given("resume"),

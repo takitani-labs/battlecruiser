@@ -13,6 +13,7 @@ struct Old(PathBuf);
 
 fn account(name: &str, present: bool) -> Account {
     Account {
+        modes: vec![],
         id: bc_proto::AccountId(1),
         engine: "old".into(),
         agent: "Old".into(),

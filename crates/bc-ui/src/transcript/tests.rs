@@ -146,6 +146,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
         returned: 0,
         unseen: true,
         config: Config {
+            mode: None,
             account: AccountId(1),
             model: None,
             effort: None,
