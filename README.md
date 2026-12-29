@@ -16,7 +16,7 @@ cd battlecruiser
 ./install.sh
 ```
 
-It installs the packages that are missing with `sudo` on Arch, Debian, Ubuntu and their relatives, and Rust if there is no `rustup`. On other distributions it names what the build needs. Go on with step 4.
+It installs the packages that are missing with `sudo` on Arch, Debian, Ubuntu and their relatives, and Rust if there is no `rustup`. On other distributions it names what the build needs. The script puts both programs in `$CARGO_HOME/bin` (normally `~/.cargo/bin`). Set `CARGO_INSTALL_ROOT` to use another directory instead of `$CARGO_HOME`. Go on with step 4.
 
 On a Mac or Windows:
 

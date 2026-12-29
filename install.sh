@@ -27,12 +27,17 @@ cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 PATH="$cargo_home/bin:$PATH"
 command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 
-cargo install --locked --path crates/bc-daemon
-cargo install --locked --path crates/bc-ui
+root=$(realpath -m "${CARGO_INSTALL_ROOT:-$cargo_home}")
+cargo install --locked --root "$root" --path crates/bc-daemon
+cargo install --locked --root "$root" --path crates/bc-ui
 
 # The menu of the desktop often runs without cargo's directory in its PATH.
-bin="${CARGO_INSTALL_ROOT:-$cargo_home}/bin/battlecruiser"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm644 crates/bc-ui/assets/logo/icon.png "$data/icons/hicolor/512x512/apps/battlecruiser.png"
-install -Dm644 crates/bc-ui/assets/battlecruiser.desktop "$data/applications/battlecruiser.desktop"
-sed -i "s|^Exec=.*|Exec=$bin|" "$data/applications/battlecruiser.desktop"
+install -d "$data/applications"
+# Desktop entries unescape values once before parsing the quoted Exec arguments.
+bin=$(printf '%s' "$root/bin/battlecruiser" | sed 's/\\/\\\\\\\\/g; s/["$`]/\\\\&/g; s/%/%%/g')
+{
+    sed '/^Exec=/d' crates/bc-ui/assets/battlecruiser.desktop
+    printf 'Exec="%s"\n' "$bin"
+} > "$data/applications/battlecruiser.desktop"
