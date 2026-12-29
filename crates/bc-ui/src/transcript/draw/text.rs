@@ -3,7 +3,7 @@ use crate::code::{Language, Reader, Span};
 use crate::theme::{Palette, code_font};
 use crate::transcript::body::{Content, Line};
 use crate::transcript::document::Shape;
-use crate::transcript::links::Link;
+use crate::transcript::links::Allowed;
 use crate::transcript::markdown::Style;
 use crate::transcript::rows::{Kind, Row};
 use gpui::{
@@ -31,7 +31,7 @@ pub(crate) fn command(text: SharedString, p: &Palette) -> StyledText {
 pub(crate) struct Text<'a> {
     prose: &'a [(Range<usize>, Style)],
     heading: bool,
-    plain_files: bool,
+    links: Allowed,
     tokens: &'a [Span],
     mark: Option<(Range<usize>, Hsla)>,
     found: &'a [Range<usize>],
@@ -141,11 +141,7 @@ impl<'a> Text<'a> {
             .iter()
             .take_while(|(r, _)| r.start < part.end)
         {
-            let link = match &s.link {
-                Some(Link::File(_)) => !self.plain_files,
-                Some(_) => true,
-                None => false,
-            };
+            let link = s.link.as_ref().is_some_and(|link| self.links.allows(link));
             let color = if link {
                 Some(p.link)
             } else if s.code {
@@ -226,7 +222,7 @@ impl Draw<'_, '_> {
         let runs = Text {
             found: &self.marks.all,
             here: self.marks.here.clone(),
-            plain_files: !self.view.store.read(self.cx).has(bc_proto::Feature::File),
+            links: self.view.links(self.cx),
             ..Text::row(self.row, self.p)
         };
         runs.paint(&part, &selected, self.p, |range, style, mono| {
@@ -273,6 +269,7 @@ mod tests {
     use super::*;
     use crate::transcript::body::Body;
     use crate::transcript::document::Document;
+    use crate::transcript::links::Link;
     use crate::transcript::rows::Key;
     use gpui_component::theme::ThemeMode;
 
@@ -332,7 +329,7 @@ mod tests {
         let paint = |style| {
             let text = Text {
                 prose: &[(0..4, style)],
-                plain_files: true,
+                links: Allowed::NoFiles,
                 ..Text::default()
             };
             let mut seen = Vec::new();

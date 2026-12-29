@@ -51,6 +51,7 @@ impl Core {
 
     fn turned(&mut self, feature: Feature, on: bool) -> Sql<()> {
         match feature {
+            Feature::Releases => self.out.push(Out::Releases(on)),
             Feature::Terminal => self.out.push(Out::Terminal(on)),
             Feature::Phone if !on => {
                 self.allow_phones(false)?;

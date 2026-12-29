@@ -3,9 +3,10 @@ mod report;
 mod sway;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use bc_proto::home;
+use bc_proto::{Call, ClientMsg, Feature, PROTO, Reply, ServerMsg, encode, home};
 use process::{Children, Process, pause};
 use report::{Draws, Launch, Report};
+use std::io::{BufRead as _, Write as _};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -173,6 +174,10 @@ fn measure(options: &Options, dir: &Path) -> Result<Report> {
         })
     };
     let cold = launch()?;
+    if options.daemon == Daemon::Real {
+        // The daemon lives long enough to ask GitHub during the measurements.
+        disable_release_checks(home)?;
+    }
     launch()?;
     let mut samples = Vec::new();
     for _ in 0..options.runs() {
@@ -205,6 +210,38 @@ fn measure(options: &Options, dir: &Path) -> Result<Report> {
         now.saturating_sub(before) as f64 / started.elapsed().as_micros() as f64 * 100.
     });
     Report::new(options.daemon, cold, &samples, draws, pressure)
+}
+
+fn disable_release_checks(home: &Path) -> Result<()> {
+    let socket = UnixStream::connect(home::socket(home))?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut socket = io::BufReader::new(socket);
+    let mut ask = |msg: ClientMsg| -> Result<ServerMsg> {
+        socket.get_mut().write_all(&encode(&msg))?;
+        let mut line = String::new();
+        socket.read_line(&mut line)?;
+        Ok(serde_json::from_str(&line)?)
+    };
+    let hello = ClientMsg::Hello {
+        proto: PROTO,
+        build: String::new(),
+    };
+    ensure!(
+        matches!(ask(hello)?, ServerMsg::Welcome { proto: PROTO, .. }),
+        "the daemon did not accept the connection"
+    );
+    let call = Call::Switch {
+        feature: Feature::Releases,
+        on: false,
+        stop: false,
+    };
+    match ask(ClientMsg::Call { id: 1, call })? {
+        ServerMsg::Reply {
+            id: 1,
+            result: Ok(Reply::Done),
+        } => Ok(()),
+        other => bail!("could not turn off release checks: {other:?}"),
+    }
 }
 
 fn start_fake(options: &Options, bin: &Path, dir: &Path, home: &Path) -> Result<Process> {

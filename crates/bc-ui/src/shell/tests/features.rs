@@ -89,7 +89,8 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Translation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies | NextPrompt => {
+            HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies | NextPrompt
+            | Releases => {
                 continue;
             }
         };
@@ -175,7 +176,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(1800.)));
+    cx.simulate_resize(size(px(WIDE), px(2000.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -217,6 +218,10 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             QuickReplies => (
                 "feature Quick replies",
                 ["Quick replies false", "Quick replies true"],
+            ),
+            Releases => (
+                "feature New versions",
+                ["New versions false", "New versions true"],
             ),
             NextPrompt => (
                 "feature Next prompt",
@@ -635,9 +640,9 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             ("up", "feature Subagents"),
             ("down down", "feature Terminal"),
             ("home", "feature Subagents"),
-            ("end", "feature Next prompt"),
-            ("up", "feature Quick replies"),
-            ("tab", "feature Next prompt"),
+            ("end", "feature New versions"),
+            ("up", "feature Next prompt"),
+            ("tab", "feature New versions"),
         ] {
             key(cx, keys);
             focused(cx, context::FEATURES);
@@ -654,14 +659,14 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
         assert_eq!(
             call,
             Call::Switch {
-                feature: NextPrompt,
+                feature: Releases,
                 on: false,
                 stop: false
             }
         );
         refused(&app, id, cx);
         fits(cx);
-        in_sight("feature Next prompt", cx);
+        in_sight("feature New versions", cx);
         key(cx, "tab");
         focused(cx, context::BUTTON);
         key(cx, "shift-tab");

@@ -52,6 +52,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
         in_worktrees: false,
         off: Default::default(),
         translation: Default::default(),
+        releases: vec![],
         threads: (1..=n).map(thread).collect(),
         projects: vec![project(1, "café"), project(2, "zebra"), project(3, "empty")],
         accounts: vec![Account {
@@ -523,6 +524,7 @@ mod panel;
 mod pictures;
 mod prompts;
 mod reader;
+mod releases;
 mod reload;
 mod scribes;
 mod shortcuts;

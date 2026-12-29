@@ -678,7 +678,7 @@ fn numbers_stay_out_of_the_code_and_its_selection(cx: &mut TestAppContext) {
     let (f, cx) = setup(cx, ended(""));
     let document = cx.new(|_| Conversation::document());
     f.view.update(cx, |view, cx| {
-        view.read(document.clone(), &"main.rs".into(), cx)
+        view.read(document.clone(), Some(&"main.rs".into()), cx)
     });
     let source = "\u{feff}fn main() {\r\n    hello();\r\n}\r\n";
     document.update(cx, |doc, cx| doc.set_document(source.into(), cx));
@@ -727,4 +727,30 @@ fn full_width_shows_the_end_of_a_code_line_that_fits(cx: &mut TestAppContext) {
             "The end of a 140-column line cannot be seen or reached by scrolling"
         );
     });
+}
+
+#[gpui::test]
+fn an_unnamed_document_has_only_web_links(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, ended(""));
+    let document = cx.new(|_| Conversation::document());
+    let text = "src/main.rs [file](docs/plan.md) [mail](mailto:info@example.org) [web](https://example.org)";
+    document.update(cx, |doc, cx| doc.set_document(text.into(), cx));
+    f.view.update(cx, |view, cx| view.read(document, None, cx));
+    cx.run_until_parked();
+    cx.update(|w, _| w.activate_window());
+    for offset in [2, 13, 18] {
+        let pos = f.view.read_with(cx, |v, _| v.place(ItemId(1), offset));
+        cx.simulate_mouse_move(pos, None, Modifiers::none());
+        advance(150, cx);
+        f.view.read_with(cx, |v, cx| {
+            assert!(v.link_at(pos, cx).is_none());
+            assert!(v.link.is_none() && v.peek.is_none());
+        });
+        cx.simulate_click(pos, Modifiers::none());
+        assert!(f.events.is_empty());
+        assert_eq!(cx.opened_url(), None);
+    }
+    let pos = f.view.read_with(cx, |v, _| v.place(ItemId(1), 23));
+    cx.simulate_click(pos, Modifiers::none());
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.org"));
 }

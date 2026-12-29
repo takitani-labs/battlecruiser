@@ -5,7 +5,7 @@
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
 //!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--tabs N] [--tabs-take SECONDS]
-//!     [--mute]
+//!     [--mute] [--newer N]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -25,6 +25,8 @@
 //! Chrome lists 24 tabs or `--tabs N`, after `--tabs-take SECONDS`. The archive is slow and the blank tab has no text.
 //!
 //! The microphone always hears the same words. With `--mute` no program is there to write them down.
+//!
+//! `--newer N` gives the window notes for N newer versions. Without it there are none.
 //!
 //! Thread 9 names a file of each kind.
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
@@ -55,6 +57,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct World {
     off: BTreeSet<Feature>,
+    releases: Vec<Release>,
     replies: Vec<QuickReply>,
     search: Option<bool>,
     in_worktrees: bool,
@@ -101,6 +104,41 @@ struct Client {
 
 /// Turns in one page.
 const PAGE: usize = 20;
+
+fn releases(count: usize) -> Vec<Release> {
+    let Version(major, minor, _) = Version::OURS;
+    let sample = r#"## Reading files
+
+- Click a path like src/main.rs to read it beside the conversation.
+- Press `Esc` to go back.
+
+See [the guide](https://github.com/takitani-labs/battlecruiser) for details.
+
+```rust
+fn main() {
+    println!("Hello");
+}
+```
+"#;
+    (1..=count)
+        .rev()
+        .map(|n| {
+            let mut notes = sample.to_owned();
+            if n == 1 {
+                notes.push_str("\n## Keyboard shortcuts\n\n");
+                for key in 'A'..='Z' {
+                    let idea =
+                        format!("- Press `{key}` to jump to the next file starting with {key}.\n");
+                    notes.push_str(&idea);
+                }
+            }
+            Release {
+                version: Version(major, minor + n as u32, 0),
+                notes,
+            }
+        })
+        .collect()
+}
 
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -164,6 +202,7 @@ fn main() -> std::io::Result<()> {
         thread.unseen = false;
         thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
     }
+    world.releases = releases(number("--newer").unwrap_or(0));
     world.hurry = has("--hurry");
     world.voice.mute = has("--mute");
     let access = args.iter().skip_while(|a| *a != "--phone").nth(1);
@@ -333,6 +372,7 @@ impl World {
                 Ok(Reply::Shell(Shell {
                     off: self.off.clone(),
                     translation: self.translation.flags(),
+                    releases: self.releases.clone(),
                     accounts: self.accounts.clone(),
                     search: self.search,
                     in_worktrees: self.in_worktrees,
