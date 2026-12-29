@@ -863,8 +863,13 @@ fn a_threads_reported_mode_does_not_change_what_its_account_requests() {
         name: "auto".into(),
         full: false,
     };
+    c.ev(Event::Mode(full.clone()));
+    assert_eq!(c.current().live.mode, None);
     c.ev(Event::Mode(actual.clone()));
-    assert_eq!(c.current().live.mode, Some(actual));
+    assert_eq!(c.current().live.mode, Some(actual.clone()));
+    c.ev(Event::Mode(full.clone()));
+    assert_eq!(c.current().live.mode, None);
+    c.ev(Event::Mode(actual));
     assert_eq!(db::account(&c.db, A).unwrap().unwrap().mode, Some(full));
     c.ok(configure(B));
     assert_eq!(c.current().live.mode, None);

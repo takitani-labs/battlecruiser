@@ -484,8 +484,11 @@ impl Run {
             Event::Mode(mode) => {
                 if let Some(mut account) = db::account(&c.db, self.row.config.account)? {
                     if !account.modes.is_empty() || self.row.config.mode.is_some() {
-                        if self.live.mode.as_ref() != Some(&mode) {
-                            self.live.mode = Some(mode);
+                        let reported = (self.row.config.mode.is_some()
+                            || account.mode.as_ref() != Some(&mode))
+                        .then_some(mode);
+                        if self.live.mode != reported {
+                            self.live.mode = reported;
                             self.changed();
                         }
                     } else if account.mode.as_ref() != Some(&mode) {
