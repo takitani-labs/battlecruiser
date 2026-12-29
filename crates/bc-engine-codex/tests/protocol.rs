@@ -1335,3 +1335,100 @@ fn who_made_the_summary_has_the_conversation() {
     assert!(!hear(w, summary(false)).contains(&ours()));
     assert!(hear(w, summary(true)).contains(&ours()));
 }
+
+#[test]
+fn chosen_sandboxes_apply_to_new_and_resumed_threads_and_control_approvals() {
+    for mut start in [spec(), resumed()] {
+        for (id, sandbox, reported, policy, reviewer) in [
+            (
+                "codex:edits",
+                "workspace-write",
+                "workspaceWrite",
+                "on-request",
+                "user",
+            ),
+            (
+                "codex:auto",
+                "workspace-write",
+                "workspaceWrite",
+                "on-request",
+                "auto_review",
+            ),
+            (
+                "codex:supervised",
+                "read-only",
+                "readOnly",
+                "untrusted",
+                "user",
+            ),
+        ] {
+            start.mode = Some(id.into());
+            let mut wire = common::wire(common::copy(&start));
+            let w = wire.as_mut();
+            w.open(&mut Cx::default());
+            let (_, sent) = line(w, json!({"id":1,"result":{}}));
+            let params = &sent.last().unwrap()["params"];
+            assert_eq!(params["sandbox"], sandbox);
+            assert_eq!(params["approvalPolicy"], policy);
+            assert_eq!(params["approvalsReviewer"], reviewer);
+            hear(
+                w,
+                json!({"id":3,"result":{"thread":{"id":"main"},"sandbox":{"type":reported},"approvalPolicy":policy,"approvalsReviewer":reviewer}}),
+            );
+            let permissions = json!({"network":{"enabled":true}});
+            let (name, what) = ask(
+                w,
+                42,
+                "item/permissions/requestApproval",
+                json!({"permissions":permissions}),
+            );
+            assert!(matches!(what, Ask::Approval { .. }));
+            let (_, sent) = tell(
+                w,
+                Command::Answer {
+                    ask: name,
+                    answer: Answer::Allow,
+                },
+            );
+            assert_eq!(
+                sent,
+                [json!({"id":42,"result":{"permissions":permissions,"scope":"turn"}})]
+            );
+            for (method, answer, decision) in [
+                (
+                    "item/commandExecution/requestApproval",
+                    Answer::Allow,
+                    "accept",
+                ),
+                ("item/fileChange/requestApproval", Answer::Deny, "decline"),
+            ] {
+                let (ask, what) = ask(
+                    w,
+                    44,
+                    method,
+                    json!({"command":"echo ok","grantRoot":"/tmp"}),
+                );
+                assert!(matches!(what, Ask::Approval { .. }));
+                let (_, sent) = tell(w, Command::Answer { ask, answer });
+                assert_eq!(sent, [json!({"id":44,"result":{"decision":decision}})]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_different_sandbox_stops_before_the_first_message() {
+    let mut spec = spec();
+    spec.mode = Some("codex:supervised".into());
+    let mut wire = common::wire(spec);
+    let w = wire.as_mut();
+    w.open(&mut Cx::default());
+    line(w, json!({"id":1,"result":{}}));
+    tell(w, message(9));
+    let events = hear(
+        w,
+        json!({"id":3,"result":{"thread":{"id":"main"},"sandbox":{"type":"dangerFullAccess"}}}),
+    );
+    assert!(matches!(events[0], Event::TurnEnded(Outcome::Failed(_))));
+    assert_eq!(events[1], unread(9));
+}

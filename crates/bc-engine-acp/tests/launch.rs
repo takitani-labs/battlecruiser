@@ -909,3 +909,62 @@ fn gemini_opencode_and_antigravity_settings_on_disk() {
     assert_eq!(engine("antigravity").settings(&agy_home), (None, None));
     assert!(engine("antigravity").models(&agy_home).is_empty());
 }
+
+#[test]
+fn chosen_modes_remove_full_access_and_must_be_accepted_before_prompting() {
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    for agent in bc_engine_acp::engines() {
+        let name = agent.name();
+        let program = if name == "antigravity" { "agy" } else { name };
+        write(person.join("bin").join(program));
+        assert!(!agent.modes().is_empty());
+        for mode in agent.modes() {
+            let mut spec = spec(person, "home");
+            spec.mode = Some(mode.id.clone());
+            let session = agent.session(spec).unwrap();
+            let args = session.launch.args;
+            assert!(
+                args.iter()
+                    .all(|a| !a.to_string_lossy().starts_with("--") || a == "--acp"),
+                "{args:?}"
+            );
+            if name == "opencode" {
+                let (_, config) = session
+                    .launch
+                    .env
+                    .iter()
+                    .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
+                    .unwrap();
+                let config: serde_json::Value =
+                    serde_json::from_str(&config.to_string_lossy()).unwrap();
+                assert_eq!(config["permission"]["*"], "ask");
+                assert_eq!(
+                    config["permission"]["edit"] == "allow",
+                    mode.id == "opencode:edits"
+                );
+                continue;
+            }
+            if name == "grok" {
+                assert_eq!(args, ["agent", "stdio"]);
+                continue;
+            }
+            let mut wire = session.protocol;
+            let mut cx = Cx::default();
+            wire.open(&mut cx);
+            wire.line(br#"{"id":1,"result":{"protocolVersion":1}}"#, &mut cx);
+            wire.line(br#"{"id":2,"result":{"sessionId":"s"}}"#, &mut cx);
+            let sent: serde_json::Value = serde_json::from_str(cx.lines.last().unwrap()).unwrap();
+            let id = mode.id.split_once(':').unwrap().1;
+            assert_eq!(sent["method"], "session/set_mode");
+            assert_eq!(sent["params"]["modeId"], id);
+            let mut cx = Cx::default();
+            wire.line(br#"{"id":3,"error":{"code":-1,"message":"no"}}"#, &mut cx);
+            assert!(cx.lines.is_empty());
+            assert!(matches!(
+                cx.events.first(),
+                Some(Event::TurnEnded(Outcome::Failed(_)))
+            ));
+        }
+    }
+}

@@ -44,6 +44,8 @@ impl Engine for Claude {
                 "edits files, asks before commands",
             ),
             ("default", "manual", "asks before edits and commands"),
+            ("plan", "plan", "plans before making changes"),
+            ("dontAsk", "dont ask", "denies actions that need approval"),
         ]
         .map(|(id, name, does)| ModeChoice {
             id: id.into(),

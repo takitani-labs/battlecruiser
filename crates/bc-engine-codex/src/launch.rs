@@ -2,13 +2,13 @@ use crate::{
     Codex, list, nonempty,
     outside::Rollout,
     past::{self, Turns},
-    protocol::{FULL, Start, Wire, shown},
+    protocol::{Access, FULL, Start, Wire, shown},
 };
 use bc_engine::{
     BriefSpec, Engine, Env, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
     Telling, clean, entries, find_program, rows::Paths, sign_in, small_json, system, var,
 };
-use bc_proto::{Failure, Mode, Model};
+use bc_proto::{Failure, Mode, ModeChoice, Model};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::ffi::OsString;
@@ -35,6 +35,10 @@ impl Engine for Codex {
 
     fn mode(&self) -> Mode {
         bc_engine::mode_in_words(FULL, FULL)
+    }
+
+    fn modes(&self) -> Vec<ModeChoice> {
+        Access::ALL.map(Access::choice).into()
     }
 
     fn accounts(&self, person: &Path) -> Vec<Found> {
@@ -181,6 +185,17 @@ impl Engine for Codex {
                 model: spec.model,
                 provider: text(settings.model_provider).unwrap_or("openai".into()),
                 sets_effort: text(settings.model_reasoning_effort).is_some(),
+                access: spec
+                    .mode
+                    .map(|id| {
+                        Access::ALL
+                            .into_iter()
+                            .find(|a| a.id() == id)
+                            .ok_or_else(|| Failure::Agent {
+                                message: "Unknown Codex permission mode.".into(),
+                            })
+                    })
+                    .transpose()?,
                 ephemeral: false,
                 config: Value::Object(config),
             },
@@ -211,6 +226,7 @@ impl Engine for Codex {
                 model: spec.model,
                 provider: text(settings.model_provider).unwrap_or("openai".into()),
                 sets_effort: true,
+                access: None,
                 ephemeral: true,
                 config: Value::Object(config),
             },
