@@ -446,7 +446,14 @@ impl Shell {
         let p = cx.palette();
         let (width, content) = match &layer.content {
             Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
-            Dialog::Settings(view, _sub) => (640., div().child(view.clone())),
+            Dialog::Settings(view, _sub) => {
+                let width = if view.read(cx).has_sections(cx) {
+                    860.
+                } else {
+                    640.
+                };
+                (width, div().child(view.clone()))
+            }
             Dialog::Add(add, _sub) => (
                 640.,
                 titled("bc/folder-plus.svg", "Add project", cx).child(add.clone()),
