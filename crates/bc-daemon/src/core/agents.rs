@@ -21,17 +21,10 @@ impl Core {
         if let Some(error) = self.unavailable(config.account)? {
             return Ok(Err(error));
         }
-        // Another agent must not be a way around the mode that the person chose for this one.
-        config.mode = from.config.mode;
-        if config.mode.is_some() {
-            let engine =
-                |id| Ok::<_, rusqlite::Error>(db::account(&self.db, id)?.map(|a| a.engine));
-            if engine(config.account)? != engine(from.config.account)? {
-                return Ok(denied(
-                    "The person chose a permission mode for this thread, which another vendor's agent does not have.",
-                ));
-            }
-        }
+        // Modes are the vendor's own, so the agent of another one works in its default.
+        let engine = |id| Ok::<_, rusqlite::Error>(db::account(&self.db, id)?.map(|a| a.engine));
+        let same = engine(config.account)? == engine(from.config.account)?;
+        config.mode = from.config.mode.filter(|_| same);
         let (cwd, worktree) = db::worktree(&self.db, by)?;
         let id = self.begin(
             token.0,
@@ -56,7 +49,9 @@ impl Core {
                 "Only the agent that opened this thread can answer in it.",
             ));
         }
-        if *answer == Answer::Allow && thread.config.mode.is_some() {
+        let chosen = |thread: &Thread| thread.config.mode.is_some();
+        let from = db::thread(&self.db, by)?;
+        if *answer == Answer::Allow && (chosen(thread) || from.as_ref().is_some_and(chosen)) {
             return Ok(denied(
                 "The person chose a permission mode for this, so only they can allow it, in Battlecruiser.",
             ));

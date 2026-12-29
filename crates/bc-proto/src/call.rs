@@ -132,8 +132,8 @@ pub enum Call {
         worktree: bool,
     },
     /// `Thread`: the agent of `by` opens one beside its own, in the same folder and worktree. `Denied` while
-    /// `Feature::Agents` is off, for a thread that was opened like this itself, and when the other agent could not be
-    /// held to the mode that the person chose for `by`. Not for a phone.
+    /// `Feature::Agents` is off and for a thread that was opened like this itself. The mode is that of `by`, or the
+    /// default of another vendor's agent. Not for a phone.
     StartFor {
         request: RequestId,
         by: ThreadId,
@@ -165,7 +165,7 @@ pub enum Call {
         answer: Answer,
     },
     /// The same by the agent of `by`. `Denied` for a thread that it did not open, and for `Answer::Allow` where the
-    /// person chose a permission mode. Not for a phone.
+    /// person chose a permission mode for either thread. Not for a phone.
     AnswerFor {
         by: ThreadId,
         thread: ThreadId,
