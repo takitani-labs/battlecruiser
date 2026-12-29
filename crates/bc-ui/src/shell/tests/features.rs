@@ -89,7 +89,9 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Translation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            HidePrivateTabs | AutoName | Highlights | QuickReplies | NextPrompt => continue,
+            HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies | NextPrompt => {
+                continue;
+            }
         };
         let (app, cx) = open(cx);
         match feature {
@@ -188,6 +190,10 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             File => ("feature File", ["File false", "File true"]),
             Continue => ("feature Continue", ["Continue false", "Continue true"]),
             Worktree => ("feature Worktrees", ["Worktrees false", "Worktrees true"]),
+            HtmlInBrowser => (
+                "feature HTML in the browser",
+                ["HTML in the browser false", "HTML in the browser true"],
+            ),
             Pictures => ("feature Pictures", ["Pictures false", "Pictures true"]),
             Prompts => ("feature Prompts", ["Prompts false", "Prompts true"]),
             Phone => ("feature Phone", ["Phone false", "Phone true"]),

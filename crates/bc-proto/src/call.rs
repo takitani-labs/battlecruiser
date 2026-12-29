@@ -316,11 +316,15 @@ pub enum Reply {
 pub enum FileKind {
     Folder,
     Text,
+    /// Text that a browser shows, and whose scripts it runs.
+    Page,
     Media,
     Other,
 }
 
-/// Only these files can go to the desktop's default program.
+pub const PAGES: &[&str] = &["html", "htm"];
+
+/// Only these files, and `PAGES` if the person wants that, can go to the desktop's default program.
 pub const MEDIA: &[&str] = &[
     "pdf", "epub", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "tsv", "ppt", "pptx",
     "odp", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "svg",

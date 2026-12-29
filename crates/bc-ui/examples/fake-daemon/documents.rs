@@ -52,6 +52,7 @@ fn sample(path: &str) -> Option<(String, FileKind)> {
     let (relative, kind) = match path.rsplit('/').next()? {
         "code.rs" => ("src/code.rs", FileKind::Text),
         "LICENSE" => ("../../LICENSE", FileKind::Text),
+        "app.html" => ("../bc-daemon/src/phone/page/app.html", FileKind::Page),
         "icon.svg" => ("assets/logo/icon.svg", FileKind::Media),
         "Inter-Regular.ttf" => ("assets/fonts/Inter-Regular.ttf", FileKind::Other),
         _ if path == "src/" => ("src", FileKind::Folder),
@@ -75,7 +76,7 @@ pub fn find(path: &str, beside: Option<&str>) -> Result<Reply, CallError> {
 }
 
 pub fn read(path: &str, beside: Option<&str>) -> Result<Reply, CallError> {
-    if let Some((path, FileKind::Text)) = sample(path) {
+    if let Some((path, FileKind::Text | FileKind::Page)) = sample(path) {
         let text = std::fs::read_to_string(&path).map_err(|_| not_found("file"))?;
         return Ok(Reply::File { path, text });
     }
@@ -102,6 +103,7 @@ fn every_sample_leads_to_a_real_path() {
         ("src/", FileKind::Folder),
         ("src/code.rs", FileKind::Text),
         ("../../LICENSE", FileKind::Text),
+        ("phone/page/app.html", FileKind::Page),
         ("assets/logo/icon.svg", FileKind::Media),
         ("assets/fonts/Inter-Regular.ttf", FileKind::Other),
     ] {
@@ -110,7 +112,7 @@ fn every_sample_leads_to_a_real_path() {
         };
         assert_eq!(kind, expected);
         assert!(Path::new(&path).is_absolute());
-        if kind == FileKind::Text {
+        if matches!(kind, FileKind::Text | FileKind::Page) {
             assert!(matches!(read(&path, None), Ok(Reply::File { text, .. }) if !text.is_empty()));
         }
     }

@@ -35,6 +35,8 @@ impl From<String> for Named {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wish {
     Open,
+    /// The text of a page, also when a click opens it in the browser.
+    Source,
     Folder,
     Path,
 }

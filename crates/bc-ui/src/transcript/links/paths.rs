@@ -1,5 +1,5 @@
 use super::{Found, LONGEST, Link, Named};
-use bc_proto::MEDIA;
+use bc_proto::{MEDIA, PAGES};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -17,6 +17,11 @@ impl Named {
     pub fn reads(&self) -> bool {
         super::is_document(&self.path)
             || ending(&self.path).is_some_and(|ext| TEXT.contains(&ext.as_str()))
+    }
+
+    /// Whether a browser shows it. One with lines is about its source.
+    pub fn is_page(&self) -> bool {
+        self.lines.is_none() && ending(&self.path).is_some_and(|ext| PAGES.contains(&ext.as_str()))
     }
 }
 

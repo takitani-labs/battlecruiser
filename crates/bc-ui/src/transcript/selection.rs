@@ -366,6 +366,12 @@ impl Transcript {
         let mut menu = NativeMenu::new().menu_with_disabled("Copy", none, Box::new(CopyText));
         if let Some(Link::File(named)) = self.link_at(event.position, cx).map(|hit| hit.link) {
             let from = self.document.then(|| cx.entity().entity_id());
+            if named.is_page() && self.store.read(cx).has(bc_proto::Feature::HtmlInBrowser) {
+                menu = menu.menu(
+                    "Show source",
+                    Box::new(OpenFile(named.clone(), Wish::Source, from)),
+                );
+            }
             menu = menu
                 .menu(
                     "Open folder",

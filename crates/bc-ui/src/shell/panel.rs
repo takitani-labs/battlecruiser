@@ -258,7 +258,13 @@ impl Shell {
             }
             None => None,
         };
-        if wish == Wish::Open && named.reads() {
+        let browser = wish == Wish::Open
+            && named.lines.is_none()
+            && self.store.read(cx).has(Feature::HtmlInBrowser);
+        if matches!(wish, Wish::Open | Wish::Source)
+            && named.reads()
+            && !(browser && named.is_page())
+        {
             self.show_file(named, beside, window, cx);
             return;
         }
@@ -291,7 +297,8 @@ impl Shell {
                         (_, FileKind::Folder) | (Wish::Open, FileKind::Media) => {
                             cx.open_url(&file_url(&path))
                         }
-                        (Wish::Open, FileKind::Text) => {
+                        (_, FileKind::Page) if browser => cx.open_url(&file_url(&path)),
+                        (Wish::Open, FileKind::Text | FileKind::Page) => {
                             let found = Named {
                                 path: path.into(),
                                 ..named

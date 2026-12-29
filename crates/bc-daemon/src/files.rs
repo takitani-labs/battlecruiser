@@ -7,7 +7,7 @@ use crate::core::error;
 use crate::folders::failure;
 use crate::worktree::Git;
 use bc_engine::system::{self, OsStrExt as _};
-use bc_proto::{CallError, ErrorCode, FileKind, MEDIA, Reply};
+use bc_proto::{CallError, ErrorCode, FileKind, MEDIA, PAGES, Reply};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
@@ -70,15 +70,17 @@ fn kind(path: &Path) -> Result<FileKind, CallError> {
         return Ok(FileKind::Folder);
     }
     let file = File::open(path).map_err(failure)?;
-    if let Some(ext) = path.extension().and_then(OsStr::to_str)
-        && MEDIA.contains(&ext.to_ascii_lowercase().as_str())
-    {
+    let ext = path.extension().and_then(OsStr::to_str);
+    let ext = ext.map(str::to_ascii_lowercase).unwrap_or_default();
+    if MEDIA.contains(&ext.as_str()) {
         return Ok(FileKind::Media);
     }
     let mut sample = Vec::new();
     file.take(8000).read_to_end(&mut sample).map_err(failure)?;
     Ok(if sample.contains(&0) {
         FileKind::Other
+    } else if PAGES.contains(&ext.as_str()) {
+        FileKind::Page
     } else {
         FileKind::Text
     })

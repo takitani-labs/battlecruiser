@@ -84,6 +84,7 @@ impl Core {
             | Feature::Background
             | Feature::Changes
             | Feature::File
+            | Feature::HtmlInBrowser
             | Feature::Pictures
             | Feature::Prompts
             | Feature::Continue

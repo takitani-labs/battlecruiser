@@ -9,6 +9,8 @@ pub enum Feature {
     Terminal,
     Changes,
     File,
+    /// A click on a page opens it in the browser. Without it the File tab shows its source.
+    HtmlInBrowser,
     /// The list of all pictures of a thread. Without it they still show in the conversation and open large.
     Pictures,
     Prompts,
@@ -40,6 +42,7 @@ impl Feature {
         Self::Terminal,
         Self::Changes,
         Self::File,
+        Self::HtmlInBrowser,
         Self::Pictures,
         Self::Prompts,
         Self::Continue,

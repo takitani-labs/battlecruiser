@@ -300,6 +300,10 @@ fn the_resolved_file_decides_what_can_open_it() {
         ("run.sh", b"#!/bin/sh", FileKind::Text),
         ("book.PdF", b"a\0b", FileKind::Media),
         ("a.csv", b"one,two", FileKind::Media),
+        ("page.HTML", b"<p>", FileKind::Page),
+        ("old.htm", b"<p>", FileKind::Page),
+        ("page.xml", b"<p>", FileKind::Text),
+        ("broken.html", b"<p>\0", FileKind::Other),
         ("bin", b"x\0", FileKind::Other),
     ] {
         fs::write(dir.join(name), data).unwrap();
@@ -308,6 +312,8 @@ fn the_resolved_file_decides_what_can_open_it() {
     for (link, name, kind) in [
         ("report.pdf", "run.sh", FileKind::Text),
         ("photo.jpg", "bin", FileKind::Other),
+        ("report.html", "run.sh", FileKind::Text),
+        ("page", "page.HTML", FileKind::Page),
         ("book", "book.PdF", FileKind::Media),
     ] {
         std::os::unix::fs::symlink(name, dir.join(link)).unwrap();

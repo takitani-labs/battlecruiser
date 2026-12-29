@@ -425,6 +425,83 @@ fn only_folders_and_media_go_to_the_desktop(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_page_opens_in_the_browser_unless_the_person_says_otherwise(cx: &mut TestAppContext) {
+    use bc_proto::FileKind::*;
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(
+        ONE,
+        answered("out/a.html and out/b.HTM:3 and `latest/` then out/run.html"),
+        cx,
+    );
+    app.click_answer(2, cx);
+    let id = app.asks_to_find("out/a.html", None);
+    app.found_file(id, "/work/out/a b.html", Page, cx);
+    let opened = Some("file:///work/out/a%20b.html");
+    assert_eq!(cx.opened_url().as_deref(), opened);
+    assert_eq!(app.tab(cx), None);
+
+    app.click_answer(47, cx);
+    let id = app.asks_to_find("out/run.html", None);
+    app.found_file(id, "/work/run.sh", Text, cx);
+    assert_eq!(cx.opened_url().as_deref(), opened, "a script by that name");
+    let id = app.asks_for_file("/work/run.sh", None);
+    app.reply(id, file("/work/run.sh", "rm"), cx);
+    assert_eq!(app.tab(cx), Some(Tab::File));
+
+    app.click_answer(17, cx);
+    let id = app.asks_for_file("out/b.HTM", None);
+    app.reply(id, file("/work/out/b.HTM", "1\n2\n3"), cx);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        opened,
+        "lines are of the source"
+    );
+
+    app.push(ServerMsg::Off([Feature::HtmlInBrowser].into()), cx);
+    app.click_answer(2, cx);
+    let id = app.asks_for_file("out/a.html", None);
+    app.reply(id, file("/work/out/a.html", "<p>"), cx);
+    app.click_answer(32, cx);
+    let id = app.asks_to_find("latest/", None);
+    app.found_file(id, "/work/out/c.html", Page, cx);
+    app.asks_for_file("/work/out/c.html", None);
+    assert_eq!(cx.opened_url().as_deref(), opened, "the person said no");
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn the_source_of_a_page_is_in_the_menu(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(3));
+    resize(cx, WIDE);
+    app.opened(ONE, answered("out/a.html"), cx);
+    let second = |cx: &mut VisualTestContext| {
+        let at = app.shell.read_with(cx, |s, cx| {
+            let transcript = s.pane.read(cx).transcript().read(cx);
+            transcript.place(ItemId(5000), 2)
+        });
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        key(cx, "down down enter");
+    };
+    second(cx);
+    let id = app.asks_for_file("out/a.html", None);
+    app.reply(id, file("/work/out/a.html", "<p>"), cx);
+    assert_eq!(app.tab(cx), Some(Tab::File));
+    assert_eq!(cx.opened_url(), None);
+    app.push(ServerMsg::Off([Feature::HtmlInBrowser].into()), cx);
+    second(cx);
+    let id = app.asks_to_find("out/a.html", None);
+    app.found_file(id, "/work/out/a.html", bc_proto::FileKind::Page, cx);
+    assert_eq!(
+        cx.read(|cx| cx.global::<crate::shell::panel::Revealed>().0.clone()),
+        "/work/out/a.html",
+        "a click shows the source, so the folder comes first"
+    );
+}
+
+#[gpui::test]
 fn the_named_lines_show_once_even_when_the_file_is_read_again(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
     resize(cx, WIDE);
@@ -646,11 +723,11 @@ fn the_menu_for_a_tab_mark_or_document_uses_the_whole_path(cx: &mut TestAppConte
 fn search_skips_the_numbers_in_a_code_file(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
     resize(cx, WIDE);
-    app.opened(ONE, answered("src/page.html"), cx);
+    app.opened(ONE, answered("src/page.xml"), cx);
     app.click_answer(2, cx);
-    let id = app.asks_for_file("src/page.html", None);
+    let id = app.asks_for_file("src/page.xml", None);
     let source = format!("{}<p>123</p>", "<div/>\n".repeat(500));
-    app.reply(id, file("/work/src/page.html", &source), cx);
+    app.reply(id, file("/work/src/page.xml", &source), cx);
     key(cx, "ctrl-f 1 2 3");
     assert!(cx.debug_bounds("found 1 of 1").is_some());
     assert!(app.read_to(cx).0 > 400);

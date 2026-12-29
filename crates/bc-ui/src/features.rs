@@ -44,6 +44,12 @@ pub const fn about(feature: Feature) -> About {
             reader::ABOUT,
             "A click on a path in a conversation opens the file or the folder. Without it, paths are plain text.",
         ),
+        Feature::HtmlInBrowser => About {
+            name: "HTML in the browser",
+            icon: "icons/globe.svg",
+            key: "",
+            text: "A click on an HTML file opens it in the browser, which runs its scripts. Without it, the File tab shows the source.",
+        },
         Feature::Pictures => tab(
             pictures::ABOUT,
             "A list of every picture in a thread. Without it, pictures still show in the conversation and open large.",
