@@ -1,4 +1,4 @@
-<p align="center"><img src="crates/bc-ui/assets/logo/icon.svg" width="128" alt=""></p>
+<p align="center"><img src="crates/bc-ui/assets/logo/icon.png" width="128" alt=""></p>
 
 <h1 align="center">Battlecruiser</h1>
 

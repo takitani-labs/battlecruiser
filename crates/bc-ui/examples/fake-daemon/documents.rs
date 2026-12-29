@@ -53,7 +53,7 @@ fn sample(path: &str) -> Option<(String, FileKind)> {
         "code.rs" => ("src/code.rs", FileKind::Text),
         "LICENSE" => ("../../LICENSE", FileKind::Text),
         "app.html" => ("../bc-daemon/src/phone/page/app.html", FileKind::Page),
-        "icon.svg" => ("assets/logo/icon.svg", FileKind::Media),
+        "icon.png" => ("assets/logo/icon.png", FileKind::Media),
         "Inter-Regular.ttf" => ("assets/fonts/Inter-Regular.ttf", FileKind::Other),
         _ if path == "src/" => ("src", FileKind::Folder),
         _ => return None,
@@ -104,7 +104,7 @@ fn every_sample_leads_to_a_real_path() {
         ("src/code.rs", FileKind::Text),
         ("../../LICENSE", FileKind::Text),
         ("phone/page/app.html", FileKind::Page),
-        ("assets/logo/icon.svg", FileKind::Media),
+        ("assets/logo/icon.png", FileKind::Media),
         ("assets/fonts/Inter-Regular.ttf", FileKind::Other),
     ] {
         let Reply::Found { path, kind } = find(name, None).unwrap() else {

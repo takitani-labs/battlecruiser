@@ -89,16 +89,13 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
 }
 
 /// The logo, which has colours of its own.
-pub fn ship(width: f32) -> Img {
-    img("bc/ship.svg")
-        .w(px(width))
-        .h(px(width * 0.75))
-        .flex_none()
+pub fn ship(size: f32) -> Img {
+    img("bc/icon.png").size(px(size)).flex_none()
 }
 
 /// The logo for places where the other one is too fine to read.
 pub fn small_ship(size: f32) -> Img {
-    img("bc/ship-small.svg").size(px(size)).flex_none()
+    img("bc/icon-small.png").size(px(size)).flex_none()
 }
 
 /// An icon whose upper right corner can have a dot: what it stands for is on. The dot takes no room.

@@ -7,8 +7,8 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         let icon: &[u8] = match path {
-            "bc/ship.svg" => include_bytes!("../assets/logo/ship.svg"),
-            "bc/ship-small.svg" => include_bytes!("../assets/logo/icon-small.svg"),
+            "bc/icon.png" => include_bytes!("../assets/logo/icon.png"),
+            "bc/icon-small.png" => include_bytes!("../assets/logo/icon-small.png"),
             "bc/cross.svg" => include_bytes!("../assets/icons/cross.svg"),
             "bc/background.svg" => include_bytes!("../assets/icons/background.svg"),
             "bc/repo.svg" => include_bytes!("../assets/icons/repo.svg"),
@@ -67,6 +67,14 @@ pub fn add_fonts(cx: &App) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_logo_is_there() {
+        for path in ["bc/icon.png", "bc/icon-small.png"] {
+            let bytes = Assets.load(path).unwrap().expect(path);
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "{path}");
+        }
+    }
 
     #[test]
     fn the_marks_of_the_agents_are_there() {
