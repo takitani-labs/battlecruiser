@@ -1,6 +1,7 @@
 //! What a message can begin with after a `/`, in the order of Claude's own menu.
 
 use crate::{list, nonempty, string};
+use bc_engine::Lookup;
 use bc_proto::{Millis, SlashCommand};
 use serde::Deserialize;
 use serde_json::Value;
@@ -42,20 +43,25 @@ impl Used {
     }
 }
 
-/// `None` for a line that is not the answer. Those never used keep Claude's order.
-pub(crate) fn read(line: &[u8], used: &Used, now: Millis) -> Option<Vec<SlashCommand>> {
-    let line: Value = serde_json::from_slice(line).ok()?;
+/// Those never used keep Claude's order.
+pub(crate) fn read(line: &[u8], used: &Used, now: Millis) -> Lookup {
+    let Ok(line) = serde_json::from_slice::<Value>(line) else {
+        return Lookup::Ignore;
+    };
     if line["type"] != "control_response" {
-        return None;
+        return Lookup::Ignore;
     }
-    let commands = list(&line["response"]["response"]["commands"]).iter();
+    let Some(commands) = line["response"]["response"]["commands"].as_array() else {
+        return Lookup::Failed;
+    };
+    let commands = commands.iter();
     let mut commands: Vec<_> = commands
         .filter_map(|value| {
             let name = nonempty(&value["name"]).filter(|name| !name.starts_with("__"))?;
             let description =
                 nonempty(&value["menuDescription"]).unwrap_or(string(value, "description"));
             let command = SlashCommand {
-                name: name.into(),
+                name: format!("/{name}"),
                 description: description.split_whitespace().collect::<Vec<_>>().join(" "),
                 aliases: list(&value["aliases"])
                     .iter()
@@ -66,7 +72,7 @@ pub(crate) fn read(line: &[u8], used: &Used, now: Millis) -> Option<Vec<SlashCom
         })
         .collect();
     commands.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-    Some(commands.into_iter().map(|(_, command)| command).collect())
+    Lookup::Ready(commands.into_iter().map(|(_, command)| command).collect())
 }
 
 #[cfg(test)]
@@ -98,15 +104,17 @@ mod tests {
             "subtype": "success", "response": {"commands": commands}
         }});
         let read = |line: Value| read(line.to_string().as_bytes(), &used, now);
-        let found = read(line).unwrap();
+        let Lookup::Ready(found) = read(line) else {
+            panic!()
+        };
         let names: Vec<_> = found.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["lately", "week", "old", "zero", "broken"]);
+        assert_eq!(names, ["/lately", "/week", "/old", "/zero", "/broken"]);
         assert_eq!(found[0].description, "Says what.");
         assert_eq!(found[3].description, "Short.");
         assert_eq!(found[3].aliases, ["none"]);
-        assert_eq!(read(json!({"type": "system"})), None);
+        assert_eq!(read(json!({"type": "system"})), Lookup::Ignore);
         let refused = json!({"type": "control_response", "response": {"subtype": "error"}});
-        assert_eq!(read(refused), Some(vec![]));
+        assert_eq!(read(refused), Lookup::Failed);
     }
 
     #[test]

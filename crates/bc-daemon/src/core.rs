@@ -264,6 +264,8 @@ struct Run {
     turn: Option<Turn>,
     begun: bool,
     process: Process,
+    /// The current session's advertised commands, if it sent any.
+    commands: Option<(AccountId, Vec<SlashCommand>)>,
     /// Until a message carrying these words is read, only the first waiting message goes out.
     history: Option<String>,
     send_after_reload: bool,

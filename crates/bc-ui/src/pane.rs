@@ -478,7 +478,7 @@ impl Pane {
             }
         }
         self.menu = None;
-        self.slash.close();
+        self.slash.reset();
         self.closing = None;
         self.awaiting = false;
         self.showing = what;

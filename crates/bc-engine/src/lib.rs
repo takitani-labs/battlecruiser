@@ -243,7 +243,17 @@ pub struct BriefSpec {
     pub env: Vec<(OsString, OsString)>,
 }
 
-pub type Answering = Box<dyn Fn(&[u8]) -> Option<Vec<SlashCommand>> + Send>;
+pub type Answering = Box<dyn FnMut(&[u8]) -> Lookup + Send>;
+
+#[derive(Debug, PartialEq)]
+pub enum Lookup {
+    Ignore,
+    Send(Vec<String>),
+    /// The agent may send a list after this reply, but need not.
+    Optional,
+    Ready(Vec<SlashCommand>),
+    Failed,
+}
 
 /// One thing to ask a process that does nothing else.
 pub struct Question {
@@ -351,6 +361,7 @@ impl Key {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    Commands(Vec<SlashCommand>),
     Models(Vec<Model>),
     /// What it knows now about one of them.
     Model(Model),

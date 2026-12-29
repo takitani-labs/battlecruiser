@@ -18,8 +18,8 @@ fn commands_are_known_before_a_thread_has_an_agent() {
         panic!()
     };
     let names: Vec<_> = commands.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names[0], "review", "{names:?}");
-    assert!(names.contains(&"compact"));
+    assert_eq!(names[0], "/review", "{names:?}");
+    assert!(names.contains(&"/compact"));
     let launch: Value = serde_json::from_str(&home.read(&format!("{WORK}/launch.json"))).unwrap();
     assert_eq!(launch["cwd"], home.path("project").to_str().unwrap());
     // It was told nothing that costs a turn.

@@ -154,6 +154,13 @@ impl Engine for Acp {
         })
     }
 
+    fn commands(&self, spec: BriefSpec) -> Result<Option<bc_engine::Question>, Failure> {
+        let Some(session) = self.brief(spec)? else {
+            return Ok(None);
+        };
+        Ok(Some(crate::commands::question(session.launch)))
+    }
+
     fn brief(&self, spec: BriefSpec) -> Result<Option<Session>, Failure> {
         let (launch, protocol) = self.prepare(Spec {
             mode: None,

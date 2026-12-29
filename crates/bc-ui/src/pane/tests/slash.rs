@@ -13,7 +13,7 @@ fn answer(ui: &mut Ui<'_>, place: Place, commands: &[(&str, &[&str])]) {
     let (id, asked) = asked(ui);
     assert_eq!(asked, (AccountId(1), place));
     let commands = commands.iter().map(|(name, aliases)| SlashCommand {
-        name: (*name).into(),
+        name: format!("/{name}"),
         description: "Does it".into(),
         aliases: aliases.iter().map(|a| (*a).into()).collect(),
     });
@@ -231,4 +231,126 @@ fn thousands_draw_only_what_fits_and_all_can_be_reached(cx: &mut TestAppContext)
     assert!(ui.cx.debug_bounds("command 100").is_none());
     ui.cx.simulate_keystrokes("up");
     assert!(ui.cx.debug_bounds("command 4999").is_some());
+}
+
+#[gpui::test]
+fn only_show_commands_of_the_current_account(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    let mut other = shell().accounts[1].clone();
+    other.agent = "Codex".into();
+    other.engine = "codex".into();
+    ui.push(ServerMsg::Account(other));
+    ui.keys("ctrl-shift-a down enter");
+    let (id, Call::Configure { config, .. }) = ui.next() else {
+        panic!()
+    };
+    assert_eq!(config.account, AccountId(2));
+    ui.push(ServerMsg::Thread(Thread {
+        config,
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(
+        ui.update(|p, _, cx| p.config(cx).unwrap().account),
+        AccountId(2)
+    );
+    ui.cx.simulate_keystrokes("tab");
+    assert_eq!(
+        ui.text(),
+        "/",
+        "a command from the previous account was inserted"
+    );
+}
+
+#[gpui::test]
+fn escape_in_one_thread_should_not_disable_another(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.cx.simulate_keystrokes("escape");
+    ui.show(Showing::Thread(TWO));
+    let save = ui.saves(Place::Thread(ONE), "/");
+    ui.reply(save, Ok(Reply::Done));
+    ui.opened(Default::default());
+    ui.draft("");
+    ui.cx.simulate_input("/");
+    assert!(
+        is_open(&mut ui),
+        "Escape from the previous thread should not affect this draft"
+    );
+}
+
+#[gpui::test]
+fn edit_a_word_without_duplicating_its_suffix(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.cx.simulate_input("try /cear later");
+    ui.cx
+        .simulate_keystrokes("left left left left left left left left left");
+    ui.cx.simulate_input("l");
+    assert_eq!(ui.text(), "try /clear later");
+    assert!(!is_open(&mut ui));
+    ui.cx.simulate_keystrokes("tab");
+    assert_eq!(ui.text(), "try /clear later");
+}
+
+#[gpui::test]
+fn no_menu_for_a_path_edited_in_place(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.cx.simulate_input("/c/file");
+    ui.cx.simulate_keystrokes("left left left left left");
+    ui.cx.simulate_input("l");
+    assert!(!is_open(&mut ui));
+    assert_eq!(ui.text(), "/cl/file");
+    ui.cx.simulate_keystrokes("tab");
+    assert_eq!(ui.text(), "/cl/file");
+}
+
+#[gpui::test]
+fn escape_before_commands_come(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.cx.simulate_input("/cl");
+    ui.cx.simulate_keystrokes("escape");
+    answer(&mut ui, Place::NewIn(PROJECT), FEW);
+    assert!(!is_open(&mut ui), "the menu should not reopen after Escape");
+}
+
+#[gpui::test]
+fn codex_inserts_a_skill_even_when_its_whole_name_was_typed(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.accounts[0].engine = "codex".into();
+    let mut ui = Ui::new(cx, data);
+    ui.show(NEW);
+    ui.draft("");
+    ui.cx.simulate_input("please /check");
+    let (id, _) = asked(&mut ui);
+    let skill = SlashCommand {
+        name: "$check".into(),
+        description: "Read the diff".into(),
+        aliases: vec![],
+    };
+    ui.reply(id, Ok(Reply::Commands(vec![skill])));
+    assert!(is_open(&mut ui));
+    ui.cx.simulate_keystrokes("enter");
+    assert_eq!(ui.text(), "please $check ");
+    assert!(!is_open(&mut ui));
+}
+
+#[gpui::test]
+fn acp_asks_on_demand_and_uses_the_current_session(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.accounts[0].engine = "kimi".into();
+    let mut ui = Ui::new(cx, data);
+    ui.update(|pane, _, _| pane.slash.expects = true);
+    ui.show(Showing::Thread(ONE));
+    ui.opened(Default::default());
+    ui.draft("");
+    wait(&mut ui);
+    while !ui.calls.is_empty() {
+        assert!(!matches!(
+            crate::store::any_call(&ui.calls).1,
+            Call::Commands { .. }
+        ));
+    }
+    ui.cx.simulate_input("/cl");
+    answer(&mut ui, Place::Thread(ONE), FEW);
+    ui.cx.simulate_keystrokes("tab");
+    assert_eq!(ui.text(), "/clear ");
 }

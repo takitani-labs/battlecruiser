@@ -94,6 +94,7 @@ impl Run {
             effort,
             ..config
         };
+        self.commands = None;
         self.process = Process::Up;
         self.retire_when_idle = false;
         c.out.push(Out::Start(

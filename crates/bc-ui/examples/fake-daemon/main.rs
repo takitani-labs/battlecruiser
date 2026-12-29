@@ -1354,7 +1354,7 @@ fn error(code: ErrorCode, message: &str) -> CallError {
 
 fn commands() -> Vec<SlashCommand> {
     let command = |name: &str, description: &str| SlashCommand {
-        name: name.into(),
+        name: format!("/{name}"),
         description: description.into(),
         aliases: vec![],
     };

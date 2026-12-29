@@ -255,3 +255,30 @@ fn a_thread_that_comes_back_to_an_agent_goes_on_where_that_was() {
     assert_eq!((opened("session/new"), opened("session/resume")), (1, 1));
     home.stop(true);
 }
+
+#[test]
+fn commands_use_the_selected_program_and_folder_without_sending_a_prompt() {
+    let mut home = home("work");
+    for (_, program, _) in AGENTS {
+        home.write(&format!("bin/{program}.fixture"), "../told/commands");
+    }
+    let mut w = launch(&mut home);
+    let place = Place::NewIn(w.project(&home));
+    for (id, (_, program, _)) in (1..).zip(AGENTS) {
+        let Reply::Commands(list) = w.call(Call::Commands {
+            account: AccountId(id),
+            place,
+        }) else {
+            panic!("{program}")
+        };
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "/check");
+        let calls = told(&home, program);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            calls[1]["params"]["cwd"],
+            home.path("project").to_str().unwrap()
+        );
+    }
+    home.stop(true);
+}

@@ -57,9 +57,13 @@ struct Known {
 
 impl Known {
     fn new(commands: Vec<SlashCommand>) -> Self {
-        let names = commands.iter().map(|c| &c.name).enumerate();
+        let names = commands
+            .iter()
+            .map(|c| c.name.trim_start_matches(['/', '$']))
+            .enumerate();
         let aliases = commands.iter().enumerate();
-        let aliases = aliases.flat_map(|(i, c)| c.aliases.iter().map(move |alias| (i, alias)));
+        let aliases =
+            aliases.flat_map(|(i, c)| c.aliases.iter().map(move |alias| (i, alias.as_str())));
         let (owners, names) = names.chain(aliases).map(|(i, n)| (i, fold(n))).unzip();
         Self {
             commands,
@@ -82,7 +86,13 @@ impl Known {
 }
 
 impl Slash {
-    pub fn close(&mut self) {
+    pub(super) fn reset(&mut self) {
+        self.left = false;
+        self.soon = None;
+        self.close();
+    }
+
+    fn close(&mut self) {
         self.query = None;
     }
 
@@ -132,6 +142,15 @@ impl Slash {
 
 /// What stands between a `/` that begins a word and the caret. A path is not one.
 pub(super) fn query(text: &Rope, caret: usize) -> Option<String> {
+    // Never complete a prefix inside an existing word or path.
+    if text
+        .slice(caret..)
+        .chars()
+        .next()
+        .is_some_and(|c| !c.is_whitespace())
+    {
+        return None;
+    }
     let start = text.floor_char_boundary(caret.saturating_sub(LONGEST));
     let before = text.slice(start..caret).to_string();
     let word = before.rsplit(char::is_whitespace).next()?;
@@ -142,7 +161,7 @@ pub(super) fn query(text: &Rope, caret: usize) -> Option<String> {
 impl Pane {
     pub(super) fn type_command(&mut self, text: &Rope, cx: &mut Context<Self>) {
         let query = query(text, self.field.read(cx).cursor());
-        self.slash.left &= query.is_some();
+        self.slash.left &= query.is_some() && self.slash.of == self.commands_of(cx);
         if self.slash.left || query.is_none() {
             return self.slash.close();
         }
@@ -154,7 +173,9 @@ impl Pane {
             self.slash.fault = None;
             // Those from before show until the answer comes.
             self.slash.known = of.and_then(|of| self.slash.lists.get(&of).cloned());
-            self.ask_for_commands(cx);
+            if self.slash.known.is_none() || !self.new_acp_session(cx) {
+                self.ask_for_commands(cx);
+            }
         }
         self.slash.search();
         self.slash.move_to(0);
@@ -171,20 +192,45 @@ impl Pane {
             cx.background_executor().timer(PAUSE).await;
             let _ = this.update(cx, |this, cx| {
                 let of = this.commands_of(cx);
-                if of.is_some_and(|of| !this.slash.lists.contains_key(&of)) {
+                if let Some(of) = of
+                    && this
+                        .store
+                        .read(cx)
+                        .account(of.0)
+                        .is_some_and(|a| a.engine == "claude")
+                    && !this.slash.lists.contains_key(&of)
+                    && this.slash.asking.is_none()
+                {
                     this.ask_for_commands(cx);
                 }
             });
         }));
     }
 
+    // A new ACP session may create an entry in the agent's history. Ask once, on demand.
+    fn new_acp_session(&self, cx: &App) -> bool {
+        self.slash.of.is_some_and(|(account, place)| {
+            matches!(place, Place::NewIn(_))
+                && self
+                    .store
+                    .read(cx)
+                    .account(account)
+                    .is_some_and(|a| !matches!(a.engine.as_str(), "claude" | "codex"))
+        })
+    }
+
     /// Threads in the folder of their project have the same ones. A worktree that was removed is not there to look in.
     fn commands_of(&self, cx: &App) -> Option<Of> {
         let place = self.place()?;
         let account = self.config(cx)?.account;
+        let engine = &self.store.read(cx).account(account)?.engine;
         let place = match place {
             Place::Thread(id) => match self.store.read(cx).thread(id)? {
-                thread if thread.worktree.as_ref().is_none_or(|w| w.removed) => {
+                thread
+                    if thread.worktree.as_ref().is_some_and(|w| w.removed)
+                        || (thread.worktree.is_none()
+                            && matches!(engine.as_str(), "claude" | "codex")) =>
+                {
                     Place::NewIn(thread.project)
                 }
                 _ => place,
@@ -223,6 +269,7 @@ impl Pane {
 
     fn shows_commands(&self, window: &Window, cx: &App) -> bool {
         self.slash.query.is_some()
+            && self.slash.of == self.commands_of(cx)
             && self.slash.query == {
                 let field = self.field.read(cx);
                 query(field.text(), field.cursor())
@@ -254,7 +301,13 @@ impl Pane {
     }
 
     pub(super) fn leave_commands(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
-        let open = self.offers_commands(window, cx) || self.slash.fault.is_some();
+        let open = self.offers_commands(window, cx)
+            || self.slash.fault.is_some()
+            || self
+                .slash
+                .asking
+                .as_ref()
+                .is_some_and(|(of, _)| Some(*of) == self.slash.of);
         if !open || !self.shows_commands(window, cx) {
             return false;
         }
@@ -272,11 +325,11 @@ impl Pane {
         let (Some(query), Some(command)) = (&self.slash.query, self.slash.selected()) else {
             return false;
         };
-        if *query == command.name {
+        if command.name.strip_prefix('/') == Some(query.as_str()) {
             return false;
         }
         let typed = query.encode_utf16().count() + 1;
-        let text = format!("/{} ", command.name);
+        let text = format!("{} ", command.name);
         self.slash.close();
         self.field.update(cx, |field, cx| {
             let caret = field.text().offset_to_offset_utf16(field.cursor());
@@ -349,7 +402,7 @@ impl Pane {
             .min_w(px(200.))
             .medium()
             .text_color(p.text)
-            .child(format!("/{}", command.name));
+            .child(command.name.clone());
         let description = div()
             .flex_1()
             .cut()

@@ -710,3 +710,26 @@ fn the_worktrees_are_listed_from_a_folder_that_is_there() {
     let gone = ThreadId(99);
     assert_eq!(c.err(Call::Worktrees { thread: gone }), ErrorCode::NotFound);
 }
+
+#[test]
+fn commands_of_a_live_agent_follow_updates_and_stay_with_its_account() {
+    let mut c = done();
+    let list = vec![SlashCommand {
+        name: "/list".into(),
+        description: "All files".into(),
+        aliases: vec![],
+    }];
+    let ask = |account| Call::Commands {
+        account,
+        place: Place::Thread(T),
+    };
+    c.ev(Event::Commands(list.clone()));
+    assert_eq!(c.ok(ask(A)), Reply::Commands(list));
+    let out = c.call_as(1, ask(B));
+    assert!(
+        out.iter()
+            .any(|o| matches!(o,Out::Commands(_,account,_) if account.id == B))
+    );
+    c.ev(Event::Commands(vec![]));
+    assert_eq!(c.ok(ask(A)), Reply::Commands(vec![]));
+}

@@ -1,0 +1,6 @@
+{"in":{"id":1,"method":"initialize"}}
+{"out":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}}
+{"in":{"id":2,"method":"session/new"}}
+{"out":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"one"}}}
+{"out":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"one","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"check","description":"Read the diff"}]}}}}
+{"exit":0}
