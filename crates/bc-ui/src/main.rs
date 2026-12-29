@@ -63,6 +63,7 @@ fn main() -> ExitCode {
                 eprintln!("battlecruiser: cannot load its fonts: {error:#}");
             }
             gpui_component::init(cx);
+            theme::follow_omarchy(cx);
             theme::apply(mode, cx);
             cx.set_global(CustomShortcuts::load(shortcuts_at));
             bind_keys(cx);

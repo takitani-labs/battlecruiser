@@ -74,7 +74,7 @@ To update, run `git pull` and the two `cargo install` commands again. An open wi
 
 A Rust daemon runs the agents and stores conversations in SQLite. The window, made with GPUI, connects to it over a Unix socket, also on Windows.
 
-The window follows the desktop by default. Press `Ctrl+,` and open Themes to choose Light, Dark, Dracula, Monokai or Nord. Click a preview or use the arrow keys and press Enter or Space. The window remembers your choice for conversations, code, changes and the terminal. Choose System to follow the desktop again. The phone follows its own device.
+The window follows the desktop by default. Press `Ctrl+,` and open Themes to choose Light, Dark, Dracula, Monokai or Nord. Click a preview or use the arrow keys and press Enter or Space. The window remembers your choice for conversations, code, changes and the terminal. Choose System to follow the desktop again. On an Omarchy desktop there is one more, Omarchy, which takes the colours of its theme and changes with it. The phone follows its own device.
 
 Point at a link to see where it leads. Click a folder to open it in the file manager. On a Mac the Finder shows it in the folder around it instead, because a folder can be a program there. PDFs, pictures, spreadsheets and other media open in the desktop's default program. An HTML file opens in the browser, which runs its scripts. Turn off "HTML in the browser" in Settings to see its source in the File tab instead, or right-click a link to see it once. A link with a line, like `page.html:12`, always shows the source. For an unknown file or a program, a click shows it in its folder. Right-click a path to open its folder or copy the full path. Right-click a web link to copy its address.
 
