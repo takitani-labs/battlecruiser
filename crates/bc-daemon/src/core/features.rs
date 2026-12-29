@@ -83,6 +83,7 @@ impl Core {
             }
             Feature::Subagents
             | Feature::Background
+            | Feature::Agents
             | Feature::Changes
             | Feature::File
             | Feature::HtmlInBrowser

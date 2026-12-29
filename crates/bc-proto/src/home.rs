@@ -7,6 +7,9 @@ use std::time::UNIX_EPOCH;
 
 /// Set it to run a second, separate Battlecruiser, for example in tests.
 pub const HOME_VAR: &str = "BATTLECRUISER_HOME";
+/// For the agent of a thread: the program that opens other threads, and the number of its own.
+pub const DAEMON_VAR: &str = "BATTLECRUISERD";
+pub const THREAD_VAR: &str = "BATTLECRUISER_THREAD";
 pub const CHROME_VAR: &str = "BATTLECRUISER_CHROME";
 
 /// Where the others have `HOME`, Windows has a variable of its own. To be called before any thread starts.

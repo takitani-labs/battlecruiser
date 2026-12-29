@@ -7,6 +7,7 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
         | Call::Stop { thread, .. }
         | Call::TakeBack { thread, .. }
         | Call::Answer { thread, .. }
+        | Call::AnswerFor { thread, .. }
         | Call::Configure { thread, .. }
         | Call::Rename { thread, .. }
         | Call::CloseThread { thread, .. }
@@ -77,7 +78,9 @@ impl Core {
             return Ok(());
         }
         // A phone that slept can come with it hours later.
-        if let Call::Start { request, .. } | Call::Send { request, .. } = &call
+        if let Call::Start { request, .. }
+        | Call::StartFor { request, .. }
+        | Call::Send { request, .. } = &call
             && db::taken_back(&self.db, *request)?
         {
             let gone = CallError {
@@ -92,7 +95,9 @@ impl Core {
         {
             return Ok(());
         }
-        if let Call::Start { prompt, .. } | Call::Send { prompt, .. } = &call
+        if let Call::Start { prompt, .. }
+        | Call::StartFor { prompt, .. }
+        | Call::Send { prompt, .. } = &call
             && let Err(error) = check_message(prompt)
         {
             self.reply(token, Err(error));
@@ -134,6 +139,14 @@ impl Core {
                     Call::Stop { force, .. } => r.stop(c, force)?,
                     Call::TakeBack { request, .. } => result = r.take_back(c, token, request)?,
                     Call::Answer { ask, answer, .. } => result = Some(r.answer(c, ask, answer)),
+                    Call::AnswerFor {
+                        by, ask, answer, ..
+                    } => {
+                        result = Some(match c.may_answer(by, &r.row, &answer)? {
+                            Ok(()) => r.answer(c, ask, answer),
+                            Err(why) => Err(why),
+                        })
+                    }
                     Call::Configure { config, .. } => {
                         if r.turn.is_some() {
                             result = Some(Err(error(ErrorCode::Busy)));
@@ -339,12 +352,18 @@ impl Core {
                     if worktree {
                         return self.start_in_worktree(token, request, place, config, message);
                     }
-                    let id = self.begin(token.0, request, place, config, message, None)?;
+                    let id = self.begin(token.0, request, place, config, message, (None, None))?;
                     Ok(Reply::Thread(id))
                 } else {
                     Err(error(ErrorCode::NotFound))
                 }
             }
+            Call::StartFor {
+                request,
+                by,
+                config,
+                prompt,
+            } => self.start_for(token, request, by, config, prompt)?,
             Call::Commands { account, place } => {
                 let folder = match place {
                     Place::Thread(id) => self.folder(id)?,
@@ -677,14 +696,14 @@ impl Core {
         (project, cwd): (ProjectId, String),
         config: Config,
         (was, prompt): (Prompt, Prompt),
-        worktree: Option<&Worktree>,
+        (worktree, opened_by): (Option<&Worktree>, Option<ThreadId>),
     ) -> Sql<ThreadId> {
         let id = ThreadId(self.id()?);
         self.db
             .prepare_cached(
                 "INSERT INTO threads
-            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?)",
+            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree,opened_by)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
             )?
             .execute(params![
                 id.0,
@@ -699,10 +718,14 @@ impl Core {
                 db::json(&State::Idle)?,
                 self.now,
                 self.now,
-                worktree.map(db::json).transpose()?
+                worktree.map(db::json).transpose()?,
+                opened_by.map(|by| by.0)
             ])?;
-        self.assign_unsent(project, id)?;
-        self.draft(by, Place::NewIn(project), &was, Draft::default())?;
+        // What the person wrote for the next thread is not for one that an agent opens.
+        if opened_by.is_none() {
+            self.assign_unsent(project, id)?;
+            self.draft(by, Place::NewIn(project), &was, Draft::default())?;
+        }
         self.push_project(project)?;
         let for_brief = prompt.clone();
         self.edit(id, |r, c| r.send(c, by, request, prompt))?;
@@ -837,7 +860,7 @@ impl Core {
         Ok(())
     }
 
-    fn unavailable(&self, id: AccountId) -> Sql<Option<CallError>> {
+    pub(super) fn unavailable(&self, id: AccountId) -> Sql<Option<CallError>> {
         Ok(match db::account(&self.db, id)? {
             Some(a) if a.in_use() => None,
             Some(a) if a.present => Some(CallError {

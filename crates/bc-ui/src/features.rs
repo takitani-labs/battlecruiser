@@ -32,6 +32,12 @@ pub const fn about(feature: Feature) -> About {
             subagents::BACKGROUND,
             "What the agents of a thread left running. Without it, the conversation still shows what that prints, and closing the thread still warns.",
         ),
+        Feature::Agents => About {
+            name: "Agents open threads",
+            icon: "bc/branches.svg",
+            key: "",
+            text: "An agent can open threads beside its own, with any account in use, and talk to the agents there. Those use your quota.",
+        },
         Feature::Terminal => tab(
             terminal::ABOUT,
             "A shell for each thread, in its folder. Turning it off ends the open shells. The next ones start below what these showed.",

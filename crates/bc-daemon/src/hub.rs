@@ -704,6 +704,7 @@ impl Hub {
             pictures: self.pictures.clone(),
             home: self.browser.home.clone(),
             in_use: self.homes.subscribe(),
+            exe: self.exe.clone(),
         };
         let agent = run(known, commands, hub.clone());
         let agent = self.rt.spawn(agent);

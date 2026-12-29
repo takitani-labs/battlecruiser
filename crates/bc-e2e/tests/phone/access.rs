@@ -456,6 +456,24 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
+        (
+            Call::StartFor {
+                request: RequestId::nil(),
+                by: thread,
+                config: config(1),
+                prompt: "x".into(),
+            },
+            false,
+        ),
+        (
+            Call::AnswerFor {
+                by: thread,
+                thread,
+                ask: AskId(1),
+                answer: Answer::Allow,
+            },
+            false,
+        ),
         (Call::RemoveWorktree { thread }, false),
         (Call::CloseThread { thread, stop: true }, false),
         (Call::ReopenThread { thread }, false),

@@ -16,6 +16,8 @@ pub enum Feature {
     Prompts,
     Continue,
     Worktree,
+    /// The agent of a thread can open other threads and talk to their agents.
+    Agents,
     /// The threads on a phone.
     Phone,
     /// Speaking instead of typing.
@@ -48,6 +50,7 @@ impl Feature {
         Self::Prompts,
         Self::Continue,
         Self::Worktree,
+        Self::Agents,
         Self::Phone,
         Self::Dictation,
         Self::Translate,

@@ -51,6 +51,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/in_worktree.sql"),
     include_str!("db/unsent.sql"),
     include_str!("db/mode.sql"),
+    include_str!("db/opened_by.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -331,7 +332,7 @@ pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> 
     db.prepare_cached(
         "SELECT p.id,p.path,p.name,t.account,t.model,t.effort,t.ultracode,p.in_worktree,t.mode FROM projects p
       LEFT JOIN threads t ON t.id=(
-        SELECT max(id) FROM threads WHERE project=p.id AND NOT arriving)
+        SELECT max(id) FROM threads WHERE project=p.id AND NOT arriving AND opened_by IS NULL)
       WHERE ?1 IS NULL OR p.id=?1",
     )?
     .query_map([id.map(|i| i.0)], |r| {
@@ -416,6 +417,20 @@ pub fn thread(db: &Connection, id: ThreadId) -> Result<Option<Thread>> {
     t.highlights = list;
     t.highlights_more = more;
     Ok(Some(t))
+}
+
+/// Whether its agent can open other threads. One that an agent opened cannot, so that they never multiply by themselves.
+pub fn opens(db: &Connection, id: ThreadId) -> Result<bool> {
+    if off(db)?.contains(&Feature::Agents) {
+        return Ok(false);
+    }
+    db.prepare_cached("SELECT opened_by IS NULL AND closed IS NULL FROM threads WHERE id=?")?
+        .query_row([id.0], |r| r.get(0))
+}
+
+pub fn opened_by(db: &Connection, id: ThreadId) -> Result<Option<ThreadId>> {
+    db.prepare_cached("SELECT opened_by FROM threads WHERE id=?")?
+        .query_row([id.0], |r| Ok(r.get::<_, Option<i64>>(0)?.map(ThreadId)))
 }
 
 pub fn cwd(db: &Connection, id: ThreadId) -> Result<Option<String>> {

@@ -13,7 +13,7 @@ use crate::worktree;
 use anyhow::{Context as _, Result as Checked};
 use bc_engine::system::native;
 use bc_engine::{Command, Cx, Engine, Event, Key, Launch, Protocol, Session, Spec};
-use bc_proto::{Failure, ThreadId};
+use bc_proto::{Failure, ThreadId, home};
 use lines::{Line, Lines};
 use outside::Outside;
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,8 @@ pub struct Known {
     pub home: PathBuf,
     pub pictures: Arc<Pictures>,
     pub in_use: InUse,
+    /// The daemon itself, for agents that open threads.
+    pub exe: PathBuf,
 }
 
 /// A running agent as one daemon leaves it to the next. The process and its pipes stay what they are.
@@ -134,7 +136,13 @@ impl Running {
     }
 }
 
-fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result<Session, Failure> {
+fn session(
+    known: [PathBuf; 2],
+    engines: Engines,
+    id: ThreadId,
+    start: Start,
+    hub: &Sender,
+) -> Result<Session, Failure> {
     if let Some(worktree) = &start.worktree {
         let back = worktree::bring_back(worktree).map_err(|error| Failure::Exited {
             code: None,
@@ -156,7 +164,7 @@ fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result
     let Some(engine) = engines.iter().find(|e| e.name() == start.engine) else {
         return Err(Failure::NoProgram { path: start.engine });
     };
-    engine.session(Spec {
+    let mut session = engine.session(Spec {
         cwd,
         home: start.home.into(),
         resume: start.resume,
@@ -168,7 +176,16 @@ fn session(engines: Engines, id: ThreadId, start: Start, hub: &Sender) -> Result
         first_model: start.first_model,
         own_effort: start.own_effort,
         env: std::env::vars_os().collect(),
-    })
+    })?;
+    if start.opens {
+        let [exe, dir] = known;
+        session.launch.env.extend([
+            (home::HOME_VAR.into(), dir.into()),
+            (home::DAEMON_VAR.into(), exe.into()),
+            (home::THREAD_VAR.into(), id.0.to_string().into()),
+        ]);
+    }
+    Ok(session)
 }
 
 /// The system does not say what its error is about.
@@ -298,7 +315,9 @@ pub async fn run(
     let mut events = Events::new(hub, id);
     let hub = events.hub.clone();
     let engines = known.engines.clone();
-    let prepared = tokio::task::spawn_blocking(move || session(engines, id, start, &hub)).await;
+    let places = [known.exe.clone(), known.home.clone()];
+    let prepared =
+        tokio::task::spawn_blocking(move || session(places, engines, id, start, &hub)).await;
     let mut pending = Vec::new();
     loop {
         match commands.try_recv() {

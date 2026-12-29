@@ -1,3 +1,4 @@
+mod agents;
 mod albums;
 mod brief;
 mod calls;
@@ -100,6 +101,8 @@ pub struct Start {
     pub first_model: Option<String>,
     pub own_effort: Option<String>,
     pub worktree: Option<Worktree>,
+    /// Its agent can open other threads.
+    pub opens: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -390,7 +393,7 @@ impl Core {
             | Input::Placed(t, ..)
             | Input::Removed(t, ..)
             | Input::Briefed { thread: t, .. } => Some(*t),
-            Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
+            Input::Call(_, Call::Start { .. } | Call::StartFor { .. }) | Input::Made(..) => {
                 self.next.checked_add(1).map(ThreadId)
             }
             Input::Call(_, call) => calls::thread(call),

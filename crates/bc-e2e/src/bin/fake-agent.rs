@@ -34,7 +34,11 @@ fn main() -> Result<()> {
         }
     }
     ensure!(
-        std::env::vars_os().count() == 1 && std::env::var("ONLY")? == "test-secret",
+        std::env::vars()
+            .filter(|(name, _)| !name.starts_with("BATTLECRUISER"))
+            .count()
+            == 1
+            && std::env::var("ONLY")? == "test-secret",
         "Unexpected environment"
     );
     let resume = args.next().unwrap_or_default();

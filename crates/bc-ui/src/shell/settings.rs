@@ -62,9 +62,9 @@ impl Section {
 /// Logical groups for `Feature::ALL`, matching its contiguous order.
 const FEATURE_GROUPS: [(&str, std::ops::Range<usize>); 4] = [
     ("Thread panel", 0..8),
-    ("Workflow and tools", 8..15),
-    ("Threads and suggestions", 15..19),
-    ("Updates", 19..20),
+    ("Workflow and tools", 8..16),
+    ("Threads and suggestions", 16..20),
+    ("Updates", 20..Feature::ALL.len()),
 ];
 
 /// Direct-child index of feature row `at` inside the scrollable Features list (intro + group headers + rows).
