@@ -279,11 +279,13 @@ impl Pane {
         let field = div()
             .key_context(if offered {
                 "Composer NextPrompt"
+            } else if self.offers_commands(window, cx) {
+                "Composer Slash"
             } else {
                 context::COMPOSER
             })
             .on_action(cx.listener(|this, _: &keys::AcceptSuggestion, window, cx| {
-                if !this.accept_suggestion(window, cx) {
+                if !this.pick_command(window, cx) && !this.accept_suggestion(window, cx) {
                     cx.propagate();
                 }
             }))
@@ -294,7 +296,9 @@ impl Pane {
             .capture_action(cx.listener(|this, key: &Enter, window, cx| {
                 if !key.shift {
                     cx.stop_propagation();
-                    if !keys::held(cx) {
+                    if !keys::held(cx)
+                        && (composing(&this.field, window, cx) || !this.pick_command(window, cx))
+                    {
                         this.send(window, cx);
                     }
                 }
@@ -320,6 +324,9 @@ impl Pane {
                     cx.notify();
                 } else if composing(&this.field, window, cx) {
                     this.restore_field(window, cx);
+                    cx.stop_propagation();
+                } else if this.leave_commands(window, cx) {
+                    keys::stepped(cx);
                     cx.stop_propagation();
                 } else if this.leaves_dictation(cx) || this.leaves_translation(cx) {
                     cx.stop_propagation();
@@ -400,7 +407,14 @@ impl Pane {
             .pt(px(top))
             .pb(px(bottom))
             .children(self.reply_buttons(cx))
-            .child(content)
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .max_w(px(width))
+                    .child(content)
+                    .children(self.commands(fresh, window, cx)),
+            )
     }
 }
 

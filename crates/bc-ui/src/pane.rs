@@ -8,6 +8,7 @@ mod knows;
 mod message;
 mod replies;
 mod settings;
+mod slash;
 mod status;
 mod tiles;
 mod translation;
@@ -141,6 +142,7 @@ pub struct Pane {
     awaiting: bool,
     scroll: ScrollHandle,
     menu: Option<Menu>,
+    slash: slash::Slash,
     closing: Option<Setting>,
     /// There is only room for the icon of the choice where a thread starts.
     start_is_cut: bool,
@@ -222,6 +224,7 @@ impl Pane {
                     this.awaiting = false;
                     let text = field.read(cx).text().clone();
                     this.before_edit(place, &text, cx);
+                    this.type_command(&text, cx);
                     this.edit(place, text, window, cx);
                 }
             }),
@@ -271,6 +274,7 @@ impl Pane {
             awaiting: false,
             scroll: ScrollHandle::new(),
             menu: None,
+            slash: Default::default(),
             closing: None,
             start_is_cut: false,
             close: Close::Open,
@@ -473,6 +477,7 @@ impl Pane {
             }
         }
         self.menu = None;
+        self.slash.close();
         self.closing = None;
         self.awaiting = false;
         self.showing = what;

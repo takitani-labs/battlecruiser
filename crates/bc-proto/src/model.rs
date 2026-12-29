@@ -221,6 +221,15 @@ pub struct Suggestion {
     pub text: String,
 }
 
+/// A command or a skill of the agent.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct SlashCommand {
+    /// Without the `/`.
+    pub name: String,
+    pub description: String,
+    pub aliases: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct QuickReply {
     pub norm: String,

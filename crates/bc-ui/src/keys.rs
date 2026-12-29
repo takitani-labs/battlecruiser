@@ -603,6 +603,11 @@ fn bind_all(cx: &mut App) {
     cx.bind_keys(
         ["tab", "right"].map(|key| KeyBinding::new(key, AcceptSuggestion, Some(&suggestion))),
     );
+    cx.bind_keys([KeyBinding::new(
+        "tab",
+        AcceptSuggestion,
+        Some(&field("Slash")),
+    )]);
     let composer = field(context::COMPOSER);
     cx.bind_keys([
         KeyBinding::new("pageup", PageUp, Some(&composer)),

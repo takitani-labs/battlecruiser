@@ -1,3 +1,5 @@
+mod commands;
+
 use super::support::*;
 use bc_proto::*;
 use serde_json::{Value, json};

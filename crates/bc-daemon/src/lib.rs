@@ -9,6 +9,7 @@ macro_rules! log {
 mod agent;
 mod brief;
 mod browser;
+mod commands;
 mod core;
 mod db;
 mod dictation;

@@ -22,7 +22,7 @@ pub use system::sign_in;
 
 use bc_proto::{
     Answer, Ask, Content, Failure, Format, Look, Millis, Mode, Model, Original, Outcome, RequestId,
-    Sort, Status,
+    SlashCommand, Sort, Status,
 };
 use rows::Paths;
 use serde::{Deserialize, Serialize};
@@ -111,6 +111,12 @@ pub trait Engine: Send + Sync {
     /// A short, tool-free, ephemeral session on the same account for auto-naming and highlights.
     /// `None` if this engine does not support one.
     fn brief(&self, _spec: BriefSpec) -> Result<Option<Session>, Failure> {
+        Ok(None)
+    }
+
+    /// How to ask the agent what a message in this folder can begin with after a `/`. It costs no turn. `None` if this
+    /// engine cannot ask.
+    fn commands(&self, _spec: BriefSpec) -> Result<Option<Question>, Failure> {
         Ok(None)
     }
 
@@ -222,12 +228,23 @@ pub struct Spec {
 pub struct BriefSpec {
     /// The account's home directory.
     pub home: PathBuf,
-    /// An empty folder owned by the daemon so project files are not loaded.
+    /// For a brief an empty folder owned by the daemon, so project files are not loaded.
     pub cwd: PathBuf,
     /// The thread's model, when the engine has no dedicated fast model of its own.
     pub model: Option<String>,
     /// The daemon's own environment, to build the agent's from.
     pub env: Vec<(OsString, OsString)>,
+}
+
+pub type Answering = Box<dyn Fn(&[u8]) -> Option<Vec<SlashCommand>> + Send>;
+
+/// One thing to ask a process that does nothing else.
+pub struct Question {
+    pub launch: Launch,
+    /// For its stdin, without the line end.
+    pub ask: String,
+    /// Gets each line of its stdout until one is the answer.
+    pub answer: Answering,
 }
 
 pub struct Session {

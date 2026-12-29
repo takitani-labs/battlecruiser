@@ -128,6 +128,8 @@ pub enum Out {
     List(Token, String),
     Recent(Token, Homes),
     SignIn(Token, Account),
+    /// In this folder.
+    Commands(Token, Account, String),
     Browser(Token, Wish),
     Dictate(Token, dictation::Wish),
     /// Dictation whose spoken text is then translated. When that fails, `Reply::Heard` has it as it was said.

@@ -1,5 +1,5 @@
 use crate::{
-    Claude,
+    Claude, commands,
     control::with_efforts,
     nonempty,
     past::{self, Conversation, Transcript},
@@ -7,8 +7,8 @@ use crate::{
     tasks::Tasks,
 };
 use bc_engine::{
-    BriefSpec, Engine, Found, Launch, Listing, Past, Program, Protocol, Reader, Session, Spec,
-    Telling, clean, find_program, rows::Paths, sign_in, system, var,
+    BriefSpec, Cx, Engine, Found, Launch, Listing, Past, Program, Protocol, Question, Reader,
+    Session, Spec, Telling, clean, find_program, rows::Paths, sign_in, system, var,
 };
 use bc_proto::{Failure, Mode, Model};
 use serde::Deserialize;
@@ -282,6 +282,37 @@ impl Engine for Claude {
                 env,
             },
             protocol: Box::new(protocol),
+        }))
+    }
+    fn commands(&self, spec: BriefSpec) -> Result<Option<Question>, Failure> {
+        let person = var(&spec.env, "HOME").map(PathBuf::from);
+        let used = commands::used(&spec.home, person.as_deref());
+        let Some(mut session) = self.brief(spec)? else {
+            return Ok(None);
+        };
+        // No hook and no server of the person's runs for this.
+        session.launch.args = [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--mcp-config",
+            r#"{"mcpServers":{}}"#,
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
+        ]
+        .map(Into::into)
+        .into();
+        let mut cx = Cx::default();
+        session.protocol.open(&mut cx);
+        Ok(cx.lines.pop().map(|ask| Question {
+            launch: session.launch,
+            ask,
+            answer: Box::new(move |line| commands::read(line, &used, commands::now())),
         }))
     }
 }

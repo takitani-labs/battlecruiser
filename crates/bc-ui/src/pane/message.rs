@@ -671,6 +671,7 @@ impl Pane {
             cx.notify();
             return;
         }
+        self.slash.close();
         if self.move_to_answer(window, cx) {
             return;
         }

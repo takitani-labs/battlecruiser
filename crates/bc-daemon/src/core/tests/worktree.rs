@@ -555,6 +555,32 @@ fn whether_a_project_can_have_worktrees_is_looked_up_in_its_folder() {
     );
 }
 
+#[test]
+fn commands_are_looked_up_where_the_message_goes() {
+    let mut c = done();
+    let account = AccountId(1);
+    let ask = |place| Call::Commands { account, place };
+    let folder = c.row().worktree.is_some();
+    for place in [Place::NewIn(P), Place::Thread(T)] {
+        let out = c.call_as(1, ask(place));
+        let asked = out.iter().find_map(|out| match out {
+            Out::Commands(token, account, folder) => Some((*token, account.id, folder.clone())),
+            _ => None,
+        });
+        let (token, id, at) = asked.unwrap();
+        assert_eq!((token, id), (Token(1, 1), account));
+        assert_eq!(at == "/p", place == Place::NewIn(P) || !folder, "{at}");
+    }
+    let gone = Place::NewIn(ProjectId(99));
+    assert_eq!(c.err(ask(gone)), ErrorCode::NotFound);
+    let account = AccountId(99);
+    let place = Place::NewIn(P);
+    assert_eq!(
+        c.err(Call::Commands { account, place }),
+        ErrorCode::NotFound
+    );
+}
+
 fn told(out: &[Out]) -> impl Iterator<Item = &ServerMsg> {
     out.iter().filter_map(|out| match out {
         Out::Send(_, message) => Some(&**message),

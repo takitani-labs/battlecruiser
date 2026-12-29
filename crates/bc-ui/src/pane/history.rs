@@ -118,6 +118,9 @@ impl Pane {
         if composing(&self.field, window, cx) {
             return;
         }
+        if self.move_command(false, window, cx) {
+            return cx.stop_propagation();
+        }
         if self.can_restore_clear() && !keys::held(cx) {
             cx.stop_propagation();
             return self.restore_clear(window, cx);
@@ -138,6 +141,9 @@ impl Pane {
     }
 
     pub(super) fn down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !composing(&self.field, window, cx) && self.move_command(true, window, cx) {
+            return cx.stop_propagation();
+        }
         let at = self
             .current()
             .and_then(|s| s.history.as_ref())
