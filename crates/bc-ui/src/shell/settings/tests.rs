@@ -106,6 +106,22 @@ fn load(app: &Fixture, path: &Path, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn layout_starts_at_the_fonts_after_scrolling_features(cx: &mut TestAppContext) {
+    let (_app, cx) = setup(cx, snapshot(2));
+    for width in [900., 640.] {
+        cx.simulate_resize(size(px(width), px(500.)));
+        key(cx, "ctrl-, ctrl-, end ctrl-,");
+        let layout = bounds(cx, "layout");
+        let font = bounds(cx, "Text font Inter");
+        assert!(font.top() >= layout.top() && font.bottom() <= layout.bottom());
+        key(cx, "down");
+        let tabs = bounds(cx, "Tabs false");
+        assert!(tabs.top() >= layout.top() && tabs.top() < layout.bottom());
+        key(cx, "escape");
+    }
+}
+
+#[gpui::test]
 fn an_unknown_theme_keeps_the_saved_thread_and_layout(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");
