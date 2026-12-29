@@ -83,7 +83,7 @@ fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
     click_on(cx, "layout Tabs");
     assert_eq!(rows(&app, cx), flat);
     assert!(cx.debug_bounds("thread tabs").is_none());
-    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
     focused(cx, context::ACCOUNTS);
     click_on(cx, "section Layout");
     click_on(cx, "layout Group by project");

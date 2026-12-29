@@ -651,6 +651,9 @@ fn a_phone_cannot_see_or_change_the_switches() {
     };
     let ask = |c: &mut Core, call| reply(c.apply(Input::Call(Token(50, 1), call)), 1);
     ask(&mut c, Call::Watch).unwrap();
+    for call in [Call::AgentHint, Call::SetAgentHint(AgentHint::default())] {
+        assert_eq!(ask(&mut c, call).unwrap_err().code, ErrorCode::Denied);
+    }
     assert_eq!(
         ask(&mut c, switch.clone()).unwrap_err().code,
         ErrorCode::Denied

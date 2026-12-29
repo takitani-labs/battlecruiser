@@ -592,6 +592,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     focused(cx, context::TRANSLATION);
     assert_eq!(app.call().1, Call::Translation);
     key(cx, "ctrl-,");
+    assert_eq!(app.call().1, Call::AgentHint);
+    key(cx, "ctrl-,");
     focused(cx, context::SHORTCUTS);
     key(cx, "ctrl-,");
     focused(cx, "Input");
@@ -859,6 +861,8 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                     assert_eq!(app.call().1, Call::Dictation);
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::Translation);
+                    key(cx, "ctrl-,");
+                    assert_eq!(app.call().1, Call::AgentHint);
                     key(cx, "ctrl-, ctrl-, ctrl-,");
                 }
                 assert_eq!(app.call().1, Call::LookForAccounts);

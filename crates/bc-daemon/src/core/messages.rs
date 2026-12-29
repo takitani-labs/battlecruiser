@@ -79,6 +79,22 @@ impl Run {
         if self.last.is_some() {
             self.history = db::history(&c.db, self.row.id, &account.engine, resume.is_some())?;
         }
+        let opens = db::opens(&c.db, self.row.id)?;
+        let mut hint = None;
+        if opens
+            && resume.is_none()
+            && let AgentHint {
+                enabled: true,
+                text,
+            } = db::agent_hint(&c.db)?
+        {
+            if let Some(history) = &mut self.history {
+                history.insert_str(0, &format!("{text}\n\n"));
+            } else {
+                // History holds later messages until the first is read. A hint alone must not.
+                hint = Some(text);
+            }
+        }
         let chosen = config.model.as_deref();
         let own_effort = account
             .effective_model(chosen)
@@ -109,10 +125,10 @@ impl Run {
                 first_model: account.models.into_iter().next().map(|m| m.id),
                 own_effort,
                 worktree,
-                opens: db::opens(&c.db, self.row.id)?,
+                opens,
             },
         ));
-        self.send_waiting(c);
+        self.send_waiting(c, hint);
         if c.next_program.is_some() {
             self.tell(c, Control::Leave);
         }
@@ -123,13 +139,13 @@ impl Run {
         self.history.is_none() || self.waiting().next().is_some_and(|p| p.request == request)
     }
 
-    pub(super) fn send_waiting(&self, c: &mut Core) {
+    pub(super) fn send_waiting(&self, c: &mut Core, mut hint: Option<String>) {
         for p in self.waiting() {
             self.tell(
                 c,
                 Control::Message {
                     request: p.request,
-                    history: self.history.clone(),
+                    history: hint.take().or_else(|| self.history.clone()),
                     prompt: p.prompt.clone(),
                 },
             );
@@ -150,7 +166,7 @@ impl Run {
                 // Leave already went down the pipe. Only the new daemon can send the rest.
                 self.send_after_reload = true;
             } else {
-                self.send_waiting(c);
+                self.send_waiting(c, None);
             }
         }
         Ok(())

@@ -1,7 +1,7 @@
 use super::*;
 use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
 use crate::shell::view::View;
-use bc_proto::{ServerMsg, Shell as Snapshot};
+use bc_proto::{AgentHint, ServerMsg, Shell as Snapshot};
 use gpui::{Bounds, KeyUpEvent, Modifiers, Pixels, TestAppContext, VisualTestContext, size};
 use gpui_component::theme::ThemeMode;
 use std::path::Path;
@@ -46,6 +46,46 @@ fn click(cx: &mut VisualTestContext, name: &'static str) {
     let at = bounds(cx, name).center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn agent_hint_can_be_edited_disabled_and_restored(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(1));
+    key(cx, "ctrl-,");
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    click(cx, "section Agents");
+    let (id, call) = app.call();
+    assert_eq!(call, Call::AgentHint);
+    app.reply(id, Reply::AgentHint(AgentHint::default()), cx);
+    bounds(cx, "agent hint true");
+    bounds(cx, "save agent hint false");
+    click(cx, "agent hint text");
+    focused(cx, "Input");
+    key(cx, "ctrl-a");
+    let mut hint = AgentHint {
+        enabled: true,
+        text: "Ask first.\nThen use the CLI.".into(),
+    };
+    cx.simulate_input(&hint.text);
+    cx.run_until_parked();
+    let save = |hint: &AgentHint, cx: &mut VisualTestContext| {
+        click(cx, "save agent hint true");
+        let (id, call) = app.call();
+        assert_eq!(call, Call::SetAgentHint(hint.clone()));
+        app.reply(id, Reply::AgentHint(hint.clone()), cx);
+        bounds(cx, "save agent hint false");
+    };
+    save(&hint, cx);
+    click(cx, "agent hint true");
+    hint.enabled = false;
+    save(&hint, cx);
+    click(cx, "restore agent hint");
+    bounds(cx, "agent hint false");
+    click(cx, "agent hint false");
+    save(&AgentHint::default(), cx);
+    app.push(ServerMsg::Off([Feature::Agents].into()), cx);
+    focused(cx, context::FEATURES);
+    assert!(cx.debug_bounds("section Agents").is_none());
 }
 
 #[gpui::test]
@@ -368,6 +408,7 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
         Section::Themes,
         Section::Worktrees,
         Section::Translation,
+        Section::Agents,
         Section::Shortcuts,
     ];
     for &want in &expected {
@@ -521,9 +562,11 @@ fn settings_uses_a_sidebar_when_wide_and_groups_features_and_shortcuts(cx: &mut 
         bounds(cx, group);
     }
 
-    // Narrow viewports collapse the sidebar back into the top strip.
-    cx.simulate_resize(size(px(640.), px(480.)));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("settings sidebar").is_none());
-    bounds(cx, "section Shortcuts");
+    for (width, height) in [(1100., 445.), (640., 510.)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("settings sidebar").is_none());
+        bounds(cx, "section Agents");
+        bounds(cx, "section Shortcuts");
+    }
 }

@@ -430,7 +430,7 @@ fn features_leaves_the_cursor_and_scroll_in_the_accounts(cx: &mut TestAppContext
     assert_eq!(before.3, (1, 250));
     key(
         cx,
-        "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,",
+        "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,",
     );
     focused(cx, "Input");
     assert_eq!(place(cx), before);

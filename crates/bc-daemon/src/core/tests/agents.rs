@@ -16,6 +16,60 @@ fn opens(out: &[Out]) -> Option<(&str, &str, Option<&str>, bool)> {
     })
 }
 
+fn context(out: &[Out]) -> Option<&str> {
+    let [Control::Message { history, .. }] = commands(out).as_slice() else {
+        panic!("expected one message");
+    };
+    history.as_deref()
+}
+
+#[test]
+fn the_hint_is_optional_and_independent_of_opening_threads() {
+    for enabled in [true, false] {
+        let mut c = empty();
+        assert_eq!(
+            c.ok(Call::AgentHint),
+            Reply::AgentHint(AgentHint::default())
+        );
+        let hint = AgentHint {
+            enabled,
+            text: "  Keep this line.\nAnd this one.  ".into(),
+        };
+        assert_eq!(
+            c.ok(Call::SetAgentHint(hint.clone())),
+            Reply::AgentHint(hint.clone())
+        );
+        assert_eq!(c.ok(Call::AgentHint), Reply::AgentHint(hint.clone()));
+        let out = c.call_as(1, start());
+        assert!(launches(&out)[0].opens);
+        assert_eq!(context(&out), enabled.then_some(hint.text.as_str()));
+        assert_eq!(context(&c.call_as(2, send(2, A))), None);
+        c.ev(Event::Session("same".into()));
+        c.ev(begin());
+        c.ev(Event::Read(req(1)));
+        c.ev(Event::Read(req(2)));
+        c.ev(end());
+        c.exit();
+        let out = c.call_as(3, send(3, A));
+        assert_eq!(launches(&out)[0].resume.as_deref(), Some("same"));
+        assert_eq!(context(&out), None);
+    }
+}
+
+#[test]
+fn a_blank_enabled_hint_does_not_replace_the_saved_one() {
+    let mut c = empty();
+    let blank = AgentHint {
+        enabled: true,
+        text: " \n ".into(),
+    };
+    assert_eq!(c.err(Call::SetAgentHint(blank)), ErrorCode::Internal);
+    assert_eq!(
+        c.ok(Call::AgentHint),
+        Reply::AgentHint(AgentHint::default())
+    );
+}
+
 #[test]
 fn one_works_beside_the_other_and_opens_none_itself() {
     let mut c = empty();
@@ -27,8 +81,10 @@ fn one_works_beside_the_other_and_opens_none_itself() {
     });
     let out = c.call_as(1, start());
     assert_eq!(opens(&out), Some(("/one", "/p", None, true)));
+    assert_eq!(context(&out), Some(DEFAULT_AGENT_HINT));
     let out = c.call_as(1, beside(2, T, B));
     assert_eq!(opens(&out), Some(("/two", "/p", None, false)));
+    assert_eq!(context(&out), None);
     let Ok(Reply::Thread(other)) = reply(out, 1) else {
         panic!()
     };
@@ -87,6 +143,7 @@ fn no_agent_opens_one_when_the_person_turned_it_off() {
     });
     let out = c.call_as(1, start());
     assert_eq!(opens(&out), Some(("/one", "/p", None, false)));
+    assert_eq!(context(&out), None);
     let refused = reply(c.call_as(1, beside(2, T, B)), 1).unwrap_err();
     assert_eq!(refused.code, ErrorCode::Denied);
 }

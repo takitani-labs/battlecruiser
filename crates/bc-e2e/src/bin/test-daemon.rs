@@ -117,6 +117,8 @@ impl Protocol for Script {
                 pictures,
             } => {
                 self.waiting.push_back(request);
+                // The line scripts check the prompt. The vendor tests check the extra text block.
+                let history = history.filter(|text| text != bc_proto::DEFAULT_AGENT_HINT);
                 let pictures = pictures
                     .iter()
                     .map(|p| format!("{} {}, ", p.media_type, p.base64));

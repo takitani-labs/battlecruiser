@@ -9,7 +9,7 @@ fn start_send_read_and_idempotence() {
         commands(&out),
         [&Control::Message {
             request: req(1),
-            history: None,
+            history: Some(DEFAULT_AGENT_HINT.into()),
             prompt: "  \n  /test is a command\nmore".into()
         }]
     );
@@ -515,7 +515,7 @@ fn queued_messages_all_go_once_after_exit() {
         [
             &Control::Message {
                 request: req(2),
-                history: None,
+                history: Some(DEFAULT_AGENT_HINT.into()),
                 prompt: "m2".into()
             },
             &Control::Message {

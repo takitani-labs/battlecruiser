@@ -58,8 +58,13 @@ fn told(home: &Home, account: &str) -> Vec<Value> {
 }
 
 fn prompt(n: u128) -> Value {
+    let mut content = vec![];
+    if n == 1 {
+        content.push(json!({"type":"text","text":DEFAULT_AGENT_HINT}));
+    }
+    content.push(json!({"type":"text","text":format!("m{n}")}));
     json!({"type": "user", "uuid": RequestId::from_u128(n), "parent_tool_use_id": null,
-        "message": {"role": "user", "content": [{"type": "text", "text": format!("m{n}")}]}})
+        "message": {"role": "user", "content": content}})
 }
 
 fn tool_started(w: &mut Window) {
@@ -469,7 +474,7 @@ mod subagents;
 fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {
     let mut home = accounts("image_only", "resume_other_account");
     let mut w = launch(&mut home);
-    let expected = include_str!("../../../bc-engine-claude/tests/fixtures/image_only.ndjson")
+    let mut expected = include_str!("../../../bc-engine-claude/tests/fixtures/image_only.ndjson")
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .find(|row| row["in"]["type"] == "user")
@@ -496,6 +501,10 @@ fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {
     );
     let t = w.ended();
     assert_eq!(outcome(&t), &Outcome::Completed);
+    expected["message"]["content"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, json!({"type":"text","text":DEFAULT_AGENT_HINT}));
     assert_eq!(told(&home, WORK), [expected]);
     assert_eq!(t.page.items[0].content, Content::User(prompt));
     assert_eq!(super::text(&t), "I see one picture.");

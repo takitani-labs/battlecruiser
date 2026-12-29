@@ -64,6 +64,10 @@ fn an_unread_turn_does_not_count_as_having_received_the_history() {
     c.exit();
     let out = c.call_as(1, send(2, B));
     let first = message(&out, 2).unwrap();
+    let history = first
+        .strip_prefix(&format!("{DEFAULT_AGENT_HINT}\n\n"))
+        .unwrap();
+    assert!(history.contains("One reply."));
     c.ev(Event::Session("second".into()));
     c.ok(send(3, B));
     c.ok(stop(false));
@@ -79,7 +83,8 @@ fn an_unread_turn_does_not_count_as_having_received_the_history() {
     c.active.clear();
     let out = c.call_as(1, send(4, B));
     assert_eq!(launches(&out)[0].resume.as_deref(), Some("second"));
-    assert_eq!(message(&out, 4), Some(first));
+    // The missed history still belongs to this session. The hint only goes on launch.
+    assert_eq!(message(&out, 4), Some(history));
 }
 
 #[test]

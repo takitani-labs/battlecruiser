@@ -36,7 +36,7 @@ pub const fn about(feature: Feature) -> About {
             name: "Agents open threads",
             icon: "bc/branches.svg",
             key: "",
-            text: "An agent can open threads beside its own, with any account in use, and talk to the agents there. Those use your quota.",
+            text: "An agent can open threads and message other agents. They use your quota. Edit the hint sent to new sessions in Settings > Agents.",
         },
         Feature::Terminal => tab(
             terminal::ABOUT,

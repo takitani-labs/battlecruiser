@@ -593,6 +593,7 @@ pub fn world(
         past: past::Past::default(),
         tabs: Default::default(),
         voice: Default::default(),
+        agent_hint: Default::default(),
         translation: Default::default(),
         clients: HashMap::new(),
     };

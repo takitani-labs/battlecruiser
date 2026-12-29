@@ -20,6 +20,27 @@ fn said(home: &Home, args: &[&str]) -> Value {
 }
 
 #[test]
+fn the_saved_hint_survives_restarts_and_stays_out_of_the_transcript() {
+    let mut home = Home::new("in Ask before sending.\nin m1\nout begin\nout read\nout done\neof");
+    let mut w = home.start();
+    let hint = AgentHint {
+        enabled: true,
+        text: "Ask before sending.\n".into(),
+    };
+    assert_eq!(
+        w.call(Call::SetAgentHint(hint.clone())),
+        Reply::AgentHint(hint.clone())
+    );
+    home.stop(true);
+    let mut w = home.start();
+    assert_eq!(w.call(Call::AgentHint), Reply::AgentHint(hint));
+    w.start(&home);
+    let t = w.ended();
+    assert_eq!(t.page.items[0].content, Content::User("m1".into()));
+    home.stop(true);
+}
+
+#[test]
 fn an_agent_opens_another_in_its_worktree_and_reads_its_answer() {
     let ask =
         "\"$BATTLECRUISERD\" agents start --wait b look here > answer-new && mv answer-new answer";

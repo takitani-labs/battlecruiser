@@ -119,7 +119,7 @@ impl Core {
             run.row.state = run.state();
             self.out.push(Out::Take(was.thread, was.agent));
             if was.send_after_reload {
-                run.send_waiting(self);
+                run.send_waiting(self, None);
             }
             self.active.insert(was.thread, run);
         }

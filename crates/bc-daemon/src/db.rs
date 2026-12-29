@@ -52,6 +52,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/unsent.sql"),
     include_str!("db/mode.sql"),
     include_str!("db/opened_by.sql"),
+    include_str!("db/agent_hint.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -236,6 +237,10 @@ pub fn off(db: &Connection) -> Result<BTreeSet<Feature>> {
         }
     }
     Ok(off)
+}
+
+pub fn agent_hint(db: &Connection) -> Result<AgentHint> {
+    db.query_row("SELECT agent_hint FROM setup", [], |row| read(row, 0))
 }
 
 pub fn dictation(db: &Connection) -> Result<Dictation> {

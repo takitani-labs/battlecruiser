@@ -543,6 +543,8 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (Call::Dictation, false),
         (Call::DictateWith(Dictation::default()), false),
+        (Call::AgentHint, false),
+        (Call::SetAgentHint(Default::default()), false),
         (
             Call::Translate {
                 text: String::new(),

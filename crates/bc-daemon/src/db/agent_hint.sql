@@ -1,0 +1,1 @@
+ALTER TABLE setup ADD COLUMN agent_hint TEXT NOT NULL DEFAULT '{}';

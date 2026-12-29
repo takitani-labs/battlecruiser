@@ -125,6 +125,32 @@ fn last_message(home: &Home, account: i64) -> Vec<String> {
     message.unwrap()
 }
 
+#[test]
+fn only_an_enabled_hint_precedes_the_first_message() {
+    let text = "  Ask first.\nThen use the CLI.  ";
+    for enabled in [true, false] {
+        let (mut home, mut w) = start();
+        play(&home, CLAUDE, false);
+        let hint = AgentHint {
+            enabled,
+            text: text.into(),
+        };
+        assert_eq!(
+            w.call(Call::SetAgentHint(hint.clone())),
+            Reply::AgentHint(hint)
+        );
+        w.start(&home);
+        w.ended();
+        let expected = if enabled {
+            vec![text, "m1"]
+        } else {
+            vec!["m1"]
+        };
+        assert_eq!(last_message(&home, CLAUDE), expected);
+        home.stop(true);
+    }
+}
+
 fn moves(accounts: &[i64], worktree: bool) -> Home {
     let (mut home, mut w) = start();
     let mut folder = home.path("project");
@@ -159,7 +185,8 @@ fn moves(accounts: &[i64], worktree: bool) -> Home {
         assert_eq!(end.outcome, Outcome::Completed, "{accounts:?} {turn}");
         let sent = last_message(&home, *account);
         assert_eq!(sent.last().unwrap(), &format!("m{turn}"));
-        assert_eq!(sent.len(), if turn == 1 { 1 } else { 2 });
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].starts_with(DEFAULT_AGENT_HINT), !again);
         let last = accounts[..turn - 1].iter().rposition(|a| a == account);
         let heard: Vec<_> = t
             .page

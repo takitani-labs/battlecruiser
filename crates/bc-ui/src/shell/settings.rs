@@ -1,3 +1,4 @@
+mod agents;
 mod themes;
 
 use super::accounts::{Accounts, check};
@@ -12,6 +13,7 @@ use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::CallFailed;
 use crate::theme::{self, CARD, CONTROL, Fonts, GUTTER, Messages, Scheme, Width};
 use crate::widgets::{Focusable as _, button, keycap, keycap_exact, keycap_on_primary, ring, ship};
+use agents::AgentSettings;
 use bc_proto::{Call, ErrorCode, Reply};
 use gpui::{
     ClickEvent, DismissEvent, RenderImage, ScrollHandle, SharedString, Stateful, WeakEntity, img,
@@ -28,6 +30,7 @@ pub(super) enum Section {
     Worktrees,
     Dictation,
     Translation,
+    Agents,
     Shortcuts,
 }
 
@@ -41,6 +44,7 @@ impl Section {
             Self::Worktrees => "Worktrees",
             Self::Dictation => "Dictation",
             Self::Translation => "Translation",
+            Self::Agents => "Agents",
             Self::Shortcuts => "Shortcuts",
         }
     }
@@ -54,8 +58,16 @@ impl Section {
             Self::Worktrees => "bc/worktree.svg",
             Self::Dictation => "bc/microphone.svg",
             Self::Translation => "bc/translate.svg",
+            Self::Agents => "bc/branches.svg",
             Self::Shortcuts => "bc/keyboard.svg",
         }
+    }
+
+    fn is_form(self) -> bool {
+        matches!(
+            self,
+            Self::Worktrees | Self::Dictation | Self::Translation | Self::Agents
+        )
     }
 }
 
@@ -80,8 +92,9 @@ const fn is_sub_feature(feature: Feature) -> bool {
     matches!(feature, Feature::HtmlInBrowser | Feature::HidePrivateTabs)
 }
 
-/// Below this viewport width Settings switches from a left sidebar to a compact top strip.
+/// Switch to a compact top strip when the sidebar or its last row would not fit.
 const SIDEBAR_MIN_WIDTH: f32 = 760.;
+const SIDEBAR_MIN_HEIGHT: f32 = 460.;
 
 const LAYOUT: [About; 2] = [
     About {
@@ -143,6 +156,7 @@ pub(super) struct Settings {
     scribes: Entity<Scribes>,
     starts: Entity<Starts>,
     translation: Entity<TranslationSettings>,
+    agents: Entity<AgentSettings>,
     shortcuts: Entity<Shortcuts>,
     section: Section,
     rows: Vec<FocusHandle>,
@@ -239,6 +253,7 @@ impl Settings {
             accounts: cx.new(|cx| Accounts::new(store.clone(), window, cx)),
             scribes: cx.new(|cx| Scribes::new(store.clone(), window, cx)),
             translation: cx.new(|cx| TranslationSettings::new(store.clone(), window, cx)),
+            agents: cx.new(|cx| AgentSettings::new(store.clone(), window, cx)),
             shortcuts: cx.new(|cx| Shortcuts::new(store.clone(), cx)),
             store,
             starts,
@@ -338,6 +353,7 @@ impl Settings {
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
+            Section::Agents => self.agents.update(cx, |v, cx| v.focus(window, cx)),
             Section::Shortcuts => self.shortcuts.update(cx, |v, cx| v.focus(window, cx)),
         }
     }
@@ -357,6 +373,7 @@ impl Settings {
             (Feature::Worktree, Section::Worktrees, "Worktrees"),
             (Feature::Dictation, Section::Dictation, "Dictation"),
             (Feature::Translate, Section::Translation, "Translation"),
+            (Feature::Agents, Section::Agents, "Agents"),
         ];
         let own = own.map(|(of, section, name)| store.has(of).then_some((section, name)));
         [
@@ -674,21 +691,12 @@ impl Settings {
     fn sidebar(&self, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let sections: Vec<_> = self.sections(cx).collect();
-        let has_tools = sections.iter().any(|(s, _)| {
-            matches!(
-                s,
-                Section::Worktrees | Section::Dictation | Section::Translation
-            )
-        });
         let divider = || div().my(px(6.)).mx(px(4.)).h(px(1.)).bg(p.line);
         let mut items = Vec::new();
         let mut separated_tools = false;
         for (section, name) in sections {
-            let tool = matches!(
-                section,
-                Section::Worktrees | Section::Dictation | Section::Translation
-            );
-            if matches!(section, Section::Shortcuts) || (has_tools && tool && !separated_tools) {
+            let tool = section.is_form();
+            if matches!(section, Section::Shortcuts) || (tool && !separated_tools) {
                 items.push(divider().into_any_element());
                 separated_tools |= tool;
             }
@@ -938,6 +946,7 @@ impl Render for Settings {
             Section::Translation => div()
                 .id("translation settings")
                 .child(self.translation.clone()),
+            Section::Agents => div().id("agent settings").child(self.agents.clone()),
             Section::Shortcuts => div()
                 .id("shortcut settings")
                 .min_h_0()
@@ -997,13 +1006,10 @@ impl Render for Settings {
                     .children(children)
             }
         };
-        let form = matches!(
-            self.section,
-            Section::Worktrees | Section::Dictation | Section::Translation
-        );
+        let form = self.section.is_form();
         let body = body.when(form, |d| d.track_scroll(&self.scroll).pr(px(GUTTER)));
         let avail = size.height - titled_top(window) - px(GUTTER);
-        let wide = !first && size.width >= px(SIDEBAR_MIN_WIDTH);
+        let wide = !first && size.width >= px(SIDEBAR_MIN_WIDTH) && avail >= px(SIDEBAR_MIN_HEIGHT);
         let root = div()
             .debug_selector(|| "settings dialog".into())
             .max_h(avail)

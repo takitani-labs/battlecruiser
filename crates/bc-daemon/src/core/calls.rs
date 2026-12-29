@@ -255,6 +255,19 @@ impl Core {
                 Ok(Reply::Done)
             }
             Call::Switch { feature, on, stop } => self.switch(feature, on, stop)?,
+            Call::AgentHint => Ok(Reply::AgentHint(db::agent_hint(&self.db)?)),
+            Call::SetAgentHint(hint) => {
+                if hint.enabled && hint.text.trim().is_empty() {
+                    Err(CallError {
+                        code: ErrorCode::Internal,
+                        message: "Write a hint or turn it off.".into(),
+                    })
+                } else {
+                    self.db
+                        .execute("UPDATE setup SET agent_hint=?", [db::json(&hint)?])?;
+                    Ok(Reply::AgentHint(hint))
+                }
+            }
             Call::Choose { accounts, search } => {
                 let choices: HashMap<_, _> = accounts.into_iter().collect();
                 let mut accounts = db::accounts(&self.db)?;

@@ -105,6 +105,8 @@ impl Core {
             | Call::StopListening { .. }
             | Call::Dictation
             | Call::DictateWith(_)
+            | Call::AgentHint
+            | Call::SetAgentHint(_)
             | Call::Translate { .. }
             | Call::Translation
             | Call::TranslateWith(_)

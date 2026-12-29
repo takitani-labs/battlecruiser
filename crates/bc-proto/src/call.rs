@@ -1,6 +1,26 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
 
+/// A separate block before the first prompt of a new agent session.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(default)]
+pub struct AgentHint {
+    pub enabled: bool,
+    pub text: String,
+}
+
+pub const DEFAULT_AGENT_HINT: &str =
+    r#"To message other Battlecruiser threads, run "$BATTLECRUISERD" agents for instructions."#;
+
+impl Default for AgentHint {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            text: DEFAULT_AGENT_HINT.into(),
+        }
+    }
+}
+
 /// What default to change on an account. `None` returns it to the agent's own.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -292,6 +312,11 @@ pub enum Call {
     /// `Done`. It holds from the next recording on. Not for a phone.
     DictateWith(Dictation),
 
+    /// `AgentHint`: the exact text and whether to send it. Not for a phone.
+    AgentHint,
+    /// `AgentHint`: save the hint for new sessions. Not for a phone.
+    SetAgentHint(AgentHint),
+
     /// `Translated`: translates a prompt into the configured target language. Not for a phone.
     Translate { text: String },
     /// `Translation`. Not for a phone.
@@ -396,6 +421,7 @@ pub enum Reply {
         dictation: Dictation,
         found: Vec<Scribe>,
     },
+    AgentHint(AgentHint),
     /// Translated prompt text.
     Translated(String),
     /// Saved translation settings and the models currently installed in Ollama (empty if Ollama is unreachable).

@@ -91,6 +91,7 @@ struct World {
     past: data::past::Past,
     tabs: tabs::Tabs,
     voice: voice::Voice,
+    agent_hint: AgentHint,
     translation: Translation,
 }
 
@@ -918,6 +919,11 @@ impl World {
             | Call::Hear
             | Call::StopListening { .. }
             | Call::WriteDown { .. } => Err(not_found("microphone")),
+            Call::AgentHint => Ok(Reply::AgentHint(self.agent_hint.clone())),
+            Call::SetAgentHint(hint) => {
+                self.agent_hint = hint.clone();
+                Ok(Reply::AgentHint(hint))
+            }
             Call::Dictation => Ok(self.voice.found()),
             Call::DictateWith(dictation) => {
                 self.voice.choose(dictation);
