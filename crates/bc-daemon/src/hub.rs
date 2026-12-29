@@ -46,7 +46,7 @@ pub(crate) fn now() -> Millis {
         .map_or(0, |d| d.as_millis() as Millis)
 }
 
-fn person() -> Option<PathBuf> {
+pub(crate) fn person() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|s| !s.is_empty())?;
     Some(home.into())
 }

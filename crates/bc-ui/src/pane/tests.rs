@@ -59,6 +59,7 @@ fn thread(id: ThreadId) -> Thread {
         returned: 0,
         unseen: false,
         worktree: None,
+        elsewhere: None,
         closed: None,
         highlights: vec![],
         highlights_more: 0,
@@ -102,6 +103,7 @@ pub(super) fn shell() -> Shell {
     };
     Shell {
         search: Some(true),
+        in_worktrees: false,
         off: Default::default(),
         translation: Default::default(),
         accounts: vec![
@@ -114,6 +116,7 @@ pub(super) fn shell() -> Shell {
             path: "/repo/importer".into(),
             name: "importer".into(),
             config: None,
+            in_worktree: None,
         }],
         threads: vec![thread(ONE), thread(TWO)],
     }

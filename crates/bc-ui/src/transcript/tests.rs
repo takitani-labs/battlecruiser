@@ -152,6 +152,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
             ultracode: false,
         },
         worktree: None,
+        elsewhere: None,
         closed: None,
         highlights: vec![],
         highlights_more: 0,

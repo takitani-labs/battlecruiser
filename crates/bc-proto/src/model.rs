@@ -1,4 +1,4 @@
-use crate::{Look, Prompt, Worktree};
+use crate::{Look, Prompt, Tree, Worktree};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 
@@ -105,6 +105,8 @@ pub struct Project {
     pub name: String,
     /// What its newest thread runs with. `None` while it has no thread: the person still has to choose an account.
     pub config: Option<Config>,
+    /// Whether its new threads start in a worktree. `None`: as `Shell::in_worktrees` says.
+    pub in_worktree: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -122,6 +124,8 @@ pub struct Thread {
     pub unseen: bool,
     /// `None` when it works in the folder of its project.
     pub worktree: Option<Worktree>,
+    /// The worktree where its agent edited a file last, when that is not the one that holds the thread's own folder.
+    pub elsewhere: Option<Tree>,
     /// When the person closed it. Nothing runs in it since.
     pub closed: Option<Millis>,
     /// Newest highlights of what this thread has done, newest first.

@@ -8,6 +8,12 @@ const PLACES: [&str; 2] = ["show Terminal", "tab Terminal"];
 fn the_mark_of_a_program_comes_and_goes_in_the_bars(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(Keep));
     let (app, mut host, cx) = running(cx, 3);
+    // The tabs of the tests take the room of the name in a narrower one.
+    app.shell.update(cx, |s, cx| {
+        s.panel.width = gpui::px(740.);
+        cx.notify();
+    });
+    host.serve(&app, cx);
     let widths = |cx: &mut VisualTestContext| {
         PLACES.map(|name| cx.debug_bounds(name).map(|place| place.size.width))
     };

@@ -168,6 +168,7 @@ fn a_session_becomes_a_thread_with_the_times_that_it_had() {
         returned: 1004,
         unseen: false,
         worktree: None,
+        elsewhere: None,
         closed: None,
         highlights: vec![],
         highlights_more: 0,
@@ -384,6 +385,7 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
         path: "/new".into(),
         name: "new".into(),
         config: None,
+        in_worktree: None,
     };
     assert!(
         matches!(&out[..], [Out::Send(_, m)] if **m == ServerMsg::Project(project.clone())),

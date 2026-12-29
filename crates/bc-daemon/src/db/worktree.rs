@@ -1,5 +1,6 @@
 use super::*;
 use crate::worktree::Worktree;
+use bc_proto::Tree;
 
 /// What the daemon keeps and the folder of the thread are two columns, one after the other.
 pub fn shown(r: &Row<'_>, i: usize) -> Result<Option<bc_proto::Worktree>> {
@@ -14,6 +15,19 @@ fn stored(r: &Row<'_>, i: usize) -> Result<Option<Worktree>> {
         rusqlite::types::ValueRef::Null => Ok(None),
         _ => read(r, i).map(Some),
     }
+}
+
+pub fn elsewhere(r: &Row<'_>, i: usize) -> Result<Option<Tree>> {
+    match r.get_ref(i)? {
+        rusqlite::types::ValueRef::Null => Ok(None),
+        _ => read(r, i).map(Some),
+    }
+}
+
+pub fn save_elsewhere(db: &Connection, id: ThreadId, tree: Option<&Tree>) -> Result<()> {
+    db.prepare_cached("UPDATE threads SET elsewhere=? WHERE id=?")?
+        .execute(params![tree.map(json).transpose()?, id.0])?;
+    Ok(())
 }
 
 /// The folder of the thread, and its worktree if it has one.
@@ -49,7 +63,7 @@ fn threads_from_before_are_as_they_were() {
         r#"
         PRAGMA user_version=2;
         INSERT INTO accounts VALUES(1,'test','/a','{}');
-        INSERT INTO projects VALUES(1,'/p','project');
+        INSERT INTO projects(id,path,name) VALUES(1,'/p','project');
         INSERT INTO threads VALUES
             (1,1,'/p','first',1,'opus','high','test','s1',1,'"idle"',10,11,0),
             (2,1,'/p/x','second',1,NULL,NULL,NULL,NULL,NULL,'"failed"',20,21,1),
@@ -77,6 +91,7 @@ fn threads_from_before_are_as_they_were() {
         returned: since + 1,
         unseen,
         worktree: None,
+        elsewhere: None,
         closed: None,
         highlights: vec![],
         highlights_more: 0,

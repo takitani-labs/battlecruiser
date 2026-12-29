@@ -71,6 +71,8 @@ impl Core {
             | Call::ReopenThread { .. }
             | Call::RemoveWorktree { .. }
             | Call::InRepository { .. }
+            | Call::StartInWorktree { .. }
+            | Call::Worktrees { .. }
             | Call::Changes { .. }
             | Call::Diff { .. }
             | Call::File { .. }

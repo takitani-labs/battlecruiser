@@ -1,5 +1,5 @@
 use super::*;
-use bc_proto::{QuickReply, Suggestion};
+use bc_proto::{Feature, QuickReply, Suggestion};
 
 fn suggest(ui: &mut Ui<'_>, turn: i64) {
     let mut row = thread(ONE);

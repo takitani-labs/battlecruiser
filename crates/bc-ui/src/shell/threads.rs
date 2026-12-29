@@ -2,6 +2,7 @@ use crate::format::{age, clock, now};
 use crate::keys::{CloseThread, RemoveWorktree, RenameThread, ReopenThread};
 use crate::marks::{Mark, mark};
 use crate::names::logo;
+use crate::place::Apart;
 use crate::rank;
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
@@ -353,7 +354,7 @@ impl Threads {
                     .child(names.title.clone()),
             )
             .child({
-                let apart = thread.worktree.as_ref().is_some_and(|w| !w.removed);
+                let apart = Apart::of(thread).is_some();
                 let sign = |path: &'static str, what: &'static str| {
                     div()
                         .debug_selector(move || format!("{what} of {}", id.0))

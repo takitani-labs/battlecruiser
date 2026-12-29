@@ -8,7 +8,7 @@ fn threads() -> Connection {
     db.execute_batch(
         r#"
         INSERT INTO accounts VALUES(1,'test','/a','{}');
-        INSERT INTO projects VALUES(1,'/p','one'),(2,'/q','two');
+        INSERT INTO projects(id,path,name) VALUES(1,'/p','one'),(2,'/q','two');
         INSERT INTO threads(id,project,cwd,title,account,outcome_state,since,returned,unseen)
             VALUES(1,1,'/p','a',1,'"idle"',0,0,0),(2,1,'/p','b',1,'"idle"',0,0,0),
                 (3,1,'/p','c',1,'"idle"',0,0,0),(4,2,'/q','d',1,'"idle"',0,0,0);

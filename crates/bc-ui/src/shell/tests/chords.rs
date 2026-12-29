@@ -244,8 +244,9 @@ fn the_columns_of_the_list_of_keys_are_about_as_long(cx: &mut TestAppContext) {
     let (_, cx) = setup(cx, snapshot(1));
     resize(cx, WIDE);
     key(cx, "ctrl-/");
-    // Each is in the last group of its column.
-    let [left, right] = ["key Ctrl+Shift+D", "key Y, N"].map(|name| {
+    // The last of each column.
+    let last = ["group Panel", "group Questions and approvals"];
+    let [left, right] = last.map(|name| {
         let row = cx.debug_bounds(name).unwrap();
         (row.left(), row.bottom())
     });

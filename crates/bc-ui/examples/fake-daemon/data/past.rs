@@ -153,6 +153,7 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
                 path: session.folder.clone(),
                 name: name.into(),
                 config: None,
+                in_worktree: None,
             };
             world.projects.push(project.clone());
             world.tell(ServerMsg::Project(project), None);
@@ -189,6 +190,7 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
         returned: now(),
         unseen: false,
         worktree: None,
+        elsewhere: None,
         closed: None,
         highlights: vec![],
         highlights_more: 0,

@@ -333,7 +333,7 @@ pub fn head(git: &Git, dir: &Path) -> Result<Head, String> {
 }
 
 /// Of a worktree, it is the repository that the worktree belongs to.
-fn repository(git: &Git, root: &Path) -> Result<PathBuf, String> {
+pub fn repository(git: &Git, root: &Path) -> Result<PathBuf, String> {
     let own = git.line(root, &[&"rev-parse", &"--absolute-git-dir"])?;
     let shared: [Arg; 3] = [&"rev-parse", &"--path-format=absolute", &"--git-common-dir"];
     let shared = PathBuf::from(git.line(root, &shared)?);

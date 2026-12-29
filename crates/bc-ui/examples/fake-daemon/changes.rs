@@ -35,12 +35,62 @@ pub fn new(title: &str, project: &str) -> Worktree {
     }
 }
 
+/// Thread 2 has gone to a worktree that its agent made, and so has every seventh.
+pub fn elsewhere(thread: ThreadId, project: &str) -> Option<Tree> {
+    let name = match thread.0 {
+        2 => "custom-shortcuts".into(),
+        n if n > 12 && n % 7 == 0 => format!("made-by-agent-{n}"),
+        _ => return None,
+    };
+    Some(Tree {
+        folder: format!("{project}--worktrees/{name}"),
+        branch: Some(name),
+        gone: false,
+    })
+}
+
+pub fn trees<'a>(
+    project: &Project,
+    threads: impl Iterator<Item = &'a Thread>,
+) -> Option<Vec<Tree>> {
+    if project.id == LOOSE {
+        return None;
+    }
+    let tree = |name: &str, branch: Option<&str>, gone| Tree {
+        folder: format!("{}--worktrees/{name}", project.path),
+        branch: branch.map(Into::into),
+        gone,
+    };
+    let own = threads.filter_map(|thread| {
+        let own = thread.worktree.as_ref().filter(|own| !own.removed);
+        let own = own.map(|own| Tree {
+            folder: own.folder.clone(),
+            branch: own.branch.clone(),
+            gone: false,
+        });
+        thread.elsewhere.clone().or(own)
+    });
+    let mut all: Vec<_> = own.collect();
+    all.push(tree("nobody-works-here", Some("spike"), false));
+    all.push(tree("deleted-by-hand", None, true));
+    all.sort_by(|a, b| a.folder.cmp(&b.folder));
+    all.dedup();
+    let home = Tree {
+        folder: project.path.clone(),
+        branch: Some("master".into()),
+        gone: false,
+    };
+    all.insert(0, home);
+    Some(all)
+}
+
 /// How long git works on it. A message with "full disk" can't start in a worktree.
 pub fn pause(call: &Call) -> Duration {
     Duration::from_millis(match call {
         Call::Start { worktree: true, .. } => 1500,
         Call::RemoveWorktree { .. } => 700,
         Call::Changes { .. } => 60,
+        Call::Worktrees { .. } => 8,
         Call::Diff { .. } => 20,
         _ => 0,
     })

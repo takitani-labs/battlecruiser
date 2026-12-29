@@ -165,6 +165,7 @@ impl Protocol for Script {
             }
             one if one.starts_with("call ") => command(one, Status::Running),
             one if one.starts_with("over ") => command(one, Status::Done),
+            one if one.starts_with("edit ") => edit(one),
             one if one.starts_with("left ") => Event::LeftRunning {
                 key: Key(command_key(one)),
                 sort: Sort::Command,
@@ -216,6 +217,20 @@ fn command(line: &str, status: Status) -> Event {
         }),
         parts: None,
     }
+}
+
+/// Such as "edit 1|file.rs|/its/folder".
+fn edit(line: &str) -> Event {
+    let mut event = command(line, Status::Done);
+    if let Event::Item {
+        content: Content::Tool(tool),
+        ..
+    } = &mut event
+    {
+        tool.name = "Edit".into();
+        tool.kind = ToolKind::Edit;
+    }
+    event
 }
 
 fn command_key(line: &str) -> u64 {

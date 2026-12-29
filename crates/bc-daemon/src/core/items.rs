@@ -100,6 +100,12 @@ impl Run {
             self.keys.insert(key, i.id);
             i
         };
+        if let Content::Tool(tool) = &item.content
+            && (tool.kind, item.status) == (ToolKind::Edit, Status::Done)
+            && !self.hidden.contains_key(&item.id)
+        {
+            self.has_edited(c, tool)?;
+        }
         if item.status == Status::Running
             && matches!(item.content, Content::Text(_) | Content::Thinking(_))
         {

@@ -17,11 +17,13 @@ pub mod subagents;
 pub mod terminal;
 #[cfg(test)]
 pub(crate) mod tests;
+pub mod worktrees;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
     Subagents,
     Background,
+    Worktrees,
     Terminal,
     Changes,
     File,
@@ -72,6 +74,7 @@ pub type Make = fn(Entity<Conversation>, Entity<Store>, &mut Window, &mut App) -
 pub const TABS: &[About] = &[
     subagents::ABOUT,
     subagents::BACKGROUND,
+    worktrees::ABOUT,
     terminal::ABOUT,
     changes::ABOUT,
     reader::ABOUT,

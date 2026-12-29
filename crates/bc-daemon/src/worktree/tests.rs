@@ -3,6 +3,7 @@ mod looking;
 mod making;
 mod removing;
 mod running;
+mod trees;
 
 use super::git::Git;
 use super::*;

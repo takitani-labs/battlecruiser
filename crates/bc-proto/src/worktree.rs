@@ -16,6 +16,17 @@ pub struct Worktree {
     pub removed: bool,
 }
 
+/// A folder that has a commit of a repository checked out: one of its worktrees, or the repository itself.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Tree {
+    pub folder: String,
+    /// `None` for a commit without one.
+    pub branch: Option<String>,
+    /// Git still has it on its list, but somebody deleted the folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
+}
+
 /// Every file that changed, sorted by path.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Changes {

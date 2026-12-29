@@ -554,3 +554,133 @@ fn whether_a_project_can_have_worktrees_is_looked_up_in_its_folder() {
         ErrorCode::NotFound
     );
 }
+
+fn told(out: &[Out]) -> impl Iterator<Item = &ServerMsg> {
+    out.iter().filter_map(|out| match out {
+        Out::Send(_, message) => Some(&**message),
+        _ => None,
+    })
+}
+
+fn edit(key: u64, parent: Option<u64>, status: Status, label: &str, detail: &str) -> Event {
+    Event::Item {
+        key: Key(key),
+        parent: parent.map(Key),
+        status,
+        content: Content::Tool(Tool {
+            name: "edit".into(),
+            kind: ToolKind::Edit,
+            label: label.into(),
+            detail: detail.into(),
+            note: String::new(),
+            changed: None,
+            outside: None,
+        }),
+        parts: None,
+    }
+}
+
+fn place(c: &Core, edited: Edited) -> Job {
+    Job::Place {
+        thread: T,
+        look: c.looks,
+        folder: "/p".into(),
+        edited,
+    }
+}
+
+fn tree(name: &str) -> Option<Tree> {
+    Some(Tree {
+        folder: format!("/p--worktrees/{name}"),
+        branch: Some(name.into()),
+        gone: false,
+    })
+}
+
+#[test]
+fn an_edit_in_another_folder_says_where_the_agent_works() {
+    let mut c = started();
+    c.ev(begin());
+    let now = |folder: &str| Edited::Now(folder.into());
+    for (key, label, detail, folder) in [
+        (1, "Edit a.rs", "~/x/src", Some("~/x/src")),
+        // One look is enough for all that is in the same folder.
+        (2, "Edit b.rs", "~/x/src", None),
+        (3, "Edit c.rs", "", Some("")),
+        (4, "Edit 2 files", "src/a.rs, /w/src/b.rs", Some("/w/src")),
+        (5, "Edit 2 files", "a.rs, b.rs", Some("")),
+        // This agent does not say which.
+        (6, "Edit 3 files", "", None),
+    ] {
+        let running = c.ev(edit(key, None, Status::Running, label, detail));
+        assert_eq!(jobs(&running), [] as [&Job; 0], "{label}");
+        let out = c.ev(edit(key, None, Status::Done, label, detail));
+        let wanted = folder.map(|folder| place(&c, now(folder)));
+        assert_eq!(jobs(&out), Vec::from_iter(&wanted), "{label}");
+    }
+    let failed = c.ev(edit(7, None, Status::Failed, "Edit d.rs", "/z"));
+    assert_eq!(jobs(&failed), [] as [&Job; 0]);
+    // Of a subagent it says nothing about its thread.
+    let inside = c.ev(edit(8, Some(1), Status::Done, "Edit d.rs", "/z"));
+    assert_eq!(jobs(&inside), [] as [&Job; 0]);
+}
+
+#[test]
+fn a_thread_shows_the_worktree_that_its_agent_went_to() {
+    let mut c = started();
+    c.ok(Call::Watch);
+    c.ev(begin());
+    let out = c.apply(Input::Placed(T, 2, tree("two")));
+    assert!(told(&out).any(|m| matches!(m, ServerMsg::Thread(t) if t.elsewhere == tree("two"))));
+    // An older look that took longer.
+    c.apply(Input::Placed(T, 1, tree("one")));
+    assert_eq!(c.row().elsewhere, tree("two"));
+    c.looks = 2;
+    let out = c.ev(end());
+    let again = Edited::Before("/p--worktrees/two".into());
+    assert_eq!(jobs(&out), [&place(&c, again)]);
+    c.exit();
+    let kept = db::thread(&c.db, T).unwrap().unwrap();
+    assert_eq!(kept.elsewhere, tree("two"));
+    c.apply(Input::Placed(T, 3, None));
+    assert_eq!(c.row().elsewhere, None);
+    assert_eq!(db::thread(&c.db, T).unwrap().unwrap().elsewhere, None);
+}
+
+#[test]
+fn new_threads_start_where_the_person_says() {
+    let mut c = done();
+    c.ok(Call::Watch);
+    let set = |project, worktree| Call::StartInWorktree { project, worktree };
+    let here = |c: &Core| {
+        let project = db::projects(&c.db, Some(P)).unwrap().pop().unwrap();
+        (db::in_worktrees(&c.db).unwrap(), project.in_worktree)
+    };
+    assert_eq!(here(&c), (false, None));
+    let out = c.call_as(1, set(None, Some(true)));
+    assert!(told(&out).any(|m| *m == ServerMsg::InWorktrees(true)));
+    let out = c.call_as(1, set(Some(P), Some(false)));
+    assert!(told(&out).any(|m| matches!(m, ServerMsg::Project(p) if p.in_worktree == Some(false))));
+    assert_eq!(here(&c), (true, Some(false)));
+    c.ok(set(Some(P), None));
+    c.ok(set(None, None));
+    assert_eq!(here(&c), (false, None));
+    let gone = Some(ProjectId(99));
+    assert_eq!(c.err(set(gone, Some(true))), ErrorCode::NotFound);
+}
+
+#[test]
+fn the_worktrees_are_listed_from_a_folder_that_is_there() {
+    // The own one of the second can be removed.
+    for (mut c, folder) in [(done(), "/p"), (rested(), "/r")] {
+        let out = c.call_as(1, Call::Worktrees { thread: T });
+        let list = Job::List {
+            token: Token(1, 1),
+            folder: folder.into(),
+        };
+        assert_eq!(jobs(&out), [&list]);
+    }
+    let mut c = done();
+    let gone = ThreadId(99);
+    assert_eq!(c.err(Call::Worktrees { thread: gone }), ErrorCode::NotFound);
+}

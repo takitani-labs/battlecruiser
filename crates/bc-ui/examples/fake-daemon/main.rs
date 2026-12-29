@@ -56,6 +56,7 @@ struct World {
     off: BTreeSet<Feature>,
     replies: Vec<QuickReply>,
     search: Option<bool>,
+    in_worktrees: bool,
     accounts: Vec<Account>,
     /// Somebody tried to.
     signed_in: BTreeSet<AccountId>,
@@ -332,6 +333,7 @@ impl World {
                     translation: self.translation.flags(),
                     accounts: self.accounts.clone(),
                     search: self.search,
+                    in_worktrees: self.in_worktrees,
                     projects: self.projects.clone(),
                     threads: self.threads.values().cloned().collect(),
                 }))
@@ -502,6 +504,7 @@ impl World {
                     returned: now(),
                     unseen: false,
                     worktree: worktree.then(|| changes::new(title, &known.path)),
+                    elsewhere: None,
                     closed: None,
                     highlights: vec![],
                     highlights_more: 0,
@@ -675,6 +678,36 @@ impl World {
             }
             Call::ListFolder { path } => list(&path, self.folders),
             Call::InRepository { project } => Ok(changes::in_repository(project)),
+            Call::StartInWorktree {
+                project: None,
+                worktree,
+            } => {
+                self.in_worktrees = worktree.unwrap_or_default();
+                self.tell(ServerMsg::InWorktrees(self.in_worktrees), None);
+                Ok(Reply::Done)
+            }
+            Call::StartInWorktree {
+                project: Some(id),
+                worktree,
+            } => match self.projects.iter_mut().find(|p| p.id == id) {
+                None => Err(not_found("project")),
+                Some(project) => {
+                    project.in_worktree = worktree;
+                    let project = project.clone();
+                    self.tell(ServerMsg::Project(project), None);
+                    Ok(Reply::Done)
+                }
+            },
+            Call::Worktrees { thread } => match self.threads.get(&thread) {
+                None => Err(not_found("thread")),
+                Some(known) => {
+                    let project = self.projects.iter().find(|p| p.id == known.project);
+                    let threads = self.threads.values().filter(|t| t.project == known.project);
+                    Ok(Reply::Worktrees(
+                        project.and_then(|project| changes::trees(project, threads)),
+                    ))
+                }
+            },
             Call::RemoveWorktree { thread } => match self.threads.get(&thread) {
                 None => Err(not_found("thread")),
                 Some(known) => changes::keeps(known).map_or(Ok(Reply::Done), Err),
@@ -755,6 +788,7 @@ impl World {
                         path,
                         name,
                         config: None,
+                        in_worktree: None,
                     };
                     self.projects.push(project.clone());
                     self.tell(ServerMsg::Project(project), None);

@@ -110,14 +110,6 @@ impl Core {
         }));
     }
 
-    /// Several can look at the same time, and one that began earlier can be the last to answer.
-    pub(super) fn is_newest(&mut self, thread: ThreadId, look: u64) -> bool {
-        let last = self.looked.entry(thread).or_default();
-        let newest = look > *last;
-        *last = look.max(*last);
-        newest
-    }
-
     /// The threads in this folder, or below it.
     fn inside(&self, folder: &str) -> Sql<Vec<ThreadId>> {
         let mut inside = self.db.prepare_cached(
@@ -140,6 +132,14 @@ impl Core {
             _ => Ok(folder),
         })
     }
+}
+
+/// Several can look at the same time, and one that began earlier can be the last to answer.
+pub(super) fn newest(last: &mut HashMap<ThreadId, u64>, thread: ThreadId, look: u64) -> bool {
+    let last = last.entry(thread).or_default();
+    let newest = look > *last;
+    *last = look.max(*last);
+    newest
 }
 
 fn busy(message: &str) -> CallError {
@@ -227,6 +227,53 @@ impl Run {
             && let (_, Some(worktree)) = db::worktree(&c.db, self.row.id)?
         {
             c.look_at(self.row.id, worktree);
+        }
+        Ok(())
+    }
+
+    /// An agent can make a worktree by itself and go on there. Its edits tell where it works, and what it reads does not.
+    pub(super) fn has_edited(&mut self, c: &mut Core, tool: &Tool) -> Sql<()> {
+        let folder = match tool.label.ends_with(" files") {
+            // Some name no file when there are several.
+            true => (tool.detail.rsplit(", ").next())
+                .filter(|path| !path.is_empty())
+                .map(|path| path.rsplit_once('/').map_or("", |(folder, _)| folder)),
+            false => Some(&*tool.detail),
+        };
+        if let Some(folder) = folder
+            && self.edited.as_deref() != Some(folder)
+        {
+            self.edited = Some(folder.into());
+            self.look_for_place(c, Edited::Now(folder.into()))?;
+        }
+        Ok(())
+    }
+
+    /// The worktree can be gone, or have another branch.
+    pub(super) fn look_at_place(&mut self, c: &mut Core) -> Sql<()> {
+        self.edited = None;
+        if let Some(tree) = &self.row.elsewhere {
+            self.look_for_place(c, Edited::Before(tree.folder.clone()))?;
+        }
+        Ok(())
+    }
+
+    fn look_for_place(&self, c: &mut Core, edited: Edited) -> Sql<()> {
+        let folder = db::cwd(&c.db, self.row.id)?.unwrap_or_default();
+        c.looks += 1;
+        c.out.push(Out::Git(Job::Place {
+            thread: self.row.id,
+            look: c.looks,
+            folder,
+            edited,
+        }));
+        Ok(())
+    }
+
+    pub(super) fn works_in(&mut self, c: &Core, tree: Option<Tree>) -> Sql<()> {
+        if self.row.elsewhere != tree {
+            db::save_elsewhere(&c.db, self.row.id, tree.as_ref())?;
+            self.row.elsewhere = tree;
         }
         Ok(())
     }

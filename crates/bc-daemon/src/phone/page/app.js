@@ -236,7 +236,7 @@ function drawThread(now) {
 	const account = thread?.config.account;
 	const goes = all && status(all, agent(account), now);
 	$.title.textContent = thread?.title;
-	$.about.textContent = [thread?.closed && "Closed", project(thread?.project), names(shell.accounts)(account), thread?.worktree?.branch].filter(Boolean).join(", ");
+	$.about.textContent = [thread?.closed && "Closed", project(thread?.project), names(shell.accounts)(account), (thread?.elsewhere ?? thread?.worktree)?.branch].filter(Boolean).join(", ");
 	steady(() => {
 		$.older.textContent = trouble || (all && !all.page.more ? "" : "Loading");
 		if (all) drawRows(all, now);

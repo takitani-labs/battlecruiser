@@ -99,6 +99,7 @@ mod tests {
             path: format!("/home/me/{name}"),
             name: name.into(),
             config: None,
+            in_worktree: None,
         }
     }
 

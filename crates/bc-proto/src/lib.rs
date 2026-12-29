@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 24;
+pub const PROTO: u32 = 25;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -94,6 +94,8 @@ pub enum ServerMsg {
     // After `Call::Watch`, whole rows that replace the one with the same id.
     Account(Account),
     Search(bool),
+    /// `Shell::in_worktrees`
+    InWorktrees(bool),
     QuickRepliesChanged,
     /// The whole set of disabled features relevant to the client.
     Off(BTreeSet<Feature>),

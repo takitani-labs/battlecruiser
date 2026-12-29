@@ -375,6 +375,7 @@ fn a_project_without_threads_starts_like_the_last_thread_of_any(cx: &mut TestApp
         path: "/repo/other".into(),
         name: "other".into(),
         config: None,
+        in_worktree: None,
     });
     shell.threads[0].returned = 7;
     shell.threads[0].config = config(2);

@@ -20,6 +20,7 @@ mod pane;
 mod panel;
 mod picker;
 mod picture;
+mod place;
 mod previews;
 mod rank;
 pub mod shell;

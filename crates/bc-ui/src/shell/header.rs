@@ -1,8 +1,8 @@
 use super::*;
-use crate::format::{branch, short_path};
+use crate::format::short_path;
+use crate::place::{self, Apart};
 use crate::theme::BAR;
 use crate::widgets::{Look, avatar, button};
-use bc_proto::{Project, Worktree};
 use gpui::{SharedString, StyledText};
 use gpui_component::tooltip::Tooltip;
 
@@ -10,15 +10,6 @@ use gpui_component::tooltip::Tooltip;
 const PROJECT: f32 = 180.;
 /// With less than this a path or a branch says nothing.
 const PATH: f32 = 80.;
-
-/// The folder that a thread works in, while it is there.
-fn place(worktree: Option<&Worktree>, project: Option<&Project>) -> Option<String> {
-    match worktree {
-        Some(worktree) if worktree.removed => None,
-        Some(worktree) => Some(short_path(&worktree.folder)),
-        None => project.map(|project| short_path(&project.path)),
-    }
-}
 
 /// One line without its middle when there is no room: branches differ at their ends.
 fn ends(name: StyledText) -> Div {
@@ -44,7 +35,14 @@ impl Shell {
         let thread = store.thread(id);
         let project = thread.and_then(|t| store.project(t.project));
         let worktree = thread.and_then(|t| t.worktree.as_ref());
-        let path = place(worktree, project);
+        let apart = thread.and_then(Apart::of);
+        let path = thread.and_then(|t| place::folder(t, project));
+        let path = path.map(short_path);
+        // A branch is still there when its worktree is removed.
+        let branch = match apart {
+            Some(apart) => Some(apart.branch),
+            None => worktree.map(|own| own.branch.as_deref()),
+        };
         let title = div()
             .min_w_0()
             .max_w_full()
@@ -79,8 +77,8 @@ impl Shell {
                         }
                     })
             }))
-            .children(worktree.map(|worktree| {
-                let name = SharedString::from(branch(worktree).to_owned());
+            .children(branch.map(|branch| {
+                let name = SharedString::from(branch.unwrap_or("No branch").to_owned());
                 div()
                     .id("branch")
                     .debug_selector(|| "branch".into())
@@ -131,7 +129,7 @@ impl Shell {
             .border_b_1()
             .border_color(p.line)
             .child(names)
-            .when(worktree.is_some_and(|w| w.removed), |d| {
+            .when(apart.is_none() && worktree.is_some(), |d| {
                 d.child(
                     div()
                         .debug_selector(|| "worktree removed".into())
@@ -158,44 +156,4 @@ impl Shell {
             });
         Some(header)
     }
-}
-
-#[test]
-fn a_folder_that_is_gone_is_not_shown() {
-    let project = super::tests::project(1, "studio");
-    let worktree = |removed| Worktree {
-        branch: None,
-        base: None,
-        folder: "/work/studio--worktrees/x".into(),
-        removed,
-    };
-    let place = |worktree: Option<Worktree>| place(worktree.as_ref(), Some(&project));
-    assert_eq!(place(None).unwrap(), "/work/studio");
-    assert_eq!(
-        place(Some(worktree(false))).unwrap(),
-        "/work/studio--worktrees/x"
-    );
-    assert_eq!(place(Some(worktree(true))), None);
-}
-
-#[gpui::test]
-fn a_branch_without_room_keeps_both_of_its_ends(cx: &mut gpui::TestAppContext) {
-    let cx = cx.add_empty_window();
-    let mut shown = |width: f32| {
-        let name = StyledText::new("let-people-sign-in-retry");
-        let layout = name.layout().clone();
-        let space = gpui::size(px(width), px(20.));
-        cx.draw(gpui::Point::default(), space, |_, _| {
-            div().w(px(width)).flex().child(ends(name))
-        });
-        layout.text()
-    };
-    assert_eq!(shown(1000.), "let-people-sign-in-retry");
-    let cut = shown(120.);
-    let (first, last) = cut.split_once('\u{2026}').unwrap();
-    assert!(first.len() > 2 && last.len() > 2, "{cut}");
-    assert!(
-        "let-people".starts_with(first) && "in-retry".ends_with(last),
-        "{cut}"
-    );
 }

@@ -25,7 +25,7 @@ use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Named, Transcript, TranscriptEvent};
-use bc_proto::{Call, Config, Feature, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
+use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
@@ -447,7 +447,6 @@ impl Pane {
                 stop.watch = self.open.take();
             }
             if local.draft.loaded && local.draft.is_blank() {
-                local.start.forget();
                 local.draft.worktree = None;
             }
             if local.draft.dirty {
@@ -554,21 +553,16 @@ impl Pane {
                 // Another window may have changed it while this one was cut off.
                 local.draft.loaded = false;
             }
-            if (self.current()).is_some_and(|local| !local.start.is_known()) {
+            if (self.current()).is_some_and(|local| local.start.is_unknown()) {
                 self.look_for_repository(cx);
             }
             self.sync_drafts(cx);
             self.keep_tiles(window, cx);
         }
         if *event == StoreEvent::Features
-            && let Some(place @ Place::NewIn(_)) = self.place()
+            && (self.current()).is_some_and(|local| local.start.is_unknown())
         {
-            let local = self.local.entry(place).or_default();
-            if !self.store.read(cx).has(Feature::Worktree) {
-                local.start.forget();
-            } else if local.start.last.is_none() {
-                self.look_for_repository(cx);
-            }
+            self.look_for_repository(cx);
         }
         if *event == StoreEvent::Accounts {
             self.refresh_picker(window, cx);

@@ -10,7 +10,8 @@ use crate::widgets::{
 };
 use bc_proto::{Account, AccountId, Call, Reply};
 use gpui::{
-    DismissEvent, ElementId, EventEmitter, ScrollStrategy, UniformListScrollHandle, uniform_list,
+    DismissEvent, ElementId, EventEmitter, ScrollStrategy, Stateful, UniformListScrollHandle,
+    uniform_list,
 };
 use gpui_component::scroll::Scrollbar;
 use std::collections::HashMap;
@@ -23,6 +24,8 @@ pub(super) struct Accounts {
     store: Entity<Store>,
     changed: HashMap<AccountId, bool>,
     search: Option<bool>,
+    /// Whether new threads start in a worktree, which only the first choice asks here.
+    in_worktrees: Option<bool>,
     filter: Entity<InputState>,
     groups: Vec<Group>,
     rows: Vec<Row>,
@@ -94,6 +97,7 @@ impl Accounts {
             store,
             changed: HashMap::new(),
             search: None,
+            in_worktrees: None,
             filter,
             groups: vec![],
             rows: vec![],
@@ -197,6 +201,11 @@ impl Accounts {
             .unwrap_or(self.store.read(cx).search() == Some(true))
     }
 
+    fn starts(&self, cx: &App) -> bool {
+        self.in_worktrees
+            .unwrap_or(self.store.read(cx).in_worktrees())
+    }
+
     fn counts(&self, range: Range<usize>, cx: &App) -> (usize, usize) {
         let store = self.store.read(cx);
         let mut total = 0;
@@ -255,10 +264,21 @@ impl Accounts {
             accounts,
             search: self.searches(cx),
         };
-        let answer = self.store.update(cx, |s, _| s.call(call));
+        let starts = self.in_worktrees.map(|worktree| Call::StartInWorktree {
+            project: None,
+            worktree: Some(worktree),
+        });
+        let (starts, answer) = self.store.update(cx, |s, _| {
+            let starts = starts.map(|starts| s.call(starts));
+            (starts, s.call(call))
+        });
         self.error = None;
         self.saving = Some(cx.spawn(async move |this, cx| {
-            let result = answer.await;
+            let starts = match starts {
+                Some(starts) => starts.await,
+                None => Ok(Reply::Done),
+            };
+            let result = starts.and(answer.await);
             let _ = this.update(cx, |s, cx| {
                 s.saving = None;
                 match result {
@@ -339,6 +359,34 @@ fn of(chosen: usize, total: usize) -> String {
     format!("{} of {}", count(chosen as u64), count(total as u64))
 }
 
+fn tick(
+    id: &'static str,
+    on: bool,
+    name: &'static str,
+    text: Option<&'static str>,
+    cx: &App,
+) -> Stateful<Div> {
+    let p = cx.palette();
+    let fill = p.fill;
+    div()
+        .id(id)
+        .flex()
+        .gap(px(8.))
+        .rounded(px(CONTROL))
+        .px(px(12.))
+        .py(px(6.))
+        .focus_stop(cx)
+        .hover(move |d| d.bg(fill))
+        .child(div().pt(px(2.)).child(check(usize::from(on), 1, cx)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().medium().child(name))
+                .children(text.map(|text| div().t12().text_color(p.text_2).child(text))),
+        )
+}
+
 pub(super) fn check(chosen: usize, total: usize, cx: &App) -> Div {
     let p = cx.palette();
     div()
@@ -410,7 +458,16 @@ impl Render for Accounts {
         } else {
             "Select all"
         };
-        let height = window.viewport_size().height - px(400.);
+        // The first choice asks one thing more, and the settings have a row of sections. A low window goes without
+        // explanations, so that the list has room.
+        let explains = window.viewport_size().height >= px(600.);
+        let more = match (is_first, explains) {
+            (true, true) => 72.,
+            (true, false) => 0.,
+            (false, true) => 40.,
+            (false, false) => 8.,
+        };
+        let height = window.viewport_size().height - px(400. + more);
         let page = ((height / px(ROW)) as usize).clamp(1, 12);
         let rows = uniform_list(
             "accounts",
@@ -421,41 +478,38 @@ impl Render for Accounts {
         )
         .track_scroll(&self.scroll)
         .size_full();
-        let fill = p.fill;
-        let explanation = "Takes the folder and the time of each session, and nothing of what was said. Without it you add every folder by hand.";
-        let search = div()
-            .id("search")
-            .debug_selector(|| "search sessions".into())
-            .flex()
-            .gap(px(8.))
-            .rounded(px(CONTROL))
-            .px(px(12.))
-            .py(px(6.))
-            .focus_stop(cx)
-            .hover(move |d| d.bg(fill))
-            .child(
-                div()
-                    .pt(px(2.))
-                    .child(check(usize::from(self.searches(cx)), 1, cx)),
+        let search = tick(
+            "search",
+            self.searches(cx),
+            "Look for projects in the sessions of these accounts",
+            explains.then_some("Takes the folder and the time of each session, and nothing of what was said. Without it you add every folder by hand."),
+            cx,
+        )
+        .debug_selector(|| "search sessions".into())
+        .on_click(cx.listener(|s, _, _, cx| {
+            if s.saving.is_none() {
+                s.search = Some(!s.searches(cx));
+                s.error = None;
+                cx.notify();
+            }
+        }));
+        let starts = (is_first && store.has(Feature::Worktree)).then(|| {
+            tick(
+                "worktrees",
+                self.starts(cx),
+                "Start new threads in a git worktree",
+                explains.then_some("Each gets a folder and a branch of its own, so agents that work at once do not mix their changes. You can change it in Settings."),
+                cx,
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .medium()
-                            .child("Look for projects in the sessions of these accounts"),
-                    )
-                    .child(div().t12().text_color(p.text_2).child(explanation)),
-            )
+            .debug_selector(|| "start in worktrees".into())
             .on_click(cx.listener(|s, _, _, cx| {
                 if s.saving.is_none() {
-                    s.search = Some(!s.searches(cx));
+                    s.in_worktrees = Some(!s.starts(cx));
                     s.error = None;
                     cx.notify();
                 }
-            }));
+            }))
+        });
         let enabled = chosen > 0 && self.saving.is_none();
         let label = if chosen == 0 {
             "Use accounts".into()
@@ -551,6 +605,7 @@ impl Render for Accounts {
                 }
             })
             .child(search)
+            .children(starts)
             .children({
                 let off = conflicts::off_features(self.store.read(cx));
                 let active = conflicts::filter_active(&self.conflicts, &off);

@@ -131,20 +131,14 @@ impl Pictures {
 
     /// A letter starts to filter. The field does not have the keyboard from the start, because its caret blinks.
     fn typed(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key = &event.keystroke;
-        let held = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
-        let text = key.key_char.as_ref().filter(|text| {
-            let plain = !text.trim().is_empty() && !text.contains(char::is_control);
-            plain && !held
-        });
-        if let Some(text) = text
+        if let Some(text) = keys::typed(event)
             && self.there == There::Some
             && self.focus.is_focused(window)
         {
             cx.stop_propagation();
             self.filter.update(cx, |filter, cx| {
                 filter.focus(window, cx);
-                filter.insert(text.clone(), window, cx);
+                filter.insert(text.to_owned(), window, cx);
             });
         }
     }

@@ -58,6 +58,7 @@ impl Run {
             back: HashMap::new(),
             resolved: vec![],
             removing: None,
+            edited: None,
             keys: HashMap::new(),
             streaming: BTreeMap::new(),
             hidden: HashMap::new(),
@@ -282,6 +283,7 @@ impl Run {
         self.begun = false;
         self.live.activity = Activity::Resting;
         self.changed();
+        self.look_at_place(c)?;
         self.look_at_head(c)
     }
 

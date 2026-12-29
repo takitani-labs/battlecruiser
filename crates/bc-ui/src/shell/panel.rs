@@ -16,7 +16,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 const ROOM: f32 = 960.;
 /// What the conversation keeps, and the least and the first width of the panel.
 const CONVERSATION: f32 = 480.;
-const LEAST: f32 = 360.;
+const LEAST: f32 = 400.;
 pub(super) const FIRST: f32 = 540.;
 /// In a narrower one only the tab in sight has its name. In one that is narrower than the first, no tab says a count,
 /// which the button above it does.

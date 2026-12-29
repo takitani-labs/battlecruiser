@@ -2,7 +2,7 @@ use crate::keys;
 use crate::panel::{self, changes, pictures, reader, subagents, terminal};
 use crate::widgets::open_menu;
 use bc_proto::Feature;
-use gpui::{Div, InteractiveElement as _, MouseButton, Stateful};
+use gpui::{App, Div, InteractiveElement as _, MouseButton, Stateful};
 use gpui_component::native_menu::NativeMenu;
 
 pub struct About {
@@ -58,7 +58,7 @@ pub const fn about(feature: Feature) -> About {
             name: "Worktrees",
             icon: "bc/worktree.svg",
             key: "Ctrl+Shift+W",
-            text: "A new thread can start in a folder and a branch of its own. Without it, every new thread starts in the folder of its project.",
+            text: "A new thread can start in a folder and a branch of its own, and a tab lists all worktrees of the repository. Without it, every new thread starts in the folder of its project.",
         },
         Feature::Phone => About {
             name: "Phone",
@@ -118,8 +118,17 @@ pub const fn about(feature: Feature) -> About {
 }
 
 pub fn menu(button: Stateful<Div>, feature: Feature) -> Stateful<Div> {
+    menu_below(button, feature, |menu, _| menu)
+}
+
+/// `first` adds what the button has besides.
+pub fn menu_below(
+    button: Stateful<Div>,
+    feature: Feature,
+    first: impl Fn(NativeMenu, &App) -> NativeMenu + 'static,
+) -> Stateful<Div> {
     button.on_mouse_down(MouseButton::Right, move |event, w, cx| {
-        let menu = NativeMenu::new()
+        let menu = first(NativeMenu::new(), cx)
             .menu(
                 format!("Turn off {}", about(feature).name),
                 Box::new(keys::TurnOff(feature)),

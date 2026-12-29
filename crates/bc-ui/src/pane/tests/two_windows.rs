@@ -165,7 +165,7 @@ impl World {
                 let place = Place::NewIn(project);
                 let shown = self.peers[by]
                     .ui
-                    .update(|p, _, cx| p.local[&place].in_worktree(p.store.read(cx)));
+                    .update(|p, _, cx| p.local[&place].in_worktree(place, p.store.read(cx)));
                 assert_eq!(shown == Some(true), worktree);
                 if self.single.is_some() {
                     assert_eq!(self.chosen.unwrap_or(worktree), worktree);
@@ -344,8 +344,7 @@ impl World {
             }
             31..=33 if open && here == NEW.place() && !ui.text().is_empty() => {
                 ui.keys("ctrl-shift-w");
-                let place =
-                    ui.update(|p, _, cx| p.current().unwrap().in_worktree(p.store.read(cx)));
+                let place = ui.update(|p, _, cx| p.in_worktree(cx));
                 self.chosen = place.or(self.chosen);
                 format!("chooses {place:?}")
             }

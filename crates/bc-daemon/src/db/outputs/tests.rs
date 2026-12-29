@@ -40,7 +40,7 @@ fn upgrade(version: usize) {
     db.execute_batch(
         r#"
         INSERT INTO accounts VALUES(1,'test','/a','{}');
-        INSERT INTO projects VALUES(1,'/p','project');
+        INSERT INTO projects(id,path,name) VALUES(1,'/p','project');
         INSERT INTO threads(id,project,cwd,title,account,outcome_state,since,returned,unseen)
             VALUES(1,1,'/p','title',1,'"idle"',0,0,0);
         INSERT INTO turns VALUES(2,1,1,0,1,2,'"completed"');

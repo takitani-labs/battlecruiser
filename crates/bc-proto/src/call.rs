@@ -98,6 +98,14 @@ pub enum Call {
     RemoveWorktree { thread: ThreadId },
     /// `InRepository`: whether a thread of this project can start in a worktree.
     InRepository { project: ProjectId },
+    /// `Done`. Whether new threads of this project start in a worktree. Without a project it is for every one that has no
+    /// choice of its own, and `None` takes a choice back.
+    StartInWorktree {
+        project: Option<ProjectId>,
+        worktree: Option<bool>,
+    },
+    /// `Worktrees` of the repository around the folder of the thread, the repository itself first. `None` without one.
+    Worktrees { thread: ThreadId },
     /// `Changes` in the repository around the folder of the thread: since its worktree left its base, or for any other
     /// thread what is not committed. `None` without a repository. It can take seconds.
     Changes { thread: ThreadId },
@@ -235,6 +243,7 @@ pub enum Reply {
     Body(String),
     Thread(ThreadId),
     InRepository(bool),
+    Worktrees(Option<Vec<Tree>>),
     Changes(Option<Changes>),
     /// `part` says how much of it is in `text`.
     Diff {
@@ -338,6 +347,8 @@ pub struct Shell {
     pub translation: TranslationFlags,
     /// Whether to suggest projects from sessions. None until the first choice.
     pub search: Option<bool>,
+    /// Whether a new thread starts in a worktree when its project has no choice of its own.
+    pub in_worktrees: bool,
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,
     pub threads: Vec<Thread>,

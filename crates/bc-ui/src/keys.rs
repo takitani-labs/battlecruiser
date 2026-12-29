@@ -2,10 +2,10 @@
 
 use crate::panel::{TABS, Tab};
 use crate::transcript::{Named, Wish};
-use bc_proto::{Feature, ItemId, ThreadId};
+use bc_proto::{Feature, ItemId, ProjectId, ThreadId};
 use gpui::{
-    Action, App, Global, KeyBinding, KeyUpEvent, NoAction, SharedString, WeakFocusHandle, Window,
-    actions,
+    Action, App, Global, KeyBinding, KeyDownEvent, KeyUpEvent, NoAction, SharedString,
+    WeakFocusHandle, Window, actions,
 };
 use gpui_component::input;
 use std::time::{Duration, Instant};
@@ -33,6 +33,8 @@ actions!(
         PickModel,
         PickEffort,
         ToggleWorktree,
+        /// The settings that say where new threads start.
+        ShowStarts,
         /// Begins to listen, or ends it.
         Dictate,
         /// Translates the composer draft in place.
@@ -118,6 +120,15 @@ pub struct ReopenThread(pub ThreadId);
 #[action(namespace = bc, no_json)]
 pub struct RemoveWorktree(pub ThreadId);
 
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct OpenThread(pub ThreadId);
+
+/// Where new threads of this project start: in a worktree or not, or as in the settings.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct StartHere(pub ProjectId, pub Option<bool>);
+
 /// A picture of the thread to open large: the item that has it, and which of its pictures.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -156,6 +167,7 @@ pub(crate) mod context {
     pub const CHANGES: &str = "Changes";
     /// All those of a thread.
     pub const PICTURES: &str = "Pictures";
+    pub const WORKTREES: &str = "Worktrees";
     /// Whatever `focus_stop` made reachable. GPUI presses it when Enter or Space is released, after the binding of a
     /// view around it ran on key down. So those exclude it, and a key press never moves the focus to a button.
     pub const BUTTON: &str = "Button";
@@ -181,6 +193,14 @@ pub(crate) mod context {
     pub const PHOTO: &str = "Photo";
     pub const KEYS: &str = "Keys";
     pub const PHONES: &str = "Phones";
+}
+
+/// What a key would write into a field.
+pub(crate) fn typed(event: &KeyDownEvent) -> Option<&str> {
+    let key = &event.keystroke;
+    let held = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
+    let text = key.key_char.as_deref().filter(|_| !held)?;
+    (!text.trim().is_empty() && !text.contains(char::is_control)).then_some(text)
 }
 
 /// Whether the focus is somewhere in one of those.
@@ -376,6 +396,7 @@ fn bind_all(cx: &mut App) {
                     KeyBinding::new(key, CopyRow, Some(context::CARD)),
                     KeyBinding::new(key, CopyRow, Some(context::CHANGES)),
                     KeyBinding::new(key, CopyRow, Some(context::PHOTO)),
+                    KeyBinding::new(key, CopyRow, Some(context::WORKTREES)),
                 ]
             }),
     );
@@ -383,6 +404,7 @@ fn bind_all(cx: &mut App) {
         let key = match about.tab {
             Tab::Subagents => k(Command::TabSubagents),
             Tab::Background => k(Command::TabBackground),
+            Tab::Worktrees => k(Command::TabWorktrees),
             Tab::Terminal => k(Command::TabTerminal),
             Tab::Changes => k(Command::TabChanges),
             Tab::File => k(Command::TabFile),
@@ -725,8 +747,6 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Esc, Ctrl+W", "Close a picture"),
             ],
         },
-    ],
-    &[
         Group {
             title: "Sidebar and transcript",
             of: &[],
@@ -738,6 +758,8 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Ctrl+C, Ctrl+Shift+C", "Copy the selection, or the row"),
             ],
         },
+    ],
+    &[
         Group {
             title: "Find",
             of: &[],
@@ -758,6 +780,18 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Home, End", "First or last row"),
                 ("Enter", "Open"),
                 ("Esc", "Go back a step"),
+            ],
+        },
+        Group {
+            title: "Worktrees",
+            of: &[Feature::Worktree],
+            keys: &[
+                ("Up, Down", "Move by row"),
+                ("PageUp, PageDown", "Move by page"),
+                ("Home, End", "First or last row"),
+                ("Enter", "Open the thread"),
+                ("Ctrl+C", "Copy the path of the worktree"),
+                ("Esc", "Clear the filter"),
             ],
         },
         Group {

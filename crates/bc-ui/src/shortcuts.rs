@@ -37,6 +37,7 @@ pub enum Command {
     Reload,
     TabSubagents,
     TabBackground,
+    TabWorktrees,
     TabTerminal,
     TabChanges,
     TabFile,
@@ -71,6 +72,7 @@ impl Command {
         Self::Reload,
         Self::TabSubagents,
         Self::TabBackground,
+        Self::TabWorktrees,
         Self::TabTerminal,
         Self::TabChanges,
         Self::TabFile,
@@ -105,6 +107,7 @@ impl Command {
             Self::Reload => "Reload, and what runs goes on",
             Self::TabSubagents => "Subagents tab",
             Self::TabBackground => "Background tab",
+            Self::TabWorktrees => "Worktrees tab",
             Self::TabTerminal => "Terminal tab",
             Self::TabChanges => "Changes tab",
             Self::TabFile => "File tab",
@@ -138,6 +141,7 @@ impl Command {
             Self::ShowPhone => "Phone",
             Self::TabSubagents
             | Self::TabBackground
+            | Self::TabWorktrees
             | Self::TabTerminal
             | Self::TabChanges
             | Self::TabFile
@@ -173,6 +177,7 @@ impl Command {
             Self::Reload => "Ctrl+Shift+R",
             Self::TabSubagents => "Ctrl+Shift+S",
             Self::TabBackground => "Ctrl+Shift+B",
+            Self::TabWorktrees => "Ctrl+Shift+J",
             Self::TabTerminal => "Ctrl+Shift+T",
             Self::TabChanges => "Ctrl+Shift+D",
             Self::TabFile => "Ctrl+Shift+F",
@@ -184,7 +189,7 @@ impl Command {
         match self {
             Self::ContinueSession => Some(Feature::Continue),
             Self::ShowBrowserTabs => Some(Feature::BrowserTabs),
-            Self::ToggleWorktree => Some(Feature::Worktree),
+            Self::ToggleWorktree | Self::TabWorktrees => Some(Feature::Worktree),
             Self::Dictate => Some(Feature::Dictation),
             Self::Translate => Some(Feature::Translate),
             Self::ShowPhone => Some(Feature::Phone),

@@ -102,6 +102,14 @@ fn whole(person: Option<&Path>, path: &str) -> Option<PathBuf> {
     }
 }
 
+/// A folder as the engines write it: from the thread's own, or from the person's.
+pub fn folder(person: Option<&Path>, own: &Path, path: &str) -> Option<PathBuf> {
+    match path.starts_with('~') {
+        true => whole(person, path),
+        false => Some(own.join(path)),
+    }
+}
+
 fn find(git: &Git, person: Option<&Path>, wanted: &Wanted) -> Option<PathBuf> {
     if wanted.path.is_empty() {
         return None;

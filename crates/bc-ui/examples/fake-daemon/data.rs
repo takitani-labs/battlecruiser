@@ -545,6 +545,7 @@ pub fn world(
             })
             .collect(),
         search: Some(true),
+        in_worktrees: false,
         accounts: names.enumerate().map(account).collect(),
         signed_in: BTreeSet::new(),
         projects: vec![],
@@ -578,6 +579,7 @@ pub fn world(
             name: name.to_string(),
             config: (*name != "price-intelligence")
                 .then(|| config(&world.accounts, i % ACCOUNTS.len())),
+            in_worktree: None,
         });
     }
 
@@ -735,6 +737,7 @@ pub fn world(
             returned: since,
             unseen,
             worktree,
+            elsewhere: changes::elsewhere(id, path),
             closed: None,
             highlights,
             highlights_more,

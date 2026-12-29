@@ -32,6 +32,7 @@ pub struct Store {
     /// What this window began. Without its task nobody hears the answer.
     sign_ins: HashMap<AccountId, (SignIn, Option<Task<()>>)>,
     search: Option<bool>,
+    in_worktrees: bool,
     projects: BTreeMap<ProjectId, Project>,
     tints: HashMap<ProjectId, usize>,
     several: bool,
@@ -192,6 +193,7 @@ impl Store {
             removing: HashSet::new(),
             recent: None,
             search: None,
+            in_worktrees: false,
             phones: None,
             open: HashMap::new(),
             outputs: HashMap::new(),
@@ -280,6 +282,16 @@ impl Store {
 
     pub fn search(&self) -> Option<bool> {
         self.search
+    }
+
+    /// Whether new threads start in a worktree when their project has no choice of its own.
+    pub fn in_worktrees(&self) -> bool {
+        self.in_worktrees
+    }
+
+    pub fn starts_in_worktree(&self, project: ProjectId) -> bool {
+        let own = self.project(project).and_then(|p| p.in_worktree);
+        own.unwrap_or(self.in_worktrees)
     }
 
     /// In the order they were found, which is also the order of their ids.
@@ -644,6 +656,10 @@ impl Store {
                 self.reset_recent();
                 Some(StoreEvent::Recent)
             }
+            ServerMsg::InWorktrees(on) => {
+                self.in_worktrees = on;
+                Some(StoreEvent::Projects)
+            }
             ServerMsg::Account(account) => {
                 if self.search == Some(true)
                     && chosen(&account) != self.accounts.get(&account.id).and_then(chosen)
@@ -778,6 +794,7 @@ impl Store {
         self.translation = shell.translation;
         changed.push(StoreEvent::Features);
         self.search = shell.search;
+        self.in_worktrees = shell.in_worktrees;
         self.accounts = accounts;
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
         self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();

@@ -191,6 +191,7 @@ pub fn add(world: &mut World, rows: usize) {
             returned: since,
             unseen: false,
             worktree: None,
+            elsewhere: None,
             closed: None,
             highlights: vec![],
             highlights_more: 0,

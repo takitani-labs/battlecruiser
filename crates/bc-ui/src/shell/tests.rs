@@ -27,6 +27,7 @@ pub(super) fn thread(i: i64) -> Thread {
         returned: -i,
         unseen: false,
         worktree: None,
+        elsewhere: None,
         closed: None,
         highlights: vec![],
         highlights_more: 0,
@@ -40,12 +41,14 @@ pub(super) fn project(i: i64, name: &str) -> Project {
         name: name.into(),
         path: format!("/work/{name}"),
         config: None,
+        in_worktree: None,
     }
 }
 
 pub(super) fn snapshot(n: i64) -> Snapshot {
     Snapshot {
         search: Some(true),
+        in_worktrees: false,
         off: Default::default(),
         translation: Default::default(),
         threads: (1..=n).map(thread).collect(),
@@ -514,6 +517,7 @@ mod shortcuts;
 mod subagents;
 mod terminal;
 mod viewer;
+mod worktrees;
 
 #[gpui::test]
 fn project_chooser_pages_and_filters_all_projects(cx: &mut TestAppContext) {

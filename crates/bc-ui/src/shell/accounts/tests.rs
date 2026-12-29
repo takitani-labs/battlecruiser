@@ -417,7 +417,7 @@ fn features_leaves_the_cursor_and_scroll_in_the_accounts(cx: &mut TestAppContext
     let before = place(cx);
     assert!(before.0 > 1 && before.1.y < px(0.));
     assert_eq!(before.3, (1, 250));
-    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,");
     focused(cx, "Input");
     assert_eq!(place(cx), before);
 }
@@ -505,4 +505,30 @@ fn a_group_only_changes_the_rows_left_by_the_filter(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, cx| v.counts(1..3, cx)), (0, 2));
     key(cx, "escape");
     assert!(app.sent.is_empty());
+}
+
+#[gpui::test]
+fn the_first_choice_also_asks_where_threads_start(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, accounts(2));
+    dialog(&app, cx);
+    click(cx, "start in worktrees");
+    key(cx, "ctrl-enter");
+    assert!(app.sent.is_empty());
+    click(cx, "account row 1");
+    key(cx, "ctrl-enter");
+    let (first, call) = app.call();
+    let starts = Call::StartInWorktree {
+        project: None,
+        worktree: Some(true),
+    };
+    assert_eq!(call, starts);
+    let (second, call) = app.call();
+    assert!(matches!(call, Call::Choose { .. }));
+    app.reply(first, Reply::Done, cx);
+    app.push(ServerMsg::Search(false), cx);
+    app.reply(second, Reply::Done, cx);
+    // Afterwards it is in the settings.
+    key(cx, "escape ctrl-,");
+    dialog(&app, cx);
+    assert!(cx.debug_bounds("start in worktrees").is_none());
 }

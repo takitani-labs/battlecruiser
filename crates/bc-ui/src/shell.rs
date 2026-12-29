@@ -18,6 +18,7 @@ mod settings;
 mod shortcuts;
 mod sidebar;
 mod start;
+mod starts;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -597,6 +598,17 @@ impl Shell {
             } else {
                 cx.propagate();
             }
+        }))
+        .on_action(cx.listener(|s, to: &keys::StartHere, _, cx| {
+            s.pane
+                .update(cx, |pane, cx| pane.start_here(to.0, to.1, cx))
+        }))
+        .on_action(cx.listener(|s, _: &keys::ShowStarts, w, cx| {
+            s.settings(settings::Section::Worktrees, None, w, cx)
+        }))
+        .on_action(cx.listener(|s, one: &keys::OpenThread, w, cx| {
+            s.uncover(w, cx);
+            s.open(Showing::Thread(one.0), w, cx);
         }))
         .on_action(cx.listener(|s, _: &keys::Dictate, w, cx| s.dictate(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Translate, w, cx| s.translate(w, cx)))

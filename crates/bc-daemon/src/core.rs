@@ -20,7 +20,7 @@ use crate::dictation;
 use crate::files::Wanted;
 use crate::output::Tail;
 use crate::translation;
-use crate::worktree::{Head, Job, Worktree};
+use crate::worktree::{Edited, Head, Job, Worktree};
 use crate::{agent, db, output};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
@@ -52,6 +52,8 @@ pub enum Input {
     Head(ThreadId, Head, bool),
     /// The same, seen by the look with this number.
     Looked(ThreadId, u64, Head, bool),
+    /// In which worktree the agent edited a file last, if that is another than the one it is in.
+    Placed(ThreadId, u64, Option<Tree>),
     /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
     Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
@@ -215,6 +217,8 @@ pub struct Core {
     looks: u64,
     /// The newest look at each worktree that was answered.
     looked: HashMap<ThreadId, u64>,
+    /// The newest look at where each agent works that was answered.
+    placed: HashMap<ThreadId, u64>,
     left: HashMap<ThreadId, agent::Left>,
     deadline: bool,
     page_size: usize,
@@ -262,6 +266,8 @@ struct Run {
     resolved: Vec<(Token, Result<Reply, CallError>)>,
     /// Who waits for its worktree to be removed: first the agent leaves, then git does it.
     removing: Option<Token>,
+    /// Where it edited a file last in this turn, as the engine writes it.
+    edited: Option<String>,
     keys: HashMap<Key, ItemId>,
     streaming: BTreeMap<ItemId, Item>,
     hidden: HashMap<ItemId, ItemId>,
@@ -300,6 +306,7 @@ impl Core {
             next_program: None,
             looks: 0,
             looked: HashMap::new(),
+            placed: HashMap::new(),
             left: HashMap::new(),
             deadline: false,
             page_size: 200,
@@ -363,6 +370,7 @@ impl Core {
             | Input::Exit(t, _)
             | Input::Head(t, ..)
             | Input::Looked(t, ..)
+            | Input::Placed(t, ..)
             | Input::Removed(t, ..)
             | Input::Briefed { thread: t, .. } => Some(*t),
             Input::Call(_, Call::Start { .. }) | Input::Made(..) => {
@@ -510,8 +518,13 @@ impl Core {
             Input::Made(request, made) => self.made(request, made)?,
             Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
             Input::Looked(id, look, head, there) => {
-                if self.is_newest(id, look) {
+                if worktree::newest(&mut self.looked, id, look) {
                     self.edit(id, |r, c| r.checked_out(c, head, there))?
+                }
+            }
+            Input::Placed(id, look, tree) => {
+                if worktree::newest(&mut self.placed, id, look) {
+                    self.edit(id, |r, c| r.works_in(c, tree))?
                 }
             }
             Input::Removed(id, head, result) => {

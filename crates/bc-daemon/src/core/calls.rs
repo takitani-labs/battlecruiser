@@ -199,6 +199,7 @@ impl Core {
                 };
                 let shell = Shell {
                     search,
+                    in_worktrees: db::in_worktrees(&self.db)?,
                     off,
                     translation,
                     accounts,
@@ -340,7 +341,32 @@ impl Core {
                 }
                 None => Err(error(ErrorCode::NotFound)),
             },
+            Call::StartInWorktree { project, worktree } => {
+                let known = match project {
+                    Some(ProjectId(id)) => self.db.execute(
+                        "UPDATE projects SET in_worktree=? WHERE id=?",
+                        params![worktree, id],
+                    )?,
+                    None => self.db.execute(
+                        "UPDATE setup SET in_worktrees=?",
+                        [worktree.unwrap_or_default()],
+                    )?,
+                };
+                match project {
+                    Some(_) if known == 0 => Err(error(ErrorCode::NotFound)),
+                    Some(project) => {
+                        self.push_project(project)?;
+                        Ok(Reply::Done)
+                    }
+                    None => {
+                        let now = ServerMsg::InWorktrees(db::in_worktrees(&self.db)?);
+                        self.send(self.windows(), now);
+                        Ok(Reply::Done)
+                    }
+                }
+            }
             Call::Changes { thread }
+            | Call::Worktrees { thread }
             | Call::Diff { thread, .. }
             | Call::File { thread, .. }
             | Call::Find { thread, .. }
@@ -349,6 +375,13 @@ impl Core {
                 Err(error(ErrorCode::NotFound))
             }
             Call::Changes { thread } => return self.look(token, thread, None),
+            Call::Worktrees { thread } => {
+                let (folder, worktree) = db::worktree(&self.db, thread)?;
+                // Its own can be removed.
+                let folder = worktree.map_or(folder, |worktree| worktree.repository);
+                self.out.push(Out::Git(Job::List { token, folder }));
+                return Ok(());
+            }
             Call::Diff { thread, path, from } => {
                 return self.look(token, thread, Some((path, from)));
             }

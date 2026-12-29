@@ -193,8 +193,8 @@ fn its_border_goes_as_far_as_both_can_be_read(cx: &mut TestAppContext) {
     assert_eq!(width(cx, "transcript"), Some(480.));
     assert_eq!(width(cx, "panel"), Some(WIDE - 304. - 480.));
     drag(cx, 2000.);
-    assert_eq!(width(cx, "panel"), Some(360.));
-    drag(cx, -340.);
+    assert_eq!(width(cx, "panel"), Some(400.));
+    drag(cx, -300.);
     assert_eq!(width(cx, "panel"), Some(700.));
     // Less room makes it narrower for as long as that lasts.
     resize(cx, 304. + 1000.);
@@ -844,7 +844,7 @@ fn a_narrow_panel_keeps_its_buttons(cx: &mut TestAppContext) {
     drag(cx, 2000.);
     let [panel, open, other, close] =
         ["panel", "tab Sample", console, "close panel"].map(|name| cx.debug_bounds(name).unwrap());
-    assert_eq!(panel.size.width, px(360.));
+    assert_eq!(panel.size.width, px(400.));
     // Only the tab in sight has a name now.
     assert_eq!(other.size.width, icon);
     assert!(panel.left() < open.left() && open.right() < other.left());

@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 pub(crate) use subagents::*;
-pub(crate) use worktree::{save_worktree, taken, worktree};
+pub(crate) use worktree::{save_elsewhere, save_worktree, taken, worktree};
 
 const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
@@ -46,6 +46,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/translation.sql"),
     include_str!("db/translation_keep_alive.sql"),
     include_str!("db/quick_replies.sql"),
+    include_str!("db/in_worktree.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -282,6 +283,11 @@ pub fn search(db: &Connection) -> Result<Option<bool>> {
     db.query_row("SELECT search FROM setup", [], |r| r.get(0))
 }
 
+/// Whether new threads start in a worktree, where their project has no choice of its own.
+pub fn in_worktrees(db: &Connection) -> Result<bool> {
+    db.query_row("SELECT in_worktrees FROM setup", [], |r| r.get(0))
+}
+
 pub fn accounts(db: &Connection) -> Result<Vec<Account>> {
     db.prepare_cached("SELECT data FROM accounts ORDER BY id")?
         .query_map([], |r| read(r, 0))?
@@ -319,7 +325,7 @@ pub fn store_account(db: &Connection, a: &Account) -> Result<()> {
 
 pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> {
     db.prepare_cached(
-        "SELECT p.id,p.path,p.name,t.account,t.model,t.effort,t.ultracode FROM projects p
+        "SELECT p.id,p.path,p.name,t.account,t.model,t.effort,t.ultracode,p.in_worktree FROM projects p
       LEFT JOIN threads t ON t.id=(
         SELECT max(id) FROM threads WHERE project=p.id AND NOT arriving)
       WHERE ?1 IS NULL OR p.id=?1",
@@ -339,6 +345,7 @@ pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> 
             path: r.get(1)?,
             name: r.get(2)?,
             config,
+            in_worktree: r.get(7)?,
         })
     })?
     .collect()
@@ -360,6 +367,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
         returned: r.get(8)?,
         unseen: r.get(9)?,
         worktree: worktree::shown(r, 10)?,
+        elsewhere: worktree::elsewhere(r, 16)?,
         closed: r.get(12)?,
         highlights: vec![],
         highlights_more: 0,
@@ -373,7 +381,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db
@@ -596,7 +604,7 @@ fn version_one_keeps_every_item_and_adds_empty_picture_lists() {
         r#"
         PRAGMA user_version=1;
         INSERT INTO accounts VALUES(1,'test','/a','{}');
-        INSERT INTO projects VALUES(1,'/p','project');
+        INSERT INTO projects(id,path,name) VALUES(1,'/p','project');
         INSERT INTO threads(id,project,cwd,title,account,outcome_state,since,returned,unseen)
             VALUES(1,1,'/p','title',1,'"idle"',0,0,0);
         INSERT INTO turns VALUES(2,1,1,0,1,2,'"completed"');

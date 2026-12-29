@@ -599,3 +599,57 @@ fn what_git_notes_while_it_looks_is_private_and_goes_with_the_daemon() {
     home.stop(false);
     assert!(!scratch.exists());
 }
+
+#[test]
+fn a_worktree_that_an_agent_makes_by_itself_is_shown_until_it_is_gone() {
+    const MADE: &str = "project--worktrees/custom-shortcuts";
+    let mut home = repository("");
+    let made = home.path(MADE).display().to_string();
+    let add = format!("git worktree add --quiet -b custom-shortcuts {made}; touch {made}/ready");
+    home.write(
+        "a/script",
+        &format!(
+            "in {TITLE}\nout begin\nout read\nrun {add}\ngate {made}/ready\nout edit 1|keys.rs|{made}\nout done\nin m2\nout begin\nout read\nout done\neof"
+        ),
+    );
+    let mut w = home.start();
+    let project = w.project(&home);
+    let Call::Start {
+        request,
+        config,
+        was,
+        prompt,
+        ..
+    } = start(1, project)
+    else {
+        panic!()
+    };
+    let call = Call::Start {
+        request,
+        project,
+        config,
+        was,
+        prompt,
+        worktree: false,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    w.ended();
+    let elsewhere = |w: &mut Window| shell(w).threads[0].elsewhere.clone();
+    let tree = until(WAIT, || elsewhere(&mut w));
+    assert_eq!(tree.branch.as_deref(), Some("custom-shortcuts"));
+    let place = home.path(MADE).canonicalize().unwrap();
+    assert_eq!(std::path::Path::new(&tree.folder), place);
+    assert_eq!(shell(&mut w).threads[0].worktree, None);
+
+    let Reply::Worktrees(Some(trees)) = w.call(Call::Worktrees { thread: T }) else {
+        panic!()
+    };
+    let branches: Vec<_> = trees.iter().map(|tree| tree.branch.as_deref()).collect();
+    assert_eq!(branches, [Some("master"), Some("custom-shortcuts")]);
+    assert_eq!(trees[1], tree);
+
+    git(&home, "project", &["worktree", "remove", "--force", &made]);
+    w.call(send(2, 1));
+    until(WAIT, || elsewhere(&mut w).is_none().then_some(()));
+    home.stop(true);
+}

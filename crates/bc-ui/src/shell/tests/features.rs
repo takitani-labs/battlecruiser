@@ -561,6 +561,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     key(cx, "ctrl-,");
     focused(cx, context::FEATURES);
     key(cx, "ctrl-,");
+    assert!(cx.debug_bounds("starts").is_some());
+    key(cx, "ctrl-,");
     focused(cx, context::SCRIBES);
     assert_eq!(app.call().1, Call::Dictation);
     key(cx, "ctrl-,");
@@ -606,6 +608,10 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
                 dialog.bottom() <= px(height) && dialog.right() <= px(640.),
                 "{dialog:?}"
             );
+            for name in ["section Translation", "section Shortcuts", "close settings"] {
+                let place = cx.debug_bounds(name).unwrap();
+                assert!(place.right() < dialog.right(), "{name}: {place:?}");
+            }
         };
         fits(cx);
         key(cx, "ctrl-,");
@@ -809,7 +815,7 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                 if leave == "close" {
                     key(cx, "escape ctrl-, ctrl-,");
                 } else {
-                    key(cx, "ctrl-,");
+                    key(cx, "ctrl-, ctrl-,");
                     assert_eq!(app.call().1, Call::Dictation);
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::Translation);
@@ -882,6 +888,8 @@ fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
     );
 }
 
+const FOUR: &str = "down down down down ";
+
 #[gpui::test]
 #[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn the_folder_pill_and_continue_have_the_menu_too(cx: &mut TestAppContext) {
@@ -894,9 +902,10 @@ fn the_folder_pill_and_continue_have_the_menu_too(cx: &mut TestAppContext) {
             break;
         }
     }
-    for (button, feature) in [("continue", Continue), ("start", Worktree)] {
+    // The one for the place has four rows of its own first.
+    for (button, feature, own) in [("continue", Continue, ""), ("start", Worktree, FOUR)] {
         assert!(place(cx, button).is_some());
-        menu(cx, button, "down enter");
+        menu(cx, button, &format!("{own}down enter"));
         focused(cx, context::COMPOSER);
         let (id, call) = app.call();
         assert_eq!(
@@ -909,7 +918,7 @@ fn the_folder_pill_and_continue_have_the_menu_too(cx: &mut TestAppContext) {
         );
         refused(&app, id, cx);
         assert!(place(cx, button).is_some());
-        menu(cx, button, "down down enter");
+        menu(cx, button, &format!("{own}down down enter"));
         focused(cx, context::FEATURES);
         key(cx, "escape");
         focused(cx, context::COMPOSER);

@@ -8,8 +8,11 @@ mod name;
 mod remove;
 #[cfg(test)]
 mod tests;
+mod trees;
 
 use crate::core::{Input, Token};
+use crate::files;
+use crate::hub::person;
 use bc_proto::{CallError, ErrorCode, FilePath, Reply, RequestId, ThreadId};
 pub use git::Git;
 pub(crate) use make::known;
@@ -95,6 +98,18 @@ pub enum Job {
         token: Token,
         folder: String,
     },
+    /// The folder of the thread, and where its agent edited a file last.
+    Place {
+        thread: ThreadId,
+        /// Goes up with every look.
+        look: u64,
+        folder: String,
+        edited: Edited,
+    },
+    List {
+        token: Token,
+        folder: String,
+    },
     Look {
         token: Token,
         folder: String,
@@ -102,6 +117,14 @@ pub enum Job {
         /// Not at all that changed, but at this file, and where it was before.
         file: Option<(FilePath, Option<FilePath>)>,
     },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Edited {
+    /// Just now, in a folder as `bc_engine::rows::Paths` writes it.
+    Now(String),
+    /// In this worktree, which can be gone or have something else checked out by now.
+    Before(String),
 }
 
 impl Job {
@@ -151,6 +174,26 @@ impl Job {
                 let root = git.root(Path::new(&folder));
                 let reply = root.map(|root| Reply::InRepository(root.is_some()));
                 Input::Answer(token, reply.map_err(failed))
+            }
+            Self::Place {
+                thread,
+                look,
+                folder,
+                edited,
+            } => {
+                let own = Path::new(&folder);
+                let (at, before) = match edited {
+                    Edited::Now(at) => (files::folder(person().as_deref(), own, &at)?, false),
+                    Edited::Before(at) => (at.into(), true),
+                };
+                let tree = trees::around(&git, own, &at);
+                // A note in the home of the agent does not say that it left the worktree.
+                let known = tree.is_some() || before;
+                known.then(|| Input::Placed(thread, look, tree.flatten()))?
+            }
+            Self::List { token, folder } => {
+                let list = trees::list(&git, Path::new(&folder));
+                Input::Answer(token, list.map(Reply::Worktrees).map_err(failed))
             }
             Self::Look {
                 token,

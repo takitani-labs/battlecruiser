@@ -2,6 +2,7 @@ use super::accounts::{Accounts, check};
 use super::dialog::{Dialog, titled_top};
 use super::scribes::Scribes;
 use super::shortcuts::Shortcuts;
+use super::starts::Starts;
 use super::translation::TranslationSettings;
 use super::*;
 use crate::features::about;
@@ -16,6 +17,7 @@ use gpui_component::scroll::ScrollableElement as _;
 pub(super) enum Section {
     Accounts,
     Features,
+    Worktrees,
     Dictation,
     Translation,
     Shortcuts,
@@ -25,6 +27,7 @@ pub(super) struct Settings {
     store: Entity<Store>,
     pub accounts: Entity<Accounts>,
     scribes: Entity<Scribes>,
+    starts: Entity<Starts>,
     translation: Entity<TranslationSettings>,
     shortcuts: Entity<Shortcuts>,
     section: Section,
@@ -122,10 +125,12 @@ impl Settings {
             .iter()
             .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
+        let starts = cx.new(|cx| Starts::new(store.clone(), cx));
         Self {
             store,
             accounts,
             scribes,
+            starts,
             translation,
             shortcuts,
             section,
@@ -151,6 +156,7 @@ impl Settings {
                     .and_then(|(f, _)| Feature::ALL.iter().position(|row| row == f));
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
+            Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
             Section::Shortcuts => self.shortcuts.update(cx, |v, cx| v.focus(window, cx)),
@@ -158,10 +164,9 @@ impl Settings {
     }
 
     pub(super) fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dictation_off = !self.store.read(cx).has(Feature::Dictation);
-        let translation_off = !self.store.read(cx).has(Feature::Translate);
-        if (dictation_off && self.section == Section::Dictation)
-            || (translation_off && self.section == Section::Translation)
+        if self
+            .sections(cx)
+            .all(|(section, _)| section != self.section)
         {
             self.show(Section::Features, window, cx);
         }
@@ -169,19 +174,18 @@ impl Settings {
 
     fn sections(&self, cx: &App) -> impl Iterator<Item = (Section, &'static str)> + use<> {
         let store = self.store.read(cx);
-        let dictation = store
-            .has(Feature::Dictation)
-            .then_some((Section::Dictation, "Dictation"));
-        let translation = store
-            .has(Feature::Translate)
-            .then_some((Section::Translation, "Translation"));
+        let own = [
+            (Feature::Worktree, Section::Worktrees, "Worktrees"),
+            (Feature::Dictation, Section::Dictation, "Dictation"),
+            (Feature::Translate, Section::Translation, "Translation"),
+        ];
+        let own = own.map(|(of, section, name)| store.has(of).then_some((section, name)));
         [
             (Section::Accounts, "Accounts"),
             (Section::Features, "Features"),
         ]
         .into_iter()
-        .chain(dictation)
-        .chain(translation)
+        .chain(own.into_iter().flatten())
         .chain([(Section::Shortcuts, "Shortcuts")])
     }
 
@@ -244,22 +248,28 @@ impl Settings {
         } else {
             line.child(icon("icons/settings.svg", 20., p.text_2))
                 .child(div().flex_1().t16().child("Settings"))
-                .children(self.sections(cx).map(|(section, name)| {
-                    button(name, name, Look::Ghost, cx)
-                        .debug_selector(|| format!("section {name}"))
-                        .when(section == self.section, |d| {
-                            d.bg(p.selected).text_color(p.text)
-                        })
-                        .on_click(cx.listener(move |s, _, w, cx| s.show(section, w, cx)))
-                }))
         };
-        line.child(
+        let line = line.child(
             button("close", "Close", Look::Ghost, cx)
                 .debug_selector(|| "close settings".into())
                 .px(px(6.))
                 .child(keycap("Esc", cx))
                 .on_click(|_, w, cx| w.dispatch_action(Box::new(keys::Back), cx)),
-        )
+        );
+        let sections = (!first).then(|| {
+            let sections = self.sections(cx).map(|(section, name)| {
+                button(name, name, Look::Ghost, cx)
+                    .debug_selector(|| format!("section {name}"))
+                    .px(px(8.))
+                    .when(section == self.section, |d| {
+                        d.bg(p.selected).text_color(p.text)
+                    })
+                    .on_click(cx.listener(move |s, _, w, cx| s.show(section, w, cx)))
+            });
+            div().flex().flex_wrap().gap(px(4.)).children(sections)
+        });
+        let column = div().flex_none().flex().flex_col().gap(px(4.));
+        column.child(line).children(sections)
     }
 
     fn row(&self, at: usize, feature: Feature, cx: &Context<Self>) -> Stateful<Div> {
@@ -340,6 +350,7 @@ impl Render for Settings {
         self.focused = focused;
         let body = match self.section {
             Section::Accounts => div().id("account settings").child(self.accounts.clone()),
+            Section::Worktrees => div().id("worktree settings").child(self.starts.clone()),
             Section::Dictation => div().id("dictation settings").child(self.scribes.clone()),
             Section::Translation => div()
                 .id("translation settings")

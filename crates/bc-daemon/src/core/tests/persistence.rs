@@ -818,7 +818,7 @@ fn a_thread_of_version_two_goes_on() {
         INSERT INTO accounts VALUES(1,'claude','/a','{"id":1,"engine":"claude","agent":"Claude","name":"a",
             "home":"/a","present":true,"models":[],"model":null,"effort":null,"limited_until":null}');
         INSERT INTO accounts VALUES(2,'claude','/b','{}');
-        INSERT INTO projects VALUES(1,'/p','p');
+        INSERT INTO projects(id,path,name) VALUES(1,'/p','p');
         INSERT INTO threads VALUES(1,1,'/p','one',1,NULL,NULL,'claude','of B',2,'"idle"',0,0,0);
         INSERT INTO threads VALUES(2,1,'/p','two',1,NULL,NULL,NULL,NULL,NULL,'"idle"',0,0,0);
         INSERT INTO threads VALUES(3,1,'/p','three',1,NULL,NULL,'claude',NULL,NULL,'"idle"',0,0,0);
