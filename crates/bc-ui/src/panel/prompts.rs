@@ -5,7 +5,7 @@ use super::{About, Says, Tab, View, make};
 use crate::keys::{self, context};
 use crate::store::{CallFailed, Conversation, ConversationEvent, Loaded, Store};
 use crate::theme::{Themed as _, Type as _};
-use crate::widgets::{Look, button};
+use crate::widgets::{self, Look, button};
 use bc_proto::{Call, Feature, ItemId, Reply};
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
@@ -375,7 +375,7 @@ impl Render for Prompts {
                         .t12()
                         .text_color(cx.palette().text_2)
                         .debug_selector(|| "Loading prompts".into())
-                        .child("Loading prompts…"),
+                        .child(widgets::waiting("Loading prompts")),
                 )
             })
     }

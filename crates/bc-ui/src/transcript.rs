@@ -524,9 +524,9 @@ impl Render for Transcript {
             .conversation()
             .and_then(|open| match open.read(cx).loaded() {
                 Loaded::Not if self.loading.is_none() && self.rows.is_empty() => {
-                    Some("Loading conversation".to_string())
+                    Some(widgets::waiting("Loading conversation"))
                 }
-                Loaded::Failed(e) => Some(e.message.clone()),
+                Loaded::Failed(e) => Some(div().child(e.message.clone())),
                 _ => None,
             });
         let list = list(

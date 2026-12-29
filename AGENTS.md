@@ -78,7 +78,7 @@ cargo xtask perf --daemon fake
 
 - Prefer the smallest model that makes the correct behaviour inevitable. Do not add machinery because it looks well architected.
 - No `unwrap` or `expect` on anything that comes from an agent, a file or the socket. Those inputs fail in practice.
-- No continuously repainting animation. The window is idle when nothing changes.
+- No continuously repainting animation. The window is idle when nothing changes. The one thing that turns is `Spinner`, beside the words for a wait that ends.
 - Default to no comment. Write one only for a constraint or an external quirk that the code cannot show.
 - Code and docs are in English.
 

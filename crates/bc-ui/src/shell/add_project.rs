@@ -6,7 +6,8 @@ use crate::format::{age, count, counted, is_whole, now, short_path};
 use crate::store::{CallFailed, Link, StoreEvent};
 use crate::theme::{AGE, CONTROL, GUTTER, LOW};
 use crate::widgets::{
-    Focusable as _, Look, ROW, avatar, button, icon, input, keycap, list_row, row_icon,
+    Focusable as _, Look, ROW, Spinner, avatar, button, icon, input, keycap, list_row, row_icon,
+    waiting,
 };
 use bc_proto::{Call, Entry, Reply};
 use gpui::{
@@ -429,6 +430,13 @@ impl AddProject {
         cx.notify();
     }
 
+    fn slow(&self, cx: &App) -> bool {
+        match self.searching {
+            true => self.store.read(cx).recent().is_none(),
+            false => matches!(self.read, Read::Pending { slow: true, .. }),
+        }
+    }
+
     fn count(&self, cx: &App) -> String {
         if self.searching {
             return if self.store.read(cx).recent().is_none() {
@@ -462,7 +470,7 @@ impl AddProject {
             return hint.text_color(p.fault).child(error.clone());
         }
         if self.saving.is_some() {
-            return hint.child("Adding project");
+            return hint.child(waiting("Adding project"));
         }
         if !self.ready() {
             return hint;
@@ -671,7 +679,15 @@ impl Render for AddProject {
                     .t12()
                     .text_color(p.text_2)
                     .justify_between()
-                    .child(div().cut().child(self.count(cx)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .children(self.slow(cx).then_some(Spinner))
+                            .child(div().cut().child(self.count(cx))),
+                    )
                     .when(!searching && self.finder.new > 0, |d| d.child(back)),
             )
             .when(!self.shown.is_empty(), |d| {

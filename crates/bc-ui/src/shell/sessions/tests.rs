@@ -200,14 +200,14 @@ fn what_cannot_be_continued_says_why_and_is_not_picked(cx: &mut TestAppContext) 
     click(cx, 460., row(2.));
     let id = continues(&app, "s2");
     // It takes no other while it reads this one, and it says so.
-    assert!(cx.debug_bounds("reading").is_some());
+    assert!(cx.debug_bounds("reading").is_some() && cx.debug_bounds("spinner").is_some());
     key(cx, "up enter x");
     view.read_with(cx, |s, _| assert_eq!(s.cursor, 2));
     click(cx, 460., row(2.));
     assert!(app.sent.is_empty());
     view.read_with(cx, |s, _| assert!(s.picked.is_some() && s.cursor == 2));
     refuse(&app, id, "This session is not there any more.", cx);
-    assert!(cx.debug_bounds("reading").is_none());
+    assert!(cx.debug_bounds("reading").is_none() && cx.debug_bounds("spinner").is_none());
     view.read_with(cx, |s, _| {
         assert_eq!(
             s.error.as_deref(),
@@ -274,10 +274,13 @@ fn a_list_that_takes_long_or_fails_says_so(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_millis(149));
     cx.run_until_parked();
     assert_eq!(count(cx), "");
+    assert!(cx.debug_bounds("spinner").is_none());
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert_eq!(count(cx), "Reading the sessions");
+    assert!(cx.debug_bounds("spinner").is_some());
     refuse(&app, id, "There is no room left.", cx);
+    assert!(cx.debug_bounds("spinner").is_none());
     assert_eq!(failed(cx).as_deref(), Some("There is no room left."));
     assert_eq!(count(cx), "");
     let again = cx.debug_bounds("again").unwrap().center();

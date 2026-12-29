@@ -5,7 +5,7 @@ use crate::format::{age, count, counted, now, short_path};
 use crate::rank::{fold, has_words};
 use crate::store::{CallFailed, Link, StoreEvent};
 use crate::theme::{AGE, GUTTER};
-use crate::widgets::{ROW, button, input, keycap, list_row};
+use crate::widgets::{ROW, Spinner, button, input, keycap, list_row, waiting};
 use bc_proto::{Blocked, Call, Reply, Session};
 use gpui::{EventEmitter, ScrollStrategy, UniformListScrollHandle, uniform_list};
 use gpui_component::scroll::Scrollbar;
@@ -331,9 +331,9 @@ impl Sessions {
             return line.text_color(p.fault).child(error.clone());
         }
         if self.picked.is_some() {
-            return line
-                .debug_selector(|| "reading".into())
-                .child("Reading the conversation. A long one takes some seconds.");
+            return line.debug_selector(|| "reading".into()).child(waiting(
+                "Reading the conversation. A long one takes some seconds.",
+            ));
         }
         let Some(session) = self.session(self.cursor) else {
             let filter = self.field.read(cx).value();
@@ -493,6 +493,7 @@ impl Render for Sessions {
             failure * self.failures.len() as f32 + if self.unused > 0 { OTHERS } else { 0. };
         let height = window.viewport_size().height - px(260. + others);
         let page = ((height / px(ROW)) as usize).clamp(1, 16);
+        let slow = matches!(self.read, Read::Pending { slow: true, .. });
         let rows = uniform_list(
             "sessions",
             self.lines.len(),
@@ -535,8 +536,10 @@ impl Render for Sessions {
                     .px(px(12.))
                     .flex()
                     .items_center()
+                    .gap(px(8.))
                     .t12()
                     .text_color(p.text_2)
+                    .children(slow.then_some(Spinner))
                     .child(self.count(cx)),
             )
             .when(!self.lines.is_empty(), |d| {

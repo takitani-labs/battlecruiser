@@ -2,7 +2,7 @@ use super::*;
 use crate::format::{count, counted};
 use crate::theme::{BAR, HEIGHT, SIDEBAR};
 use crate::widgets::{
-    Look, Move, action, beside_menu, button, field, icon, input, keycap, small_ship,
+    Look, Move, action, beside_menu, button, field, icon, input, keycap, small_ship, waiting,
 };
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
@@ -188,7 +188,7 @@ impl Shell {
             if !store.is_known() {
                 d.when(
                     self.starting && !matches!(store.link(), crate::store::Link::Down(_)),
-                    |d| d.child(empty.child("Starting the daemon")),
+                    |d| d.child(empty.child(waiting("Starting the daemon"))),
                 )
             } else if list.order.is_empty() || (list.rows.is_empty() && !filters) {
                 let (title, label) = if bare {

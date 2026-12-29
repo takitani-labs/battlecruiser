@@ -4,7 +4,7 @@ use super::*;
 use crate::format::{count, counted};
 use crate::rank::{fold, has_words};
 use crate::theme::GUTTER;
-use crate::widgets::{ROW, button, input, keycap, list_row};
+use crate::widgets::{ROW, Spinner, button, input, keycap, list_row};
 use bc_proto::{BrowserTab, Call, Reply, host};
 use gpui::{EventEmitter, ScrollStrategy, UniformListScrollHandle, uniform_list};
 use gpui_component::scroll::Scrollbar;
@@ -287,13 +287,13 @@ impl BrowserTabs {
                 .child(s)
         };
         match &self.state {
-            State::Listing { slow: true, .. } => return line.child(note(
+            State::Listing { slow: true, .. } => return line.child(Spinner).child(note(
                 "Waiting for Chrome. If it asks whether to allow remote debugging, allow it there."
                     .into(),
             )),
             State::Listing { .. } => return line,
             State::Reading(_task) => {
-                return line.child(note(format!(
+                return line.child(Spinner).child(note(format!(
                     "Reading {n}. One that Chrome had unloaded takes some seconds."
                 )));
             }

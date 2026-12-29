@@ -1,7 +1,7 @@
 use super::*;
 use crate::link::{Down, Event};
 use crate::shell::tests::{FRAMES, Fixture, Keep, key, setup, snapshot};
-use crate::store::next_watch;
+use crate::store::{next_call, next_watch};
 use bc_proto::Phone;
 use gpui::{Bounds, Modifiers, TestAppContext, VisualTestContext, size};
 use smol::channel::unbounded;
@@ -155,6 +155,9 @@ fn the_dialog_asks_for_nothing_that_the_window_knows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_phone_that_stays_connected_costs_nothing(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(3));
+    let (id, call) = next_call(&app.sent);
+    assert!(matches!(call, Call::Open { .. }));
+    app.reply(id, Reply::Opened(Default::default()), cx);
     say(&app, &phones(3, &[1, 2, 3]), cx);
     // A caret would blink. With the dialog open there is none either.
     for keys in ["shift-f6", "ctrl-shift-p"] {

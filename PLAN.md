@@ -101,6 +101,7 @@ Importing old sessions in bulk, scheduled tasks, workflows, issue trackers, in-a
 
 - GPUI comes from the Zed revision that the `takitani-labs/gpui-component` fork uses. Fallback: the `gpui-pre` crate, as monocode does.
 - One table holds every colour for a dark and a light desktop. There is no choice of themes. Blue marks links, calls and keys, green names and strings, orange strong words and numbers, purple headings, keywords and effort, teal list marks, shell operators and the branch, gold types and the model, and pink command options. Red is only for what failed or is gone.
+- A wait for the daemon has a spinner beside its words, because still text looks like a window that hangs. It turns twelve steps a second and is the only thing that moves without news. It is gone with the wait and stands still without a connection, so an idle window still paints nothing. What an agent does has no spinner: that can take hours.
 - The window has a small reader of code of its own. A grammar for each language would cost memory, space in the build and time at startup. A wrong colour in a rare case costs nothing.
 - Persistence is SQLite through `rusqlite`.
 - When the agent changes, the daemon sends up to 32 KiB of recent conversation text in a separate block before the next prompt. It reads the thread in SQLite back to the last prompt that engine read or the last conversation reset. Only the person's messages and the main agents' replies go along. The window says what the next account will receive, and the transcript and prompt history keep the original prompt.

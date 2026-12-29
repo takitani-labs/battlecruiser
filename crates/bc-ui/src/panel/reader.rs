@@ -7,7 +7,7 @@ use crate::previews::{FEW, Previews};
 use crate::store::{CallFailed, ConversationEvent, Link, StoreEvent};
 use crate::theme::{HEIGHT, Themed as _};
 use crate::transcript::{Named, Transcript, TranscriptEvent, Wish};
-use crate::widgets::{Look, Type as _, action, icon};
+use crate::widgets::{Look, Type as _, action, icon, waiting};
 use bc_proto::{Call, Change, Content, Reply, Status, ThreadId, ToolKind};
 use gpui::{
     Div, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
@@ -358,6 +358,11 @@ impl Render for Reader {
         let Some(step) = step.filter(|step| step.path.is_some()) else {
             let sentence = self.sentence();
             let name = sentence.clone();
+            let looks = self.slow && self.steps.last().is_some_and(|s| s.failed.is_none());
+            let sentence = match looks {
+                true => waiting(sentence),
+                false => div().child(sentence),
+            };
             let p = cx.palette();
             return page.child(
                 div()

@@ -3,15 +3,16 @@
 use crate::keys::{self, context, in_part};
 use crate::marks::Mark;
 use crate::names::initials;
+use crate::store::Unplugged;
 pub use crate::theme::Type;
 use crate::theme::{CARD, CONTROL, GUTTER, HEIGHT, LOW, SMALL, Themed as _};
 use gpui::{
     Anchor, AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, BoxShadow, Context,
     Div, ElementId, EmptyView, Entity, FocusHandle, Focusable as _, Global, Hsla, Img,
-    InteractiveElement, IntoElement, ParentElement as _, Pixels, Point, ScrollStrategy,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task, UniformListScrollHandle,
-    WeakEntity, Window, anchored, canvas, deferred, div, img, point, prelude::FluentBuilder as _,
-    px, size, svg,
+    InteractiveElement, IntoElement, ParentElement as _, Pixels, Point, RenderOnce, ScrollStrategy,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Svg, Task, Transformation,
+    UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, img, percentage,
+    point, prelude::FluentBuilder as _, px, size, svg,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, Cut, Input, InputState, Paste, SelectAll};
@@ -515,6 +516,50 @@ impl Clock {
     }
 }
 
+const STEP: Duration = Duration::from_millis(80);
+const STEPS: u128 = 12;
+
+/// Turns while the window waits for the daemon. It goes in steps, because a smooth one would paint every frame of the
+/// screen. Out of sight, or without a daemon, its clock ends.
+#[derive(IntoElement)]
+pub struct Spinner;
+
+struct Turning {
+    since: Instant,
+    _clock: Clock,
+}
+
+impl RenderOnce for Spinner {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let now = cx.background_executor().now();
+        let cut = cx.try_global::<Unplugged>().is_some_and(|cut| cut.0);
+        let turning = (!cut).then(|| {
+            window.use_keyed_state("spinner", cx, |_, cx| {
+                let mut clock = Clock::default();
+                clock.set(Some(STEP), cx);
+                Turning {
+                    since: now,
+                    _clock: clock,
+                }
+            })
+        });
+        let past = turning.map_or(Duration::ZERO, |t| now.duration_since(t.read(cx).since));
+        let step = past.as_millis() / STEP.as_millis() % STEPS;
+        icon("icons/loader-circle.svg", 16., cx.palette().text_2)
+            .debug_selector(|| "spinner".into())
+            .with_transformation(Transformation::rotate(percentage(
+                step as f32 / STEPS as f32,
+            )))
+    }
+}
+
+/// What the window waits for, beside a spinner.
+pub fn waiting(text: impl Into<SharedString>) -> Div {
+    let text = div().min_w_0().child(text.into());
+    let line = div().flex().items_center().gap(px(8.));
+    line.child(Spinner).child(text)
+}
+
 pub(crate) fn reveal_caret(field: Option<Entity<InputState>>, window: &Window, cx: &mut App) {
     if let Some(field) = field {
         // The input can scroll to its caret only after laying out the new text.
@@ -525,5 +570,60 @@ pub(crate) fn reveal_caret(field: Option<Entity<InputState>>, window: &Window, c
                 });
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Render, TestAppContext};
+
+    struct Page {
+        waits: bool,
+        draws: usize,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.draws += 1;
+            div().when(self.waits, |d| d.child(waiting("A while")))
+        }
+    }
+
+    #[gpui::test]
+    fn a_spinner_paints_in_steps_and_only_while_it_shows(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::apply(gpui_component::ThemeMode::Dark, cx);
+        });
+        let (page, cx) = cx.add_window_view(|_, _| Page {
+            waits: true,
+            draws: 0,
+        });
+        let second = |cx: &mut gpui::VisualTestContext| {
+            let before = page.read_with(cx, |page, _| page.draws);
+            for _ in 0..100 {
+                cx.executor().advance_clock(Duration::from_millis(10));
+                cx.run_until_parked();
+            }
+            page.read_with(cx, |page, _| page.draws) - before
+        };
+        cx.run_until_parked();
+        assert_eq!(second(cx), 12);
+        cx.update(|_, cx| cx.set_global(Unplugged(true)));
+        second(cx);
+        assert!(cx.debug_bounds("spinner").is_some());
+        assert_eq!(second(cx), 0);
+        cx.update(|_, cx| cx.set_global(Unplugged(false)));
+        page.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(second(cx), 12);
+        page.update(cx, |page, cx| {
+            page.waits = false;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("spinner").is_none());
+        assert_eq!(second(cx), 0);
     }
 }

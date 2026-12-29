@@ -2,7 +2,7 @@ use super::{Changes, Found, Open};
 use crate::format::{self, bytes, count, counted};
 use crate::keys::{self, context};
 use crate::theme::{CONTROL, GUTTER, HEIGHT, Palette, Themed as _};
-use crate::widgets::{Look, Move, Type as _, action, button, icon, ring};
+use crate::widgets::{Look, Move, Type as _, action, button, icon, ring, waiting};
 use bc_proto::{ChangeKind, Changed, ChangedFile, FilePath, Worktree};
 use gpui::{
     AnyView, Context, Div, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
@@ -163,6 +163,7 @@ impl Changes {
                     })
             }
             _ if self.failed.is_some() => text.text_color(p.fault).child(self.sentence()),
+            None if self.list.slow => text.child(waiting(self.sentence())),
             _ => text.child(self.sentence()),
         };
         let reload = action("read-again", Look::Ghost, cx)
@@ -180,7 +181,7 @@ impl Changes {
             .gap(px(8.))
             .child(text)
             .when(self.list.slow && self.found.is_some(), |d| {
-                let word = div().flex_none().text_color(p.text_3).child("Reading");
+                let word = waiting("Reading").flex_none().text_color(p.text_3);
                 d.child(word.debug_selector(|| "reading".into()))
             })
             .child(reload)
@@ -443,7 +444,7 @@ impl Changes {
         page.when(slow, |d| {
             let p = cx.palette();
             let text = div().px(px(16.)).pt(px(12.)).t13().text_color(p.text_2);
-            d.child(text.child("Reading the diff"))
+            d.child(text.child(waiting("Reading the diff")))
         })
         .when_some(self.lines(), |d, diff| {
             let diff = AnyView::from(diff.clone());

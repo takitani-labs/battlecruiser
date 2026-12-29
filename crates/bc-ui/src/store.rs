@@ -72,6 +72,10 @@ pub enum Link {
     Down(Down),
 }
 
+/// Whether the connection to the daemon is gone. Nothing that the window waits for comes until there is a new one.
+pub struct Unplugged(pub bool);
+impl gpui::Global for Unplugged {}
+
 /// Something changed: read it again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum StoreEvent {
@@ -559,6 +563,7 @@ impl Store {
                 Event::Up { send } => {
                     self.send = Some(send);
                     self.link = Link::Online;
+                    cx.set_global(Unplugged(false));
                     self.programs.clear();
                     self.ask(Call::Watch, Waiting::Watch);
                     self.watch_phones();
@@ -581,6 +586,7 @@ impl Store {
                     self.send = None;
                     self.wanted.clear();
                     self.link = Link::Down(down);
+                    cx.set_global(Unplugged(true));
                     // A new connection asks for the rest again.
                     for waiting in std::mem::take(&mut self.waiting).into_values() {
                         match waiting {

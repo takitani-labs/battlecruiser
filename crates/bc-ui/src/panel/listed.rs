@@ -2,7 +2,7 @@
 
 use crate::format::count;
 use crate::theme::{HEIGHT, Themed as _};
-use crate::widgets::{Type as _, field, icon, input};
+use crate::widgets::{Type as _, field, icon, input, waiting};
 use gpui::{
     AnyView, App, Div, Entity, Focusable as _, InteractiveElement as _, ParentElement as _,
     SharedString, StyleRefinement, Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -35,20 +35,22 @@ impl Listed<'_> {
     /// The list with its field, or why there is none.
     pub fn draw(self, window: &Window, cx: &App) -> Div {
         let p = cx.palette();
-        let words = |text: SharedString| {
-            let name = text.clone();
+        let place = |name: SharedString| {
             div()
                 .debug_selector(move || name.to_string())
                 .px(px(20.))
                 .pt(px(16.))
                 .t13()
                 .text_color(p.text_2)
-                .child(text)
         };
+        let words = |text: SharedString| place(text.clone()).child(text);
         let page = div().flex_1().min_h_0().flex().flex_col();
         match self.there {
             There::Loading if self.waits => return page,
-            There::Loading => return page.child(words("Loading the conversation".into())),
+            There::Loading => {
+                let text = "Loading the conversation";
+                return page.child(place(text.into()).child(waiting(text)));
+            }
             There::Failed(why) => return page.child(words(why.clone().into())),
             There::Nothing => return page.child(words(self.nothing.into())),
             There::Some => {}
