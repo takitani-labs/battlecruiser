@@ -2,11 +2,15 @@
 
 mod scheme;
 
-use gpui::{App, FontFeatures, FontWeight, Global, Hsla, Styled, px, rgb, transparent_black};
+use gpui::{
+    App, FontFeatures, FontWeight, Global, Hsla, SharedString, Styled, font, px, rgb,
+    transparent_black,
+};
 use gpui_component::scroll::ScrollbarShow;
 use gpui_component::theme::{Theme, ThemeColor, ThemeMode};
 pub(crate) use scheme::Scheme;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 
 pub(crate) const UI_FONT: &str = "Inter";
 pub(crate) const MONO_FONT: &str = "JetBrains Mono NL";
@@ -64,11 +68,134 @@ pub(crate) const NEW_COLUMN: f32 = 840.;
 pub(crate) const NARROW: f32 = 860.;
 /// What a list that opens over the window leaves free above and below it.
 pub(crate) const AROUND: f32 = 180.;
-/// The size of code, and the height of a line of it.
-pub(crate) const MONO: f32 = 12.;
-pub(crate) const LINE: f32 = 18.;
-/// How wide each letter of code is.
-pub(crate) const ADVANCE: f32 = 7.2;
+
+/// The size of prose, and the least and the most that a person can choose.
+pub(crate) const PROSE: u8 = 15;
+const SIZES: (u8, u8) = (11, 22);
+
+/// What the person chose. No name stands for our own font. The size is that of prose, and code follows it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub(crate) struct Fonts {
+    pub text: Option<SharedString>,
+    pub code: Option<SharedString>,
+    pub size: u8,
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        Self {
+            text: None,
+            code: None,
+            size: PROSE,
+        }
+    }
+}
+
+impl Fonts {
+    /// `None` where it ends.
+    pub fn step(&self, up: bool) -> Option<u8> {
+        let size = if up {
+            self.size.saturating_add(1)
+        } else {
+            self.size.saturating_sub(1)
+        };
+        (SIZES.0..=SIZES.1).contains(&size).then_some(size)
+    }
+}
+
+/// The fonts in use.
+struct Face {
+    text: SharedString,
+    code: SharedString,
+    scale: f32,
+    /// How wide each letter of code is, as a part of its size.
+    advance: f32,
+    /// Goes up with every change.
+    version: usize,
+}
+
+// Only the thread of the window draws. Much that needs them has no `App` at hand, like `Type` and the scroll bars.
+thread_local!(static FACE: RefCell<Face> = const {
+    RefCell::new(Face {
+        text: SharedString::new_static(UI_FONT),
+        code: SharedString::new_static(MONO_FONT),
+        scale: 1.,
+        advance: 0.6,
+        version: 0,
+    })
+});
+
+/// A font that is gone since it was chosen is as if nobody chose one. The caller refreshes the windows.
+pub(crate) fn set_fonts(fonts: &mut Fonts, cx: &mut App) {
+    if fonts.text.is_some() || fonts.code.is_some() {
+        let names = cx.text_system().all_font_names();
+        for choice in [&mut fonts.text, &mut fonts.code] {
+            choice.take_if(|name| !names.iter().any(|n| n == name.as_ref()));
+        }
+    }
+    fonts.size = fonts.size.clamp(SIZES.0, SIZES.1);
+    let text = fonts.text.clone().unwrap_or(UI_FONT.into());
+    let code = fonts.code.clone().unwrap_or(MONO_FONT.into());
+    let advance = widths(&code, cx).map_or(0.6, |[width, _]| width);
+    let theme = Theme::global_mut(cx);
+    theme.font_family = text.clone();
+    theme.mono_font_family = code.clone();
+    FACE.with_borrow_mut(|face| {
+        *face = Face {
+            text,
+            code,
+            scale: f32::from(fonts.size) / f32::from(PROSE),
+            advance,
+            version: face.version + 1,
+        }
+    });
+}
+
+/// Of a digit and of a narrow letter, as parts of the size.
+fn widths(name: &SharedString, cx: &App) -> Option<[f32; 2]> {
+    let system = cx.text_system();
+    let id = system.resolve_font(&font(name.clone()));
+    let width = |c| Some(system.advance(id, px(1.), c).ok()?.width.into());
+    Some([width('0')?, width('i')?])
+}
+
+/// Whether code can stand in columns with it.
+pub(crate) fn is_even(name: &SharedString, cx: &App) -> bool {
+    widths(name, cx).is_some_and(|[a, b]| a > 0. && (a - b).abs() < 0.001)
+}
+
+pub(crate) fn text_font() -> SharedString {
+    FACE.with_borrow(|face| face.text.clone())
+}
+pub(crate) fn code_font() -> SharedString {
+    FACE.with_borrow(|face| face.code.clone())
+}
+/// For what keeps something it measured.
+pub(crate) fn fonts_version() -> usize {
+    FACE.with_borrow(|face| face.version)
+}
+/// A size in the conversation, in code or in the terminal, which grow with the text.
+pub(crate) fn scaled(size: f32) -> f32 {
+    size * FACE.with_borrow(|face| face.scale)
+}
+/// The height of a line there. Whole pixels, so that lines below each other leave no seam.
+pub(crate) fn tall(height: f32) -> f32 {
+    scaled(height).round()
+}
+/// How wide each letter of code of this size is.
+pub(crate) fn letter(size: f32) -> f32 {
+    scaled(size) * FACE.with_borrow(|face| face.advance)
+}
+pub(crate) fn code_size() -> f32 {
+    scaled(12.)
+}
+pub(crate) fn code_line() -> f32 {
+    tall(18.)
+}
+pub(crate) fn code_advance() -> f32 {
+    letter(12.)
+}
 /// The least width of an age at the end of a row, so that they stand in a column.
 pub(crate) const AGE: f32 = 30.;
 
@@ -83,7 +210,7 @@ pub trait Type: Styled + Sized {
         self.text_size(px(14.)).line_height(px(20.))
     }
     fn prose(self) -> Self {
-        self.text_size(px(15.)).line_height(px(24.))
+        self.read(f32::from(PROSE), 24.)
     }
     fn t16(self) -> Self {
         self.text_size(px(16.)).line_height(px(24.)).bold()
@@ -92,9 +219,26 @@ pub trait Type: Styled + Sized {
         self.text_size(px(22.)).line_height(px(32.)).bold()
     }
     fn mono(self) -> Self {
-        self.font_family(MONO_FONT)
-            .text_size(px(MONO))
-            .line_height(px(LINE))
+        self.font_family(code_font())
+            .text_size(px(12.))
+            .line_height(px(18.))
+    }
+    /// Text that grows with the size that the person chose.
+    fn read(self, size: f32, line: f32) -> Self {
+        self.text_size(px(scaled(size))).line_height(px(tall(line)))
+    }
+    fn read12(self) -> Self {
+        self.read(12., 16.)
+    }
+    fn read13(self) -> Self {
+        self.read(13., 20.)
+    }
+    fn read14(self) -> Self {
+        self.read(14., 20.)
+    }
+    /// `mono` that grows too.
+    fn code(self) -> Self {
+        self.mono().read(12., 18.)
     }
     fn medium(self) -> Self {
         self.font_weight(FontWeight::MEDIUM)
@@ -394,8 +538,8 @@ fn install(scheme: Scheme, desktop: ThemeMode, cx: &mut App) {
     let theme = Theme::global_mut(cx);
     theme.tokens = (&colors).into();
     theme.colors = colors;
-    theme.font_family = UI_FONT.into();
-    theme.mono_font_family = MONO_FONT.into();
+    theme.font_family = text_font();
+    theme.mono_font_family = code_font();
     theme.radius = px(CONTROL);
     theme.radius_lg = px(CARD);
     theme.shadow = false;

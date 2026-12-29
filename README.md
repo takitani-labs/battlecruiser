@@ -110,6 +110,8 @@ After you first choose accounts, the window shows a picture of each layout optio
 
 **Conversation width**, also in Layout, sets how wide the messages and the composer can get: Standard (760 pixels), Wide (1100) or Full, which uses all the room beside the sidebar.
 
+**Text font**, **Code font** and **Text size** are in Layout too. The text font is for the whole window. The code font has to be monospaced and is also the one of the terminal. The size, from 11 to 22 pixels, changes the conversation, the composer, code, changes and the terminal. The sidebar and the buttons keep their size.
+
 Ctrl+Tab and Ctrl+Shift+Tab move through tabs when they are on, otherwise through visible threads. Ctrl+1 to Ctrl+9 open rows by number, skipping headings. Ctrl+J still finds threads in folded stacks. Ctrl+K searches all projects and includes closed threads. Clear the filter to return to your layout. The next window remembers the switches, folded stacks and last thread in each project.
 
 ## Data and shutdown

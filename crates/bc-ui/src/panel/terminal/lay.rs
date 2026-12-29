@@ -4,7 +4,7 @@
 use super::boxes;
 use super::inks::{bytes, exact, inks, readable};
 use super::select::{Cell, cells_of, runs};
-use crate::theme::{MONO, MONO_FONT, Palette};
+use crate::theme::{Palette, code_font, code_size, fonts_version};
 use bc_proto::terminal::Row;
 use gpui::{
     Font, FontId, FontStyle, FontWeight, GlyphId, Hsla, Pixels, Rgba, TextRun, Window, font, px,
@@ -78,8 +78,8 @@ pub struct Shaped {
     pub width: Pixels,
 }
 
-/// Width of a cell, columns, and the ground of the panel, which stands for all colours.
-type Look = (Pixels, u16, Hsla);
+/// Width of a cell, columns, the ground of the panel, which stands for all colours, and the fonts.
+type Look = (Pixels, u16, Hsla, usize);
 
 /// What the last frame showed, by the hash of each row, and every character that was drawn, as the font has it.
 #[derive(Default)]
@@ -100,10 +100,11 @@ impl Rows {
         p: &Palette,
         window: &Window,
     ) -> Vec<Rc<Laid>> {
-        let look = Some((width, columns, p.display));
+        let look = Some((width, columns, p.display, fonts_version()));
         let mut last = std::mem::take(&mut self.laid);
         if self.look != look {
             last.clear();
+            self.chars.clear();
             self.look = look;
         }
         if self.chars.len() > MOST {
@@ -235,7 +236,7 @@ pub fn mono(bold: bool, italic: bool) -> Font {
         } else {
             FontStyle::Normal
         },
-        ..font(MONO_FONT)
+        ..font(code_font())
     }
 }
 
@@ -250,7 +251,7 @@ pub fn shape(text: &str, bold: bool, italic: bool, window: &Window) -> Shaped {
     };
     let line = window
         .text_system()
-        .layout_line(text, px(MONO), &[run], None);
+        .layout_line(text, px(code_size()), &[run], None);
     let glyphs = line.runs.iter().flat_map(|run| {
         run.glyphs.iter().map(|glyph| Glyph {
             font: run.font_id,

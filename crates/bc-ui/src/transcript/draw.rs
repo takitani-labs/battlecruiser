@@ -5,7 +5,7 @@ mod subagent;
 mod text;
 
 pub(super) use blocks::aside;
-pub(crate) use blocks::{NUMBER, SIGN, colours, visible_line};
+pub(crate) use blocks::{DIGITS, SIGN, colours, visible_line};
 pub(super) use call::line;
 pub(super) use pictures::room;
 pub(crate) use text::{Text, command};
@@ -16,7 +16,7 @@ use super::rows::{Key, Kind, Row};
 use super::{Transcript, TranscriptEvent, now};
 use crate::format::{clock, count};
 use crate::marks::Mark;
-use crate::theme::{CARD, CONTROL, Palette, Themed as _, column};
+use crate::theme::{CARD, CONTROL, Palette, Themed as _, column, tall};
 use crate::widgets::{self, Type as _, icon};
 use bc_proto::PendingState;
 use gpui::{
@@ -129,7 +129,7 @@ impl Draw<'_, '_> {
                 let body = known.and_then(|(_, body)| body.as_ref()?.as_ref().ok());
                 // It begins where the text of its lines does.
                 let (indent, ground) = match format {
-                    Some(bc_proto::Format::Diff) => (98., p.well),
+                    Some(bc_proto::Format::Diff) => (2. * blocks::number() + SIGN, p.well),
                     Some(bc_proto::Format::Markdown) => (AGENT, gpui::transparent_black()),
                     _ => (12., p.well),
                 };
@@ -145,8 +145,8 @@ impl Draw<'_, '_> {
                         .pr(px(12.))
                         .flex()
                         .items_center()
-                        .h(px(22.))
-                        .t12()
+                        .h(px(tall(22.)))
+                        .read12()
                         .text_color(p.text_2)
                         .hover(|s| s.underline())
                         .debug_selector(|| text.clone())
@@ -158,7 +158,7 @@ impl Draw<'_, '_> {
             Kind::Hint(_) => div()
                 .pl(px(8.))
                 .py(px(4.))
-                .t12()
+                .read12()
                 .text_color(p.text_2)
                 .child(self.plain()),
             Kind::Footer {
@@ -167,11 +167,11 @@ impl Draw<'_, '_> {
                 answer,
             } => div()
                 .pl(px(8.))
-                .h(px(32.))
+                .h(px(tall(32.)))
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .t12()
+                .read12()
                 .text_color(p.text_3)
                 .when(*at != 0, |d| {
                     d.child(div().figures().child(clock(*at, now())))
@@ -197,13 +197,13 @@ impl Draw<'_, '_> {
                 let divider = !matches!(key, Key::Agent(_));
                 div().pt(px(16.)).pb(px(4.)).child(
                     div()
-                        .h(px(24.))
+                        .h(px(tall(24.)))
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .pl(px(8.))
                         .pr(px(12.))
-                        .t12()
+                        .read12()
                         .text_color(p.text_2)
                         .child(icon(
                             if *switched {
@@ -241,7 +241,7 @@ impl Draw<'_, '_> {
                     .py(px(3.))
                     .flex()
                     .gap(px(8.))
-                    .t12()
+                    .read12()
                     .text_color(if *warning { p.text } else { p.text_2 })
                     .when(*warning, |d| {
                         d.child(div().w(px(16.)).flex_none().children(sign))
@@ -258,7 +258,7 @@ impl Draw<'_, '_> {
                 sign_in,
                 ..
             } => {
-                let mut body = div().w_full().min_w_0();
+                let mut body = div().w_full().min_w_0().read14();
                 if *title > 0 {
                     body = body.child(self.range(0..*title).bold());
                 }
@@ -278,7 +278,7 @@ impl Draw<'_, '_> {
                 if *mono < self.row.text().len() {
                     body = body.child(
                         self.range(*mono..self.row.text().len())
-                            .mono()
+                            .code()
                             .rounded(px(CONTROL))
                             .bg(p.well)
                             .mt(px(4.))
@@ -386,7 +386,7 @@ impl Draw<'_, '_> {
             text = text.child(
                 div()
                     .id("expand")
-                    .t12()
+                    .read12()
                     .text_color(p.text_2)
                     .hover(|s| s.underline())
                     .child(label)
@@ -423,7 +423,7 @@ impl Draw<'_, '_> {
                         .flex_wrap()
                         .items_start()
                         .gap(px(12.))
-                        .t12()
+                        .read12()
                         .child(label)
                         .child(
                             div()

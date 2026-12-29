@@ -6,7 +6,7 @@ use super::links::Link;
 use super::rows::{Key, Kind};
 use crate::format::count;
 use crate::previews::{View, words};
-use crate::theme::{ADVANCE, LINE};
+use crate::theme::{code_advance, code_line};
 use crate::widgets::{Type as _, floating};
 use gpui::{
     App, Bounds, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
@@ -143,18 +143,18 @@ impl Transcript {
             };
             let window_size = window.viewport_size();
             let width = (window_size.width - MARGIN * 2.).min(px(480.));
-            let room = ((width - px(10.)) / px(ADVANCE)) as usize;
+            let room = ((width - px(10.)) / px(code_advance())) as usize;
             let height = line.top().max(window_size.height - line.bottom()) - MARGIN - px(14.);
-            let rows = (height / px(LINE)) as usize;
+            let rows = (height / px(code_line())) as usize;
             let (label, columns, lines) = wrap(&address, room.max(1), rows.max(1));
             let all = size(
-                px(columns as f32 * ADVANCE + 10.),
-                px(lines as f32 * LINE + 10.),
+                px(columns as f32 * code_advance() + 10.),
+                px(lines as f32 * code_line() + 10.),
             );
             let at = peek.by.place(all, window_size);
             let content = div()
                 .debug_selector(|| format!("link {address}"))
-                .mono()
+                .code()
                 .max_w(width - px(10.))
                 .whitespace_nowrap()
                 .child(label);

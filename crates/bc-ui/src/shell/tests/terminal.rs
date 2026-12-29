@@ -5,7 +5,7 @@ use crate::keys::context::TERMINAL;
 use crate::panel::Tab;
 use crate::panel::terminal::{LAID, Terminal};
 use crate::panel::tests::Sample;
-use crate::theme::LINE;
+use crate::theme::code_line;
 use bc_proto::terminal::{
     self as proto, Colors, Cursor, Frame, Input, Key, Lines, MAX_LINES, Mods, Row, Run, Screen,
     Shape, Size,
@@ -239,7 +239,7 @@ impl Fixture {
 /// The middle of that cell.
 fn cell(app: &Fixture, cx: &mut VisualTestContext, column: f32, row: f32) -> Point<Pixels> {
     let (origin, width) = app.terminal(cx).read_with(cx, |view, _| view.first_cell());
-    origin + point(width * (column + 0.5), px(LINE * (row + 0.5)))
+    origin + point(width * (column + 0.5), px(code_line() * (row + 0.5)))
 }
 
 /// Over the twelfth column of the fifth row, both from 0.
@@ -279,7 +279,7 @@ fn its_key_starts_a_shell_and_everything_typed_arrives_in_order(cx: &mut TestApp
             .terminal(cx)
             .read_with(cx, |view, _| view.first_cell().1);
         let columns = ((screen.size.width - px(24.)) / width) as u16;
-        let rows = ((screen.size.height - px(4.)) / px(LINE)) as u16;
+        let rows = ((screen.size.height - px(4.)) / px(code_line())) as u16;
         assert_eq!(
             host.serve(&app, cx),
             [
@@ -705,7 +705,7 @@ fn what_moves_up_stays_in_sight_before_the_daemon_says_it_again(cx: &mut TestApp
     let (app, mut host, cx) = running(cx, 200);
     // Half of what is in sight then is still on the screen.
     let half = u64::from(host.size.rows) / 2;
-    wheel(&app, LINE * half as f32, cx);
+    wheel(&app, code_line() * half as f32, cx);
     host.serve(&app, cx);
     let view = app.terminal(cx);
     let seen = |cx: &VisualTestContext| {
@@ -736,20 +736,20 @@ fn the_wheel_scrolls_unless_the_program_has_it(cx: &mut TestAppContext) {
     let (app, mut host, cx) = running(cx, 200);
     let end = app.sees(cx).0;
     let wheel = |by: f32, cx: &mut VisualTestContext| wheel(&app, by, cx);
-    wheel(LINE * 3., cx);
+    wheel(code_line() * 3., cx);
     assert_eq!(app.sees(cx).0, end - 3);
     // Parts of a line add up.
     for _ in 0..4 {
-        wheel(LINE / 4., cx);
+        wheel(code_line() / 4., cx);
     }
     assert_eq!(app.sees(cx).0, end - 4);
-    wheel(LINE * -100., cx);
+    wheel(code_line() * -100., cx);
     assert_eq!(app.sees(cx).0, end);
     host.serve(&app, cx);
     host.alternate = true;
     host.serve(&app, cx);
-    wheel(LINE * 3., cx);
-    wheel(LINE * -2., cx);
+    wheel(code_line() * 3., cx);
+    wheel(code_line() * -2., cx);
     key(cx, "shift-pageup");
     let turned = |up, lines| {
         proto::Call::Input(Input::Wheel {
@@ -768,19 +768,19 @@ fn the_wheel_scrolls_unless_the_program_has_it(cx: &mut TestAppContext) {
         host.alternate = alternate;
         host.serve(&app, cx);
         for by in [3., 3., -6., -1., -1.] {
-            wheel(LINE * by, cx);
+            wheel(code_line() * by, cx);
         }
         assert_eq!(
             host.serve(&app, cx),
             [turned(true, 1), turned(true, 1), turned(false, 2)]
         );
-        wheel(-LINE, cx);
+        wheel(-code_line(), cx);
         assert_eq!(host.serve(&app, cx), [turned(false, 1)]);
     }
     // What was before is not the program's.
     key(cx, "shift-pageup");
     let above = app.sees(cx).0;
-    wheel(LINE * 6., cx);
+    wheel(code_line() * 6., cx);
     assert_eq!(app.sees(cx).0, above - 6);
     let asked = host.serve(&app, cx);
     assert!(

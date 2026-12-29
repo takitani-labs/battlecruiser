@@ -1,7 +1,7 @@
 use super::document::Shape;
 use super::rows::{Key, Kind, Row};
 use super::{Opened, Transcript, TranscriptEvent};
-use crate::theme::LINE;
+use crate::theme::code_line;
 use bc_proto::{Content, Format};
 use gpui::{Bounds, ClipboardItem, Context, ListOffset, Pixels, Window, px};
 
@@ -266,12 +266,12 @@ impl Transcript {
         if !opening {
             return Some((first, px(8.) - y));
         }
-        let distance = px(LINE * extra as f32) - y;
-        let skip = (distance / px(LINE)) as usize;
+        let distance = px(code_line() * extra as f32) - y;
+        let skip = (distance / px(code_line())) as usize;
         let offset = if skip == 0 {
             distance + px(8.)
         } else {
-            distance - px(LINE * skip as f32)
+            distance - px(code_line() * skip as f32)
         };
         Some((first + skip, offset))
     }

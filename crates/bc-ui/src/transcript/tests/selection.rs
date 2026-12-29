@@ -299,10 +299,10 @@ fn horizontal_scroll_reaches_the_end_and_clamps_after_resize_and_replacement(
         ..Default::default()
     });
     let offset = |cx: &VisualTestContext| f.view.read_with(cx, |v, _| v.horizontal[&key]);
-    assert_eq!(offset(cx), px(243. * 7.2 - 428.));
+    assert_eq!(offset(cx), px(243. * crate::theme::code_advance() - 428.));
     cx.simulate_resize(size(px(900.), px(400.)));
     cx.run_until_parked();
-    assert_eq!(offset(cx), px(243. * 7.2 - 720.));
+    assert_eq!(offset(cx), px(243. * crate::theme::code_advance() - 720.));
     t.page.items[0].parts[0] = part(Format::Output, "ok");
     f.reset(t, cx);
     f.body(0, "ok", cx);

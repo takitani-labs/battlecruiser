@@ -110,7 +110,7 @@ impl Card {
 
     fn mono(&self, block: Block, text: &str, cx: &Context<Pane>) -> Div {
         self.text(block, text, cx)
-            .mono()
+            .code()
             .bg(cx.palette().display)
             .rounded(px(CONTROL))
             .px(px(12.))
@@ -127,7 +127,7 @@ impl Card {
             .text_color(cx.palette().text_2);
         (!reason.is_empty()).then(|| {
             let reason = div().debug_selector(|| "reason".into());
-            reason.pb(px(8.)).child(text)
+            reason.read14().pb(px(8.)).child(text)
         })
     }
 
@@ -138,7 +138,7 @@ impl Card {
             .gap(px(12.))
             .mb(px(4.))
             .when(!title.is_empty(), |d| {
-                d.child(self.text(Block::Title, title, cx).t16())
+                d.child(self.text(Block::Title, title, cx).read(16., 24.).bold())
             })
             .when(self.count > 1, |d| {
                 d.child(
@@ -195,6 +195,7 @@ impl Card {
                 )))
             });
         let header = div()
+            .read14()
             .child(title)
             .child(
                 self.text(Block::Body, &q.text, cx)
@@ -231,7 +232,7 @@ impl Card {
                 .when(!option.text.is_empty(), |d| {
                     d.child(
                         self.text(Block::Description(i), &option.text, cx)
-                            .t13()
+                            .read13()
                             .text_color(p.text_2),
                     )
                 })
@@ -396,7 +397,7 @@ impl Pane {
             .min_h_0()
             .bg(p.panel)
             .rounded(px(CARD))
-            .t14()
+            .read14()
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 if let Some(card) = this.card_mut()
                     && card.selection.take().is_some()

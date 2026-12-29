@@ -211,7 +211,7 @@ fn the_wheel_takes_a_selection_along(cx: &mut TestAppContext) {
     let end = app.sees(cx).0;
     drag(&app, cx, (0., 5.), (0., 4.));
     let position = cell(&app, cx, 0., 4.);
-    let delta = ScrollDelta::Pixels(point(px(0.), px(LINE * 50.)));
+    let delta = ScrollDelta::Pixels(point(px(0.), px(code_line() * 50.)));
     cx.simulate_event(ScrollWheelEvent {
         position,
         delta,
