@@ -188,3 +188,58 @@ fn strangers_are_counted_until_they_go() {
     here.clear();
     assert!(lock(&all).is_empty());
 }
+
+#[tokio::test]
+async fn share_target_route_serves_pair_without_cookie_and_app_when_paired() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (hub, mut heard) = mpsc::channel(4);
+    let door = Door::new(
+        hub,
+        "b1".into(),
+        address,
+        "localhost".into(),
+        acceptor(),
+        false,
+    );
+    let cookie = format!(
+        "Cookie: {}=good-token\r\nConnection: close\r\n\r\n",
+        door.cookie()
+    );
+    let hub = async {
+        // First request: paired cookie -> Known
+        let first = heard.recv().await.unwrap().input;
+        let Input::Phone(AtDoor::Who(_, answer)) = first else {
+            panic!()
+        };
+        let _ = answer.send(Some(Known {
+            phone: bc_proto::PhoneId(1),
+            secret: hash("secret"),
+        }));
+    };
+    let phone = async {
+        let unpaired = said(
+            address,
+            "GET /share?url=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F1",
+            "\r\n",
+        )
+        .await;
+        assert!(unpaired.starts_with("HTTP/1.1 401"), "{unpaired}");
+        assert!(unpaired.contains("pair.js"));
+
+        let paired = said(
+            address,
+            "GET /share?url=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F1",
+            &cookie,
+        )
+        .await;
+        assert!(paired.starts_with("HTTP/1.1 200"), "{paired}");
+        assert!(paired.contains("app.js"));
+        assert!(paired.contains("id=\"share\""));
+    };
+    let mut guests = JoinSet::new();
+    tokio::select! {
+        () = door.open(&listener, &mut guests) => {}
+        ((), ()) = async { tokio::join!(phone, hub) } => {}
+    }
+}

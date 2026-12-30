@@ -409,6 +409,7 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
         Section::Worktrees,
         Section::Translation,
         Section::Agents,
+        Section::Links,
         Section::Shortcuts,
     ];
     for &want in &expected {

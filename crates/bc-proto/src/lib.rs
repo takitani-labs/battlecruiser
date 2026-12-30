@@ -7,6 +7,7 @@ mod call;
 mod dictation;
 mod feature;
 pub mod home;
+mod link;
 mod model;
 mod output;
 mod phone;
@@ -23,6 +24,7 @@ pub use album::*;
 pub use call::*;
 pub use dictation::*;
 pub use feature::*;
+pub use link::*;
 pub use model::*;
 pub use output::*;
 pub use phone::*;
@@ -38,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 38;
+pub const PROTO: u32 = 40;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -134,6 +136,15 @@ pub enum ServerMsg {
 
     Albums(Albums),
     Unsent(Unsent),
+
+    /// Saved inbox link added or updated.
+    Link(SavedLink),
+    /// Saved inbox link permanently removed.
+    LinkGone(LinkId),
+    /// Updated count of unarchived links in the inbox.
+    LinksInbox(u64),
+    /// Updated status of bookmark synchronization. Windows only.
+    LinkSync(LinkSyncStatus),
 }
 
 /// One line of the socket, newline included.

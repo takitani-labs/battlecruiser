@@ -5,6 +5,7 @@ mod calls;
 mod features;
 mod handover;
 mod items;
+mod links;
 mod messages;
 mod outputs;
 pub mod past;
@@ -68,6 +69,18 @@ pub enum Input {
     Phone(phones::AtDoor),
     PushDead(PhoneId, Address),
     Releases(Vec<Release>),
+    LinkEnriched {
+        id: LinkId,
+        enriched: Option<crate::links::enrich::Enriched>,
+        content_saved: bool,
+        force_triage: bool,
+    },
+    LinkTriaged {
+        id: LinkId,
+        outcome: Option<crate::links::triage::TriageOutcome>,
+    },
+    LinksSynced(Result<Vec<crate::links::sync::ImportedLink>, CallError>),
+    LinkSyncTick,
     Printed(Client, Printed),
     SoundLevel(Token, u8),
     /// The answer to `Out::Read`.
@@ -188,6 +201,23 @@ pub enum Out {
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
     Releases(bool),
+    WriteLinkFile(SavedLink),
+    RemoveLinkFile(LinkId),
+    AttachLink(Token, SavedLink),
+    EnrichLink {
+        link: SavedLink,
+        save_content: bool,
+        force_triage: bool,
+    },
+    TriageLink(crate::links::triage::TriageJob),
+    SyncProjectMirror {
+        project_name: String,
+        project_path: String,
+        links: Vec<SavedLink>,
+    },
+    SyncLinks(LinkSyncConfig),
+    LinkSyncTimer(Option<u32>),
+    StopLinkSync,
     Push(push::Delivery),
     Known(
         oneshot::Sender<Option<phones::Known>>,
@@ -256,6 +286,7 @@ pub struct Core {
     reading: HashMap<ItemId, String>,
     door: phones::Door,
     releases: Vec<Release>,
+    link_sync_status: LinkSyncStatus,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -317,6 +348,12 @@ impl Core {
         if !off.contains(&Feature::Releases) {
             out.push(Out::Releases(true));
         }
+        if !off.contains(&Feature::Links) {
+            let sync = db::link_sync(&db)?;
+            if sync.interval_minutes > 0 {
+                out.push(Out::LinkSyncTimer(Some(sync.interval_minutes)));
+            }
+        }
         let mut core = Self {
             db,
             build,
@@ -348,6 +385,7 @@ impl Core {
             reading: HashMap::new(),
             door,
             releases: vec![],
+            link_sync_status: LinkSyncStatus::default(),
         };
         core.restore(kept)?;
         core.keep_what_is_left(None)?;
@@ -491,6 +529,23 @@ impl Core {
                     self.releases = list;
                     self.send(self.windows(), ServerMsg::Releases(self.releases.clone()));
                 }
+            }
+            Input::LinkEnriched {
+                id,
+                enriched,
+                content_saved,
+                force_triage,
+            } if !self.stopping => {
+                self.link_enriched(id, enriched, content_saved, force_triage)?;
+            }
+            Input::LinkTriaged { id, outcome } if !self.stopping => {
+                self.link_triaged(id, outcome)?;
+            }
+            Input::LinksSynced(result) if !self.stopping => {
+                self.links_synced(result)?;
+            }
+            Input::LinkSyncTick if !self.stopping => {
+                self.start_link_sync()?;
             }
             Input::PushDead(phone, address) => self.push_dead(phone, &address)?,
             Input::Past(session, news) => self.news(session, news)?,

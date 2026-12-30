@@ -3,7 +3,8 @@
 use crate::sign_in::last_line;
 use bc_engine::{Env, find_program};
 use bc_proto::{
-    CallError, DEFAULT_OLLAMA_MODEL, ErrorCode, Reply, Translation, Translator, tab_marks, tags,
+    CallError, DEFAULT_OLLAMA_MODEL, ErrorCode, Reply, Translation, Translator, link_marks,
+    tab_marks, tags,
 };
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::Bytes;
@@ -331,6 +332,9 @@ impl Protected {
             spans.push((range, TokenKind::Slash));
         }
         for (range, _, _) in tab_marks(text) {
+            spans.push((range, TokenKind::Mark));
+        }
+        for (range, _, _) in link_marks(text) {
             spans.push((range, TokenKind::Mark));
         }
         for (range, _) in tags(text) {

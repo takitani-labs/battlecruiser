@@ -1,6 +1,7 @@
 mod albums;
 mod highlights;
 mod history;
+mod links;
 mod outputs;
 mod page;
 mod quick_replies;
@@ -14,6 +15,7 @@ use bc_engine::system::whole_text;
 use bc_proto::*;
 pub(crate) use highlights::*;
 pub(crate) use history::history;
+pub(crate) use links::*;
 pub(crate) use outputs::*;
 pub(crate) use page::{body, item, page, save_item};
 pub(crate) use quick_replies::*;
@@ -53,6 +55,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/mode.sql"),
     include_str!("db/opened_by.sql"),
     include_str!("db/agent_hint.sql"),
+    include_str!("db/links.sql"),
+    include_str!("db/links_triage.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 

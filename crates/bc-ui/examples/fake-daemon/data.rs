@@ -592,6 +592,7 @@ pub fn world(
         door: Door::new("off", 0, 0, 0),
         past: past::Past::default(),
         tabs: Default::default(),
+        links: Default::default(),
         voice: Default::default(),
         agent_hint: Default::default(),
         translation: Default::default(),

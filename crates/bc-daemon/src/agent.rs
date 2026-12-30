@@ -225,17 +225,33 @@ async fn tell(
             prompt,
         } => {
             let tabs = bc_proto::tab_marks(&prompt.text).next().is_some();
-            let blocking = tabs || !prompt.pictures.is_empty();
-            let home = tabs.then(|| home.to_owned());
+            let links = bc_proto::link_marks(&prompt.text).next().is_some();
+            let blocking = tabs || links || !prompt.pictures.is_empty();
+            let home = (tabs || links).then(|| home.to_owned());
             let pictures = pictures.clone();
             let send = move || {
                 let text = if let Some(home) = home {
-                    match crate::browser::expand(&home, prompt.text) {
-                        Ok(text) => text,
-                        Err(_) => {
-                            cx.events.push(Event::Unread(request));
-                            return (protocol, cx);
+                    let expanded = if tabs {
+                        match crate::browser::expand(&home, prompt.text) {
+                            Ok(text) => text,
+                            Err(_) => {
+                                cx.events.push(Event::Unread(request));
+                                return (protocol, cx);
+                            }
                         }
+                    } else {
+                        prompt.text
+                    };
+                    if links {
+                        match crate::links::files::expand(&home, expanded) {
+                            Ok(text) => text,
+                            Err(_) => {
+                                cx.events.push(Event::Unread(request));
+                                return (protocol, cx);
+                            }
+                        }
+                    } else {
+                        expanded
                     }
                 } else {
                     prompt.text

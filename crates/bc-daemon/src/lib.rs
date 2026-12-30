@@ -19,6 +19,7 @@ mod folders;
 mod handover;
 mod https;
 mod hub;
+mod links;
 mod output;
 #[cfg_attr(windows, path = "phone/windows.rs")]
 pub mod phone;
@@ -50,8 +51,9 @@ use system::{DirBuilderExt as _, OpenOptionsExt as _};
 /// For files that nobody needs once the daemon is gone.
 const SCRATCH: &str = "scratch";
 const DATABASE: &str = "state.db";
-const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents";
+const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents | links";
 const HELP: &str = "Run battlecruiserd agents to learn how to open threads and send messages.
+Run battlecruiserd links to add, list or sync links in the inbox.
 
   serve           Start the daemon
   stop            Stop the daemon
@@ -80,6 +82,7 @@ pub fn main_with(
             return Ok(());
         }
         [cmd, args @ ..] if cmd == "agents" => return agents::main(args),
+        [cmd, args @ ..] if cmd == "links" => return links::cli::main(args),
         _ => {}
     }
     let (dir, path) = paths()?;

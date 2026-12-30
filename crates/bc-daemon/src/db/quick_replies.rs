@@ -24,7 +24,7 @@ fn normalize_quick_reply(prompt: &Prompt) -> Option<(String, String)> {
     if display.starts_with('/')
         || display.chars().nth(60).is_some()
         || !display.chars().any(char::is_alphanumeric)
-        || ["[Image #", "[Tab #", "```"]
+        || ["[Image #", "[Tab #", "[Link #", "```"]
             .iter()
             .any(|part| display.contains(part))
     {

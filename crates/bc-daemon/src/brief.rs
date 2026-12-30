@@ -97,7 +97,7 @@ pub(crate) fn spawn(launch: &Launch) -> io::Result<(Child, Tree)> {
     system::spawn(&mut cmd)
 }
 
-async fn ask_once(
+pub(crate) async fn ask_once(
     launch: Launch,
     mut protocol: Box<dyn Protocol>,
     prompt: String,

@@ -37,6 +37,7 @@ mod busy;
 mod changes;
 mod data;
 mod documents;
+mod links;
 mod phones;
 mod pictures;
 mod sent;
@@ -90,6 +91,7 @@ struct World {
     door: phones::Door,
     past: data::past::Past,
     tabs: tabs::Tabs,
+    links: links::Links,
     voice: voice::Voice,
     agent_hint: AgentHint,
     translation: Translation,
@@ -185,6 +187,7 @@ fn main() -> std::io::Result<()> {
         number("--tabs").unwrap_or(24),
         number("--tabs-take").unwrap_or(0) as u64,
     );
+    world.links = links::Links::sample(now());
     world.past = data::past::Past::new(
         &world.accounts,
         number("--sessions").unwrap_or(40),
@@ -389,6 +392,7 @@ impl World {
                     in_worktrees: self.in_worktrees,
                     projects: self.projects.clone(),
                     threads: self.threads.values().cloned().collect(),
+                    links_inbox: self.links.inbox_count(),
                 }))
             }
             Call::Switch { feature, on, stop } => {
@@ -829,6 +833,70 @@ impl World {
             },
             Call::Tabs => Ok(self.tabs.reply()),
             Call::KeepTab { id } => self.tabs.keep(&id),
+            Call::Links => Ok(Reply::Links {
+                list: self.links.list.clone(),
+                status: self.links.status.clone(),
+            }),
+            Call::SaveLink {
+                url,
+                title,
+                note,
+                source,
+                project,
+            } => {
+                let saved = self.links.save(url, title, note, source, project, now());
+                self.tell(ServerMsg::Link(saved.clone()), None);
+                self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
+                Ok(Reply::Link(saved))
+            }
+            Call::UpdateLink {
+                id,
+                note,
+                archived,
+                project,
+                clear_project,
+                noise,
+            } => match self
+                .links
+                .update(id, note, archived, project, clear_project, noise)
+            {
+                Ok(saved) => {
+                    self.tell(ServerMsg::Link(saved.clone()), None);
+                    self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
+                    Ok(Reply::Link(saved))
+                }
+                Err(err) => Err(err),
+            },
+            Call::DeleteLink { id } => match self.links.delete(id) {
+                Ok(()) => {
+                    self.tell(ServerMsg::LinkGone(id), None);
+                    self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
+                    Ok(Reply::Done)
+                }
+                Err(err) => Err(err),
+            },
+            Call::AttachLink { id, thread } => self.links.attach(id, thread),
+            Call::LinkSyncSettings => Ok(Reply::LinkSyncSettings {
+                config: self.links.config.clone(),
+                status: self.links.status.clone(),
+            }),
+            Call::ConfigureLinkSync(config) => {
+                self.links.config = config;
+                Ok(Reply::Done)
+            }
+            Call::SyncLinks => {
+                let saved = self.links.sync_sample(now());
+                self.tell(ServerMsg::Link(saved), None);
+                self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
+                self.tell(ServerMsg::LinkSync(self.links.status.clone()), None);
+                Ok(Reply::Done)
+            }
+            Call::TriageLink { id } => {
+                for saved in self.links.triage(id) {
+                    self.tell(ServerMsg::Link(saved), None);
+                }
+                Ok(Reply::Done)
+            }
             Call::Find { path, beside, .. } => {
                 if self.tabs.file(&path).is_some() {
                     Ok(Reply::Found {

@@ -297,6 +297,54 @@ pub enum Call {
     /// `Tab`: read this page or its selection and keep a copy.
     KeepTab { id: String },
 
+    /// `Links`: all saved inbox links and current sync status.
+    Links,
+    /// `Link`: save a link (or update an existing canonical URL) and enrich it in the background.
+    SaveLink {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default)]
+        source: LinkSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<ProjectId>,
+    },
+    /// `Link`: edit a saved link's note, archive state, project assignment or noise flag.
+    UpdateLink {
+        id: LinkId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archived: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<ProjectId>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        clear_project: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        noise: Option<bool>,
+    },
+    /// `Done`: permanently delete a saved link from the inbox.
+    DeleteLink { id: LinkId },
+    /// `LinkMark`: write/refresh the saved link's markdown copy and return its `[Link #N ...]` mark.
+    AttachLink {
+        id: LinkId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<ThreadId>,
+    },
+    /// `LinkSyncSettings`: read bookmark sync settings and status. Not for a phone.
+    LinkSyncSettings,
+    /// `Done`: save bookmark sync settings. Not for a phone.
+    ConfigureLinkSync(LinkSyncConfig),
+    /// `Done`: trigger a bookmark sync now. Not for a phone.
+    SyncLinks,
+    /// `Done`: re-fetch content (if enabled) and run the configured triage agent for one link or all untriaged inbox links. Not for a phone.
+    TriageLink {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<LinkId>,
+    },
+
     /// `Done` once the microphone of this computer is on. `Busy` while somebody else has it, and `NotFound` when there is
     /// nothing that writes. Not for a phone.
     Listen,
@@ -410,6 +458,18 @@ pub enum Reply {
     },
     /// The mark to put in the message for the copy on disk.
     Tab(String),
+    /// Saved links in the inbox (newest first) and bookmark sync status.
+    Links {
+        list: Vec<SavedLink>,
+        status: LinkSyncStatus,
+    },
+    Link(SavedLink),
+    /// The `[Link #N ...]` mark to insert into a composer.
+    LinkMark(String),
+    LinkSyncSettings {
+        config: LinkSyncConfig,
+        status: LinkSyncStatus,
+    },
     /// `text` is never blank. `translated` is there when the person wants what they say translated. With `Err`, which
     /// says why, `text` is still what they said.
     Heard {
@@ -501,6 +561,9 @@ pub struct Shell {
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,
     pub threads: Vec<Thread>,
+    /// Number of unarchived links in the inbox, for the sidebar badge.
+    #[serde(default)]
+    pub links_inbox: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

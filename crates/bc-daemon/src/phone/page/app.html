@@ -21,10 +21,20 @@
 <section id="list">
 	<header>
 		<input id="filter" type="search" placeholder="Filter threads" autocomplete="off">
+		<button id="inbox" hidden>Inbox</button>
 		<button id="install" hidden>Install</button>
 		<button id="bell" aria-label="Notifications are off" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"></path><line id="bellOff" x1="3" y1="3" x2="21" y2="21"></line></svg></button>
 	</header>
 	<main><div id="threads"></div><p id="rest"></p></main>
+</section>
+<section id="links" hidden>
+	<header><button id="linksBack" aria-label="Back to the threads">&lsaquo;</button><div><h1>Inbox</h1><small id="linksCount"></small></div><button id="linkAdd" class="primary">+ Add</button></header>
+	<main>
+		<input id="linkFilter" type="search" placeholder="Filter links" autocomplete="off">
+		<p id="linksWhy" class="fault" role="alert"></p>
+		<div id="linksList"></div>
+		<p id="linksEmpty" class="savedEmpty"></p>
+	</main>
 </section>
 <section id="thread" hidden>
 	<header><button id="back" aria-label="Back to the threads">&lsaquo;</button><div><h1 id="title"></h1><small id="about"></small></div></header>
@@ -51,3 +61,13 @@
 	<button id="notifyDone" class="primary">Done</button>
 </dialog>
 <dialog id="large"></dialog>
+<dialog id="share">
+	<h2>Save link</h2>
+	<form id="shareForm">
+		<input id="shareUrl" type="url" placeholder="Paste link URL" required autocomplete="off">
+		<select id="shareProject" aria-label="Project"></select>
+		<textarea id="shareNote" rows="3" placeholder="Optional note (project or idea)"></textarea>
+		<p id="shareWhy" class="fault" role="alert"></p>
+		<div class="actions"><button id="shareCancel" type="button">Cancel</button><button id="shareSave" class="primary">Save</button></div>
+	</form>
+</dialog>

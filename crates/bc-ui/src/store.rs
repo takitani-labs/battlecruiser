@@ -7,9 +7,9 @@ use crate::output::Output;
 use crate::transcript::SignIn;
 use bc_proto::{
     Access, Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
-    ErrorCode, Feature, Follow, Item, ItemId, Millis, Page, PhoneCall, Phones, Place, Project,
-    ProjectId, Recent, Release, Reply, ServerMsg, Shell, Status, Subagent, Subagents, Thread,
-    ThreadId, Transcript, TranslationFlags, Version, encode,
+    ErrorCode, Feature, Follow, Item, ItemId, LinkSyncStatus, Millis, Page, PhoneCall, Phones,
+    Place, Project, ProjectId, Recent, Release, Reply, SavedLink, ServerMsg, Shell, Status,
+    Subagent, Subagents, Thread, ThreadId, Transcript, TranslationFlags, Version, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Receiver, Sender, bounded};
@@ -45,6 +45,9 @@ pub struct Store {
     recent: Option<Vec<Recent>>,
     /// Without a connection nobody is here.
     phones: Option<Phones>,
+    links_inbox: u64,
+    links: Option<Vec<SavedLink>>,
+    link_sync: LinkSyncStatus,
     open: HashMap<ThreadId, WeakEntity<Conversation>>,
     outputs: HashMap<Follow, WeakEntity<Output>>,
 
@@ -92,6 +95,7 @@ pub(crate) enum StoreEvent {
     Programs,
     Recent,
     Phones,
+    Links,
     SoundLevel(u8),
     Draft(Place, Box<DraftNews>),
     Removal {
@@ -206,6 +210,9 @@ impl Store {
             search: None,
             in_worktrees: false,
             phones: None,
+            links_inbox: 0,
+            links: None,
+            link_sync: LinkSyncStatus::default(),
             open: HashMap::new(),
             outputs: HashMap::new(),
             build: String::new(),
@@ -286,6 +293,35 @@ impl Store {
 
     pub fn has(&self, feature: Feature) -> bool {
         self.known && !self.off.contains(&feature)
+    }
+
+    pub fn links_inbox(&self) -> u64 {
+        if self.has(Feature::Links) {
+            self.links_inbox
+        } else {
+            0
+        }
+    }
+
+    pub fn links(&self) -> Option<&[SavedLink]> {
+        self.links.as_deref()
+    }
+
+    pub fn link_sync(&self) -> &LinkSyncStatus {
+        &self.link_sync
+    }
+
+    pub fn set_links(
+        &mut self,
+        list: Vec<SavedLink>,
+        status: LinkSyncStatus,
+        cx: &mut Context<Self>,
+    ) {
+        self.links_inbox = list.iter().filter(|l| !l.archived).count() as u64;
+        self.links = Some(list);
+        self.link_sync = status;
+        cx.emit(StoreEvent::Links);
+        cx.notify();
     }
 
     pub fn releases(&self) -> &[Release] {
@@ -778,6 +814,38 @@ impl Store {
                 self.with_open(news.thread, cx, |open, cx| open.albums(news, cx));
                 None
             }
+            ServerMsg::Link(saved) => {
+                if let Some(list) = &mut self.links {
+                    if let Some(slot) = list.iter_mut().find(|l| l.id == saved.id) {
+                        *slot = saved;
+                    } else {
+                        list.insert(0, saved);
+                    }
+                    list.sort_by(|a, b| {
+                        a.archived
+                            .cmp(&b.archived)
+                            .then_with(|| b.updated_at.cmp(&a.updated_at))
+                            .then_with(|| b.id.cmp(&a.id))
+                    });
+                    self.links_inbox = list.iter().filter(|l| !l.archived).count() as u64;
+                }
+                Some(StoreEvent::Links)
+            }
+            ServerMsg::LinkGone(id) => {
+                if let Some(list) = &mut self.links {
+                    list.retain(|l| l.id != id);
+                    self.links_inbox = list.iter().filter(|l| !l.archived).count() as u64;
+                }
+                Some(StoreEvent::Links)
+            }
+            ServerMsg::LinksInbox(count) => {
+                self.links_inbox = count;
+                Some(StoreEvent::Links)
+            }
+            ServerMsg::LinkSync(status) => {
+                self.link_sync = status;
+                Some(StoreEvent::Links)
+            }
             ServerMsg::Reply { id, result } => {
                 match (self.waiting.remove(&id)?, result) {
                     (Waiting::Watch, Ok(Reply::Shell(shell))) => {
@@ -862,6 +930,7 @@ impl Store {
         self.accounts = accounts;
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
         self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();
+        self.links_inbox = shell.links_inbox;
         self.known = true;
     }
 

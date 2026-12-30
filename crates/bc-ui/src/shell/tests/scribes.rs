@@ -132,7 +132,7 @@ fn the_composer_opens_it_when_nothing_writes(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("section Dictation").is_none());
     key(cx, "ctrl-, ctrl-, ctrl-, ctrl-,");
     focused(cx, context::TRANSLATION);
-    key(cx, "ctrl-, ctrl-,");
+    key(cx, "ctrl-, ctrl-, ctrl-,");
     focused(cx, context::SHORTCUTS);
     key(cx, "ctrl-,");
     focused(cx, context::ACCOUNTS);

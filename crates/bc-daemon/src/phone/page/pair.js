@@ -21,7 +21,8 @@ form.onsubmit = (event) => {
 	pair();
 };
 
-// Whoever comes from another page, such as a camera app, is not known here yet: that visit does not show who it is.
+// Whoever comes from another page, such as a camera app or Android Share, is not known here yet: that visit does not show who it is.
+if (location.pathname === "/share" && location.search) sessionStorage.share = location.search;
 const [code] = /\w{4}-\w{4}$/.exec(location.hash) ?? [];
 history.replaceState(null, "", "/");
 const known = localStorage.getItem("secret") && (await fetch("/").catch(() => null));

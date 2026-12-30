@@ -3,7 +3,7 @@
 
 import { begin, card } from "./ask.js";
 import { diff, fill, h, markdown } from "./dom.js";
-import { bytes, callTime, clock, count, counted } from "./format.js";
+import { age, bytes, callTime, clock, count, counted } from "./format.js";
 import { connect } from "./link.js";
 import { append, apply, fold, label, matches, names, order, prepend, reopen } from "./model.js";
 import { notifications } from "./notify.js";
@@ -33,6 +33,10 @@ let trouble = "";
 let off = [];
 let replies = [];
 let replySequence = 0;
+let inboxCount = 0;
+let savedLinks = [];
+let showingLinks = false;
+let linksLoaded = false;
 const dismissed = new Map();
 
 const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws")}/talk`), () => ({ proto: +proto, build, secret: localStorage.getItem("secret") }), {
@@ -45,11 +49,18 @@ const link = connect(() => new WebSocket(`${location.origin.replace(/^http/, "ws
 		if (!all) return;
 		connected = true;
 		off = all.off;
+		inboxCount = all.links_inbox ?? 0;
 		speech.off(off);
 		speech.resume();
 		for (const [name, map] of Object.entries(shell)) {
 			map.clear();
 			for (const one of all[name]) map.set(one.id, one);
+		}
+		if ($.share.open) fillShareProjects();
+		flushSharedLinks();
+		if (showingLinks) {
+			if (off.includes("links")) go(0);
+			else loadLinks();
 		}
 		quickReplies();
 		notify.sync();
@@ -87,11 +98,12 @@ const speech = voice(
 const go = (id) => {
 	$.large.close();
 	$.notify.close();
+	$.share.close();
 	if (id) {
-		if (id === here) return;
+		if (id === here && !showingLinks) return;
 		came = true;
 		history.pushState(null, "", `#${id}`);
-	} else if (here) history.replaceState(null, "", "/");
+	} else if (here || showingLinks) history.replaceState(null, "", "/");
 	route();
 };
 const notify = notifications($, link.call, {
@@ -120,9 +132,21 @@ const PUSH = {
 		speech.off(off);
 		if (off.includes("next_prompt")) for (const thread of shell.threads.values()) delete thread.suggestion;
 		if (off.includes("quick_replies")) replies = [];
+		if (off.includes("links") && showingLinks) go(0);
 		if (reload) quickReplies();
 	},
 	quick_replies_changed: quickReplies,
+	links_inbox(n) {
+		inboxCount = n;
+	},
+	link(item) {
+		const i = savedLinks.findIndex((x) => x.id === item.id);
+		if (i >= 0) savedLinks[i] = item;
+		else savedLinks.unshift(item);
+	},
+	link_gone(id) {
+		savedLinks = savedLinks.filter((x) => x.id !== id);
+	},
 	// While a thread is opened, its answer already has what comes before it.
 	change: (it) => !opening && it.thread === here && apply(held.get(here), it),
 	append: (it) => !opening && it.thread === here && (append(held.get(here), it) || follow(here)),
@@ -156,15 +180,17 @@ async function quickReplies() {
 }
 
 function route() {
-	const thread = +location.hash.slice(1) || 0;
-	if (thread === here) return;
+	const linksOpen = location.hash === "#links" && !off.includes("links");
+	const thread = linksOpen ? 0 : +location.hash.slice(1) || 0;
+	if (thread === here && linksOpen === showingLinks) return;
 	if (here) {
 		link.call({ close: { thread: here } });
 		speech.leave(here);
 	}
 	here = thread;
+	showingLinks = linksOpen;
 	replies = [];
-	[$.list.hidden, $.thread.hidden] = [here, !here];
+	[$.list.hidden, $.thread.hidden, $.links.hidden] = [Boolean(here || showingLinks), !here, !showingLinks];
 	[following, trouble] = [true, ""];
 	fill($.rows, []);
 	if (here) {
@@ -172,6 +198,7 @@ function route() {
 		quickReplies();
 		notify.clear(here);
 	}
+	if (showingLinks) loadLinks();
 	draw();
 }
 let came = false;
@@ -193,8 +220,10 @@ function draw() {
 	clearTimeout(tick);
 	frame = 0;
 	$.offline.hidden = connected;
+	$.inbox.hidden = off.includes("links");
+	$.inbox.textContent = inboxCount ? `Inbox (${inboxCount})` : "Inbox";
 	const now = Date.now();
-	const says = here ? drawThread(now) : drawList(now);
+	const says = here ? drawThread(now) : showingLinks ? drawLinks(now) : drawList(now);
 	const counts = /\ds\b/.test(says);
 	// Without a connection it comes back by itself, after a while.
 	if (counts && connected) link.check(30_000);
@@ -561,6 +590,189 @@ $.install.onclick = () => {
 };
 const policy = window.trustedTypes?.createPolicy("worker", { createScriptURL: () => "/sw.js" });
 navigator.serviceWorker?.register(policy?.createScriptURL("") ?? "/sw.js")?.catch(() => {});
+
+const URL_RE = new RegExp("https?:" + "//[^\\s<>\"'\\x60]+", "i");
+function readQueue() {
+	try {
+		return JSON.parse(localStorage.getItem("bc_link_queue") || "[]");
+	} catch {
+		return [];
+	}
+}
+function writeQueue(items) {
+	if (items.length) localStorage.setItem("bc_link_queue", JSON.stringify(items));
+	else localStorage.removeItem("bc_link_queue");
+}
+async function flushSharedLinks() {
+	const queue = readQueue();
+	if (!queue.length || !connected) return;
+	const rest = [];
+	for (const item of queue) {
+		const ans = await link.call({ save_link: item });
+		if (!ans) rest.push(item);
+	}
+	writeQueue(rest);
+}
+function fillShareProjects() {
+	const kept = $.shareProject.value;
+	const list = [...shell.projects.values()].sort((a, b) => a.name.localeCompare(b.name));
+	$.shareProject.replaceChildren(
+		h("option", { value: "" }, "Inbox (no project)"),
+		...list.map((p) => h("option", { value: String(p.id) }, p.name)),
+	);
+	if (kept && list.some((p) => String(p.id) === kept)) $.shareProject.value = kept;
+}
+function openShare(payload = {}) {
+	const raw = payload.url || payload.text || "";
+	const found = raw.match(URL_RE)?.[0]?.replace(/[.,;:!?)\]]+$/, "") || "";
+	const extra = (payload.text || "").replace(found, "").trim();
+	$.shareUrl.value = found || (payload.url || "").trim();
+	$.shareNote.value = payload.note ?? extra;
+	$.shareForm.dataset.title = (payload.title || "").trim();
+	$.shareProject.value = "";
+	fillShareProjects();
+	$.shareWhy.textContent = "";
+	if (!$.share.open) $.share.showModal();
+	($.shareUrl.value ? $.shareNote : $.shareUrl).focus();
+}
+function checkIncomingShare() {
+	const query = location.pathname === "/share" ? location.search : sessionStorage.share;
+	if (!query) return;
+	delete sessionStorage.share;
+	if (location.pathname === "/share") history.replaceState(null, "", "/");
+	const params = new URLSearchParams(query);
+	openShare({
+		url: params.get("url") || "",
+		title: params.get("title") || "",
+		text: params.get("text") || "",
+	});
+}
+$.shareCancel.onclick = () => $.share.close();
+$.shareForm.onsubmit = async (event) => {
+	event.preventDefault();
+	const url = $.shareUrl.value.trim();
+	if (!url) return;
+	const proj = +$.shareProject.value || undefined;
+	const item = {
+		url,
+		title: $.shareForm.dataset.title || undefined,
+		note: $.shareNote.value.trim() || undefined,
+		source: "phone",
+		project: proj,
+	};
+	$.shareSave.disabled = true;
+	$.shareWhy.textContent = "";
+	const ans = connected ? await link.call({ save_link: item }) : null;
+	$.shareSave.disabled = false;
+	if (ans?.Ok) {
+		$.share.close();
+		return;
+	}
+	if (ans?.Err) {
+		$.shareWhy.textContent = ans.Err.message;
+		return;
+	}
+	const queue = readQueue();
+	queue.push(item);
+	writeQueue(queue);
+	$.share.close();
+};
+const webUrl = (raw) => {
+	try {
+		const u = new URL(raw);
+		return u.protocol === "http:" || u.protocol === "https:" ? u : null;
+	} catch {
+		return null;
+	}
+};
+async function loadLinks() {
+	$.linksWhy.textContent = "";
+	const ans = await link.call("links");
+	if (ans?.Ok?.links) {
+		savedLinks = ans.Ok.links.list;
+		linksLoaded = true;
+		later();
+	} else if (ans?.Err) {
+		$.linksWhy.textContent = ans.Err.message;
+	}
+}
+function drawLinks(now) {
+	const active = savedLinks.filter((x) => !x.archived);
+	const query = fold($.linkFilter.value.trim());
+	const shownLinks = query
+		? active.filter((x) => matches(query, fold(`${x.title} ${x.author} ${x.summary || ""} ${x.body} ${x.note} ${project(x.project)} ${x.url}`)))
+		: active;
+	$.linkFilter.hidden = !active.length && !query;
+	$.linksCount.textContent = query
+		? `${count(shownLinks.length)} of ${count(active.length)}`
+		: active.length ? counted(active.length, "link") : linksLoaded ? "Inbox empty" : "Loading";
+	fill($.linksList, shownLinks.map((x) => ({
+		key: x.id,
+		url: x.url,
+		title: x.title,
+		author: x.author,
+		body: x.body,
+		note: x.note,
+		summary: x.summary || "",
+		projectName: x.project ? project(x.project) : "",
+		noise: !!x.noise,
+		saved: !!x.content_saved,
+		source: x.source,
+		used: x.used_in?.length || 0,
+		when: x.created_at ? age(now - x.created_at) : "",
+	})), (item) => {
+		const parsed = webUrl(item.url);
+		const host = parsed ? parsed.host.replace(/^www\./, "") : "";
+		const shortUrl = parsed ? `${host}${parsed.pathname === "/" ? "" : parsed.pathname}` : item.url;
+		const label = item.title || item.author || shortUrl;
+		const src = item.source === "bookmarks" ? "X" : item.source === "phone" ? "Phone" : "Manual";
+		const meta = [src, host, item.when].filter(Boolean).join(" \u00b7 ");
+		const excerpt = item.body && item.body !== label ? item.body.slice(0, 220) : "";
+		const archive = async () => {
+			const ans = await link.call({ update_link: { id: item.key, archived: true } });
+			if (ans?.Err) $.linksWhy.textContent = ans.Err.message;
+			else if (!ans) $.linksWhy.textContent = "Not connected.";
+			else $.linksWhy.textContent = "";
+		};
+		const titleEl = parsed
+			? h("a.savedTitle", { href: parsed.href, target: "_blank", rel: "noreferrer" }, label)
+			: h("strong.savedTitle", label);
+		const urlEl = parsed
+			? h("a.savedUrl", { href: parsed.href, target: "_blank", rel: "noreferrer" }, shortUrl)
+			: h("span.savedUrl", shortUrl);
+		const tags = [
+			item.projectName && h("span.savedTag", item.projectName),
+			item.saved && h("span.savedTag", "HTML+MD"),
+			item.noise && h("span.savedTag.savedNoise", "Noise"),
+		].filter(Boolean);
+		return h("div.saved",
+			h("div.savedHead", h("span", meta), item.used && h("span", counted(item.used, "thread"))),
+			tags.length && h("div.savedTags", tags),
+			titleEl,
+			item.summary && h("div.savedSum", item.summary),
+			item.note && h("div.savedNote", item.note),
+			excerpt && h("p", excerpt),
+			h("div.savedFoot", urlEl, h("button", { onclick: archive }, "Archive")),
+		);
+	});
+	$.linksEmpty.textContent = shownLinks.length ? "" : query ? "No link matches." : linksLoaded ? "No links in the inbox yet.\nShare from X or tap + Add." : "";
+	return "";
+}
+$.share.onclick = (e) => {
+	if (e.target !== $.share) return;
+	const r = $.share.getBoundingClientRect();
+	if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $.share.close();
+};
+$.inbox.onclick = () => {
+	if (showingLinks) return;
+	came = true;
+	history.pushState(null, "", "#links");
+	route();
+};
+$.linksBack.onclick = $.back.onclick;
+$.linkAdd.onclick = () => openShare();
+$.linkFilter.oninput = () => draw();
+checkIncomingShare();
 fit();
 route();
 draw();

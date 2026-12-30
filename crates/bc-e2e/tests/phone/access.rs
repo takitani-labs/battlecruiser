@@ -553,6 +553,40 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (Call::Translation, false),
         (Call::TranslateWith(Translation::default()), false),
+        (Call::Links, true),
+        (
+            Call::SaveLink {
+                url: "https://x.com/user/status/1".into(),
+                title: None,
+                note: None,
+                source: LinkSource::Phone,
+                project: None,
+            },
+            true,
+        ),
+        (
+            Call::UpdateLink {
+                id: LinkId(999),
+                note: None,
+                archived: Some(true),
+                project: None,
+                clear_project: false,
+                noise: None,
+            },
+            true,
+        ),
+        (Call::DeleteLink { id: LinkId(999) }, true),
+        (
+            Call::AttachLink {
+                id: LinkId(999),
+                thread: None,
+            },
+            true,
+        ),
+        (Call::LinkSyncSettings, false),
+        (Call::ConfigureLinkSync(LinkSyncConfig::default()), false),
+        (Call::SyncLinks, false),
+        (Call::TriageLink { id: None }, false),
         (Call::Away { since: None }, false),
         (
             Call::Push {

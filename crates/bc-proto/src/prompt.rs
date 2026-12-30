@@ -64,11 +64,19 @@ impl Prompt {
         false
     }
 
-    /// The person's words and the titles of tabs, without picture tags.
+    /// The person's words and the titles of tabs and links, without picture tags.
     pub fn words(&self) -> String {
+        let mut marks: Vec<(Range<usize>, &str)> = tab_marks(&self.text)
+            .map(|(range, _, title)| (range, title))
+            .chain(link_marks(&self.text).map(|(range, _, title)| (range, title)))
+            .collect();
+        marks.sort_by_key(|(range, _)| range.start);
         let mut words = String::new();
         let mut at = 0;
-        for (range, _, title) in tab_marks(&self.text) {
+        for (range, title) in marks {
+            if range.start < at {
+                continue;
+            }
             words.push_str(&self.text[at..range.start]);
             words.push_str(title);
             at = range.end;
@@ -79,6 +87,7 @@ impl Prompt {
 }
 
 const TAB: &str = "[Tab #";
+const LINK: &str = "[Link #";
 
 /// A host without credentials or port. Some of Chrome's addresses have none.
 pub fn host(address: &str) -> Option<&str> {
@@ -124,8 +133,33 @@ pub fn tab_mark(number: u64, title: &str, address: &str, selection: bool) -> Str
 
 /// The byte range, number and displayed title of each mark.
 pub fn tab_marks(text: &str) -> impl Iterator<Item = (Range<usize>, u64, &str)> {
-    text.match_indices(TAB).filter_map(|(start, _)| {
-        let rest = &text[start + TAB.len()..];
+    named_marks(text, TAB)
+}
+
+/// A mark for a saved link in the inbox.
+pub fn link_mark(number: u64, title: &str, address: &str) -> String {
+    let title = tab_title(title, address)
+        .replace('[', "(")
+        .replace(']', ")");
+    let mut chars = title.chars();
+    let mut short: String = chars.by_ref().take(40).collect();
+    if chars.next().is_some() {
+        short.push('…');
+    }
+    format!("{LINK}{number} {short}]")
+}
+
+/// The byte range, number and displayed title of each `[Link #N ...]` mark.
+pub fn link_marks(text: &str) -> impl Iterator<Item = (Range<usize>, u64, &str)> {
+    named_marks(text, LINK)
+}
+
+fn named_marks<'a>(
+    text: &'a str,
+    prefix: &'static str,
+) -> impl Iterator<Item = (Range<usize>, u64, &'a str)> {
+    text.match_indices(prefix).filter_map(move |(start, _)| {
+        let rest = &text[start + prefix.len()..];
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
         let number = rest[..digits].parse().ok()?;
         let rest = rest[digits..].strip_prefix(' ')?;
