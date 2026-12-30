@@ -3,9 +3,10 @@ use crate::format::{clock, counted};
 use crate::names::logo;
 use crate::picker::{Choice, ChoiceAction, DefaultsBar, Picker, PickerEvent, Symbol};
 use crate::store::Store;
+use crate::transcript::SignIn;
 use bc_proto::{
-    Account, AccountId, Call, Config, DefaultChoice, Failure, Mode, ModeChoice, Model, Outcome,
-    Place, Reply, State,
+    Account, AccountId, Call, Config, Content, DefaultChoice, Failure, Mode, ModeChoice, Model,
+    Outcome, PendingState, Place, Reply, State, ThreadId,
 };
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
 use std::time::Duration;
@@ -752,7 +753,8 @@ impl Pane {
             .map(|text| (config.clone(), turn.map(|t| t.id), text));
         // Let the person read the warning and send again if the replacement drops their mode.
         let send = send && (!had_mode || config.mode.is_some());
-        let failed = match turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome) {
+        let outcome = turn.and_then(|t| t.end.as_ref()).map(|end| &end.outcome);
+        let failed = match outcome {
             Some(Outcome::Failed(Failure::Limit { .. })) => true,
             // A sign-in can fail before the agent has the message.
             Some(Outcome::Failed(Failure::SignedOut { .. })) => told,
@@ -765,6 +767,13 @@ impl Pane {
                 Some(Knows::History) => told,
                 _ => false,
             };
+        let take_unsent = !told
+            && matches!(
+                outcome,
+                Some(Outcome::Failed(
+                    Failure::SignedOut { .. } | Failure::NoSession | Failure::Limit { .. }
+                ))
+            );
         let local = self.local.entry(place).or_default();
         let Place::Thread(thread) = place else {
             local.fallback = fallback;
@@ -778,7 +787,9 @@ impl Pane {
         if row.config == config {
             return;
         }
-        let resume = row.config.account != config.account && goes_on;
+        let changed = row.config.account != config.account;
+        let resume = changed && goes_on;
+        let take_unsent = changed && take_unsent;
         let revision = local.draft.revision;
         let account = config.account;
         local.configuring = true;
@@ -793,6 +804,8 @@ impl Pane {
                         local.fallback = fallback;
                         if resume {
                             this.offer_to_continue(place, window, cx);
+                        } else if take_unsent {
+                            this.offer_unsent(thread, window, cx);
                         }
                         if send
                             && this.place() == Some(place)
@@ -820,8 +833,15 @@ impl Pane {
     /// The agent has the message that began the last turn.
     fn told(&self, cx: &App) -> bool {
         self.conversation(cx).is_some_and(|t| {
-            let turn = t.page.turns.last().map(|t| t.id.0);
-            t.page.items.last().map(|i| i.id.0) > turn
+            let Some(turn) = t.page.turns.last() else {
+                return false;
+            };
+            t.page
+                .items
+                .iter()
+                .rev()
+                .take_while(|i| i.id.0 > turn.id.0)
+                .any(|i| !matches!(i.content, Content::Notice(_)))
         })
     }
 
@@ -833,24 +853,95 @@ impl Pane {
         }
     }
 
+    /// Unless the person wrote something else.
+    fn offer_unsent(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
+        let place = Place::Thread(thread);
+        let draft = &self.local.entry(place).or_default().draft;
+        if !(draft.loaded && draft.is_empty() && !draft.locked()) {
+            return;
+        }
+        let unread: Vec<_> = self
+            .conversation(cx)
+            .filter(|_| self.showing == Some(Showing::Thread(thread)))
+            .into_iter()
+            .flat_map(|t| &t.live.pending)
+            .filter(|p| p.state == PendingState::NotSent)
+            .map(|p| (p.request, p.prompt.clone()))
+            .collect();
+        self.take_back(thread, unread, window, cx);
+    }
+
+    pub(super) fn drop_failed_sign_ins(&mut self, cx: &App) {
+        let store = self.store.read(cx);
+        self.signing_in.retain(|id, _| {
+            store
+                .account(*id)
+                .is_some_and(|a| matches!(store.sign_in(a), SignIn::Waiting | SignIn::Done(_)))
+        });
+    }
+
     pub(super) fn signed_in(
         &mut self,
         account: AccountId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let turn = self.conversation(cx).and_then(|t| t.page.turns.last());
-        let waits = turn.is_some_and(|turn| {
-            let outcome = turn.end.as_ref().map(|end| &end.outcome);
-            turn.account == Some(account)
-                && matches!(outcome, Some(Outcome::Failed(Failure::SignedOut { .. })))
-        });
-        if let Some(place) = self.place()
-            && waits
-            && self.told(cx)
-            && self.config(cx).is_some_and(|c| c.account == account)
+        if let Some(threads) = self.signing_in.remove(&account) {
+            for thread in threads {
+                self.after_sign_in.insert(thread, account);
+            }
+        }
+        if let Some(Showing::Thread(thread)) = self.showing
+            && self
+                .store
+                .read(cx)
+                .thread(thread)
+                .is_some_and(|row| row.config.account == account)
         {
+            self.after_sign_in.insert(thread, account);
+        }
+        self.recover_signed_in(window, cx);
+    }
+
+    pub(super) fn recover_signed_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Showing::Thread(thread)) = self.showing else {
+            return;
+        };
+        let Some(&account) = self.after_sign_in.get(&thread) else {
+            return;
+        };
+        let place = Place::Thread(thread);
+        if self.conversation(cx).is_none()
+            || !self
+                .local
+                .get(&place)
+                .is_some_and(|local| local.draft.loaded)
+        {
+            return;
+        }
+        self.after_sign_in.remove(&thread);
+        let store = self.store.read(cx);
+        let waits = self
+            .conversation(cx)
+            .and_then(|t| t.page.turns.last())
+            .is_some_and(|turn| {
+                let Some(end) = &turn.end else {
+                    return false;
+                };
+                let signed = store
+                    .account(account)
+                    .is_some_and(|a| matches!(store.sign_in(a), SignIn::Done(at) if at >= end.at));
+                signed
+                    && turn.account == Some(account)
+                    && matches!(end.outcome, Outcome::Failed(Failure::SignedOut { .. }))
+            });
+        if !waits || !self.config(cx).is_some_and(|c| c.account == account) {
+            return;
+        }
+        if self.told(cx) {
             self.offer_to_continue(place, window, cx);
+        } else {
+            self.offer_unsent(thread, window, cx);
         }
     }
 }

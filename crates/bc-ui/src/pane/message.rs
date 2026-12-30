@@ -506,6 +506,9 @@ impl Pane {
                 self.restore_field(window, cx);
             }
             self.refresh(window, cx);
+            if matches!(news, DraftNews::Loaded(_)) {
+                self.recover_signed_in(window, cx);
+            }
         }
         if !here || self.debounce.is_none() {
             self.sync_draft(place, cx);

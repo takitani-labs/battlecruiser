@@ -75,6 +75,30 @@ fn switches_wait_for_exit_and_only_session_events_change_ownership() {
 }
 
 #[test]
+fn a_signed_out_turn_retires_the_agent_and_keeps_the_session() {
+    let mut c = started();
+    c.ev(Event::Session("session".into()));
+    c.ev(Event::TurnStarted { by_agent: false });
+    c.ev(Event::Read(req(1)));
+    c.ok(send(2, A));
+    let out = c.ev(Event::TurnEnded(Outcome::Failed(Failure::SignedOut {
+        command: "kimi login".into(),
+    })));
+    assert_eq!(commands(&out), [&Control::Retire { interrupt: false }]);
+    assert_eq!(
+        c.outcome(),
+        Outcome::Failed(Failure::SignedOut {
+            command: "kimi login".into(),
+        })
+    );
+    assert_eq!(c.current().live.pending.len(), 1);
+    assert_eq!(c.current().live.pending[0].state, PendingState::NotSent);
+    c.exit();
+    let out = c.call_as(1, send(3, A));
+    assert_eq!(launches(&out)[0].resume.as_deref(), Some("session"));
+}
+
+#[test]
 fn a_start_says_the_first_model_of_the_account() {
     let model = |id: &str| Model {
         id: id.into(),

@@ -1084,6 +1084,155 @@ fn signing_in_from_the_card_leaves_the_thread_ready_to_go_on(cx: &mut TestAppCon
     assert!(matches!(sent, Some(Call::Send { prompt, .. }) if prompt.text == "Continue."));
 }
 
+fn signed_out_unsent(
+    at: bc_proto::Millis,
+    request: bc_proto::RequestId,
+    text: &str,
+) -> bc_proto::Transcript {
+    let mut t = running(Live {
+        pending: vec![bc_proto::Pending {
+            request,
+            prompt: text.into(),
+            state: bc_proto::PendingState::NotSent,
+        }],
+        ..Default::default()
+    });
+    t.page.items.push(bc_proto::Item {
+        id: bc_proto::ItemId(5),
+        turn: Some(t.page.turns[0].id),
+        at,
+        ended: None,
+        status: bc_proto::Status::Done,
+        content: bc_proto::Content::Notice(bc_proto::Notice::Said {
+            warning: true,
+            text: "Kimi has no custom effort, so it runs on its own.".into(),
+        }),
+        parts: vec![],
+    });
+    t.page.turns[0].end = Some(End {
+        at,
+        outcome: Outcome::Failed(Failure::SignedOut {
+            command: "kimi login".into(),
+        }),
+    });
+    t
+}
+
+#[gpui::test]
+fn signing_in_after_an_unsent_message_brings_it_back_to_the_composer(cx: &mut TestAppContext) {
+    let request = bc_proto::RequestId::from_u128(11);
+    let mut ui = Ui::open(cx, signed_out_unsent(now(), request, "check this link"));
+    press(&mut ui, "sign-in");
+    let (sign_in, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::SignIn {
+            account: AccountId(1)
+        }
+    );
+    ui.reply(sign_in, Ok(Reply::Done));
+    let (back, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::TakeBack {
+            thread: ONE,
+            request
+        }
+    );
+    ui.live(Live::default());
+    ui.reply(back, Ok(Reply::Done));
+    assert_eq!(ui.text(), "check this link");
+    assert!(ui.focused());
+    ui.keys("enter");
+    let mut calls = vec![ui.next().1];
+    while matches!(calls.last(), Some(Call::SaveDraft { .. })) {
+        calls.push(ui.next().1);
+    }
+    let sent = calls.pop();
+    assert!(matches!(sent, Some(Call::Send { prompt, .. }) if prompt.text == "check this link"));
+}
+
+#[gpui::test]
+fn signing_in_keeps_a_draft_written_while_waiting(cx: &mut TestAppContext) {
+    let request = bc_proto::RequestId::from_u128(12);
+    let mut ui = Ui::open(cx, signed_out_unsent(now(), request, "first attempt"));
+    press(&mut ui, "sign-in");
+    let (sign_in, _) = ui.next();
+    ui.keys("other");
+    ui.reply(sign_in, Ok(Reply::Done));
+    assert_eq!(ui.text(), "other");
+    assert!(ui.calls.is_empty());
+}
+
+#[gpui::test]
+fn signing_in_recovers_the_unsent_message_after_returning_to_the_thread(cx: &mut TestAppContext) {
+    for draft_first in [false, true] {
+        let request = bc_proto::RequestId::from_u128(13);
+        let t = signed_out_unsent(now(), request, "wait for login");
+        let mut ui = Ui::open(cx, t.clone());
+        press(&mut ui, "sign-in");
+        let (sign_in, _) = ui.next();
+
+        ui.show(NEW);
+        ui.draft("");
+        ui.reply(sign_in, Ok(Reply::Done));
+        assert_eq!(ui.text(), "");
+
+        ui.show(Showing::Thread(ONE));
+        if draft_first {
+            let (open, call) = ui.next();
+            assert!(matches!(call, Call::Open { .. }), "{call:?}");
+            ui.draft("");
+            ui.reply(open, Ok(Reply::Opened(t)));
+        } else {
+            ui.opened(t);
+            ui.draft("");
+        }
+        let (back, call) = ui.next();
+        assert_eq!(
+            call,
+            Call::TakeBack {
+                thread: ONE,
+                request
+            }
+        );
+        ui.live(Live::default());
+        ui.reply(back, Ok(Reply::Done));
+        assert_eq!(ui.text(), "wait for login");
+    }
+}
+
+#[gpui::test]
+fn switching_account_after_an_unsent_signed_out_message_brings_it_back(cx: &mut TestAppContext) {
+    let request = bc_proto::RequestId::from_u128(14);
+    let mut ui = Ui::open(cx, signed_out_unsent(now(), request, "try another"));
+    ui.keys("ctrl-shift-a down enter");
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::Configure {
+            thread: ONE,
+            config: config(2)
+        }
+    );
+    ui.push(ServerMsg::Thread(Thread {
+        config: config(2),
+        ..thread(ONE)
+    }));
+    ui.reply(id, Ok(Reply::Done));
+    let (back, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::TakeBack {
+            thread: ONE,
+            request
+        }
+    );
+    ui.live(Live::default());
+    ui.reply(back, Ok(Reply::Done));
+    assert_eq!(ui.text(), "try another");
+}
+
 #[gpui::test]
 fn a_new_thread_centers_a_larger_composer_and_opens_pickers_below_it(cx: &mut TestAppContext) {
     let mut ui = Ui::new(cx, shell());
