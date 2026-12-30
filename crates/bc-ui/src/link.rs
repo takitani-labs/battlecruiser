@@ -1,5 +1,4 @@
-//! The connection to the daemon. It starts one when none runs, lets ours take over from one of another build, and
-//! reconnects for as long as the window lives.
+//! Reconnect for as long as the window lives. Only local windows can start or replace a daemon.
 
 use crate::builds::daemon_beside;
 use crate::system::{self, Stream, quiet};
@@ -15,10 +14,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+pub mod ssh;
+
 /// A page of a long thread is the longest thing the daemon sends, far below this.
 const MAX_LINE: u64 = 256 * 1024 * 1024;
 /// How long a daemon that was started may take before the person is told.
 const PATIENCE: Duration = Duration::from_secs(5);
+const REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
 const SLOWEST_RETRY: Duration = Duration::from_secs(2);
 /// Whether it can be there to start the daemon.
 const SYSTEMD: bool = cfg!(target_os = "linux");
@@ -31,6 +34,23 @@ pub struct Daemon {
     pub program: Option<(PathBuf, String)>,
     /// Whether a person says yes before it upgrades the data of an older build.
     pub asks: bool,
+    pub remote: Option<Remote>,
+}
+
+pub enum Remote {
+    Forwarded,
+    #[cfg(unix)]
+    Ssh(ssh::Tunnel),
+}
+
+pub fn valid_remote_socket(path: &str) -> bool {
+    path.starts_with('/') && valid_forward_path(path.as_bytes())
+}
+
+fn valid_forward_path(path: &[u8]) -> bool {
+    !path
+        .iter()
+        .any(|b| matches!(b, b'\0' | b'\r' | b'\n' | b':' | b'%' | b'$' | b'\\'))
 }
 
 impl Daemon {
@@ -42,7 +62,56 @@ impl Daemon {
             socket: home::socket(home_dir),
             program: build.ok().map(|build| (exe, build)),
             asks: !is_apart(),
+            remote: None,
         }
+    }
+
+    pub fn forwarded(socket: PathBuf) -> Self {
+        Self {
+            socket,
+            program: None,
+            asks: false,
+            remote: Some(Remote::Forwarded),
+        }
+    }
+
+    pub fn remote_label(&self) -> Option<String> {
+        match self.remote.as_ref()? {
+            Remote::Forwarded => Some(self.socket.display().to_string()),
+            #[cfg(unix)]
+            Remote::Ssh(tunnel) => Some(tunnel.host.clone()),
+        }
+    }
+
+    async fn greet(&mut self, hello: &ClientMsg) -> io::Result<(ServerMsg, BufReader<Stream>)> {
+        if self.remote.is_none() {
+            return say(&self.socket, hello, PATIENCE).await;
+        }
+        #[cfg(unix)]
+        if let Some(Remote::Ssh(tunnel)) = &mut self.remote {
+            tunnel.ensure().await?;
+            let start = Instant::now();
+            loop {
+                let error = match say(&self.socket, hello, REMOTE_TIMEOUT).await {
+                    Ok(answer) => return Ok(answer),
+                    Err(error) => error,
+                };
+                if error.kind() == ErrorKind::TimedOut || !matches!(tunnel.status(), Ok(None)) {
+                    return Err(tunnel.failed(error).await);
+                }
+                // OpenSSH creates the socket just before it starts listening.
+                if matches!(
+                    error.kind(),
+                    ErrorKind::ConnectionRefused | ErrorKind::NotFound
+                ) && start.elapsed() < Duration::from_millis(500)
+                {
+                    smol::Timer::after(ssh::POLL).await;
+                    continue;
+                }
+                return Err(tunnel.with_stderr(error));
+            }
+        }
+        say(&self.socket, hello, REMOTE_TIMEOUT).await
     }
 
     /// It takes the place of the one that runs, with all that this one has. Returns when that is over, however it went.
@@ -52,7 +121,7 @@ impl Daemon {
         {
             let program = program.to_owned();
             if let Ok((ServerMsg::Stopping, mut stream)) =
-                say(&self.socket, &ClientMsg::HandOver { program }).await
+                say(&self.socket, &ClientMsg::HandOver { program }, PATIENCE).await
             {
                 let _ = stream.read_to_end(&mut Vec::new()).await;
             }
@@ -68,7 +137,7 @@ impl Daemon {
         !cfg!(windows)
             && self.program.as_ref().is_some_and(absolute)
             && matches!(
-                say(&self.socket, &nobody).await,
+                say(&self.socket, &nobody, PATIENCE).await,
                 Ok((ServerMsg::Refused { .. }, _))
             )
     }
@@ -142,31 +211,53 @@ pub enum Down {
     },
     /// The daemon is newer than this window. It belongs to newer windows, so this one leaves it alone and stops trying.
     OldWindow,
+    /// Only the person at the other computer can replace its daemon.
+    RemoteVersion { daemon: u32 },
 }
 
 /// Ends when nobody receives `events` any more. What a terminal shows goes to `terminal`, where nothing holds it up.
 pub(crate) async fn run(
-    daemon: Daemon,
+    mut daemon: Daemon,
     events: Sender<Event>,
     terminal: Sender<Event>,
     restart: Receiver<()>,
 ) {
+    let remote = daemon.remote.is_some();
+    if remote {
+        daemon.program = None;
+    }
     // Two windows of different builds would replace each other's daemon forever, so each does it once at most.
-    let mut may_replace = true;
+    let mut may_replace = !remote;
     // Ours takes over from an older one, and what runs goes on. If it can't, it can't the next time either.
     let mut tried = false;
     // Somebody said yes to what the next daemon does with the data.
     let mut agreed = false;
     let mut wait = Wait::new();
+    let hello = ClientMsg::Hello {
+        proto: PROTO,
+        build: daemon
+            .program
+            .as_ref()
+            .map_or_else(String::new, |(_, build)| build.clone()),
+    };
     while !events.is_closed() {
-        let build = daemon.program.as_ref().map_or("", |(_, build)| build);
-        let hello = ClientMsg::Hello {
-            proto: PROTO,
-            build: build.into(),
-        };
-        let down = match say(&daemon.socket, &hello).await {
+        let down = match daemon.greet(&hello).await {
+            Ok((
+                ref msg @ (ServerMsg::Refused { proto, .. } | ServerMsg::Welcome { proto, .. }),
+                _,
+            )) if remote && (proto != PROTO || matches!(msg, ServerMsg::Refused { .. })) => {
+                drop(daemon);
+                let _ = events
+                    .send(Event::Down(Down::RemoteVersion { daemon: proto }))
+                    .await;
+                events.closed().await;
+                return;
+            }
             Ok((ServerMsg::Welcome { build: theirs, .. }, stream)) => {
-                let other = daemon.program.is_some() && theirs != build;
+                let other = daemon
+                    .program
+                    .as_ref()
+                    .is_some_and(|(_, build)| &theirs != build);
                 if std::mem::take(&mut may_replace) && other {
                     let goes_on = !tried && daemon.can_take_over().await;
                     // It works with this window too, so what speaks against another one only puts that off.
@@ -483,13 +574,13 @@ async fn is_idle(socket: &Path) -> bool {
         proto: 0,
         build: String::new(),
     };
-    let answer = say(socket, &hello).await;
+    let answer = say(socket, &hello, PATIENCE).await;
     matches!(answer, Ok((ServerMsg::Refused { running: 0, .. }, _)))
 }
 
 /// Returns once the daemon is gone.
 async fn stop(socket: &Path, if_idle: bool) -> io::Result<Stopped> {
-    match say(socket, &ClientMsg::Stop { if_idle }).await? {
+    match say(socket, &ClientMsg::Stop { if_idle }, PATIENCE).await? {
         (ServerMsg::Stopping, mut stream) => {
             // Its end is what we wait for, however the connection breaks.
             let _ = stream.read_to_end(&mut Vec::new()).await;
@@ -503,17 +594,23 @@ async fn stop(socket: &Path, if_idle: bool) -> io::Result<Stopped> {
 }
 
 /// Connects, says one thing and reads the answer.
-async fn say(socket: &Path, msg: &ClientMsg) -> io::Result<(ServerMsg, BufReader<Stream>)> {
-    let mut stream = BufReader::new(system::connect(socket).await?);
-    stream.get_mut().write_all(&encode(msg)).await?;
-    let mut line = Vec::new();
+async fn say(
+    socket: &Path,
+    msg: &ClientMsg,
+    timeout: Duration,
+) -> io::Result<(ServerMsg, BufReader<Stream>)> {
+    let greeting = async {
+        let mut stream = BufReader::new(system::connect(socket).await?);
+        stream.get_mut().write_all(&encode(msg)).await?;
+        let answer = next(&mut stream, &mut Vec::new()).await?;
+        Ok((answer, stream))
+    };
     let silent = async {
-        smol::Timer::after(PATIENCE).await;
+        smol::Timer::after(timeout).await;
         let why = "The daemon runs, but it does not answer.";
         Err(io::Error::new(ErrorKind::TimedOut, why))
     };
-    let answer = future::or(next(&mut stream, &mut line), silent).await?;
-    Ok((answer, stream))
+    future::or(greeting, silent).await
 }
 
 async fn next(stream: &mut BufReader<Stream>, line: &mut Vec<u8>) -> io::Result<ServerMsg> {

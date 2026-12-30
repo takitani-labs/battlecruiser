@@ -64,7 +64,7 @@ pub(super) enum Dialog {
     Releases(super::releases::Notice),
     Pictures(Box<super::pictures::Viewer>),
     Version {
-        /// `None` for a daemon that this window is too old for.
+        remote: Option<u32>,
         running: Option<u32>,
         /// Of the data that would be upgraded.
         backup: Option<PathBuf>,
@@ -139,15 +139,17 @@ impl Shell {
     }
 
     pub(super) fn check_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let version = |running, backup| Dialog::Version {
+        let version = |remote, running, backup| Dialog::Version {
+            remote,
             running,
             backup,
             restarting: false,
         };
         let version = match self.store.read(cx).link() {
-            Link::Down(Down::OldWindow) => Some(version(None, None)),
+            Link::Down(Down::RemoteVersion { daemon }) => Some(version(Some(*daemon), None, None)),
+            Link::Down(Down::OldWindow) => Some(version(None, None, None)),
             Link::Down(Down::OtherVersion { running, backup }) => {
-                Some(version(Some(*running), backup.clone()))
+                Some(version(None, Some(*running), backup.clone()))
             }
             _ => None,
         };
@@ -519,14 +521,24 @@ impl Shell {
                 scroll, conflicts, ..
             } => (888., self.key_sheet(scroll, conflicts, window, cx)),
             Dialog::Version {
+                remote,
                 running,
                 backup,
                 restarting,
             } => {
-                let (title, mut message) = version(*running, backup.as_deref());
-                if let (None, Step::Failed(why)) = (running, &self.reload.at) {
-                    message = why.clone();
-                }
+                let (title, message) = match remote {
+                    Some(daemon) => (
+                        "The remote daemon uses a different protocol",
+                        remote_version(*daemon),
+                    ),
+                    None => {
+                        let (title, mut message) = version(*running, backup.as_deref());
+                        if let (None, Step::Failed(why)) = (running, &self.reload.at) {
+                            message = why.clone();
+                        }
+                        (title, message)
+                    }
+                };
                 let (restart, restarts) = match backup {
                     Some(_) => ("Upgrade", "Upgrading"),
                     None => ("Restart daemon", "Restarting daemon"),
@@ -544,7 +556,7 @@ impl Shell {
                                 .on_click(cx.listener(|s, _, _, cx| s.restart(cx)))
                         })
                     })
-                    .when(running.is_none(), |d| {
+                    .when(remote.is_none() && running.is_none(), |d| {
                         d.child(if matches!(self.reload.at, Step::Rest | Step::Failed(_)) {
                             button("reload", "Reload", Look::Secondary, cx)
                                 .debug_selector(|| "reload".into())
@@ -568,7 +580,12 @@ impl Shell {
                         .flex_col()
                         .gap(px(12.))
                         .child(div().t16().child(title))
-                        .child(div().t14().child(message))
+                        .child(
+                            div()
+                                .t14()
+                                .debug_selector(|| message.clone())
+                                .child(message),
+                        )
                         .children(
                             self.pane
                                 .read(cx)
@@ -732,6 +749,16 @@ pub(super) fn titled(symbol: &'static str, title: impl IntoElement, cx: &App) ->
         .child(icon(symbol, 20., cx.palette().text_2))
         .child(div().t16().child(title));
     div().p(px(8.)).child(line)
+}
+
+pub(super) fn remote_version(daemon: u32) -> String {
+    use bc_proto::PROTO;
+    let action = if daemon > PROTO {
+        "Update battlecruiser on this computer."
+    } else {
+        "Update battlecruiserd on the remote computer."
+    };
+    format!("This window uses protocol {PROTO}. The remote daemon uses protocol {daemon}. {action}")
 }
 
 pub(super) fn version(running: Option<u32>, backup: Option<&Path>) -> (&'static str, String) {

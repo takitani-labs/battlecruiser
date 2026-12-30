@@ -83,10 +83,11 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
     let socket = home.path("state/socket");
     let store = cx.new(|cx| {
         Store::new(
-            move || Daemon {
+            Daemon {
                 socket,
                 program: None,
                 asks: true,
+                remote: None,
             },
             cx,
         )

@@ -15,6 +15,7 @@ use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, W
 use smol::channel::{Receiver, Sender, bounded};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 mod pictures;
@@ -24,6 +25,7 @@ const BEAT: Duration = Duration::from_millis(8);
 
 pub struct Store {
     link: Link,
+    remote: Option<String>,
     /// The first snapshot is here. Losing the connection keeps what it said.
     known: bool,
     off: BTreeSet<Feature>,
@@ -163,7 +165,19 @@ fn chosen(a: &Account) -> Option<AccountId> {
 
 impl Store {
     /// Find the daemon (including reading its build) on the worker that connects to it.
-    pub fn new(daemon: impl FnOnce() -> Daemon + Send + 'static, cx: &mut Context<Self>) -> Self {
+    pub fn beside(exe: PathBuf, home: PathBuf, cx: &mut Context<Self>) -> Self {
+        Self::connect(None, move || Daemon::beside(&exe, &home), cx)
+    }
+
+    pub fn new(daemon: Daemon, cx: &mut Context<Self>) -> Self {
+        Self::connect(daemon.remote_label(), move || daemon, cx)
+    }
+
+    fn connect(
+        remote: Option<String>,
+        daemon: impl FnOnce() -> Daemon + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (events, incoming) = link::events();
         let (terminal, shown) = link::events();
         let (restart, told) = bounded(1);
@@ -188,12 +202,13 @@ impl Store {
                 cx.background_executor().timer(BEAT).await;
             }
         });
-        Self::with(restart, link, apply)
+        Self::with(remote, restart, link, apply)
     }
 
-    fn with(restart: Sender<()>, link: Task<()>, apply: Task<()>) -> Self {
+    fn with(remote: Option<String>, restart: Sender<()>, link: Task<()>, apply: Task<()>) -> Self {
         Self {
             link: Link::Connecting,
+            remote,
             known: false,
             off: BTreeSet::new(),
             translation: TranslationFlags::default(),
@@ -322,6 +337,14 @@ impl Store {
         self.link_sync = status;
         cx.emit(StoreEvent::Links);
         cx.notify();
+    }
+
+    pub fn is_remote(&self) -> bool {
+        self.remote.is_some()
+    }
+
+    pub fn remote_label(&self) -> Option<&str> {
+        self.remote.as_deref()
     }
 
     pub fn releases(&self) -> &[Release] {
@@ -1158,9 +1181,13 @@ impl Store {
     pub(crate) fn fake_connecting() -> (Self, smol::channel::Receiver<()>) {
         let (restart, requests) = bounded(1);
         (
-            Self::with(restart, Task::ready(()), Task::ready(())),
+            Self::with(None, restart, Task::ready(()), Task::ready(())),
             requests,
         )
+    }
+
+    pub(crate) fn fake_remote(&mut self, label: &str) {
+        self.remote = Some(label.into());
     }
 
     /// Connected to nobody. Returns what it sends, apart from what it asks at once. Answer with `reply`, push with `push`.

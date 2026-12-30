@@ -220,3 +220,74 @@ fn the_question_says_what_happens() {
         "Something runs in 2 threads. Restarting the daemon stops it. Conversations are kept.";
     assert_eq!(ask(2, None), stops);
 }
+
+#[gpui::test]
+fn a_narrow_window_shows_the_remote_connection_without_the_sidebar(cx: &mut TestAppContext) {
+    let (mut store, _) = Store::fake_connecting();
+    store.fake_remote("desk");
+    let store = cx.new(|_| store);
+    let (_, cx) = mount(cx, store);
+    cx.simulate_resize(gpui::size(px(800.), px(600.)));
+    cx.executor().advance_clock(Duration::from_millis(301));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("Connecting to desk").is_some());
+}
+
+#[gpui::test]
+fn a_remote_window_names_the_connection_and_cannot_reload(cx: &mut TestAppContext) {
+    let store = cx.new(|_| {
+        let (mut store, _) = Store::fake_connecting();
+        store.fake_remote("desk");
+        store
+    });
+    let (shell, cx) = mount(cx, store.clone());
+    cx.executor().advance_clock(Duration::from_millis(301));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("Connecting to desk").is_some());
+
+    let (send, sent) = smol::channel::unbounded();
+    store.update(cx, |s, cx| {
+        s.receive(vec![Event::Up { send }], cx);
+        let (id, call) = crate::store::next_call(&sent);
+        assert_eq!(call, Call::Watch);
+        s.reply(id, Ok(Reply::Shell(snapshot(0))), cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("Connected to desk").is_some());
+    key(cx, "ctrl-shift-r");
+    assert!(shell.read_with(cx, |s, _| matches!(s.reload.at, Step::Rest)));
+    store.update(cx, |s, cx| {
+        s.receive(vec![Event::Down(Down::Lost("closed".into()))], cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("Disconnected from desk").is_some());
+}
+
+#[gpui::test]
+fn a_remote_protocol_mismatch_only_offers_quit(cx: &mut TestAppContext) {
+    use bc_proto::PROTO;
+    let (mut store, restarts) = Store::fake_connecting();
+    store.fake_remote("desk");
+    let store = cx.new(|_| store);
+    let (_, cx) = mount(cx, store.clone());
+    for (daemon, instruction) in [
+        (PROTO - 1, "Update battlecruiserd on the remote computer."),
+        (PROTO + 1, "Update battlecruiser on this computer."),
+    ] {
+        let down = Event::Down(Down::RemoteVersion { daemon });
+        store.update(cx, |s, cx| s.receive(vec![down], cx));
+        cx.run_until_parked();
+        let message = format!(
+            "This window uses protocol {PROTO}. The remote daemon uses protocol {daemon}. {instruction}"
+        );
+        assert!(cx.debug_bounds(message.clone().leak()).is_some());
+        assert!(cx.debug_bounds("quit").is_some());
+        assert!(cx.debug_bounds("restart").is_none());
+        assert!(cx.debug_bounds("reload").is_none());
+        assert_eq!(
+            store.read_with(cx, |s, _| crate::shell::reload::is_there(s)),
+            Some(Err(message))
+        );
+        assert!(restarts.is_empty());
+    }
+}

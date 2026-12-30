@@ -26,8 +26,9 @@ fn plays_a_window(cx: &mut TestAppContext) {
         socket: socket.clone(),
         program: Some((DAEMON.into(), build)),
         asks: true,
+        remote: None,
     };
-    let store = cx.new(|cx| Store::new(move || daemon, cx));
+    let store = cx.new(|cx| Store::new(daemon, cx));
     let asked = until_known(&store, true, cx);
     match &*role {
         "stays" => loop {

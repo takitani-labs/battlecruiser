@@ -69,6 +69,9 @@ impl View {
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            system::own_folder(parent)?;
+        }
         // Another window can read it at any moment.
         let next = path.with_extension(std::process::id().to_string());
         fs::write(&next, serde_json::to_vec(self)?)?;
@@ -239,4 +242,19 @@ impl Shell {
             saved.view = view;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn writing_a_remote_view_creates_its_directory() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let path = home.path().join("remotes/desk.view");
+    let view = View {
+        no_sidebar: true,
+        ..View::default()
+    };
+    view.write(&path)?;
+    assert_eq!(View::read(&path), view);
+    assert!(!home.path().join("view").exists());
+    Ok(())
 }

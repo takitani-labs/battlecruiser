@@ -244,6 +244,11 @@ impl Pane {
             return self.finish_dictation(cx);
         }
         let Some(place) = self.place() else { return };
+        if self.store.read(cx).is_remote() {
+            self.local.entry(place).or_default().draft.error =
+                Some("Dictation uses the microphone on the remote computer.".into());
+            return cx.notify();
+        }
         if !self.store.read(cx).has(Feature::Dictation) {
             return;
         }
@@ -364,7 +369,8 @@ impl Pane {
     }
 
     pub(super) fn microphone(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        if !self.store.read(cx).has(Feature::Dictation) {
+        let store = self.store.read(cx);
+        if store.is_remote() || !store.has(Feature::Dictation) {
             return None;
         }
         let p = cx.palette();

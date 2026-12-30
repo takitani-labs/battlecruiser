@@ -89,6 +89,9 @@ impl Shell {
     }
 
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.store.read(cx).is_remote() {
+            return;
+        }
         if matches!(self.reload.at, Step::Rest | Step::Failed(_)) {
             self.reload.at = Step::Saving;
             self.pane.update(cx, |pane, cx| pane.save_all(window, cx));
@@ -183,6 +186,9 @@ fn open(exe: &Path) -> Result<(), String> {
 /// Whether the window before this one can go, or why it has to stay. `None` while nobody knows.
 pub(super) fn is_there(store: &Store) -> Option<Result<(), String>> {
     match store.link() {
+        Link::Down(Down::RemoteVersion { daemon }) => {
+            Some(Err(super::dialog::remote_version(*daemon)))
+        }
         _ if store.is_known() => Some(Ok(())),
         // It asks something, and the answer belongs to this one.
         Link::Down(Down::OtherVersion { .. }) => Some(Ok(())),

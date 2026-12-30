@@ -733,3 +733,48 @@ fn search_skips_the_numbers_in_a_code_file(cx: &mut TestAppContext) {
     assert!(app.read_to(cx).0 > 400);
     assert_eq!(cx.opened_url(), None);
 }
+
+#[gpui::test]
+fn remote_files_stay_in_the_reader_or_on_the_clipboard(cx: &mut TestAppContext) {
+    use bc_proto::FileKind::*;
+    let (app, cx) = setup(cx, snapshot(3));
+    app.store.update(cx, |store, _| {
+        store.fake_remote("desk");
+        assert!(store.has(Feature::HtmlInBrowser));
+    });
+    resize(cx, WIDE);
+    app.opened(ONE, answered("out/a.html"), cx);
+    app.click_answer(2, cx);
+    let id = app.asks_to_find("out/a.html", None);
+    app.found_file(id, "/work/out/a.html", Page, cx);
+    let id = app.asks_for_file("/work/out/a.html", None);
+    app.reply(id, file("/work/out/a.html", "<p>hello</p>"), cx);
+    assert_eq!(app.tab(cx), Some(Tab::File));
+
+    cx.dispatch_action(keys::OpenFile("report.html".into(), Wish::Open, None));
+    let id = app.asks_to_find("report.html", None);
+    app.found_file(id, "/work/report.html", Folder, cx);
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        "/work/report.html"
+    );
+
+    for (wish, kind, path) in [
+        (Wish::Open, Folder, "/work/src"),
+        (Wish::Open, Media, "/work/cover.jpg"),
+        (Wish::Open, Other, "/work/bin"),
+        (Wish::Folder, Text, "/work/source.rs"),
+        (Wish::Folder, Page, "/work/preview.html"),
+    ] {
+        cx.dispatch_action(keys::OpenFile("./link".into(), wish, None));
+        let id = app.asks_to_find("./link", None);
+        app.found_file(id, path, kind, cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), path);
+    }
+    cx.dispatch_action(keys::OpenFile("./link".into(), Wish::Source, None));
+    let id = app.asks_to_find("./link", None);
+    app.found_file(id, "/work/doc.html", Page, cx);
+    app.asks_for_file("/work/doc.html", None);
+    assert_eq!(cx.opened_url(), None);
+    assert!(!cx.read(|cx| cx.has_global::<crate::shell::panel::Revealed>()));
+}

@@ -926,7 +926,7 @@ impl Render for Shell {
                                     } else if self.pane.read(cx).showing().is_some() {
                                         d.child(self.pane.clone()).child(self.corner.clone())
                                     } else {
-                                        d.child(self.start(cx))
+                                        d.child(self.start(window, cx))
                                     }
                                 }),
                         )

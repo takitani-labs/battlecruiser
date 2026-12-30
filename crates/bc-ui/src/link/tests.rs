@@ -392,6 +392,7 @@ fn a_daemon_that_ends_after_each_greeting_is_asked_less_and_less() {
             socket,
             program: None,
             asks: true,
+            remote: None,
         },
         events.clone(),
         events,
@@ -465,6 +466,7 @@ fn after_a_busy_daemon_of_another_version(restart_it: bool) {
         socket,
         program: None,
         asks: true,
+        remote: None,
     };
     let link = run(daemon, events.clone(), events, restart);
     let mut said = Vec::new();
@@ -501,6 +503,7 @@ fn beside(socket: PathBuf, says: &str) -> Daemon {
         socket,
         program: Some((program(says), "ours".into())),
         asks: true,
+        remote: None,
     }
 }
 
@@ -606,4 +609,67 @@ fn nothing_is_started_for_data_that_nobody_agreed_to_upgrade() {
     let (_dir, socket, stopped) = older(PROTO, 0);
     assert_eq!(listen_to(beside(socket, "false"), 1, bounded(1).1), ["up"]);
     assert!(stopped.try_recv().is_err());
+}
+
+#[test]
+fn a_remote_window_only_greets_an_incompatible_daemon() {
+    for proto in [PROTO - 1, PROTO + 1] {
+        let (seen, messages) = std::sync::mpsc::channel();
+        let (_dir, socket) = newer_daemon(move |msg, stream| {
+            seen.send(msg).unwrap();
+            put(
+                &stream,
+                ServerMsg::Refused {
+                    proto,
+                    build: "remote".into(),
+                    running: 0,
+                },
+            );
+        });
+        let mut daemon = beside(socket, "true");
+        daemon.remote = Some(Remote::Forwarded);
+        let (events, heard) = events();
+        let (restart, requests) = bounded(1);
+        restart.try_send(()).unwrap();
+        let link = run(daemon, events.clone(), events, requests);
+        let check = async {
+            assert!(
+                matches!(heard.recv().await, Ok(Event::Down(Down::RemoteVersion { daemon })) if daemon == proto)
+            );
+            smol::Timer::after(Duration::from_millis(80)).await;
+            assert!(heard.is_empty());
+            assert_eq!(
+                messages.try_iter().collect::<Vec<_>>(),
+                [ClientMsg::Hello {
+                    proto: PROTO,
+                    build: String::new()
+                }]
+            );
+            heard.close();
+        };
+        smol::block_on(future::zip(link, check));
+    }
+}
+
+#[test]
+fn a_remote_window_never_starts_a_missing_daemon() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir()?;
+    let exe = dir.path().join("battlecruiserd");
+    std::fs::write(&exe, "#!/bin/sh\ntouch \"$BATTLECRUISER_HOME/started\"\n")?;
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700))?;
+    let mut daemon = Daemon::forwarded(dir.path().join("socket"));
+    daemon.program = Some((exe, "ours".into()));
+    let (events, heard) = events();
+    let link = run(daemon, events.clone(), events, bounded(1).1);
+    let check = async {
+        assert!(matches!(
+            heard.recv().await,
+            Ok(Event::Down(Down::Unreachable { log: None, .. }))
+        ));
+        heard.close();
+    };
+    smol::block_on(future::or(link, check));
+    assert!(!dir.path().join("started").exists());
+    Ok(())
 }

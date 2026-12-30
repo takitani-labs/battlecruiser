@@ -7,10 +7,11 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 
 fn store(home: &Home, cx: &mut TestAppContext) -> Entity<Store> {
     let socket = home.path("state/socket");
-    let daemon = move || Daemon {
+    let daemon = Daemon {
         socket,
         program: None,
         asks: true,
+        remote: None,
     };
     cx.new(|cx| Store::new(daemon, cx))
 }

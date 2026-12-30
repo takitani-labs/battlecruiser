@@ -264,7 +264,10 @@ impl Shell {
             if !store.is_known() {
                 d.when(
                     self.starting && !matches!(store.link(), crate::store::Link::Down(_)),
-                    |d| d.child(empty.child(waiting("Starting the daemon"))),
+                    |d| {
+                        let state = super::start::connection(store);
+                        d.child(empty.debug_selector(|| state.clone()).child(waiting(state)))
+                    },
                 )
             } else if list.order.is_empty() || (list.rows.is_empty() && !filters) {
                 let (title, label) = if bare {
