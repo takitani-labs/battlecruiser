@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.net.InetAddress
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -98,7 +99,7 @@ class MarkdownAndPairingTest {
     @Test
     fun pairsAndCompletesWebSocketWatchRoundtripWithMockDaemon() = runBlocking {
         val server = MockWebServer()
-        server.start()
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
         try {
             val port = server.port
             val baseUrl = "http://127.0.0.1:$port"
@@ -114,7 +115,7 @@ class MarkdownAndPairingTest {
             val http = OkHttpClient()
             val pairing = PairingClient(http)
             val outcome = pairing.pair(baseUrl, "local", "7KQ2-MX4P")
-            assertTrue(outcome is PairOutcome.Success)
+            assertTrue("Expected PairOutcome.Success, got $outcome", outcome is PairOutcome.Success)
             val host = (outcome as PairOutcome.Success).host
             assertEquals("__Host-battlecruiser-$port", host.cookieName)
             assertEquals("tok_abc", host.token)
@@ -141,6 +142,10 @@ class MarkdownAndPairingTest {
                                 )
                                 webSocket.send("""{"off":["dictation"]}""")
                             }
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
                         }
                     },
                 ),
@@ -169,6 +174,8 @@ class MarkdownAndPairingTest {
                 link.disconnect()
             } finally {
                 scope.cancel()
+                http.connectionPool.evictAll()
+                http.dispatcher.executorService.shutdown()
             }
         } finally {
             server.shutdown()
