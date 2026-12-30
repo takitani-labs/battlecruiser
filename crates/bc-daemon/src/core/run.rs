@@ -559,8 +559,11 @@ impl Run {
             }
             Event::TurnEnded(outcome) if self.turn.is_some() => {
                 let begun = self.begun;
-                // The process still has the conversation that cannot go on.
-                let gone = outcome == Outcome::Failed(Failure::NoSession);
+                // The process still has the conversation that cannot go on, or stale credentials.
+                let gone = matches!(
+                    outcome,
+                    Outcome::Failed(Failure::NoSession | Failure::SignedOut { .. })
+                );
                 self.end(c, outcome)?;
                 if !begun || gone {
                     self.release(c, Outcome::Stopped, false)?;

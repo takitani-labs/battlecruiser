@@ -27,7 +27,7 @@ use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Finding, Named, Transcript, TranscriptEvent};
-use bc_proto::{Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
+use bc_proto::{AccountId, Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
@@ -38,7 +38,7 @@ use history::History;
 use message::Draft;
 use settings::Menu;
 use status::{StatusLine, Stop, Stopping};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +155,8 @@ pub struct Pane {
     /// Calls whose answer can bring text back.
     returning: usize,
     asked_back: HashSet<RequestId>,
+    signing_in: HashMap<AccountId, HashSet<ThreadId>>,
+    after_sign_in: HashMap<ThreadId, AccountId>,
     debounce: Option<Task<()>>,
     clear: clear::Clear,
     dictation: Option<dictation::Dictation>,
@@ -205,6 +207,9 @@ impl Pane {
                     TranscriptEvent::Leave => this.focus_composer(window, cx),
                     TranscriptEvent::PickAccount => this.pick(Setting::Account, window, cx),
                     TranscriptEvent::SignIn(account) => {
+                        if let Some(Showing::Thread(thread)) = this.showing {
+                            this.signing_in.entry(*account).or_default().insert(thread);
+                        }
                         this.store
                             .update(cx, |store, cx| store.start_sign_in(*account, cx));
                         // Now, and not when it is done: the person can be typing anywhere then.
@@ -287,6 +292,8 @@ impl Pane {
             stays: false,
             returning: 0,
             asked_back: HashSet::new(),
+            signing_in: HashMap::new(),
+            after_sign_in: HashMap::new(),
             debounce: None,
             clear: Default::default(),
             dictation: None,
@@ -518,6 +525,7 @@ impl Pane {
             self.set_text(self.field.clone(), "", window, cx);
         }
         self.refresh(window, cx);
+        self.recover_signed_in(window, cx);
     }
 
     fn open_thread(
@@ -547,6 +555,7 @@ impl Pane {
             ) {
                 this.recover_pending(open, window, cx);
                 if this.showing == Some(Showing::Thread(thread)) {
+                    this.recover_signed_in(window, cx);
                     this.refresh(window, cx);
                 }
             }
@@ -606,6 +615,7 @@ impl Pane {
             }
         }
         if *event == StoreEvent::Accounts {
+            self.drop_failed_sign_ins(cx);
             self.refresh_picker(window, cx);
         }
         if let StoreEvent::SignedIn(account) = event {
