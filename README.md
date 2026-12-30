@@ -104,7 +104,16 @@ In a git repository, a new thread starts in a worktree of its own, in a folder c
 
 Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in use. Its filter also takes an id, or a whole command with one in it, such as `agy --conversation=<id>`. Picking one opens a new thread with the conversation so far in it. The session itself stays as it was, except with Gemini and Muse, which can't make a copy.
 
-Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The microphone on the page records on the phone, for up to 3 minutes, and the computer writes it down with the same program. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app. On Windows there is no phone access yet.
+Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app, or in the native Android app under `android/`. The web page stays available for any browser and iOS: its bell turns on Web Push notifications when nobody is at the computer, and its microphone records up to 3 minutes for the computer to write down. The native Android app pairs with the same QR code or 8-character code, caches threads and pictures on the phone, records 16 kHz PCM directly for dictation, supports Battlecruiser's themes and multiple computers, and offers an optional foreground connection for direct Android notifications with inline replies and no third-party push relay.
+
+To install and keep the Android app updated automatically without Play Store, add `https://github.com/takitani-labs/battlecruiser` in [Obtainium](https://obtainium.imranr.dev/), which tracks the signed APK attached to each GitHub Release. Or build from source:
+
+```sh
+cd android
+./gradlew assembleRelease
+```
+
+The page and app need HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app. On Windows there is no phone access yet.
 
 ## Messaging other threads
 

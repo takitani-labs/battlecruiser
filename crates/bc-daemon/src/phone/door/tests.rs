@@ -29,6 +29,7 @@ fn a_phone_is_called_by_what_it_is() {
             "iPhone",
         ),
         ("Mozilla/5.0 (Linux; Android 10; K)", "Android"),
+        ("Battlecruiser-Android/0.2.0 (Android)", "Android app"),
         ("<script>iPad</script>", "iPad"),
         ("curl/8", "Another device"),
     ] {
