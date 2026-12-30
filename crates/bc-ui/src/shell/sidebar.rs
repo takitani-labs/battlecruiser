@@ -1,8 +1,9 @@
 use super::*;
 use crate::format::{count, counted};
-use crate::theme::{BAR, HEIGHT, SIDEBAR};
+use crate::theme::{BAR, HEIGHT, SIDEBAR, SMALL};
 use crate::widgets::{
-    Look, Move, action, button, field, icon, input, keycap, small_ship, unless_covered, waiting,
+    Focusable as _, Look, Move, action, button, field, icon, input, keycap, small_ship,
+    unless_covered, waiting,
 };
 use gpui::{AnyView, StatefulInteractiveElement as _, StyleRefinement};
 use gpui_component::tooltip::Tooltip;
@@ -26,6 +27,18 @@ impl Shell {
         let query = self.filter.read(cx).value();
         self.threads.update(cx, |list, cx| list.filter(&query, cx));
         cx.notify();
+    }
+
+    pub(super) fn set_filter_closed(&mut self, show: bool, cx: &mut Context<Self>) {
+        let query = self.filter.read(cx).value();
+        self.threads
+            .update(cx, |list, cx| list.set_filter_closed(&query, show, cx));
+        cx.notify();
+    }
+
+    pub(super) fn toggle_filter_closed(&mut self, cx: &mut Context<Self>) {
+        let show = !self.threads.read(cx).filter_closed;
+        self.set_filter_closed(show, cx);
     }
 
     pub(super) fn pick_row(
@@ -95,11 +108,22 @@ impl Shell {
         let p = cx.palette();
         let query = self.filter.read(cx).value();
         let list = self.threads.read(cx);
+        let filtering = !query.is_empty();
+        let closed = list.order.len() - list.open;
+        let focused =
+            self.filter.focus_handle(cx).is_focused(window) || self.show_closed.is_focused(window);
+        let show_closed = closed > 0 && (filtering || focused || list.filter_closed);
+        let total = if list.filter_closed {
+            list.order.len()
+        } else {
+            list.open
+        };
+        let fill = p.fill;
         div()
             .flex_none()
             .pl(px(12.))
             .pr(px(12.))
-            .pb(px(8.))
+            .pb(px(if filtering || show_closed { 4. } else { 8. }))
             .child(
                 field(self.filter.focus_handle(cx).is_focused(window), cx)
                     .flex()
@@ -118,19 +142,53 @@ impl Shell {
                     )
                     .child(keycap("Ctrl+K", cx)),
             )
-            .when(!query.is_empty(), |d| {
+            .when(filtering || show_closed, |d| {
+                let on = list.filter_closed;
                 d.child(
                     div()
                         .pt(px(4.))
                         .pl(px(8.))
+                        .pr(px(2.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
                         .t12()
-                        .figures()
-                        .text_color(p.text_2)
-                        .child(format!(
-                            "{} of {}",
-                            count(list.rows.len() as u64),
-                            count(list.order.len() as u64)
-                        )),
+                        .child(div().figures().text_color(p.text_2).when(filtering, |d| {
+                            let label = format!(
+                                "{} of {}",
+                                count(list.rows.len() as u64),
+                                count(total as u64)
+                            );
+                            d.debug_selector({
+                                let label = label.clone();
+                                move || format!("filter count {label}")
+                            })
+                            .child(label)
+                        }))
+                        .when(show_closed, |d| {
+                            d.child(
+                                div()
+                                    .id("show-closed")
+                                    .debug_selector(move || format!("show closed {on}"))
+                                    .focus_stop(cx)
+                                    .track_focus(&self.show_closed)
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .px(px(6.))
+                                    .py(px(4.))
+                                    .rounded(px(SMALL))
+                                    .text_color(if on { p.text } else { p.text_2 })
+                                    .hover(move |s| s.bg(fill))
+                                    .child(accounts::check(usize::from(on), 1, cx))
+                                    .child("Show closed")
+                                    .on_click(
+                                        cx.listener(|s, _, _, cx| s.toggle_filter_closed(cx)),
+                                    ),
+                            )
+                        }),
                 )
             })
     }
@@ -237,7 +295,29 @@ impl Shell {
                 }))
             } else if list.rows.is_empty() {
                 let query = self.filter.read(cx).value();
-                d.child(empty.child(format!("No thread matches \"{query}\".")))
+                let hidden = list.hidden_matches;
+                if hidden > 0 {
+                    d.child(
+                        empty
+                            .child(format!("No open thread matches \"{query}\"."))
+                            .child(
+                                div().mt(px(12.)).flex().child(
+                                    button(
+                                        "show-closed-matches",
+                                        format!("Show {}", counted(hidden as u64, "closed thread")),
+                                        Look::Secondary,
+                                        cx,
+                                    )
+                                    .debug_selector(|| "show closed matches".into())
+                                    .on_click(
+                                        cx.listener(|s, _, _, cx| s.set_filter_closed(true, cx)),
+                                    ),
+                                ),
+                            ),
+                    )
+                } else {
+                    d.child(empty.child(format!("No thread matches \"{query}\".")))
+                }
             } else {
                 d.child(
                     AnyView::from(self.threads.clone())

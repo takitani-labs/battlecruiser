@@ -137,21 +137,26 @@ impl Names {
     }
 }
 
+fn matches<'a>(
+    order: &'a [ThreadId],
+    names: &'a HashMap<ThreadId, Names>,
+    words: &'a [&'a str],
+) -> impl Iterator<Item = ThreadId> + 'a {
+    order.iter().copied().filter(move |id| {
+        names
+            .get(id)
+            .is_some_and(|name| rank::has_words(words, &name.folded))
+    })
+}
+
+#[cfg(test)]
 fn matching(order: &[ThreadId], names: &HashMap<ThreadId, Names>, query: &str) -> Vec<ThreadId> {
     if query.is_empty() {
         return order.to_vec();
     }
     let query = rank::fold(query);
     let words: Vec<_> = query.split_whitespace().collect();
-    order
-        .iter()
-        .copied()
-        .filter(|id| {
-            names
-                .get(id)
-                .is_some_and(|name| rank::has_words(&words, &name.folded))
-        })
-        .collect()
+    matches(order, names, &words).collect()
 }
 
 pub(super) struct Threads {
@@ -164,6 +169,10 @@ pub(super) struct Threads {
     pub open: usize,
     /// Without a filter the closed ones show only if the person wants to see them.
     pub all: bool,
+    /// With a filter the closed ones stay out until the person checks Show closed.
+    pub filter_closed: bool,
+    /// Closed threads matching the current filter when open threads have no match.
+    pub hidden_matches: usize,
     pub layout: Arc<Layout>,
     stacks: HashMap<ProjectId, Stack>,
     projects: Vec<ProjectId>,
@@ -190,6 +199,8 @@ impl Threads {
             order: vec![],
             open: 0,
             all: false,
+            filter_closed: false,
+            hidden_matches: 0,
             layout: Arc::default(),
             stacks: HashMap::new(),
             projects: vec![],
@@ -220,6 +231,9 @@ impl Threads {
         }
         self.order = ordered(store.threads());
         self.open = store.threads().filter(|t| t.closed.is_none()).count();
+        if self.open == self.order.len() {
+            self.filter_closed = false;
+        }
         if self
             .layout
             .folded
@@ -266,10 +280,22 @@ impl Threads {
 
     fn rebuild(&mut self, query: &str) {
         self.filtering = !query.is_empty();
+        self.hidden_matches = 0;
         self.rows.clear();
         if self.filtering {
-            let ids = matching(&self.order, &self.names, query);
-            self.rows.extend(ids.into_iter().map(Row::Thread));
+            let query = rank::fold(query);
+            let words: Vec<_> = query.split_whitespace().collect();
+            let pool = if self.filter_closed {
+                &self.order[..]
+            } else {
+                &self.order[..self.open]
+            };
+            self.rows
+                .extend(matches(pool, &self.names, &words).map(Row::Thread));
+            if self.rows.is_empty() && !self.filter_closed && self.open < self.order.len() {
+                self.hidden_matches =
+                    matches(&self.order[self.open..], &self.names, &words).count();
+            }
             return;
         }
         if self.compact() {
@@ -292,6 +318,19 @@ impl Threads {
 
     pub fn open(&self) -> &[ThreadId] {
         &self.order[..self.open]
+    }
+
+    pub fn set_filter_closed(&mut self, query: &str, show: bool, cx: &mut Context<Self>) {
+        if self.filter_closed == show {
+            return;
+        }
+        self.filter_closed = show;
+        self.rebuild(query);
+        if self.index(self.cursor).is_none() {
+            self.move_cursor(Move::First, cx);
+        } else {
+            cx.notify();
+        }
     }
 
     pub fn show_closed(&mut self, all: bool, cx: &mut Context<Self>) {

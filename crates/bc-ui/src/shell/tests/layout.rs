@@ -271,6 +271,8 @@ fn a_filter_and_the_closed_tail_are_flat_even_with_folded_stacks(cx: &mut TestAp
         let before = rows(&app, cx);
         assert!(!before.contains(&p(3)));
         key(cx, "ctrl-k i s s");
+        assert_eq!(rows(&app, cx), (1..=4).map(t).collect::<Vec<_>>());
+        click_on(cx, "show closed false");
         assert_eq!(rows(&app, cx), (1..=100).map(t).collect::<Vec<_>>());
         refresh(cx);
         bounds(cx, "project of 1");
@@ -358,7 +360,9 @@ fn tabs_follow_ids_through_state_changes_closed_threads_and_a_new_thread(cx: &mu
     shown(&app, cx, 1);
     click_on(cx, "thread tab 5");
     shown(&app, cx, 5);
-    key(cx, "ctrl-k 3 enter");
+    key(cx, "ctrl-k 3");
+    click_on(cx, "show closed false");
+    key(cx, "enter");
     assert_eq!(tabs(&app, cx), [1, 3, 5, 7]);
     assert!(cx.debug_bounds("close tab 3").is_none());
     key(cx, "ctrl-tab");
@@ -469,7 +473,9 @@ fn a_tab_uses_the_same_close_confirmation_and_menu_as_a_row(cx: &mut TestAppCont
     menu(cx, "thread tab 5", "down down enter");
     close(&app, 5, false, cx);
     shown(&app, cx, 3);
-    key(cx, "ctrl-k 1 enter");
+    key(cx, "ctrl-k 1");
+    click_on(cx, "show closed false");
+    key(cx, "enter");
     menu(cx, "thread tab 1", "down down enter");
     let asked = app.asks();
     let [

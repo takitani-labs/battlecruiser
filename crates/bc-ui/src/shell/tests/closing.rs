@@ -220,14 +220,23 @@ fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     app.presses("closed threads", cx);
     assert_eq!(app.shown(cx), [ONE, TWO, THREE, FOUR]);
 
-    // The filter looks at all of them.
+    // The filter skips closed threads by default until Show closed is checked.
     key(cx, "ctrl-k 5 0 0 0");
-    assert_eq!(app.shown(cx), [ThreadId(5000)]);
+    assert!(app.shown(cx).is_empty());
     assert!(app.part("closed threads", cx).is_none());
+    assert!(app.part("show closed false", cx).is_some());
+    assert!(app.part("filter count 0 of 4", cx).is_some());
+    assert!(app.part("show closed matches", cx).is_some());
+    app.presses("show closed false", cx);
+    focused(cx, "Input");
+    assert_eq!(app.shown(cx), [ThreadId(5000)]);
+    assert!(app.part("show closed true", cx).is_some());
+    assert!(app.part("filter count 1 of 5,000", cx).is_some());
     key(cx, "enter");
     assert!(app.shows(ThreadId(5000), cx));
     key(cx, "ctrl-k escape");
     assert_eq!(app.shown(cx), [ONE, TWO, THREE, FOUR]);
+    assert!(app.part("show closed false", cx).is_some());
     key(cx, "ctrl-w");
     assert_eq!(app.asks(), [], "it is closed");
     app.presses("reopen", cx);
@@ -236,6 +245,112 @@ fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     app.reply(id, Reply::Done, cx);
     assert!(app.part("reopen", cx).is_none());
     assert_eq!(app.shown(cx).last(), Some(&ThreadId(5000)));
+}
+
+#[gpui::test]
+fn filter_show_closed_defaults_off_toggles_and_resets_on_escape(cx: &mut TestAppContext) {
+    // Without closed threads, no Show closed toggle appears.
+    let (app, cx) = setup(cx, snapshot(3));
+    key(cx, "ctrl-k");
+    assert!(app.part("show closed false", cx).is_none());
+    key(cx, "i s s");
+    assert!(app.part("show closed false", cx).is_none());
+    assert!(app.part("filter count 3 of 3", cx).is_some());
+
+    // With closed threads, Ctrl+K shows the toggle unchecked and hides closed threads by default.
+    let (app, cx) = setup(cx, some_closed(2, 6));
+    assert!(app.part("show closed false", cx).is_none());
+    key(cx, "ctrl-k");
+    assert!(app.part("show closed false", cx).is_some());
+    key(cx, "i s s");
+    assert_eq!(app.shown(cx), [ONE, TWO]);
+    assert!(app.part("filter count 2 of 2", cx).is_some());
+    assert!(app.part("show closed matches", cx).is_none());
+
+    // Checking Show closed reveals closed matches without stealing focus from the filter input.
+    app.presses("show closed false", cx);
+    focused(cx, "Input");
+    assert_eq!(
+        app.shown(cx),
+        [ONE, TWO, THREE, FOUR, ThreadId(5), ThreadId(6)]
+    );
+    assert!(app.part("filter count 6 of 6", cx).is_some());
+
+    // Moving the cursor onto a closed thread and unchecking Show closed restores a valid cursor.
+    key(cx, "down down down");
+    assert_eq!(app.cursor(cx), Some(FOUR));
+    app.presses("show closed true", cx);
+    assert_eq!(app.shown(cx), [ONE, TWO]);
+    assert_eq!(app.cursor(cx), Some(ONE));
+
+    // When only closed threads match, the empty-state button enables Show closed and selects the first match.
+    key(cx, "ctrl-a 6");
+    assert!(app.shown(cx).is_empty());
+    assert!(app.part("filter count 0 of 2", cx).is_some());
+    assert!(app.part("show closed matches", cx).is_some());
+    app.presses("show closed matches", cx);
+    assert_eq!(app.shown(cx), [ThreadId(6)]);
+    assert_eq!(app.cursor(cx), Some(ThreadId(6)));
+    assert!(app.part("show closed true", cx).is_some());
+
+    // When neither open nor closed threads match, no closed-matches button appears.
+    app.presses("show closed true", cx);
+    key(cx, "ctrl-a z z z");
+    assert!(app.shown(cx).is_empty());
+    assert!(app.part("show closed matches", cx).is_none());
+
+    // Checking Show closed before typing includes closed threads as soon as the person types,
+    // and backspacing to empty keeps it checked while editing.
+    key(cx, "escape");
+    assert!(app.part("show closed false", cx).is_some());
+    app.presses("show closed false", cx);
+    assert!(app.part("show closed true", cx).is_some());
+    key(cx, "5");
+    assert_eq!(app.shown(cx), [ThreadId(5)]);
+    key(cx, "backspace 6");
+    assert_eq!(app.shown(cx), [ThreadId(6)]);
+    assert!(app.part("show closed true", cx).is_some());
+
+    // Tabbing to Show closed lets the keyboard toggle it, and Escape clears and resets it.
+    key(cx, "tab");
+    focused(cx, context::BUTTON);
+    key(cx, "space");
+    assert!(app.part("show closed false", cx).is_some());
+    assert!(app.shown(cx).is_empty());
+    key(cx, "space");
+    assert!(app.part("show closed true", cx).is_some());
+    assert_eq!(app.shown(cx), [ThreadId(6)]);
+    key(cx, "escape");
+    focused(cx, "Input");
+    assert!(app.part("show closed false", cx).is_some());
+    assert_eq!(app.shown(cx), [ONE, TWO]);
+
+    // Checking Show closed on an empty filter and pressing Escape resets it and hides the row.
+    app.presses("show closed false", cx);
+    assert!(app.part("show closed true", cx).is_some());
+    key(cx, "escape");
+    focused(cx, context::COMPOSER);
+    assert!(app.part("show closed true", cx).is_none());
+    assert!(app.part("show closed false", cx).is_none());
+    key(cx, "ctrl-k");
+    assert!(app.part("show closed false", cx).is_some());
+}
+
+#[gpui::test]
+fn reopening_the_last_closed_thread_resets_filter_show_closed(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, some_closed(1, 2));
+    key(cx, "ctrl-k 2");
+    assert!(app.shown(cx).is_empty());
+    app.presses("show closed false", cx);
+    assert_eq!(app.shown(cx), [TWO]);
+    app.push(ServerMsg::Thread(thread(2)), cx);
+    assert_eq!(app.shown(cx), [TWO]);
+    assert!(app.part("show closed true", cx).is_none());
+    assert!(app.part("show closed false", cx).is_none());
+    // Closing another thread later starts with Show closed off again.
+    app.push(ServerMsg::Thread(closed(2)), cx);
+    assert!(app.shown(cx).is_empty());
+    assert!(app.part("show closed false", cx).is_some());
 }
 
 #[gpui::test]

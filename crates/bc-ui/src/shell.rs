@@ -61,6 +61,7 @@ pub struct Shell {
     threads: Entity<Threads>,
     pasted: bool,
     filter: Entity<InputState>,
+    show_closed: FocusHandle,
     hidden: bool,
     overlay: bool,
     layer: Option<Layer>,
@@ -103,6 +104,7 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let sidebar = cx.focus_handle();
+        let show_closed = cx.focus_handle().tab_stop(true);
         let pane = cx.new(|cx| Pane::new(store.clone(), window, cx));
         let corner = cx.new(|_| Corner::new(store.clone()));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter threads"));
@@ -197,6 +199,7 @@ impl Shell {
             threads,
             pasted: false,
             filter,
+            show_closed,
             hidden: false,
             overlay: false,
             layer: None,
@@ -539,15 +542,22 @@ impl Shell {
     }
 
     fn back(&mut self, _: &keys::Back, window: &mut Window, cx: &mut Context<Self>) {
+        let in_filter =
+            self.filter.focus_handle(cx).is_focused(window) || self.show_closed.is_focused(window);
         if self.layer.is_some() {
             self.dismiss(window, cx);
-        } else if self.filter.focus_handle(cx).is_focused(window)
-            && !self.filter.read(cx).value().is_empty()
-        {
+        } else if in_filter && !self.filter.read(cx).value().is_empty() {
+            self.threads
+                .update(cx, |list, _| list.filter_closed = false);
             self.filter
                 .update(cx, |input, cx| input.set_value("", window, cx));
             self.refilter(cx);
+            window.focus(&self.filter.focus_handle(cx), cx);
         } else if self.overlay || in_part(window, context::SIDEBAR) {
+            if self.filter.read(cx).value().is_empty() {
+                self.threads
+                    .update(cx, |list, cx| list.set_filter_closed("", false, cx));
+            }
             self.close_overlay(window, cx);
         } else if self.covered(window) {
             self.close_panel(window, cx);
