@@ -131,7 +131,12 @@ impl Shell {
         cx: &Context<Self>,
     ) -> Div {
         let p = cx.palette();
-        let (before, after) = if cfg!(windows) {
+        let (before, after) = if self.store.read(cx).is_remote() {
+            (
+                "Copy these commands, close this window and run them in a terminal.",
+                "Update both computers so they use the same protocol, then open Battlecruiser again.",
+            )
+        } else if cfg!(windows) {
             (
                 "To update, copy this, close this window and run it in a terminal:",
                 "Then open Battlecruiser again.",

@@ -20,10 +20,11 @@ fn append(path: &Path, text: &str) {
 fn store(home: &Home, cx: &mut TestAppContext) -> Entity<Store> {
     cx.executor().allow_parking();
     let socket = home.path("state/socket");
-    let daemon = move || Daemon {
+    let daemon = Daemon {
         socket,
         program: None,
         asks: true,
+        remote: None,
     };
     cx.new(|cx| Store::new(daemon, cx))
 }

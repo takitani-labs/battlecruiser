@@ -549,3 +549,21 @@ fn only_the_daemon_knows_whether_it_translated_what_was_said(cx: &mut TestAppCon
         }
     }
 }
+
+#[gpui::test]
+fn a_remote_window_cannot_turn_on_the_hosts_microphone(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.store.update(ui.cx, |store, _| {
+        store.fake_remote("desk");
+        assert!(store.has(Feature::Dictation));
+    });
+    ui.update(|_, _, cx| cx.notify());
+    assert!(!ui.shows(MIC));
+    ui.keys("ctrl-shift-h");
+    assert_eq!(
+        ui.fault().as_deref(),
+        Some("Dictation uses the microphone on the remote computer.")
+    );
+    assert!(!ui.shows(BAR));
+    ui.is_quiet();
+}

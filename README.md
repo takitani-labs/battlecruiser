@@ -106,6 +106,16 @@ Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in
 
 Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app. The bell on that page turns on notifications: the phone then says when an agent needs you, or is done, and nobody is at the computer. They go through the push service of its browser, encrypted so that only the phone can read them. The microphone on the page records on the phone, for up to 3 minutes, and the computer writes it down with the same program. The page needs HTTPS certificates, which are switched on once, on the DNS page of Tailscale's admin console. While a phone is connected, the phone icon below the list of threads has a dot. On a Mac this works with the open source `tailscaled` only, not yet with Tailscale's app. On Windows there is no phone access yet.
 
+## Use the desktop from a laptop
+
+Start Battlecruiser on the desktop and keep the computer awake. On Linux with systemd, run `loginctl enable-linger "$USER"` on the desktop to keep your user services running after logout. Start the daemon again after a reboot.
+
+On a Linux or macOS laptop, check that you can SSH into the desktop as the user who runs `battlecruiserd` without a password prompt. You can use a Tailscale name or an SSH alias. Run `battlecruiser --ssh <host>`, for example `battlecruiser --ssh alex@desktop`. The window asks the host where its socket lives. If the daemon uses a different data directory, give the absolute path with `battlecruiser --ssh desktop --remote-socket /data/battlecruiser/socket`. If you already forward the socket yourself, run `battlecruiser --socket <path>` with the local end of the forward.
+
+The window reconnects after a network interruption. It keeps a separate layout for each target and uses the laptop's shortcuts. The two programs must speak the same protocol. Update them on their own computers. A remote window cannot start, stop or reload the daemon.
+
+Files stay on the desktop. The File tab shows text and HTML source. Opening a folder, media file or other binary, or asking to show a file in its folder, copies the remote path. Dictation is off in this window because the microphone belongs to the desktop.
+
 ## Messaging other threads
 
 By default, Battlecruiser sends the following hint to the agent once, before your first message in a new session.
@@ -160,7 +170,9 @@ To stop the daemon, close all windows before running `battlecruiserd stop`, or t
 
 ## Loading a new build
 
-Build again, or install again, while the window is open. "New build" then appears below the threads. Its Reload button (Ctrl+Shift+R) replaces the window and the daemon, and agents and shells go on where they are, also in the middle of a turn. If the new window does not open, the one you have stays and says why. If the new daemon cannot take over, the old one goes on.
+Reload works only in a local window. For a remote window, update each computer separately and open Battlecruiser again.
+
+Build again, or install again, while the local window is open. "New build" then appears below the threads. Its Reload button (Ctrl+Shift+R) replaces the window and the daemon, and agents and shells go on where they are, also in the middle of a turn. If the new window does not open, the one you have stays and says why. If the new daemon cannot take over, the old one goes on.
 
 With no window open, the daemon becomes the new build by itself when the last agent is done, so that a phone still finds it. If that would upgrade the data, or something runs in a terminal, the old daemon stays until a window loads the new build.
 

@@ -278,10 +278,13 @@ impl Shell {
             }
             None => None,
         };
-        let browser = wish == Wish::Open
+        let remote = self.store.read(cx).is_remote();
+        let browser = !remote
+            && wish == Wish::Open
             && named.lines.is_none()
             && self.store.read(cx).has(Feature::HtmlInBrowser);
-        if matches!(wish, Wish::Open | Wish::Source)
+        if !remote
+            && matches!(wish, Wish::Open | Wish::Source)
             && named.reads()
             && !(browser && named.is_page())
         {
@@ -312,18 +315,21 @@ impl Shell {
                 }
                 match answer {
                     Ok(Reply::Found { path, kind }) => match (wish, kind) {
-                        // Elsewhere a folder can be a program, such as `X.app` on a Mac, and to open it runs that.
-                        (_, FileKind::Folder) if !cfg!(target_os = "linux") => reveal(path, cx),
-                        (_, FileKind::Folder) | (Wish::Open, FileKind::Media) => {
-                            cx.open_url(&file_url(&path))
-                        }
                         (_, FileKind::Page) if browser => cx.open_url(&file_url(&path)),
-                        (Wish::Open, FileKind::Text | FileKind::Page) => {
+                        (Wish::Open | Wish::Source, FileKind::Text | FileKind::Page)
+                            if remote || wish == Wish::Open =>
+                        {
                             let found = Named {
                                 path: path.into(),
                                 ..named
                             };
                             this.show_file(found, beside, window, cx);
+                        }
+                        _ if remote => cx.write_to_clipboard(gpui::ClipboardItem::new_string(path)),
+                        // Elsewhere a folder can be a program, such as `X.app` on a Mac, and to open it runs that.
+                        (_, FileKind::Folder) if !cfg!(target_os = "linux") => reveal(path, cx),
+                        (_, FileKind::Folder) | (Wish::Open, FileKind::Media) => {
+                            cx.open_url(&file_url(&path))
                         }
                         _ => reveal(path, cx),
                     },

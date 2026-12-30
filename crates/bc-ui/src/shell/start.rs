@@ -8,6 +8,17 @@ use gpui::StatefulInteractiveElement as _;
 
 const UNREACHABLE: &str = "Can't reach the daemon";
 
+pub(super) fn connection(store: &Store) -> String {
+    match (store.link(), store.remote_label()) {
+        (Link::Connecting, Some(label)) => format!("Connecting to {label}"),
+        (Link::Online, Some(label)) => format!("Connected to {label}"),
+        (Link::Down(_), Some(label)) => format!("Disconnected from {label}"),
+        (Link::Connecting, None) => "Starting the daemon".into(),
+        (Link::Online, None) => "Daemon connected".into(),
+        (Link::Down(_), None) => "Daemon disconnected".into(),
+    }
+}
+
 fn warning(store: &Store) -> Option<(&'static str, &str, Option<&str>)> {
     match store.link() {
         Link::Down(Down::Lost(_)) => Some((
@@ -69,6 +80,12 @@ impl Shell {
 
     pub(super) fn banner(&self, cx: &App) -> Option<Div> {
         let (title, reason, log) = self.failure(cx)?;
+        let store = self.store.read(cx);
+        let title = if store.is_remote() {
+            connection(store)
+        } else {
+            title.to_owned()
+        };
         let p = cx.palette();
         Some(
             div()
@@ -102,7 +119,7 @@ impl Shell {
         )
     }
 
-    pub(super) fn start(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn start(&self, window: &Window, cx: &Context<Self>) -> Div {
         let store = self.store.read(cx);
         let accounts = store.accounts().filter(|a| a.present).count();
         let used = store.accounts().filter(|a| a.in_use()).count();
@@ -114,6 +131,16 @@ impl Shell {
         };
         let screen = screen(store, accounts);
         let (title, body) = match screen {
+            Start::Waiting if store.is_remote() && !self.visible(window) && self.starting => {
+                let state = connection(store);
+                return div()
+                    .debug_selector(|| state.clone())
+                    .size_full()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .child(crate::widgets::waiting(state));
+            }
             Start::Waiting => return div(),
             Start::Unreachable(why, _) => (UNREACHABLE, why),
             Start::NoAccounts => (
@@ -134,11 +161,7 @@ impl Shell {
             }
             _ => ship(128.).into_any_element(),
         };
-        let state = match store.link() {
-            Link::Connecting => "Starting the daemon",
-            Link::Online => "Daemon connected",
-            Link::Down(_) => "Daemon disconnected",
-        };
+        let state = connection(store);
         let info = div()
             .w(px(420.))
             .max_w_full()
@@ -204,11 +227,15 @@ impl Shell {
                     .text_color(p.text_2)
                     .map(|d| {
                         if let Start::Unreachable(_, log) = screen {
-                            d.children(log.map(its_log))
+                            d.when(store.is_remote(), |d| {
+                                d.debug_selector(|| state.clone()).child(state)
+                            })
+                            .children(log.map(its_log))
                         } else {
                             let online = *store.link() == Link::Online;
                             let sign = if online { Mark::Done } else { Mark::Background };
                             d.child(mark(sign, cx))
+                                .debug_selector(|| state.clone())
                                 .child(state)
                                 .child(div().mx(px(4.)).w(px(1.)).h(px(12.)).bg(p.line))
                                 .map(|d| {
