@@ -37,6 +37,7 @@ impl Run {
         {
             c.push(None, ServerMsg::QuickRepliesChanged);
         }
+        c.record_prompt_links(id, &prompt)?;
         self.clear_suggestion(c);
         self.row.returned = c.now;
         self.row.closed = None;

@@ -53,6 +53,7 @@ fn compare(
             accounts: s.accounts().cloned().collect(),
             projects: s.projects().cloned().collect(),
             threads,
+            links_inbox: s.links_inbox(),
         }
     });
     assert_eq!(snapshot, fresh);

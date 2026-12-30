@@ -3,7 +3,7 @@
 mod paths;
 pub use paths::paths;
 
-use bc_proto::{home, tab_marks, tags};
+use bc_proto::{home, link_marks, tab_marks, tags};
 use gpui::SharedString;
 use percent_encoding::percent_decode_str;
 use std::ops::Range;
@@ -146,11 +146,18 @@ pub fn all(text: &str, pictures: usize) -> Vec<Found> {
         let tags = tags(text).filter(|(_, picture)| *picture < pictures);
         marks.extend(tags.map(|(range, picture)| (range, Link::Picture(picture))));
     }
-    if text.contains("[Tab #")
+    if (text.contains("[Tab #") || text.contains("[Link #"))
         && let Some(dir) = home::home()
     {
         marks.extend(tab_marks(text).map(|(range, number, _)| {
             let path = home::tab(&dir, number);
+            (
+                range,
+                Link::File(path.to_string_lossy().into_owned().into()),
+            )
+        }));
+        marks.extend(link_marks(text).map(|(range, number, _)| {
+            let path = home::link(&dir, number);
             (
                 range,
                 Link::File(path.to_string_lossy().into_owned().into()),

@@ -313,6 +313,48 @@ impl Shell {
                         .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
                 )
             })
+            .when(store.has(Feature::Links), |d| {
+                let active = self.showing_links;
+                let inbox = store.links_inbox();
+                d.child(
+                    action(
+                        "links-inbox",
+                        if active { Look::Secondary } else { Look::Ghost },
+                        cx,
+                    )
+                    .map(|d| crate::features::menu(d, Feature::Links))
+                    .debug_selector(|| "links inbox".into())
+                    .mx(px(8.))
+                    .mb(px(4.))
+                    .px(px(8.))
+                    .justify_between()
+                    .tooltip(unless_covered(|w, cx| {
+                        Tooltip::new(keys::called("Links inbox, Ctrl+L")).build(w, cx)
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(icon("icons/globe.svg", 16., p.text_2))
+                            .child("Links"),
+                    )
+                    .when(inbox > 0, |d| {
+                        d.child(
+                            div()
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded(px(crate::theme::SMALL))
+                                .bg(if active { p.display } else { p.fill })
+                                .t12()
+                                .figures()
+                                .text_color(p.text_2)
+                                .child(count(inbox)),
+                        )
+                    })
+                    .on_click(cx.listener(|s, _, w, cx| s.toggle_links(w, cx))),
+                )
+            })
             .children(self.reload_row(cx).or_else(|| self.release_row(cx)))
             .child(kept(&self.bars.footer, BAR, cx))
     }

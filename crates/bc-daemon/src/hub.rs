@@ -12,14 +12,14 @@ use crate::terminal::{Left, Terminals};
 use crate::translation;
 use crate::worktree::Git;
 use crate::{
-    agent, commands, db, files, folders, handover, phone, recent, releases, sessions, sign_in,
-    socket,
+    agent, commands, db, files, folders, handover, links, phone, recent, releases, sessions,
+    sign_in, socket,
 };
 use anyhow::Result;
 use bc_engine::{Engine, Env};
 use bc_proto::{
-    Account, AccountId, Call, CallError, Defaults, ErrorCode, Failure, Feature, MAX_QUEUED, Millis,
-    PROTO, PhoneId, Reply, ServerMsg, ThreadId, encode, home,
+    Account, AccountId, Call, CallError, Defaults, ErrorCode, Failure, Feature, LinkSyncSource,
+    MAX_QUEUED, Millis, PROTO, PhoneId, Reply, ServerMsg, ThreadId, encode, home,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -109,7 +109,7 @@ pub async fn serve(
     let scratch = dir.join(SCRATCH);
     let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone(), tx.clone());
     let translator = translation::Service::new(env.clone());
-    let terminals = Arc::new(Terminals::new(env, tx.clone(), dir.join("screens")));
+    let terminals = Arc::new(Terminals::new(env.clone(), tx.clone(), dir.join("screens")));
     let (kept, listener) = match taken {
         Some(taken) => {
             terminals.take(taken.shells);
@@ -120,6 +120,7 @@ pub async fn serve(
     let hub = Hub {
         tx: tx.clone(),
         rt: Handle::current(),
+        env,
         engines,
         pictures: Arc::new(Pictures::new(dir.join("pictures"))),
         browser: Browser::new(dir, crate::browser::directory()),
@@ -140,6 +141,9 @@ pub async fn serve(
         phones: None,
         releases_at,
         releases: None,
+        link_sync: None,
+        link_sync_timer: None,
+        enrich_limit: Arc::new(tokio::sync::Semaphore::new(4)),
         pushes: HashMap::new(),
         briefs: HashMap::new(),
         sign_ins: HashMap::new(),
@@ -210,6 +214,7 @@ pub struct Next {
 struct Hub {
     tx: Sender,
     rt: Handle,
+    env: Env,
     engines: Engines,
     pictures: Arc<Pictures>,
     browser: Browser,
@@ -230,6 +235,9 @@ struct Hub {
     phones: Option<JoinHandle<()>>,
     releases_at: Option<releases::Place>,
     releases: Option<JoinHandle<()>>,
+    link_sync: Option<JoinHandle<()>>,
+    link_sync_timer: Option<JoinHandle<()>>,
+    enrich_limit: Arc<tokio::sync::Semaphore>,
     pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
     briefs: HashMap<ThreadId, JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
@@ -243,6 +251,12 @@ impl Drop for Hub {
     fn drop(&mut self) {
         self.stop_readers.send_replace(true);
         if let Some(task) = self.releases.take() {
+            task.abort();
+        }
+        if let Some(task) = self.link_sync.take() {
+            task.abort();
+        }
+        if let Some(task) = self.link_sync_timer.take() {
             task.abort();
         }
         for (_, task) in self.briefs.drain() {
@@ -596,6 +610,100 @@ impl Hub {
                         Some(self.rt.spawn(releases::run(place.clone(), self.tx.clone())));
                 }
             }
+            Out::WriteLinkFile(saved) => {
+                let home = self.browser.home.clone();
+                self.blocking(move || {
+                    if let Err(error) = links::files::write(&home, &saved) {
+                        log!("Could not write link #{}: {error}", saved.id);
+                    }
+                    None
+                });
+            }
+            Out::RemoveLinkFile(id) => {
+                let home = self.browser.home.clone();
+                self.blocking(move || {
+                    links::files::remove(&home, id.0.max(0) as u64);
+                    None
+                });
+            }
+            Out::AttachLink(token, saved) => {
+                let home = self.browser.home.clone();
+                self.answer(token, move || {
+                    links::files::write(&home, &saved)
+                        .map(Reply::LinkMark)
+                        .map_err(|error| CallError {
+                            code: ErrorCode::Internal,
+                            message: format!("Could not store link file: {error}"),
+                        })
+                });
+            }
+            Out::EnrichLink(saved) => {
+                if self.releases_at.is_some()
+                    && std::env::var_os("BATTLECRUISER_NO_ENRICH").is_none()
+                {
+                    let tx = self.tx.clone();
+                    let limit = self.enrich_limit.clone();
+                    self.rt.spawn(async move {
+                        let Ok(_permit) = limit.acquire().await else {
+                            return;
+                        };
+                        let enriched = links::enrich::lookup(&saved.url).await.ok();
+                        let _ = tx
+                            .send(Input::LinkEnriched(saved.id, enriched).into())
+                            .await;
+                    });
+                }
+            }
+            Out::SyncLinks(config) => {
+                if let Some(task) = self.link_sync.take() {
+                    task.abort();
+                }
+                let tx = self.tx.clone();
+                let max_items = config.effective_max_items();
+                let task = match config.source {
+                    LinkSyncSource::Browser => {
+                        let future = self.browser.bookmarks(max_items);
+                        self.rt.spawn(async move {
+                            let result = future.await;
+                            let _ = tx.send(Input::LinksSynced(result).into()).await;
+                        })
+                    }
+                    LinkSyncSource::Command => {
+                        let env = self.env.clone();
+                        let command = config.command.clone();
+                        self.rt.spawn(async move {
+                            let result = links::sync::run_command(&env, &command, max_items).await;
+                            let _ = tx.send(Input::LinksSynced(result).into()).await;
+                        })
+                    }
+                };
+                self.link_sync = Some(task);
+            }
+            Out::LinkSyncTimer(interval) => {
+                if let Some(task) = self.link_sync_timer.take() {
+                    task.abort();
+                }
+                if let Some(minutes) = interval.filter(|&m| m > 0) {
+                    let tx = self.tx.clone();
+                    let wait = Duration::from_secs(u64::from(minutes) * 60);
+                    self.link_sync_timer = Some(self.rt.spawn(async move {
+                        loop {
+                            tokio::time::sleep(wait).await;
+                            if tx.send(Input::LinkSyncTick.into()).await.is_err() {
+                                return;
+                            }
+                        }
+                    }));
+                }
+            }
+            Out::StopLinkSync => {
+                if let Some(task) = self.link_sync.take() {
+                    task.abort();
+                }
+                if let Some(task) = self.link_sync_timer.take() {
+                    task.abort();
+                }
+            }
             Out::Phones(on) => {
                 if !on {
                     for (_, task) in self.pushes.drain() {
@@ -686,11 +794,23 @@ impl Hub {
                 for (_, task) in self.briefs.drain() {
                     task.abort();
                 }
+                if let Some(task) = self.link_sync.take() {
+                    task.abort();
+                }
+                if let Some(task) = self.link_sync_timer.take() {
+                    task.abort();
+                }
                 self.terminals.stop();
                 self.timer(12, Input::Deadline)
             }
             Out::HandingOver => {
                 for (_, task) in self.briefs.drain() {
+                    task.abort();
+                }
+                if let Some(task) = self.link_sync.take() {
+                    task.abort();
+                }
+                if let Some(task) = self.link_sync_timer.take() {
                     task.abort();
                 }
                 self.terminals.hand_over();

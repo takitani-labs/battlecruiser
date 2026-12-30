@@ -276,7 +276,15 @@ impl Pane {
         let mut marks = Vec::new();
         let mut words = String::new();
         let mut at = 0;
-        for (range, _, _) in bc_proto::tab_marks(&text) {
+        let mut ranges: Vec<std::ops::Range<usize>> = bc_proto::tab_marks(&text)
+            .map(|(range, _, _)| range)
+            .chain(bc_proto::link_marks(&text).map(|(range, _, _)| range))
+            .collect();
+        ranges.sort_by_key(|r| r.start);
+        for range in ranges {
+            if range.start < at {
+                continue;
+            }
             words.push_str(&text[at..range.start]);
             at = range.end;
             if text[at..].starts_with(' ')

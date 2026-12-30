@@ -76,3 +76,9 @@ pub fn tab(home: &Path, number: u64) -> PathBuf {
     let path = home.join("tabs").join(format!("{number}.md"));
     std::path::absolute(&path).unwrap_or(path)
 }
+
+/// The saved markdown copy of an inbox link that both the person and the agent can read.
+pub fn link(home: &Path, number: u64) -> PathBuf {
+    let path = home.join("links").join(format!("{number}.md"));
+    std::path::absolute(&path).unwrap_or(path)
+}

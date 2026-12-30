@@ -20,6 +20,7 @@ actions!(
         AddProject,
         ContinueSession,
         ShowBrowserTabs,
+        ShowLinks,
         TickTab,
         AcceptSuggestion,
         FocusPrompts,
@@ -217,6 +218,7 @@ pub(crate) mod context {
     pub const ACCOUNTS: &str = "Accounts";
     pub const ADD_PROJECT: &str = "AddProject";
     pub const BROWSER_TABS: &str = "BrowserTabs";
+    pub const LINKS: &str = "Links";
     pub const SESSIONS: &str = "Sessions";
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
@@ -391,6 +393,7 @@ fn bind_all(cx: &mut App) {
         KeyBinding::new(&k(Command::AddProject), AddProject, global),
         KeyBinding::new(&k(Command::ContinueSession), ContinueSession, always),
         KeyBinding::new(&k(Command::ShowBrowserTabs), ShowBrowserTabs, always),
+        KeyBinding::new(&k(Command::ShowLinks), ShowLinks, global),
         KeyBinding::new(&k(Command::FilterThreads), FilterThreads, global),
         KeyBinding::new(&k(Command::ToggleSidebar), ToggleSidebar, global),
         KeyBinding::new(&k(Command::NextThread), NextThread, always),
@@ -630,6 +633,7 @@ fn bind_all(cx: &mut App) {
         context::ACCOUNTS,
         context::SESSIONS,
         context::BROWSER_TABS,
+        context::LINKS,
         context::SCRIBES,
     ] {
         let field = field(around);
@@ -644,6 +648,7 @@ fn bind_all(cx: &mut App) {
     }
     cx.bind_keys([
         KeyBinding::new("tab", TickTab, Some(&field(context::BROWSER_TABS))),
+        KeyBinding::new("tab", TickTab, Some(&field(context::LINKS))),
         KeyBinding::new("secondary-enter", SetDefault, Some(&field(context::PICKER))),
     ]);
     for around in [context::SIDEBAR, &panel] {
@@ -760,6 +765,20 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Tab", "Tick or untick and move down"),
                 ("Enter", "Add the ticked tabs or this row"),
                 ("Esc", "Close without adding"),
+            ],
+        },
+        Group {
+            title: "Links inbox",
+            of: &[Feature::Links],
+            keys: &[
+                (
+                    crate::features::about(Feature::Links).key,
+                    "Open links inbox",
+                ),
+                ("Up, Down", "Previous or next link"),
+                ("Tab", "Tick or untick and move down"),
+                ("Enter", "Attach to the open thread"),
+                ("Esc", "Back to the thread"),
             ],
         },
         Group {

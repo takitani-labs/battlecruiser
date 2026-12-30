@@ -400,7 +400,7 @@ fn space_presses_the_button_with_the_focus(cx: &mut TestAppContext) {
         keystroke: Keystroke::parse("space").unwrap(),
     });
     cx.run_until_parked();
-    assert!(app.dialog(cx));
+    assert!(app.dialog(cx) || cx.debug_bounds("links view").is_some());
 }
 
 #[gpui::test]

@@ -9,6 +9,7 @@ mod closed;
 mod features;
 mod files;
 mod history;
+mod links;
 mod outputs;
 mod past;
 mod persistence;

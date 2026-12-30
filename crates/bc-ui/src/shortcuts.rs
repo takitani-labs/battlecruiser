@@ -16,6 +16,7 @@ pub enum Command {
     AddProject,
     ContinueSession,
     ShowBrowserTabs,
+    ShowLinks,
     FilterThreads,
     ToggleSidebar,
     NextThread,
@@ -52,6 +53,7 @@ impl Command {
         Self::AddProject,
         Self::ContinueSession,
         Self::ShowBrowserTabs,
+        Self::ShowLinks,
         Self::FilterThreads,
         Self::ToggleSidebar,
         Self::NextThread,
@@ -88,6 +90,7 @@ impl Command {
             Self::AddProject => "Add project",
             Self::ContinueSession => "Continue a session",
             Self::ShowBrowserTabs => "Add Chrome tabs",
+            Self::ShowLinks => "Open links inbox",
             Self::FilterThreads => "Filter threads",
             Self::ToggleSidebar => "Show or hide the sidebar",
             Self::NextThread => "Next thread",
@@ -126,6 +129,7 @@ impl Command {
             | Self::NewThreadIn
             | Self::AddProject
             | Self::ContinueSession
+            | Self::ShowLinks
             | Self::FilterThreads
             | Self::ToggleSidebar
             | Self::NextThread
@@ -161,6 +165,7 @@ impl Command {
             Self::AddProject => "Ctrl+O",
             Self::ContinueSession => "Ctrl+Shift+O",
             Self::ShowBrowserTabs => "Ctrl+Shift+I",
+            Self::ShowLinks => "Ctrl+L",
             Self::FilterThreads => "Ctrl+K",
             Self::ToggleSidebar => "Ctrl+B",
             Self::NextThread => "Ctrl+Tab",
@@ -195,6 +200,7 @@ impl Command {
         match self {
             Self::ContinueSession => Some(Feature::Continue),
             Self::ShowBrowserTabs => Some(Feature::BrowserTabs),
+            Self::ShowLinks => Some(Feature::Links),
             Self::ToggleWorktree | Self::TabWorktrees => Some(Feature::Worktree),
             Self::Dictate => Some(Feature::Dictation),
             Self::Translate => Some(Feature::Translate),

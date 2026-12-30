@@ -4,6 +4,7 @@ mod read;
 #[cfg(test)]
 mod tests;
 
+use crate::links::sync::ImportedLink;
 use bc_proto::{CallError, ErrorCode, Reply};
 use cdp::Connection;
 pub use cdp::directory;
@@ -111,6 +112,18 @@ impl Browser {
     /// What still waits for an answer gets it. After that nobody holds the connection.
     pub fn leave(&mut self) {
         self.connection = None;
+    }
+
+    /// Reads X bookmarks via Chrome remote debugging, reusing the open CDP connection.
+    pub fn bookmarks(
+        &mut self,
+        max_items: u32,
+    ) -> impl Future<Output = Answer<Vec<ImportedLink>>> + Send + 'static {
+        let connection = self.connect(|chrome| cdp::connect(chrome).boxed().shared());
+        async move {
+            let connection = connection.await?;
+            connection.bookmarks(max_items).await
+        }
     }
 
     fn connect(&mut self, start: impl FnOnce(Option<PathBuf>) -> Attempt) -> Attempt {

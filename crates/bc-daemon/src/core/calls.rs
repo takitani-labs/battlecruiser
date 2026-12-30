@@ -219,6 +219,11 @@ impl Core {
                         self.releases.clone(),
                     )
                 };
+                let links_inbox = if db::off(&self.db)?.contains(&Feature::Links) {
+                    0
+                } else {
+                    db::links_inbox_count(&self.db)?
+                };
                 let shell = Shell {
                     search,
                     in_worktrees: db::in_worktrees(&self.db)?,
@@ -228,6 +233,7 @@ impl Core {
                     accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,
+                    links_inbox,
                 };
                 self.clients.entry(token.0).or_default().watching = true;
                 self.out.push(Out::Scan(chosen(&shell.accounts)));
@@ -696,6 +702,19 @@ impl Core {
             Call::Phone { call } => return self.phone_call(token, call),
             Call::Away { since } => return self.away(token, since),
             Call::Push { call } => return self.push_call(token, call),
+            call @ (Call::Links
+            | Call::SaveLink { .. }
+            | Call::UpdateLink { .. }
+            | Call::DeleteLink { .. }
+            | Call::AttachLink { .. }
+            | Call::LinkSyncSettings
+            | Call::ConfigureLinkSync(_)
+            | Call::SyncLinks) => {
+                if let Some(reply) = self.links_call(token, call)? {
+                    self.reply(token, reply);
+                }
+                return Ok(());
+            }
             _ => Err(error(ErrorCode::Internal)),
         };
         self.reply(token, result);

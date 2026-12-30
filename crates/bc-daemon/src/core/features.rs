@@ -3,7 +3,7 @@ use super::*;
 fn on_phone(feature: Feature) -> bool {
     matches!(
         feature,
-        Feature::Dictation | Feature::QuickReplies | Feature::NextPrompt
+        Feature::Dictation | Feature::QuickReplies | Feature::NextPrompt | Feature::Links
     )
 }
 
@@ -64,6 +64,18 @@ impl Core {
                 self.out.push(Out::LeaveMicrophone);
             }
             Feature::BrowserTabs if !on => self.out.push(Out::LeaveBrowser),
+            Feature::Links => {
+                if on {
+                    let sync = db::link_sync(&self.db)?;
+                    if sync.interval_minutes > 0 {
+                        self.out
+                            .push(Out::LinkSyncTimer(Some(sync.interval_minutes)));
+                    }
+                } else {
+                    self.link_sync_status.syncing = false;
+                    self.out.push(Out::StopLinkSync);
+                }
+            }
             Feature::AutoName | Feature::Highlights | Feature::NextPrompt if !on => {
                 if feature == Feature::NextPrompt {
                     self.pending_suggestions.clear();

@@ -1,9 +1,10 @@
 use super::{Answer, EMPTY, ENDED, GONE, LARGE, SLOW, cdp::Connection, fault};
+use crate::links::sync::ImportedLink;
 use bc_proto::{BrowserTab, Reply};
 use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::PoisonError;
 use std::time::Duration;
 use tokio::time::{Instant, sleep, timeout};
@@ -233,5 +234,175 @@ impl Connection {
                 return Ok(());
             }
         }
+    }
+
+    /// Reads X bookmarks from `x.com/i/bookmarks` using an open tab or a temporary background tab.
+    pub async fn bookmarks(&self, max_items: u32) -> Answer<Vec<ImportedLink>> {
+        let max_items = max_items.clamp(1, 500) as usize;
+        let targets = self.command(None, "Target.getTargets", json!({})).await?;
+        let existing = targets["targetInfos"].as_array().and_then(|list| {
+            list.iter().find_map(|t| {
+                let url = t["url"].as_str()?;
+                let is_page = t["type"].as_str() == Some("page");
+                let is_bm =
+                    url.contains("x.com/i/bookmarks") || url.contains("twitter.com/i/bookmarks");
+                (is_page && is_bm).then(|| t["targetId"].as_str().map(str::to_owned))?
+            })
+        });
+
+        let (target_id, created) = if let Some(id) = existing {
+            (id, false)
+        } else {
+            let mut created = self
+                .command(
+                    None,
+                    "Target.createTarget",
+                    json!({
+                        "url": "https://x.com/i/bookmarks",
+                        "background": true
+                    }),
+                )
+                .await?;
+            let Some(id) = created["targetId"].take().as_str().map(str::to_owned) else {
+                return Err(fault("Chrome could not open x.com/i/bookmarks."));
+            };
+            (id, true)
+        };
+
+        let result = self.read_bookmarks_target(&target_id, max_items).await;
+        if created {
+            let _ = self
+                .command(None, "Target.closeTarget", json!({"targetId": target_id}))
+                .await;
+        }
+        result
+    }
+
+    async fn read_bookmarks_target(
+        &self,
+        target_id: &str,
+        max_items: usize,
+    ) -> Answer<Vec<ImportedLink>> {
+        let session = self.attach(target_id).await?;
+        let result = self.collect_bookmarks(&session, max_items).await;
+        self.detach(&session).await;
+        result
+    }
+
+    async fn collect_bookmarks(
+        &self,
+        session: &str,
+        max_items: usize,
+    ) -> Answer<Vec<ImportedLink>> {
+        let start = Instant::now();
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        let mut stale = 0u8;
+        let mut scrolled = 0u8;
+
+        loop {
+            let snapshot = self.eval_bookmarks(session).await;
+            let value = match snapshot {
+                Ok(v) => v,
+                Err(error) if error.message == ENDED || error.message == GONE => return Err(error),
+                Err(_) if start.elapsed() < Duration::from_secs(15) => {
+                    sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            match value["state"].as_str().unwrap_or("loading") {
+                "login" => {
+                    return Err(fault(
+                        "Sign in to x.com in Chrome first, then sync bookmarks again.",
+                    ));
+                }
+                "empty" => return Ok(vec![]),
+                "loading" => {
+                    if start.elapsed() >= Duration::from_secs(15) {
+                        return Err(fault("x.com/i/bookmarks did not finish loading in Chrome."));
+                    }
+                    sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
+                _ => {}
+            }
+            let before = out.len();
+            if let Some(items) = value["items"].as_array() {
+                for raw in items {
+                    let Some(url) = raw["url"].as_str() else {
+                        continue;
+                    };
+                    if !seen.insert(url.to_owned()) {
+                        continue;
+                    }
+                    let expanded = raw["expanded_urls"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    out.push(ImportedLink {
+                        url: url.to_owned(),
+                        title: raw["title"].as_str().unwrap_or("").to_owned(),
+                        author: raw["author"].as_str().unwrap_or("").to_owned(),
+                        body: raw["body"].as_str().unwrap_or("").to_owned(),
+                        expanded_urls: expanded,
+                        note: String::new(),
+                        created_at: raw["created_at"].as_i64(),
+                        needs_enrich: raw["needs_enrich"].as_bool().unwrap_or(false),
+                    });
+                    if out.len() >= max_items {
+                        return Ok(out);
+                    }
+                }
+            }
+            if out.len() == before {
+                stale += 1;
+                if stale >= 3 {
+                    return Ok(out);
+                }
+            } else {
+                stale = 0;
+            }
+            if scrolled >= 12 || start.elapsed() >= Duration::from_secs(25) {
+                return Ok(out);
+            }
+            scrolled += 1;
+            let _ = self
+                .command(
+                    Some(session),
+                    "Runtime.evaluate",
+                    json!({
+                        "expression": "window.scrollBy(0, Math.max(window.innerHeight * 0.9, 800))",
+                        "returnByValue": false
+                    }),
+                )
+                .await;
+            sleep(Duration::from_millis(800)).await;
+        }
+    }
+
+    async fn eval_bookmarks(&self, session: &str) -> Answer<Value> {
+        let mut result = self
+            .command(
+                Some(session),
+                "Runtime.evaluate",
+                json!({
+                    "expression": include_str!("bookmarks.js"),
+                    "returnByValue": true
+                }),
+            )
+            .await?;
+        if result.get("exceptionDetails").is_some() {
+            return Err(invalid());
+        }
+        result
+            .pointer_mut("/result/value")
+            .map(Value::take)
+            .ok_or_else(invalid)
     }
 }

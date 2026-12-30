@@ -62,6 +62,11 @@ impl Core {
             | Call::SaveDraft { .. }
             | Call::Push { .. }
             | Call::WriteDown { .. }
+            | Call::Links
+            | Call::SaveLink { .. }
+            | Call::UpdateLink { .. }
+            | Call::DeleteLink { .. }
+            | Call::AttachLink { .. }
             // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
             Call::Start { .. }
@@ -100,6 +105,9 @@ impl Core {
             | Call::RemoveProject { .. }
             | Call::Tabs
             | Call::KeepTab { .. }
+            | Call::LinkSyncSettings
+            | Call::ConfigureLinkSync(_)
+            | Call::SyncLinks
             | Call::Listen
             | Call::Hear
             | Call::StopListening { .. }

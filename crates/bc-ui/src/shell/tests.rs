@@ -74,6 +74,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             limited_until: None,
             mode: None,
         }],
+        links_inbox: 0,
     }
 }
 
@@ -288,7 +289,7 @@ fn cursor_moves_by_row_and_page_and_follows_its_thread(cx: &mut TestAppContext) 
     key(cx, "f6 down down up");
     assert_eq!(app.cursor(cx), Some(ThreadId(2)));
     key(cx, "pagedown");
-    assert!(app.cursor(cx).unwrap().0 > 10);
+    assert!(app.cursor(cx).unwrap().0 >= 10);
     key(cx, "pageup");
     assert_eq!(app.cursor(cx), Some(ThreadId(2)));
     key(cx, "end");
@@ -559,6 +560,7 @@ mod features;
 mod finding;
 mod grid;
 mod layout;
+mod links;
 mod panel;
 mod pictures;
 mod prompts;

@@ -89,6 +89,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Translation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
+            Links => ("links inbox", "ctrl-l", "key Ctrl+L", "group Links inbox"),
             Agents | HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies
             | NextPrompt | Releases => {
                 continue;
@@ -142,6 +143,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 Phone => assert_eq!(place(cx, "phones").is_some(), on),
                 Continue => assert_eq!(place(cx, "sessions dialog").is_some(), on),
                 BrowserTabs => assert_eq!(place(cx, "Chrome tabs").is_some(), on),
+                Links => assert_eq!(place(cx, "links view").is_some(), on),
                 // These open nothing.
                 Dictation | Translate => {}
                 _ => assert_eq!(place(cx, "panel").is_some(), on, "{chord}"),
@@ -214,6 +216,10 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             HidePrivateTabs => (
                 "feature Hide private tabs",
                 ["Hide private tabs false", "Hide private tabs true"],
+            ),
+            Links => (
+                "feature Links inbox",
+                ["Links inbox false", "Links inbox true"],
             ),
             AutoName => (
                 "feature Auto-name threads",
@@ -594,6 +600,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     key(cx, "ctrl-,");
     assert_eq!(app.call().1, Call::AgentHint);
     key(cx, "ctrl-,");
+    assert_eq!(app.call().1, Call::LinkSyncSettings);
+    key(cx, "ctrl-,");
     focused(cx, context::SHORTCUTS);
     key(cx, "ctrl-,");
     focused(cx, "Input");
@@ -863,6 +871,8 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                     assert_eq!(app.call().1, Call::Translation);
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::AgentHint);
+                    key(cx, "ctrl-,");
+                    assert_eq!(app.call().1, Call::LinkSyncSettings);
                     key(cx, "ctrl-, ctrl-, ctrl-,");
                 }
                 assert_eq!(app.call().1, Call::LookForAccounts);

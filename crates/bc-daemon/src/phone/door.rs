@@ -273,11 +273,12 @@ impl Door {
         if let Some(answer) = page::fixed(&path) {
             return answer;
         }
-        if path == "/" && phone.is_some() {
+        let is_app = path == "/" || path == "/share";
+        if is_app && phone.is_some() {
             return file(&page::APP, &self.build);
         }
         // The second is for a phone that lost its secret and still has its cookie.
-        if path == "/" || pair {
+        if is_app || pair {
             let mut answer = file(&page::PAIR, &self.build);
             *answer.status_mut() = StatusCode::UNAUTHORIZED;
             return answer;

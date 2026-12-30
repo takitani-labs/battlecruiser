@@ -1,4 +1,5 @@
 mod agents;
+mod links;
 mod themes;
 
 use super::accounts::{Accounts, check};
@@ -19,6 +20,7 @@ use gpui::{
     ClickEvent, DismissEvent, RenderImage, ScrollHandle, SharedString, Stateful, WeakEntity, img,
 };
 use gpui_component::{Theme, scroll::ScrollableElement as _};
+use links::LinkSettings;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +32,7 @@ pub(super) enum Section {
     Worktrees,
     Dictation,
     Translation,
+    Links,
     Agents,
     Shortcuts,
 }
@@ -44,6 +47,7 @@ impl Section {
             Self::Worktrees => "Worktrees",
             Self::Dictation => "Dictation",
             Self::Translation => "Translation",
+            Self::Links => "Links",
             Self::Agents => "Agents",
             Self::Shortcuts => "Shortcuts",
         }
@@ -58,6 +62,7 @@ impl Section {
             Self::Worktrees => "bc/worktree.svg",
             Self::Dictation => "bc/microphone.svg",
             Self::Translation => "bc/translate.svg",
+            Self::Links => "icons/globe.svg",
             Self::Agents => "bc/branches.svg",
             Self::Shortcuts => "bc/keyboard.svg",
         }
@@ -66,7 +71,7 @@ impl Section {
     fn is_form(self) -> bool {
         matches!(
             self,
-            Self::Worktrees | Self::Dictation | Self::Translation | Self::Agents
+            Self::Worktrees | Self::Dictation | Self::Translation | Self::Links | Self::Agents
         )
     }
 }
@@ -74,9 +79,9 @@ impl Section {
 /// Logical groups for `Feature::ALL`, matching its contiguous order.
 const FEATURE_GROUPS: [(&str, std::ops::Range<usize>); 4] = [
     ("Thread panel", 0..8),
-    ("Workflow and tools", 8..16),
-    ("Threads and suggestions", 16..20),
-    ("Updates", 20..Feature::ALL.len()),
+    ("Workflow and tools", 8..17),
+    ("Threads and suggestions", 17..21),
+    ("Updates", 21..Feature::ALL.len()),
 ];
 
 /// Direct-child index of feature row `at` inside the scrollable Features list (intro + group headers + rows).
@@ -156,6 +161,7 @@ pub(super) struct Settings {
     scribes: Entity<Scribes>,
     starts: Entity<Starts>,
     translation: Entity<TranslationSettings>,
+    links: Entity<LinkSettings>,
     agents: Entity<AgentSettings>,
     shortcuts: Entity<Shortcuts>,
     section: Section,
@@ -253,6 +259,7 @@ impl Settings {
             accounts: cx.new(|cx| Accounts::new(store.clone(), window, cx)),
             scribes: cx.new(|cx| Scribes::new(store.clone(), window, cx)),
             translation: cx.new(|cx| TranslationSettings::new(store.clone(), window, cx)),
+            links: cx.new(|cx| LinkSettings::new(store.clone(), window, cx)),
             agents: cx.new(|cx| AgentSettings::new(store.clone(), window, cx)),
             shortcuts: cx.new(|cx| Shortcuts::new(store.clone(), cx)),
             store,
@@ -353,6 +360,7 @@ impl Settings {
             Section::Worktrees => self.starts.update(cx, |v, cx| v.focus(window, cx)),
             Section::Dictation => self.scribes.update(cx, |v, cx| v.focus(window, cx)),
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
+            Section::Links => self.links.update(cx, |v, cx| v.focus(window, cx)),
             Section::Agents => self.agents.update(cx, |v, cx| v.focus(window, cx)),
             Section::Shortcuts => self.shortcuts.update(cx, |v, cx| v.focus(window, cx)),
         }
@@ -374,6 +382,7 @@ impl Settings {
             (Feature::Dictation, Section::Dictation, "Dictation"),
             (Feature::Translate, Section::Translation, "Translation"),
             (Feature::Agents, Section::Agents, "Agents"),
+            (Feature::Links, Section::Links, "Links"),
         ];
         let own = own.map(|(of, section, name)| store.has(of).then_some((section, name)));
         [
@@ -946,6 +955,7 @@ impl Render for Settings {
             Section::Translation => div()
                 .id("translation settings")
                 .child(self.translation.clone()),
+            Section::Links => div().id("links settings").child(self.links.clone()),
             Section::Agents => div().id("agent settings").child(self.agents.clone()),
             Section::Shortcuts => div()
                 .id("shortcut settings")

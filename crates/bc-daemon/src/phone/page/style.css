@@ -154,3 +154,11 @@ dialog { max-width: 100vw; max-height: 100dvh; margin: auto; background: var(--r
 #pair, #notify[open] { display: grid; gap: 12px; padding: 12px; }
 #pair { margin: auto; }
 #code { font: 20px var(--mono); text-align: center; text-transform: uppercase; }
+#share form { display: grid; gap: 10px; }
+#share input, #share textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: inherit; font: inherit; }
+dialog .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+dialog .actions > div { display: flex; gap: 8px; }
+#linksList { display: grid; gap: 10px; max-height: 60vh; overflow: auto; margin-top: 10px; }
+.saved { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.savedMeta { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.savedMeta p { margin: 0; font-size: 13px; color: var(--soft); }

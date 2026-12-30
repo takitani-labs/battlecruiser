@@ -9,6 +9,7 @@ mod dialog;
 mod folders;
 mod header;
 mod kept;
+mod links;
 mod panel;
 mod phone;
 mod pictures;
@@ -54,6 +55,8 @@ use view::Saved;
 pub struct Shell {
     store: Entity<Store>,
     pane: Entity<Pane>,
+    links: Entity<links::Links>,
+    showing_links: bool,
     corner: Entity<Corner>,
     panel: Panel,
     focus: FocusHandle,
@@ -104,6 +107,7 @@ impl Shell {
         focus.focus(window, cx);
         let sidebar = cx.focus_handle();
         let pane = cx.new(|cx| Pane::new(store.clone(), window, cx));
+        let links = cx.new(|cx| links::Links::new(store.clone(), window, cx));
         let corner = cx.new(|_| Corner::new(store.clone()));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter threads"));
         let threads = cx.new(|_| Threads::new(store.clone(), sidebar.clone()));
@@ -117,6 +121,44 @@ impl Shell {
             cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)),
             cx.subscribe_in(&threads, window, |this, _, row, window, cx| {
                 this.pick_row(*row, false, window, cx);
+            }),
+            cx.subscribe_in(&links, window, |this, _, event, window, cx| match event {
+                links::LinksEvent::Attach(marks) => {
+                    this.showing_links = false;
+                    if this.pane.read(cx).can_add_tabs() {
+                        this.pane
+                            .update(cx, |pane, cx| pane.write_tags(marks, window, cx));
+                    }
+                    this.overlay = false;
+                    this.uncover(window, cx);
+                    this.focus_main(window, cx);
+                    cx.notify();
+                }
+                links::LinksEvent::NewThread { project, marks } => {
+                    this.showing_links = false;
+                    this.open(Showing::New(*project), window, cx);
+                    if this.pane.read(cx).can_add_tabs() {
+                        this.pane
+                            .update(cx, |pane, cx| pane.write_tags(marks, window, cx));
+                    }
+                    this.overlay = false;
+                    this.uncover(window, cx);
+                    this.focus_main(window, cx);
+                    cx.notify();
+                }
+                links::LinksEvent::OpenThread(id) => {
+                    this.showing_links = false;
+                    this.open(Showing::Thread(*id), window, cx);
+                    cx.notify();
+                }
+                links::LinksEvent::OpenSettings => {
+                    this.settings(settings::Section::Links, None, window, cx);
+                }
+                links::LinksEvent::Close => {
+                    this.showing_links = false;
+                    this.focus_main(window, cx);
+                    cx.notify();
+                }
             }),
             cx.subscribe_in(&corner, window, |this, _, event, window, cx| match event {
                 CornerEvent::Open(id) => this.open_subagent(*id, window, cx),
@@ -191,6 +233,8 @@ impl Shell {
             panel: Panel::new(store.clone(), px(panel::FIRST)),
             store,
             pane,
+            links,
+            showing_links: false,
             corner,
             focus,
             sidebar,
@@ -272,6 +316,10 @@ impl Shell {
     }
 
     fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.showing_links && !self.store.read(cx).has(Feature::Links) {
+            self.showing_links = false;
+            self.focus_main(window, cx);
+        }
         if self.panel.tab().is_some_and(|tab| !self.panel.has(tab)) {
             self.close_panel(window, cx);
         }
@@ -305,6 +353,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.showing_links = false;
         let previous = self.pane.read(cx).showing();
         match (previous, what) {
             (Some(Showing::Thread(id)), Some(Showing::New(_))) => self.before_new = Some(id),
@@ -592,6 +641,7 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::NewThreadIn, w, cx| s.new_thread(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::AddProject, w, cx| s.add_project(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowBrowserTabs, w, cx| s.browser_tabs(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::ShowLinks, w, cx| s.toggle_links(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ContinueSession, w, cx| s.sessions(w, cx)))
         .on_action(cx.listener(|s, _: &keys::FilterThreads, w, cx| s.toggle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::Find, w, cx| s.find(w, cx)))
@@ -715,6 +765,56 @@ impl Shell {
         cx.notify();
     }
 
+    fn toggle_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).has(Feature::Links) {
+            cx.propagate();
+            return;
+        }
+        if self.showing_links {
+            self.showing_links = false;
+            self.focus_main(window, cx);
+            cx.notify();
+            return;
+        }
+        let target = if self.pane.read(cx).can_add_tabs() {
+            match self.pane.read(cx).showing() {
+                Some(Showing::Thread(id)) => self
+                    .store
+                    .read(cx)
+                    .thread(id)
+                    .map(|t| {
+                        let raw = t.title.trim();
+                        if raw.is_empty() {
+                            "current thread".into()
+                        } else {
+                            let mut chars = raw.chars();
+                            let mut short: String = chars.by_ref().take(32).collect();
+                            if chars.next().is_some() {
+                                short.push('…');
+                            }
+                            short
+                        }
+                    })
+                    .or_else(|| Some("current thread".into())),
+                Some(Showing::New(pid)) => self
+                    .store
+                    .read(cx)
+                    .project(pid)
+                    .map(|p| format!("new thread in {}", p.name)),
+                None => None,
+            }
+        } else {
+            None
+        };
+        self.showing_links = true;
+        self.overlay = false;
+        self.links.update(cx, |links, cx| {
+            links.set_active_target(target, cx);
+            links.open(window, cx);
+        });
+        cx.notify();
+    }
+
     fn pick(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = false;
         self.uncover(window, cx);
@@ -771,12 +871,15 @@ impl Render for Shell {
             })
             .children(self.banner(cx))
             .when(
-                self.threads.read(cx).layout.tabs && self.pane.read(cx).showing().is_some(),
+                !self.showing_links
+                    && self.threads.read(cx).layout.tabs
+                    && self.pane.read(cx).showing().is_some(),
                 |d| d.child(kept(&self.bars.strip, strip::HEIGHT, cx)),
             )
-            .when(self.pane.read(cx).thread().is_some(), |d| {
-                d.child(kept(&self.bars.header, BAR, cx))
-            })
+            .when(
+                !self.showing_links && self.pane.read(cx).thread().is_some(),
+                |d| d.child(kept(&self.bars.header, BAR, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -794,7 +897,9 @@ impl Render for Shell {
                                 .h_full()
                                 .flex()
                                 .map(|d| {
-                                    if self.pane.read(cx).showing().is_some() {
+                                    if self.showing_links {
+                                        d.child(self.links.clone())
+                                    } else if self.pane.read(cx).showing().is_some() {
                                         d.child(self.pane.clone()).child(self.corner.clone())
                                     } else {
                                         d.child(self.start(cx))
@@ -802,7 +907,7 @@ impl Render for Shell {
                                 }),
                         )
                     })
-                    .children(self.side(window, cx)),
+                    .when(!self.showing_links, |d| d.children(self.side(window, cx))),
             );
         let p = cx.palette();
         let mut own = KeyContext::default();

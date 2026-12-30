@@ -16,7 +16,12 @@ pub fn may(call: &Call) -> bool {
         | Call::Answer { .. }
         | Call::Seen { .. }
         | Call::WriteDown { .. }
-        | Call::Push { .. } => true,
+        | Call::Push { .. }
+        | Call::Links
+        | Call::SaveLink { .. }
+        | Call::UpdateLink { .. }
+        | Call::DeleteLink { .. }
+        | Call::AttachLink { .. } => true,
         Call::Stop { force, .. } => !force,
         Call::Draft { place } | Call::SaveDraft { place, .. } => matches!(place, Place::Thread(_)),
         _ => false,

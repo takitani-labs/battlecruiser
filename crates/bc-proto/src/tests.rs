@@ -358,7 +358,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 38);
+    assert_eq!(PROTO, 39);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -832,4 +832,38 @@ fn prompts_on_the_wire() {
     let shape = r#"{"unsent":{"thread":2,"added":{"id":7,"at":13,"unsent":true,"prompt":{"text":"draft","pictures":[]}},"removed":[4]}}"#;
     assert_eq!(serde_json::to_string(&push).unwrap(), shape);
     assert_eq!(serde_json::from_str::<ServerMsg>(shape).unwrap(), push);
+}
+
+#[test]
+fn links_on_the_wire_and_marks() {
+    assert_eq!(
+        link_mark(12, " \t [Olá]\0\u{7}\n  ok ", ""),
+        "[Link #12 (Olá) ok]"
+    );
+    let title = "🦀".repeat(40);
+    assert_eq!(link_mark(1, &title, ""), format!("[Link #1 {title}]"));
+    assert_eq!(
+        link_mark(2, &format!("{title}é"), ""),
+        format!("[Link #2 {title}…]")
+    );
+    let text = "check [Link #12 @user: cool][Tab #2 tab]!";
+    let found: Vec<_> = link_marks(text)
+        .map(|(range, n, t)| (&text[range], n, t))
+        .collect();
+    assert_eq!(found, [("[Link #12 @user: cool]", 12, "@user: cool")]);
+    let prompt = Prompt::from("see [Link #12 @user: cool] and [Tab #2 b]");
+    assert_eq!(prompt.words(), "see @user: cool and b");
+
+    let cfg = LinkSyncConfig {
+        source: LinkSyncSource::Command,
+        command: "x-bookmarks --token secret-abc".into(),
+        interval_minutes: 15,
+        max_items: 100,
+    };
+    let shown = format!("{cfg:?}");
+    assert!(!shown.contains("secret-abc"));
+    assert_eq!(
+        serde_json::from_slice::<LinkSyncConfig>(&encode(&cfg)).unwrap(),
+        cfg
+    );
 }
