@@ -3,9 +3,14 @@
 use super::Transcript;
 use super::rows::{Key, Kind, Row};
 use crate::store::{Conversation, ConversationEvent, Loaded};
-use bc_proto::{ItemId, Subagent, Subagents};
+use bc_proto::{Activity, ItemId, Subagent, Subagents};
 use gpui::{App, Context, Entity, FocusHandle, Focusable};
 use std::collections::HashSet;
+
+pub(super) enum Inside {
+    Delegated,
+    Subagent { outside: Option<String> },
+}
 
 /// The call when it is a subagent. Other work unfolds where it stands.
 pub(super) fn agent(all: &[Subagent], id: ItemId) -> Option<&Subagent> {
@@ -20,6 +25,13 @@ impl Transcript {
         thread: &Entity<Conversation>,
         cx: &mut Context<Self>,
     ) {
+        self.inside = Some(if entry.opened.is_some() {
+            Inside::Delegated
+        } else {
+            Inside::Subagent {
+                outside: entry.engine.clone(),
+            }
+        });
         self.within = entry.opened.is_none().then(|| {
             let changed = cx.subscribe(thread, |this, _, event, cx| match event {
                 ConversationEvent::Subagents(news) => {
@@ -94,6 +106,40 @@ impl Transcript {
         let first = self.rows.first().map(|row| &row.kind);
         !matches!(first, None | Some(Kind::Message { .. }))
             && self.conversation().is_some_and(|open| whole(open.read(cx)))
+    }
+
+    /// Notice shown when an outside subagent produced no readable session log.
+    pub(super) fn empty_outside(&self, cx: &App) -> Option<&'static str> {
+        let Some(Inside::Subagent {
+            outside: Some(engine),
+        }) = &self.inside
+        else {
+            return None;
+        };
+        let Loaded::Ready(data) = self.conversation()?.read(cx).loaded() else {
+            return None;
+        };
+        if !data.page.items.is_empty() || data.page.more.is_some() {
+            return None;
+        }
+        if self
+            .rows
+            .iter()
+            .any(|row| !matches!(row.kind, Kind::Footer { .. }))
+        {
+            return None;
+        }
+        Some(match (engine.as_str(), &data.live.activity) {
+            ("codex" | "claude", Activity::Working) => {
+                "No session log yet. If this run does not save sessions (such as --ephemeral), its conversation will not appear here."
+            }
+            ("codex" | "claude", _) => {
+                "No session log was written for this run, so its conversation cannot be shown here."
+            }
+            _ => {
+                "Battlecruiser detects outside runs of this agent, but cannot read its session log to show the conversation here."
+            }
+        })
     }
 
     pub(crate) fn subagents<'a>(&self, cx: &'a App) -> &'a [Subagent] {

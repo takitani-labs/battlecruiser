@@ -159,6 +159,20 @@ impl List {
     }
 
     fn changed(&mut self, news: &Subagents, cx: &mut Context<Self>) {
+        let remerge = matches!(self.of, Of::Agents)
+            && (news.changed.iter().any(|new| {
+                new.opened.is_some_and(|child| {
+                    self.all
+                        .iter()
+                        .any(|old| old.opened == Some(child) && old.id != new.id)
+                })
+            }) || news
+                .removed
+                .iter()
+                .any(|id| Subagent::find(&self.all, *id).is_some_and(|old| old.opened.is_some())));
+        if remerge {
+            return self.read(cx);
+        }
         let same = |new: &Subagent| {
             Subagent::find(&self.all, new.id).is_some_and(|old| {
                 (old.status, &old.title, &old.sort) == (new.status, &new.title, &new.sort)

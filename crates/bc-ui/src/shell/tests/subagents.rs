@@ -1331,7 +1331,16 @@ fn delegated_thread_opens_its_real_thread_in_panel_and_jumps_to_main(cx: &mut Te
     assert_eq!(app.tab(cx), Some(Tab::Subagents));
     assert!(place(cx, "open thread").is_some());
 
-    // Clicking the jump button opens the delegated thread as the main conversation.
+    // Escape inside the delegated thread steps back to the Subagents list.
+    focused(cx, context::TRANSCRIPT);
+    key(cx, "escape");
+    assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    assert!(place(cx, "subagent 2050").is_some());
+
+    // Re-entering and clicking the jump button opens the delegated thread as the main conversation.
+    press(cx, "subagent 2050");
+    app.give(child_id.0, long(child_id), cx);
+    assert!(place(cx, "open thread").is_some());
     press(cx, "open thread");
     assert_eq!(app.showing(cx), Some(Showing::Thread(child_id)));
 }
@@ -1355,4 +1364,109 @@ fn legacy_opened_by_thread_without_item_still_shows_in_corner_and_panel(cx: &mut
     press(cx, "corner agent 91");
     app.give(child_id.0, long(child_id), cx);
     assert_eq!(app.tab(cx), Some(Tab::Subagents));
+    key(cx, "escape");
+    assert_eq!(app.rows(cx), [(91, 0)]);
+
+    // Once a real delegated item arrives for the same child thread, the list replaces the legacy row without duplicating.
+    let real = Subagent {
+        id: ItemId(2060),
+        opened: Some(child_id),
+        engine: Some("kimi".into()),
+        account: Some(AccountId(1)),
+        title: "Kimi check".into(),
+        ..agent(2060, 0, RUNS)
+    };
+    app.news(vec![real], vec![], cx);
+    assert_eq!(app.rows(cx), [(2060, 0)]);
+}
+
+#[gpui::test]
+fn outside_subagent_without_session_log_shows_notice_until_items_arrive(cx: &mut TestAppContext) {
+    let kimi = Subagent {
+        id: ItemId(2070),
+        engine: Some("kimi".into()),
+        calls: 0,
+        line: String::new(),
+        ..agent(2070, 0, DONE)
+    };
+    let codex = Subagent {
+        id: ItemId(2071),
+        engine: Some("codex".into()),
+        calls: 0,
+        line: String::new(),
+        ..agent(2071, 0, RUNS)
+    };
+    let failed = Subagent {
+        id: ItemId(2072),
+        engine: Some("codex".into()),
+        calls: 0,
+        line: String::new(),
+        ..agent(2072, 0, Status::Failed)
+    };
+    let (app, cx) = open(cx, WIDE, &[kimi, codex, failed]);
+    let empty_turn = |id: i64, outcome: Option<Outcome>| {
+        let activity = if outcome.is_none() {
+            Activity::Working
+        } else {
+            Activity::Resting
+        };
+        Transcript {
+            page: Page {
+                turns: vec![Turn {
+                    id: TurnId(id),
+                    account: Some(AccountId(1)),
+                    by_agent: false,
+                    at: 1000,
+                    end: outcome.map(|outcome| End { at: 5000, outcome }),
+                }],
+                items: vec![],
+                more: None,
+            },
+            live: Live {
+                activity,
+                ..Live::default()
+            },
+            subagents: vec![],
+            albums: vec![],
+        }
+    };
+
+    // An ACP outside agent without a session reader shows the notice and Escape still steps back.
+    key(cx, KEY);
+    press(cx, "subagent 2070");
+    app.give(2070, empty_turn(2070, Some(Outcome::Completed)), cx);
+    assert!(place(cx, "no transcript").is_some());
+    key(cx, "escape");
+    assert!(place(cx, "subagent 2070").is_some());
+
+    // A Codex outside agent without items shows the notice while running, then clears it once an item arrives.
+    press(cx, "subagent 2071");
+    app.give(2071, empty_turn(2071, None), cx);
+    assert!(place(cx, "no transcript").is_some());
+    app.push(
+        ServerMsg::Change(Change {
+            thread: ThreadId(2071),
+            turns: vec![],
+            items: vec![text(TurnId(2071), 20710)],
+            removed: vec![],
+            live: None,
+        }),
+        cx,
+    );
+    assert!(place(cx, "no transcript").is_none());
+    key(cx, "escape");
+
+    // A failed outside agent keeps its failure notice visible instead of showing the empty-log message.
+    press(cx, "subagent 2072");
+    app.give(
+        2072,
+        empty_turn(
+            2072,
+            Some(Outcome::Failed(bc_proto::Failure::Agent {
+                message: "process exited".into(),
+            })),
+        ),
+        cx,
+    );
+    assert!(place(cx, "no transcript").is_none());
 }

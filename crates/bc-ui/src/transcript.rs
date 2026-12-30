@@ -48,6 +48,8 @@ pub struct Transcript {
     open: Option<(Entity<Conversation>, Subscription)>,
     /// The thread, when this is one of its subagents.
     within: Option<(Entity<Conversation>, Subscription)>,
+    /// Set while showing a subagent or delegated thread inside the Subagents panel.
+    inside: Option<subagents::Inside>,
     /// It is no conversation: it begins at its start, and nothing comes after its end.
     document: bool,
     web_only: bool,
@@ -165,6 +167,7 @@ impl Transcript {
             store,
             open: None,
             within: None,
+            inside: None,
             document: false,
             web_only: false,
             code: None,
@@ -548,6 +551,7 @@ impl Render for Transcript {
         self.frame = Rc::default();
         self.selection.resolve(&self.rows);
         cx.defer_in(window, |this, window, cx| this.after_draw(window, cx));
+        let empty = self.empty_outside(cx);
         let label = self
             .conversation()
             .and_then(|open| match open.read(cx).loaded() {
@@ -594,14 +598,26 @@ impl Render for Transcript {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.mouse_up_out(cx)),
             )
-            .child(list)
-            .child(self.drag_listener(cx))
-            .vertical_scrollbar(&self.list)
+            .map(|d| match empty {
+                Some(words) => d.child(
+                    div()
+                        .debug_selector(|| "no transcript".into())
+                        .px(px(20.))
+                        .pt(px(16.))
+                        .t13()
+                        .text_color(p.text_2)
+                        .child(words),
+                ),
+                None => d
+                    .child(list)
+                    .child(self.drag_listener(cx))
+                    .vertical_scrollbar(&self.list),
+            })
             .when_some(label, |d, text| {
                 let label = div().debug_selector(|| "label".into());
                 d.child(label.absolute().top(px(16.)).left(px(16.)).child(text))
             })
-            .when(!self.following && !self.document, |d| {
+            .when(!self.following && !self.document && empty.is_none(), |d| {
                 d.child(self.jump(cx))
             })
             .children(self.find_bar(window, cx))

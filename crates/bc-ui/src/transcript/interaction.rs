@@ -359,7 +359,7 @@ impl Transcript {
             cx.notify();
         } else if self.close_find(window, cx) {
             // The keyboard is in the transcript and stays there.
-        } else if self.document || self.within.is_some() {
+        } else if self.document || self.inside.is_some() {
             cx.propagate();
         } else {
             cx.emit(TranscriptEvent::Leave);
