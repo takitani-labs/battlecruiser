@@ -56,6 +56,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/opened_by.sql"),
     include_str!("db/agent_hint.sql"),
     include_str!("db/links.sql"),
+    include_str!("db/links_triage.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 

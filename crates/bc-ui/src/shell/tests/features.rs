@@ -89,7 +89,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
                 "group Translation",
             ),
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
-            Links => ("links inbox", "ctrl-l", "key Ctrl+L", "group Links inbox"),
+            Links => ("links inbox", "ctrl-l", "key Ctrl+L", "group Inbox"),
             Agents | HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies
             | NextPrompt | Releases => {
                 continue;
@@ -217,10 +217,7 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
                 "feature Hide private tabs",
                 ["Hide private tabs false", "Hide private tabs true"],
             ),
-            Links => (
-                "feature Links inbox",
-                ["Links inbox false", "Links inbox true"],
-            ),
+            Links => ("feature Inbox", ["Inbox false", "Inbox true"]),
             AutoName => (
                 "feature Auto-name threads",
                 ["Auto-name threads false", "Auto-name threads true"],

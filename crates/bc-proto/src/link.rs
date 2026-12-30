@@ -1,4 +1,4 @@
-use crate::{Millis, ThreadId};
+use crate::{AccountId, Millis, ProjectId, ThreadId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -36,7 +36,7 @@ pub enum LinkSyncSource {
 
 pub const DEFAULT_LINK_SYNC_MAX_ITEMS: u32 = 50;
 
-/// Settings for syncing X bookmarks or external link feeds into the inbox.
+/// Settings for syncing X bookmarks, capturing full page content, mirroring to projects and triaging links.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(default)]
 pub struct LinkSyncConfig {
@@ -47,6 +47,18 @@ pub struct LinkSyncConfig {
     pub interval_minutes: u32,
     /// Maximum bookmarks to collect per Chrome sync pass.
     pub max_items: u32,
+    /// Fetch and save full page content (extracted Markdown + raw HTML snapshot) for links and linked URLs in tweets.
+    pub save_content: bool,
+    /// Mirror links assigned to a project into `<project>/.battlecruiser/links.md` (git-excluded locally).
+    pub mirror_to_project: bool,
+    /// Optional Battlecruiser subscription account used to summarize, suggest projects and flag noise (no API key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triage_account: Option<AccountId>,
+    /// Optional model override for the triage account; empty uses the account default.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub triage_model: String,
+    /// Run the triage agent automatically on new links once enriched (when `triage_account` is set).
+    pub triage_auto: bool,
 }
 
 impl Default for LinkSyncConfig {
@@ -56,6 +68,11 @@ impl Default for LinkSyncConfig {
             command: String::new(),
             interval_minutes: 0,
             max_items: DEFAULT_LINK_SYNC_MAX_ITEMS,
+            save_content: false,
+            mirror_to_project: false,
+            triage_account: None,
+            triage_model: String::new(),
+            triage_auto: true,
         }
     }
 }
@@ -84,11 +101,16 @@ impl fmt::Debug for LinkSyncConfig {
             )
             .field("interval_minutes", &self.interval_minutes)
             .field("max_items", &self.max_items)
+            .field("save_content", &self.save_content)
+            .field("mirror_to_project", &self.mirror_to_project)
+            .field("triage_account", &self.triage_account)
+            .field("triage_model", &self.triage_model)
+            .field("triage_auto", &self.triage_auto)
             .finish()
     }
 }
 
-/// Live status of bookmark synchronization.
+/// Live status of bookmark synchronization and link triage.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct LinkSyncStatus {
@@ -96,6 +118,7 @@ pub struct LinkSyncStatus {
     pub last_at: Option<Millis>,
     pub last_added: u32,
     pub last_error: Option<String>,
+    pub triaging: u32,
 }
 
 /// A saved tweet or web link in the inbox.
@@ -111,6 +134,18 @@ pub struct SavedLink {
     #[serde(default)]
     pub expanded_urls: Vec<String>,
     pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    #[serde(default)]
+    pub noise: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub noise_reason: String,
+    #[serde(default)]
+    pub content_saved: bool,
+    #[serde(default)]
+    pub triaged: bool,
     pub archived: bool,
     pub enriched: bool,
     pub created_at: Millis,

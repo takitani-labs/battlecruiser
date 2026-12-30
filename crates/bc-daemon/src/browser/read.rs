@@ -269,7 +269,9 @@ impl Connection {
             (id, true)
         };
 
-        let result = self.read_bookmarks_target(&target_id, max_items).await;
+        let result = self
+            .read_bookmarks_target(&target_id, created, max_items)
+            .await;
         if created {
             let _ = self
                 .command(None, "Target.closeTarget", json!({"targetId": target_id}))
@@ -281,9 +283,33 @@ impl Connection {
     async fn read_bookmarks_target(
         &self,
         target_id: &str,
+        created: bool,
         max_items: usize,
     ) -> Answer<Vec<ImportedLink>> {
         let session = self.attach(target_id).await?;
+        if created {
+            // Give the background tab a real viewport and focus so X's SPA hydrates without throttling.
+            let _ = self.command(Some(&session), "Page.enable", json!({})).await;
+            let _ = self
+                .command(
+                    Some(&session),
+                    "Emulation.setDeviceMetricsOverride",
+                    json!({
+                        "width": 1280,
+                        "height": 1000,
+                        "deviceScaleFactor": 1,
+                        "mobile": false
+                    }),
+                )
+                .await;
+            let _ = self
+                .command(
+                    Some(&session),
+                    "Emulation.setFocusEmulationEnabled",
+                    json!({"enabled": true}),
+                )
+                .await;
+        }
         let result = self.collect_bookmarks(&session, max_items).await;
         self.detach(&session).await;
         result
@@ -305,7 +331,7 @@ impl Connection {
             let value = match snapshot {
                 Ok(v) => v,
                 Err(error) if error.message == ENDED || error.message == GONE => return Err(error),
-                Err(_) if start.elapsed() < Duration::from_secs(15) => {
+                Err(_) if start.elapsed() < Duration::from_secs(25) => {
                     sleep(Duration::from_millis(500)).await;
                     continue;
                 }
@@ -319,8 +345,14 @@ impl Connection {
                 }
                 "empty" => return Ok(vec![]),
                 "loading" => {
-                    if start.elapsed() >= Duration::from_secs(15) {
-                        return Err(fault("x.com/i/bookmarks did not finish loading in Chrome."));
+                    if start.elapsed() >= Duration::from_secs(25) {
+                        let at = value["href"].as_str().unwrap_or("");
+                        let msg = if at.is_empty() {
+                            "x.com/i/bookmarks did not finish loading in Chrome.".into()
+                        } else {
+                            format!("x.com/i/bookmarks did not finish loading in Chrome ({at}).")
+                        };
+                        return Err(fault(&msg));
                     }
                     sleep(Duration::from_millis(500)).await;
                     continue;

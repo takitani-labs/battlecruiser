@@ -842,13 +842,24 @@ impl World {
                 title,
                 note,
                 source,
+                project,
             } => {
-                let saved = self.links.save(url, title, note, source, now());
+                let saved = self.links.save(url, title, note, source, project, now());
                 self.tell(ServerMsg::Link(saved.clone()), None);
                 self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
                 Ok(Reply::Link(saved))
             }
-            Call::UpdateLink { id, note, archived } => match self.links.update(id, note, archived) {
+            Call::UpdateLink {
+                id,
+                note,
+                archived,
+                project,
+                clear_project,
+                noise,
+            } => match self
+                .links
+                .update(id, note, archived, project, clear_project, noise)
+            {
                 Ok(saved) => {
                     self.tell(ServerMsg::Link(saved.clone()), None);
                     self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
@@ -878,6 +889,12 @@ impl World {
                 self.tell(ServerMsg::Link(saved), None);
                 self.tell(ServerMsg::LinksInbox(self.links.inbox_count()), None);
                 self.tell(ServerMsg::LinkSync(self.links.status.clone()), None);
+                Ok(Reply::Done)
+            }
+            Call::TriageLink { id } => {
+                for saved in self.links.triage(id) {
+                    self.tell(ServerMsg::Link(saved), None);
+                }
                 Ok(Reply::Done)
             }
             Call::Find { path, beside, .. } => {

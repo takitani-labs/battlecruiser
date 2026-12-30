@@ -308,14 +308,22 @@ pub enum Call {
         note: Option<String>,
         #[serde(default)]
         source: LinkSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<ProjectId>,
     },
-    /// `Link`: edit a saved link's note or archive state.
+    /// `Link`: edit a saved link's note, archive state, project assignment or noise flag.
     UpdateLink {
         id: LinkId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archived: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<ProjectId>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        clear_project: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        noise: Option<bool>,
     },
     /// `Done`: permanently delete a saved link from the inbox.
     DeleteLink { id: LinkId },
@@ -331,6 +339,11 @@ pub enum Call {
     ConfigureLinkSync(LinkSyncConfig),
     /// `Done`: trigger a bookmark sync now. Not for a phone.
     SyncLinks,
+    /// `Done`: re-fetch content (if enabled) and run the configured triage agent for one link or all untriaged inbox links. Not for a phone.
+    TriageLink {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<LinkId>,
+    },
 
     /// `Done` once the microphone of this computer is on. `Busy` while somebody else has it, and `NotFound` when there is
     /// nothing that writes. Not for a phone.

@@ -709,7 +709,8 @@ impl Core {
             | Call::AttachLink { .. }
             | Call::LinkSyncSettings
             | Call::ConfigureLinkSync(_)
-            | Call::SyncLinks) => {
+            | Call::SyncLinks
+            | Call::TriageLink { .. }) => {
                 if let Some(reply) = self.links_call(token, call)? {
                     self.reply(token, reply);
                 }

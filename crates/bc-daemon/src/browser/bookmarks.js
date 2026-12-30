@@ -1,14 +1,23 @@
 (function () {
     const href = location.href || "";
     if (/\/i\/flow\/login|\/login(\?|$|\/)/i.test(href)) {
-        return { state: "login", items: [] };
+        return { state: "login", href, items: [] };
     }
     const articles = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
     if (articles.length === 0) {
-        if (document.querySelector('[data-testid="emptyState"]')) {
-            return { state: "empty", items: [] };
+        if (
+            document.querySelector(
+                '[data-testid="emptyState"], [data-testid="empty_state_header_text"], [data-testid="empty_state_body_text"]'
+            )
+        ) {
+            return { state: "empty", href, items: [] };
         }
-        return { state: "loading", items: [] };
+        const hasAccount = !!document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+        const hasLogin = !!document.querySelector('[data-testid="loginButton"], a[href="/login"]');
+        if (document.readyState === "complete" && !hasAccount && hasLogin) {
+            return { state: "login", href, items: [] };
+        }
+        return { state: "loading", href, items: [] };
     }
     const items = [];
     for (const article of articles) {

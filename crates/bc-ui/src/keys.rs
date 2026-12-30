@@ -768,13 +768,10 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
             ],
         },
         Group {
-            title: "Links inbox",
+            title: "Inbox",
             of: &[Feature::Links],
             keys: &[
-                (
-                    crate::features::about(Feature::Links).key,
-                    "Open links inbox",
-                ),
+                (crate::features::about(Feature::Links).key, "Open inbox"),
                 ("Up, Down", "Previous or next link"),
                 ("Tab", "Tick or untick and move down"),
                 ("Enter", "Attach to the open thread"),

@@ -560,6 +560,7 @@ fn calls() -> Vec<(Call, bool)> {
                 title: None,
                 note: None,
                 source: LinkSource::Phone,
+                project: None,
             },
             true,
         ),
@@ -568,6 +569,9 @@ fn calls() -> Vec<(Call, bool)> {
                 id: LinkId(999),
                 note: None,
                 archived: Some(true),
+                project: None,
+                clear_project: false,
+                noise: None,
             },
             true,
         ),
@@ -582,6 +586,7 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::LinkSyncSettings, false),
         (Call::ConfigureLinkSync(LinkSyncConfig::default()), false),
         (Call::SyncLinks, false),
+        (Call::TriageLink { id: None }, false),
         (Call::Away { since: None }, false),
         (
             Call::Push {

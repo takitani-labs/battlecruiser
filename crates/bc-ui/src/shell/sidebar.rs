@@ -329,15 +329,15 @@ impl Shell {
                     .px(px(8.))
                     .justify_between()
                     .tooltip(unless_covered(|w, cx| {
-                        Tooltip::new(keys::called("Links inbox, Ctrl+L")).build(w, cx)
+                        Tooltip::new(keys::called("Inbox, Ctrl+L")).build(w, cx)
                     }))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(icon("icons/globe.svg", 16., p.text_2))
-                            .child("Links"),
+                            .child(icon("bc/inbox.svg", 16., p.text_2))
+                            .child("Inbox"),
                     )
                     .when(inbox > 0, |d| {
                         d.child(

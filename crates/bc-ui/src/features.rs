@@ -107,8 +107,8 @@ pub const fn about(feature: Feature) -> About {
             text: "The list of Chrome tabs leaves out those of private and guest windows.",
         },
         Feature::Links => About {
-            name: "Links inbox",
-            icon: "icons/globe.svg",
+            name: "Inbox",
+            icon: "bc/inbox.svg",
             key: "Ctrl+L",
             text: "A synced inbox of saved tweets and links in the sidebar, fed by Android Share on your phone and X bookmarks via Chrome or a command.",
         },

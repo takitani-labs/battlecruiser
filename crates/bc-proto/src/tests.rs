@@ -358,7 +358,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 39);
+    assert_eq!(PROTO, 40);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]
@@ -859,11 +859,28 @@ fn links_on_the_wire_and_marks() {
         command: "x-bookmarks --token secret-abc".into(),
         interval_minutes: 15,
         max_items: 100,
+        save_content: true,
+        mirror_to_project: true,
+        triage_account: Some(AccountId(2)),
+        triage_model: "claude-haiku".into(),
+        triage_auto: true,
     };
     let shown = format!("{cfg:?}");
     assert!(!shown.contains("secret-abc"));
     assert_eq!(
         serde_json::from_slice::<LinkSyncConfig>(&encode(&cfg)).unwrap(),
         cfg
+    );
+    let old_cfg: LinkSyncConfig = serde_json::from_str(r#"{"source":"browser"}"#).unwrap();
+    assert!(!old_cfg.save_content);
+    assert!(!old_cfg.mirror_to_project);
+    assert_eq!(old_cfg.triage_account, None);
+    assert!(old_cfg.triage_auto);
+    let triage = Call::TriageLink {
+        id: Some(LinkId(3)),
+    };
+    assert_eq!(
+        serde_json::from_slice::<Call>(&encode(&triage)).unwrap(),
+        triage
     );
 }

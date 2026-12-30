@@ -144,6 +144,7 @@ pub async fn serve(
         link_sync: None,
         link_sync_timer: None,
         enrich_limit: Arc::new(tokio::sync::Semaphore::new(4)),
+        triage_limit: Arc::new(tokio::sync::Semaphore::new(1)),
         pushes: HashMap::new(),
         briefs: HashMap::new(),
         sign_ins: HashMap::new(),
@@ -238,6 +239,7 @@ struct Hub {
     link_sync: Option<JoinHandle<()>>,
     link_sync_timer: Option<JoinHandle<()>>,
     enrich_limit: Arc<tokio::sync::Semaphore>,
+    triage_limit: Arc<tokio::sync::Semaphore>,
     pushes: HashMap<(PhoneId, Option<ThreadId>), JoinHandle<()>>,
     briefs: HashMap<ThreadId, JoinHandle<()>>,
     readers: Vec<JoinHandle<()>>,
@@ -637,22 +639,107 @@ impl Hub {
                         })
                 });
             }
-            Out::EnrichLink(saved) => {
+            Out::EnrichLink {
+                link,
+                save_content,
+                force_triage,
+            } => {
+                let tx = self.tx.clone();
                 if self.releases_at.is_some()
                     && std::env::var_os("BATTLECRUISER_NO_ENRICH").is_none()
                 {
-                    let tx = self.tx.clone();
                     let limit = self.enrich_limit.clone();
+                    let home = self.browser.home.clone();
                     self.rt.spawn(async move {
                         let Ok(_permit) = limit.acquire().await else {
                             return;
                         };
-                        let enriched = links::enrich::lookup(&saved.url).await.ok();
+                        let enriched = links::enrich::lookup(&link.url, save_content).await.ok();
+                        let mut content_saved = false;
+                        if let Some(ref e) = enriched
+                            && (e.page_html.is_some() || e.page_markdown.is_some())
+                        {
+                            let num = link.id.0.max(0) as u64;
+                            let page_url = e.page_url.clone();
+                            let page_md = e.page_markdown.clone();
+                            let page_html = e.page_html.clone();
+                            let home_bg = home.clone();
+                            content_saved = tokio::task::spawn_blocking(move || {
+                                links::files::write_content(
+                                    &home_bg,
+                                    num,
+                                    page_url.as_deref(),
+                                    page_md.as_deref(),
+                                    page_html.as_deref(),
+                                )
+                                .unwrap_or(false)
+                            })
+                            .await
+                            .unwrap_or(false);
+                        }
                         let _ = tx
-                            .send(Input::LinkEnriched(saved.id, enriched).into())
+                            .send(
+                                Input::LinkEnriched {
+                                    id: link.id,
+                                    enriched,
+                                    content_saved,
+                                    force_triage,
+                                }
+                                .into(),
+                            )
+                            .await;
+                    });
+                } else if force_triage {
+                    self.rt.spawn(async move {
+                        let _ = tx
+                            .send(
+                                Input::LinkEnriched {
+                                    id: link.id,
+                                    enriched: None,
+                                    content_saved: false,
+                                    force_triage: true,
+                                }
+                                .into(),
+                            )
                             .await;
                     });
                 }
+            }
+            Out::TriageLink(job) => {
+                let tx = self.tx.clone();
+                let limit = self.triage_limit.clone();
+                let engines = self.engines.clone();
+                let bc_home = self.browser.home.clone();
+                let scratch = self.scratch.clone();
+                let id = job.link.id;
+                self.rt.spawn(async move {
+                    let Ok(_permit) = limit.acquire().await else {
+                        let _ = tx
+                            .send(Input::LinkTriaged { id, outcome: None }.into())
+                            .await;
+                        return;
+                    };
+                    let outcome = links::triage::run(engines, bc_home, scratch, job).await;
+                    let _ = tx.send(Input::LinkTriaged { id, outcome }.into()).await;
+                });
+            }
+            Out::SyncProjectMirror {
+                project_name,
+                project_path,
+                links,
+            } => {
+                let home = self.browser.home.clone();
+                self.blocking(move || {
+                    if let Err(error) = links::mirror::sync_project(
+                        &home,
+                        &project_name,
+                        Path::new(&project_path),
+                        &links,
+                    ) {
+                        log!("Could not mirror links for {project_name}: {error}");
+                    }
+                    None
+                });
             }
             Out::SyncLinks(config) => {
                 if let Some(task) = self.link_sync.take() {

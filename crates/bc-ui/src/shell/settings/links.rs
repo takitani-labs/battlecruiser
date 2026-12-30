@@ -1,11 +1,12 @@
-//! Links inbox settings: Chrome bookmarks (default) or external command, interval, and Sync now.
+//! Links inbox settings: bookmarks sync, full HTML/Markdown capture, project mirror and triage agent.
 
 use super::*;
 use crate::format::{age, count, now};
 use crate::theme::CONTROL;
 use crate::widgets::{Spinner, button, field, input, waiting};
 use bc_proto::{
-    Call, DEFAULT_LINK_SYNC_MAX_ITEMS, LinkSyncConfig, LinkSyncSource, LinkSyncStatus, Reply,
+    AccountId, Call, DEFAULT_LINK_SYNC_MAX_ITEMS, LinkSyncConfig, LinkSyncSource, LinkSyncStatus,
+    Reply,
 };
 
 const INTERVALS: &[(u32, &str)] = &[
@@ -113,6 +114,11 @@ impl LinkSettings {
             command: self.command.read(cx).value().trim().to_owned(),
             interval_minutes: self.draft.interval_minutes,
             max_items: parsed_max,
+            save_content: self.draft.save_content,
+            mirror_to_project: self.draft.mirror_to_project,
+            triage_account: self.draft.triage_account,
+            triage_model: self.draft.triage_model.clone(),
+            triage_auto: self.draft.triage_auto,
         }
     }
 
@@ -148,20 +154,14 @@ impl LinkSettings {
         self.save(next, window, cx);
     }
 
-    fn choose_source(
+    fn update_draft(
         &mut self,
-        source: LinkSyncSource,
+        mutate: impl FnOnce(&mut LinkSyncConfig),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let mut next = self.read_draft(cx);
-        next.source = source;
-        self.save(next, window, cx);
-    }
-
-    fn choose_interval(&mut self, minutes: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let mut next = self.read_draft(cx);
-        next.interval_minutes = minutes;
+        mutate(&mut next);
         self.save(next, window, cx);
     }
 
@@ -182,12 +182,32 @@ impl LinkSettings {
         })
         .detach();
     }
+
+    fn triage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.read_draft(cx);
+        if self.saved.as_ref() != Some(&next) {
+            self.save(next, window, cx);
+        }
+        self.error = None;
+        let answer = self
+            .store
+            .update(cx, |s, _| s.call(Call::TriageLink { id: None }));
+        cx.spawn(async move |this, cx| {
+            if let Err(why) = answer.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.error = Some(why.to_string());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
 }
 
 impl Render for LinkSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
-        let form = div().w_full().min_w_0().flex().flex_col().gap(px(14.));
+        let form = div().w_full().min_w_0().flex().flex_col().gap(px(16.));
         if self.saved.is_none() {
             let form = form.track_focus(&self.focus);
             return match &self.error {
@@ -203,7 +223,22 @@ impl Render for LinkSettings {
 
         let source = self.draft.source;
         let interval = self.draft.interval_minutes;
+        let save_content = self.draft.save_content;
+        let mirror_to_project = self.draft.mirror_to_project;
+        let triage_account = self.draft.triage_account;
+        let triage_model = self.draft.triage_model.clone();
+        let triage_auto = self.draft.triage_auto;
         let fill = p.fill;
+
+        let accounts: Vec<_> = self
+            .store
+            .read(cx)
+            .accounts()
+            .filter(|a| a.present)
+            .cloned()
+            .collect();
+        let selected_account =
+            triage_account.and_then(|id| accounts.iter().find(|a| a.id == id).cloned());
 
         let option_row = |id: &'static str,
                           title: &'static str,
@@ -224,7 +259,9 @@ impl Render for LinkSettings {
                 .bg(if chosen { p.fill } else { p.display })
                 .hover(move |d| d.bg(fill))
                 .cursor_pointer()
-                .on_click(cx.listener(move |s, _, w, cx| s.choose_source(pick, w, cx)))
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    s.update_draft(|cfg| cfg.source = pick, w, cx);
+                }))
                 .child(check(usize::from(chosen), 1, cx))
                 .child(
                     div()
@@ -238,6 +275,42 @@ impl Render for LinkSettings {
                 )
         };
 
+        let toggle_row =
+            |id: &'static str,
+             title: &'static str,
+             desc: &'static str,
+             on: bool,
+             on_toggle: Box<dyn Fn(&mut LinkSyncConfig) + 'static>| {
+                div()
+                    .id(id)
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .p(px(10.))
+                    .rounded(px(CONTROL))
+                    .border_1()
+                    .border_color(if on { p.focus } else { p.line })
+                    .bg(if on { p.fill } else { p.display })
+                    .hover(move |d| d.bg(fill))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        s.update_draft(|cfg| on_toggle(cfg), w, cx);
+                    }))
+                    .child(check(usize::from(on), 1, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().medium().child(title))
+                            .child(div().t12().text_color(p.text_2).child(desc)),
+                    )
+            };
+
         let sync_note = if self.status.syncing {
             Some(
                 div()
@@ -248,6 +321,17 @@ impl Render for LinkSettings {
                     .text_color(p.text_2)
                     .child(Spinner)
                     .child("Syncing bookmarks…"),
+            )
+        } else if self.status.triaging > 0 {
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .t12()
+                    .text_color(p.text_2)
+                    .child(Spinner)
+                    .child(format!("Triaging {}…", self.status.triaging)),
             )
         } else if let Some(err) = self.error.as_deref().or(self.status.last_error.as_deref()) {
             Some(div().t12().text_color(p.fault).child(err.to_owned()))
@@ -266,7 +350,7 @@ impl Render for LinkSettings {
                 div()
                     .t12()
                     .text_color(p.text_2)
-                    .child("Android shares go straight into the inbox through the phone page. Choose how X bookmarks sync into the same inbox."),
+                    .child("Android shares go straight into the inbox through the phone page. Configure bookmark sync, full page capture, repo mirroring and triage below."),
             )
             .child(
                 div()
@@ -314,6 +398,166 @@ impl Render for LinkSettings {
                 div()
                     .flex()
                     .flex_col()
+                    .gap(px(8.))
+                    .child(div().t12().bold().text_color(p.text_2).child("Content capture and project clustering"))
+                    .child(toggle_row(
+                        "link-save-content",
+                        "Open and save full page content (Markdown + HTML)",
+                        "Fetches web pages (and the first linked URL inside an X post), extracts clean Markdown into links/<id>.md and keeps a raw HTML snapshot in links/<id>.html.",
+                        save_content,
+                        Box::new(|cfg| cfg.save_content = !cfg.save_content),
+                    ))
+                    .child(toggle_row(
+                        "link-mirror-project",
+                        "Mirror project links to .battlecruiser/links.md",
+                        "When a link is assigned to a project, writes a digest inside that repo and adds it to .git/info/exclude so git status stays clean.",
+                        mirror_to_project,
+                        Box::new(|cfg| cfg.mirror_to_project = !cfg.mirror_to_project),
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(div().t12().bold().text_color(p.text_2).child("Inbox triage agent (subscription CLI)"))
+                    .child(
+                        div()
+                            .t12()
+                            .text_color(p.text_2)
+                            .child("Runs a one-shot, tool-free summary using one of your configured accounts (no API key). Summarizes in Portuguese, suggests a project and flags noise without deleting anything."),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                button(
+                                    "triage-acc-off",
+                                    "Off",
+                                    if triage_account.is_none() {
+                                        Look::Primary
+                                    } else {
+                                        Look::Secondary
+                                    },
+                                    cx,
+                                )
+                                .on_click(cx.listener(|s, _, w, cx| {
+                                    s.update_draft(
+                                        |cfg| {
+                                            cfg.triage_account = None;
+                                            cfg.triage_model.clear();
+                                        },
+                                        w,
+                                        cx,
+                                    );
+                                })),
+                            )
+                            .children(accounts.iter().map(|acc| {
+                                let id: AccountId = acc.id;
+                                let chosen = triage_account == Some(id);
+                                button(
+                                    ("triage-acc", id.0 as usize),
+                                    acc.name.clone(),
+                                    if chosen {
+                                        Look::Primary
+                                    } else {
+                                        Look::Secondary
+                                    },
+                                    cx,
+                                )
+                                .on_click(cx.listener(move |s, _, w, cx| {
+                                    s.update_draft(
+                                        |cfg| {
+                                            if cfg.triage_account != Some(id) {
+                                                cfg.triage_account = Some(id);
+                                                cfg.triage_model.clear();
+                                            }
+                                        },
+                                        w,
+                                        cx,
+                                    );
+                                }))
+                            })),
+                    )
+                    .when_some(selected_account, |d, acc| {
+                        d.when(!acc.models.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(div().t12().text_color(p.text_2).child("Model"))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .child(
+                                                button(
+                                                    "triage-model-default",
+                                                    "Account default",
+                                                    if triage_model.is_empty() {
+                                                        Look::Primary
+                                                    } else {
+                                                        Look::Secondary
+                                                    },
+                                                    cx,
+                                                )
+                                                .on_click(cx.listener(|s, _, w, cx| {
+                                                    s.update_draft(
+                                                        |cfg| cfg.triage_model.clear(),
+                                                        w,
+                                                        cx,
+                                                    );
+                                                })),
+                                            )
+                                            .children(acc.models.iter().enumerate().map(|(i, m)| {
+                                                let mid = m.id.clone();
+                                                let label = if m.name.is_empty() {
+                                                    m.id.clone()
+                                                } else {
+                                                    m.name.clone()
+                                                };
+                                                let chosen = triage_model == m.id;
+                                                button(
+                                                    ("triage-model", i),
+                                                    label,
+                                                    if chosen {
+                                                        Look::Primary
+                                                    } else {
+                                                        Look::Secondary
+                                                    },
+                                                    cx,
+                                                )
+                                                .on_click(cx.listener(move |s, _, w, cx| {
+                                                    let next_id = mid.clone();
+                                                    s.update_draft(
+                                                        move |cfg| cfg.triage_model = next_id,
+                                                        w,
+                                                        cx,
+                                                    );
+                                                }))
+                                            })),
+                                    ),
+                            )
+                        })
+                        .child(toggle_row(
+                            "link-triage-auto",
+                            "Auto-triage new links",
+                            "Runs automatically after a new link is enriched. Turn off to run triage only when you click Triage.",
+                            triage_auto,
+                            Box::new(|cfg| cfg.triage_auto = !cfg.triage_auto),
+                        ))
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
                     .gap(px(6.))
                     .child(div().t12().bold().text_color(p.text_2).child("Auto-sync"))
                     .child(
@@ -335,7 +579,7 @@ impl Render for LinkSettings {
                                     cx,
                                 )
                                 .on_click(cx.listener(move |s, _, w, cx| {
-                                    s.choose_interval(mins, w, cx);
+                                    s.update_draft(|cfg| cfg.interval_minutes = mins, w, cx);
                                 }))
                             })),
                     ),
@@ -360,12 +604,17 @@ impl Render for LinkSettings {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(10.))
                     .child(
                         button("settings-sync-now", "Sync now", Look::Primary, cx)
                             .when(self.status.syncing, |d| d.opacity(0.5))
                             .on_click(cx.listener(|s, _, w, cx| s.sync_now(w, cx))),
+                    )
+                    .child(
+                        button("settings-triage-now", "Process inbox now", Look::Secondary, cx)
+                            .on_click(cx.listener(|s, _, w, cx| s.triage_all(w, cx))),
                     )
                     .children(sync_note),
             )

@@ -90,7 +90,7 @@ impl Command {
             Self::AddProject => "Add project",
             Self::ContinueSession => "Continue a session",
             Self::ShowBrowserTabs => "Add Chrome tabs",
-            Self::ShowLinks => "Open links inbox",
+            Self::ShowLinks => "Open inbox",
             Self::FilterThreads => "Filter threads",
             Self::ToggleSidebar => "Show or hide the sidebar",
             Self::NextThread => "Next thread",

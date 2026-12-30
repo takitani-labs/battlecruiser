@@ -56,6 +56,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
                         title,
                         note,
                         source: LinkSource::Manual,
+                        project: None,
                     })?;
                     let id = saved["link"]["id"].as_i64().unwrap_or(0);
                     let saved_url = saved["link"]["url"].as_str().unwrap_or("");

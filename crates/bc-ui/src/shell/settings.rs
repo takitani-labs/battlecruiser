@@ -47,7 +47,7 @@ impl Section {
             Self::Worktrees => "Worktrees",
             Self::Dictation => "Dictation",
             Self::Translation => "Translation",
-            Self::Links => "Links",
+            Self::Links => "Inbox",
             Self::Agents => "Agents",
             Self::Shortcuts => "Shortcuts",
         }
@@ -62,7 +62,7 @@ impl Section {
             Self::Worktrees => "bc/worktree.svg",
             Self::Dictation => "bc/microphone.svg",
             Self::Translation => "bc/translate.svg",
-            Self::Links => "icons/globe.svg",
+            Self::Links => "bc/inbox.svg",
             Self::Agents => "bc/branches.svg",
             Self::Shortcuts => "bc/keyboard.svg",
         }
@@ -382,7 +382,7 @@ impl Settings {
             (Feature::Dictation, Section::Dictation, "Dictation"),
             (Feature::Translate, Section::Translation, "Translation"),
             (Feature::Agents, Section::Agents, "Agents"),
-            (Feature::Links, Section::Links, "Links"),
+            (Feature::Links, Section::Links, "Inbox"),
         ];
         let own = own.map(|(of, section, name)| store.has(of).then_some((section, name)));
         [

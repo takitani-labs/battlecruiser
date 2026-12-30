@@ -108,6 +108,7 @@ impl Core {
             | Call::LinkSyncSettings
             | Call::ConfigureLinkSync(_)
             | Call::SyncLinks
+            | Call::TriageLink { .. }
             | Call::Listen
             | Call::Hear
             | Call::StopListening { .. }

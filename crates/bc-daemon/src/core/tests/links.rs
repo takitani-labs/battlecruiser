@@ -7,7 +7,7 @@ fn saving_enriching_syncing_and_attaching_links_flows_end_to_end() {
     let mut c = empty();
     c.ok(Call::Watch);
 
-    // Save an X tweet from the phone with a note.
+    // Save an X tweet from the phone with a note and project.
     let out = c.call_as(
         1,
         Call::SaveLink {
@@ -15,10 +15,11 @@ fn saving_enriching_syncing_and_attaching_links_flows_end_to_end() {
             title: None,
             note: Some("check for battlecruiser".into()),
             source: LinkSource::Phone,
+            project: Some(P),
         },
     );
     assert!(out.iter().any(|o| matches!(o, Out::WriteLinkFile(_))));
-    assert!(out.iter().any(|o| matches!(o, Out::EnrichLink(_))));
+    assert!(out.iter().any(|o| matches!(o, Out::EnrichLink { .. })));
     assert!(
         out.iter()
             .any(|o| matches!(o, Out::Send(_, msg) if matches!(**msg, ServerMsg::LinksInbox(1))))
@@ -30,23 +31,26 @@ fn saving_enriching_syncing_and_attaching_links_flows_end_to_end() {
     assert_eq!(saved.canonical, "x:status:12345");
     assert_eq!(saved.url, "https://x.com/alice/status/12345");
     assert_eq!(saved.note, "check for battlecruiser");
+    assert_eq!(saved.project, Some(P));
     assert!(!saved.enriched);
 
     // Enrichment arrives and pushes updated SavedLink.
-    let out = c.apply(Input::LinkEnriched(
-        saved.id,
-        Some(Enriched {
+    let out = c.apply(Input::LinkEnriched {
+        id: saved.id,
+        enriched: Some(Enriched {
             title: "@alice: Great Rust trick".into(),
             author: "Alice (@alice)".into(),
             body: "Use zero-copy parsing".into(),
             expanded_urls: vec!["https://github.com/alice/zero".into()],
+            ..Enriched::default()
         }),
-    ));
-    assert!(
-        out.iter().any(
-            |o| matches!(o, Out::WriteLinkFile(l) if l.enriched && l.author == "Alice (@alice)")
-        )
-    );
+        content_saved: true,
+        force_triage: false,
+    });
+    assert!(out.iter().any(|o| matches!(
+        o,
+        Out::WriteLinkFile(l) if l.enriched && l.content_saved && l.author == "Alice (@alice)"
+    )));
     assert!(
         out.iter()
             .any(|o| matches!(o, Out::Send(_, msg) if matches!(**msg, ServerMsg::Link(ref l) if l.title == "@alice: Great Rust trick")))
@@ -67,11 +71,20 @@ fn saving_enriching_syncing_and_attaching_links_flows_end_to_end() {
         command: "x-bookmarks --jsonl".into(),
         interval_minutes: 15,
         max_items: 80,
+        save_content: true,
+        mirror_to_project: true,
+        triage_account: Some(A),
+        triage_model: String::new(),
+        triage_auto: true,
     };
     let out = c.call_as(2, Call::ConfigureLinkSync(custom.clone()));
     assert!(
         out.iter()
             .any(|o| matches!(o, Out::LinkSyncTimer(Some(15))))
+    );
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Out::SyncProjectMirror { .. }))
     );
     assert_eq!(reply(out, 2), Ok(Reply::Done));
 

@@ -69,7 +69,16 @@ pub enum Input {
     Phone(phones::AtDoor),
     PushDead(PhoneId, Address),
     Releases(Vec<Release>),
-    LinkEnriched(LinkId, Option<crate::links::enrich::Enriched>),
+    LinkEnriched {
+        id: LinkId,
+        enriched: Option<crate::links::enrich::Enriched>,
+        content_saved: bool,
+        force_triage: bool,
+    },
+    LinkTriaged {
+        id: LinkId,
+        outcome: Option<crate::links::triage::TriageOutcome>,
+    },
     LinksSynced(Result<Vec<crate::links::sync::ImportedLink>, CallError>),
     LinkSyncTick,
     Printed(Client, Printed),
@@ -195,7 +204,17 @@ pub enum Out {
     WriteLinkFile(SavedLink),
     RemoveLinkFile(LinkId),
     AttachLink(Token, SavedLink),
-    EnrichLink(SavedLink),
+    EnrichLink {
+        link: SavedLink,
+        save_content: bool,
+        force_triage: bool,
+    },
+    TriageLink(crate::links::triage::TriageJob),
+    SyncProjectMirror {
+        project_name: String,
+        project_path: String,
+        links: Vec<SavedLink>,
+    },
     SyncLinks(LinkSyncConfig),
     LinkSyncTimer(Option<u32>),
     StopLinkSync,
@@ -511,8 +530,16 @@ impl Core {
                     self.send(self.windows(), ServerMsg::Releases(self.releases.clone()));
                 }
             }
-            Input::LinkEnriched(id, enriched) if !self.stopping => {
-                self.link_enriched(id, enriched)?;
+            Input::LinkEnriched {
+                id,
+                enriched,
+                content_saved,
+                force_triage,
+            } if !self.stopping => {
+                self.link_enriched(id, enriched, content_saved, force_triage)?;
+            }
+            Input::LinkTriaged { id, outcome } if !self.stopping => {
+                self.link_triaged(id, outcome)?;
             }
             Input::LinksSynced(result) if !self.stopping => {
                 self.links_synced(result)?;

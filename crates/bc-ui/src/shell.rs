@@ -151,6 +151,20 @@ impl Shell {
                     this.open(Showing::Thread(*id), window, cx);
                     cx.notify();
                 }
+                links::LinksEvent::OpenFile(path) => {
+                    this.open_file(
+                        &keys::OpenFile(
+                            crate::transcript::Named {
+                                path: path.clone(),
+                                lines: None,
+                            },
+                            crate::transcript::Wish::Open,
+                            None,
+                        ),
+                        window,
+                        cx,
+                    );
+                }
                 links::LinksEvent::OpenSettings => {
                     this.settings(settings::Section::Links, None, window, cx);
                 }
