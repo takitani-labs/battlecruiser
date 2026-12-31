@@ -23,6 +23,18 @@ pub(super) fn moved<T: Copy + PartialEq>(ids: &[T], id: T, to: usize) -> Option<
     Some(ids)
 }
 
+/// Where something held at `y` would come among blocks of so many rows each, and above which row the line for it stands.
+fn between(y: f32, first: usize, blocks: impl Iterator<Item = usize>) -> (usize, usize) {
+    let (mut place, mut top) = ((0, first), first);
+    for (i, rows) in blocks.enumerate() {
+        if y > top as f32 + rows as f32 / 2. {
+            place = (i + 1, top + rows);
+        }
+        top += rows;
+    }
+    place
+}
+
 /// How far a list goes on with each frame while something is held near one of its ends.
 pub fn pull(at: Pixels, length: Pixels) -> Pixels {
     const NEAR: Pixels = px(32.);
@@ -104,6 +116,11 @@ impl Threads {
         self.held.as_ref().is_some_and(|held| held.row == row)
     }
 
+    /// Dragging one that follows another would change nothing.
+    pub fn draggable(&self, id: ThreadId) -> bool {
+        !self.families.follows(id)
+    }
+
     /// If the tab that is held would come before the one at `to`.
     pub fn tab_order(&self, to: usize) -> Option<Order> {
         let id = self.held.as_ref()?.row.thread()?;
@@ -124,22 +141,21 @@ impl Threads {
                 self.index(Some(held))?;
                 let project = self.store.read(cx).thread(id)?.project;
                 let first = self.index(Some(Row::Project(project)))? + 1;
+                let nested = &self.families.nested;
                 let ids = &self.stacks.get(&project)?.threads;
-                let to = (y - first as f32).round().clamp(0., ids.len() as f32) as usize;
-                let ids = moved(ids, id, to)?;
-                Some((first + to, Order::Threads(project, ids)))
+                let families: Vec<_> = ids.chunk_by(|_, id| nested.contains_key(id)).collect();
+                let held = *families.iter().find(|family| family[0] == id)?;
+                let (to, line) = between(y, first, families.iter().map(|f| f.len()));
+                let ids = moved(&families, held, to)?.concat();
+                Some((line, Order::Threads(project, ids)))
             }
             Row::Project(id) => {
-                let (mut to, mut line, mut top) = (0, 0, 0);
-                for (i, one) in self.projects.iter().enumerate() {
+                let blocks = self.projects.iter().map(|one| {
                     let unfolded = self.layout.grouped && !self.layout.folded.contains(one);
                     let threads = self.stacks.get(one).filter(|_| unfolded);
-                    let rows = 1 + threads.map_or(0, |stack| stack.threads.len());
-                    if y > top as f32 + rows as f32 / 2. {
-                        (to, line) = (i + 1, top + rows);
-                    }
-                    top += rows;
-                }
+                    1 + threads.map_or(0, |stack| stack.threads.len())
+                });
+                let (to, line) = between(y, 0, blocks);
                 Some((line, Order::Projects(moved(&self.projects, id, to)?)))
             }
         }

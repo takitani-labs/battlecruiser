@@ -1,3 +1,4 @@
+mod families;
 mod order;
 mod projects;
 
@@ -17,6 +18,7 @@ use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
 use crate::widgets::{Clock, Move, Type as _, avatar, icon, open_menu, ring, unless_covered};
 use bc_proto::{Feature, Millis, ProjectId, State, Thread, ThreadId};
+use families::Families;
 use gpui::{
     App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollStrategy,
@@ -207,6 +209,9 @@ pub(super) struct Threads {
     pub hidden_matches: usize,
     pub layout: Arc<Layout>,
     stacks: HashMap<ProjectId, Stack>,
+    /// The open ones as the list has them while no projects stand in it.
+    flat: Vec<ThreadId>,
+    families: Families,
     projects: Vec<ProjectId>,
     pub tabs: Vec<ThreadId>,
     pub tab_edges: Vec<Pixels>,
@@ -239,6 +244,8 @@ impl Threads {
             hidden_matches: 0,
             layout: Arc::default(),
             stacks: HashMap::new(),
+            flat: vec![],
+            families: Families::default(),
             projects: vec![],
             tabs: vec![],
             tab_edges: vec![],
@@ -371,8 +378,7 @@ impl Threads {
                 }
             }
         } else {
-            self.rows
-                .extend(self.order[..self.open].iter().copied().map(Row::Thread));
+            self.rows.extend(self.flat.iter().copied().map(Row::Thread));
         }
         if self.show_snoozed {
             self.rows.extend(
@@ -496,6 +502,7 @@ impl Threads {
         }
         let at = self
             .index(Some(row))
+            .or_else(|| self.index(self.above(row.thread()?)))
             .or_else(|| self.index(Some(Row::Project(project))))
             .unwrap_or(0);
         let (before, after) = self.rows.split_at(at);
@@ -630,6 +637,18 @@ impl Threads {
         self.rows.iter().position(|&r| r == row)
     }
 
+    /// The row of the thread that has this one among its subagents, when it has none of its own.
+    fn above(&self, id: ThreadId) -> Option<Row> {
+        self.families.hidden.get(&id).copied().map(Row::Thread)
+    }
+
+    /// The thread whose row stands for the one that shows.
+    fn marked(&self) -> Option<ThreadId> {
+        let id = self.selected?;
+        let above = self.above(id).filter(|_| !self.filtering);
+        above.and_then(Row::thread).or(Some(id))
+    }
+
     fn selected_project(&self, id: ProjectId) -> bool {
         if self.project != Some(id) || self.filtering {
             return false;
@@ -637,17 +656,19 @@ impl Threads {
         if !self.layout.grouped {
             return self.layout.tabs;
         }
-        let (Some(selected), Some(stack)) = (self.selected, self.stacks.get(&id)) else {
+        let (Some(marked), Some(stack)) = (self.marked(), self.stacks.get(&id)) else {
             return false;
         };
-        self.layout.folded.contains(&id) && stack.threads.contains(&selected)
+        self.layout.folded.contains(&id) && stack.threads.contains(&marked)
     }
 
     fn position(&self, id: Option<ThreadId>) -> Option<usize> {
-        self.index(id.map(Row::Thread)).or_else(|| {
-            let project = self.project.filter(|&p| self.selected_project(p))?;
-            self.index(Some(Row::Project(project)))
-        })
+        self.index(id.map(Row::Thread))
+            .or_else(|| self.index(self.above(id?)))
+            .or_else(|| {
+                let project = self.project.filter(|&p| self.selected_project(p))?;
+                self.index(Some(Row::Project(project)))
+            })
     }
 
     pub fn mark_cycled(&mut self) {
@@ -759,7 +780,7 @@ impl Threads {
         let thread = self.store.read(cx).thread(id)?;
         let names = self.names.get(&id)?;
         let label = label(thread, now);
-        let quiet = label.state.is_none() && self.selected != Some(id);
+        let quiet = label.state.is_none() && self.marked() != Some(id);
         let title = div()
             .debug_selector(|| format!("thread title {}", id.0))
             .cut()
@@ -843,10 +864,15 @@ impl Threads {
     fn row(&self, row: Row, focused: bool, now: Millis, cx: &Context<Self>) -> Option<Div> {
         let p = cx.palette();
         let (kind, id, selected) = match row {
-            Row::Thread(id) => ("thread", id.0, self.selected == Some(id)),
+            Row::Thread(id) => ("thread", id.0, self.marked() == Some(id)),
             Row::Project(id) => ("project", id.0, self.selected_project(id)),
         };
         let height = self.height();
+        let nested = row
+            .thread()
+            .and_then(|id| self.families.nested.get(&id))
+            .copied()
+            .filter(|_| !self.filtering);
         let tucked = row.thread().is_some_and(|id| {
             let thread = self.store.read(cx).thread(id);
             thread.is_some_and(|thread| !thread.is_open())
@@ -870,15 +896,17 @@ impl Threads {
                     .shadow(vec![ring(p.focus, 2., true)])
             })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(row)))
-            .when(self.compact() && !self.filtering && !tucked, |d| {
-                d.on_drag(row, hold(cx.entity()))
-            })
+            .when(
+                self.compact() && !self.filtering && !tucked && nested.is_none(),
+                |d| d.on_drag(row, hold(cx.entity())),
+            )
             .when(self.holds(row), |d| {
                 // A hand that shakes did click.
                 d.opacity(0.4)
                     .on_drop(cx.listener(move |_, _: &Row, _, cx| cx.emit(row)))
             });
-        let mut guide = None;
+        let mut left = INSET;
+        let mut guides = vec![];
         let card = match row {
             Row::Project(id) => self
                 .project_card(card, id, cx)
@@ -893,11 +921,33 @@ impl Threads {
                     && let Some(thread) = thread
                     && is_open
                 {
-                    let last = self.stacks.get(&thread.project)?.threads.last() == Some(&id);
-                    guide = Some(
-                        projects::guide(last, cx)
-                            .debug_selector(|| format!("branch {} {last}", id.0)),
+                    let end = self.stacks.get(&thread.project)?.last;
+                    if nested.is_none() {
+                        let last = end == Some(id);
+                        guides.push(
+                            projects::guide(projects::BRANCH, COMPACT, last, cx)
+                                .debug_selector(|| format!("branch {} {last}", id.0)),
+                        );
+                    } else if end != thread.opened_by {
+                        guides.push(
+                            projects::rail(projects::BRANCH, cx)
+                                .debug_selector(|| format!("rail {}", id.0)),
+                        );
+                    }
+                    left += projects::INDENT;
+                }
+                if let Some(last) = nested {
+                    // Below the sign that the row above begins with.
+                    let x = if self.compact() {
+                        left + INSET + 6.
+                    } else {
+                        left + 22.
+                    };
+                    guides.push(
+                        projects::guide(x, height, last, cx)
+                            .debug_selector(|| format!("nested {} {last}", id.0)),
                     );
+                    left = x + INSET;
                 }
                 let surface = if selected { p.selected } else { p.panel };
                 let (hover_bg, press_bg) = (p.fill, p.fill_hover);
@@ -967,14 +1017,9 @@ impl Threads {
                 .relative()
                 .w_full()
                 .h(px(height))
-                .pl(px(INSET
-                    + if guide.is_some() {
-                        projects::INDENT
-                    } else {
-                        0.
-                    }))
+                .pl(px(left))
                 .pr(px(GUTTER))
-                .children(guide)
+                .children(guides)
                 .child(card),
         )
     }

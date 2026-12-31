@@ -372,3 +372,47 @@ fn the_next_window_has_the_order_and_forgets_the_projects_that_went(cx: &mut Tes
     assert_eq!(saved["layout"]["projects"], serde_json::json!([1]));
     assert_eq!(saved["layout"]["threads"], serde_json::json!({}));
 }
+
+#[gpui::test]
+fn a_thread_goes_with_those_that_its_agent_opened(cx: &mut TestAppContext) {
+    let mut data = snapshot(9);
+    for (at, by) in [(4, 1), (6, 1)] {
+        data.threads[at].opened_by = Some(ThreadId(by));
+    }
+    let (app, cx) = setup(cx, data);
+    key(cx, BOTH);
+    assert_eq!(stack(&app, cx, 2), [1, 5, 7, 3, 9]);
+
+    // Under the last of them, never between them.
+    grab(cx, "row 9");
+    let end = bounds(cx, "row 7");
+    let at = bounds(cx, "row 5").bottom_right() - point(px(9.), px(3.));
+    over(cx, at);
+    let line = bounds(cx, "drop line");
+    assert!((line.top() - end.bottom()).abs() <= px(3.));
+    release(cx, at);
+    assert_eq!(stack(&app, cx, 2), [1, 5, 7, 9, 3]);
+
+    drag(cx, "row 1", "row 3", true);
+    assert_eq!(stack(&app, cx, 2), [9, 3, 1, 5, 7]);
+    assert_eq!(tabs(&app, cx), [9, 3, 1, 5, 7]);
+
+    // They have no place of their own to go to.
+    for (name, to) in [("row 5", "row 9"), ("thread tab 7", "thread tab 9")] {
+        grab(cx, name);
+        assert!(cx.debug_bounds("held").is_none());
+        let at = bounds(cx, to).center();
+        release(cx, at);
+        assert_eq!(stack(&app, cx, 2), [9, 3, 1, 5, 7]);
+        assert_eq!(tabs(&app, cx), [9, 3, 1, 5, 7]);
+    }
+
+    let mut new = thread(11);
+    new.opened_by = Some(ThreadId(3));
+    app.push(ServerMsg::Thread(new), cx);
+    assert_eq!(stack(&app, cx, 2), [9, 3, 11, 1, 5, 7]);
+    assert_eq!(tabs(&app, cx), [9, 3, 11, 1, 5, 7]);
+    drag(cx, "thread tab 3", "thread tab 5", false);
+    assert_eq!(stack(&app, cx, 2), [9, 1, 5, 7, 3, 11]);
+    assert_eq!(tabs(&app, cx), [9, 1, 5, 7, 3, 11]);
+}

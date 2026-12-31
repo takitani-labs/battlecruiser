@@ -19,6 +19,7 @@
 //! undecided accounts across the agents. Thread 8 has a picture of every kind, and all that can be wrong with one. The
 //! agent of thread 21 took 700, or as many as `--pictures` says, and with `--busy` one more every two seconds.
 //! Thread 22 has several pages of prompts, including pictures and unsent text.
+//! The agent of thread 3 opened threads 19, 28 and 37.
 //! There are 40 sessions to continue, or as many as `--sessions` says, and to list them or to read one takes as long as
 //! `--sessions-take` says. `--closed` threads were closed, the ones used longest ago.
 //!

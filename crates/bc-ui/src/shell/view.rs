@@ -58,6 +58,36 @@ impl TabSwitch {
     }
 }
 
+/// Where a thread stands that the agent of another one opened.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Opened {
+    Hidden,
+    #[default]
+    #[serde(other)]
+    Nested,
+}
+
+impl Opened {
+    pub const ALL: [Self; 2] = [Self::Nested, Self::Hidden];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Nested => "Under their thread",
+            Self::Hidden => "Only in Subagents",
+        }
+    }
+
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Nested => "Each one is in the sidebar, below the thread whose agent opened it.",
+            Self::Hidden => {
+                "They are in the Subagents of the thread that opened them. The filter finds them, and one that needs you comes back to the sidebar."
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq, Eq, Clone)]
 #[serde(default)]
 pub(super) struct Layout {
@@ -68,6 +98,7 @@ pub(super) struct Layout {
     pub messages: Messages,
     pub fonts: Fonts,
     pub tab_switch: TabSwitch,
+    pub opened: Opened,
     pub folded: BTreeSet<ProjectId>,
     pub last: BTreeMap<ProjectId, ThreadId>,
     /// In the order the person gave them. Without one they sort themselves.

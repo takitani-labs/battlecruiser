@@ -230,6 +230,8 @@ fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
     );
     focused(cx, context::ACCOUNTS);
     click_on(cx, "section Layout");
+    // It opens at its top, and this one is further down.
+    key(cx, "down up");
     click_on(cx, "layout Group by project");
     bounds(cx, "Group by project true");
     key(cx, "escape");

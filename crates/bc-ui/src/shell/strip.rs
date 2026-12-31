@@ -130,7 +130,9 @@ impl Shell {
                     }),
                 )
                 .on_click(cx.listener(move |s, _, w, cx| s.open_row(Some(id), w, cx)))
-                .on_drag(Row::Thread(id), threads::hold(self.threads.clone()))
+                .when(self.threads.read(cx).draggable(id), |d| {
+                    d.on_drag(Row::Thread(id), threads::hold(self.threads.clone()))
+                })
                 .when(self.threads.read(cx).holds(Row::Thread(id)), |d| {
                     // A hand that shakes did click.
                     d.opacity(0.4)
