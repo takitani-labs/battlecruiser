@@ -24,6 +24,11 @@ mod pictures;
 const BEAT: Duration = Duration::from_millis(8);
 
 pub struct Store {
+    pub(crate) foreground: bool,
+    #[cfg(unix)]
+    pub(crate) placement_revision: u64,
+    #[cfg(unix)]
+    pub(crate) search_revision: u64,
     link: Link,
     remote: Option<String>,
     /// The first snapshot is here. Losing the connection keeps what it said.
@@ -207,6 +212,11 @@ impl Store {
 
     fn with(remote: Option<String>, restart: Sender<()>, link: Task<()>, apply: Task<()>) -> Self {
         Self {
+            foreground: true,
+            #[cfg(unix)]
+            placement_revision: 0,
+            #[cfg(unix)]
+            search_revision: 0,
             link: Link::Connecting,
             remote,
             known: false,
@@ -577,6 +587,13 @@ impl Store {
         let _ = self.restart.try_send(());
     }
 
+    #[cfg(unix)]
+    pub(crate) fn retry_remote(&self) {
+        if self.is_remote() && matches!(self.link, Link::Down(_)) {
+            let _ = self.restart.try_send(());
+        }
+    }
+
     /// The thread's transcript, kept up to date for as long as somebody holds it.
     pub fn conversation(
         &mut self,
@@ -647,7 +664,9 @@ impl Store {
                 Event::Up { send } => {
                     self.send = Some(send);
                     self.link = Link::Online;
-                    cx.set_global(Unplugged(false));
+                    if self.foreground {
+                        cx.set_global(Unplugged(false));
+                    }
                     self.programs.clear();
                     self.ask(Call::Watch, Waiting::Watch);
                     self.watch_phones();
@@ -667,11 +686,16 @@ impl Store {
                     Some(StoreEvent::Link)
                 }
                 Event::Down(down) => {
+                    if self.is_remote() && matches!(&self.link, Link::Down(last) if *last == down) {
+                        continue;
+                    }
                     self.send = None;
                     self.listening = None;
                     self.wanted.clear();
                     self.link = Link::Down(down);
-                    cx.set_global(Unplugged(true));
+                    if self.foreground {
+                        cx.set_global(Unplugged(true));
+                    }
                     // A new connection asks for the rest again.
                     for waiting in std::mem::take(&mut self.waiting).into_values() {
                         match waiting {
@@ -700,6 +724,14 @@ impl Store {
         }
         if changed.contains(&StoreEvent::Accounts) {
             self.name_again();
+        }
+        #[cfg(unix)]
+        if changed.contains(&StoreEvent::Accounts) || changed.contains(&StoreEvent::Projects) {
+            self.search_revision += 1;
+        }
+        #[cfg(unix)]
+        if changed.contains(&StoreEvent::Link) || changed.contains(&StoreEvent::Features) {
+            self.placement_revision += 1;
         }
         if changed.contains(&StoreEvent::Recent) && self.recent.is_none() {
             self.look_for_projects();
@@ -782,6 +814,15 @@ impl Store {
                 Some(StoreEvent::Projects)
             }
             ServerMsg::Thread(thread) => {
+                #[cfg(unix)]
+                if self.threads.get(&thread.id).is_none_or(|old| {
+                    old.order() != thread.order()
+                        || old.title != thread.title
+                        || old.project != thread.project
+                        || old.config.account != thread.config.account
+                }) {
+                    self.search_revision += 1;
+                }
                 self.threads.insert(thread.id, thread);
                 Some(StoreEvent::Threads)
             }
@@ -800,6 +841,10 @@ impl Store {
                 None
             }
             ServerMsg::Draft { place, prompt } => {
+                #[cfg(unix)]
+                if matches!(place, Place::NewIn(_)) {
+                    self.placement_revision += 1;
+                }
                 cx.emit(StoreEvent::Draft(
                     place,
                     Box::new(DraftNews::Changed(prompt)),

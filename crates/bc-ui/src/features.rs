@@ -70,6 +70,12 @@ pub const fn about(feature: Feature) -> About {
             key: "Ctrl+Shift+O",
             text: "Goes on with a session that an agent has on disk. The threads that began like that stay.",
         },
+        Feature::Machines => About {
+            name: "Machines",
+            icon: "icons/globe.svg",
+            key: "",
+            text: "Use the computers in machines.json over SSH. Choose where to start or continue a thread and run remote checks.",
+        },
         Feature::Worktree => About {
             name: "Worktrees",
             icon: "bc/worktree.svg",

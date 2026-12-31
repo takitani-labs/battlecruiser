@@ -389,6 +389,9 @@ impl Transcript {
     }
 
     fn after_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).foreground {
+            return self.rest(cx);
+        }
         let following = self.list.is_following_tail();
         if self.following != following {
             self.following = following;
@@ -484,7 +487,11 @@ impl Transcript {
     }
 
     fn visible_end(&self, window: &Window, cx: &App) -> Option<TurnId> {
-        if !self.unseen || !window.is_window_active() || !self.parsing.is_empty() {
+        if !self.unseen
+            || !self.store.read(cx).foreground
+            || !window.is_window_active()
+            || !self.parsing.is_empty()
+        {
             return None;
         }
         let turns = &self.conversation()?.read(cx).transcript()?.page.turns;

@@ -424,7 +424,9 @@ impl Shell {
     }
 
     pub(super) fn focus_panel(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(made) = self.panel.made() {
+        if self.paused.is_none()
+            && let Some(made) = self.panel.made()
+        {
             made.focus_handle(cx).focus(window, cx);
         }
     }

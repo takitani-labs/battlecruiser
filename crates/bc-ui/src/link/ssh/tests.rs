@@ -155,7 +155,7 @@ fn the_link_reuses_ssh_after_a_closed_greeting_and_stops_it_on_a_version_mismatc
         ..Daemon::forwarded(guard.socket.clone())
     };
     let (events, heard) = link::events();
-    let (_restart, requests) = bounded(1);
+    let (restart, requests) = bounded(1);
     let run = async {
         link::run(daemon, events.clone(), events, requests).await;
         Err(io::Error::other("The link ended early"))
@@ -170,7 +170,15 @@ fn the_link_reuses_ssh_after_a_closed_greeting_and_stops_it_on_a_version_mismatc
             let mut bytes = vec![0; hello.len()];
             stream.read_exact(&mut bytes).await?;
             assert_eq!(bytes, hello);
-            let Some(proto) = reply else { continue };
+            let Some(proto) = reply else {
+                drop(stream);
+                assert!(matches!(
+                    heard.recv().await,
+                    Ok(Event::Down(Down::Unreachable { .. }))
+                ));
+                restart.send(()).await.unwrap();
+                continue;
+            };
             stream
                 .write_all(&encode(&ServerMsg::Welcome {
                     proto,
@@ -300,9 +308,9 @@ fn socket_paths_are_short_and_private() -> io::Result<()> {
     let home = Path::new("/data");
     let long = PathBuf::from(format!("/{}", "é".repeat(51)));
     let temp = Path::new("/tmp");
-    let name = format!("ssh-{}.sock", std::process::id());
+    let name = format!("ssh-{}-0.sock", std::process::id());
     assert_eq!(
-        local_path(Some(runtime), home, temp)?,
+        local_path(Some(runtime), home, temp, 0)?,
         runtime.join("battlecruiser").join(&name)
     );
     for runtime in [
@@ -312,18 +320,18 @@ fn socket_paths_are_short_and_private() -> io::Result<()> {
         Some(Path::new("/a:b")),
     ] {
         assert_eq!(
-            local_path(runtime, home, temp)?,
+            local_path(runtime, home, temp, 0)?,
             home.join("ssh").join(&name)
         );
     }
     let uid = unsafe { libc::geteuid() };
     assert_eq!(
-        local_path(None, &long, temp)?,
-        temp.join(format!("bc-ssh-{uid}/{}.sock", std::process::id()))
+        local_path(None, &long, temp, 0)?,
+        temp.join(format!("bc-ssh-{uid}/{}-0.sock", std::process::id()))
     );
-    assert!(local_path(None, &long, &long).is_err());
+    assert!(local_path(None, &long, &long, 0).is_err());
     for path in ["/a:b", "/%h", "/$home", r"/a\b", "/a\0b", "/a\rb", "/a\nb"] {
-        assert!(local_path(None, &long, Path::new(path)).is_err());
+        assert!(local_path(None, &long, Path::new(path), 0).is_err());
     }
     let dir = tempfile::tempdir()?;
     let folder = dir.path().join("private");

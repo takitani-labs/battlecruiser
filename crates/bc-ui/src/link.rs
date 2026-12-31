@@ -23,6 +23,7 @@ const MAX_LINE: u64 = 256 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(5);
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
 const SLOWEST_RETRY: Duration = Duration::from_secs(2);
+const REMOTE_RETRY: Duration = Duration::from_secs(60);
 /// Whether it can be there to start the daemon.
 const SYSTEMD: bool = cfg!(target_os = "linux");
 /// Of a daemon without systemd, in its directory.
@@ -374,11 +375,22 @@ pub(crate) async fn run(
                 wait.unreachable(error.to_string())
             }
         };
-        let tell = matches!(down, Down::Lost(_)) || wait.is_long();
+        let tell = remote || matches!(down, Down::Lost(_)) || wait.is_long();
         if tell && events.send(Event::Down(down)).await.is_err() {
             return;
         }
-        wait.a_bit().await;
+        if remote {
+            let requested = async { restart.recv().await.is_ok() };
+            let later = async {
+                wait.a_bit(true).await;
+                true
+            };
+            if !future::or(requested, later).await {
+                return;
+            }
+        } else {
+            wait.a_bit(false).await;
+        }
     }
 }
 
@@ -430,9 +442,18 @@ impl Wait {
         self.since.elapsed() > PATIENCE
     }
 
-    async fn a_bit(&mut self) {
-        smol::Timer::after(self.next).await;
-        self.next = (self.next * 2).min(SLOWEST_RETRY);
+    fn retry_delay(&mut self, remote: bool) -> Duration {
+        let delay = if remote {
+            self.next.max(Duration::from_secs(1))
+        } else {
+            self.next
+        };
+        self.next = (delay * 2).min(if remote { REMOTE_RETRY } else { SLOWEST_RETRY });
+        delay
+    }
+
+    async fn a_bit(&mut self, remote: bool) {
+        smol::Timer::after(self.retry_delay(remote)).await;
     }
 
     fn may_start(&mut self) -> bool {

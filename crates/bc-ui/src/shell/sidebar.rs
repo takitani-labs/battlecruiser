@@ -307,6 +307,10 @@ impl Shell {
         let snoozed = list.snoozed;
         let closed = list.closed_count();
         let filters = !self.filter.read(cx).value().is_empty();
+        #[cfg(unix)]
+        let others = self.other_machines(cx);
+        #[cfg(windows)]
+        let others = None::<Div>;
         let body = div().flex_1().min_h_0().map(|d| {
             let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
             if !store.is_known() {
@@ -410,6 +414,7 @@ impl Shell {
             )
             .child(kept(&self.bars.heading, BAR, cx))
             .child(self.search(window, cx))
+            .children(others)
             .child(body)
             .when(
                 (snoozed > 0 && !filters) || new > 0 || store.has(Feature::Links),

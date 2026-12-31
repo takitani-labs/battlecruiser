@@ -3,7 +3,7 @@
 
 mod changes;
 mod git;
-mod make;
+pub(crate) mod make;
 mod name;
 mod remove;
 #[cfg(test)]

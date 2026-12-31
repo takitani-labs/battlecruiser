@@ -59,7 +59,7 @@ struct Label {
     time: String,
 }
 
-fn word(mark: Mark) -> &'static str {
+pub(super) fn word(mark: Mark) -> &'static str {
     match mark {
         Mark::Approval => "Approval",
         Mark::Question => "Question",

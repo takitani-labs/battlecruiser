@@ -191,12 +191,15 @@ fn session(
             .map_err(|message| Failure::Agent { message })?;
     }
     let mut session = engine.session(spec)?;
+    session
+        .launch
+        .env
+        .push((home::THREAD_VAR.into(), id.0.to_string().into()));
     if opens {
         let [exe, dir] = known;
         session.launch.env.extend([
             (home::HOME_VAR.into(), dir.into()),
             (home::DAEMON_VAR.into(), exe.into()),
-            (home::THREAD_VAR.into(), id.0.to_string().into()),
         ]);
     }
     Ok(session)

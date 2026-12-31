@@ -129,6 +129,55 @@ The window reconnects after a network interruption. It keeps a separate layout f
 
 Files stay on the desktop. The File tab shows text and HTML source. Opening a folder, media file or other binary, or asking to show a file in its folder, copies the remote path. Dictation is off in this window because the microphone belongs to the desktop.
 
+## Use several machines in one window
+
+On Linux or macOS, run the same version of the daemon on each computer. Add each project and choose the accounts you trust on that computer. Check that OpenSSH can log in without a prompt. Put keys, ports and aliases in your SSH configuration. The window opens configured connections only. It never installs or starts a remote daemon.
+
+Create `machines.json` in the window's data directory (`$BATTLECRUISER_HOME`, normally `~/.local/share/battlecruiser`). Edit or remove entries and reopen the window to apply changes. Delete the file for a local window. **Settings > Features > Machines** also turns off access on the computer whose settings you opened.
+
+```json
+{
+  "local": "less",
+  "hosts": [
+    {
+      "name": "build",
+      "ssh": "dev@build-box",
+      "preference": "prefer",
+      "projects": { "/home/alex/src/app": "/Users/alex/work/app" }
+    },
+    {
+      "name": "lab",
+      "ssh": "lab-alias",
+      "socket": "/data/battlecruiser/socket",
+      "preference": "manual",
+      "projects": { "/home/alex/src/app": "/srv/src/app" }
+    }
+  ]
+}
+```
+
+Use unique names and SSH targets. A target can be an alias or a MagicDNS name. Add `"enabled": false` to a host to keep its settings without connecting to it. The optional socket must be absolute. Project keys are exact local project paths. The values are their counterparts on the named host. Two remote projects correspond when they share a local key. Check these mappings before sending any files. The window never matches by folder name. Standalone `--ssh` and `--socket` windows still connect to one daemon.
+
+Click the machine name for connection details or to open its workspace. For a `manual` host, click **Connect** first. After a connection failure, **Connect** retries immediately. The sidebar filter searches all connected machines. Each machine keeps its own drafts, pictures, links, conversations, terminals and layout. Open **New thread**, choose the project and account, then use **Start on** or **Auto** before typing. The machine shown above the composer runs the agent, worktree and terminal. Switching workspaces leaves each draft on its original machine. Placement across machines requires an empty composer on both sides. To keep working on an existing draft after a failed choice, select **Start here** on its machine.
+
+Auto samples the connected machines once. It allows three seconds for replies and rejects readings five seconds old, CPU usage of at least 95%, or 5% or less RAM available. It multiplies the geometric mean of free CPU cores and available memory by 2 for `prefer`, 1 for `normal` (the default), or 0.5 for `less`. Choose a `manual` machine explicitly. The destination needs a mapped project and an enabled account with the same engine and permission mode. Check the selected account before sending. A failed choice leaves the original composer open.
+
+### Continue an idle thread
+
+Choose **Continue on** and then **Copy and continue**. The source stays open. The destination needs Worktrees enabled and the source HEAD commit already present. If it is missing, push and fetch it first. Battlecruiser checks out that commit in a fresh detached worktree beside the destination repository. It copies tracked edits, deletions and nonignored new files as working files. Staging and branch names stay behind. Only Git roots with regular files among the changes are supported. Resolve conflicts and finish running work first. A draft, attachments, cleared context, delegated work or an edit in another worktree can block continuation.
+
+The new thread shows the original user messages and assistant replies. The first prompt receives recent text through the usual 32 KiB context block. No vendor session, tool results, database, account home or sign-in travels. Limits are 10,000 messages, 4 MiB of conversation and 16 MiB of file changes. Git can hide tracked edits with `assume-unchanged` or `skip-worktree`, so continuation refuses those checkouts. If the connection drops during import, check the destination list before retrying.
+
+### Run a check on a dirty working copy
+
+Run `battlecruiserd run --host build -- cargo test` in a Git working tree. An unrestricted agent can use `"$BATTLECRUISERD" run --host build -- cargo test`. The SSH login needs the matching `battlecruiserd` on its PATH and the tools for the command. The command runs from a private copy of the working tree root, without Git metadata or interactive input. It streams output and returns the remote exit status. Ctrl+C cancels the check. SSH failure never runs the command locally.
+
+Each run compares file hashes, sends changed contents and removes only paths managed by the previous sync. The remote SSH account keeps the copy and build caches under its Battlecruiser data directory in `checks/<key>/source`. Only one check can use a copy at a time. Use foreground commands and trusted machines. The helper runs with your remote user's permissions. It uses the data directory of the SSH login, independently of the optional forwarded socket.
+
+The helper checks the calling agent's thread, account and reported permission mode. It identifies agents through the environment the daemon gives them. A process with access to your SSH keys can also use SSH directly. Use separate OS accounts or a sandbox to keep untrusted code away from those keys.
+
+Checks include tracked files and nonignored untracked files. They skip common private paths such as `.env*`, SSH keys, credential files, agent settings and nested checkouts. Transfers reject links, special files, non-UTF-8 paths and files over 8 MiB. A check allows 50,000 files, 512 MiB of source and a 16 MiB manifest. Continuation refuses private paths among the changes. The filters detect some token formats but cannot identify arbitrary secrets in source or chat. Review both before transferring. Machine actions are unavailable on phones.
+
 ## Messaging other threads
 
 By default, Battlecruiser sends the following hint to the agent once, before your first message in a new session.

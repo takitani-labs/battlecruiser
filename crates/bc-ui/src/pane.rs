@@ -97,6 +97,10 @@ struct Local {
     answering: Vec<bc_proto::AskId>,
     stopping: Option<Stopping>,
     chosen: Option<Config>,
+    #[cfg(unix)]
+    placement: Option<bc_proto::machines::Agent>,
+    #[cfg(unix)]
+    needs_machine: bool,
     /// What the composer named when somebody began to write in a project. It stays until the draft is empty again.
     kept: Option<Config>,
     configuring: bool,
@@ -121,6 +125,8 @@ enum Close {
 pub struct Pane {
     terminal: Option<Entity<crate::panel::terminal::Terminal>>,
     store: Entity<Store>,
+    #[cfg(unix)]
+    pub(crate) composer_id: u64,
     showing: Option<Showing>,
     local: BTreeMap<Place, Local>,
     transcript: Entity<Transcript>,
@@ -270,6 +276,8 @@ impl Pane {
         Self {
             store,
             terminal: None,
+            #[cfg(unix)]
+            composer_id: 0,
             showing: None,
             local: BTreeMap::new(),
             transcript,
@@ -314,7 +322,86 @@ impl Pane {
         }
     }
 
-    fn saved(&self) -> bool {
+    #[cfg(unix)]
+    pub(crate) fn flush_for_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer_id += 1;
+        self.close = Close::Open;
+        self.stays = false;
+        self.rest(cx);
+        self.awaiting = false;
+        self.menu = None;
+        self.keep_answers(window, cx);
+        self.keep_own(window, cx);
+        self.sync_drafts(cx);
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn close_for_fleet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let close = self.should_close(window, cx);
+        // A late save must go back through the window's check of every machine.
+        self.stays = matches!(self.close, Close::Waiting { .. });
+        close
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn has_draft(&self, place: Place) -> bool {
+        self.local.get(&place).is_some_and(|local| {
+            !local.draft.is_empty()
+                || local.draft.dirty
+                || local.draft.locked()
+                || local.opening_terminal
+                || local.draft.has_stored()
+                || self.translates(place)
+        })
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn require_machine(&mut self, project: ProjectId, required: bool) {
+        if required {
+            self.composer_id += 1;
+        }
+        self.local
+            .entry(Place::NewIn(project))
+            .or_default()
+            .needs_machine = required;
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn draft_loaded(&self) -> bool {
+        self.current().is_some_and(|local| local.draft.loaded)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn wants_worktree(&self, cx: &App) -> bool {
+        self.current()
+            .and_then(|local| local.draft.worktree)
+            .or_else(|| self.in_worktree(cx))
+            == Some(true)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn place_account(
+        &mut self,
+        project: bc_proto::ProjectId,
+        config: Config,
+        worktree: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let local = self.local.entry(Place::NewIn(project)).or_default();
+        local.needs_machine = false;
+        local.draft.choose_worktree(worktree);
+        local.draft.error = None;
+        local.placement = self
+            .store
+            .read(cx)
+            .account(config.account)
+            .map(|a| bc_proto::machines::Agent::of(a, &config));
+        local.chosen = Some(config);
+        self.refresh(window, cx);
+    }
+
+    pub(crate) fn saved(&self) -> bool {
         self.returning == 0
             && self.unsent.saved()
             && !self
@@ -481,6 +568,10 @@ impl Pane {
     pub fn show(&mut self, what: Option<Showing>, window: &mut Window, cx: &mut Context<Self>) {
         if self.showing == what {
             return;
+        }
+        #[cfg(unix)]
+        {
+            self.composer_id += 1;
         }
         self.rest_recording(cx);
         self.debounce = None;
@@ -653,6 +744,9 @@ impl Pane {
     }
 
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.store.read(cx).foreground {
+            return;
+        }
         self.menu = None;
         if let Some(terminal) = &self.terminal {
             return terminal.focus_handle(cx).focus(window, cx);

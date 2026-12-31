@@ -338,9 +338,11 @@ impl Hub {
                     Input::Hello(..)
                     | Input::Stop(..)
                     | Input::Newer(..)
-                    | Input::Call(_, Call::CloseThread { .. }) => {
+                    | Input::Call(_, Call::CloseThread { .. } | Call::ExportThread { .. }) => {
                         core.shells = self.terminals.busy()
                     }
+                    #[cfg(unix)]
+                    Input::Exported(..) => core.shells = self.terminals.busy(),
                     _ => {}
                 }
                 batch.push(incoming.input);
@@ -595,6 +597,10 @@ impl Hub {
                     pictures.data(id, small, sent).map(Reply::Data)
                 })
             }
+            #[cfg(unix)]
+            Out::Machine(token, job) => self.blocking(move || Some(job.run(token))),
+            #[cfg(unix)]
+            Out::Adopt(mut prepared) => prepared.committed = true,
             Out::Git(job) => {
                 let (scratch, terminals) = (self.scratch.clone(), self.terminals.clone());
                 self.blocking(move || job.run(scratch, |threads| terminals.clear(threads)))

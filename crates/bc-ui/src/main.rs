@@ -200,11 +200,13 @@ fn window(after_reload: bool, target: Option<Target>) -> ExitCode {
         #[cfg(unix)]
         Some(Target::Ssh { host, socket }) => match link::ssh::open(&home, host, socket) {
             Ok((daemon, guard)) => {
-                if let Err(error) = guard.on_signals() {
+                let tunnels = link::ssh::Tunnels::default();
+                tunnels.add(guard);
+                if let Err(error) = tunnels.on_signals() {
                     eprintln!("battlecruiser: cannot install SSH signal handlers: {error}");
                     return ExitCode::FAILURE;
                 }
-                cleanup = Some(guard);
+                cleanup = Some(tunnels);
                 Some(daemon)
             }
             Err(error) => {
@@ -260,6 +262,10 @@ fn window(after_reload: bool, target: Option<Target>) -> ExitCode {
                 ..WindowOptions::default()
             };
             let window = cx.open_window(options, |window, cx| {
+                #[cfg(unix)]
+                let machines = daemon
+                    .is_none()
+                    .then(|| (home.clone(), bc_proto::machines::Machines::read(&home)));
                 let store = cx.new(|cx| match (daemon, exe.clone()) {
                     (Some(daemon), _) => Store::new(daemon, cx),
                     (None, Some(exe)) => Store::beside(exe, home, cx),
@@ -295,6 +301,15 @@ fn window(after_reload: bool, target: Option<Target>) -> ExitCode {
                     shell
                 });
                 bench::run_if_asked(&shell, window, cx);
+                #[cfg(unix)]
+                if let Some((home, config)) = machines
+                    && !config.as_ref().is_ok_and(|m| m.hosts.is_empty())
+                {
+                    let fleet = cx.new(|cx| {
+                        bc_ui::shell::machines::Fleet::new(shell, home, config, window, cx)
+                    });
+                    return cx.new(|cx| Root::new(fleet, window, cx).bordered(false));
+                }
                 cx.new(|cx| Root::new(shell, window, cx).bordered(false))
             });
             if let Err(error) = window {
@@ -307,7 +322,9 @@ fn window(after_reload: bool, target: Option<Target>) -> ExitCode {
             cx.activate(true);
         });
     #[cfg(unix)]
-    drop(cleanup);
+    if let Some(tunnels) = cleanup {
+        tunnels.stop();
+    }
     ExitCode::SUCCESS
 }
 

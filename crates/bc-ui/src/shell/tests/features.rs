@@ -91,7 +91,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
             Links => ("links inbox", "ctrl-l", "key Ctrl+L", "group Inbox"),
             Agents | HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies
-            | NextPrompt | Releases => {
+            | NextPrompt | Releases | Machines => {
                 continue;
             }
         };
@@ -197,6 +197,7 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             File => ("feature File", ["File false", "File true"]),
             Continue => ("feature Continue", ["Continue false", "Continue true"]),
             Worktree => ("feature Worktrees", ["Worktrees false", "Worktrees true"]),
+            Machines => ("feature Machines", ["Machines false", "Machines true"]),
             HtmlInBrowser => (
                 "feature HTML in the browser",
                 ["HTML in the browser false", "HTML in the browser true"],

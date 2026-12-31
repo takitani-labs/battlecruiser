@@ -407,6 +407,20 @@ fn a_daemon_that_ends_after_each_greeting_is_asked_less_and_less() {
 }
 
 #[test]
+fn remote_retries_back_off_without_slowing_local_reconnections() {
+    let mut remote = Wait::new();
+    let mut local = Wait::new();
+    assert_eq!(remote.retry_delay(true), Duration::from_secs(1));
+    assert_eq!(local.retry_delay(false), Duration::from_millis(20));
+    for _ in 0..10 {
+        remote.retry_delay(true);
+        local.retry_delay(false);
+    }
+    assert_eq!(remote.retry_delay(true), Duration::from_secs(60));
+    assert_eq!(local.retry_delay(false), Duration::from_secs(2));
+}
+
+#[test]
 fn a_daemon_has_its_time_to_come_up() {
     let mut wait = Wait::new();
     assert!(wait.may_start());

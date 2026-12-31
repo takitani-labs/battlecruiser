@@ -640,6 +640,38 @@ fn what_was_there_before_phones_stays_and_the_door_is_closed() {
 }
 
 #[test]
+fn machines_are_unavailable_to_a_paired_phone() {
+    use bc_proto::machines::{Agent, Transfer};
+
+    let mut c = on();
+    c.paired();
+    assert!(c.hello(50, 1));
+    let ask = |c: &mut Core, call| reply(c.apply(Input::Call(Token(50, 1), call)), 1);
+    ask(&mut c, Call::Watch).unwrap();
+    for call in [
+        Call::MachineLoad,
+        Call::ExportThread { thread: T },
+        Call::ImportThread {
+            project: P,
+            account: A,
+            transfer: Box::new(Transfer {
+                agent: Agent {
+                    engine: "claude".into(),
+                    default_mode: None,
+                    mode: None,
+                },
+                base: String::new(),
+                title: String::new(),
+                messages: Vec::new(),
+                changes: Default::default(),
+            }),
+        },
+    ] {
+        assert_eq!(ask(&mut c, call).unwrap_err().code, ErrorCode::Denied);
+    }
+}
+
+#[test]
 fn a_phone_cannot_see_or_change_the_switches() {
     let mut c = on();
     c.paired();

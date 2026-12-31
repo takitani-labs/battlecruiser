@@ -74,6 +74,9 @@ pub(super) enum Dialog {
 
 impl Shell {
     pub(super) fn present(&mut self, content: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        if self.paused.is_some() {
+            return;
+        }
         self.clear_picture(window, cx);
         // The others have something for Tab to stop at.
         let focus = cx
@@ -173,6 +176,18 @@ impl Shell {
     }
 
     pub(super) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(unix)]
+        if let Some(fleet) = self.fleet.clone() {
+            let store = self.store.clone();
+            window.defer(cx, move |w, cx| {
+                let _ = fleet.update(cx, |f, cx| {
+                    if store.read(cx).foreground && f.close(w, cx) {
+                        w.remove_window()
+                    }
+                });
+            });
+            return;
+        }
         if self
             .pane
             .update(cx, |pane, cx| pane.should_close(window, cx))

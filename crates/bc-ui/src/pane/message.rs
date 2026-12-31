@@ -649,12 +649,28 @@ impl Pane {
         }
     }
 
+    #[cfg(unix)]
+    fn needs_machine(&mut self, place: Place, cx: &mut Context<Self>) -> bool {
+        if let Some(local) = self.local.get_mut(&place)
+            && local.needs_machine
+        {
+            local.draft.error = Some("Choose a machine with Start on before sending.".into());
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.read_only(cx) {
             return;
         }
         let Some(place) = self.place() else { return };
         if self.ends_dictation(cx) {
+            return;
+        }
+        #[cfg(unix)]
+        if self.needs_machine(place, cx) {
             return;
         }
         if let Place::Thread(id) = place
@@ -748,12 +764,53 @@ impl Pane {
         }
     }
 
+    #[cfg(unix)]
+    pub(super) fn placement_ok(
+        &mut self,
+        place: Place,
+        config: &Config,
+        worktree: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.needs_machine(place, cx) {
+            return false;
+        }
+        let local = self.local.entry(place).or_default();
+        if let Some(agent) = &local.placement
+            && (local.chosen.as_ref() != Some(config)
+                || local.draft.worktree != Some(worktree)
+                || !self.store.read(cx).has(bc_proto::Feature::Machines)
+                || !self
+                    .store
+                    .read(cx)
+                    .account(config.account)
+                    .is_some_and(|a| agent.accepts(a, crate::format::now())))
+        {
+            local.draft.error = Some(
+                "That placement is unavailable. Check the worktree and choose a machine again."
+                    .into(),
+            );
+            cx.notify();
+            return false;
+        }
+        true
+    }
+
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
         if self.read_only_at(place, cx) {
             return;
         }
         let local = self.local.entry(place).or_default();
+        if !self.store.read(cx).foreground {
+            local.draft.error = Some(CHANGED.into());
+            return cx.notify();
+        }
         let worktree = local.in_worktree(place, self.store.read(cx)) == Some(true);
+        #[cfg(unix)]
+        if !self.placement_ok(place, &config, worktree, cx) {
+            return;
+        }
+        let local = self.local.entry(place).or_default();
         let own = local.history.as_ref().and_then(|h| h.own());
         let draft = &mut local.draft;
         let previous = draft.delivery;

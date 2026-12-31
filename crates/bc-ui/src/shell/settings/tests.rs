@@ -7,6 +7,23 @@ use gpui_component::theme::ThemeMode;
 use std::path::Path;
 use std::sync::Weak;
 
+#[test]
+fn machine_links_suggestions_and_releases_keep_their_groups() {
+    let group = |feature| {
+        let at = Feature::ALL.iter().position(|f| *f == feature).unwrap();
+        FEATURE_GROUPS
+            .iter()
+            .find(|(_, range)| range.contains(&at))
+            .unwrap()
+            .0
+    };
+    assert_eq!(group(Feature::Machines), "Workflow and tools");
+    assert_eq!(group(Feature::Links), "Workflow and tools");
+    assert_eq!(group(Feature::AutoName), "Threads and suggestions");
+    assert_eq!(group(Feature::NextPrompt), "Threads and suggestions");
+    assert_eq!(group(Feature::Releases), "Updates");
+}
+
 fn first(bare: bool) -> Snapshot {
     let mut data = snapshot(0);
     data.projects.truncate(usize::from(!bare));

@@ -581,7 +581,9 @@ impl Links {
                         this.adding = false;
                         this.scope = Scope::Inbox;
                         this.rebuild(window, cx);
-                        window.focus(&this.search.focus_handle(cx), cx);
+                        if this.store.read(cx).foreground {
+                            window.focus(&this.search.focus_handle(cx), cx);
+                        }
                     }
                     Err(err) => this.error = Some(failure(err).into()),
                     _ => {}

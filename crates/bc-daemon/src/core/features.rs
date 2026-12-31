@@ -116,6 +116,7 @@ impl Core {
             | Feature::Pictures
             | Feature::Prompts
             | Feature::Continue
+            | Feature::Machines
             | Feature::Worktree
             | Feature::Phone
             | Feature::Dictation

@@ -20,6 +20,8 @@ mod handover;
 mod https;
 mod hub;
 mod links;
+#[cfg(unix)]
+mod machines;
 mod orchestrators;
 mod output;
 #[cfg_attr(windows, path = "phone/windows.rs")]
@@ -52,9 +54,10 @@ use system::{DirBuilderExt as _, OpenOptionsExt as _};
 /// For files that nobody needs once the daemon is gone.
 const SCRATCH: &str = "scratch";
 const DATABASE: &str = "state.db";
-const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents | links";
+const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents | links | run --host NAME -- COMMAND [ARG...]";
 const HELP: &str = "Run battlecruiserd agents to learn how to open threads and send messages.
 Run battlecruiserd links to add, list or sync links in the inbox.
+Run battlecruiserd run --host NAME -- COMMAND [ARG...] to check this working copy over SSH.
 
   serve           Start the daemon
   stop            Stop the daemon
@@ -82,6 +85,10 @@ pub fn main_with(
             writeln!(io::stdout(), "{USAGE}\n\n{HELP}")?;
             return Ok(());
         }
+        #[cfg(unix)]
+        [cmd, args @ ..] if cmd == "run" => std::process::exit(machines::checks::send(args)?),
+        #[cfg(unix)]
+        [cmd] if cmd == "receive-check" => std::process::exit(machines::checks::receive()?),
         [cmd, args @ ..] if cmd == "agents" => return agents::main(args),
         [cmd, args @ ..] if cmd == "links" => return links::cli::main(args),
         _ => {}

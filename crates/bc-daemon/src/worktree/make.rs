@@ -243,7 +243,7 @@ fn not_created(path: &Path, error: &io::Error) -> String {
 }
 
 /// Fails when it is there already.
-fn claim(path: &Path) -> io::Result<()> {
+pub(crate) fn claim(path: &Path) -> io::Result<()> {
     match (fs::create_dir(path), path.parent()) {
         (Err(error), Some(place)) if error.kind() == ErrorKind::NotFound => {
             fs::create_dir_all(place)?;
@@ -254,7 +254,7 @@ fn claim(path: &Path) -> io::Result<()> {
 }
 
 /// With `what` checked out: a branch, or a commit alone.
-fn add(git: &Git, repository: &Path, path: &Path, what: &str) -> Result<(), String> {
+pub(crate) fn add(git: &Git, repository: &Path, path: &Path, what: &str) -> Result<(), String> {
     // A branch can have a name like an option.
     let add: [Arg; 6] = [&"worktree", &"add", &"--quiet", &"--", &path, &what];
     git.work(repository, &add)
@@ -262,7 +262,7 @@ fn add(git: &Git, repository: &Path, path: &Path, what: &str) -> Result<(), Stri
 }
 
 /// Git cleans up by itself, unless it was killed.
-fn undo(git: &Git, repository: &Path, path: &Path) {
+pub(crate) fn undo(git: &Git, repository: &Path, path: &Path) {
     let _ = fs::remove_dir_all(path);
     let list: [Arg; 5] = [&"worktree", &"remove", &"--force", &"--force", &path];
     let _ = git.get(repository, &list);
@@ -277,7 +277,7 @@ fn tidy(place: &Path) {
 
 const OURS: &[u8] = b"--worktrees";
 
-fn place(repository: &Path) -> PathBuf {
+pub(crate) fn place(repository: &Path) -> PathBuf {
     let beside = |end: &str| {
         let mut name = OsString::from(repository);
         name.push(end);

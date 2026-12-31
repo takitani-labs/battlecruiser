@@ -613,6 +613,26 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::SyncLinks, false),
         (Call::TriageLink { id: None }, false),
         (Call::Away { since: None }, false),
+        (Call::MachineLoad, false),
+        (Call::ExportThread { thread }, false),
+        (
+            Call::ImportThread {
+                project,
+                account,
+                transfer: Box::new(bc_proto::machines::Transfer {
+                    agent: bc_proto::machines::Agent {
+                        engine: "claude".into(),
+                        default_mode: None,
+                        mode: None,
+                    },
+                    base: String::new(),
+                    title: String::new(),
+                    messages: Vec::new(),
+                    changes: Default::default(),
+                }),
+            },
+            false,
+        ),
         (
             Call::Push {
                 call: PushCall::Read,

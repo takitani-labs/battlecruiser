@@ -10,6 +10,8 @@ mod features;
 mod files;
 mod history;
 mod links;
+#[cfg(unix)]
+mod machines;
 mod outputs;
 mod past;
 mod persistence;

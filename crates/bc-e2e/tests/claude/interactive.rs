@@ -15,6 +15,7 @@ test "$CLAUDE_CONFIG_DIR" = "$HOME/.claude-profiles/work" || exit 12
 test "$PWD" = "$HOME/project" || exit 13
 test "$CLAUDE_CODE_NO_FLICKER" = 1 || exit 14
 test -z "${ANTHROPIC_API_KEY-}${CLAUDECODE-}${BATTLECRUISER_CLAUDE-}" || exit 15
+test -n "${BATTLECRUISER_THREAD-}" || exit 16
 printf '%s\n' "$@" >> "$HOME/args"
 while [ "$1" != --session-id ] && [ "$1" != --resume ]; do shift; done
 id=$2

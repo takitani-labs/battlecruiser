@@ -54,6 +54,15 @@ impl Core {
         };
         let result = match made {
             Ok((cwd, _)) if start.message.is_none() && self.removing(&cwd)? => Err(busy(GOES)),
+            Ok((_, ref worktree))
+                if let Some(mut error) = self.unavailable(start.config.account)? =>
+            {
+                error.message.push_str(&format!(
+                    " No thread was started. Git created a worktree at {}.",
+                    worktree.path
+                ));
+                Err(error)
+            }
             Ok((cwd, worktree)) => {
                 let by = start.tokens.last().map_or(0, |token| token.0);
                 let id = self.begin(

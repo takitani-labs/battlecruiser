@@ -38,6 +38,10 @@ pub struct Cleanup {
     shared: Arc<Mutex<State>>,
 }
 
+/// A window has one set of signal handlers, even when its tunnels change.
+#[derive(Clone, Default)]
+pub struct Tunnels(Arc<Mutex<Vec<Cleanup>>>);
+
 #[derive(Default)]
 struct State {
     child: Option<Child>,
@@ -46,7 +50,13 @@ struct State {
 
 pub fn open(home: &Path, host: String, remote: Option<String>) -> io::Result<(Daemon, Cleanup)> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-    let path = local_path(runtime.as_deref(), home, &std::env::temp_dir())?;
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path = local_path(
+        runtime.as_deref(),
+        home,
+        &std::env::temp_dir(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+    )?;
     prepare(&path)?;
     let (tunnel, cleanup) = Tunnel::new(path.clone(), host, remote);
     let daemon = Daemon {
@@ -58,8 +68,13 @@ pub fn open(home: &Path, host: String, remote: Option<String>) -> io::Result<(Da
     Ok((daemon, cleanup))
 }
 
-fn local_path(runtime: Option<&Path>, home: &Path, temp: &Path) -> io::Result<PathBuf> {
-    let pid = std::process::id();
+fn local_path(
+    runtime: Option<&Path>,
+    home: &Path,
+    temp: &Path,
+    slot: usize,
+) -> io::Result<PathBuf> {
+    let pid = format!("{}-{slot}", std::process::id());
     let name = format!("ssh-{pid}.sock");
     let uid = unsafe { libc::geteuid() };
     let runtime = runtime.filter(|dir| !dir.as_os_str().is_empty());
@@ -126,6 +141,19 @@ impl Cleanup {
             let _ = child.wait();
             let _ = remove_socket(&self.socket);
         }
+    }
+}
+
+impl Tunnels {
+    pub fn add(&self, cleanup: Cleanup) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(cleanup);
+    }
+
+    pub fn stop(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// Install once at startup, before the window can start SSH.

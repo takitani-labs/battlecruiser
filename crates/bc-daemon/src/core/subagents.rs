@@ -69,7 +69,10 @@ impl Core {
             | Call::AttachLink { .. }
             // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
-            Call::Start { .. }
+            Call::MachineLoad
+            | Call::ExportThread { .. }
+            | Call::ImportThread { .. }
+            | Call::Start { .. }
             | Call::StartFor { .. }
             | Call::AnswerFor { .. }
             | Call::Configure { .. }

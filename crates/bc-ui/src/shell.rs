@@ -10,6 +10,8 @@ mod folders;
 mod header;
 mod kept;
 mod links;
+#[cfg(unix)]
+pub mod machines;
 mod panel;
 mod phone;
 mod pictures;
@@ -53,6 +55,9 @@ use threads::{Row, Threads};
 use view::Saved;
 
 pub struct Shell {
+    #[cfg(unix)]
+    fleet: Option<gpui::WeakEntity<machines::Fleet>>,
+    paused: Option<crate::theme::Scheme>,
     store: Entity<Store>,
     pane: Entity<Pane>,
     links: Entity<links::Links>,
@@ -194,7 +199,11 @@ impl Shell {
                     }
                     this.uncover(window, cx)
                 }
-                PaneEvent::Saved => this.all_saved(window, cx),
+                PaneEvent::Saved if this.paused.is_some() => {}
+                PaneEvent::Saved if matches!(this.reload.at, Step::Saving) => {
+                    this.all_saved(window, cx)
+                }
+                PaneEvent::Saved => this.quit(window, cx),
                 PaneEvent::Started(id) => {
                     this.before_new = None;
                     this.threads.update(cx, |list, cx| {
@@ -237,6 +246,9 @@ impl Shell {
                 }
             }),
             cx.observe_window_bounds(window, |this, window, cx| {
+                if this.paused.is_some() {
+                    return;
+                }
                 this.overlay = false;
                 this.settle(window, cx);
                 if !this.visible(window) && this.sidebar.contains_focused(window, cx) {
@@ -246,6 +258,9 @@ impl Shell {
             }),
         ];
         let mut shell = Self {
+            #[cfg(unix)]
+            fleet: None,
+            paused: None,
             panel: Panel::new(store.clone(), px(panel::FIRST)),
             store,
             pane,
@@ -295,6 +310,9 @@ impl Shell {
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.paused.is_some() {
+            return;
+        }
         self.panel.refresh(cx);
         self.sync_corner(cx);
         if self.store.read(cx).is_known() {
@@ -400,6 +418,9 @@ impl Shell {
     }
 
     fn go_back(&mut self, (to, ask): Keyboard, window: &mut Window, cx: &mut Context<Self>) {
+        if self.paused.is_some() {
+            return;
+        }
         // Nobody has read another question yet, and it takes a single key as its answer.
         if ask.is_some() && ask != self.pane.read(cx).ask() {
             self.focus_main(window, cx);
@@ -409,6 +430,9 @@ impl Shell {
     }
 
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.paused.is_some() {
+            return;
+        }
         if let Some(layer) = &self.layer {
             layer.focus.focus(window, cx);
         } else if self.overlay {
@@ -420,6 +444,9 @@ impl Shell {
 
     /// The composer, or the panel over it.
     fn focus_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.paused.is_some() {
+            return;
+        }
         self.settle(window, cx);
         if self.covered(window) {
             return self.focus_panel(window, cx);

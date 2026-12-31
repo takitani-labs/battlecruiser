@@ -231,6 +231,12 @@ impl Core {
         }
         let find = matches!(call, Call::Find { .. });
         let result = match call {
+            Call::MachineLoad | Call::ExportThread { .. } | Call::ImportThread { .. } => {
+                #[cfg(unix)]
+                return self.machine(token, call);
+                #[cfg(windows)]
+                Err(error(ErrorCode::Denied))
+            }
             Call::Watch => {
                 let mut threads = db::threads(&self.db)?;
                 for t in &mut threads {

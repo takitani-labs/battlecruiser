@@ -89,10 +89,18 @@ impl Shell {
     }
 
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.store.read(cx).is_remote() {
+        if self.paused.is_some() || self.store.read(cx).is_remote() {
             return;
         }
         if matches!(self.reload.at, Step::Rest | Step::Failed(_)) {
+            #[cfg(unix)]
+            if let Some(fleet) = self.fleet.as_ref().and_then(|f| f.upgrade())
+                && let Some(host) = fleet.read(cx).unsaved_elsewhere(cx)
+            {
+                self.reload.at =
+                    Step::Failed(format!("Save the draft on {host} before reloading."));
+                return cx.notify();
+            }
             self.reload.at = Step::Saving;
             self.pane.update(cx, |pane, cx| pane.save_all(window, cx));
             cx.notify();

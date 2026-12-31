@@ -86,6 +86,11 @@ impl Pane {
             let had_work = !local.draft.is_empty()
                 || local.draft.worktree.is_some()
                 || local.draft.has_stored();
+            #[cfg(unix)]
+            {
+                self.composer_id += 1;
+                local.placement = None;
+            }
             local.chosen = None;
             local.kept = None;
             local.fallback = None;

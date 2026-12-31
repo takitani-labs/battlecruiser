@@ -8,6 +8,7 @@ mod dictation;
 mod feature;
 pub mod home;
 mod link;
+pub mod machines;
 mod model;
 mod output;
 mod phone;
@@ -40,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 43;
+pub const PROTO: u32 = 44;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;

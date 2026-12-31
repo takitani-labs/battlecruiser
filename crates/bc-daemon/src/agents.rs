@@ -80,8 +80,21 @@ struct Daemon {
     threads: BTreeMap<i64, Value>,
 }
 
+/// An agent may have reported a more restrictive mode than the default saved in SQLite.
+#[cfg(unix)]
+pub(crate) fn check_access(socket: &Path, id: ThreadId) -> Result<()> {
+    let mut daemon = Daemon::hello(socket, id.0)?;
+    let view = daemon.open(id.0)?;
+    let live: bc_proto::Live = serde_json::from_value(view["live"].clone())?;
+    ensure!(
+        live.mode.is_none_or(|mode| mode.full),
+        "The running agent reported restricted permissions"
+    );
+    Ok(())
+}
+
 impl Daemon {
-    fn connect(socket: &Path, own: i64) -> Result<Self> {
+    fn hello(socket: &Path, own: i64) -> Result<Self> {
         let stream = home::connect(socket).context("Can't reach the daemon")?;
         let mut daemon = Self {
             stream: BufReader::new(stream),
@@ -98,6 +111,11 @@ impl Daemon {
             daemon.next()?.get("welcome").is_some(),
             "Another build of the daemon runs. The person has to reload Battlecruiser"
         );
+        Ok(daemon)
+    }
+
+    fn connect(socket: &Path, own: i64) -> Result<Self> {
+        let mut daemon = Self::hello(socket, own)?;
         let mut shell = daemon.call(Call::Watch)?["shell"].take();
         let is_off = |off: &Value| {
             off.as_array()

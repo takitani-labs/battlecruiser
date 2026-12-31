@@ -189,8 +189,11 @@ pub fn run(
                         })
                         .collect();
                     let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
-                    let (launch, journal) =
+                    let (mut launch, journal) =
                         Claude::interactive_in(start.spec(env), &homes).map_err(problem)?;
+                    launch
+                        .env
+                        .push((bc_proto::home::THREAD_VAR.into(), id.0.to_string().into()));
                     let shell = Shell::start(
                         &launch.env,
                         cwd,

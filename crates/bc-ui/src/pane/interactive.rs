@@ -92,7 +92,7 @@ impl Pane {
     }
 
     fn choose_view(&mut self, split: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.offers_terminal(cx) {
+        if !self.store.read(cx).foreground || !self.offers_terminal(cx) {
             return;
         }
         let Some(place) = self.place() else { return };
@@ -109,6 +109,10 @@ impl Pane {
             return;
         };
         let worktree = self.in_worktree(cx) == Some(true);
+        #[cfg(unix)]
+        if !self.placement_ok(place, &config, worktree, cx) {
+            return;
+        }
         let local = self.local.entry(place).or_default();
         if local.opening_terminal || local.draft.locked() || local.configuring {
             return;

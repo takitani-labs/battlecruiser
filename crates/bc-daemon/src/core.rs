@@ -8,6 +8,8 @@ pub mod interactive;
 mod items;
 mod links;
 mod messages;
+#[cfg(unix)]
+mod migration;
 mod outputs;
 pub mod past;
 pub mod phones;
@@ -40,6 +42,10 @@ pub type Client = u64;
 pub struct Token(pub Client, pub u64);
 
 pub enum Input {
+    #[cfg(unix)]
+    Prepared(Token, Box<crate::machines::Prepared>),
+    #[cfg(unix)]
+    Exported(Token, Box<crate::machines::Export>),
     Hello(Client, u32),
     Gone(Client),
     Call(Token, Call),
@@ -139,6 +145,10 @@ pub enum Control {
 }
 
 pub enum Out {
+    #[cfg(unix)]
+    Machine(Token, Box<crate::machines::Job>),
+    #[cfg(unix)]
+    Adopt(Box<crate::machines::Prepared>),
     Send(Vec<Client>, Box<ServerMsg>),
     Drop(Client),
     Start(ThreadId, Start),
@@ -637,6 +647,12 @@ impl Core {
             Input::Printed(client, news) => self.printed(client, news),
             Input::SoundLevel(token, level) => self.sound_level(token, level),
             Input::Read(item, tail) => self.has_read(item, tail)?,
+            #[cfg(unix)]
+            Input::Prepared(token, prepared) if self.accept(token) => {
+                self.adopt(token, prepared)?
+            }
+            #[cfg(unix)]
+            Input::Exported(token, job) if self.accept(token) => self.exported(token, *job)?,
             Input::Made(request, made) => self.made(request, made)?,
             Input::Head(id, head, there) => self.edit(id, |r, c| r.checked_out(c, head, there))?,
             Input::Looked(id, look, head, there) => {

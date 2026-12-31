@@ -425,6 +425,17 @@ pub enum Call {
     Away { since: Option<Millis> },
     /// What `PushCall` says. Only for a phone.
     Push { call: PushCall },
+
+    /// A single sample. Machine calls are only for a window.
+    MachineLoad,
+    /// A portable conversation with working copy edits against its current commit.
+    ExportThread { thread: ThreadId },
+    /// A new thread after the destination has written its worktree and conversation.
+    ImportThread {
+        project: ProjectId,
+        account: AccountId,
+        transfer: Box<machines::Transfer>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -438,6 +449,8 @@ pub enum Place {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
+    MachineLoad(machines::Load),
+    Transfer(Box<machines::Transfer>),
     Done,
     Shell(Shell),
     Opened(Transcript),

@@ -157,6 +157,18 @@ pub(super) struct Saved {
 }
 
 impl Shell {
+    #[cfg(unix)]
+    pub(super) fn restore_layout(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(theme) = self.paused.take() {
+            theme.select(window, cx);
+        }
+        let layout = self.threads.read(cx).layout.clone();
+        cx.set_global(layout.width);
+        cx.set_global(layout.messages);
+        theme::set_fonts(&mut layout.fonts.clone(), cx);
+        window.refresh();
+    }
+
     /// Shows what the window before it did, as soon as the daemon has said what there is, and keeps that up to date.
     pub fn go_on(
         &mut self,

@@ -463,6 +463,32 @@ fn seen_requires_an_uninterrupted_active_second_at_the_end(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_hidden_machine_cannot_finish_the_seen_timer(cx: &mut TestAppContext) {
+    let (f, cx) = setup(cx, ended("Unread"));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    advance(600, cx);
+    f.view.read_with(cx, |v, _| assert!(v.seeing.is_some()));
+    f.store.update(cx, |s, _| s.foreground = false);
+    advance(600, cx);
+    assert!(f.sent.is_empty());
+    f.view.update(cx, |v, cx| v.rest(cx));
+    f.store.update(cx, |s, _| s.foreground = true);
+    f.view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    advance(999, cx);
+    assert!(f.sent.is_empty());
+    advance(2, cx);
+    assert_eq!(
+        next_call(&f.sent).1,
+        Call::Seen {
+            thread: THREAD,
+            turn: TURN
+        }
+    );
+}
+
+#[gpui::test]
 fn limit_updates_only_while_visible_and_active(cx: &mut TestAppContext) {
     let mut t = ended(&"line\n\n".repeat(60));
     t.page.turns[0].end.as_mut().unwrap().outcome = Outcome::Failed(Failure::Limit {

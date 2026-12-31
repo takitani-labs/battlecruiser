@@ -373,7 +373,7 @@ fn missing(store: &Store, what: Setting, config: &Config) -> Option<String> {
 }
 
 impl Pane {
-    pub(super) fn config(&self, cx: &App) -> Option<Config> {
+    pub(crate) fn config(&self, cx: &App) -> Option<Config> {
         let store = self.store.read(cx);
         let local = self.current()?;
         let saved = match self.showing? {
@@ -541,7 +541,7 @@ impl Pane {
     }
 
     pub fn pick(&mut self, what: Setting, window: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only(cx) {
+        if self.read_only(cx) || !self.store.read(cx).foreground {
             return;
         }
         let Some(local) = self.current() else { return };
@@ -780,6 +780,10 @@ impl Pane {
         let local = self.local.entry(place).or_default();
         let Place::Thread(thread) = place else {
             local.fallback = fallback;
+            #[cfg(unix)]
+            {
+                local.placement = None;
+            }
             local.chosen = Some(config);
             self.refresh(window, cx);
             return;
