@@ -52,6 +52,7 @@ impl Run {
             turn,
             begun: false,
             process: Process::None,
+            switched: None,
             commands: None,
             history: None,
             send_after_reload: false,
@@ -72,6 +73,10 @@ impl Run {
     }
 
     pub(super) fn busy(&self) -> bool {
+        self.live.interactive.is_some() || self.working()
+    }
+
+    fn working(&self) -> bool {
         self.turn.is_some() || !self.live.asks.is_empty() || !self.background.is_empty()
     }
 
@@ -184,7 +189,8 @@ impl Run {
         if let Some(parent) = self.row.opened_by
             && (before != self.row || items_changed || ended)
         {
-            c.sync_delegated(parent, &self.row, !self.idle(), &self.streaming, ended)?;
+            let active = self.working() || self.waiting().next().is_some();
+            c.sync_delegated(parent, &self.row, active, &self.streaming, ended)?;
         }
         Ok(())
     }
@@ -293,7 +299,7 @@ impl Run {
         self.last = Some((turn.id, turn.account));
         self.row.returned = c.now;
         self.row.unseen = outcome != Outcome::Stopped;
-        if turn.account.is_some() {
+        if turn.account.is_some() && self.live.interactive.is_none() {
             c.brief_turn(self.row.id, turn.id, &outcome)?;
         }
         turn.end = Some(End { at: c.now, outcome });

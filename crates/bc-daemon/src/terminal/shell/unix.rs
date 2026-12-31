@@ -177,6 +177,7 @@ impl Shell {
         _: &Pty,
         inside: OwnedFd,
         silent: &Mutex<Option<Instant>>,
+        launch: Option<&bc_engine::Launch>,
     ) -> Result<Self, CallError> {
         enter(cwd)?;
         let command = |program: &OsStr| -> io::Result<Command> {
@@ -205,6 +206,15 @@ impl Shell {
             }
             Ok(command)
         };
+        if let Some(launch) = launch {
+            let child = command(launch.program.as_os_str())
+                .and_then(|mut command| command.args(&launch.args).spawn())
+                .map_err(|error| not_started(&launch.program, &error))?;
+            return Ok(Self {
+                process: Process::Started(child),
+                inside,
+            });
+        }
         let program = bc_engine::var(env, "SHELL").unwrap_or(OsStr::new("/bin/sh"));
         let silent = || silent.lock().unwrap_or_else(PoisonError::into_inner);
         let answers = silent().is_none_or(|since| since.elapsed() > SILENCE);

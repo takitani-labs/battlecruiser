@@ -81,6 +81,11 @@ pub fn page(
     let mut page = Page::default();
     let mut upper = before;
     let mut bytes = 0usize;
+    // An interactive launch can leave a notice before the thread has its first turn.
+    if current.is_none() {
+        let notices = items.query_map(params![thread.0, 0, upper, None::<i64>], decode)?;
+        page.items = notices.collect::<Result<_>>()?;
+    }
     while let Some(t) = current {
         current = rows.next()?.map(turn).transpose()?;
         let lower = current.as_ref().map_or(0, |prev| prev.id.0);

@@ -209,14 +209,7 @@ impl Engine for Claude {
         .into_iter()
         .map(Into::into)
         .collect();
-        for (flag, value) in [("--model", spec.model), ("--effort", spec.effort)] {
-            if let Some(value) = value {
-                args.extend([flag.into(), value.into()]);
-            }
-        }
-        // Said also when it is off, because the account can have it on.
-        let ultracode = format!(r#"{{"ultracode":{}}}"#, spec.ultracode);
-        args.extend(["--settings".into(), ultracode.into()]);
+        choices(&mut args, &spec);
         if let Some(id) = spec.resume {
             let source = spec
                 .copy_of
@@ -232,21 +225,8 @@ impl Engine for Claude {
             }
         }
 
-        let own = [
-            "CLAUDE",
-            "ANTHROPIC",
-            "DISABLE_UPDATES",
-            "DISABLE_INSTALLATION_CHECKS",
-        ];
-        let mut env = clean(spec.env, &own);
-        if !default {
-            env.push(("CLAUDE_CONFIG_DIR".into(), spec.home.into_os_string()));
-        }
+        let mut env = environment(spec.env, (!default).then_some(spec.home), true);
         env.extend([
-            ("CLAUDE_CODE_ENTRYPOINT".into(), "battlecruiser".into()),
-            ("DISABLE_UPDATES".into(), "1".into()),
-            ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
-            ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
             // Without it nothing comes of what subagents say, or of those that a subagent started.
             ("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT".into(), "1".into()),
         ]);
@@ -302,22 +282,7 @@ impl Engine for Claude {
         .into_iter()
         .map(Into::into)
         .collect();
-        let own = [
-            "CLAUDE",
-            "ANTHROPIC",
-            "DISABLE_UPDATES",
-            "DISABLE_INSTALLATION_CHECKS",
-        ];
-        let mut env = clean(spec.env, &own);
-        if !default {
-            env.push(("CLAUDE_CONFIG_DIR".into(), spec.home.into_os_string()));
-        }
-        env.extend([
-            ("CLAUDE_CODE_ENTRYPOINT".into(), "battlecruiser".into()),
-            ("DISABLE_UPDATES".into(), "1".into()),
-            ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
-            ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
-        ]);
+        let env = environment(spec.env, (!default).then_some(spec.home), true);
         Ok(Some(Session {
             launch: Launch {
                 program,
@@ -420,4 +385,93 @@ fn account(home: PathBuf, name: String) -> Option<(bool, Found)> {
         return None;
     }
     Some((credentials, Found { name, home }))
+}
+
+fn environment(env: bc_engine::Env, home: Option<PathBuf>, native: bool) -> bc_engine::Env {
+    let mut env = clean(
+        env,
+        &[
+            "CLAUDE",
+            "ANTHROPIC",
+            "DISABLE_UPDATES",
+            "DISABLE_INSTALLATION_CHECKS",
+        ],
+    );
+    if let Some(home) = home {
+        env.push(("CLAUDE_CONFIG_DIR".into(), home.into_os_string()));
+    }
+    if native {
+        env.push(("CLAUDE_CODE_ENTRYPOINT".into(), "battlecruiser".into()));
+    }
+    env.extend([
+        ("DISABLE_UPDATES".into(), "1".into()),
+        ("DISABLE_INSTALLATION_CHECKS".into(), "1".into()),
+        ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG".into(), "1".into()),
+    ]);
+    env
+}
+
+fn choices(args: &mut Vec<OsString>, spec: &Spec) {
+    for (flag, value) in [("--model", &spec.model), ("--effort", &spec.effort)] {
+        if let Some(value) = value {
+            args.extend([flag.into(), value.into()]);
+        }
+    }
+    // Said also when it is off, because the account can have it on.
+    let ultracode = format!(r#"{{"ultracode":{}}}"#, spec.ultracode);
+    args.extend(["--settings".into(), ultracode.into()]);
+}
+
+impl Claude {
+    pub fn interactive(spec: Spec) -> Result<(Launch, crate::Journal), String> {
+        Self::interactive_in(spec, &[])
+    }
+
+    pub fn interactive_in(
+        spec: Spec,
+        homes: &[PathBuf],
+    ) -> Result<(Launch, crate::Journal), String> {
+        let program = find_program(
+            "claude",
+            "BATTLECRUISER_CLAUDE",
+            &[".local/bin/claude"],
+            &spec.env,
+        )
+        .map_err(|_| "Claude Code was not found. Check the executable for this account.")?;
+        if !spec.home.is_absolute() || !spec.home.is_dir() {
+            return Err("The Claude account folder is unavailable.".into());
+        }
+        let mode = spec.mode.as_deref().unwrap_or(FULL);
+        if (mode != FULL && !Claude.modes().iter().any(|choice| choice.id == mode))
+            || [&spec.model, &spec.effort]
+                .into_iter()
+                .flatten()
+                .any(|value| value.is_empty() || value.starts_with('-') || value.contains('\0'))
+        {
+            return Err(
+                "Choose a valid Claude model, effort and permission mode in Native first.".into(),
+            );
+        }
+        let mut args: Vec<OsString> = vec!["--permission-mode".into(), mode.into()];
+        choices(&mut args, &spec);
+        let (journal, target) = crate::Journal::prepare(&spec, homes)?;
+        if spec.resume.is_some() {
+            args.extend(["--resume".into(), target, "--allow-account-switch".into()]);
+        } else {
+            args.extend(["--session-id".into(), target]);
+        }
+        let default =
+            var(&spec.env, "HOME").is_some_and(|p| spec.home == Path::new(p).join(".claude"));
+        let mut env = environment(spec.env, (!default).then_some(spec.home), false);
+        env.push(("CLAUDE_CODE_NO_FLICKER".into(), "1".into()));
+        Ok((
+            Launch {
+                program,
+                args,
+                cwd: spec.cwd,
+                env,
+            },
+            journal,
+        ))
+    }
 }

@@ -3,7 +3,11 @@ use crate::files;
 
 pub(super) fn thread(call: &Call) -> Option<ThreadId> {
     match call {
-        Call::Send { thread, .. }
+        Call::Interact {
+            place: Place::Thread(thread),
+            ..
+        }
+        | Call::Send { thread, .. }
         | Call::Stop { thread, .. }
         | Call::TakeBack { thread, .. }
         | Call::Answer { thread, .. }
@@ -116,7 +120,24 @@ impl Core {
             }
             let mut result = Some(Ok(Reply::Done));
             self.edit(id, |r, c| {
+                if r.live.interactive.is_some() && matches!(call,
+                    Call::Interact { .. } | Call::Send { .. } | Call::Stop { .. }
+                    | Call::TakeBack { .. } | Call::Answer { .. } | Call::AnswerFor { .. }
+                    | Call::Configure { .. } | Call::RemoveWorktree { .. }
+                ) {
+                    result = Some(Err(interactive::occupied()));
+                    return Ok(());
+                }
+                if matches!(call, Call::Interact { .. } | Call::Send { .. })
+                    && c.claimed(id)?
+                {
+                    result = Some(Err(interactive::busy("This Claude session is open in another terminal. Exit it there first.")));
+                    return Ok(());
+                }
                 match call {
+                    Call::Interact { config, .. } => {
+                        result = Some(r.interact(c, &config)?);
+                    }
                     Call::Send {
                         request,
                         account,
@@ -167,6 +188,13 @@ impl Core {
                     Call::Rename { title, .. } => {
                         r.row.title = title;
                         db::set_manual_title(&c.db, id)?;
+                    }
+                    Call::CloseThread { .. } if r.live.interactive.is_some() => {
+                        // Busy offers to force the thread closed. Only the person can exit Claude.
+                        result = Some(Err(CallError {
+                            code: ErrorCode::Denied,
+                            ..interactive::occupied()
+                        }));
                     }
                     Call::CloseThread { stop, .. } => match r.still_runs(c) {
                         Some(what) if !stop => {
@@ -359,6 +387,29 @@ impl Core {
                 self.unfollow(token.0, of);
                 Ok(Reply::Done)
             }
+            Call::Interact {
+                place: Place::NewIn(project),
+                config,
+                worktree,
+            } => {
+                if let Some(why) = self.cannot_interact(config.account)? {
+                    Err(why)
+                } else if let Some(row) = db::projects(&self.db, Some(project))?.pop() {
+                    if self.removing(&row.path)? {
+                        self.reply(token, Err(interactive::busy(worktree::GOES)));
+                        return Ok(());
+                    }
+                    let place = (project, row.path);
+                    let request = RequestId::new_v4();
+                    if worktree {
+                        return self.start_in_worktree(token, request, place, config, None);
+                    }
+                    let id = self.begin(token.0, request, place, config, None, (None, None))?;
+                    Ok(Reply::Thread(id))
+                } else {
+                    Err(error(ErrorCode::NotFound))
+                }
+            }
             Call::Start {
                 request,
                 project,
@@ -375,7 +426,7 @@ impl Core {
                 if let Some(error) = self.unavailable(config.account)? {
                     Err(error)
                 } else if let Some(cwd) = path {
-                    let (place, message) = ((project, cwd), (was, prompt));
+                    let (place, message) = ((project, cwd), Some((was, prompt)));
                     if worktree {
                         return self.start_in_worktree(token, request, place, config, message);
                     }
@@ -391,6 +442,16 @@ impl Core {
                 config,
                 prompt,
             } => self.start_for(token, request, by, config, prompt)?,
+            Call::Commands {
+                place: Place::Thread(id),
+                ..
+            } if self
+                .active
+                .get(&id)
+                .is_some_and(|r| r.live.interactive.is_some()) =>
+            {
+                Err(interactive::occupied())
+            }
             Call::Commands { account, place } => {
                 let folder = match place {
                     Place::Thread(id) => self.folder(id)?,
@@ -754,7 +815,7 @@ impl Core {
         request: RequestId,
         (project, cwd): (ProjectId, String),
         config: Config,
-        (was, prompt): (Prompt, Prompt),
+        message: Option<(Prompt, Prompt)>,
         (worktree, opened_by): (Option<&Worktree>, Option<ThreadId>),
     ) -> Sql<ThreadId> {
         let id = ThreadId(self.id()?);
@@ -768,7 +829,7 @@ impl Core {
                 id.0,
                 project.0,
                 cwd,
-                title(&prompt),
+                interactive::title(&message),
                 config.account.0,
                 config.model,
                 config.effort,
@@ -780,6 +841,14 @@ impl Core {
                 worktree.map(db::json).transpose()?,
                 opened_by.map(|by| by.0)
             ])?;
+        let Some((was, prompt)) = message else {
+            self.push_project(project)?;
+            if let Some(row) = db::thread(&self.db, id)? {
+                self.push(None, ServerMsg::Thread(row));
+            }
+            self.edit(id, |run, core| run.reserve(core))?;
+            return Ok(id);
+        };
         // What the person wrote for the next thread is not for one that an agent opens.
         if opened_by.is_none() {
             self.assign_unsent(project, id)?;

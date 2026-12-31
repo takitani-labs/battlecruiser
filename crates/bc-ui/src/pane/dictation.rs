@@ -240,6 +240,9 @@ impl Pane {
 
     /// Begins, or ends it and has it written down.
     pub fn dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only(cx) {
+            return;
+        }
         if self.dictation.is_some() {
             return self.finish_dictation(cx);
         }
@@ -290,7 +293,7 @@ impl Pane {
         cx.notify();
     }
 
-    fn finish_dictation(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn finish_dictation(&mut self, cx: &mut Context<Self>) {
         match self.dictation.as_mut().map(|d| &mut d.phase) {
             Some(phase @ Phase::Listening(_)) => {
                 *phase = Phase::Writing;

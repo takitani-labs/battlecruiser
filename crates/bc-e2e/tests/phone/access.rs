@@ -269,6 +269,10 @@ fn calls() -> Vec<(Call, bool)> {
     };
     let path = String::from("/");
     let shell = |call| Call::Terminal { thread, call };
+    let claude = |call| Call::ClaudeTerminal {
+        instance: request,
+        call,
+    };
     let size = Size {
         columns: 80,
         rows: 24,
@@ -522,6 +526,24 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
+        (
+            Call::Interact {
+                place,
+                config: config(1),
+                worktree: false,
+            },
+            false,
+        ),
+        (
+            Call::Interact {
+                place: new,
+                config: config(1),
+                worktree: false,
+            },
+            false,
+        ),
+        (claude(Terminal::Show(size)), false),
+        (claude(Terminal::Input(Input::Text("x".into()))), false),
         (shell(Terminal::Open(size)), false),
         (shell(Terminal::Show(size)), false),
         (shell(Terminal::Next), false),

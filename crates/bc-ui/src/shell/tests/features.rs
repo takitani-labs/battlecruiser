@@ -923,6 +923,27 @@ fn a_menu_that_needs_an_answer_opens_the_row_with_the_question(cx: &mut TestAppC
 
 #[gpui::test]
 #[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn a_denied_terminal_switch_shows_the_reason_without_offering_to_stop_claude(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = open(cx);
+    menu(cx, "show Terminal", "down enter");
+    let switch = Call::Switch {
+        feature: Terminal,
+        on: false,
+        stop: false,
+    };
+    let (id, call) = app.call();
+    assert_eq!(call, switch);
+    refused(&app, id, cx);
+    focused(cx, context::FEATURES);
+    assert!(cx.debug_bounds("No change.").is_some());
+    key(cx, "enter");
+    assert_eq!(app.call().1, switch);
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
 fn a_late_question_leaves_the_new_title_alone(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     menu(cx, "show Terminal", "down enter");

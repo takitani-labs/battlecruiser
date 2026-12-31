@@ -63,7 +63,12 @@ fn home_with(shell: &str, more: &[(&str, &str)]) -> Home {
     let env = env.map(|(name, value)| (name.into(), value.into()));
     let (tell, hub) = mpsc::channel(1000);
     let screens = folder.path().join("screens");
-    let terminals = Arc::new(Terminals::new(env.collect(), tell, screens));
+    let terminals = Arc::new(Terminals::new(
+        env.collect(),
+        tell,
+        screens,
+        tokio::sync::watch::channel(Default::default()).1,
+    ));
     Home {
         folder,
         terminals,
@@ -111,7 +116,12 @@ impl Home {
     fn start(&mut self) {
         let (tell, hub) = mpsc::channel(1000);
         let (env, screens) = (self.terminals.env.clone(), self.terminals.screens.clone());
-        self.terminals = Arc::new(Terminals::new(env, tell, screens));
+        self.terminals = Arc::new(Terminals::new(
+            env,
+            tell,
+            screens,
+            tokio::sync::watch::channel(Default::default()).1,
+        ));
         self.hub = hub.into();
     }
 
@@ -1321,4 +1331,17 @@ fn an_end_reaches_only_the_shell_open_at_the_time() {
             assert_eq!(home.terminals.count(), 0);
         }
     }
+}
+
+#[test]
+fn interactive_pty_blocks_clear_even_without_a_shell() {
+    let home = home("/bin/sh");
+    let (tell, mut commands) = unbounded_channel();
+    home.terminals
+        .lock()
+        .claude
+        .insert(RequestId::new_v4(), (T, tell));
+    assert_eq!(home.busy(), [T]);
+    assert!(!home.terminals.clear(&[T]));
+    assert!(commands.try_recv().is_err());
 }

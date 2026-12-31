@@ -29,6 +29,7 @@ mod sending;
 mod settings;
 mod slash;
 mod stopping;
+mod terminal;
 mod translation;
 mod two_windows;
 mod worktree;

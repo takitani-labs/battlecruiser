@@ -237,7 +237,13 @@ impl Drop for Attributes {
     }
 }
 
-fn spawn(console: &Console, program: &Path, cwd: &Path, env: &Env) -> io::Result<Own> {
+fn spawn(
+    console: &Console,
+    program: &Path,
+    cwd: &Path,
+    env: &Env,
+    launch: Option<&bc_engine::Launch>,
+) -> io::Result<Own> {
     let open = console.open().ok_or(io::ErrorKind::BrokenPipe)?;
     let job = console.job.raw();
     let mut attributes = Attributes::new(2)?;
@@ -248,7 +254,7 @@ fn spawn(console: &Console, program: &Path, cwd: &Path, env: &Env) -> io::Result
     // Without this it would write to the log of the daemon.
     start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     start.lpAttributeList = attributes.raw();
-    let mut line = wide(format!("\"{}\"{}", program.display(), arguments(program)));
+    let mut line = wide(command_line(program, launch)?);
     let own = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")];
     let mut block = vec![];
     for (name, value) in env {
@@ -285,6 +291,43 @@ fn spawn(console: &Console, program: &Path, cwd: &Path, env: &Env) -> io::Result
     })
 }
 
+fn command_line(program: &Path, launch: Option<&bc_engine::Launch>) -> io::Result<String> {
+    let Some(launch) = launch else {
+        return Ok(format!("\"{}\"", program.display()) + arguments(program));
+    };
+    if !program
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Interactive Claude requires a native .exe",
+        ));
+    }
+    let mut line = format!("\"{}\"", program.display());
+    for arg in &launch.args {
+        line.push_str(" \"");
+        let mut slashes = 0;
+        for ch in arg.to_string_lossy().chars() {
+            if ch == '\x00' {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            if ch == '\\' {
+                slashes += 1;
+                continue;
+            }
+            // CreateProcess accepts one command line. Double backslashes before each quote.
+            let n = if ch == '"' { 2 * slashes + 1 } else { slashes };
+            line.extend(std::iter::repeat_n('\\', n));
+            slashes = 0;
+            line.push(ch);
+        }
+        line.extend(std::iter::repeat_n('\\', 2 * slashes));
+        line.push('"');
+    }
+    Ok(line)
+}
+
 fn arguments(program: &Path) -> &'static str {
     match program.file_stem() {
         Some(name) if name != "cmd" => " -NoLogo",
@@ -303,11 +346,12 @@ impl Shell {
         pty: &Pty,
         inside: Inside,
         _: &Mutex<Option<Instant>>,
+        launch: Option<&bc_engine::Launch>,
     ) -> Result<Self, CallError> {
         enter(cwd)?;
-        let program = program(env);
+        let program = launch.map_or_else(|| program(env), |l| l.program.clone());
         let cwd = native(&cwd.to_string_lossy());
-        match spawn(pty, &program, &cwd, env) {
+        match spawn(pty, &program, &cwd, env, launch) {
             Ok(own) => Ok(Self {
                 process: Process::Own(own),
                 inside: Some(inside),

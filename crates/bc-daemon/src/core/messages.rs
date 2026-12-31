@@ -59,7 +59,7 @@ impl Run {
                 },
             ),
             Process::None => self.start(c)?,
-            Process::Up | Process::Leaving => {}
+            Process::Up | Process::Leaving | Process::Interactive => {}
         }
         Ok(())
     }
@@ -78,10 +78,10 @@ impl Run {
                 Ok((r.get(0)?, r.get::<_, Option<String>>(1)?, r.get(2)?))
             })?;
         let (_, worktree) = db::worktree(&c.db, self.row.id)?;
-        if self.last.is_some() {
+        if self.live.interactive.is_none() && self.last.is_some() {
             self.history = db::history(&c.db, self.row.id, &account.engine, resume.is_some())?;
         }
-        let opens = db::opens(&c.db, self.row.id)?;
+        let opens = self.live.interactive.is_none() && db::opens(&c.db, self.row.id)?;
         let mut hint = None;
         if opens
             && resume.is_none()
@@ -113,23 +113,31 @@ impl Run {
             ..config
         };
         self.commands = None;
-        self.process = Process::Up;
         self.retire_when_idle = false;
-        c.out.push(Out::Start(
-            self.row.id,
-            Start {
-                engine: account.engine,
-                home: account.home,
-                cwd,
-                resume,
-                copy_of,
-                config: start_config,
-                first_model: account.models.into_iter().next().map(|m| m.id),
-                own_effort,
-                worktree,
-                opens,
-            },
-        ));
+        let available = account.in_use();
+        let start = Start {
+            engine: account.engine,
+            home: account.home,
+            cwd,
+            resume,
+            copy_of,
+            config: start_config,
+            first_model: account.models.into_iter().next().map(|m| m.id),
+            own_effort,
+            worktree,
+            opens,
+        };
+        if let Some(owner) = self.live.interactive {
+            if c.stopping || !available || db::off(&c.db)?.contains(&Feature::Terminal) {
+                return self.terminal_ended(c, Some("Claude Code could not start. Check the account and Terminal setting, then try again.".into()));
+            }
+            self.process = Process::Interactive;
+            c.out
+                .push(Out::Interact(self.row.id, owner.instance, start));
+            return Ok(());
+        }
+        self.process = Process::Up;
+        c.out.push(Out::Start(self.row.id, start));
         self.send_waiting(c, hint);
         if c.next_program.is_some() {
             self.tell(c, Control::Leave);

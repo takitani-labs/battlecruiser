@@ -19,6 +19,16 @@ impl Transcript {
         }
     }
 
+    pub(crate) fn interactive(&mut self, row: Value, cx: &mut Cx) {
+        self.replay.row(row, false);
+        self.tell(cx);
+    }
+
+    pub(crate) fn settle(&mut self, cx: &mut Cx) {
+        self.replay.close();
+        self.tell(cx);
+    }
+
     fn tell(&mut self, cx: &mut Cx) {
         let told = std::mem::take(&mut self.replay.out);
         cx.events.extend(told.into_iter().map(|(_, event)| event));

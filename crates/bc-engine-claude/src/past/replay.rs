@@ -422,7 +422,7 @@ impl Replay {
         }
     }
 
-    fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         let frame = match self.turn.take() {
             None => return,
             Some(Last::Answer) => json!({"type": "result", "subtype": "success"}),

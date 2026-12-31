@@ -1,7 +1,7 @@
 use super::*;
 
 const WORKS: &str = "An agent still works in this worktree.";
-const GOES: &str = "This worktree is already being removed.";
+pub(super) const GOES: &str = "This worktree is already being removed.";
 const GONE: &str = "The worktree is removed. The next message brings it back.";
 
 /// A thread that waits for its worktree. The database has nothing of it yet.
@@ -10,8 +10,7 @@ pub(super) struct Starting {
     tokens: Vec<Token>,
     pub project: ProjectId,
     config: Config,
-    was: Prompt,
-    prompt: Prompt,
+    message: Option<(Prompt, Prompt)>,
 }
 
 impl Core {
@@ -27,20 +26,19 @@ impl Core {
         request: RequestId,
         project: (ProjectId, String),
         config: Config,
-        (was, prompt): (Prompt, Prompt),
+        message: Option<(Prompt, Prompt)>,
     ) -> Sql<()> {
         self.out.push(Out::Git(Job::Make {
             request,
             project: project.1,
-            title: calls::title(&prompt),
+            title: interactive::title(&message),
             taken: db::taken(&self.db)?,
         }));
         let start = Starting {
             tokens: vec![token],
             project: project.0,
             config,
-            was,
-            prompt,
+            message,
         };
         self.starting.insert(request, start);
         Ok(())
@@ -55,6 +53,7 @@ impl Core {
             return Ok(());
         };
         let result = match made {
+            Ok((cwd, _)) if start.message.is_none() && self.removing(&cwd)? => Err(busy(GOES)),
             Ok((cwd, worktree)) => {
                 let by = start.tokens.last().map_or(0, |token| token.0);
                 let id = self.begin(
@@ -62,7 +61,7 @@ impl Core {
                     request,
                     (start.project, cwd),
                     start.config,
-                    (start.was, start.prompt),
+                    start.message,
                     (Some(&worktree), None),
                 )?;
                 if self.stopping {
@@ -117,6 +116,17 @@ impl Core {
         )?;
         let inside = inside.query_map([folder], |r| r.get(0).map(ThreadId))?;
         inside.collect()
+    }
+
+    pub(super) fn removing(&self, cwd: &str) -> Sql<bool> {
+        for run in self.active.values().filter(|r| r.removing.is_some()) {
+            if let (_, Some(tree)) = db::worktree(&self.db, run.row.id)?
+                && std::path::Path::new(cwd).starts_with(tree.path)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Where a new shell of this thread starts.
@@ -198,7 +208,7 @@ impl Run {
             self.resolved
                 .extend(token.map(|token| (token, Err(busy(WORKS)))));
         }
-        if self.waiting().next().is_some() {
+        if self.live.interactive.is_some() || self.waiting().next().is_some() {
             self.start(c)?;
         }
         Ok(())

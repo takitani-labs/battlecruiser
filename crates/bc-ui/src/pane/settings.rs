@@ -541,6 +541,9 @@ impl Pane {
     }
 
     pub fn pick(&mut self, what: Setting, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only(cx) {
+            return;
+        }
         let Some(local) = self.current() else { return };
         let config = self.config(cx);
         let what = if config.is_none() {

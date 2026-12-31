@@ -221,6 +221,9 @@ impl Pane {
 
     /// Threads in the folder of their project have the same ones. A worktree that was removed is not there to look in.
     fn commands_of(&self, cx: &App) -> Option<Of> {
+        if self.read_only(cx) {
+            return None;
+        }
         let place = self.place()?;
         let account = self.config(cx)?.account;
         let engine = &self.store.read(cx).account(account)?.engine;

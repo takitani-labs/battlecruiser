@@ -136,9 +136,28 @@ impl Running {
     }
 }
 
+impl Start {
+    pub fn spec(self, env: bc_engine::Env) -> Spec {
+        Spec {
+            cwd: native(&self.cwd),
+            home: native(&self.home),
+            resume: self.resume,
+            copy_of: self.copy_of,
+            model: self.config.model,
+            effort: self.config.effort,
+            ultracode: self.config.ultracode,
+            mode: self.config.mode,
+            first_model: self.first_model,
+            own_effort: self.own_effort,
+            env,
+        }
+    }
+}
+
 fn session(
     known: [PathBuf; 2],
     engines: Engines,
+    in_use: InUse,
     id: ThreadId,
     start: Start,
     hub: &Sender,
@@ -164,20 +183,15 @@ fn session(
     let Some(engine) = engines.iter().find(|e| e.name() == start.engine) else {
         return Err(Failure::NoProgram { path: start.engine });
     };
-    let mut session = engine.session(Spec {
-        cwd,
-        home: start.home.into(),
-        resume: start.resume,
-        copy_of: start.copy_of,
-        model: start.config.model,
-        effort: start.config.effort,
-        ultracode: start.config.ultracode,
-        mode: start.config.mode,
-        first_model: start.first_model,
-        own_effort: start.own_effort,
-        env: std::env::vars_os().collect(),
-    })?;
-    if start.opens {
+    let opens = start.opens;
+    let spec = start.spec(std::env::vars_os().collect());
+    if engine.name() == "claude" && spec.resume.is_some() {
+        let homes = crate::hub::claude_homes(&in_use.borrow());
+        bc_engine_claude::Claude::check_session(&spec, &homes)
+            .map_err(|message| Failure::Agent { message })?;
+    }
+    let mut session = engine.session(spec)?;
+    if opens {
         let [exe, dir] = known;
         session.launch.env.extend([
             (home::HOME_VAR.into(), dir.into()),
@@ -332,8 +346,10 @@ pub async fn run(
     let hub = events.hub.clone();
     let engines = known.engines.clone();
     let places = [known.exe.clone(), known.home.clone()];
+    let in_use = known.in_use.clone();
     let prepared =
-        tokio::task::spawn_blocking(move || session(places, engines, id, start, &hub)).await;
+        tokio::task::spawn_blocking(move || session(places, engines, in_use, id, start, &hub))
+            .await;
     let mut pending = Vec::new();
     loop {
         match commands.try_recv() {

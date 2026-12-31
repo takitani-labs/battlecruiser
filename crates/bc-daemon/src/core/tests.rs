@@ -20,6 +20,7 @@ mod sent;
 mod shells;
 mod simulation;
 mod subagents;
+mod terminals;
 mod worktree;
 
 const T: ThreadId = ThreadId(1);

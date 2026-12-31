@@ -522,6 +522,7 @@ impl Render for Pane {
                     .flex_col()
                     .child(div().flex_1().min_h(px(16.)))
                     .child(self.new_thread(id, cx))
+                    .children(self.views(cx))
                     .child(self.deck(window, cx))
                     .child(
                         div()
@@ -539,6 +540,56 @@ impl Render for Pane {
                 let transcript = AnyView::from(self.transcript.clone())
                     .cached(StyleRefinement::default().size_full());
                 let rail = self.transcript.read(cx).rail_overlay();
+                let pane = pane.children(self.views(cx));
+                if let Some(owner) = self.owner(cx) {
+                    let split = self.current().is_some_and(|local| local.split);
+                    let history = div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .debug_selector(|| "read-only transcript".into())
+                        .child(transcript);
+                    let terminal = div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .when(split, |d| d.border_l_1().border_color(cx.palette().line))
+                        .children(self.terminal.clone());
+                    let status = if owner.detached {
+                        Some(
+                            "Transcript paused after a session change, rewind or read error. Native can only resume the original saved session.",
+                        )
+                    } else if owner.ready && !owner.recorded {
+                        Some(
+                            "No new records yet. Check that Claude saves the transcript before exiting. Native starts fresh without a saved session.",
+                        )
+                    } else {
+                        None
+                    };
+                    return pane
+                        .when_some(status, |d, text| {
+                            d.child(
+                                div()
+                                    .px(px(12.))
+                                    .t12()
+                                    .text_color(if owner.detached {
+                                        cx.palette().fault
+                                    } else {
+                                        cx.palette().text_2
+                                    })
+                                    .debug_selector(|| "transcript status".into())
+                                    .child(text),
+                            )
+                        })
+                        .child(
+                            area.flex()
+                                .when(split, |d| d.child(history))
+                                .child(terminal),
+                        );
+                }
                 pane.child(
                     area.debug_selector(|| "transcript".into())
                         .child(transcript)

@@ -1,10 +1,16 @@
 use super::emulator::{Emulator, Kept, fit};
 use super::shell::{self, Inside, Pty, Shell, Wire};
 use super::{Caller, Command, Commands, Left, Terminals, keys};
-use crate::core::{Client, Input, error};
+use crate::core::{
+    Client, Input, Start, error,
+    interactive::{Claim, News},
+};
 use crate::handover::Fd;
+use bc_engine_claude::{Claude, Journal};
+use bc_proto::RequestId;
 use bc_proto::terminal::{Call, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -22,7 +28,70 @@ const MAX_UNREAD: usize = 1024 * 1024;
 /// What a shell left behind is less. Something in the background can go on writing.
 const MAX_REST: usize = 4 * 1024 * 1024;
 
+#[derive(Serialize, Deserialize)]
+pub(super) struct Follow {
+    instance: RequestId,
+    journal: Journal,
+    #[serde(default)]
+    detached: bool,
+    #[serde(default)]
+    other: Option<String>,
+    #[serde(default)]
+    switching: bool,
+}
+
+impl Follow {
+    async fn read(&mut self, terminals: &Terminals, id: ThreadId, pid: i32, last: bool) {
+        let hub = &terminals.hub;
+        let instance = self.instance;
+        let send = |news| hub.send(Input::Interactive(id, instance, news).into());
+        // Even after detaching, /resume can move the same process to yet another live thread.
+        if !last && let Some(current) = self.journal.current(pid) {
+            let other = (current != self.journal.id()).then_some(current);
+            if other != self.other {
+                self.other = other;
+                let claim = self.other.as_ref().map(|session| {
+                    let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
+                    Claim {
+                        session: session.clone(),
+                        homes: Claude::shared(self.journal.home(), &homes),
+                    }
+                });
+                let _ = send(News::Switched(claim)).await;
+            }
+        }
+        if self.detached {
+            return;
+        }
+        let mut finish = last || self.switching;
+        self.switching |= self.other.is_some();
+        loop {
+            let mut events = vec![];
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                self.journal.drain(finish, |batch| events.push(batch))
+            }));
+            for batch in events {
+                let _ = send(News::Records(batch)).await;
+            }
+            match result {
+                Ok(Ok(true)) if finish => continue,
+                Ok(Ok(_)) if !self.switching => return,
+                // Give an unfinished original record one more poll before the final drain.
+                Ok(Ok(_)) if !finish && self.journal.unfinished() => return,
+                Ok(Ok(_)) if !finish => finish = true,
+                _ => {
+                    self.detached = true;
+                    let _ = send(News::Detached).await;
+                    return;
+                }
+            }
+        }
+    }
+}
+
 struct Session {
+    claude: Option<Box<Follow>>,
+    failure: Option<String>,
     pty: Pty,
     emulator: Emulator,
     /// Goes up when the screen may have changed.
@@ -55,8 +124,19 @@ struct Viewer {
 
 pub enum Begin {
     New(Inside, Size),
+    Claude(Inside, Size, RequestId, Box<Start>),
     /// From the daemon before this one.
     Taken(Box<Left>),
+}
+
+impl Begin {
+    pub(super) fn instance(&self) -> Option<RequestId> {
+        match self {
+            Self::New(..) => None,
+            Self::Claude(_, _, instance, _) => Some(*instance),
+            Self::Taken(left) => left.claude.as_ref().map(|f| f.instance),
+        }
+    }
 }
 
 /// All of the life of a shell. Ends when nothing of it is left, or when another daemon takes it over.
@@ -71,33 +151,98 @@ pub fn run(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();
+    let instance = begin.instance();
     let taken = matches!(begin, Begin::Taken(_));
+    let hub = &terminals.hub;
+    let news = |instance, event| {
+        let _ = hub.blocking_send(Input::Interactive(id, instance, event).into());
+    };
     let started = runtime.map_err(failed).and_then(|runtime| {
         let begun = runtime.block_on(async {
             match begin {
                 Begin::New(inside, size) => {
-                    let shell = Shell::start(&terminals.env, cwd, &pty, inside, &terminals.silent);
+                    let shell =
+                        Shell::start(&terminals.env, cwd, &pty, inside, &terminals.silent, None);
                     let shell = shell.await?;
                     let emulator = match terminals.kept(id) {
                         Some(before) => Emulator::under(before, size),
                         None => Emulator::new(size),
                     };
-                    Ok((shell, emulator, VecDeque::new(), false))
+                    Ok((shell, emulator, VecDeque::new(), false, None))
+                }
+                Begin::Claude(inside, size, instance, start) => {
+                    let problem = |message: String| CallError {
+                        code: ErrorCode::Internal,
+                        message,
+                    };
+                    if let Some(tree) = &start.worktree
+                        && let Some(head) = crate::worktree::bring_back(tree).map_err(problem)?
+                    {
+                        let _ = hub.send(Input::Head(id, head, true).into()).await;
+                    }
+                    // The shell environment has already lost BATTLECRUISER_CLAUDE.
+                    let env = std::env::vars_os()
+                        .filter(|(name, _)| {
+                            !super::OTHERS.iter().any(|prefix| {
+                                name.as_encoded_bytes().starts_with(prefix.as_bytes())
+                            })
+                        })
+                        .collect();
+                    let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
+                    let (launch, journal) =
+                        Claude::interactive_in(start.spec(env), &homes).map_err(problem)?;
+                    let shell = Shell::start(
+                        &launch.env,
+                        cwd,
+                        &pty,
+                        inside,
+                        &terminals.silent,
+                        Some(&launch),
+                    )
+                    .await?;
+                    let follow = Follow {
+                        instance,
+                        journal,
+                        detached: false,
+                        other: None,
+                        switching: false,
+                    };
+                    Ok((
+                        shell,
+                        Emulator::new(size),
+                        VecDeque::new(),
+                        false,
+                        Some(Box::new(follow)),
+                    ))
                 }
                 Begin::Taken(left) => {
                     let shell = Shell::take(left.pid, left.inside.take()).map_err(failed)?;
                     let emulator = Emulator::take(left.screen);
-                    Ok((shell, emulator, left.input.into(), left.used))
+                    Ok((shell, emulator, left.input.into(), left.used, left.claude))
                 }
             }
         })?;
         Ok((runtime, begun))
     });
-    let (runtime, (mut shell, emulator, input, used)) = match started {
+    let (runtime, (mut shell, emulator, input, used, claude)) = match started {
         Ok(started) => started,
-        Err(error) => return terminals.fail(id, commands, error),
+        Err(error) => {
+            if let Some(instance) = instance {
+                terminals.lock().claude.remove(&instance);
+                return news(instance, News::Ended(Some(error.message)));
+            }
+            return terminals.fail(id, commands, error);
+        }
     };
+    if let Some(instance) = instance
+        && !taken
+    {
+        news(instance, News::Ready);
+    }
+    let pid = shell.process.id();
     let mut session = Session {
+        claude,
+        failure: None,
         pty: pty.clone(),
         emulator,
         version: 1,
@@ -109,19 +254,30 @@ pub fn run(
         viewers: vec![],
         runs: false,
         // The hub does not know what runs in one that was taken over.
-        look: taken.then(Instant::now),
+        look: (taken && instance.is_none()).then(Instant::now),
     };
-    let hub = &terminals.hub;
-    let tell = |runs| hub.try_send(Input::Program(id, runs).into()).is_ok();
-    let serving = session.serve(&mut shell, &mut commands, tell);
+    let serving = session.serve(&mut shell, &mut commands, terminals, id);
     let serving = AssertUnwindSafe(|| runtime.block_on(serving));
     if !matches!(catch_unwind(serving), Ok(Ok(()))) {
         log!("The terminal of thread {} failed", id.0);
         session.emulator = Emulator::new(session.emulator.size());
+        session.failure = Some("The terminal disconnected unexpectedly.".into());
         session.leaves = false;
     }
     if session.leaves {
-        return terminals.leave_one(session.leave(id, cwd, shell));
+        terminals.leave_one(session.leave(id, cwd, shell));
+        if let Some(instance) = instance {
+            news(instance, News::Left);
+        }
+        return;
+    }
+    if let Some(mut follow) = session.claude.take() {
+        let failure = session.failure.take();
+        session.end();
+        runtime.block_on(shell.end(pty));
+        runtime.block_on(follow.read(terminals, id, pid, true));
+        terminals.lock().claude.remove(&follow.instance);
+        return news(follow.instance, News::Ended(failure));
     }
     if session.runs {
         let _ = hub.blocking_send(Input::Program(id, false).into());
@@ -149,23 +305,39 @@ impl Session {
         &mut self,
         shell: &mut Shell,
         commands: &mut Commands,
-        tell: impl Fn(bool) -> bool,
+        terminals: &Terminals,
+        id: ThreadId,
     ) -> io::Result<()> {
+        let hub = &terminals.hub;
         let wire = Wire::new(&self.pty, shell)?;
         let mut buf = vec![0; READ];
+        let mut poll = Instant::now() + LOOK;
         while !self.ended {
             self.publish();
+            if let Some(follow) = &mut self.claude
+                && poll <= Instant::now()
+            {
+                follow.read(terminals, id, shell.process.id(), false).await;
+                poll = Instant::now() + LOOK;
+            }
             if self.look.is_some_and(|at| at <= Instant::now()) {
                 let runs = shell::has_program(&self.pty);
-                let told = runs == self.runs || tell(runs);
+                let told =
+                    runs == self.runs || hub.try_send(Input::Program(id, runs).into()).is_ok();
                 self.look = (!told).then(|| Instant::now() + LOOK);
                 self.runs = if told { runs } else { self.runs };
             }
-            let wake = self.wake();
+            let mut wake = self.wake();
+            if self.claude.is_some() {
+                wake = Some(wake.map_or(poll, |at| at.min(poll)));
+            }
             tokio::select! {
                 biased;
                 Some(command) = commands.recv() => self.obey(command),
-                _ = shell.process.wait() => {
+                status = shell.process.wait() => {
+                    if let Ok(status) = status && !status.success() {
+                        self.failure = Some(format!("Claude Code exited with {status}."));
+                    }
                     self.rest(&wire, &mut buf).await;
                     self.ended = true;
                 }
@@ -228,7 +400,9 @@ impl Session {
     }
 
     fn look_soon(&mut self) {
-        self.look.get_or_insert_with(|| Instant::now() + LOOK);
+        if self.claude.is_none() {
+            self.look.get_or_insert_with(|| Instant::now() + LOOK);
+        }
     }
 
     /// When there is something to do although nothing happens.
@@ -360,6 +534,7 @@ impl Session {
         shell.process.leave();
         Left {
             thread,
+            claude: self.claude,
             cwd: cwd.into(),
             pid,
             pty: Fd::leave(self.pty),

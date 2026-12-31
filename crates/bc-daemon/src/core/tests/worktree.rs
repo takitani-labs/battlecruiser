@@ -733,3 +733,41 @@ fn commands_of_a_live_agent_follow_updates_and_stay_with_its_account() {
     c.ev(Event::Commands(vec![]));
     assert_eq!(c.ok(ask(A)), Reply::Commands(vec![]));
 }
+
+#[test]
+fn interactive_handoff_cannot_race_removal_from_another_thread() {
+    let mut c = rested();
+    c.db.execute(
+        "UPDATE accounts SET engine='claude',data=json_set(data,'$.engine','claude') WHERE id=2",
+        [],
+    )
+    .unwrap();
+    let Reply::Thread(child) = c.ok(Call::StartFor {
+        by: T,
+        request: req(2),
+        config: config(B),
+        prompt: "check".into(),
+    }) else {
+        panic!()
+    };
+    for event in [
+        begin(),
+        Event::Read(req(2)),
+        Event::Session(req(12).to_string()),
+        end(),
+    ] {
+        c.apply(Input::Agent(child, event));
+    }
+    let call = Call::Interact {
+        place: Place::Thread(child),
+        config: config(B),
+        worktree: false,
+    };
+    c.call_as(9, remove());
+    assert_eq!(c.err(call.clone()), ErrorCode::Busy);
+    assert!(matches!(jobs(&c.exit())[..], [Job::Remove { .. }]));
+    assert_eq!(c.err(call.clone()), ErrorCode::Busy);
+    c.apply(Input::Removed(T, None, Err(no())));
+    assert_eq!(c.ok(call), Reply::Thread(child));
+    assert_eq!(c.err(remove()), ErrorCode::Busy);
+}

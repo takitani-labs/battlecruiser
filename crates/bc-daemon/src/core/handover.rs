@@ -15,7 +15,11 @@ pub struct Kept {
 #[derive(Serialize, Deserialize)]
 struct Working {
     thread: ThreadId,
-    agent: agent::Left,
+    agent: Option<agent::Left>,
+    #[serde(default)]
+    interactive: Option<Interactive>,
+    #[serde(default)]
+    switched: Option<interactive::Claim>,
     begun: bool,
     #[serde(default)]
     history: Option<String>,
@@ -34,7 +38,9 @@ struct Working {
 
 impl Kept {
     pub fn agents(&self) -> impl Iterator<Item = &agent::Left> {
-        self.threads.iter().map(|thread| &thread.agent)
+        self.threads
+            .iter()
+            .filter_map(|thread| thread.agent.as_ref())
     }
 
     pub(super) fn threads(&self) -> Vec<ThreadId> {
@@ -73,6 +79,8 @@ impl Core {
             Some(Working {
                 thread,
                 agent,
+                interactive: run.live.interactive,
+                switched: run.switched,
                 begun: run.begun,
                 history: run.history,
                 send_after_reload: run.send_after_reload,
@@ -103,7 +111,13 @@ impl Core {
         for was in kept.threads {
             let run = Run::load(&self.db, was.thread)?;
             let mut run = run.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            run.process = Process::Up;
+            run.live.interactive = was.interactive;
+            run.switched = was.switched;
+            run.process = if was.interactive.is_some() {
+                Process::Interactive
+            } else {
+                Process::Up
+            };
             run.touched = self.now;
             run.begun = was.begun;
             run.history = was.history;
@@ -117,7 +131,9 @@ impl Core {
             run.live.asks = was.open;
             run.live.background = run.in_background(self)?;
             run.row.state = run.state();
-            self.out.push(Out::Take(was.thread, was.agent));
+            if let Some(agent) = was.agent {
+                self.out.push(Out::Take(was.thread, agent));
+            }
             if was.send_after_reload {
                 run.send_waiting(self, None);
             }

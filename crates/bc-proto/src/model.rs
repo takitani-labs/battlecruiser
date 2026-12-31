@@ -506,9 +506,23 @@ pub enum Notice {
     Said { warning: bool, text: String },
 }
 
+/// The daemon reserves the session before retiring the native process.
+/// A new PTY gets a fresh id so delayed keystrokes cannot reach its successor.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Interactive {
+    pub instance: RequestId,
+    pub ready: bool,
+    #[serde(default)]
+    pub detached: bool,
+    #[serde(default)]
+    pub recorded: bool,
+}
+
 /// What goes on in a thread besides its transcript.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Live {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interactive: Option<Interactive>,
     /// The permission mode the running agent reported for this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,

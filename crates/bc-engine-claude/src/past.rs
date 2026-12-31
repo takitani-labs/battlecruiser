@@ -1,7 +1,7 @@
 //! The sessions that Claude Code has on disk. Only reads.
 
 mod chain;
-mod list;
+pub(crate) mod list;
 mod outside;
 mod replay;
 mod words;

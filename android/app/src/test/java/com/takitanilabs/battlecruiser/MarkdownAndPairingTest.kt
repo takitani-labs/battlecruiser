@@ -202,14 +202,15 @@ class MarkdownAndPairingTest {
                 pairedAt = 0L,
             )
 
-            // 1) Daemon speaks v41 (newer additive bump): refuses v40, accepts v41 on immediate retry.
+            // 1) The daemon accepts its newer version on immediate retry.
+            val newer = Protocol.PROTO + 1
             val seenProtos = mutableListOf<String>()
             server.enqueue(
                 MockResponse().withWebSocketUpgrade(
                     object : WebSocketListener() {
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             seenProtos.add(text)
-                            webSocket.send("""{"refused":{"proto":41,"build":"newer-build","running":0}}""")
+                            webSocket.send("""{"refused":{"proto":$newer,"build":"newer-build","running":0}}""")
                             webSocket.close(1000, null)
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -223,7 +224,7 @@ class MarkdownAndPairingTest {
                     object : WebSocketListener() {
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             seenProtos.add(text)
-                            webSocket.send("""{"welcome":{"proto":41,"build":"newer-build"}}""")
+                            webSocket.send("""{"welcome":{"proto":$newer,"build":"newer-build"}}""")
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                             webSocket.close(1000, null)
@@ -234,17 +235,17 @@ class MarkdownAndPairingTest {
 
             val link = DaemonLink(http, scope, onConnected = {})
             link.connect(host)
-            val connected41 = withTimeout(5_000L) {
+            val connectedNewer = withTimeout(5_000L) {
                 link.state.first { it is LinkState.Connected } as LinkState.Connected
             }
-            assertEquals("newer-build", connected41.daemonBuild)
-            assertEquals(41, connected41.daemonProto)
+            assertEquals("newer-build", connectedNewer.daemonBuild)
+            assertEquals(newer, connectedNewer.daemonProto)
             assertEquals(2, seenProtos.size)
             assertTrue(seenProtos[0].contains(""""proto":${Protocol.PROTO}"""))
-            assertTrue(seenProtos[1].contains(""""proto":41"""))
+            assertTrue(seenProtos[1].contains(""""proto":$newer"""))
             link.disconnect()
 
-            // 2) Daemon speaks v38 (older compatible): refuses v40, accepts v38 on immediate retry.
+            // 2) The daemon accepts the older compatible v38 on immediate retry.
             server.enqueue(
                 MockResponse().withWebSocketUpgrade(
                     object : WebSocketListener() {
@@ -306,7 +307,7 @@ class MarkdownAndPairingTest {
                 MockResponse().withWebSocketUpgrade(
                     object : WebSocketListener() {
                         override fun onMessage(webSocket: WebSocket, text: String) {
-                            webSocket.send("""{"refused":{"proto":42,"build":"loop-build","running":0}}""")
+                            webSocket.send("""{"refused":{"proto":$newer,"build":"loop-build","running":0}}""")
                             webSocket.close(1000, null)
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -319,7 +320,7 @@ class MarkdownAndPairingTest {
                 MockResponse().withWebSocketUpgrade(
                     object : WebSocketListener() {
                         override fun onMessage(webSocket: WebSocket, text: String) {
-                            webSocket.send("""{"refused":{"proto":42,"build":"loop-build","running":0}}""")
+                            webSocket.send("""{"refused":{"proto":$newer,"build":"loop-build","running":0}}""")
                             webSocket.close(1000, null)
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -333,7 +334,7 @@ class MarkdownAndPairingTest {
             val loopMismatch = withTimeout(5_000L) {
                 link.state.first { it is LinkState.ProtocolMismatch } as LinkState.ProtocolMismatch
             }
-            assertEquals(42, loopMismatch.daemonProto)
+            assertEquals(newer, loopMismatch.daemonProto)
             link.disconnect()
         } finally {
             scope.cancel()

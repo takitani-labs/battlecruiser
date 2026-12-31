@@ -52,6 +52,9 @@ impl Pane {
 
     /// Translates the current draft in place, or cancels if one is already running here.
     pub fn translate_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only(cx) {
+            return;
+        }
         if self.translates_here() {
             self.translation = None;
             return cx.notify();
@@ -199,6 +202,9 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only_at(place, cx) {
+            return;
+        }
         let why = match reply {
             Ok(Reply::Translated(text)) => {
                 let same = |local: &super::Local| {

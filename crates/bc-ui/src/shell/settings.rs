@@ -187,7 +187,7 @@ impl Shell {
     pub(super) fn settings(
         &mut self,
         section: Section,
-        question: Option<(Feature, String)>,
+        refusal: Option<(Feature, bc_proto::CallError)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -195,8 +195,12 @@ impl Shell {
         let (shell, store) = (cx.weak_entity(), self.store.clone());
         let view = cx.new(|cx| {
             let mut settings = Settings::new(shell, store, section, window, cx);
-            if let Some((feature, why)) = question {
-                settings.ask(feature, why);
+            if let Some((feature, error)) = refusal {
+                if error.code == ErrorCode::Busy {
+                    settings.ask(feature, error.message);
+                } else if let Some(at) = Feature::ALL.iter().position(|f| *f == feature) {
+                    settings.error = Some((at, error.message.into()));
+                }
             }
             settings
         });
@@ -229,11 +233,12 @@ impl Shell {
         let answer = self.store.update(cx, |store, _| store.call(call));
         cx.spawn_in(window, async move |this, cx| {
             if let Err(CallFailed::Refused(error)) = answer.await
-                && error.code == ErrorCode::Busy
+                && (error.code == ErrorCode::Busy
+                    || (feature == Feature::Terminal && error.code == ErrorCode::Denied))
             {
                 let _ = this.update_in(cx, |s, w, cx| {
                     if s.layer.is_none() && s.store.read(cx).has(feature) {
-                        s.settings(Section::Features, Some((feature, error.message)), w, cx);
+                        s.settings(Section::Features, Some((feature, error)), w, cx);
                     }
                 });
             }
@@ -350,7 +355,8 @@ impl Settings {
                 let at = self
                     .question
                     .as_ref()
-                    .and_then(|(f, _)| Feature::ALL.iter().position(|row| row == f));
+                    .and_then(|(f, _)| Feature::ALL.iter().position(|row| row == f))
+                    .or_else(|| self.error.as_ref().map(|(at, _)| *at));
                 self.rows[at.unwrap_or_default()].focus(window, cx);
             }
             Section::Layout => self.rows[0].focus(window, cx),

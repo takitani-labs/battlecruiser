@@ -93,7 +93,7 @@ fn session(path: &Path, list: &mut Listing) -> Option<(String, Metadata)> {
 }
 
 /// Written like this and in no other way, so that it is never a path.
-fn is_id(id: &str) -> bool {
+pub(crate) fn is_id(id: &str) -> bool {
     id.parse::<RequestId>()
         .is_ok_and(|uuid| uuid.to_string() == id)
 }
@@ -161,7 +161,7 @@ impl Open {
 }
 
 /// The sessions that a process has open.
-fn running(homes: &[PathBuf]) -> HashSet<String> {
+pub(crate) fn running(homes: &[PathBuf]) -> HashSet<String> {
     let files = homes.iter().flat_map(|h| entries(&h.join("sessions")));
     let open = files.filter_map(|path| {
         let pid = path.file_name()?.to_str()?.strip_suffix(".json")?;
@@ -170,12 +170,17 @@ fn running(homes: &[PathBuf]) -> HashSet<String> {
     open.collect()
 }
 
+pub(crate) fn current(home: &Path, pid: i32) -> Option<String> {
+    let open = Open::of(pid, &home.join(format!("sessions/{pid}.json")))?;
+    Some(open.session_id)
+}
+
 /// The file of the session that this process has open, once there is one.
 pub(crate) fn open(home: &Path, pid: i32) -> Option<PathBuf> {
-    let open = Open::of(pid, &home.join(format!("sessions/{pid}.json")))?;
-    let file = format!("{}.jsonl", open.session_id);
+    let id = current(home, pid)?;
+    let file = format!("{id}.jsonl");
     let mut files = entries(&home.join("projects")).map(|folder| folder.join(&file));
-    files.find(|file| is_id(&open.session_id) && file.is_file())
+    files.find(|file| is_id(&id) && file.is_file())
 }
 
 #[derive(Default, Deserialize)]
@@ -264,7 +269,7 @@ impl Seen {
 }
 
 /// How Claude Code makes the name of a folder of sessions from the folder in which it ran.
-fn letter(c: char) -> char {
+pub(crate) fn letter(c: char) -> char {
     if c.is_ascii_alphanumeric() { c } else { '-' }
 }
 

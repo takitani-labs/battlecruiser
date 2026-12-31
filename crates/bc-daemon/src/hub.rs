@@ -33,6 +33,15 @@ pub type Sender = mpsc::Sender<Incoming>;
 pub type Engines = Arc<Vec<Box<dyn Engine>>>;
 /// The accounts in use, at any time.
 pub type InUse = watch::Receiver<Arc<Homes>>;
+
+pub fn claude_homes(homes: &Homes) -> Vec<PathBuf> {
+    homes
+        .iter()
+        .filter(|(engine, _)| engine == "claude")
+        .map(|(_, home)| bc_engine::system::native(home))
+        .collect()
+}
+
 pub struct Incoming {
     pub input: Input,
     pub peer: Option<(Client, Peer)>,
@@ -109,7 +118,13 @@ pub async fn serve(
     let scratch = dir.join(SCRATCH);
     let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone(), tx.clone());
     let translator = translation::Service::new(env.clone());
-    let terminals = Arc::new(Terminals::new(env.clone(), tx.clone(), dir.join("screens")));
+    let homes = watch::Sender::default();
+    let terminals = Arc::new(Terminals::new(
+        env.clone(),
+        tx.clone(),
+        dir.join("screens"),
+        homes.subscribe(),
+    ));
     let (kept, listener) = match taken {
         Some(taken) => {
             terminals.take(taken.shells);
@@ -135,7 +150,7 @@ pub async fn serve(
         terminals: terminals.clone(),
         outputs: Outputs::new(tx.clone(), Handle::current()),
         scanning: Arc::default(),
-        homes: watch::Sender::default(),
+        homes,
         tick: false,
         phones_at,
         phones: None,
@@ -420,6 +435,12 @@ impl Hub {
                 }
             }
             Out::Drop(id) => self.disconnect(id),
+            Out::Interact(id, instance, start) => {
+                if let Err(why) = self.terminals.claude(id, instance, start) {
+                    let news = crate::core::interactive::News::Ended(Some(why.message));
+                    self.blocking(move || Some(Input::Interactive(id, instance, news)));
+                }
+            }
             Out::Start(id, start) => self.agent(id, |known, commands, hub| {
                 agent::run(known, id, start, commands, hub)
             }),

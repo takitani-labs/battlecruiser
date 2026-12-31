@@ -123,6 +123,8 @@ impl Core {
             | Call::TranslateWith(_)
             | Call::Sessions
             | Call::Continue { .. }
+            | Call::Interact { .. }
+            | Call::ClaudeTerminal { .. }
             | Call::Terminal { .. }
             | Call::Phone { .. }
             | Call::Away { .. } => Ok(true),

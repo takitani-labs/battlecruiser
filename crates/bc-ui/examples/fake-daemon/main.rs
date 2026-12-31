@@ -997,6 +997,7 @@ impl World {
                     Ok(Reply::Done)
                 }
             }
+            Call::Interact { .. } | Call::ClaudeTerminal { .. } => Err(error(ErrorCode::Denied, "No Claude Code runs in this demo.")),
             Call::Terminal { .. } => Err(error(ErrorCode::Gone, "There are no shells here.")),
             // It may be answered later, so it never comes here.
             Call::Phone { .. } => Err(not_found("phone")),

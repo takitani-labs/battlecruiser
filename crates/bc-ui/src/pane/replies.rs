@@ -59,6 +59,7 @@ impl Pane {
             && local.draft.loaded
             && local.draft.is_empty()
             && !local.draft.locked()
+            && !self.read_only(cx)
             && !self.dictates_here()
             && !self.running(cx))
         .then_some(id)

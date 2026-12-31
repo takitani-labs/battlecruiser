@@ -307,14 +307,14 @@ impl Shell {
             return;
         }
         let pane = self.pane.read(cx);
-        if !pane.can_add_tabs() {
+        if !pane.can_add_tabs(cx) {
             return;
         }
         let place = pane.showing();
         let tabs = cx.new(|cx| BrowserTabs::new(self.store.clone(), window, cx));
         let sub = cx.subscribe_in(&tabs, window, move |this, _, added, window, cx| {
             let pane = this.pane.read(cx);
-            if pane.showing() != place || !pane.can_add_tabs() {
+            if pane.showing() != place || !pane.can_add_tabs(cx) {
                 return;
             }
             if !added.marks.is_empty() {

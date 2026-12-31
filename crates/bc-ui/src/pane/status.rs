@@ -354,6 +354,9 @@ impl Pane {
     }
 
     pub(super) fn stop(&mut self, force: bool, cx: &mut Context<Self>) {
+        if self.read_only(cx) {
+            return;
+        }
         let Some(Showing::Thread(thread)) = self.showing else {
             return;
         };

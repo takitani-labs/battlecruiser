@@ -516,3 +516,393 @@ fn a_custom_endpoint_account_lists_its_configured_models() {
         .remove("custom_models");
     assert!(Claude.restore(saved).is_ok());
 }
+
+#[test]
+fn interactive_resolves_the_override_before_isolating_the_account() {
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    let program = person.join("custom CLI");
+    executable(&program);
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    s.home = person.join("arbitrary profile");
+    fs::create_dir(&s.home).unwrap();
+    s.env.extend([
+        ("BATTLECRUISER_CLAUDE".into(), program.clone().into()),
+        ("CLAUDE_CONFIG_DIR".into(), "other".into()),
+        ("CLAUDECODE".into(), "1".into()),
+        ("CLAUDE_CODE_NO_FLICKER".into(), "0".into()),
+        ("ANTHROPIC_AUTH_TOKEN".into(), "private".into()),
+        ("NODE_OPTIONS".into(), "discard".into()),
+    ]);
+    s.mode = Some("acceptEdits".into());
+    s.model = Some("custom model; $HOME".into());
+    s.effort = Some("high".into());
+    s.ultracode = true;
+    let (launch, _) = Claude::interactive(s).unwrap();
+    assert_eq!(launch.program, program);
+    assert_eq!(launch.cwd, person.join("repo"));
+    let args = launch
+        .args
+        .iter()
+        .map(|s| s.to_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        &args[..args.len() - 1],
+        [
+            "--permission-mode",
+            "acceptEdits",
+            "--model",
+            "custom model; $HOME",
+            "--effort",
+            "high",
+            "--settings",
+            r#"{"ultracode":true}"#,
+            "--session-id"
+        ]
+    );
+    assert!(args.last().unwrap().parse::<bc_proto::RequestId>().is_ok());
+    let var = |key| bc_engine::var(&launch.env, key);
+    assert_eq!(
+        var("CLAUDE_CONFIG_DIR"),
+        Some(person.join("arbitrary profile").as_os_str())
+    );
+    assert_eq!(var("CLAUDE_CODE_NO_FLICKER"), Some("1".as_ref()));
+    for key in [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "ANTHROPIC_AUTH_TOKEN",
+        "NODE_OPTIONS",
+        "BATTLECRUISER_CLAUDE",
+    ] {
+        assert_eq!(var(key), None);
+    }
+    let mut default = spec(person);
+    default.home = person.join(".claude");
+    fs::create_dir(&default.home).unwrap();
+    default
+        .env
+        .push(("CLAUDE_CONFIG_DIR".into(), "other".into()));
+    let (launch, _) = Claude::interactive(default).unwrap();
+    assert_eq!(bc_engine::var(&launch.env, "CLAUDE_CONFIG_DIR"), None);
+    let mut missing = spec(person);
+    missing
+        .env
+        .push(("BATTLECRUISER_CLAUDE".into(), person.join("missing").into()));
+    assert!(Claude::interactive(missing).is_err());
+}
+
+#[test]
+fn interactive_stops_on_a_session_command_even_without_pid_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    executable(&person.join(".local/bin/claude"));
+    for command in ["/clear", "/resume"] {
+        let mut s = spec(person);
+        let id = bc_proto::RequestId::new_v4().to_string();
+        s.resume = Some(id.clone());
+        let folder = s.home.join("projects").join("previous-folder");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(format!("{id}.jsonl"));
+        fs::write(&path, "{}\n").unwrap();
+        let (_, mut journal) = Claude::interactive(s).unwrap();
+        let row = json!({
+            "type":"system", "subtype":"local_command",
+            "content": format!("<command-name>{command}</command-name>")
+        });
+        fs::write(&path, format!("{{}}\n{row}\n")).unwrap();
+        assert!(
+            journal
+                .drain(false, |_| panic!("followed a different session"))
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn interactive_replay_keeps_tools_and_settles_only_after_text() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    let id = bc_proto::RequestId::new_v4().to_string();
+    s.resume = Some(id.clone());
+    let folder = s.home.join("projects").join(
+        s.cwd
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>(),
+    );
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{id}.jsonl"));
+    let mut file = fs::File::create(&path).unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"user","message":{"content":"old"}})
+    )
+    .unwrap();
+    let (launch, mut journal) = Claude::interactive(s).unwrap();
+    assert!(
+        launch
+            .args
+            .windows(2)
+            .any(|pair| pair[0] == "--resume" && pair[1] == id.as_str())
+    );
+    let mut events = vec![];
+    for row in [
+        json!({"type":"user","message":{"content":"new"}}),
+        json!({"type":"assistant","message":{"stop_reason":"tool_use","content":[{"type":"tool_use","name":"Bash","id":"x","input":{"command":"pwd"}}]}}),
+        json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"here"}]}}),
+        json!({"type":"assistant","apiBlockIndex":0,"message":{"id":"same","content":[{"type":"thinking","thinking":"still thinking"}],"stop_reason":"end_turn"}}),
+    ] {
+        writeln!(file, "{row}").unwrap();
+    }
+    for _ in 0..2 {
+        journal.drain(false, |batch| events.extend(batch)).unwrap();
+    }
+    assert!(!events.iter().any(|e| matches!(e, Event::TurnEnded(_))));
+    writeln!(file,"{}",json!({"type":"assistant","apiBlockIndex":1,"message":{"id":"same","content":[{"type":"text","text":"answer"}],"stop_reason":"end_turn"}})).unwrap();
+    for _ in 0..2 {
+        journal.drain(false, |batch| events.extend(batch)).unwrap();
+    }
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::TurnStarted { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::TurnEnded(Outcome::Completed)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(
+                e,
+                Event::Item {
+                    content: bc_proto::Content::User(_),
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+    assert!(events.iter().any(|e| matches!(e, Event::Item { content: bc_proto::Content::Tool(_), status: bc_proto::Status::Done, parts: Some(parts), .. } if parts.iter().any(|p| p.text.contains("here")))));
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"user","sessionId":"unrelated","message":{"content":"wrong session"}})
+    )
+    .unwrap();
+    assert!(
+        journal
+            .drain(false, |_| panic!("crossed sessions"))
+            .is_err()
+    );
+}
+
+#[test]
+fn interactive_finds_shortened_paths_and_only_resumes_in_the_selected_account() {
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    for _ in 0..4 {
+        s.cwd.push("a".repeat(82));
+    }
+    let cwd = s.cwd.clone();
+    fs::create_dir_all(&cwd).unwrap();
+    fs::create_dir_all(&s.home).unwrap();
+    let folder = s.home.join("projects/shortened-123");
+    let (launch, mut journal) = Claude::interactive(s).unwrap();
+    let id = launch.args.last().unwrap().to_str().unwrap();
+    journal.drain(false, |_| panic!()).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{id}.jsonl"));
+    let row = json!({"type":"user","sessionId":id,"message":{"content":"first"}});
+    fs::write(&path, format!("{row}\n")).unwrap();
+    let mut events = vec![];
+    journal.drain(false, |batch| events.extend(batch)).unwrap();
+    assert!(matches!(events.first(), Some(Event::Session(found)) if found == id));
+    let mut s = spec(person);
+    s.cwd = cwd;
+    s.resume = Some(id.into());
+    let (launch, mut resumed) = Claude::interactive(s).unwrap();
+    assert!(
+        launch
+            .args
+            .windows(2)
+            .any(|pair| pair[0] == "--resume" && pair[1] == path)
+    );
+    resumed
+        .drain(false, |_| panic!("replayed old content"))
+        .unwrap();
+    fs::write(path, format!("{row}\n{row}\n")).unwrap();
+    resumed.drain(true, |batch| events.extend(batch)).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::Session(_)))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn interactive_remembers_row_uuids_across_reload_and_rejects_rewinds() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    let id = bc_proto::RequestId::new_v4().to_string();
+    s.resume = Some(id.clone());
+    let folder = s.home.join("projects/previous");
+    fs::create_dir_all(&folder).unwrap();
+    let mut file = fs::File::create(folder.join(format!("{id}.jsonl"))).unwrap();
+    writeln!(file, "{{}}").unwrap();
+    let (_, mut journal) = Claude::interactive(s).unwrap();
+    let rows = [
+        json!({"type":"user","uuid":"one","message":{"content":"original"}}),
+        json!({"type":"assistant","uuid":"two","apiBlockIndex":0,"message":{"id":"same","content":[{"type":"thinking","thinking":"check"}]}}),
+        json!({"type":"assistant","uuid":"three","apiBlockIndex":1,"message":{"id":"same","content":[{"type":"text","text":"answer"}],"stop_reason":"end_turn"}}),
+        json!({"type":"system","uuid":"four","subtype":"turn_duration"}),
+    ];
+    let write = |file: &mut fs::File| {
+        for row in &rows {
+            writeln!(file, "{row}").unwrap();
+        }
+    };
+    write(&mut file);
+    let mut events = vec![];
+    journal.drain(false, |batch| events.extend(batch)).unwrap();
+    assert!(events.iter().any(
+        |event| matches!(event, Event::Item{content:bc_proto::Content::Text(s),..} if s=="answer")
+    ));
+    for _ in 0..2 {
+        write(&mut file);
+        journal.drain(false, |_| panic!("duplicate turn")).unwrap();
+        journal = serde_json::from_value(serde_json::to_value(&journal).unwrap()).unwrap();
+    }
+    writeln!(file,"{}",json!({"type":"system","subtype":"local_command","content":"<command-name>/fork</command-name>"})).unwrap();
+    journal.drain(false, |_| {}).unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"last-prompt","explicit":true,"leafUuid":"one"})
+    )
+    .unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"user","message":{"content":"new branch"}})
+    )
+    .unwrap();
+    assert!(
+        journal
+            .drain(false, |batch| assert!(!batch.iter().any(|event| matches!(
+                event,
+                Event::Item {
+                    content: bc_proto::Content::User(_),
+                    ..
+                }
+            ))))
+            .is_err()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn interactive_running_checks_only_selected_profiles_sharing_projects() {
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    let mut s = spec(person);
+    let id = bc_proto::RequestId::new_v4().to_string();
+    s.resume = Some(id.clone());
+    let other = person.join("other");
+    fs::create_dir_all(s.home.join("projects")).unwrap();
+    fs::create_dir_all(other.join("sessions")).unwrap();
+    let pid = std::process::id();
+    let start = bc_engine::system::started(pid as i32).unwrap();
+    let path = other.join(format!("sessions/{pid}.json"));
+    fs::write(
+        &path,
+        json!({"sessionId":id, "procStart":start}).to_string(),
+    )
+    .unwrap();
+    let homes = std::slice::from_ref(&other);
+    assert!(Claude::check_session(&s, homes).is_ok());
+    symlink(s.home.join("projects"), other.join("projects")).unwrap();
+    assert!(Claude::check_session(&s, &[]).is_ok());
+    assert!(Claude::check_session(&s, homes).is_err());
+    fs::write(
+        &path,
+        json!({"sessionId":"different", "procStart":start}).to_string(),
+    )
+    .unwrap();
+    assert!(Claude::check_session(&s, homes).is_ok());
+}
+
+#[test]
+fn interactive_exit_drains_a_large_journal_in_batches_with_bounded_uuid_history() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    let id = bc_proto::RequestId::new_v4().to_string();
+    s.resume = Some(id.clone());
+    let folder = s.home.join("projects/previous");
+    fs::create_dir_all(&folder).unwrap();
+    let mut file = fs::File::create(folder.join(format!("{id}.jsonl"))).unwrap();
+    writeln!(file, "{{}}").unwrap();
+    let (_, mut journal) = Claude::interactive(s).unwrap();
+    for n in 0..5000 {
+        writeln!(
+            file,
+            r#"{{"type":"user","uuid":"{n}","message":{{"content":"prompt {n}"}}}}"#
+        )
+        .unwrap();
+    }
+    write!(
+        file,
+        r#"{{"type":"user","uuid":"4999","message":{{"content":"duplicate"}}}}"#
+    )
+    .unwrap();
+    let mut prompts = 0;
+    let mut batches = 0;
+    loop {
+        batches += 1;
+        let more = journal
+            .drain(true, |events| {
+                prompts += events
+                    .iter()
+                    .filter(|e| {
+                        matches!(
+                            e,
+                            Event::Item {
+                                content: bc_proto::Content::User(_),
+                                ..
+                            }
+                        )
+                    })
+                    .count();
+            })
+            .unwrap();
+        if !more {
+            break;
+        }
+    }
+    assert!(batches > 1);
+    assert_eq!(prompts, 5000);
+    let saved = serde_json::to_value(journal).unwrap();
+    assert!(saved["recent"].as_array().unwrap().len() < prompts);
+}

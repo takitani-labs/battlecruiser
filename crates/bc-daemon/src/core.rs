@@ -4,6 +4,7 @@ mod brief;
 mod calls;
 mod features;
 mod handover;
+pub mod interactive;
 mod items;
 mod links;
 mod messages;
@@ -59,6 +60,7 @@ pub enum Input {
     /// What the worktree had checked out, once it is gone, and the answer to who asked for that.
     Removed(ThreadId, Option<Head>, Result<Reply, CallError>),
     Agent(ThreadId, Event),
+    Interactive(ThreadId, RequestId, interactive::News),
     /// What the daemon has to say about its agent.
     Said(ThreadId, String),
     Exit(ThreadId, Failure),
@@ -140,6 +142,7 @@ pub enum Out {
     Send(Vec<Client>, Box<ServerMsg>),
     Drop(Client),
     Start(ThreadId, Start),
+    Interact(ThreadId, RequestId, Start),
     /// Go on with an agent of the daemon before this one.
     Take(ThreadId, agent::Left),
     Control(ThreadId, Control),
@@ -266,7 +269,7 @@ pub struct Core {
     looked: HashMap<ThreadId, u64>,
     /// The newest look at where each agent works that was answered.
     placed: HashMap<ThreadId, u64>,
-    left: HashMap<ThreadId, agent::Left>,
+    left: HashMap<ThreadId, Option<agent::Left>>,
     deadline: bool,
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
@@ -294,6 +297,7 @@ enum Process {
     #[default]
     None,
     Up,
+    Interactive,
     Leaving,
 }
 
@@ -307,6 +311,8 @@ struct Run {
     turn: Option<Turn>,
     begun: bool,
     process: Process,
+    /// The session Claude switched to, which must never be imported into this thread.
+    switched: Option<interactive::Claim>,
     /// The current session's advertised commands, if it sent any.
     commands: Option<(AccountId, Vec<SlashCommand>)>,
     /// Until a message carrying these words is read, only the first waiting message goes out.
@@ -437,7 +443,8 @@ impl Core {
 
     fn guarded(&mut self, input: Input) -> Sql<()> {
         let target = match &input {
-            Input::Agent(t, _)
+            Input::Interactive(t, ..)
+            | Input::Agent(t, _)
             | Input::Said(t, _)
             | Input::Exit(t, _)
             | Input::Head(t, ..)
@@ -445,9 +452,16 @@ impl Core {
             | Input::Placed(t, ..)
             | Input::Removed(t, ..)
             | Input::Briefed { thread: t, .. } => Some(*t),
-            Input::Call(_, Call::Start { .. } | Call::StartFor { .. }) | Input::Made(..) => {
-                self.next.checked_add(1).map(ThreadId)
-            }
+            Input::Call(
+                _,
+                Call::Start { .. }
+                | Call::StartFor { .. }
+                | Call::Interact {
+                    place: Place::NewIn(_),
+                    ..
+                },
+            )
+            | Input::Made(..) => self.next.checked_add(1).map(ThreadId),
             Input::Call(_, call) => calls::thread(call),
             _ => None,
         };
@@ -499,6 +513,8 @@ impl Core {
                 let mut restored =
                     Run::load(&self.db, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
                 if let Some(old) = old {
+                    restored.live.interactive = old.live.interactive;
+                    restored.switched = old.switched;
                     restored.streaming = old.streaming;
                     restored.hidden = old.hidden;
                     restored.back = old.back;
@@ -578,6 +594,7 @@ impl Core {
             }
             Input::Project(token, result) if self.accept(token) => self.project(token, result)?,
             Input::Accounts(found) if !self.stopping => self.accounts(found)?,
+            Input::Interactive(id, instance, news) => self.interactive(id, instance, news)?,
             Input::Agent(id, event)
                 if self
                     .active
@@ -657,7 +674,7 @@ impl Core {
                 self.make_way(program)
             }
             Input::Left(id, left) => {
-                self.left.insert(id, left);
+                self.left.insert(id, Some(left));
             }
             // Whoever wants an end does not want another daemon.
             Input::Stop(client, false) if self.next_program.is_some() => {
@@ -680,6 +697,9 @@ impl Core {
                     self.out.push(Out::Stopping);
                     for id in self.active.keys().copied().collect::<Vec<_>>() {
                         self.edit(id, |r, c| {
+                            if r.process == Process::Interactive {
+                                return Ok(());
+                            }
                             r.release(c, Outcome::Failed(Failure::DaemonStopped), false)
                         })?;
                     }

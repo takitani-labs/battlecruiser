@@ -1,4 +1,5 @@
 mod commands;
+mod interactive;
 
 use super::support::*;
 use bc_proto::*;

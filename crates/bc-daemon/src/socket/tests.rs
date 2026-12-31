@@ -6,7 +6,12 @@ async fn a_client_gets_what_the_daemon_said_before_it_ended() {
     // Which part of a connection gets its turn first is random.
     for _ in 0..50 {
         let (hub, mut heard) = mpsc::channel(8);
-        let terminals = Terminals::new(vec![], hub.clone(), folder.path().into());
+        let terminals = Terminals::new(
+            vec![],
+            hub.clone(),
+            folder.path().into(),
+            tokio::sync::watch::channel(Default::default()).1,
+        );
         let terminals = Arc::new(terminals);
         let (mut window, stream) = Stream::pair().unwrap();
         let build = String::new();

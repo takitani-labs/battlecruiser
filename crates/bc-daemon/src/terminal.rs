@@ -9,13 +9,13 @@ mod shell;
 #[cfg(unix)]
 mod tests;
 
-use crate::core::{Client, Input, Token, error};
+use crate::core::{Client, Input, Start, Token, error};
 use crate::handover::{Fd, base64};
-use crate::hub::Sender;
+use crate::hub::{InUse, Sender};
 use crate::system::{DirBuilderExt as _, OpenOptionsExt as _};
 use bc_engine::Env;
 use bc_proto::terminal::{Call, Size, Update};
-use bc_proto::{CallError, ErrorCode, MAX_QUEUED, Reply, ServerMsg, ThreadId, encode};
+use bc_proto::{CallError, ErrorCode, MAX_QUEUED, Reply, RequestId, ServerMsg, ThreadId, encode};
 use emulator::Kept;
 use serde::{Deserialize, Serialize};
 use session::Begin;
@@ -129,6 +129,8 @@ pub struct Left {
     /// What the program has not read.
     #[serde(with = "base64")]
     input: Vec<u8>,
+    #[serde(default)]
+    claude: Option<Box<session::Follow>>,
     screen: Kept,
     used: bool,
 }
@@ -143,6 +145,7 @@ pub struct Terminals {
     /// Of every shell.
     env: Env,
     hub: Sender,
+    in_use: InUse,
     /// What the shells showed when the daemon stopped. The next ones start under that.
     screens: PathBuf,
     /// Since when systemd does not answer.
@@ -155,6 +158,7 @@ struct Inner {
     off: bool,
     stopped: bool,
     all: HashMap<ThreadId, Terminal>,
+    claude: HashMap<RequestId, (ThreadId, UnboundedSender<Command>)>,
     /// Also of shells that were told to end.
     running: Vec<(ThreadId, JoinHandle<()>)>,
     left: Vec<Left>,
@@ -189,6 +193,9 @@ impl Inner {
     }
 
     fn tell_all(&self, command: impl Fn() -> Command) {
+        for (_, tell) in self.claude.values() {
+            let _ = tell.send(command());
+        }
         for terminal in self.all.values() {
             if let Terminal::Up { tell, .. } = terminal {
                 let _ = tell.send(command());
@@ -207,6 +214,9 @@ impl Inner {
     }
 
     fn leave(&mut self, client: Client) {
+        for (_, tell) in self.claude.values() {
+            let _ = tell.send(Command::Leave(client));
+        }
         self.all.retain(|_, terminal| match terminal {
             Terminal::Up { tell, .. } => {
                 let _ = tell.send(Command::Leave(client));
@@ -221,10 +231,11 @@ impl Inner {
 }
 
 impl Terminals {
-    pub fn new(env: Env, hub: Sender, screens: PathBuf) -> Self {
+    pub fn new(env: Env, hub: Sender, screens: PathBuf, in_use: InUse) -> Self {
         Self {
             env: bc_engine::clean(env, &OTHERS),
             hub,
+            in_use,
             screens,
             silent: Mutex::default(),
             inner: Mutex::default(),
@@ -248,6 +259,36 @@ impl Terminals {
             Ok(Ok(cwd)) => self.open(&mut self.lock(), caller, thread, cwd.as_ref(), size),
             Ok(Err(error)) => caller.reply(Err(error)),
             Err(_) => caller.reply(Err(error(ErrorCode::Stopping))),
+        }
+    }
+
+    pub fn claude(
+        self: &Arc<Self>,
+        id: ThreadId,
+        instance: RequestId,
+        start: Start,
+    ) -> Result<(), CallError> {
+        let mut inner = self.lock();
+        if inner.off || inner.stopped {
+            return Err(error(ErrorCode::Stopping));
+        }
+        let cwd = bc_engine::system::native(&start.cwd);
+        let size = Size {
+            columns: 100,
+            rows: 30,
+        };
+        let (pty, inside) = shell::open(size).map_err(session::failed)?;
+        let begin = Begin::Claude(inside, size, instance, Box::new(start));
+        self.run(&mut inner, id, &cwd, pty, begin)
+            .map_err(session::failed)
+    }
+
+    pub fn claude_call(&self, caller: Caller, instance: RequestId, call: Call) {
+        if matches!(call, Call::Open(_) | Call::End) {
+            return caller.reply(Err(error(ErrorCode::Denied)));
+        }
+        if let Some((_, tell)) = self.lock().claude.get(&instance) {
+            let _ = tell.send(Command::Call(caller, call));
         }
     }
 
@@ -285,6 +326,7 @@ impl Terminals {
         pty: Pty,
         begin: Begin,
     ) -> io::Result<()> {
+        let instance = begin.instance();
         let (tell, commands) = unbounded_channel();
         let (terminals, cwd, own) = (self.clone(), cwd.to_owned(), pty.clone());
         let run = move || session::run(&terminals, thread, &cwd, own, begin, commands);
@@ -292,7 +334,11 @@ impl Terminals {
         let running = running.spawn(run)?;
         inner.running.retain(|(_, thread)| !thread.is_finished());
         inner.running.push((thread, running));
-        inner.all.insert(thread, Terminal::Up { tell, pty });
+        if let Some(instance) = instance {
+            inner.claude.insert(instance, (thread, tell));
+        } else {
+            inner.all.insert(thread, Terminal::Up { tell, pty });
+        }
         Ok(())
     }
 
@@ -303,9 +349,21 @@ impl Terminals {
             let (thread, cwd) = (left.thread, left.cwd.clone());
             let pty = shell::pty(left.pty.take());
             let begin = Begin::Taken(Box::new(left));
+            let instance = begin.instance();
             let run = pty.and_then(|pty| self.run(&mut inner, thread, &cwd, pty, begin));
             if let Err(error) = run {
-                log!("Lost the shell of thread {}: {error}", thread.0);
+                log!("Lost the terminal of thread {}: {error}", thread.0);
+                if let Some(instance) = instance {
+                    let hub = self.hub.clone();
+                    tokio::spawn(async move {
+                        let news = crate::core::interactive::News::Ended(Some(
+                            "Could not restore the Claude terminal.".into(),
+                        ));
+                        let _ = hub
+                            .send(Input::Interactive(thread, instance, news).into())
+                            .await;
+                    });
+                }
             }
         }
     }
@@ -388,16 +446,27 @@ impl Terminals {
     /// The threads whose shell runs something.
     pub fn busy(&self) -> HashSet<ThreadId> {
         let is_up = |terminal: &Terminal| matches!(terminal, Terminal::Up { .. });
-        if !self.lock().all.values().any(is_up) {
-            return HashSet::new();
+        let inner = self.lock();
+        let interactive = |inner: &Inner| {
+            inner
+                .claude
+                .values()
+                .map(|(id, _)| *id)
+                .collect::<HashSet<_>>()
+        };
+        if !inner.all.values().any(is_up) {
+            return interactive(&inner);
         }
+        drop(inner);
         let connected = shell::connected();
         let inner = self.lock();
         let busy = inner.all.iter().filter(|(_, terminal)| match terminal {
             Terminal::Up { pty, .. } => shell::is_busy(pty, &connected),
             Terminal::Ended(_) => false,
         });
-        busy.map(|(thread, _)| *thread).collect()
+        let mut threads = interactive(&inner);
+        threads.extend(busy.map(|(thread, _)| *thread));
+        threads
     }
 
     /// Ends all of them. No new one starts.

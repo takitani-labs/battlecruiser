@@ -1,0 +1,280 @@
+use super::*;
+use bc_proto::{Feature, Interactive, terminal::Call as Pty};
+
+#[gpui::test]
+fn claude_terminal_and_split_share_a_view_and_keep_the_draft(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    assert!(ui.cx.debug_bounds("Native").is_some());
+    assert!(ui.cx.debug_bounds("screen").is_none());
+    ui.keys("a b");
+    ui.click("Split");
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::Interact {
+            place: Place::Thread(ONE),
+            config: config(1),
+            worktree: false
+        }
+    );
+    ui.reply(id, Ok(Reply::Thread(ONE)));
+    let instance = RequestId::new_v4();
+    ui.live(Live {
+        interactive: Some(Interactive {
+            instance,
+            ready: true,
+            detached: false,
+            recorded: false,
+        }),
+        ..Default::default()
+    });
+    assert!(ui.cx.debug_bounds("read-only transcript").is_some());
+    let terminal = ui.update(|pane, _, _| pane.terminal.clone().unwrap());
+    assert!(ui.update(|_, w, cx| terminal.focus_handle(cx).is_focused(w)));
+    ui.click("Terminal");
+    assert!(ui.cx.debug_bounds("read-only transcript").is_none());
+    assert!(ui.cx.debug_bounds("screen").is_some());
+    ui.click("Split");
+    assert_eq!(
+        ui.update(|pane, _, _| pane.terminal.clone()),
+        Some(terminal)
+    );
+    ui.update(|p, w, cx| p.send(w, cx));
+    ui.live(Live::default());
+    assert!(ui.cx.debug_bounds("screen").is_none());
+    assert_eq!(ui.text(), "ab");
+    let mut attached = 0;
+    while !ui.calls.is_empty() {
+        let (_, call) = next_call(&ui.calls);
+        match call {
+            Call::ClaudeTerminal {
+                instance: key,
+                call,
+            } => {
+                assert_eq!(key, instance);
+                if let Pty::Show(_) = call {
+                    attached += 1;
+                }
+                assert!(!matches!(call, Pty::Open(_) | Pty::End));
+            }
+            Call::SaveDraft { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(attached, 1);
+}
+
+#[gpui::test]
+fn new_claude_thread_uses_no_prompt_and_respects_the_terminal_switch(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.projects[0].config = Some(config(1));
+    data.in_worktrees = true;
+    let mut ui = Ui::new(cx, data);
+    ui.show(NEW);
+    ui.draft("not sent");
+    ui.click("Terminal");
+    let (id, call) = ui.next();
+    assert_eq!(
+        call,
+        Call::Interact {
+            place: Place::NewIn(PROJECT),
+            config: config(1),
+            worktree: true
+        }
+    );
+    ui.error(id, ErrorCode::Denied);
+    assert_eq!(ui.text(), "not sent");
+    ui.push(ServerMsg::Off([Feature::Terminal].into_iter().collect()));
+    assert!(ui.cx.debug_bounds("Terminal").is_none());
+    ui.push(ServerMsg::Off(Default::default()));
+    let mut other = shell().accounts[0].clone();
+    other.engine = "codex".into();
+    ui.push(ServerMsg::Account(other));
+    assert!(ui.cx.debug_bounds("Split").is_none());
+}
+
+#[gpui::test]
+fn opening_split_moves_the_pane_to_the_new_thread_without_sending_the_project_draft(
+    cx: &mut TestAppContext,
+) {
+    use bc_proto::terminal::{Frame, Input, Key, Update};
+    let mut data = shell();
+    data.projects[0].config = Some(config(1));
+    let mut ui = Ui::new(cx, data);
+    ui.show(NEW);
+    ui.draft("keep this in New");
+    ui.click("Split");
+    let (id, call) = ui.next();
+    assert!(matches!(
+        call,
+        Call::Interact {
+            place: Place::NewIn(PROJECT),
+            ..
+        }
+    ));
+    ui.reply(id, Ok(Reply::Thread(ONE)));
+    assert_eq!(ui.update(|p, _, _| p.showing()), Some(Showing::Thread(ONE)));
+    let instance = RequestId::new_v4();
+    ui.opened(bc_proto::Transcript {
+        live: Live {
+            interactive: Some(Interactive {
+                instance,
+                ready: true,
+                detached: false,
+                recorded: false,
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    ui.draft("");
+    assert!(ui.cx.debug_bounds("new-thread").is_none());
+    assert!(ui.cx.debug_bounds("read-only transcript").is_some());
+    assert!(ui.update(|p, w, cx| p.terminal.as_ref().unwrap().focus_handle(cx).is_focused(w)));
+    let (id, call) = ui.next();
+    let Call::ClaudeTerminal {
+        instance: key,
+        call: Pty::Show(size),
+    } = call
+    else {
+        panic!("{call:?}");
+    };
+    assert_eq!(key, instance);
+    ui.reply(
+        id,
+        Ok(Reply::Terminal(Update {
+            frame: Frame {
+                size,
+                ..Default::default()
+            },
+            rows: vec![],
+        })),
+    );
+    ui.keys("a enter");
+    assert_eq!(ui.text(), "");
+    ui.show(NEW);
+    let mut enters = 0;
+    while !ui.calls.is_empty() {
+        let (id, call) = next_call(&ui.calls);
+        match call {
+            Call::Draft {
+                place: Place::NewIn(PROJECT),
+            } => {
+                ui.reply(id, Ok(Reply::Draft("keep this in New".into())));
+            }
+            Call::ClaudeTerminal {
+                instance: key,
+                call,
+            } => {
+                assert_eq!(instance, key);
+                if matches!(
+                    call,
+                    Pty::Input(Input::Key {
+                        key: Key::Enter,
+                        ..
+                    })
+                ) {
+                    enters += 1;
+                }
+            }
+            Call::Close { .. } | Call::Seen { .. } | Call::InRepository { .. } => {}
+            other => panic!("unexpected call: {other:?}"),
+        }
+    }
+    assert_eq!(enters, 1);
+    assert_eq!(ui.text(), "keep this in New");
+}
+
+fn terminal_live() -> Live {
+    Live {
+        interactive: Some(Interactive {
+            instance: RequestId::new_v4(),
+            ready: true,
+            detached: false,
+            recorded: false,
+        }),
+        ..Default::default()
+    }
+}
+
+#[gpui::test]
+fn a_new_thread_waits_for_translation_before_changing_modes(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.projects[0].config = Some(config(1));
+    let mut ui = Ui::new(cx, data);
+    ui.show(NEW);
+    ui.draft("hello");
+    ui.push(ServerMsg::TranslationFlags(bc_proto::TranslationFlags {
+        on_dictation: false,
+        on_send: true,
+    }));
+    ui.keys("enter");
+    let (id, call) = ui.next();
+    assert!(matches!(call, Call::Translate { .. }));
+    ui.click("Split");
+    ui.click("Terminal");
+    ui.reply(id, Ok(Reply::Translated("translated".into())));
+    let mut starts = vec![];
+    while !ui.calls.is_empty() {
+        match next_call(&ui.calls).1 {
+            Call::SaveDraft { .. } | Call::KeepUnsent { .. } => {}
+            Call::Start { prompt, .. } => starts.push(prompt.text),
+            other => panic!("unexpected call: {other:?}"),
+        }
+    }
+    assert_eq!(starts, ["translated"]);
+}
+
+#[gpui::test]
+fn terminal_ownership_cancels_pending_translation_and_ignores_shortcuts(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.push(ServerMsg::TranslationFlags(bc_proto::TranslationFlags {
+        on_dictation: false,
+        on_send: true,
+    }));
+    ui.keys("a enter");
+    let (id, call) = ui.next();
+    assert!(matches!(call, Call::Translate { .. }));
+    ui.live(terminal_live());
+    assert!(ui.cx.debug_bounds("transcript status").is_some());
+    ui.reply(id, Ok(Reply::Translated("too late".into())));
+    ui.update(|p, w, cx| p.focus_transcript(w, cx));
+    ui.keys("ctrl-shift-h ctrl-shift-k");
+    ui.live(Live::default());
+    assert_eq!(ui.text(), "a");
+    while !ui.calls.is_empty() {
+        let (_, call) = next_call(&ui.calls);
+        assert!(
+            matches!(
+                call,
+                Call::ClaudeTerminal { .. } | Call::SaveDraft { .. } | Call::Seen { .. }
+            ),
+            "{call:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn recording_blocks_the_handoff_and_another_window_stops_the_microphone(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.keys("a ctrl-shift-h");
+    let (id, call) = ui.next();
+    assert_eq!(call, Call::Listen);
+    ui.reply(id, Ok(Reply::Done));
+    let (hear, call) = ui.next();
+    assert_eq!(call, Call::Hear);
+    ui.click("Terminal");
+    assert!(ui.cx.debug_bounds("recording bar").is_some());
+    ui.live(terminal_live());
+    assert_eq!(ui.next().1, Call::StopListening { keep: false });
+    ui.reply(
+        hear,
+        Ok(Reply::Heard {
+            text: "late".into(),
+            translated: None,
+        }),
+    );
+    assert!(!ui.update(|p, _, _| p.is_dictating()));
+    ui.live(Live::default());
+    assert_eq!(ui.text(), "a");
+}

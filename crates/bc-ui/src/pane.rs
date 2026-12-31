@@ -4,6 +4,7 @@ mod card;
 mod clear;
 mod dictation;
 mod history;
+mod interactive;
 mod knows;
 mod message;
 mod replies;
@@ -88,6 +89,8 @@ pub enum Setting {
 
 #[derive(Default)]
 struct Local {
+    split: bool,
+    opening_terminal: bool,
     draft: Draft,
     history: Option<History>,
     card: Option<Card>,
@@ -116,6 +119,7 @@ enum Close {
 }
 
 pub struct Pane {
+    terminal: Option<Entity<crate::panel::terminal::Terminal>>,
     store: Entity<Store>,
     showing: Option<Showing>,
     local: BTreeMap<Place, Local>,
@@ -265,6 +269,7 @@ impl Pane {
         });
         Self {
             store,
+            terminal: None,
             showing: None,
             local: BTreeMap::new(),
             transcript,
@@ -629,6 +634,7 @@ impl Pane {
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_terminal(window, cx);
         self.sync_card(window, cx);
         self.sync_settings(window, cx);
         self.sync_status(cx);
@@ -642,12 +648,15 @@ impl Pane {
         }
     }
 
-    pub(crate) fn can_add_tabs(&self) -> bool {
-        self.current().is_some_and(|local| !local.draft.locked())
+    pub(crate) fn can_add_tabs(&self, cx: &App) -> bool {
+        !self.read_only(cx) && self.current().is_some_and(|local| !local.draft.locked())
     }
 
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        if let Some(terminal) = &self.terminal {
+            return terminal.focus_handle(cx).focus(window, cx);
+        }
         window.focus(&self.field.focus_handle(cx), cx);
         self.restore_caret(self.field.clone(), window, cx);
     }
@@ -666,6 +675,7 @@ impl Pane {
 
     /// Somewhere in the conversation.
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_history(cx);
         self.menu = None;
         let leaves = !in_part(window, context::TRANSCRIPT);
         self.transcript
@@ -679,6 +689,7 @@ impl Pane {
     }
 
     pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        self.show_history(cx);
         self.transcript.update(cx, |view, cx| view.reveal(item, cx));
     }
 

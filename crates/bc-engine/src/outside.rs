@@ -110,11 +110,13 @@ pub fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
 /// A small file that somebody else writes.
 pub fn small_json(path: &Path) -> io::Result<Value> {
     const MOST: u64 = 4 * 1024 * 1024;
-    let file = fs::metadata(path)?;
-    if !file.is_file() || file.len() > MOST {
+    use std::io::Read as _;
+    let file = system::regular(path)?;
+    let mut bytes = vec![];
+    if file.take(MOST + 1).read_to_end(&mut bytes)? > MOST as usize {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 #[cfg(test)]

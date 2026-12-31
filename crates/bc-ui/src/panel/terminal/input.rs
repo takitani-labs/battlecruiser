@@ -142,7 +142,7 @@ impl Terminal {
     }
 
     pub(super) fn end(&mut self, _: &EndShell, _: &mut Window, cx: &mut Context<Self>) {
-        if self.state != State::Up || keys::held(cx) {
+        if self.instance.is_some() || self.state != State::Up || keys::held(cx) {
             return;
         }
         let runs = self.store.read(cx).runs_program(self.id);

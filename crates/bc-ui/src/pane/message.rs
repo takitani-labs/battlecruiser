@@ -650,6 +650,9 @@ impl Pane {
     }
 
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only(cx) {
+            return;
+        }
         let Some(place) = self.place() else { return };
         if self.ends_dictation(cx) {
             return;
@@ -720,6 +723,9 @@ impl Pane {
         config: Config,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only_at(place, cx) {
+            return;
+        }
         let draft = &mut self.local.entry(place).or_default().draft;
         if draft.pending() {
             draft.hold = Some(config);
@@ -743,6 +749,9 @@ impl Pane {
     }
 
     fn submit(&mut self, place: Place, config: Config, cx: &mut Context<Self>) {
+        if self.read_only_at(place, cx) {
+            return;
+        }
         let local = self.local.entry(place).or_default();
         let worktree = local.in_worktree(place, self.store.read(cx)) == Some(true);
         let own = local.history.as_ref().and_then(|h| h.own());
@@ -910,6 +919,9 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only(cx) {
+            return;
+        }
         let key = &event.keystroke;
         if key.key == "space"
             && (in_part(window, context::BUTTON) || in_part(window, context::TILES))

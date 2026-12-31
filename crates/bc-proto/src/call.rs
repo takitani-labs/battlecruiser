@@ -402,6 +402,17 @@ pub enum Call {
         title: Option<String>,
     },
 
+    /// Explicit desktop request. Returns the thread, including for an idle handoff.
+    Interact {
+        place: Place,
+        config: Config,
+        worktree: bool,
+    },
+    /// Attach to an existing interactive Claude PTY. Never starts a program.
+    ClaudeTerminal {
+        instance: RequestId,
+        call: terminal::Call,
+    },
     /// About the shell of a thread. `terminal::Call` names the replies.
     Terminal {
         thread: ThreadId,

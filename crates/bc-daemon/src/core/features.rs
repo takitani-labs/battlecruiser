@@ -16,6 +16,15 @@ impl Core {
     ) -> Sql<Result<Reply, CallError>> {
         if feature == Feature::Terminal
             && !on
+            && self.active.values().any(|r| r.live.interactive.is_some())
+        {
+            return Ok(Err(CallError {
+                code: ErrorCode::Denied,
+                message: "Exit Claude Code in its terminal before turning off Terminal.".into(),
+            }));
+        }
+        if feature == Feature::Terminal
+            && !on
             && !stop
             && self.open_shells > 0
             && !db::off(&self.db)?.contains(&feature)

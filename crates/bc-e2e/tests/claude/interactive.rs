@@ -1,0 +1,427 @@
+use super::*;
+use bc_proto::terminal::{Call as Pty, Size};
+use std::path::Path;
+
+const SIZE: Size = Size {
+    columns: 80,
+    rows: 24,
+};
+
+// A standalone program that waits on files so the test never drives an interactive UI.
+const STAND_IN: &str = r#"#!/bin/sh
+set -eu
+test -t 0 && test -t 1 && test -t 2 || exit 11
+test "$CLAUDE_CONFIG_DIR" = "$HOME/.claude-profiles/work" || exit 12
+test "$PWD" = "$HOME/project" || exit 13
+test "$CLAUDE_CODE_NO_FLICKER" = 1 || exit 14
+test -z "${ANTHROPIC_API_KEY-}${CLAUDECODE-}${BATTLECRUISER_CLAUDE-}" || exit 15
+printf '%s\n' "$@" >> "$HOME/args"
+while [ "$1" != --session-id ] && [ "$1" != --resume ]; do shift; done
+id=$2
+echo "$id" >> "$HOME/launches"
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+file="$dir/$id.jsonl"
+echo 'terminal only'
+if [ "$1" = --resume ]; then
+  echo '{"type":"user","message":{"content":"resumed"}}' >> "$file"
+  printf '%s' '{"type":"assistant","message":{"content":[{"type":"text","text":"last answer"}],"stop_reason":"end_turn"}}' >> "$file"
+  exit
+fi
+echo '{"type":"user","message":{"content":"first"}}' >> "$file"
+echo '{"type":"assistant","apiBlockIndex":0,"message":{"id":"same","content":[{"type":"thinking","thinking":"thinking"}],"stop_reason":"end_turn"}}' >> "$file"
+printf '%s' '{"type":"assistant","apiBlockIndex":1,"message":{"id":"same","content":[' >> "$file"
+while [ ! -f finish ]; do sleep 0.05; done
+echo '{"type":"text","text":"first answer"}],"stop_reason":"end_turn"}}' >> "$file"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+while [ ! -f leave ]; do sleep 0.05; done
+"#;
+
+fn executable(home: &Home, path: &str, text: &str) {
+    home.write(path, text);
+    fs::set_permissions(home.path(path), fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn setup(script: &str, worktree: bool) -> (Home, Window) {
+    let mut home = accounts("", "");
+    fs::create_dir_all(home.path(".local/bin")).unwrap();
+    executable(
+        &home,
+        ".local/bin/claude",
+        "#!/bin/sh\ntouch \"$HOME/wrong\"\nexit 99\n",
+    );
+    executable(&home, "interactive override", script);
+    if worktree {
+        crate::worktree::commit(&home);
+    }
+    let mut cmd = crate::terminal::with_shells(&home);
+    cmd.env("BATTLECRUISER_CLAUDE", home.path("interactive override"))
+        .env("CLAUDECODE", "nested")
+        .env("ANTHROPIC_API_KEY", "discard")
+        .env("CLAUDE_CONFIG_DIR", home.path("wrong"));
+    let mut w = home.spawn(cmd);
+    let project = w.project(&home);
+    let call = Call::Interact {
+        place: Place::NewIn(project),
+        config: config(1),
+        worktree,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    (home, w)
+}
+
+fn interact(place: Place) -> Call {
+    Call::Interact {
+        place,
+        config: config(1),
+        worktree: false,
+    }
+}
+
+#[test]
+fn interactive_pty_survives_reload_and_drains_partial_jsonl_once() {
+    let (mut home, mut w) = setup(STAND_IN, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        !t.page.items.is_empty() || t.live.interactive.is_none()
+    });
+    assert!(!home.path("wrong").exists());
+    assert_eq!(users(&t), ["first"], "{t:?}");
+    assert_eq!(shell(&mut w).threads[0].title, "first");
+    assert_eq!(t.page.turns.len(), 1);
+    assert!(t.page.turns[0].end.is_none());
+    let id = home.read("launches");
+    let session = id.trim();
+    assert!(session.parse::<RequestId>().is_ok());
+    let args = home.read("args");
+    assert!(!args.contains("stream-json") && !args.lines().any(|a| a == "-p"));
+    let instance = t.live.interactive.unwrap().instance;
+    let attach = Call::ClaudeTerminal {
+        instance,
+        call: Pty::Show(SIZE),
+    };
+    let Reply::Terminal(screen) = w.call(attach.clone()) else {
+        panic!()
+    };
+    assert!(format!("{screen:?}").contains("terminal only"));
+    assert_eq!(
+        w.result(interact(Place::Thread(T))).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    assert_eq!(
+        home.window().result(send(2, 1)).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    assert!(matches!(
+        w.call(Call::Terminal {
+            thread: T,
+            call: Pty::Open(SIZE)
+        }),
+        Reply::Terminal(_)
+    ));
+    let daemon = Path::new(DAEMON);
+    let mut back = home.hand_over(daemon, daemon);
+    assert!(matches!(back.call(attach.clone()), Reply::Terminal(_)));
+    assert!(matches!(
+        back.call(Call::Terminal {
+            thread: T,
+            call: Pty::Show(SIZE)
+        }),
+        Reply::Terminal(_)
+    ));
+    let mut t = back.open(T);
+    assert_eq!(t.live.interactive.unwrap().instance, instance);
+    home.gate("finish");
+    back.fold(&mut t, |t| t.page.turns[0].end.is_some());
+    assert_eq!(t.page.turns.len(), 1);
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert_eq!(users(&t), ["first"]);
+    assert!(
+        t.page
+            .items
+            .iter()
+            .any(|i| i.content == Content::Text("first answer".into())),
+        "{t:?}"
+    );
+    home.gate("leave");
+    back.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(home.read("launches"), id);
+    assert_eq!(back.result(attach).unwrap_err().code, ErrorCode::Gone);
+    assert_eq!(back.call(interact(Place::Thread(T))), Reply::Thread(T));
+    let mut t = back.open(T);
+    back.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(home.read("launches"), id.repeat(2));
+    assert_eq!(users(&t), ["first", "resumed"]);
+    assert_eq!(t.page.turns.len(), 2);
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert!(
+        t.page
+            .items
+            .iter()
+            .any(|i| i.content == Content::Text("last answer".into()))
+    );
+    assert!(!format!("{t:?}").contains("terminal only"));
+    home.stop(true);
+}
+
+#[test]
+fn interactive_starts_in_and_restores_the_threads_worktree() {
+    let (mut home, mut w) = setup("#!/bin/sh\npwd >> \"$HOME/folders\"\n", true);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    let tree = shell(&mut w).threads[0].worktree.clone().unwrap();
+    assert_eq!(home.read("folders").trim(), tree.folder);
+    assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
+    assert!(!Path::new(&tree.folder).exists());
+    assert_eq!(w.call(interact(Place::Thread(T))), Reply::Thread(T));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(home.read("folders"), format!("{}\n", tree.folder).repeat(2));
+    assert_eq!(shell(&mut w).threads[0].worktree.as_ref(), Some(&tree));
+    home.stop(true);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn changing_sessions_in_the_pty_pauses_the_transcript_until_exit() {
+    let script = r#"#!/bin/sh
+set -eu
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+start=$(sed 's/^.*) //' /proc/$$/stat | cut -d" " -f20)
+printf '{"sessionId":"different","procStart":"%s"}' "$start" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+while [ ! -f leave ]; do sleep 0.05; done
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.live.interactive.is_none_or(|owner| owner.detached)
+    });
+    assert!(t.live.interactive.is_some());
+    assert!(t.page.items.iter().any(|i| matches!(
+        &i.content,
+        Content::Notice(Notice::Said { warning: true, .. })
+    )));
+    assert_eq!(w.result(send(2, 1)).unwrap_err().code, ErrorCode::Busy);
+    home.gate("leave");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert!(t.live.sessions.is_empty());
+    home.stop(true);
+}
+
+const NATIVE_ID: &str = "12a530d5-0056-4587-adad-c716ae14d3e9";
+
+fn native_then_pty(script: &str) -> (Home, Window) {
+    let mut home = accounts("tools", "");
+    std::os::unix::fs::symlink(CLAUDE, home.path("native")).unwrap();
+    let wrapper = r#"#!/bin/sh
+set -eu
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+if [ "$1" = -p ]; then
+  if [ "$PWD" = "$HOME/project" ]; then
+    echo "$@" >> "$HOME/native-args"
+    echo '{"type":"user","message":{"content":"already in Native"}}' >> "$dir/12a530d5-0056-4587-adad-c716ae14d3e9.jsonl"
+  fi
+  exec "$HOME/native" "$@"
+fi
+"#;
+    executable(&home, "override", &format!("{wrapper}{script}"));
+    let mut cmd = crate::terminal::with_shells(&home);
+    cmd.env("BATTLECRUISER_CLAUDE", home.path("override"));
+    let mut w = home.spawn(cmd);
+    w.start(&home);
+    assert_eq!(outcome(&w.ended()), &Outcome::Completed);
+    home.write(&format!("{WORK}/fixture"), "resume_other_account");
+    (home, w)
+}
+
+#[test]
+fn native_terminal_native_resumes_the_same_session_twice() {
+    let (mut home, mut w) = native_then_pty(STAND_IN);
+    assert_eq!(w.call(interact(Place::Thread(T))), Reply::Thread(T));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(home.read("launches").trim(), NATIVE_ID);
+    assert_eq!(users(&t), ["m1", "resumed"]);
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let t = w.ended();
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert_eq!(users(&t), ["m1", "resumed", "m2"]);
+    let args = home.read("native-args");
+    assert_eq!(args.lines().count(), 2);
+    assert!(
+        args.lines()
+            .last()
+            .unwrap()
+            .contains(&format!("--resume {NATIVE_ID} "))
+    );
+    home.stop(true);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_fast_switch_saves_only_the_original_and_reserves_the_other_profiles_session() {
+    let script = r#"
+test -t 0
+while [ "$1" != --session-id ]; do shift; done
+id=$2
+echo "$id" > "$HOME/original"
+file="$dir/$id.jsonl"
+cat > "$file" <<EOF
+{"type":"user","uuid":"1","message":{"content":"before clear"}}
+{"type":"assistant","uuid":"2","message":{"content":[{"type":"tool_use","name":"Bash","id":"x","input":{"command":"pwd"}}]}}
+{"type":"user","uuid":"3","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"here"}]}}
+{"type":"assistant","uuid":"4","message":{"content":[{"type":"text","text":"saved answer"}],"stop_reason":"end_turn"}}
+{"type":"system","uuid":"5","subtype":"turn_duration"}
+EOF
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+start=$(sed 's/^.*) //' /proc/$$/stat | cut -d" " -f20)
+other=12a530d5-0056-4587-adad-c716ae14d3e9
+printf '{"sessionId":"%s","procStart":"%s"}' "$other" "$start" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+echo '{"type":"user","message":{"content":"other session"}}' >> "$dir/$other.jsonl"
+while [ ! -f leave ]; do sleep 0.05; done
+"#;
+    let (mut home, mut w) = native_then_pty(script);
+    std::os::unix::fs::symlink(
+        home.path(&format!("{WORK}/projects")),
+        home.path(&format!("{SECOND}/projects")),
+    )
+    .unwrap();
+    let Reply::Thread(second) = w.call(Call::Interact {
+        place: Place::NewIn(ProjectId(1)),
+        config: config(2),
+        worktree: false,
+    }) else {
+        panic!()
+    };
+    let mut t = w.open(second);
+    w.fold(&mut t, |t| t.live.interactive.is_none_or(|o| o.detached));
+    assert!(t.live.interactive.is_some(), "{t:?}");
+    assert_eq!(users(&t), ["before clear"]);
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert_eq!(t.live.sessions, [AccountId(2)]);
+    assert!(
+        t.page
+            .items
+            .iter()
+            .any(|i| i.content == Content::Text("saved answer".into()))
+    );
+    assert!(matches!(
+        t.page.items.last().unwrap().content,
+        Content::Notice(Notice::Said { warning: true, .. })
+    ));
+    assert_eq!(w.result(send(2, 1)).unwrap_err().code, ErrorCode::Busy);
+    assert_eq!(
+        w.result(interact(Place::Thread(T))).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    assert_eq!(home.read("native-args").lines().count(), 1);
+    home.gate("leave");
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(users(&t), ["before clear"]);
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    assert_eq!(outcome(&w.ended()), &Outcome::Completed);
+    home.stop(true);
+}
+
+#[test]
+fn missing_records_and_non_regular_journals_leave_a_warning_without_a_session() {
+    for script in [
+        "#!/bin/sh\necho 'only the person sees this'\n",
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+mkfifo "$dir/$2.jsonl"
+"#,
+    ] {
+        let (mut home, mut w) = setup(script, false);
+        let mut t = w.open(T);
+        w.fold(&mut t, |t| t.live.interactive.is_none());
+        assert!(t.live.sessions.is_empty());
+        assert!(t.page.turns.is_empty());
+        assert!(t.page.items.iter().any(|item| matches!(
+            &item.content, Content::Notice(Notice::Said{warning:true,text}) if text.contains("Native")
+        )));
+        home.stop(true);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_late_switch_finishes_the_unterminated_answer_in_the_original_file() {
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir" "$CLAUDE_CONFIG_DIR/sessions"
+file="$dir/$2.jsonl"
+echo '{"type":"user","message":{"content":"question"}}' > "$file"
+printf '%s' '{"type":"assistant","message":{"content":[{"type":"text","text":"' >> "$file"
+while [ ! -f finish ]; do sleep 0.05; done
+printf '%s' 'answer"}],"stop_reason":"end_turn"}}' >> "$file"
+start=$(sed 's/^.*) //' /proc/$$/stat | cut -d" " -f20)
+printf '{"sessionId":"different","procStart":"%s"}' "$start" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+while [ ! -f leave ]; do sleep 0.05; done
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| !t.page.items.is_empty());
+    home.gate("finish");
+    w.fold(&mut t, |t| t.live.interactive.is_none_or(|o| o.detached));
+    assert_eq!(outcome(&t), &Outcome::Completed);
+    assert_eq!(users(&t), ["question"]);
+    assert_eq!(
+        t.page
+            .items
+            .iter()
+            .filter(|i| i.content == Content::Text("answer".into()))
+            .count(),
+        1
+    );
+    home.gate("leave");
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    home.stop(true);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_background_session_prevents_launch_after_the_pty_exits() {
+    let (mut home, mut w) =
+        native_then_pty("echo ready > ready\nwhile [ ! -f leave ]; do sleep 0.05; done\n");
+    assert_eq!(w.call(interact(Place::Thread(T))), Reply::Thread(T));
+    until(WAIT, || home.path("project/ready").exists().then_some(()));
+    let pid = std::process::id();
+    let start = bc_engine::system::started(pid as i32).unwrap();
+    let sessions = home.path(&format!("{SECOND}/sessions"));
+    fs::create_dir_all(&sessions).unwrap();
+    std::os::unix::fs::symlink(
+        home.path(&format!("{WORK}/projects")),
+        home.path(&format!("{SECOND}/projects")),
+    )
+    .unwrap();
+    let metadata = sessions.join(format!("{pid}.json"));
+    fs::write(
+        &metadata,
+        json!({"sessionId":NATIVE_ID, "procStart":start}).to_string(),
+    )
+    .unwrap();
+    home.gate("leave");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert!(t.page.items.iter().any(|i|matches!(&i.content, Content::Notice(Notice::Said{warning:true,text}) if text.contains("no new"))));
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let t = w.ended();
+    assert!(
+        matches!(outcome(&t),Outcome::Failed(Failure::Agent { message }) if message.contains("already running"))
+    );
+    assert_eq!(users(&t), ["m1"]);
+    assert_eq!(home.read("native-args").lines().count(), 1);
+    fs::remove_file(metadata).unwrap();
+    assert_eq!(w.call(send(3, 1)), Reply::Done);
+    assert_eq!(outcome(&w.ended()), &Outcome::Completed);
+    home.stop(true);
+}

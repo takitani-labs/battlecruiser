@@ -127,7 +127,7 @@ impl Shell {
             cx.subscribe_in(&links, window, |this, _, event, window, cx| match event {
                 links::LinksEvent::Attach(marks) => {
                     this.showing_links = false;
-                    if this.pane.read(cx).can_add_tabs() {
+                    if this.pane.read(cx).can_add_tabs(cx) {
                         this.pane
                             .update(cx, |pane, cx| pane.write_tags(marks, window, cx));
                     }
@@ -139,7 +139,7 @@ impl Shell {
                 links::LinksEvent::NewThread { project, marks } => {
                     this.showing_links = false;
                     this.open(Showing::New(*project), window, cx);
-                    if this.pane.read(cx).can_add_tabs() {
+                    if this.pane.read(cx).can_add_tabs(cx) {
                         this.pane
                             .update(cx, |pane, cx| pane.write_tags(marks, window, cx));
                     }
@@ -842,7 +842,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        let target = if self.pane.read(cx).can_add_tabs() {
+        let target = if self.pane.read(cx).can_add_tabs(cx) {
             match self.pane.read(cx).showing() {
                 Some(Showing::Thread(id)) => self
                     .store

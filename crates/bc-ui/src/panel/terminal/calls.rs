@@ -17,9 +17,12 @@ impl Terminal {
         call: Call,
         cx: &mut Context<Self>,
     ) -> impl Future<Output = Answered> + use<> {
-        let call = Any::Terminal {
-            thread: self.id,
-            call,
+        let call = match self.instance {
+            Some(instance) => Any::ClaudeTerminal { instance, call },
+            None => Any::Terminal {
+                thread: self.id,
+                call,
+            },
         };
         self.store.update(cx, |store, _| store.call(call))
     }

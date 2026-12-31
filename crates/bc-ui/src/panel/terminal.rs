@@ -58,6 +58,7 @@ enum State {
 
 pub struct Terminal {
     id: ThreadId,
+    pub(crate) instance: Option<bc_proto::RequestId>,
     store: Entity<Store>,
     focus: FocusHandle,
     /// As the daemon knows it.
@@ -102,6 +103,7 @@ impl View for Terminal {
     ) -> Self {
         Self {
             id: thread.read(cx).thread(),
+            instance: None,
             store,
             focus: cx.focus_handle(),
             active: false,
@@ -253,13 +255,23 @@ impl Terminal {
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_live() {
-            self.attach(true, cx);
+            self.attach(self.instance.is_none(), cx);
         }
         self.focus.focus(window, cx);
     }
 
     /// What stands in the place of the screen, and what the button there says.
     pub fn offers(&self, cx: &App) -> Option<(&str, &str, Option<&'static str>)> {
+        if self.instance.is_some() {
+            return match &self.state {
+                State::None | State::Failed(_) => Some((
+                    "Claude terminal unavailable",
+                    "Reconnect to the running terminal.",
+                    Some("Reconnect"),
+                )),
+                _ => None,
+            };
+        }
         Some(match &self.state {
             State::None if self.is_removed(cx) => (
                 "The worktree is removed",
@@ -324,9 +336,13 @@ impl Terminal {
     fn says(&self) -> Option<SharedString> {
         let below = self.place.get().below();
         match (&self.state, &self.notice) {
+            (State::Ended, _) if self.instance.is_some() => Some("Claude Code exited.".into()),
             (State::Ended, _) => Some("The shell ended.".into()),
             _ if self.asked.is_some() => Some("A program runs in it. Once more ends both.".into()),
             (_, Some(notice)) => Some(notice.clone()),
+            _ if self.instance.is_some() && below == 0 => Some(
+                "Use /exit to return to Native. Changing sessions stops transcript updates.".into(),
+            ),
             _ => (below > 0).then(|| format!("{} below", counted(below, "line")).into()),
         }
     }
@@ -342,6 +358,7 @@ impl Terminal {
                 .t12()
         };
         let button = match self.state {
+            _ if self.instance.is_some() => None,
             State::Up => Some(
                 button("end shell")
                     .child("End shell")
