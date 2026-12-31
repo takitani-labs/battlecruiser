@@ -470,7 +470,8 @@ impl Pane {
     fn note(&self, what: Setting, cx: &App) -> String {
         if self.hybrid(cx) {
             if self.needs_native(what, cx) {
-                return "Select Native to change the account for this saved session.".into();
+                return "Right-click the agent view icon and choose Native to change accounts."
+                    .into();
             }
             if self.settings_locked(cx) {
                 return "Wait for the current task to finish before changing settings.".into();

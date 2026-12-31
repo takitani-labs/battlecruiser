@@ -73,6 +73,7 @@ impl Core {
             | Call::ExportThread { .. }
             | Call::ImportThread { .. }
             | Call::Start { .. }
+            | Call::StartInteractive { .. }
             | Call::StartFor { .. }
             | Call::AnswerFor { .. }
             | Call::Resume { .. }

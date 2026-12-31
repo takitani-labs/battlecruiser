@@ -87,7 +87,7 @@ pub fn trees<'a>(
 /// How long git works on it. A message with "full disk" can't start in a worktree.
 pub fn pause(call: &Call) -> Duration {
     Duration::from_millis(match call {
-        Call::Start { worktree: true, .. } => 1500,
+        Call::Start { worktree: true, .. } | Call::StartInteractive { worktree: true, .. } => 1500,
         Call::RemoveWorktree { .. } => 700,
         Call::Changes { .. } => 60,
         Call::Worktrees { .. } => 8,

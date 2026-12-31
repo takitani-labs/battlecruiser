@@ -168,6 +168,9 @@ impl Shell {
                     )
                 },
             )
+            .when(thread.is_some_and(|t| t.closed.is_none()), |d| {
+                d.children(self.pane.read(cx).agent_button(self.pane.downgrade(), cx))
+            })
             .when(!buttons.is_empty(), |d| {
                 // The last one stands over the button that closes the panel.
                 let buttons = div().flex_none().flex().gap(px(4.)).children(buttons);

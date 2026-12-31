@@ -1,5 +1,5 @@
 use super::tiles::{Tile, merge, put_first};
-use super::{Close, Pane, PaneEvent, Setting, Showing};
+use super::{AgentView, Close, Pane, PaneEvent, Setting, Showing};
 use crate::clipboard::{self, Pasted};
 use crate::format;
 use crate::keys::{self, context, in_part};
@@ -328,7 +328,13 @@ impl Draft {
             && matches!(self.delivery, Delivery::Editing | Delivery::Refused(_))
     }
 
-    fn begin(&mut self, place: Place, config: Config, worktree: bool) -> Option<Call> {
+    fn begin(
+        &mut self,
+        place: Place,
+        config: Config,
+        worktree: bool,
+        view: AgentView,
+    ) -> Option<Call> {
         if self.text.len() > MAX_TEXT {
             return None;
         }
@@ -351,6 +357,14 @@ impl Draft {
                 account: config.account,
                 was,
                 prompt,
+            },
+            Place::NewIn(project) if view != AgentView::Native => Call::StartInteractive {
+                request,
+                project,
+                config,
+                was,
+                prompt,
+                worktree,
             },
             Place::NewIn(project) => Call::Start {
                 request,
@@ -843,11 +857,22 @@ impl Pane {
         let own = local.history.as_ref().and_then(|h| h.own());
         let draft = &mut local.draft;
         let previous = draft.delivery;
-        let Some(mut call) = draft.begin(place, config, worktree) else {
+        let view = if matches!(place, Place::NewIn(_))
+            && self.store.read(cx).has(bc_proto::Feature::Terminal)
+        {
+            self.default_view
+        } else {
+            AgentView::Native
+        };
+        let Some(mut call) = draft.begin(place, config, worktree, view) else {
             return;
         };
+        if matches!(place, Place::NewIn(_)) {
+            local.view = Some(view);
+        }
         // An old message goes out, and the daemon still has what was being written.
-        if let Call::Send { was, .. } | Call::Start { was, .. } = &mut call
+        if let Call::Send { was, .. } | Call::Start { was, .. } | Call::StartInteractive { was, .. } =
+            &mut call
             && own == Some(&*was)
         {
             *was = Prompt::default();
@@ -895,6 +920,8 @@ impl Pane {
             (Place::NewIn(_), Ok(Reply::Thread(id))) => {
                 self.unsent.started(place, *id);
                 *draft = Draft::default();
+                let view = local.view;
+                self.local.entry(Place::Thread(*id)).or_default().view = view;
                 if here {
                     self.show(Some(Showing::Thread(*id)), window, cx);
                     cx.emit(PaneEvent::Started(*id));

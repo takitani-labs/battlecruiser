@@ -127,6 +127,7 @@ pub struct Start {
     pub worktree: Option<Worktree>,
     /// Its agent can open other threads.
     pub opens: bool,
+    pub first: Option<Prompt>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -481,6 +482,7 @@ impl Core {
             Input::Call(
                 _,
                 Call::Start { .. }
+                | Call::StartInteractive { .. }
                 | Call::StartFor { .. }
                 | Call::Interact {
                     place: Place::NewIn(_),

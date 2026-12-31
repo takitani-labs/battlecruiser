@@ -19,6 +19,129 @@ fn claude() -> Core {
     c
 }
 
+fn first_in_terminal() -> Call {
+    Call::StartInteractive {
+        request: req(1),
+        project: P,
+        config: config(A),
+        was: Prompt::default(),
+        prompt: Prompt {
+            text: "Check the layout".into(),
+            pictures: vec![picture(1)],
+        },
+        worktree: false,
+    }
+}
+
+#[test]
+fn a_first_prompt_waits_for_the_interactive_record_and_cannot_be_sent_twice() {
+    let mut c = claude();
+    let out = c.call_as(1, first_in_terminal());
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let prompt = c.current().live.pending[0].prompt.clone();
+    assert!(out.iter().any(|o| matches!(o, Out::Interact(T, key, start) if *key == instance && start.first.as_ref() == Some(&prompt))));
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, Out::Start(..) | Out::Control(..)))
+    );
+    assert_eq!(c.row().title, "Check the layout");
+    assert_eq!(c.ok(first_in_terminal()), Reply::Thread(T));
+    c.apply(Input::Interactive(T, instance, News::Ready));
+    assert_eq!(
+        c.err(Call::TakeBack {
+            thread: T,
+            request: req(1)
+        }),
+        ErrorCode::Busy
+    );
+    let item = Event::Item {
+        key: Key(1),
+        parent: None,
+        status: Status::Done,
+        content: Content::User(prompt.clone()),
+        parts: None,
+    };
+    c.apply(Input::Interactive(
+        T,
+        instance,
+        News::Records(vec![begin(), item, end()]),
+    ));
+    assert!(c.current().live.pending.is_empty());
+    assert_eq!(
+        c.current()
+            .page
+            .items
+            .iter()
+            .filter(|i| matches!(&i.content, Content::User(p) if p == &prompt))
+            .count(),
+        1
+    );
+    let retry = c.call_as(2, first_in_terminal());
+    assert!(
+        !retry
+            .iter()
+            .any(|o| matches!(o, Out::Interact(..) | Out::Start(..)))
+    );
+    assert_eq!(reply(retry, 2).unwrap(), Reply::Thread(T));
+}
+
+#[test]
+fn finishing_without_a_matching_record_never_retries_the_first_message() {
+    let mut c = claude();
+    c.ok(first_in_terminal());
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(T, instance, News::Ready));
+    c.apply(Input::Interactive(
+        T,
+        instance,
+        News::Records(vec![begin(), end()]),
+    ));
+    assert_eq!(c.current().live.pending[0].state, PendingState::Unsure);
+    assert_eq!(c.current().live.activity, Activity::Resting);
+    assert!(c.active[&T].turn.is_none());
+    assert_eq!(c.ok(first_in_terminal()), Reply::Thread(T));
+}
+
+#[test]
+fn a_failed_first_paste_can_be_taken_back_without_leaving_hybrid() {
+    let mut c = claude();
+    c.ok(first_in_terminal());
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(T, instance, News::Ready));
+    c.apply(Input::Interactive(
+        T,
+        instance,
+        News::FirstFailed("Not ready".into()),
+    ));
+    assert_eq!(c.current().live.pending[0].state, PendingState::NotSent);
+    assert_eq!(c.current().live.activity, Activity::Resting);
+    c.ok(Call::TakeBack {
+        thread: T,
+        request: req(1),
+    });
+    assert!(c.current().live.pending.is_empty());
+    assert_eq!(c.err(first_in_terminal()), ErrorCode::Gone);
+}
+
+#[test]
+fn starting_with_a_prompt_checks_terminal_access_before_creating_a_thread() {
+    let mut c = claude();
+    c.clients.entry(2).or_default().phone = Some(PhoneId(2));
+    assert_eq!(
+        reply(c.apply(Input::Call(Token(2, 5), first_in_terminal())), 5)
+            .unwrap_err()
+            .code,
+        ErrorCode::Denied
+    );
+    c.ok(Call::Switch {
+        feature: Feature::Terminal,
+        on: false,
+        stop: false,
+    });
+    assert_eq!(c.err(first_in_terminal()), ErrorCode::Denied);
+    assert!(db::thread(&c.db, T).unwrap().is_none());
+}
+
 #[test]
 fn a_terminal_requires_the_account_that_saved_the_session() {
     let mut c = claude();

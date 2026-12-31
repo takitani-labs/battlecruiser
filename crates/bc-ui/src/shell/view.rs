@@ -64,6 +64,7 @@ pub(super) struct Layout {
     pub grouped: bool,
     pub tabs: bool,
     pub width: Width,
+    pub agent_view: crate::pane::AgentView,
     pub messages: Messages,
     pub fonts: Fonts,
     pub tab_switch: TabSwitch,
@@ -179,6 +180,8 @@ impl Shell {
     ) {
         view.theme.select(window, cx);
         self.hidden = view.no_sidebar;
+        self.pane
+            .update(cx, |pane, _| pane.default_view = view.layout.agent_view);
         cx.set_global(view.layout.width);
         cx.set_global(view.layout.messages);
         theme::set_fonts(&mut Arc::make_mut(&mut view.layout).fonts, cx);

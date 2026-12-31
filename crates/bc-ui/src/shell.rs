@@ -208,6 +208,7 @@ impl Shell {
                     this.all_saved(window, cx)
                 }
                 PaneEvent::Saved => this.quit(window, cx),
+                PaneEvent::AgentView => cx.notify(),
                 PaneEvent::Started(id) => {
                     this.before_new = None;
                     this.threads.update(cx, |list, cx| {
@@ -827,6 +828,9 @@ impl Shell {
         .on_action(cx.listener(|s, of: &keys::SortAgain, _, cx| {
             s.threads.update(cx, |list, cx| list.sort_again(of.0, cx));
             cx.notify();
+        }))
+        .on_action(cx.listener(|s, action: &keys::SetAgentView, w, cx| {
+            s.pane.update(cx, |p, cx| p.choose_view(action.0, w, cx))
         }))
         .on_action(cx.listener(|s, off: &keys::TurnOff, w, cx| s.turn_off(off.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))

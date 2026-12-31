@@ -17,6 +17,7 @@ mod unsent;
 mod view;
 mod worktree;
 
+pub(crate) use interactive::AgentView;
 pub(crate) use translation::TranslationMode;
 
 #[cfg(test)]
@@ -68,6 +69,7 @@ pub enum PaneEvent {
     /// All of it, as `save_all` was to do.
     Saved,
     Started(ThreadId),
+    AgentView,
     /// Those that lie in the composer or wait to be read.
     Pictures(Vec<Shot>, usize),
     /// One of those that this item of the thread has.
@@ -89,7 +91,7 @@ pub enum Setting {
 
 #[derive(Default)]
 struct Local {
-    view: interactive::AgentView,
+    view: Option<AgentView>,
     submitting: bool,
     opening_terminal: bool,
     returning: Option<RequestId>,
@@ -130,6 +132,7 @@ pub struct Pane {
     store: Entity<Store>,
     #[cfg(unix)]
     pub(crate) composer_id: u64,
+    pub(crate) default_view: AgentView,
     showing: Option<Showing>,
     local: BTreeMap<Place, Local>,
     transcript: Entity<Transcript>,
@@ -283,6 +286,7 @@ impl Pane {
             terminal: None,
             #[cfg(unix)]
             composer_id: 0,
+            default_view: AgentView::default(),
             showing: None,
             local: BTreeMap::new(),
             transcript,

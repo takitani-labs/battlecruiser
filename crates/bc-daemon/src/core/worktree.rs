@@ -10,7 +10,7 @@ pub(super) struct Starting {
     tokens: Vec<Token>,
     pub project: ProjectId,
     config: Config,
-    message: Option<(Prompt, Prompt)>,
+    message: Option<calls::First>,
 }
 
 impl Core {
@@ -26,7 +26,7 @@ impl Core {
         request: RequestId,
         project: (ProjectId, String),
         config: Config,
-        message: Option<(Prompt, Prompt)>,
+        message: Option<calls::First>,
     ) -> Sql<()> {
         self.out.push(Out::Git(Job::Make {
             request,
@@ -53,7 +53,12 @@ impl Core {
             return Ok(());
         };
         let result = match made {
-            Ok((cwd, _)) if start.message.is_none() && self.removing(&cwd)? => Err(busy(GOES)),
+            Ok((cwd, _))
+                if start.message.as_ref().is_none_or(|m| m.interactive)
+                    && self.removing(&cwd)? =>
+            {
+                Err(busy(GOES))
+            }
             Ok((_, ref worktree))
                 if let Some(mut error) = self.unavailable(start.config.account)? =>
             {

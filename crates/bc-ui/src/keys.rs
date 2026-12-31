@@ -113,6 +113,10 @@ pub struct SortAgain(pub Option<ProjectId>);
 #[action(namespace = bc, no_json)]
 pub struct TurnOff(pub Feature);
 
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub(crate) struct SetAgentView(pub crate::pane::AgentView);
+
 /// The choice of the card to pick, from 0.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]

@@ -1,6 +1,12 @@
 use super::*;
 use crate::files;
 
+pub(super) struct First {
+    pub was: Prompt,
+    pub prompt: Prompt,
+    pub interactive: bool,
+}
+
 pub(super) fn thread(call: &Call) -> Option<ThreadId> {
     match call {
         Call::Interact {
@@ -69,11 +75,17 @@ fn chosen(accounts: &[Account]) -> Homes {
 
 impl Core {
     pub(super) fn call(&mut self, token: Token, call: Call) -> Sql<()> {
-        if let Call::Start { request, was, .. } | Call::Send { request, was, .. } = &call
+        if self.is_phone(token.0) && self.goes_inside(&call)? {
+            self.reply(token, Err(error(ErrorCode::Denied)));
+            return Ok(());
+        }
+        if let Call::Start { request, was, .. }
+        | Call::StartInteractive { request, was, .. }
+        | Call::Send { request, was, .. } = &call
             && let Some(id) = db::known(&self.db, *request)?
         {
             let (place, reply) = match &call {
-                Call::Start { project, .. } => {
+                Call::Start { project, .. } | Call::StartInteractive { project, .. } => {
                     self.assign_unsent(*project, id)?;
                     (Place::NewIn(*project), Reply::Thread(id))
                 }
@@ -86,6 +98,7 @@ impl Core {
         }
         // A phone that slept can come with it hours later.
         if let Call::Start { request, .. }
+        | Call::StartInteractive { request, .. }
         | Call::StartFor { request, .. }
         | Call::Send { request, .. } = &call
             && db::taken_back(&self.db, *request)?
@@ -97,12 +110,13 @@ impl Core {
             self.reply(token, Err(gone));
             return Ok(());
         }
-        if let Call::Start { request, .. } = &call
+        if let Call::Start { request, .. } | Call::StartInteractive { request, .. } = &call
             && self.joins(token, *request)
         {
             return Ok(());
         }
         if let Call::Start { prompt, .. }
+        | Call::StartInteractive { prompt, .. }
         | Call::StartFor { prompt, .. }
         | Call::Send { prompt, .. } = &call
             && let Err(error) = check_message(prompt)
@@ -110,10 +124,7 @@ impl Core {
             self.reply(token, Err(error));
             return Ok(());
         }
-        if self.is_phone(token.0) && self.goes_inside(&call)? {
-            self.reply(token, Err(error(ErrorCode::Denied)));
-            return Ok(());
-        }
+        let interactive = matches!(call, Call::StartInteractive { .. });
         if let Some(id) = thread(&call) {
             if !self.exists(Place::Thread(id))? {
                 self.reply(token, Err(error(ErrorCode::NotFound)));
@@ -126,8 +137,8 @@ impl Core {
                         call,
                         Call::Interact { .. }
                             | Call::Send { .. }
+                            | Call::Resume { go_on: true, .. }
                             | Call::Stop { .. }
-                            | Call::TakeBack { .. }
                             | Call::Answer { .. }
                             | Call::AnswerFor { .. }
                             | Call::Configure { .. }
@@ -179,6 +190,14 @@ impl Core {
                         c.not_interrupted(id);
                     }
                     Call::Stop { force, .. } => r.stop(c, force)?,
+                    Call::TakeBack { request, .. }
+                        if r.live.interactive.is_some()
+                            && !r.live.pending.iter().any(|p| {
+                                p.request == request && p.state == PendingState::NotSent
+                            }) =>
+                    {
+                        result = Some(Err(interactive::occupied()));
+                    }
                     Call::TakeBack { request, .. } => result = r.take_back(c, token, request)?,
                     Call::Answer { ask, answer, .. } => result = Some(r.answer(c, ask, answer)),
                     Call::AnswerFor {
@@ -445,16 +464,43 @@ impl Core {
                 was,
                 prompt,
                 worktree,
+            }
+            | Call::StartInteractive {
+                request,
+                project,
+                config,
+                was,
+                prompt,
+                worktree,
             } => {
                 let path = self
                     .db
                     .prepare_cached("SELECT path FROM projects WHERE id=?")?
                     .query_row([project.0], |r| r.get::<_, String>(0))
                     .optional()?;
-                if let Some(error) = self.unavailable(config.account)? {
+                let why = if interactive {
+                    self.cannot_interact(config.account)?
+                } else {
+                    self.unavailable(config.account)?
+                };
+                if let Some(error) = why {
                     Err(error)
+                } else if interactive && worktree && db::off(&self.db)?.contains(&Feature::Worktree)
+                {
+                    Err(error(ErrorCode::Denied))
                 } else if let Some(cwd) = path {
-                    let (place, message) = ((project, cwd), Some((was, prompt)));
+                    if interactive && self.removing(&cwd)? {
+                        self.reply(token, Err(interactive::busy(worktree::GOES)));
+                        return Ok(());
+                    }
+                    let (place, message) = (
+                        (project, cwd),
+                        Some(First {
+                            was,
+                            prompt,
+                            interactive,
+                        }),
+                    );
                     if worktree {
                         return self.start_in_worktree(token, request, place, config, message);
                     }
@@ -843,7 +889,7 @@ impl Core {
         request: RequestId,
         (project, cwd): (ProjectId, String),
         config: Config,
-        message: Option<(Prompt, Prompt)>,
+        message: Option<First>,
         (worktree, opened_by): (Option<&Worktree>, Option<ThreadId>),
     ) -> Sql<ThreadId> {
         let id = ThreadId(self.id()?);
@@ -869,7 +915,12 @@ impl Core {
                 worktree.map(db::json).transpose()?,
                 opened_by.map(|by| by.0)
             ])?;
-        let Some((was, prompt)) = message else {
+        let Some(First {
+            was,
+            prompt,
+            interactive,
+        }) = message
+        else {
             self.push_project(project)?;
             if let Some(row) = db::thread(&self.db, id)? {
                 self.push(None, ServerMsg::Thread(row));
@@ -884,7 +935,12 @@ impl Core {
         }
         self.push_project(project)?;
         let for_brief = prompt.clone();
-        self.edit(id, |r, c| r.send(c, by, request, prompt))?;
+        self.edit(id, |r, c| {
+            if interactive {
+                r.claim_terminal();
+            }
+            r.send(c, by, request, prompt)
+        })?;
         let turn = self
             .active
             .get(&id)

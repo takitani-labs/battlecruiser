@@ -151,6 +151,15 @@ pub enum Call {
         /// In a new git worktree. Without one there is no thread, and the draft stays.
         worktree: bool,
     },
+    /// Desktop only. Like Start, but the first message goes to a new interactive CLI.
+    StartInteractive {
+        request: RequestId,
+        project: ProjectId,
+        config: Config,
+        was: Prompt,
+        prompt: Prompt,
+        worktree: bool,
+    },
     /// `Thread`: the agent of `by` opens one beside its own, in the same folder and worktree. `Denied` while
     /// `Feature::Agents` is off and for a thread that was opened like this itself. The mode is that of `by`, or the
     /// default of another vendor's agent. Not for a phone.

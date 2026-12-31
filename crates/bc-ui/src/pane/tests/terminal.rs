@@ -4,10 +4,10 @@ use bc_proto::{Feature, Interactive, terminal::Call as Pty};
 #[gpui::test]
 fn claude_terminal_and_split_share_a_view_and_keep_the_draft(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
-    assert!(ui.cx.debug_bounds("Native").is_some());
+    assert!(ui.cx.debug_bounds("Native").is_none());
     assert!(ui.cx.debug_bounds("screen").is_none());
     ui.keys("a b");
-    ui.click("Split");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Split, w, cx));
     let (id, call) = ui.next();
     assert_eq!(
         call,
@@ -31,10 +31,10 @@ fn claude_terminal_and_split_share_a_view_and_keep_the_draft(cx: &mut TestAppCon
     assert!(ui.cx.debug_bounds("read-only transcript").is_some());
     let terminal = ui.update(|pane, _, _| pane.terminal.clone().unwrap());
     assert!(ui.update(|_, w, cx| terminal.focus_handle(cx).is_focused(w)));
-    ui.click("Terminal");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Terminal, w, cx));
     assert!(ui.cx.debug_bounds("read-only transcript").is_none());
     assert!(ui.cx.debug_bounds("screen").is_some());
-    ui.click("Split");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Split, w, cx));
     assert_eq!(
         ui.update(|pane, _, _| pane.terminal.clone()),
         Some(terminal)
@@ -73,7 +73,7 @@ fn new_interactive_threads_require_an_enabled_account_and_terminal(cx: &mut Test
     let mut ui = Ui::new(cx, data);
     ui.show(NEW);
     ui.draft("not sent");
-    ui.click("Terminal");
+    ui.click("agent view");
     let (id, call) = ui.next();
     assert_eq!(
         call,
@@ -86,7 +86,7 @@ fn new_interactive_threads_require_an_enabled_account_and_terminal(cx: &mut Test
     ui.error(id, ErrorCode::Denied);
     assert_eq!(ui.text(), "not sent");
     ui.push(ServerMsg::Off([Feature::Terminal].into_iter().collect()));
-    assert!(ui.cx.debug_bounds("Terminal").is_none());
+    assert!(ui.cx.debug_bounds("agent view").is_none());
     ui.push(ServerMsg::Off(Default::default()));
     let mut other = shell().accounts[0].clone();
     for engine in [
@@ -100,12 +100,77 @@ fn new_interactive_threads_require_an_enabled_account_and_terminal(cx: &mut Test
     ] {
         other.engine = engine.into();
         ui.push(ServerMsg::Account(other.clone()));
-        assert!(ui.cx.debug_bounds("Terminal").is_some(), "{engine}");
-        assert!(ui.cx.debug_bounds("Split").is_some(), "{engine}");
+        assert!(ui.cx.debug_bounds("agent view").is_some(), "{engine}");
+        assert!(ui.cx.debug_bounds("Split").is_none(), "{engine}");
     }
     other.used = Some(false);
     ui.push(ServerMsg::Account(other));
-    assert!(ui.cx.debug_bounds("Split").is_none());
+    assert!(ui.cx.debug_bounds("agent view").is_none());
+}
+
+#[gpui::test]
+fn a_first_send_starts_the_selected_view_only_once_and_keeps_the_worktree(cx: &mut TestAppContext) {
+    for view in AgentView::ALL {
+        let mut data = shell();
+        data.projects[0].config = Some(config(1));
+        data.in_worktrees = true;
+        let mut ui = Ui::new(cx, data);
+        ui.update(|p, _, _| p.default_view = view);
+        ui.show(NEW);
+        ui.draft("first message");
+        assert!(ui.cx.debug_bounds("agent view").is_some());
+        for other in AgentView::ALL {
+            assert!(ui.cx.debug_bounds(other.name()).is_none());
+        }
+        ui.keys("enter enter");
+        let (id, call) = ui.next();
+        let first = match call {
+            Call::Start {
+                prompt,
+                worktree: true,
+                ..
+            } if view == AgentView::Native => prompt,
+            Call::StartInteractive {
+                prompt,
+                worktree: true,
+                ..
+            } if view != AgentView::Native => prompt,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(first.text, "first message");
+        assert!(ui.calls.is_empty());
+        ui.reply(id, Ok(Reply::Thread(ONE)));
+        let live = if view == AgentView::Native {
+            Live::default()
+        } else {
+            terminal_live()
+        };
+        ui.opened(bc_proto::Transcript {
+            live,
+            ..Default::default()
+        });
+        ui.draft("");
+        assert_eq!(ui.update(|p, _, cx| p.agent_view(cx)), view);
+        assert_eq!(ui.text(), "");
+        assert_eq!(
+            ui.cx.debug_bounds("field").is_some(),
+            matches!(view, AgentView::Native | AgentView::Hybrid)
+        );
+    }
+}
+
+#[gpui::test]
+fn turning_terminal_off_keeps_the_native_send_path(cx: &mut TestAppContext) {
+    let mut data = shell();
+    data.projects[0].config = Some(config(1));
+    data.off.insert(Feature::Terminal);
+    let mut ui = Ui::new(cx, data);
+    ui.update(|p, _, _| p.default_view = AgentView::Hybrid);
+    ui.show(NEW);
+    ui.draft("first message");
+    assert!(ui.cx.debug_bounds("agent view").is_none());
+    ui.keys("enter");
+    assert!(matches!(ui.next().1, Call::Start { .. }));
 }
 
 #[gpui::test]
@@ -118,7 +183,7 @@ fn opening_split_moves_the_pane_to_the_new_thread_without_sending_the_project_dr
     let mut ui = Ui::new(cx, data);
     ui.show(NEW);
     ui.draft("keep this in New");
-    ui.click("Split");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Split, w, cx));
     let (id, call) = ui.next();
     assert!(matches!(
         call,
@@ -226,8 +291,8 @@ fn a_new_thread_waits_for_translation_before_changing_modes(cx: &mut TestAppCont
     ui.keys("enter");
     let (id, call) = ui.next();
     assert!(matches!(call, Call::Translate { .. }));
-    ui.click("Split");
-    ui.click("Terminal");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Split, w, cx));
+    ui.update(|p, w, cx| p.choose_view(AgentView::Terminal, w, cx));
     ui.reply(id, Ok(Reply::Translated("translated".into())));
     let mut starts = vec![];
     while !ui.calls.is_empty() {
@@ -278,7 +343,7 @@ fn recording_blocks_the_handoff_and_another_window_stops_the_microphone(cx: &mut
     ui.reply(id, Ok(Reply::Done));
     let (hear, call) = ui.next();
     assert_eq!(call, Call::Hear);
-    ui.click("Terminal");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Terminal, w, cx));
     assert!(ui.cx.debug_bounds("recording bar").is_some());
     ui.live(terminal_live());
     assert_eq!(ui.next().1, Call::StopListening { keep: false });
@@ -309,8 +374,8 @@ fn native_asks_for_the_same_terminal_and_a_busy_answer_keeps_it_open(cx: &mut Te
             ..
         }
     ));
-    ui.click("Native");
-    ui.click("Native");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Native, w, cx));
+    ui.update(|p, w, cx| p.choose_view(AgentView::Native, w, cx));
     let (id, call) = loop {
         let pair = ui.next();
         if !matches!(pair.1, Call::AgentTerminal { .. }) {
@@ -327,8 +392,8 @@ fn native_asks_for_the_same_terminal_and_a_busy_answer_keeps_it_open(cx: &mut Te
         ui.update(|pane, _, _| pane.terminal.clone()),
         Some(terminal)
     );
-    ui.click("Split");
-    ui.click("Native");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Split, w, cx));
+    ui.update(|p, w, cx| p.choose_view(AgentView::Native, w, cx));
     let (id, call) = loop {
         let pair = ui.next();
         if !matches!(pair.1, Call::AgentTerminal { .. }) {
@@ -353,7 +418,7 @@ fn native_asks_for_the_same_terminal_and_a_busy_answer_keeps_it_open(cx: &mut Te
 #[gpui::test]
 fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
-    ui.click("Hybrid");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
     let (id, call) = ui.next();
     assert!(matches!(
         call,
@@ -408,11 +473,11 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     let id = submit(&mut ui);
     ui.error(id, ErrorCode::Busy);
     assert_eq!(ui.text(), "a\nb");
-    ui.click("menus and permissions");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Terminal, w, cx));
     assert!(ui.cx.debug_bounds("screen").is_some());
     assert!(ui.update(|_, w, cx| terminal.focus_handle(cx).is_focused(w)));
-    ui.click("Split");
-    ui.click("Hybrid");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Split, w, cx));
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
     assert_eq!(ui.update(|p, _, _| p.terminal.clone()), Some(terminal));
     assert_eq!(ui.text(), "a\nb");
     ui.click("send");
@@ -451,7 +516,7 @@ fn hybrid_waits_for_pictures_and_keeps_them_until_the_terminal_accepts(cx: &mut 
     let live = terminal_live();
     let instance = live.interactive.unwrap().instance;
     ui.live(live);
-    ui.click("Hybrid");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
     ui.paste_picture(1, "ctrl-v");
     ui.keys("a enter");
     let (keep, call) = hybrid_call(&ui);
@@ -487,7 +552,7 @@ fn hybrid_waits_for_pictures_and_keeps_them_until_the_terminal_accepts(cx: &mut 
 fn a_pending_picture_cannot_send_to_a_replacement_terminal(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.live(terminal_live());
-    ui.click("Hybrid");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
     ui.paste_picture(2, "ctrl-v");
     ui.keys("enter");
     let (keep, call) = hybrid_call(&ui);
@@ -509,14 +574,8 @@ fn hybrid_settings_reopen_only_the_idle_instance_and_keep_the_draft(cx: &mut Tes
     live.sessions.push(AccountId(1));
     let instance = live.interactive.unwrap().instance;
     ui.live(live.clone());
-    ui.click("Hybrid");
-    for name in [
-        "model",
-        "effort",
-        "microphone",
-        "translate",
-        "menus and permissions",
-    ] {
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
+    for name in ["model", "effort", "microphone", "translate"] {
         assert!(ui.cx.debug_bounds(name).is_some(), "{name}");
     }
     ui.keys("a b");
@@ -559,7 +618,7 @@ fn hybrid_suggestions_dictation_and_translation_send_to_the_attached_terminal(
     let live = terminal_live();
     let instance = live.interactive.unwrap().instance;
     ui.live(live);
-    ui.click("Hybrid");
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
     let mut row = thread(ONE);
     row.suggestion = Some(bc_proto::Suggestion {
         turn: TurnId(7),

@@ -509,7 +509,7 @@ impl World {
                     }
                 }
             }
-            Call::Start { ref config, .. } | Call::Configure { ref config, .. }
+            Call::Start { ref config, .. } | Call::StartInteractive { ref config, .. } | Call::Configure { ref config, .. }
                 if !self
                     .accounts
                     .iter()
@@ -569,14 +569,8 @@ impl World {
                 client.follows.remove(&of);
                 Ok(Reply::Done)
             }
-            Call::Start {
-                request,
-                project,
-                config,
-                prompt,
-                was,
-                worktree,
-            } => {
+            Call::Start { request, project, config, prompt, was, worktree }
+            | Call::StartInteractive { request, project, config, prompt, was, worktree } => {
                 if worktree && let Err(error) = changes::cannot_start(&prompt) {
                     return (Err(error), None);
                 }

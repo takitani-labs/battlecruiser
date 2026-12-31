@@ -111,6 +111,8 @@ pub(super) struct Follow {
     #[serde(default)]
     hybrid_prompt: bool,
     #[serde(default)]
+    first: Option<Prompt>,
+    #[serde(default)]
     attached: Option<Attached>,
     #[serde(skip)]
     behind: bool,
@@ -362,7 +364,10 @@ impl Follow {
                 "The transcript is catching up. Try again in a moment.",
             ));
         }
-        if self.keys.submitted != 0 || self.keys.draft && !self.keys.uncertain {
+        if self.first.is_some()
+            || self.keys.submitted != 0
+            || self.keys.draft && !self.keys.uncertain
+        {
             return Err(busy(
                 "The terminal has input that the agent has not saved. Finish the message or wait for it to appear in Split.",
             ));
@@ -491,7 +496,7 @@ pub fn run(
                     };
                     Ok((shell, emulator, VecDeque::new(), false, None))
                 }
-                Begin::Agent(inside, size, instance, start) => {
+                Begin::Agent(inside, size, instance, mut start) => {
                     let problem = |message: String| CallError {
                         code: ErrorCode::Internal,
                         message,
@@ -502,6 +507,7 @@ pub fn run(
                         let _ = hub.send(Input::Head(id, head, true).into()).await;
                     }
                     let fresh = start.resume.is_none();
+                    let first = start.first.take();
                     let (mut launch, journal) =
                         Journal::start(*start, terminals).map_err(problem)?;
                     launch
@@ -525,6 +531,7 @@ pub fn run(
                         keys: InputState::default(),
                         fresh,
                         hybrid_prompt: false,
+                        first,
                         attached: None,
                         behind: false,
                     };
@@ -670,6 +677,7 @@ impl Session {
         let wire = Wire::new(&self.pty, shell)?;
         let mut buf = vec![0; READ];
         let mut poll = Instant::now() + LOOK;
+        let first_deadline = Instant::now() + Duration::from_secs(15);
         while !self.ended {
             if let Some(departure) = self.returning.take() {
                 let (client, restart) = match &departure {
@@ -713,6 +721,38 @@ impl Session {
                         if let Some(follow) = &self.agent {
                             let check = Input::Interactive(id, follow.instance, News::ConfirmClose);
                             let _ = hub.send(check.into()).await;
+                        }
+                    }
+                }
+            }
+            // A spawned CLI can still be in canonical mode and flush early input.
+            if let Some(agent) = &mut self.agent
+                && agent.first.is_some()
+            {
+                let ready = self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
+                let interrupted = self.used || agent.detached || agent.switching;
+                if (ready || interrupted || Instant::now() >= first_deadline)
+                    && let Some(prompt) = agent.first.take()
+                {
+                    let result = if !ready || interrupted {
+                        Err(busy(
+                            "The first message was not sent. Check the agent terminal before trying again.",
+                        ))
+                    } else {
+                        agent.submit(prompt, self.emulator.mode(), &terminals.pictures)
+                    };
+                    match result {
+                        Ok(bytes) => {
+                            self.used = true;
+                            self.input.extend(bytes);
+                        }
+                        Err(why) => {
+                            let fail = Input::Interactive(
+                                id,
+                                agent.instance,
+                                News::FirstFailed(why.message),
+                            );
+                            let _ = hub.send(fail.into()).await;
                         }
                     }
                 }
@@ -921,6 +961,11 @@ impl Session {
                 let Some(agent) = &mut self.agent else {
                     return caller.reply(Err(error(ErrorCode::Denied)));
                 };
+                if agent.first.is_some() {
+                    return caller.reply(Err(busy(
+                        "Wait for the agent to receive the first message.",
+                    )));
+                }
                 match agent.submit(prompt, self.emulator.mode(), pictures) {
                     Ok(bytes) => {
                         self.used = true;
@@ -942,12 +987,13 @@ impl Session {
                 if let Some(agent) = &mut self.agent {
                     agent.keys.typed(&input);
                 }
+                let focus = matches!(input, KeyInput::Focus(_));
                 let bytes = if newline {
                     vec![b'\n']
                 } else {
                     keys::bytes(input, self.emulator.mode())
                 };
-                self.used |= !bytes.is_empty();
+                self.used |= !focus && !bytes.is_empty();
                 self.input.extend(bytes);
                 Reply::Done
             }

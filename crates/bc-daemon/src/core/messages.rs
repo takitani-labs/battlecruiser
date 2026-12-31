@@ -150,6 +150,10 @@ impl Run {
             own_effort,
             worktree,
             opens,
+            first: self
+                .live
+                .interactive
+                .and_then(|_| self.waiting().next().map(|p| p.prompt.clone())),
         };
         if let Some(owner) = self.live.interactive {
             if c.stopping || !available || db::off(&c.db)?.contains(&Feature::Terminal) {

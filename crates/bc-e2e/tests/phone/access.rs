@@ -383,6 +383,17 @@ fn calls() -> Vec<(Call, bool)> {
             true,
         ),
         (
+            Call::StartInteractive {
+                request,
+                project,
+                config: config(account.0),
+                was: was.clone(),
+                prompt: prompt.clone(),
+                worktree: false,
+            },
+            false,
+        ),
+        (
             Call::Start {
                 request,
                 project,

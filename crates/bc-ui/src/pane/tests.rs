@@ -254,6 +254,7 @@ impl<'a> Ui<'a> {
         let mut view = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
             let pane = cx.new(|cx| Pane::new(store.clone(), window, cx));
+            pane.update(cx, |p, _| p.default_view = AgentView::Native);
             view = Some(pane.clone());
             let shell = cx.new(|_| TestShell(pane, draws.clone()));
             Root::new(shell, window, cx).bordered(false)

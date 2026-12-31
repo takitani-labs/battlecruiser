@@ -1,27 +1,66 @@
 use super::*;
 use crate::panel::{View as _, terminal::Terminal};
 use crate::theme::Themed as _;
-use crate::widgets::{Spinner, Type as _, pill};
+use crate::widgets::{Look, Spinner, Type as _, action, icon, unless_covered};
 use bc_proto::{Feature, Interactive, Reply};
 use gpui::{
-    Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    div, prelude::FluentBuilder as _, px,
+    Div, InteractiveElement as _, ParentElement as _, Stateful, StatefulInteractiveElement as _,
+    Styled as _, div, prelude::FluentBuilder as _, px,
 };
+use gpui_component::tooltip::Tooltip;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum AgentView {
-    #[default]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AgentView {
+    Native,
     Terminal,
     Split,
+    #[default]
+    #[serde(other)]
     Hybrid,
 }
 
+impl AgentView {
+    pub const ALL: [Self; 4] = [Self::Hybrid, Self::Terminal, Self::Split, Self::Native];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Native => "Native",
+            Self::Terminal => "Terminal",
+            Self::Split => "Split",
+            Self::Hybrid => "Hybrid",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Hybrid => "Write in the formatted conversation. The agent runs in a terminal.",
+            Self::Terminal => "Use the agent's interactive terminal.",
+            Self::Split => "See the terminal and formatted conversation side by side.",
+            Self::Native => "Use the agent's structured interface without a terminal.",
+        }
+    }
+}
+
 impl Pane {
-    pub(super) fn hybrid(&self, cx: &App) -> bool {
-        self.owner(cx).is_some_and(|owner| !owner.detached)
-            && self
+    pub(super) fn agent_view(&self, cx: &App) -> AgentView {
+        match self.owner(cx) {
+            None => AgentView::Native,
+            Some(owner) => match self
                 .current()
-                .is_some_and(|local| local.view == AgentView::Hybrid)
+                .and_then(|l| l.view)
+                .unwrap_or(self.default_view)
+            {
+                AgentView::Native => AgentView::Terminal,
+                AgentView::Hybrid if owner.detached => AgentView::Terminal,
+                view => view,
+            },
+        }
+    }
+
+    pub(super) fn hybrid(&self, cx: &App) -> bool {
+        self.agent_view(cx) == AgentView::Hybrid
     }
 
     pub(super) fn owner(&self, cx: &App) -> Option<Interactive> {
@@ -74,8 +113,10 @@ impl Pane {
                 if matches!(local.draft.hold, Some(message::Hold::Native(_))) {
                     local.draft.hold = None;
                 }
-                if local.view == AgentView::Hybrid && owner.detached {
-                    local.view = AgentView::Terminal;
+                let view = local.view.get_or_insert(self.default_view);
+                if *view == AgentView::Hybrid && owner.detached {
+                    *view = AgentView::Terminal;
+                    cx.emit(PaneEvent::AgentView);
                     if let Some(terminal) = &self.terminal
                         && self.field.focus_handle(cx).is_focused(window)
                     {
@@ -107,6 +148,7 @@ impl Pane {
             local.returning = None;
             local.terminal_error = None;
         }
+        cx.emit(PaneEvent::AgentView);
         if let Some(old) = self.terminal.take() {
             let focused = old.focus_handle(cx).is_focused(window);
             old.update(cx, |t, cx| t.shown(false, window, cx));
@@ -144,7 +186,8 @@ impl Pane {
             && !self.hybrid(cx)
             && let Some(place) = self.place()
         {
-            self.local.entry(place).or_default().view = AgentView::Split;
+            self.local.entry(place).or_default().view = Some(AgentView::Split);
+            cx.emit(PaneEvent::AgentView);
             cx.notify();
         }
     }
@@ -268,14 +311,24 @@ impl Pane {
         });
     }
 
-    pub(super) fn choose_view(
+    pub(crate) fn choose_view(
         &mut self,
         view: AgentView,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.store.read(cx).foreground || !self.offers_terminal(cx) {
+        if !self.store.read(cx).foreground
+            || !self.offers_terminal(cx)
+            || self.switching().is_some()
+            || self.agent_view(cx) == view
+            || self
+                .owner(cx)
+                .is_some_and(|owner| !owner.ready || owner.detached && view == AgentView::Hybrid)
+        {
             return;
+        }
+        if view == AgentView::Native {
+            return self.return_to_native(window, cx);
         }
         let Some(place) = self.place() else { return };
         if self.owner(cx).is_some() {
@@ -283,7 +336,8 @@ impl Pane {
             if local.configuring || local.returning.is_some() {
                 return;
             }
-            local.view = view;
+            local.view = Some(view);
+            cx.emit(PaneEvent::AgentView);
             self.menu = None;
             local.terminal_error = None;
             if view != AgentView::Hybrid {
@@ -312,7 +366,7 @@ impl Pane {
         if local.opening_terminal || local.draft.locked() || local.configuring {
             return;
         }
-        local.view = view;
+        local.view = Some(view);
         local.opening_terminal = true;
         local.draft.error = None;
         self.menu = None;
@@ -332,7 +386,7 @@ impl Pane {
             local.opening_terminal = false;
             match reply {
                 Ok(Reply::Thread(id)) if matches!(place, Place::NewIn(_)) => {
-                    this.local.entry(Place::Thread(id)).or_default().view = view;
+                    this.local.entry(Place::Thread(id)).or_default().view = Some(view);
                     if this.place() == Some(place) {
                         this.show(Some(Showing::Thread(id)), window, cx);
                         this.focus_composer(window, cx);
@@ -347,66 +401,98 @@ impl Pane {
         });
     }
 
-    pub(super) fn views(&self, cx: &Context<Self>) -> Option<Div> {
+    fn switching(&self) -> Option<&'static str> {
+        let local = self.current()?;
+        if local.returning.is_some() {
+            Some("Returning to Native…")
+        } else if local.opening_terminal {
+            Some("Opening terminal…")
+        } else if self.terminal.is_some() && local.configuring {
+            Some("Reopening terminal…")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn transition(&self, cx: &App) -> Option<Div> {
+        let label = self.switching().or_else(|| {
+            self.owner(cx)
+                .filter(|o| !o.ready)
+                .map(|_| "Opening terminal…")
+        })?;
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .t12()
+                .text_color(cx.palette().text_2)
+                .when(*self.store.read(cx).link() == Link::Online, |d| {
+                    d.child(Spinner)
+                })
+                .child(label),
+        )
+    }
+
+    pub(crate) fn agent_button(
+        &self,
+        pane: gpui::WeakEntity<Self>,
+        cx: &App,
+    ) -> Option<Stateful<Div>> {
         if !self.offers_terminal(cx) {
             return None;
         }
-        let owner = self.owner(cx);
-        let local = self.current()?;
-        let view = local.view;
-        let opening = owner.is_some_and(|o| !o.ready) || local.opening_terminal;
-        let returning = local.returning.is_some();
-        let restarting = owner.is_some() && local.configuring;
+        let current = self.agent_view(cx);
+        let in_terminal = matches!(current, AgentView::Terminal | AgentView::Split);
+        let detached = self.owner(cx).is_some_and(|o| o.detached);
+        let (path, label, next) = match (current, detached) {
+            (AgentView::Terminal, true) => (
+                "bc/prompts.svg",
+                "Show saved conversation",
+                AgentView::Split,
+            ),
+            (AgentView::Terminal | AgentView::Split, false) => {
+                ("bc/prompts.svg", "Back to Hybrid", AgentView::Hybrid)
+            }
+            _ => (
+                "bc/agent-terminal.svg",
+                "Show agent terminal",
+                AgentView::Terminal,
+            ),
+        };
         let p = cx.palette();
-        let mut row = div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .items_center()
+        let button = action("agent-view", Look::Ghost, cx)
+            .debug_selector(|| "agent view".into())
+            .w(px(30.))
+            .px_0()
             .justify_center()
-            .gap(px(4.))
-            .py(px(5.))
-            .t12()
-            .text_color(p.text_2);
-        for (name, choice) in [
-            ("Native", None),
-            ("Terminal", Some(AgentView::Terminal)),
-            ("Split", Some(AgentView::Split)),
-            ("Hybrid", Some(AgentView::Hybrid)),
-        ] {
-            let active = choice == owner.map(|_| view);
-            let detached = choice == Some(AgentView::Hybrid) && owner.is_some_and(|o| o.detached);
-            let button = pill(name, active, cx)
-                .debug_selector(move || name.into())
-                .when(active, |d| d.bg(p.primary).text_color(p.on_primary))
-                .child(name)
-                .when(
-                    !opening && !returning && !restarting && !active && !detached,
-                    |d| {
-                        d.on_click(cx.listener(move |this, _, window, cx| match choice {
-                            Some(view) => this.choose_view(view, window, cx),
-                            None => this.return_to_native(window, cx),
-                        }))
-                    },
-                );
-            row = row.child(crate::features::menu(button, Feature::Terminal));
-        }
-        let waiting = opening || returning || restarting;
-        let working = self.hybrid(cx) && self.agent_working(cx);
-        Some(row.when(waiting || working, |d| {
-            d.when(
-                waiting && *self.store.read(cx).link() == Link::Online,
-                |d| d.child(Spinner),
-            )
-            .child(if returning {
-                "Returning to Native…"
-            } else if restarting {
-                "Reopening terminal…"
-            } else if opening {
-                "Opening terminal…"
-            } else {
-                "Working"
-            })
-        }))
+            .when(in_terminal, |d| d.bg(p.selected))
+            .child(icon(path, 16., if in_terminal { p.text } else { p.text_2 }))
+            .tooltip(unless_covered(move |w, cx| {
+                Tooltip::new(format!("{label} · Right-click for more views")).build(w, cx)
+            }))
+            .on_click(move |_, window, cx| {
+                let _ = pane.update(cx, |this, cx| {
+                    this.choose_view(next, window, cx);
+                });
+            });
+        Some(crate::features::menu_below(
+            button,
+            Feature::Terminal,
+            move |mut menu, _| {
+                for view in AgentView::ALL {
+                    menu = menu.menu_with_disabled(
+                        view.name(),
+                        view == current || detached && view == AgentView::Hybrid,
+                        Box::new(crate::keys::SetAgentView(view)),
+                    );
+                }
+                menu.separator()
+                    .menu("Default agent view…", Box::new(crate::keys::ShowLayout))
+                    .separator()
+            },
+        ))
     }
 }

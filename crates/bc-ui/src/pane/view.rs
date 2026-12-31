@@ -10,8 +10,8 @@ use crate::keys::{self, context};
 use crate::names::logo;
 use crate::theme::{CARD, CONTROL, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _, column};
 use crate::widgets::{
-    Focusable as _, Look, Type as _, action, avatar, button, chip, field as frame, fitted, icon,
-    input, popover,
+    Focusable as _, Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input,
+    popover,
 };
 use bc_proto::{Account, Call, Config, Mode, Place, ProjectId};
 use gpui::{
@@ -332,22 +332,11 @@ impl Pane {
                     .flex_none()
                     .gap(px(8.))
                     .ml_auto()
-                    .when(hybrid, |d| {
-                        d.child(
-                            action("hybrid-terminal", Look::Ghost, cx)
-                                .debug_selector(|| "menus and permissions".into())
-                                .w(px(28.))
-                                .px_0()
-                                .justify_center()
-                                .child(icon("icons/square-terminal.svg", 16., p.text_2))
-                                .tooltip(crate::widgets::unless_covered(|w, cx| {
-                                    Tooltip::new("Open Terminal for menus and permissions")
-                                        .build(w, cx)
-                                }))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.choose_view(AgentView::Terminal, window, cx);
-                                })),
-                        )
+                    .when(matches!(self.showing, Some(Showing::New(_))), |d| {
+                        d.children(self.agent_button(cx.weak_entity(), cx))
+                    })
+                    .when(hybrid && self.agent_working(cx), |d| {
+                        d.items_center().child(crate::widgets::Spinner)
                     })
                     .children(self.translator(cx))
                     .children(self.microphone(cx))
@@ -549,7 +538,7 @@ impl Render for Pane {
                     .flex_col()
                     .child(div().flex_1().min_h(px(16.)))
                     .child(self.new_thread(id, cx))
-                    .children(self.views(cx))
+                    .children(self.transition(cx))
                     .child(self.deck(window, cx))
                     .child(
                         div()
@@ -567,11 +556,9 @@ impl Render for Pane {
                 let transcript = AnyView::from(self.transcript.clone())
                     .cached(StyleRefinement::default().size_full());
                 let rail = self.transcript.read(cx).rail_overlay();
-                let pane = pane.children(self.views(cx));
+                let pane = pane.children(self.transition(cx));
                 if let Some(owner) = self.owner(cx) {
-                    let split = self
-                        .current()
-                        .is_some_and(|local| local.view == AgentView::Split);
+                    let split = self.agent_view(cx) == AgentView::Split;
                     let why = self
                         .current()
                         .and_then(|l| l.terminal_error.as_ref())

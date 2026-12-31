@@ -11,6 +11,7 @@ use super::translation::TranslationSettings;
 use super::view::TabSwitch;
 use super::*;
 use crate::features::{About, about};
+use crate::pane::AgentView;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::CallFailed;
 use crate::theme::{self, CARD, CONTROL, Fonts, GUTTER, Messages, Scheme, Width};
@@ -535,6 +536,35 @@ impl Settings {
         cx.notify();
     }
 
+    fn agent_views(&self, now: AgentView, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let choices = AgentView::ALL.map(|view| {
+            let name = view.name();
+            button(name, name, Look::Secondary, cx)
+                .debug_selector(|| format!("default {name} {}", view == now))
+                .when(view == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    let _ = s.shell.update(cx, |shell, cx| {
+                        shell.threads.update(cx, |list, _| {
+                            Arc::make_mut(&mut list.layout).agent_view = view;
+                        });
+                        shell.pane.update(cx, |pane, cx| {
+                            pane.default_view = view;
+                            cx.notify();
+                        });
+                        shell.save_view_now(w, cx);
+                    });
+                    cx.notify();
+                }))
+        });
+        Self::option(
+            "Default agent view",
+            format!("For new threads. {}", now.description()),
+            div().children(choices),
+            cx,
+        )
+    }
+
     fn choose_width(&mut self, width: Width, window: &mut Window, cx: &mut Context<Self>) {
         let _ = self.shell.update(cx, |s, cx| {
             s.threads.update(cx, |list, _| {
@@ -998,6 +1028,12 @@ impl Render for Settings {
                     .when(!choosing, |d| {
                         d.child(
                             div()
+                                .when(self.store.read(cx).has(Feature::Terminal), |d| {
+                                    d.child(self.agent_views(
+                                        layout.map(|l| l.agent_view).unwrap_or_default(),
+                                        cx,
+                                    ))
+                                })
                                 .children(self.font_rows(cx))
                                 .child(self.widths(width, cx))
                                 .child(self.messages(cx))

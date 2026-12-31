@@ -48,7 +48,11 @@ impl Core {
             request,
             (from.project, cwd),
             config,
-            Some((Prompt::default(), prompt)),
+            Some(calls::First {
+                was: Prompt::default(),
+                prompt,
+                interactive: false,
+            }),
             (worktree.as_ref(), Some(by)),
         )?;
         self.record_delegated(by, id)?;

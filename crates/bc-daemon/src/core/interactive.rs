@@ -11,6 +11,7 @@ pub struct Claim {
 pub enum News {
     Switched(Option<Claim>),
     Ready,
+    FirstFailed(String),
     Reconnected(String),
     CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
     Restart(Token, Box<Config>),
@@ -25,10 +26,11 @@ pub enum News {
 
 const PLACEHOLDER: &str = "Terminal";
 
-pub(super) fn title(message: &Option<(Prompt, Prompt)>) -> String {
-    message
-        .as_ref()
-        .map_or_else(|| PLACEHOLDER.into(), |(_, prompt)| calls::title(prompt))
+pub(super) fn title(message: &Option<calls::First>) -> String {
+    message.as_ref().map_or_else(
+        || PLACEHOLDER.into(),
+        |message| calls::title(&message.prompt),
+    )
 }
 
 pub(crate) fn busy(message: &str) -> CallError {
@@ -110,6 +112,14 @@ impl Core {
                         })?;
                     }
                     r.switched = claim;
+                }
+                News::FirstFailed(text) => {
+                    let request = r.waiting().next().map(|p| p.request);
+                    if let Some(request) = request {
+                        r.resolve(c, request, false)?;
+                        r.end_unbegun(c)?;
+                        r.insert(c, Content::Notice(Notice::Said {warning: true, text}), None)?;
+                    }
                 }
                 News::Ready => {
                     if let Some(owner) = &mut r.live.interactive { owner.ready = true; }
@@ -308,12 +318,39 @@ impl Run {
             parent: None,
             ..
         } = &event
-            && matches!(self.row.title.as_str(), PLACEHOLDER | "Claude Code")
-            && self.last.is_none()
-            && !prompt.is_blank()
-            && db::title_flags(&c.db, self.row.id)? == (false, 0)
         {
-            self.row.title = calls::title(prompt);
+            if matches!(self.row.title.as_str(), PLACEHOLDER | "Claude Code")
+                && self.last.is_none()
+                && !prompt.is_blank()
+                && db::title_flags(&c.db, self.row.id)? == (false, 0)
+            {
+                self.row.title = calls::title(prompt);
+            }
+            let first = self
+                .waiting()
+                .find(|p| {
+                    p.prompt.text.trim() == prompt.text.trim()
+                        && p.prompt.pictures == prompt.pictures
+                })
+                .map(|p| p.request);
+            if let Some(request) = first {
+                return self.resolve(c, request, true);
+            }
+        }
+        // A CLI may rewrite the prompt or handle a slash command without echoing it.
+        // Never deliver an unmatched first message again when the next turn starts.
+        if matches!(event, Event::TurnEnded(_)) {
+            let pending = self
+                .live
+                .pending
+                .iter_mut()
+                .find(|p| p.state == PendingState::Waiting);
+            if let Some(p) = pending {
+                p.state = PendingState::Unsure;
+                c.db.prepare_cached("UPDATE pending SET state=? WHERE request=?")?
+                    .execute(params![db::json(&p.state)?, p.request.as_bytes()])?;
+                self.changed();
+            }
         }
         // Never forward protocol controls, approvals or prompts to a terminal.
         match event {
@@ -379,6 +416,15 @@ impl Run {
 
     pub(super) fn reserve(&mut self, c: &mut Core) -> Sql<()> {
         self.release(c, Outcome::Stopped, false)?;
+        self.claim_terminal();
+        // A retiring process still owns the file. Only its exit may start the PTY.
+        if self.process == Process::None {
+            self.start(c)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn claim_terminal(&mut self) {
         self.live.interactive = Some(Interactive {
             instance: RequestId::new_v4(),
             ready: false,
@@ -386,11 +432,6 @@ impl Run {
             recorded: false,
         });
         self.changed();
-        // A retiring process still owns the file. Only its exit may start the PTY.
-        if self.process == Process::None {
-            self.start(c)?;
-        }
-        Ok(())
     }
 
     pub(super) fn terminal_ended(&mut self, c: &mut Core, why: Option<String>) -> Sql<()> {

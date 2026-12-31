@@ -44,6 +44,17 @@ fn executable(home: &Home, path: &str, text: &str) {
 }
 
 fn setup(script: &str, worktree: bool) -> (Home, Window) {
+    let (home, mut w, project) = prepared(script, worktree);
+    let call = Call::Interact {
+        place: Place::NewIn(project),
+        config: config(1),
+        worktree,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    (home, w)
+}
+
+fn prepared(script: &str, worktree: bool) -> (Home, Window, ProjectId) {
     let mut home = accounts("", "");
     fs::create_dir_all(home.path(".local/bin")).unwrap();
     executable(
@@ -62,13 +73,7 @@ fn setup(script: &str, worktree: bool) -> (Home, Window) {
         .env("CLAUDE_CONFIG_DIR", home.path("wrong"));
     let mut w = home.spawn(cmd);
     let project = w.project(&home);
-    let call = Call::Interact {
-        place: Place::NewIn(project),
-        config: config(1),
-        worktree,
-    };
-    assert_eq!(w.call(call), Reply::Thread(T));
-    (home, w)
+    (home, w, project)
 }
 
 fn interact(place: Place) -> Call {
@@ -694,6 +699,56 @@ fn closing_an_active_terminal_waits_for_confirmation_and_keeps_saved_messages() 
     assert_eq!(users(&t), ["first"]);
     assert!(t.live.interactive.is_none());
     assert!(t.page.turns[0].end.is_some());
+    home.stop(true);
+}
+
+#[test]
+fn hybrid_waits_for_the_cli_to_enable_paste_before_sending_the_first_message() {
+    let script = r#"#!/bin/sh
+set -eu
+test -t 0 && test -t 1
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+printf 'opening'
+sleep 0.15
+stty raw -echo
+printf '\033[?2004hready'
+head -c16 > "$HOME/typed"
+cat >> "$dir/$2.jsonl" <<'END'
+{"type":"user","message":{"content":"a\nb"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"saved reply"}],"stop_reason":"end_turn"}}
+{"type":"system","subtype":"turn_duration"}
+END
+exec sleep 60
+"#;
+    let (mut home, mut w, project) = prepared(script, true);
+    let call = Call::StartInteractive {
+        project,
+        request: RequestId::new_v4(),
+        config: config(1),
+        was: Prompt::default(),
+        prompt: "a\nb".into(),
+        worktree: true,
+    };
+    assert_eq!(w.call(call.clone()), Reply::Thread(T));
+    assert_eq!(w.call(call), Reply::Thread(T));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!(home.read("typed"), "\x1b[200~a\nb\x1b[201~\r");
+    assert_eq!(users(&t), ["a\nb"]);
+    assert!(t.live.pending.is_empty());
+    assert!(t.live.interactive.is_some_and(|o| o.ready && o.recorded));
+    assert_eq!(shell(&mut w).threads.len(), 1);
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: T,
+            stop: false
+        }),
+        Reply::Done
+    );
     home.stop(true);
 }
 

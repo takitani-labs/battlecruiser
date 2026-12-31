@@ -57,6 +57,82 @@ pub(super) fn menu(cx: &mut VisualTestContext, name: &'static str, choose: &str)
 }
 
 #[gpui::test]
+fn an_existing_terminal_opens_in_hybrid_and_the_header_toggles_the_same_cli(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = setup(cx, snapshot(1));
+    let mut t = long(ThreadId(1));
+    t.live.interactive = Some(bc_proto::Interactive {
+        instance: bc_proto::RequestId::new_v4(),
+        ready: true,
+        detached: false,
+        recorded: true,
+    });
+    app.opened(ThreadId(1), t, cx);
+    refresh(cx);
+    bounds(cx, "field");
+    for label in ["Native", "Split", "Terminal", "Hybrid", "screen"] {
+        assert!(cx.debug_bounds(label).is_none(), "{label}");
+    }
+    click_on(cx, "agent view");
+    bounds(cx, "screen");
+    assert!(cx.debug_bounds("field").is_none());
+    click_on(cx, "agent view");
+    bounds(cx, "field");
+    assert!(cx.debug_bounds("screen").is_none());
+    let mut shown = 0;
+    while !app.sent.is_empty() {
+        match next_call(&app.sent).1 {
+            Call::AgentTerminal {
+                call: bc_proto::terminal::Call::Show(_),
+                ..
+            } => shown += 1,
+            Call::Interact { .. } | Call::ReturnToNative { .. } => {
+                panic!("started or stopped the CLI")
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(shown, 1);
+}
+
+#[gpui::test]
+fn default_view_survives_reload_and_leaves_open_threads_alone(cx: &mut TestAppContext) {
+    use crate::pane::AgentView;
+    use crate::shell::view::View;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    std::fs::write(&path, r#"{"thread":1,"layout":{"tabs":true}}"#).unwrap();
+    let load = |app: &Fixture, cx: &mut VisualTestContext| {
+        cx.update(|w, cx| {
+            app.shell
+                .update(cx, |s, cx| s.go_on(View::read(&path), path.clone(), w, cx))
+        });
+        cx.run_until_parked();
+        app.shell
+            .read_with(cx, |s, cx| s.pane.read(cx).default_view)
+    };
+    {
+        let (app, cx) = setup(cx, snapshot(1));
+        assert_eq!(load(&app, cx), AgentView::Hybrid);
+        key(cx, LAYOUT);
+        bounds(cx, "default Hybrid true");
+        click_on(cx, "default Split false");
+        bounds(cx, "default Split true");
+        key(cx, "escape");
+        assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(1))));
+        while !app.sent.is_empty() {
+            assert!(!matches!(
+                next_call(&app.sent).1,
+                Call::Interact { .. } | Call::StartInteractive { .. }
+            ));
+        }
+    }
+    let (next, cx) = setup(cx, snapshot(1));
+    assert_eq!(load(&next, cx), AgentView::Split);
+}
+
+#[gpui::test]
 fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(4));
     let flat = [t(1), t(2), t(3), t(4)];
