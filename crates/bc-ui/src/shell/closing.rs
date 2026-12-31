@@ -92,13 +92,81 @@ impl Shell {
         {
             self.dismiss(window, cx);
         }
+        self.leave_tucked(id, next, window, cx);
+    }
+
+    fn leave_tucked(
+        &mut self,
+        id: ThreadId,
+        next: Option<ThreadId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.pane.read(cx).showing() != Some(Showing::Thread(id)) {
             return;
         }
         let store = self.store.read(cx);
-        let next = next.filter(|id| store.thread(*id).is_some_and(|t| t.closed.is_none()));
+        let next = next.filter(|id| store.thread(*id).is_some_and(|t| t.is_open()));
         let project = store.thread(id).map(|t| Showing::New(t.project));
         self.show(next.map(Showing::Thread).or(project), true, window, cx);
+    }
+
+    /// `None` is the open one, and pressing it again while viewing a snoozed thread wakes it.
+    pub(super) fn snooze(
+        &mut self,
+        id: Option<ThreadId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if keys::held(cx) {
+            return;
+        }
+        let showing = match self.pane.read(cx).showing() {
+            Some(Showing::Thread(id)) => Some(id),
+            _ => None,
+        };
+        let Some(thread) = id.or(showing).and_then(|id| self.store.read(cx).thread(id)) else {
+            return;
+        };
+        if thread.closed.is_some() {
+            return;
+        }
+        let target = thread.id;
+        if thread.snoozed.is_some() {
+            if id.is_none() {
+                self.unsnooze(target, window, cx);
+            }
+            return;
+        }
+        let call = Call::SnoozeThread { thread: target };
+        let answer = self.store.update(cx, |store, _| store.call(call));
+        let next = self.threads.read(cx).beside(target, cx);
+        let asked = cx.spawn_in(window, async move |this, cx| {
+            if answer.await.is_ok() {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.leave_tucked(target, next, window, cx)
+                });
+            }
+        });
+        asked.detach();
+    }
+
+    pub(super) fn unsnooze(
+        &mut self,
+        thread: ThreadId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let call = Call::UnsnoozeThread { thread };
+        let answer = self.store.update(cx, |store, _| store.call(call));
+        let asked = cx.spawn_in(window, async move |this, cx| {
+            if answer.await.is_ok() {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.open_row(Some(thread), window, cx)
+                });
+            }
+        });
+        asked.detach();
     }
 
     pub(super) fn reopen(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {

@@ -64,11 +64,19 @@ export function reopen(before, fresh) {
 }
 
 const needsYou = ({ state }) => state === "approval" || state === "question";
+const bucket = ({ closed, snoozed }) => (closed ? 2 : snoozed ? 1 : 0);
+const tucked = ({ closed, snoozed }) => (closed ? closed : snoozed ? snoozed : 0);
 
-/** What needs the person first, then the latest to come back, and at the end those that were closed. */
+/** Open threads first (what needs the person first, then latest to come back), then snoozed, then closed. */
 export const order = (threads) =>
-	[...threads].sort((a, b) =>
-		!!a.closed - !!b.closed || b.closed - a.closed || needsYou(b) - needsYou(a) || b.returned - a.returned || b.id - a.id);
+	[...threads].sort(
+		(a, b) =>
+			bucket(a) - bucket(b) ||
+			tucked(b) - tucked(a) ||
+			needsYou(b) - needsYou(a) ||
+			b.returned - a.returned ||
+			b.id - a.id,
+	);
 
 /** What to compare when somebody types some of a name: case and accents do not matter. */
 export const fold = (text) =>
@@ -82,12 +90,15 @@ export const fold = (text) =>
 export const matches = (query, text) => query.split(/\s+/).every((word) => text.includes(word));
 
 /** What stands at the end of a thread in the list. `mark` is the sign and the colour of `word`. */
-export function label({ state, unseen, since, returned, closed }, now) {
+export function label({ state, unseen, since, returned, closed, snoozed }, now) {
 	if (closed) return { word: "", time: `Closed ${age(now - closed)}` };
 	const what = kind(state);
 	const bold = unseen && ["failed", "background", "idle"].includes(what);
 	const say = (word, mark, time = age(now - (what === "idle" ? returned : since))) => ({ word, mark, time, bold });
-	if (what === "idle") return unseen ? say("Done", "done") : say("");
+	if (what === "idle") {
+		if (unseen) return say("Done", "done");
+		return say("", undefined, snoozed ? `Snoozed ${age(now - snoozed)}` : undefined);
+	}
 	if (what !== "limited") return say(what[0].toUpperCase() + what.slice(1), what);
 	const { until } = state.limited;
 	if (until !== null && until <= now) return say("", "", "Limit over");

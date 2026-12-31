@@ -12,6 +12,8 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
         | Call::Rename { thread, .. }
         | Call::CloseThread { thread, .. }
         | Call::ReopenThread { thread }
+        | Call::SnoozeThread { thread }
+        | Call::UnsnoozeThread { thread }
         | Call::Seen { thread, .. }
         | Call::RemoveWorktree { thread } => Some(*thread),
         _ => None,
@@ -176,6 +178,12 @@ impl Core {
                         _ => r.close(c)?,
                     },
                     Call::ReopenThread { .. } => r.row.closed = None,
+                    Call::SnoozeThread { .. } => {
+                        if r.row.closed.is_none() {
+                            r.snooze(c)?;
+                        }
+                    }
+                    Call::UnsnoozeThread { .. } => r.row.snoozed = None,
                     Call::Seen { turn, .. } if r.last.is_some_and(|(t, _)| t == turn) => {
                         r.row.unseen = false;
                         if c.is_phone(token.0) && r.turn.is_none() {

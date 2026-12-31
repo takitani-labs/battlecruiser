@@ -149,6 +149,25 @@ impl Shell {
                             ),
                     )
             })
+            .when(
+                thread.is_some_and(|t| t.closed.is_none() && t.snoozed.is_some()),
+                |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .t12()
+                            .text_color(p.text_3)
+                            .child("Snoozed"),
+                    )
+                    .child(
+                        button("unsnooze", "Unsnooze", Look::Secondary, cx)
+                            .debug_selector(|| "unsnooze".into())
+                            .on_click(
+                                cx.listener(move |s, _, window, cx| s.unsnooze(id, window, cx)),
+                            ),
+                    )
+                },
+            )
             .when(!buttons.is_empty(), |d| {
                 // The last one stands over the button that closes the panel.
                 let buttons = div().flex_none().flex().gap(px(4.)).children(buttons);

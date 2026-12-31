@@ -194,6 +194,7 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
         worktree: None,
         elsewhere: None,
         closed: None,
+        snoozed: None,
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,

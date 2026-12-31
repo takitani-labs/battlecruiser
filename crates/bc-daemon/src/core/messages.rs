@@ -41,6 +41,7 @@ impl Run {
         self.clear_suggestion(c);
         self.row.returned = c.now;
         self.row.closed = None;
+        self.row.snoozed = None;
         self.live.pending.push(Pending {
             request,
             prompt: prompt.clone(),

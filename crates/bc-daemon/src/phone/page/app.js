@@ -237,8 +237,9 @@ function drawList(now) {
 	const query = fold($.filter.value.trim());
 	const account = names(shell.accounts);
 	const threads = order(shell.threads.values());
-	const wanted = query ? threads : threads.filter(({ closed }) => !closed);
-	const closed = threads.length - wanted.length;
+	const wanted = query ? threads : threads.filter(({ closed, snoozed }) => !closed && !snoozed);
+	const closed = query ? 0 : threads.filter((t) => t.closed).length;
+	const snoozed = query ? 0 : threads.filter((t) => !t.closed && t.snoozed).length;
 	const all = wanted
 		.map((thread) => ({ thread, title: thread.title, project: project(thread.project), account: account(thread.config.account) }))
 		.filter(({ title, project, account }) => !query || matches(query, fold(`${title} ${project} ${account}`)));
@@ -246,7 +247,8 @@ function drawList(now) {
 	fill($.threads, some, ({ key, title, project, account, word, mark, time, bold }) =>
 		h(`button.thread${bold ? ".bold" : word ? "" : ".quiet"}`, { onclick: () => go(key) }, h("small.project", project), h("small", word && h(`span.mark.${mark}`, word), time), h("span.title", title), h("small", account)));
 	const left = all.length - some.length;
-	const rest = [left && `${count(left)} more`, closed && `${count(closed)} closed, which the filter finds`].filter(Boolean).join(", ");
+	const hidden = [snoozed && `${count(snoozed)} snoozed`, closed && `${count(closed)} closed`].filter(Boolean).join(", ");
+	const rest = [left && `${count(left)} more`, hidden && `${hidden}, which the filter finds`].filter(Boolean).join(", ");
 	$.rest.textContent = rest || (all.length || !connected ? "" : query ? "No thread matches." : "There is no thread yet.");
 }
 $.threads.parentNode.onscroll = ({ target }) => {
@@ -265,7 +267,7 @@ function drawThread(now) {
 	const account = thread?.config.account;
 	const goes = all && status(all, agent(account), now);
 	$.title.textContent = thread?.title;
-	$.about.textContent = [thread?.closed && "Closed", project(thread?.project), names(shell.accounts)(account), (thread?.elsewhere ?? thread?.worktree)?.branch].filter(Boolean).join(", ");
+	$.about.textContent = [thread?.closed ? "Closed" : thread?.snoozed ? "Snoozed" : null, project(thread?.project), names(shell.accounts)(account), (thread?.elsewhere ?? thread?.worktree)?.branch].filter(Boolean).join(", ");
 	steady(() => {
 		$.older.textContent = trouble || (all && !all.page.more ? "" : "Loading");
 		if (all) drawRows(all, now);

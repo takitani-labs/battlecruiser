@@ -40,6 +40,7 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Previous tab or visible thread", &PreviousThread);
     check("Go to the next thread that needs you", &NextNeedsYou);
     check("Rename thread", &RenameThread(None));
+    check("Snooze thread", &SnoozeThread(None));
     check("Close thread", &CloseThread(None));
     check("Find words", &Find);
     check("Next match", &Down);

@@ -432,7 +432,7 @@ impl Core {
     }
 
     pub(super) fn on_publish(&mut self, run: &Run, before: &Thread, ended: bool) -> Sql<()> {
-        if self.push_disabled() || run.row.closed.is_some() {
+        if self.push_disabled() || run.row.closed.is_some() || run.row.snoozed.is_some() {
             return Ok(());
         }
         let needs = run.row.needs_you() && !before.needs_you();
@@ -485,7 +485,7 @@ impl Core {
                     None => continue,
                 },
             };
-            if row.closed.is_some() {
+            if row.closed.is_some() || row.snoozed.is_some() {
                 continue;
             }
             if !row.needs_you() {

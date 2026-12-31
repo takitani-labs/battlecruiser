@@ -76,6 +76,8 @@ impl Core {
             | Call::Rename { .. }
             | Call::CloseThread { .. }
             | Call::ReopenThread { .. }
+            | Call::SnoozeThread { .. }
+            | Call::UnsnoozeThread { .. }
             | Call::RemoveWorktree { .. }
             | Call::Commands { .. }
             | Call::InRepository { .. }

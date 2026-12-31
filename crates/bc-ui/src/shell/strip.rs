@@ -56,18 +56,22 @@ impl Shell {
         let store = self.store.read(cx);
         let thread = store.thread(id)?;
         let p = cx.palette();
+        let closed = thread.closed.is_some();
+        let snoozed = !closed && thread.snoozed.is_some();
         let sign = threads::state(thread, now())
             .map(|m| mark(m, cx))
             .or_else(|| {
+                if snoozed {
+                    return Some(icon("bc/snooze.svg", 14., p.text_3).into_any_element());
+                }
                 let logo = logo(store.account(thread.config.account)?)?;
-                let ink = if thread.closed.is_some() {
+                let ink = if closed {
                     p.text_3
                 } else {
                     p.agent(logo).unwrap_or(p.text_2)
                 };
                 Some(icon(logo, 14., ink).into_any_element())
             });
-        let closed = thread.closed.is_some();
         Some(
             tab(id.0, selected, store.tint(thread.project), cx)
                 .debug_selector(|| format!("thread tab {}", id.0))
@@ -79,7 +83,7 @@ impl Shell {
                         .cut()
                         .when(selected && !closed, |d| d.mr(px(20.)))
                         .when(threads::unread(thread), |d| d.bold())
-                        .when(closed, |d| d.text_color(p.text_3).italic())
+                        .when(closed || snoozed, |d| d.text_color(p.text_3).italic())
                         .child(thread.title.clone()),
                 )
                 .when(!closed, |d| {

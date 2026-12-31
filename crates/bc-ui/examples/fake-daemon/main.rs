@@ -4,7 +4,7 @@
 //! BATTLECRUISER_HOME=/some/empty/dir cargo run -p bc-ui --example fake-daemon -- [--threads N] [--rows N]
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
-//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--tabs N] [--tabs-take SECONDS]
+//!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--snoozed N] [--tabs N] [--tabs-take SECONDS]
 //!     [--mute] [--newer N]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
@@ -198,13 +198,16 @@ fn main() -> std::io::Result<()> {
     }
     let mut oldest: Vec<_> = world.threads.values_mut().collect();
     oldest.sort_by_key(|t| (t.state != State::Idle, t.returned));
-    for (n, thread) in oldest
-        .into_iter()
-        .take(number("--closed").unwrap_or(0))
-        .enumerate()
-    {
+    let closed_count = number("--closed").unwrap_or(0);
+    let snoozed_count = number("--snoozed").unwrap_or(0);
+    let mut oldest = oldest.into_iter();
+    for (n, thread) in oldest.by_ref().take(closed_count).enumerate() {
         thread.unseen = false;
         thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
+    }
+    for (n, thread) in oldest.take(snoozed_count).enumerate() {
+        thread.unseen = false;
+        thread.snoozed = Some(now() - 11 * 60_000 * (n as Millis + 1));
     }
     world.releases = releases(number("--newer").unwrap_or(0));
     world.hurry = has("--hurry");
@@ -582,6 +585,7 @@ impl World {
                     worktree: worktree.then(|| changes::new(title, &known.path)),
                     elsewhere: None,
                     closed: None,
+                    snoozed: None,
                     highlights: vec![],
                     highlights_more: 0,
                     suggestion: None,
@@ -700,6 +704,14 @@ impl World {
             }
             Call::ReopenThread { thread } => {
                 self.set_closed(thread, false);
+                Ok(Reply::Done)
+            }
+            Call::SnoozeThread { thread } => {
+                self.set_snoozed(thread, true);
+                Ok(Reply::Done)
+            }
+            Call::UnsnoozeThread { thread } => {
+                self.set_snoozed(thread, false);
                 Ok(Reply::Done)
             }
             Call::Rename { thread, title } => {
@@ -1087,8 +1099,12 @@ impl World {
         let Some(thread) = self.threads.get_mut(&thread) else {
             return;
         };
+        let was_asking = thread.needs_you();
         thread.state = state;
         thread.since = now();
+        if thread.needs_you() && !was_asking {
+            thread.snoozed = None;
+        }
         let thread = thread.clone();
         self.tell(ServerMsg::Thread(thread), None);
     }
@@ -1098,8 +1114,24 @@ impl World {
             return;
         };
         thread.unseen &= !closed;
+        if closed {
+            thread.snoozed = None;
+        }
         thread.closed = closed.then(now);
         thread.suggestion = None;
+        let thread = thread.clone();
+        self.tell(ServerMsg::Thread(thread), None);
+    }
+
+    fn set_snoozed(&mut self, thread: ThreadId, snoozed: bool) {
+        let Some(thread) = self.threads.get_mut(&thread) else {
+            return;
+        };
+        if thread.closed.is_some() {
+            return;
+        }
+        thread.unseen &= !snoozed;
+        thread.snoozed = snoozed.then(now);
         let thread = thread.clone();
         self.tell(ServerMsg::Thread(thread), None);
     }
@@ -1158,6 +1190,7 @@ impl World {
         if let Some(thread) = self.threads.get_mut(&thread) {
             thread.returned = now();
             thread.closed = None;
+            thread.snoozed = None;
             thread.suggestion = None;
         }
         self.set_removed(thread, false);

@@ -23,6 +23,7 @@ pub enum Command {
     PreviousThread,
     NextNeedsYou,
     RenameThread,
+    SnoozeThread,
     CloseThread,
     Find,
     PickAccount,
@@ -60,6 +61,7 @@ impl Command {
         Self::PreviousThread,
         Self::NextNeedsYou,
         Self::RenameThread,
+        Self::SnoozeThread,
         Self::CloseThread,
         Self::Find,
         Self::PickAccount,
@@ -97,6 +99,7 @@ impl Command {
             Self::PreviousThread => "Previous thread",
             Self::NextNeedsYou => "Go to the next thread that needs you",
             Self::RenameThread => "Rename thread",
+            Self::SnoozeThread => "Snooze thread",
             Self::CloseThread => "Close thread",
             Self::Find => "Find words",
             Self::PickAccount => "Choose an account",
@@ -136,6 +139,7 @@ impl Command {
             | Self::PreviousThread
             | Self::NextNeedsYou
             | Self::RenameThread
+            | Self::SnoozeThread
             | Self::CloseThread
             | Self::Find => "Threads",
             Self::PickAccount
@@ -172,6 +176,7 @@ impl Command {
             Self::PreviousThread => "Ctrl+Shift+Tab",
             Self::NextNeedsYou => "Ctrl+J",
             Self::RenameThread => "F2",
+            Self::SnoozeThread => "Ctrl+S",
             Self::CloseThread => "Ctrl+W",
             Self::Find => "Ctrl+F",
             Self::PickAccount => "Ctrl+Shift+A",

@@ -776,6 +776,7 @@ pub fn world(
             worktree,
             elsewhere: changes::elsewhere(id, path),
             closed: None,
+            snoozed: None,
             highlights,
             highlights_more,
             suggestion: None,

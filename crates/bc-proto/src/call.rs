@@ -202,6 +202,11 @@ pub enum Call {
     CloseThread { thread: ThreadId, stop: bool },
     /// `Done`: it is in the list again. A message to it or a new shell in it does the same.
     ReopenThread { thread: ThreadId },
+    /// `Done`: it is tucked into Snoozed. Its agent and shell go on, push notifications wait, and a new message or ask
+    /// wakes it. Not for a phone.
+    SnoozeThread { thread: ThreadId },
+    /// `Done`: it is back in the open list. Not for a phone.
+    UnsnoozeThread { thread: ThreadId },
     /// `Done`. The person saw the end of this turn in a focused window.
     Seen { thread: ThreadId, turn: TurnId },
 

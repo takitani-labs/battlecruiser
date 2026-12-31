@@ -13,6 +13,13 @@ fn closed(i: i64) -> Thread {
     }
 }
 
+fn snoozed(i: i64) -> Thread {
+    Thread {
+        snoozed: Some(-i),
+        ..thread(i)
+    }
+}
+
 /// The first ones are open.
 fn some_closed(open: i64, all: i64) -> Snapshot {
     let mut data = snapshot(all);
@@ -24,12 +31,18 @@ fn some_closed(open: i64, all: i64) -> Snapshot {
 }
 
 impl Fixture {
-    /// What it asked about closing since the last time.
+    /// What it asked about closing or snoozing since the last time.
     pub(super) fn asks(&self) -> Vec<(u64, Call)> {
         let mut asked = vec![];
         while !self.sent.is_empty() {
             let (id, call) = next_call(&self.sent);
-            if matches!(call, Call::CloseThread { .. } | Call::ReopenThread { .. }) {
+            if matches!(
+                call,
+                Call::CloseThread { .. }
+                    | Call::ReopenThread { .. }
+                    | Call::SnoozeThread { .. }
+                    | Call::UnsnoozeThread { .. }
+            ) {
                 asked.push((id, call));
             }
         }
@@ -49,6 +62,18 @@ impl Fixture {
     fn closes(&self, thread: ThreadId, stop: bool, cx: &mut VisualTestContext) {
         let id = self.asked_to(Call::CloseThread { thread, stop });
         self.push(ServerMsg::Thread(closed(thread.0)), cx);
+        self.reply(id, Reply::Done, cx);
+    }
+
+    fn snoozes(&self, thread: ThreadId, cx: &mut VisualTestContext) {
+        let id = self.asked_to(Call::SnoozeThread { thread });
+        self.push(ServerMsg::Thread(snoozed(thread.0)), cx);
+        self.reply(id, Reply::Done, cx);
+    }
+
+    fn unsnoozes(&self, thread_id: ThreadId, cx: &mut VisualTestContext) {
+        let id = self.asked_to(Call::UnsnoozeThread { thread: thread_id });
+        self.push(ServerMsg::Thread(thread(thread_id.0)), cx);
         self.reply(id, Reply::Done, cx);
     }
 
@@ -83,13 +108,18 @@ impl Fixture {
         cx.run_until_parked();
     }
 
-    /// Opens the menu of a row and takes Close/Reopen thread (second entry, after Rename thread).
-    fn menu(&self, row: &'static str, cx: &mut VisualTestContext) {
+    /// Opens the menu of a row and chooses an entry with keys.
+    fn menu_pick(&self, row: &'static str, keys: &str, cx: &mut VisualTestContext) {
         let at = self.part(row, cx).unwrap();
         cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
         cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
         cx.run_until_parked();
-        key(cx, "down down enter");
+        key(cx, keys);
+    }
+
+    /// Opens the menu of an open row and takes Close thread (third entry, after Rename and Snooze).
+    fn menu(&self, row: &'static str, cx: &mut VisualTestContext) {
+        self.menu_pick(row, "down down down enter", cx);
     }
 }
 
@@ -211,7 +241,7 @@ fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     let all: Vec<_> = (1..=5000).map(ThreadId).collect();
     assert_eq!(app.shown(cx), all);
     assert!(app.part("row 4", cx).is_some(), "the first of them");
-    app.menu("row 4", cx);
+    app.menu_pick("row 4", "down down enter", cx);
     let reopens = |thread| Call::ReopenThread { thread };
     let id = app.asked_to(reopens(FOUR));
     app.push(ServerMsg::Thread(thread(4)), cx);
@@ -223,7 +253,6 @@ fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     // The filter skips closed threads by default until Show closed is checked.
     key(cx, "ctrl-k 5 0 0 0");
     assert!(app.shown(cx).is_empty());
-    assert!(app.part("closed threads", cx).is_none());
     assert!(app.part("show closed false", cx).is_some());
     assert!(app.part("filter count 0 of 4", cx).is_some());
     assert!(app.part("show closed matches", cx).is_some());
@@ -586,4 +615,123 @@ fn closing_a_new_thread_discards_its_draft_and_keeps_it_unsent(cx: &mut TestAppC
     }
     let text = app.shell.read_with(cx, |s, cx| s.pane.read(cx).text(cx));
     assert_eq!(text, "");
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn snoozed_threads_move_to_snoozed_and_can_be_found_or_woken(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(4));
+    assert!(app.part("snoozed threads", cx).is_none());
+    assert!(app.part("closed threads", cx).is_none());
+
+    // Ctrl+S snoozes the open thread and advances to the next open one.
+    key(cx, "ctrl-2 ctrl-s");
+    app.snoozes(TWO, cx);
+    assert!(app.shows(THREE, cx));
+    focused(cx, context::COMPOSER);
+    assert_eq!(app.shown(cx), [ONE, THREE, FOUR]);
+    assert!(app.part("snoozed threads", cx).is_some());
+
+    // Holding Ctrl+S snoozes only one thread.
+    let press = keys::pressed("ctrl-s");
+    hold(cx, press.clone());
+    app.snoozes(THREE, cx);
+    assert!(app.shows(FOUR, cx));
+    hold(cx, press.clone());
+    assert_eq!(app.asks(), []);
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: press });
+
+    // Snoozing from the row hover button works on the open thread.
+    let at = app.part("row 4", cx).unwrap();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+    app.presses("snooze row 4", cx);
+    app.snoozes(FOUR, cx);
+    assert!(app.shows(ONE, cx));
+    assert_eq!(app.shown(cx), [ONE]);
+
+    // Ctrl+J skips snoozed threads that finished in the background.
+    let mut quiet = snoozed(2);
+    quiet.unseen = true;
+    app.push(ServerMsg::Thread(quiet), cx);
+    key(cx, "ctrl-j");
+    assert!(app.shows(ONE, cx));
+
+    // Expanding Snoozed shows snoozed rows below open threads; clicking opens one with Unsnooze in header.
+    app.presses("snoozed threads", cx);
+    assert_eq!(app.shown(cx), [ONE, TWO, THREE, FOUR]);
+    app.presses("row 2", cx);
+    assert!(app.shows(TWO, cx));
+    assert!(app.part("unsnooze", cx).is_some());
+
+    // Pressing Ctrl+S on a snoozed thread unsnoozes it.
+    key(cx, "ctrl-s");
+    app.unsnoozes(TWO, cx);
+    assert!(app.shows(TWO, cx));
+    assert!(app.part("unsnooze", cx).is_none());
+
+    // Collapsing Snoozed hides the remaining snoozed rows again.
+    app.presses("snoozed threads", cx);
+    assert_eq!(app.shown(cx), [ONE, TWO]);
+
+    // Ctrl+K finds snoozed threads by default without needing Show closed.
+    key(cx, "ctrl-k 4");
+    assert!(app.part("snoozed threads", cx).is_none());
+    assert_eq!(app.shown(cx), [FOUR]);
+    key(cx, "enter");
+    assert!(app.shows(FOUR, cx));
+    key(cx, "ctrl-k escape");
+    app.presses("unsnooze", cx);
+    app.unsnoozes(FOUR, cx);
+    assert_eq!(app.shown(cx), [ONE, TWO, FOUR]);
+
+    // Right-click menu snoozes another thread and unsnoozes it from Snoozed.
+    app.menu_pick("row 1", "down down enter", cx);
+    app.snoozes(ONE, cx);
+    assert!(app.shows(FOUR, cx));
+    app.presses("snoozed threads", cx);
+    app.menu_pick("row 1", "down down enter", cx);
+    app.unsnoozes(ONE, cx);
+    assert!(app.shows(ONE, cx));
+}
+
+#[gpui::test]
+fn thousands_of_snoozed_and_closed_threads_work_in_flat_and_grouped_layouts(
+    cx: &mut TestAppContext,
+) {
+    let mut data = snapshot(5000);
+    for t in &mut data.threads[3..2500] {
+        t.snoozed = Some(-t.id.0);
+    }
+    for t in &mut data.threads[2500..] {
+        t.closed = Some(-t.id.0);
+    }
+    let (app, cx) = setup(cx, data);
+    assert_eq!(app.shown(cx), [ONE, TWO, THREE]);
+    assert!(app.part("snoozed threads", cx).is_some());
+    assert!(app.part("closed threads", cx).is_some());
+
+    // Expanding Snoozed reveals all 2,497 snoozed threads and scrolls to the first one.
+    app.presses("snoozed threads", cx);
+    assert_eq!(app.shown(cx).len(), 2500);
+    assert!(app.part("row 4", cx).is_some());
+
+    // Expanding Closed via the footer trash icon adds the 2,500 closed threads below them.
+    app.presses("closed threads", cx);
+    assert_eq!(app.shown(cx).len(), 5000);
+    assert!(app.part("row 2501", cx).is_some());
+
+    // Collapsing both leaves only the 3 open threads.
+    app.presses("snoozed threads", cx);
+    assert_eq!(app.shown(cx).len(), 2503);
+    app.presses("closed threads", cx);
+    assert_eq!(app.shown(cx), [ONE, TWO, THREE]);
+
+    // Filter finds snoozed threads immediately, and footer trash toggles Show closed while filtering.
+    key(cx, "ctrl-k 2 5 0 0");
+    assert_eq!(app.shown(cx), [ThreadId(2500)]);
+    key(cx, "ctrl-a 5 0 0 0");
+    assert!(app.shown(cx).is_empty());
+    app.presses("closed threads", cx);
+    assert_eq!(app.shown(cx), [ThreadId(5000)]);
 }

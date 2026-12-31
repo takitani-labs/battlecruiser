@@ -124,6 +124,15 @@ pub struct OpenTab(pub Tab);
 #[action(namespace = bc, no_json)]
 pub struct RenameThread(pub Option<ThreadId>);
 
+/// The thread to snooze (or unsnooze when `None` and already snoozed). `None` is the open one.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct SnoozeThread(pub Option<ThreadId>);
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct UnsnoozeThread(pub ThreadId);
+
 /// The thread to close. `None` is the open one.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
@@ -400,6 +409,7 @@ fn bind_all(cx: &mut App) {
         KeyBinding::new(&k(Command::PreviousThread), PreviousThread, always),
         KeyBinding::new(&k(Command::NextNeedsYou), NextNeedsYou, global),
         KeyBinding::new(&k(Command::RenameThread), RenameThread(None), global),
+        KeyBinding::new(&k(Command::SnoozeThread), SnoozeThread(None), thread),
         KeyBinding::new(&k(Command::CloseThread), CloseThread(None), thread),
         KeyBinding::new(&k(Command::Find), Find, thread),
         KeyBinding::new(&k(Command::PickAccount), PickAccount, always),
@@ -710,6 +720,7 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
                 ("Ctrl+1 to Ctrl+9", "Open by number, skipping headings"),
                 ("Ctrl+J", "Go to the next thread that needs you"),
                 ("F2", "Rename thread"),
+                ("Ctrl+S", "Snooze thread"),
                 ("Ctrl+W", "Close thread"),
             ],
         },

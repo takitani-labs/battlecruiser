@@ -193,10 +193,16 @@ pub fn orders() -> Value {
         let mut threads: Vec<Thread> = (1..=dice.roll(40) + 1)
             .map(|id| {
                 let state = *dice.pick(&states);
+                let closed = (dice.roll(4) == 0).then(|| 1 + dice.roll(9));
+                let snoozed = closed
+                    .is_none()
+                    .then(|| (dice.roll(3) == 0).then(|| 1 + dice.roll(9)))
+                    .flatten();
                 let thread = json!({
                     "id": id, "project": 1, "title": "", "state": state, "since": 0,
                     "returned": dice.roll(9), "unseen": false,
-                    "closed": (dice.roll(3) == 0).then(|| 1 + dice.roll(9)),
+                    "closed": closed,
+                    "snoozed": snoozed,
                     "config": to_value(config()).unwrap(),
                 });
                 from_value(thread).unwrap()

@@ -3,12 +3,15 @@ mod projects;
 
 use super::view::{Layout, TabSwitch};
 use crate::format::{age, clock, now};
-use crate::keys::{CloseThread, RemoveWorktree, RenameThread, ReopenThread};
+use crate::keys::{
+    CloseThread, RemoveWorktree, RenameThread, ReopenThread, SnoozeThread, UnsnoozeThread,
+};
 use crate::marks::{Mark, mark};
 use crate::names::logo;
 use crate::pane::Showing;
 use crate::place::Apart;
 use crate::rank;
+use crate::shortcuts::{Command, key_of};
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
 use crate::widgets::{Clock, Move, Type as _, avatar, icon, open_menu, ring, unless_covered};
@@ -86,11 +89,14 @@ pub(super) fn state(thread: &Thread, now: Millis) -> Option<Mark> {
 
 fn label(thread: &Thread, now: Millis) -> Label {
     let state = state(thread, now).map(|m| (word(m), m));
-    let time = match (thread.closed, thread.state) {
-        (Some(at), _) => format!("Closed {}", age(now.saturating_sub(at))),
-        (_, State::Limited { until: Some(at) }) if at <= now => "Limit over".into(),
-        (_, State::Limited { until }) => until.map(|at| clock(at, now)).unwrap_or_default(),
-        (_, State::Idle) => age(now.saturating_sub(thread.returned)),
+    let time = match (thread.closed, thread.snoozed, thread.state) {
+        (Some(at), _, _) => format!("Closed {}", age(now.saturating_sub(at))),
+        (_, _, State::Limited { until: Some(at) }) if at <= now => "Limit over".into(),
+        (_, _, State::Limited { until }) => until.map(|at| clock(at, now)).unwrap_or_default(),
+        (_, Some(at), State::Idle) if !thread.unseen => {
+            format!("Snoozed {}", age(now.saturating_sub(at)))
+        }
+        (_, _, State::Idle) => age(now.saturating_sub(thread.returned)),
         _ => age(now.saturating_sub(thread.since)),
     };
     Label { state, time }
@@ -108,7 +114,7 @@ pub(super) fn unread(thread: &Thread) -> bool {
 /// Priority tier of an open thread for smart Ctrl+Tab:
 /// 0 = approval or question, 1 = failed or unread finished turn, 2 = other non-working thread.
 fn priority_tier(thread: &Thread) -> Option<u8> {
-    if thread.closed.is_some() || thread.state == State::Working {
+    if !thread.is_open() || thread.state == State::Working {
         return None;
     }
     if thread.needs_you() {
@@ -184,10 +190,14 @@ pub(super) struct Threads {
     store: Entity<Store>,
     focus: FocusHandle,
     names: HashMap<ThreadId, Names>,
-    /// All of them. Those that the person closed come last.
+    /// All of them: open first, then snoozed, and those that the person closed last.
     pub order: Vec<ThreadId>,
-    /// How many are not closed.
+    /// How many are open (neither snoozed nor closed).
     pub open: usize,
+    /// How many are snoozed (and not closed).
+    pub snoozed: usize,
+    /// Without a filter the snoozed ones show only if the person expands Snoozed.
+    pub show_snoozed: bool,
     /// Without a filter the closed ones show only if the person wants to see them.
     pub all: bool,
     /// With a filter the closed ones stay out until the person checks Show closed.
@@ -221,6 +231,8 @@ impl Threads {
             names: HashMap::new(),
             order: vec![],
             open: 0,
+            snoozed: 0,
+            show_snoozed: false,
             all: false,
             filter_closed: false,
             hidden_matches: 0,
@@ -255,8 +267,16 @@ impl Threads {
             names.tint = store.tint(t.project);
         }
         self.order = ordered(store.threads());
-        self.open = store.threads().filter(|t| t.closed.is_none()).count();
-        if self.open == self.order.len() {
+        self.open = store.threads().filter(|t| t.is_open()).count();
+        self.snoozed = store
+            .threads()
+            .filter(|t| t.closed.is_none() && t.snoozed.is_some())
+            .count();
+        if self.snoozed == 0 {
+            self.show_snoozed = false;
+        }
+        if self.closed_count() == 0 {
+            self.all = false;
             self.filter_closed = false;
         }
         if self
@@ -313,23 +333,31 @@ impl Threads {
         if self.compact() { COMPACT } else { ROW }
     }
 
+    pub fn closed_count(&self) -> usize {
+        self.order.len() - self.open - self.snoozed
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.open + self.snoozed
+    }
+
     fn rebuild(&mut self, query: &str) {
         self.filtering = !query.is_empty();
         self.hidden_matches = 0;
         self.rows.clear();
+        let active = self.active_count();
         if self.filtering {
             let query = rank::fold(query);
             let words: Vec<_> = query.split_whitespace().collect();
             let pool = if self.filter_closed {
                 &self.order[..]
             } else {
-                &self.order[..self.open]
+                &self.order[..active]
             };
             self.rows
                 .extend(matches(pool, &self.names, &words).map(Row::Thread));
-            if self.rows.is_empty() && !self.filter_closed && self.open < self.order.len() {
-                self.hidden_matches =
-                    matches(&self.order[self.open..], &self.names, &words).count();
+            if self.rows.is_empty() && !self.filter_closed && active < self.order.len() {
+                self.hidden_matches = matches(&self.order[active..], &self.names, &words).count();
             }
             return;
         }
@@ -345,9 +373,17 @@ impl Threads {
             self.rows
                 .extend(self.order[..self.open].iter().copied().map(Row::Thread));
         }
+        if self.show_snoozed {
+            self.rows.extend(
+                self.order[self.open..active]
+                    .iter()
+                    .copied()
+                    .map(Row::Thread),
+            );
+        }
         if self.all {
             self.rows
-                .extend(self.order[self.open..].iter().copied().map(Row::Thread));
+                .extend(self.order[active..].iter().copied().map(Row::Thread));
         }
     }
 
@@ -368,11 +404,25 @@ impl Threads {
         }
     }
 
+    pub fn toggle_snoozed(&mut self, show: bool, cx: &mut Context<Self>) {
+        self.show_snoozed = show;
+        self.rebuild("");
+        if show && self.snoozed > 0 {
+            let closed = if self.all { self.closed_count() } else { 0 };
+            let first = self.rows.len() - closed - self.snoozed;
+            self.scroll.scroll_to_item(first, ScrollStrategy::Top);
+        } else if self.index(self.cursor).is_none() {
+            self.cursor = self.rows.first().copied();
+        }
+        cx.notify();
+    }
+
     pub fn show_closed(&mut self, all: bool, cx: &mut Context<Self>) {
         self.all = all;
         self.rebuild("");
-        if all {
-            let first = self.rows.len() - (self.order.len() - self.open);
+        let closed = self.closed_count();
+        if all && closed > 0 {
+            let first = self.rows.len() - closed;
             self.scroll.scroll_to_item(first, ScrollStrategy::Top);
         } else if self.index(self.cursor).is_none() {
             self.cursor = self.rows.first().copied();
@@ -403,8 +453,7 @@ impl Threads {
     pub fn beside(&self, id: ThreadId, cx: &App) -> Option<ThreadId> {
         let store = self.store.read(cx);
         let project = store.thread(id)?.project;
-        let other =
-            |&one: &ThreadId| one != id && store.thread(one).is_some_and(|t| t.closed.is_none());
+        let other = |&one: &ThreadId| one != id && store.thread(one).is_some_and(Thread::is_open);
         if (!self.filtering || self.layout.tabs)
             && let Some(stack) = self.stacks.get(&project)
         {
@@ -449,7 +498,7 @@ impl Threads {
         cx: &App,
     ) -> Option<ThreadId> {
         let store = self.store.read(cx);
-        let open = |id: ThreadId| store.thread(id).is_some_and(|t| t.closed.is_none());
+        let open = |id: ThreadId| store.thread(id).is_some_and(Thread::is_open);
         if let Some(id) = previous.filter(|&id| open(id)) {
             return Some(id);
         }
@@ -472,7 +521,12 @@ impl Threads {
         let menu = if thread.closed.is_some() {
             menu.menu("Reopen thread", Box::new(ReopenThread(id)))
         } else {
-            // Then the menu names the key.
+            let menu = if thread.snoozed.is_some() {
+                menu.menu("Unsnooze thread", Box::new(UnsnoozeThread(id)))
+            } else {
+                // Then the menu names the key.
+                menu.menu("Snooze thread", Box::new(SnoozeThread(other)))
+            };
             menu.menu("Close thread", Box::new(CloseThread(other)))
         };
         if thread.worktree.as_ref().is_some_and(|w| !w.removed) {
@@ -711,8 +765,10 @@ impl Threads {
                 .debug_selector(move || format!("{what} of {}", id.0))
                 .child(icon(path, 12., color))
         };
+        let snoozed = thread.closed.is_none() && thread.snoozed.is_some();
+        let tucked = thread.closed.is_some() || snoozed;
         let agent_ink = |path| {
-            if thread.closed.is_some() {
+            if tucked {
                 p.text_3
             } else {
                 p.agent(path).unwrap_or(p.text_3)
@@ -725,13 +781,14 @@ impl Threads {
             .items_center()
             .gap(px(4.))
             .children(names.logo.map(|path| sign(path, "agent", agent_ink(path))))
+            .children(snoozed.then(|| sign("bc/snooze.svg", "snoozed", p.text_3)))
             .children(apart.then(|| sign("bc/worktree.svg", "worktree", p.text_3)));
         let account = div().cut().child(names.account.clone());
         let body = div().flex().flex_col().gap(px(2.));
         if self.compact() {
             let top = top.child(title.flex_1()).child(time);
             let bottom = bottom
-                .when(self.filtering || thread.closed.is_some(), |d| {
+                .when(self.filtering || tucked, |d| {
                     d.child(
                         project
                             .max_w(px(100.))
@@ -758,12 +815,14 @@ impl Threads {
             Row::Project(id) => ("project", id.0, self.selected_project(id)),
         };
         let height = self.height();
-        let closed = row.thread().is_some_and(|id| {
+        let tucked = row.thread().is_some_and(|id| {
             let thread = self.store.read(cx).thread(id);
-            thread.is_some_and(|thread| thread.closed.is_some())
+            thread.is_some_and(|thread| !thread.is_open())
         });
         let card = div()
             .id((kind, id as u64))
+            .group("thread row")
+            .relative()
             .w_full()
             .h(px(height - 4.))
             .px(px(if self.compact() { INSET } else { 12. }))
@@ -779,7 +838,7 @@ impl Threads {
                     .shadow(vec![ring(p.focus, 2., true)])
             })
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(row)))
-            .when(self.compact() && !self.filtering && !closed, |d| {
+            .when(self.compact() && !self.filtering && !tucked, |d| {
                 d.on_drag(row, hold(cx.entity()))
             })
             .when(self.holds(row), |d| {
@@ -793,10 +852,14 @@ impl Threads {
                 .project_card(card, id, cx)
                 .child(self.project_row(id, now, cx)?),
             Row::Thread(id) => {
+                let thread = self.store.read(cx).thread(id);
+                let is_open = thread.is_some_and(Thread::is_open);
+                let is_closed = thread.is_some_and(|t| t.closed.is_some());
+                let is_snoozed = !is_closed && thread.is_some_and(|t| t.snoozed.is_some());
                 if self.layout.grouped
                     && !self.filtering
-                    && let Some(thread) = self.store.read(cx).thread(id)
-                    && thread.closed.is_none()
+                    && let Some(thread) = thread
+                    && is_open
                 {
                     let last = self.stacks.get(&thread.project)?.threads.last() == Some(&id);
                     guide = Some(
@@ -804,7 +867,56 @@ impl Threads {
                             .debug_selector(|| format!("branch {} {last}", id.0)),
                     );
                 }
+                let surface = if selected { p.selected } else { p.panel };
+                let (hover_bg, press_bg) = (p.fill, p.fill_hover);
+                let compact = self.compact();
                 card.child(self.thread_row(id, now, cx)?)
+                    .when(!is_closed, |d| {
+                        let btn = div()
+                            .id(("snooze-row", id.0 as u64))
+                            .debug_selector(move || {
+                                if is_snoozed {
+                                    format!("unsnooze row {}", id.0)
+                                } else {
+                                    format!("snooze row {}", id.0)
+                                }
+                            })
+                            .absolute()
+                            .when(compact, |d| d.right(px(6.)).top(px(4.)).size(px(20.)))
+                            .when(!compact, |d| d.right(px(8.)).bottom(px(4.)).size(px(22.)))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(5.))
+                            .bg(surface)
+                            .hover(move |s| s.bg(hover_bg))
+                            .active(move |s| s.bg(press_bg))
+                            .invisible()
+                            .group_hover("thread row", |s| s.visible())
+                            .child(icon(
+                                "bc/snooze.svg",
+                                13.,
+                                if is_snoozed { p.text } else { p.text_2 },
+                            ))
+                            .tooltip(unless_covered(move |w, cx| {
+                                let text = if is_snoozed {
+                                    "Unsnooze thread".into()
+                                } else {
+                                    format!("Snooze thread, {}", key_of(Command::SnoozeThread, cx))
+                                };
+                                Tooltip::new(text).build(w, cx)
+                            }))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                if is_snoozed {
+                                    window.dispatch_action(Box::new(UnsnoozeThread(id)), cx);
+                                } else {
+                                    window.dispatch_action(Box::new(SnoozeThread(Some(id))), cx);
+                                }
+                            });
+                        d.child(btn)
+                    })
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {

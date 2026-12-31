@@ -140,6 +140,7 @@ impl Run {
             self.row.since = c.now;
             if self.row.needs_you() && !before.needs_you() {
                 self.row.returned = c.now;
+                self.row.snoozed = None;
             }
         }
         if before != self.row || rest != self.rest {
@@ -382,12 +383,23 @@ impl Run {
         agent.or_else(|| c.shells.contains(&self.row.id).then_some(shell))
     }
 
+    pub(super) fn snooze(&mut self, c: &mut Core) -> Sql<()> {
+        self.row.unseen = false;
+        self.row.snoozed.get_or_insert(c.now);
+        c.db.prepare_cached("DELETE FROM phone_alerts WHERE thread=?")?
+            .execute([self.row.id.0])?;
+        Ok(())
+    }
+
     pub(super) fn close(&mut self, c: &mut Core) -> Sql<()> {
         self.release(c, Outcome::Stopped, false)?;
         c.out.push(Out::EndShell(self.row.id));
         self.row.unseen = false;
         self.clear_suggestion(c);
+        self.row.snoozed = None;
         self.row.closed.get_or_insert(c.now);
+        c.db.prepare_cached("DELETE FROM phone_alerts WHERE thread=?")?
+            .execute([self.row.id.0])?;
         Ok(())
     }
 

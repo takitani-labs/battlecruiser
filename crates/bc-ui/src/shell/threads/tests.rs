@@ -88,6 +88,32 @@ fn states_keep_their_word_and_time() {
     };
     let time = "Closed 3m".into();
     assert_eq!(label(&closed, now), Label { state: None, time });
+    let snoozed_idle = Thread {
+        state: State::Idle,
+        unseen: false,
+        snoozed: Some(now - 240_000),
+        ..thread(1)
+    };
+    assert_eq!(
+        label(&snoozed_idle, now),
+        Label {
+            state: None,
+            time: "Snoozed 4m".into(),
+        }
+    );
+    let snoozed_working = Thread {
+        state: State::Working,
+        since: now - 300_000,
+        snoozed: Some(now - 240_000),
+        ..thread(1)
+    };
+    assert_eq!(
+        label(&snoozed_working, now),
+        Label {
+            state: Some(("Working", Mark::Working)),
+            time: "5m".into(),
+        }
+    );
     let mut row = thread(1);
     row.returned = i64::MIN;
     assert_eq!(label(&row, i64::MAX).time, age(i64::MAX));

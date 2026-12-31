@@ -109,14 +109,14 @@ impl Shell {
         let query = self.filter.read(cx).value();
         let list = self.threads.read(cx);
         let filtering = !query.is_empty();
-        let closed = list.order.len() - list.open;
+        let closed = list.closed_count();
         let focused =
             self.filter.focus_handle(cx).is_focused(window) || self.show_closed.is_focused(window);
         let show_closed = closed > 0 && (filtering || focused || list.filter_closed);
         let total = if list.filter_closed {
             list.order.len()
         } else {
-            list.open
+            list.active_count()
         };
         let fill = p.fill;
         div()
@@ -203,6 +203,14 @@ impl Shell {
     pub(super) fn footer(&self, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let centered = self.centered(cx);
+        let list = self.threads.read(cx);
+        let closed = list.closed_count();
+        let filtering = !self.filter.read(cx).value().is_empty();
+        let closed_active = if filtering {
+            list.filter_closed
+        } else {
+            list.all
+        };
         let add = action("add-project", Look::Ghost, cx)
             .debug_selector(|| "add project".into())
             .px(px(8.))
@@ -213,8 +221,40 @@ impl Shell {
                 Tooltip::new(keys::called("Add project, Ctrl+O")).build(w, cx)
             }))
             .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx)));
+        let trash = (closed > 0).then(|| {
+            let label = counted(closed as u64, "closed thread");
+            action(
+                "closed",
+                if closed_active {
+                    Look::Secondary
+                } else {
+                    Look::Ghost
+                },
+                cx,
+            )
+            .debug_selector(|| "closed threads".into())
+            .px(px(6.))
+            .child(icon(
+                "bc/trash.svg",
+                16.,
+                if closed_active { p.text } else { p.text_2 },
+            ))
+            .when(centered, |d| d.tab_index(1))
+            .tooltip(unless_covered(move |w, cx| {
+                Tooltip::new(label.clone()).build(w, cx)
+            }))
+            .on_click(cx.listener(|s, _, _, cx| {
+                if !s.filter.read(cx).value().is_empty() {
+                    s.toggle_filter_closed(cx);
+                } else {
+                    let all = s.threads.read(cx).all;
+                    s.threads.update(cx, |list, cx| list.show_closed(!all, cx));
+                    cx.notify();
+                }
+            }))
+        });
         let help = action("keys", Look::Ghost, cx)
-            .px(px(8.))
+            .px(px(6.))
             .child(icon("bc/keyboard.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
             .tooltip(unless_covered(|w, cx| Tooltip::new("Keys").build(w, cx)))
@@ -227,7 +267,7 @@ impl Shell {
             .then(|| self.phone_button(cx).when(centered, |d| d.tab_index(1)));
         let settings = action("settings", Look::Ghost, cx)
             .debug_selector(|| "settings".into())
-            .px(px(8.))
+            .px(px(6.))
             .child(icon("icons/settings.svg", 16., p.text_2))
             .when(centered, |d| d.tab_index(1))
             .tooltip(unless_covered(|w, cx| {
@@ -245,7 +285,14 @@ impl Shell {
             .border_t_1()
             .border_color(p.line)
             .child(add)
-            .child(div().flex().children(phone).child(settings).child(help))
+            .child(
+                div()
+                    .flex()
+                    .children(trash)
+                    .children(phone)
+                    .child(settings)
+                    .child(help),
+            )
     }
 
     pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
@@ -257,7 +304,8 @@ impl Shell {
             .filter(|a| store.search().is_some() && a.present && a.used.is_none())
             .count();
         let list = self.threads.read(cx);
-        let closed = list.order.len() - list.open;
+        let snoozed = list.snoozed;
+        let closed = list.closed_count();
         let filters = !self.filter.read(cx).value().is_empty();
         let body = div().flex_1().min_h_0().map(|d| {
             let empty = div().px(px(20.)).pt(px(16.)).text_color(p.text_2);
@@ -272,7 +320,7 @@ impl Shell {
             } else if list.order.is_empty() || (list.rows.is_empty() && !filters) {
                 let (title, label) = if bare {
                     ("No projects yet", "Add project")
-                } else if closed > 0 {
+                } else if snoozed > 0 || closed > 0 {
                     ("No open threads", "New thread")
                 } else {
                     ("No threads yet", "New thread")
@@ -363,81 +411,135 @@ impl Shell {
             .child(kept(&self.bars.heading, BAR, cx))
             .child(self.search(window, cx))
             .child(body)
-            .when(closed > 0 && !filters, |d| {
-                let all = list.all;
-                let arrow = if all {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                };
-                d.child(
-                    action("closed", Look::Ghost, cx)
-                        .debug_selector(|| "closed threads".into())
-                        .mx(px(8.))
-                        .mb(px(4.))
-                        .justify_start()
-                        .child(icon(arrow, 16., p.text_2))
-                        .child(counted(closed as u64, "closed thread"))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.threads.update(cx, |list, cx| list.show_closed(!all, cx));
-                            cx.notify();
-                        })),
-                )
-            })
-            .when(new > 0, |d| {
-                d.child(
-                    action("new-accounts", Look::Ghost, cx)
-                        .debug_selector(|| "new accounts".into())
-                        .mx(px(8.))
-                        .mb(px(4.))
-                        .justify_start()
-                        .child(icon("icons/circle-user.svg", 16., p.text_2))
-                        .child(counted(new as u64, "new account"))
-                        .on_click(cx.listener(|s, _, w, cx| s.choose_accounts(w, cx))),
-                )
-            })
-            .when(store.has(Feature::Links), |d| {
-                let active = self.showing_links;
-                let inbox = store.links_inbox();
-                d.child(
-                    action(
-                        "links-inbox",
-                        if active { Look::Secondary } else { Look::Ghost },
-                        cx,
-                    )
-                    .map(|d| crate::features::menu(d, Feature::Links))
-                    .debug_selector(|| "links inbox".into())
-                    .mx(px(8.))
-                    .mb(px(4.))
-                    .px(px(8.))
-                    .justify_between()
-                    .tooltip(unless_covered(|w, cx| {
-                        Tooltip::new(keys::called("Inbox, Ctrl+L")).build(w, cx)
-                    }))
-                    .child(
+            .when(
+                (snoozed > 0 && !filters) || new > 0 || store.has(Feature::Links),
+                |d| {
+                    d.child(
                         div()
+                            .flex_none()
                             .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(icon("bc/inbox.svg", 16., p.text_2))
-                            .child("Inbox"),
+                            .flex_col()
+                            .pt(px(4.))
+                            .mr(px(1.))
+                            .border_t_1()
+                            .border_color(p.line)
+                            .when(snoozed > 0 && !filters, |d| {
+                                let expanded = list.show_snoozed;
+                                let arrow = if expanded {
+                                    "icons/chevron-down.svg"
+                                } else {
+                                    "icons/chevron-right.svg"
+                                };
+                                d.child(
+                                    action(
+                                        "snoozed",
+                                        if expanded {
+                                            Look::Secondary
+                                        } else {
+                                            Look::Ghost
+                                        },
+                                        cx,
+                                    )
+                                    .debug_selector(|| "snoozed threads".into())
+                                    .mx(px(8.))
+                                    .mb(px(4.))
+                                    .px(px(8.))
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(icon("bc/snooze.svg", 16., p.text_2))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(4.))
+                                                    .child("Snoozed")
+                                                    .child(icon(arrow, 14., p.text_3)),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .px(px(6.))
+                                            .py(px(1.))
+                                            .rounded(px(crate::theme::SMALL))
+                                            .bg(if expanded { p.display } else { p.fill })
+                                            .t12()
+                                            .figures()
+                                            .text_color(p.text_2)
+                                            .child(count(snoozed as u64)),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |s, _, _, cx| {
+                                            s.threads.update(cx, |list, cx| {
+                                                list.toggle_snoozed(!expanded, cx)
+                                            });
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                            })
+                            .when(new > 0, |d| {
+                                d.child(
+                                    action("new-accounts", Look::Ghost, cx)
+                                        .debug_selector(|| "new accounts".into())
+                                        .mx(px(8.))
+                                        .mb(px(4.))
+                                        .justify_start()
+                                        .child(icon("icons/circle-user.svg", 16., p.text_2))
+                                        .child(counted(new as u64, "new account"))
+                                        .on_click(
+                                            cx.listener(|s, _, w, cx| s.choose_accounts(w, cx)),
+                                        ),
+                                )
+                            })
+                            .when(store.has(Feature::Links), |d| {
+                                let active = self.showing_links;
+                                let inbox = store.links_inbox();
+                                d.child(
+                                    action(
+                                        "links-inbox",
+                                        if active { Look::Secondary } else { Look::Ghost },
+                                        cx,
+                                    )
+                                    .map(|d| crate::features::menu(d, Feature::Links))
+                                    .debug_selector(|| "links inbox".into())
+                                    .mx(px(8.))
+                                    .mb(px(4.))
+                                    .px(px(8.))
+                                    .justify_between()
+                                    .tooltip(unless_covered(|w, cx| {
+                                        Tooltip::new(keys::called("Inbox, Ctrl+L")).build(w, cx)
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(icon("bc/inbox.svg", 16., p.text_2))
+                                            .child("Inbox"),
+                                    )
+                                    .when(inbox > 0, |d| {
+                                        d.child(
+                                            div()
+                                                .px(px(6.))
+                                                .py(px(1.))
+                                                .rounded(px(crate::theme::SMALL))
+                                                .bg(if active { p.display } else { p.fill })
+                                                .t12()
+                                                .figures()
+                                                .text_color(p.text_2)
+                                                .child(count(inbox)),
+                                        )
+                                    })
+                                    .on_click(cx.listener(|s, _, w, cx| s.toggle_links(w, cx))),
+                                )
+                            }),
                     )
-                    .when(inbox > 0, |d| {
-                        d.child(
-                            div()
-                                .px(px(6.))
-                                .py(px(1.))
-                                .rounded(px(crate::theme::SMALL))
-                                .bg(if active { p.display } else { p.fill })
-                                .t12()
-                                .figures()
-                                .text_color(p.text_2)
-                                .child(count(inbox)),
-                        )
-                    })
-                    .on_click(cx.listener(|s, _, w, cx| s.toggle_links(w, cx))),
-                )
-            })
+                },
+            )
             .children(self.reload_row(cx).or_else(|| self.release_row(cx)))
             .child(kept(&self.bars.footer, BAR, cx))
     }

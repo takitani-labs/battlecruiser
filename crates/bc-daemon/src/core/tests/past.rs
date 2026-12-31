@@ -171,6 +171,7 @@ fn a_session_becomes_a_thread_with_the_times_that_it_had() {
         worktree: None,
         elsewhere: None,
         closed: None,
+        snoozed: None,
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,

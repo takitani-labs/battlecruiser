@@ -473,7 +473,7 @@ fn a_tab_uses_the_same_close_confirmation_and_menu_as_a_row(cx: &mut TestAppCont
     key(cx, "enter");
     close(&app, 1, true, cx);
     shown(&app, cx, 3);
-    menu(cx, "thread tab 5", "down down enter");
+    menu(cx, "thread tab 5", "down down down enter");
     close(&app, 5, false, cx);
     shown(&app, cx, 3);
     key(cx, "ctrl-k 1");
@@ -505,7 +505,7 @@ fn the_menu_of_a_tab_removes_the_worktree_of_its_thread(cx: &mut TestAppContext)
     let (app, cx) = setup(cx, data);
     key(cx, TABS);
     shown(&app, cx, 1);
-    menu(cx, "thread tab 3", "down down down enter");
+    menu(cx, "thread tab 3", "down down down down enter");
     shown(&app, cx, 3);
     let calls = std::iter::from_fn(|| (!app.sent.is_empty()).then(|| next_call(&app.sent).1));
     let remove = Call::RemoveWorktree {

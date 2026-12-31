@@ -57,6 +57,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/agent_hint.sql"),
     include_str!("db/links.sql"),
     include_str!("db/links_triage.sql"),
+    include_str!("db/snoozed.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -388,6 +389,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
         worktree: worktree::shown(r, 10)?,
         elsewhere: worktree::elsewhere(r, 16)?,
         closed: r.get(12)?,
+        snoozed: r.get(19)?,
         highlights: vec![],
         highlights_more: 0,
         suggestion: r
@@ -401,7 +403,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by,snoozed FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db
@@ -505,7 +507,7 @@ pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
         "UPDATE threads SET title=?,account=?,model=?,effort=?,ultracode=?,mode=?,
-         outcome_state=?,since=?,returned=?,unseen=?,closed=?,suggestion_turn=?,suggestion_text=? WHERE id=?",
+         outcome_state=?,since=?,returned=?,unseen=?,closed=?,snoozed=?,suggestion_turn=?,suggestion_text=? WHERE id=?",
     )?
     .execute(params![
         t.title,
@@ -519,6 +521,7 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
         t.returned,
         t.unseen,
         t.closed,
+        t.snoozed,
         t.suggestion.as_ref().map(|s| s.turn.0),
         t.suggestion.as_ref().map(|s| &s.text),
         t.id.0

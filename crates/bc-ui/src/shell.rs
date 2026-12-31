@@ -544,7 +544,8 @@ impl Shell {
             .skip(start)
             .take(order.len())
             .filter(|id| current != Some(Showing::Thread(**id)))
-            .filter_map(|id| store.thread(*id));
+            .filter_map(|id| store.thread(*id))
+            .filter(|t| t.is_open());
         let next = others
             .clone()
             .find(|t| t.needs_you())
@@ -704,6 +705,8 @@ impl Shell {
         }))
         .on_action(cx.listener(|s, _: &keys::NextNeedsYou, w, cx| s.needs_you(w, cx)))
         .on_action(cx.listener(|s, one: &keys::RenameThread, w, cx| s.rename(one.0, w, cx)))
+        .on_action(cx.listener(|s, one: &keys::SnoozeThread, w, cx| s.snooze(one.0, w, cx)))
+        .on_action(cx.listener(|s, one: &keys::UnsnoozeThread, w, cx| s.unsnooze(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::CloseThread, w, cx| s.close(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::RemoveWorktree, w, cx| {

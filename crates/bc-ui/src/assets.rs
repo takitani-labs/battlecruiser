@@ -15,6 +15,8 @@ impl AssetSource for Assets {
             "bc/compose.svg" => include_bytes!("../assets/icons/compose.svg"),
             "bc/browser-tabs.svg" => include_bytes!("../assets/icons/browser-tabs.svg"),
             "bc/inbox.svg" => include_bytes!("../assets/icons/inbox.svg"),
+            "bc/snooze.svg" => include_bytes!("../assets/icons/snooze.svg"),
+            "bc/trash.svg" => include_bytes!("../assets/icons/trash.svg"),
             "bc/continue.svg" => include_bytes!("../assets/icons/continue.svg"),
             "bc/folder-plus.svg" => include_bytes!("../assets/icons/folder-plus.svg"),
             "bc/picture.svg" => include_bytes!("../assets/icons/picture.svg"),
@@ -90,6 +92,9 @@ mod tests {
         for &feature in bc_proto::Feature::ALL {
             let path = crate::features::about(feature).icon;
             assert!(Assets.load(path).unwrap().is_some(), "{feature:?}: {path}");
+        }
+        for path in ["bc/snooze.svg", "bc/trash.svg"] {
+            assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
     }
 }

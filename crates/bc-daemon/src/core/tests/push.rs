@@ -402,6 +402,48 @@ fn somebody_here_defers_and_flushes_relevant_alerts_once_when_leaving() {
 }
 
 #[test]
+fn snoozed_threads_silence_push_until_a_new_ask_wakes_them() {
+    let mut c = setup_on();
+    pair_and_connect(&mut c, PHONE_1);
+    enable_push(
+        &mut c,
+        PHONE_1,
+        Wants {
+            asks: true,
+            ends: true,
+        },
+        valid_address(1),
+    );
+    let since = c.now;
+    assert!(away(&mut c, WINDOW_1, Some(since)).is_empty());
+
+    // A turn finishing while snoozed sends no push notification.
+    let t1 = start_thread(&mut c, 1, "Snoozed quiet");
+    begin_turn(&mut c, t1, 1);
+    c.ok(Call::SnoozeThread { thread: t1 });
+    assert!(pushes(c.apply(Input::Agent(t1, end()))).is_empty());
+    assert!(c.active[&t1].row.snoozed.is_some());
+
+    // A queued alert from before snoozing is dropped when snoozed.
+    assert!(away(&mut c, WINDOW_1, None).is_empty());
+    let t2 = start_thread(&mut c, 2, "Snoozed after end");
+    begin_turn(&mut c, t2, 2);
+    assert!(pushes(c.apply(Input::Agent(t2, end()))).is_empty());
+    c.ok(Call::SnoozeThread { thread: t2 });
+    let later = c.now;
+    assert!(away(&mut c, WINDOW_1, Some(later)).is_empty());
+
+    // A new ask while snoozed wakes the thread and delivers the push notification.
+    let t3 = start_thread(&mut c, 3, "Snoozed then asks");
+    begin_turn(&mut c, t3, 3);
+    c.ok(Call::SnoozeThread { thread: t3 });
+    let sent = pushes(c.apply(Input::Agent(t3, asked("question"))));
+    assert_eq!(c.active[&t3].row.snoozed, None);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].thread, Some(t3));
+}
+
+#[test]
 fn two_windows_and_disconnect() {
     let mut c = setup_on();
     pair_and_connect(&mut c, PHONE_1);

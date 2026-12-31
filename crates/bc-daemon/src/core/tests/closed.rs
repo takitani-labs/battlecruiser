@@ -131,3 +131,81 @@ fn a_message_or_a_shell_opens_it_again() {
     assert_eq!(folder(&mut c, T), Some(Ok("/p".into())));
     assert_eq!(c.row().closed, None);
 }
+
+#[test]
+fn snoozing_keeps_everything_running_persists_and_wakes_on_message_or_new_ask() {
+    let mut c = started();
+    c.ok(Call::Watch);
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    c.shells = [T].into();
+
+    // Snoozing a busy thread succeeds without stopping the agent or shell.
+    let out = c.call_as(1, Call::SnoozeThread { thread: T });
+    assert!(!ends_shell(&out));
+    assert!(commands(&out).is_empty());
+    assert_eq!(reply(out, 1), Ok(Reply::Done));
+    let snoozed_at = c.now;
+    assert_eq!(c.row().snoozed, Some(snoozed_at));
+    assert_eq!(c.row().closed, None);
+    assert_eq!(c.row().state, State::Working);
+
+    // Snoozing again keeps the original snooze time.
+    c.now += 5_000;
+    c.ok(Call::SnoozeThread { thread: T });
+    assert_eq!(c.row().snoozed, Some(snoozed_at));
+
+    // Finishing a turn while snoozed keeps it snoozed.
+    c.ev(text(1, "done quietly", Status::Done));
+    c.ev(end());
+    assert_eq!(c.row().snoozed, Some(snoozed_at));
+    assert!(c.row().unseen);
+
+    // Snooze state survives a daemon restart.
+    let expected = c.row();
+    let db = std::mem::replace(&mut c.db, Connection::open_in_memory().unwrap());
+    c = Core::new(db, "restart".into(), c.now).unwrap();
+    c.apply(Input::Hello(1, PROTO));
+    let Reply::Shell(shell) = c.ok(Call::Watch) else {
+        panic!()
+    };
+    assert_eq!(shell.threads, [expected]);
+
+    // Unsnoozing brings it back without launching anything.
+    let out = c.call_as(1, Call::UnsnoozeThread { thread: T });
+    assert!(launches(&out).is_empty());
+    assert_eq!(c.row().snoozed, None);
+
+    // Sending a message wakes a snoozed thread.
+    c.ok(Call::SnoozeThread { thread: T });
+    assert_eq!(c.row().snoozed, Some(c.now));
+    assert!(!c.row().unseen);
+    c.ok(send(2, A));
+    assert_eq!(c.row().snoozed, None);
+
+    // A new question or approval wakes a snoozed thread automatically.
+    c.ev(begin());
+    c.ev(Event::Read(req(2)));
+    c.ok(Call::SnoozeThread { thread: T });
+    assert!(c.row().snoozed.is_some());
+    c.ev(asked("question"));
+    assert_eq!(c.row().snoozed, None);
+    assert_eq!(c.row().state, State::Question);
+
+    // Snoozing a thread that already has an open ask keeps it snoozed.
+    c.ok(Call::SnoozeThread { thread: T });
+    assert!(c.row().snoozed.is_some());
+
+    // Closing a snoozed thread clears snoozed, and snoozing a closed thread does nothing.
+    c.ok(close(true));
+    assert!(c.row().closed.is_some());
+    assert_eq!(c.row().snoozed, None);
+    c.ok(Call::SnoozeThread { thread: T });
+    assert_eq!(c.row().snoozed, None);
+    assert_eq!(
+        c.err(Call::SnoozeThread {
+            thread: ThreadId(99)
+        }),
+        ErrorCode::NotFound
+    );
+}

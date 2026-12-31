@@ -40,7 +40,7 @@ impl Shell {
         action("phone", Look::Ghost, cx)
             .debug_selector(|| "phone".into())
             .map(|d| crate::features::menu(d, Feature::Phone))
-            .px(px(8.))
+            .px(px(6.))
             .child(dotted(icon, on, cx).debug_selector(|| "phone icon".into()))
             .tooltip(unless_covered(move |window, cx| {
                 // It can stay open while a phone comes or goes.

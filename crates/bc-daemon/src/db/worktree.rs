@@ -94,6 +94,7 @@ fn threads_from_before_are_as_they_were() {
         worktree: None,
         elsewhere: None,
         closed: None,
+        snoozed: None,
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,

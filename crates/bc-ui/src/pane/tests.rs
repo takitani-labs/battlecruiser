@@ -63,6 +63,7 @@ fn thread(id: ThreadId) -> Thread {
         worktree: None,
         elsewhere: None,
         closed: None,
+        snoozed: None,
         highlights: vec![],
         highlights_more: 0,
         suggestion: None,

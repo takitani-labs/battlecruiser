@@ -195,6 +195,7 @@ impl List {
             _ if id == self.here => "This thread",
             _ if thread.state == State::Working => "Working",
             _ if thread.needs_you() => "Needs you",
+            _ if thread.snoozed.is_some() => "Snoozed",
             _ => "",
         };
         let row = row

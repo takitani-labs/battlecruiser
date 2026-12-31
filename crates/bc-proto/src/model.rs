@@ -220,6 +220,9 @@ pub struct Thread {
     pub elsewhere: Option<Tree>,
     /// When the person closed it. Nothing runs in it since.
     pub closed: Option<Millis>,
+    /// When the person snoozed it. Its agent and shell go on, push notifications wait, and a new message or ask wakes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed: Option<Millis>,
     /// Newest highlights of what this thread has done, newest first.
     #[serde(default)]
     pub highlights: Vec<Highlight>,
@@ -286,15 +289,27 @@ pub enum State {
 }
 
 impl Thread {
+    pub fn is_open(&self) -> bool {
+        self.closed.is_none() && self.snoozed.is_none()
+    }
+
     pub fn needs_you(&self) -> bool {
         matches!(self.state, State::Approval | State::Question)
     }
 
-    /// Sort ascending: what needs the person first, then the latest to come back, and at the end those that were closed,
-    /// the last one first.
+    /// Sort ascending: open threads first (what needs the person first, then the latest to come back), then snoozed
+    /// (the last one first), and at the end those that were closed (the last one first).
     pub fn order(&self) -> impl Ord + use<> {
+        let (bucket, tucked) = if let Some(at) = self.closed {
+            (2u8, Some(Reverse(at)))
+        } else if let Some(at) = self.snoozed {
+            (1u8, Some(Reverse(at)))
+        } else {
+            (0u8, None)
+        };
         (
-            self.closed.map(Reverse),
+            bucket,
+            tucked,
             !self.needs_you(),
             Reverse(self.returned),
             Reverse(self.id),

@@ -894,12 +894,19 @@ fn another_thread_shows_its_conversation_and_the_tab_is_back_with_the_room(
     assert!(cx.debug_bounds("file 0").is_some());
 }
 
-fn remove_from(row: &'static str, cx: &mut VisualTestContext) {
+fn remove_from(row: &'static str, closed: bool, cx: &mut VisualTestContext) {
     let at = super::grid::place(cx, row).unwrap().center();
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
-    key(cx, "down down down enter");
+    key(
+        cx,
+        if closed {
+            "down down down enter"
+        } else {
+            "down down down down enter"
+        },
+    );
 }
 
 #[gpui::test]
@@ -923,7 +930,7 @@ fn removing_from_the_list_shows_the_thread_and_says_why_it_stayed(cx: &mut TestA
             key(cx, "ctrl-b");
             press(cx, "closed threads");
         }
-        remove_from(if other { "row 2" } else { "row 1" }, cx);
+        remove_from(if other { "row 2" } else { "row 1" }, closed, cx);
         assert_eq!(app.showing(cx), Some(Showing::Thread(id)));
         if other {
             app.opened(id, Default::default(), cx);
@@ -967,7 +974,7 @@ fn either_place_can_start_the_one_removal_of_a_thread(cx: &mut TestAppContext) {
     app.fails(id, "Keep it.", cx);
     assert!(super::grid::place(cx, "refused").is_some());
     assert_eq!(app.fault(cx), None);
-    remove_from("row 1", cx);
+    remove_from("row 1", false, cx);
     let (id, again) = app.call();
     assert_eq!(again, call);
     assert!(super::grid::place(cx, "refused").is_none());
@@ -977,7 +984,7 @@ fn either_place_can_start_the_one_removal_of_a_thread(cx: &mut TestAppContext) {
         app.fault(cx).as_deref(),
         Some("Remove worktree: The folder is left.")
     );
-    remove_from("row 1", cx);
+    remove_from("row 1", false, cx);
     let (id, again) = app.call();
     assert_eq!(again, call);
     assert_eq!(app.fault(cx), None);
@@ -996,7 +1003,7 @@ fn a_menu_uncovers_even_the_open_thread_and_a_lost_answer_reaches_it(cx: &mut Te
     app.has(worktree("here", false), cx);
     app.reply(app.asks_all(), all(vec![]), cx);
     assert!(cx.update(|w, cx| app.shell.read(cx).covered(w)));
-    remove_from("row 1", cx);
+    remove_from("row 1", false, cx);
     assert_eq!(app.tab(cx), None);
     assert_eq!(app.call().1, Call::RemoveWorktree { thread: ONE });
     focused(cx, context::COMPOSER);
