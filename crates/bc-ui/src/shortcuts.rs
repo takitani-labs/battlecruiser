@@ -32,6 +32,7 @@ pub enum Command {
     PickModel,
     PickEffort,
     ToggleWorktree,
+    ToggleAgentTerminal,
     Dictate,
     Translate,
     StopTurn,
@@ -72,6 +73,7 @@ impl Command {
         Self::PickModel,
         Self::PickEffort,
         Self::ToggleWorktree,
+        Self::ToggleAgentTerminal,
         Self::Dictate,
         Self::Translate,
         Self::StopTurn,
@@ -112,6 +114,7 @@ impl Command {
             Self::PickModel => "Choose a model",
             Self::PickEffort => "Choose effort",
             Self::ToggleWorktree => "Project folder or new worktree",
+            Self::ToggleAgentTerminal => "Switch between Hybrid and the agent terminal",
             Self::Dictate => "Dictate, and write it down",
             Self::Translate => "Translate the draft",
             Self::StopTurn => "Stop the turn",
@@ -154,6 +157,7 @@ impl Command {
             | Self::PickModel
             | Self::PickEffort
             | Self::ToggleWorktree
+            | Self::ToggleAgentTerminal
             | Self::ShowBrowserTabs
             | Self::Dictate
             | Self::Translate
@@ -193,6 +197,7 @@ impl Command {
             Self::PickModel => "Ctrl+Shift+M",
             Self::PickEffort => "Ctrl+Shift+E",
             Self::ToggleWorktree => "Ctrl+Shift+W",
+            Self::ToggleAgentTerminal => "Ctrl+Shift+X",
             Self::Dictate => "Ctrl+Shift+H",
             Self::Translate => "Ctrl+Shift+K",
             Self::StopTurn => "Ctrl+.",
@@ -222,7 +227,7 @@ impl Command {
             Self::ShowPhone => Some(Feature::Phone),
             Self::TabSubagents => Some(Feature::Subagents),
             Self::TabBackground => Some(Feature::Background),
-            Self::TabTerminal => Some(Feature::Terminal),
+            Self::ToggleAgentTerminal | Self::TabTerminal => Some(Feature::Terminal),
             Self::TabChanges => Some(Feature::Changes),
             Self::TabFile => Some(Feature::File),
             Self::TabPictures => Some(Feature::Pictures),

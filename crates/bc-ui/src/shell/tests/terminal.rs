@@ -988,7 +988,7 @@ fn the_window_keeps_its_keys_and_shows_a_question(cx: &mut TestAppContext) {
         key(cx, OPEN);
         host.serve(&app, cx);
         assert!(cx.debug_bounds("way out").is_some());
-        key(cx, "ctrl-shift-x");
+        key(cx, super::panel::SAMPLE);
         assert_eq!(app.tab(cx), Some(Tab::Sample));
         key(cx, &format!("{OPEN} {OPEN}"));
         assert_eq!(app.tab(cx), None);

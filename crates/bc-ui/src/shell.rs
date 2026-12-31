@@ -836,6 +836,16 @@ impl Shell {
         .on_action(cx.listener(|s, action: &keys::SetAgentView, w, cx| {
             s.pane.update(cx, |p, cx| p.choose_view(action.0, w, cx))
         }))
+        .on_action(cx.listener(|s, _: &keys::ToggleAgentTerminal, w, cx| {
+            if !keys::held(cx)
+                && !s.showing_links
+                && !s.overlay
+                && let Some(next) = s.pane.read(cx).agent_toggle(cx)
+            {
+                s.uncover(w, cx);
+                s.pane.update(cx, |p, cx| p.choose_view(next, w, cx));
+            }
+        }))
         .on_action(cx.listener(|s, off: &keys::TurnOff, w, cx| s.turn_off(off.0, w, cx)))
         .on_action(cx.listener(|s, _: &keys::ShowPhone, w, cx| s.phone(w, cx)))
         .on_action(cx.listener(|s, _: &keys::Reload, w, cx| s.reload(w, cx)))

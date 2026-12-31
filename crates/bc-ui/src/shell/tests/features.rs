@@ -427,7 +427,7 @@ fn the_viewer_keeps_going_after_its_tab_goes(cx: &mut TestAppContext) {
 fn the_bars_that_are_kept_follow_the_switches(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(Keep));
     let (app, cx) = open(cx);
-    key(cx, "ctrl-shift-x");
+    key(cx, super::panel::SAMPLE);
     for features in [Feature::ALL, &[]] {
         app.push(off(features), cx);
         for name in ["title", "tab Sample", "settings"] {
@@ -731,7 +731,7 @@ fn the_button_menu_keeps_the_focus_and_can_open_features(cx: &mut TestAppContext
         ("tab Pictures", Pictures),
     ] {
         if button == "tab Pictures" {
-            key(cx, "ctrl-shift-x");
+            key(cx, super::panel::SAMPLE);
         }
         let before = cx.update(|w, cx| w.focused(cx).unwrap());
         menu(cx, button, "down enter");

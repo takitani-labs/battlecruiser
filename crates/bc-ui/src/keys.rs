@@ -37,6 +37,7 @@ actions!(
         PickModel,
         PickEffort,
         ToggleWorktree,
+        ToggleAgentTerminal,
         /// The settings that say where new threads start.
         ShowStarts,
         /// Begins to listen, or ends it.
@@ -438,6 +439,11 @@ fn bind_all(cx: &mut App) {
         KeyBinding::new(&k(Command::PickModel), PickModel, always),
         KeyBinding::new(&k(Command::PickEffort), PickEffort, always),
         KeyBinding::new(&k(Command::ToggleWorktree), ToggleWorktree, global),
+        KeyBinding::new(
+            &k(Command::ToggleAgentTerminal),
+            ToggleAgentTerminal,
+            always,
+        ),
         KeyBinding::new(&k(Command::Dictate), Dictate, always),
         KeyBinding::new(&k(Command::Translate), Translate, global),
         KeyBinding::new(&k(Command::StopTurn), StopTurn, not_terminal),
@@ -906,6 +912,10 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
             title: "Terminal",
             of: &[Feature::Terminal],
             keys: &[
+                (
+                    crate::shortcuts::Command::ToggleAgentTerminal.default_key(),
+                    crate::shortcuts::Command::ToggleAgentTerminal.label(),
+                ),
                 ("Without Shift", "Keys go to the program, all but Ctrl+Tab"),
                 ("Ctrl+Shift+L", "Focus the composer beside it"),
                 ("Ctrl+Shift+C", "Copy the selection"),

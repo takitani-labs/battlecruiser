@@ -15,7 +15,7 @@ pub const SAMPLE: About = About {
     tab: Tab::Sample,
     name: "Sample",
     icon: "bc/branches.svg",
-    key: "Ctrl+Shift+X",
+    key: "Ctrl+Shift+8",
     says: |thread, _| match thread.transcript().map_or(0, |t| t.page.items.len()) {
         0 => Says::Quiet,
         items => Says::Text(items.to_string().into()),

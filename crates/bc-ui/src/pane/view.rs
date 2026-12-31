@@ -106,7 +106,7 @@ impl Pane {
                     .items_center()
                     .gap(px(4.))
                     .child(path)
-                    .children(self.agent_button(cx.weak_entity(), cx)),
+                    .children(self.agent_button(cx.weak_entity(), false, cx)),
             )
             .when(empty, |d| {
                 d.child(
@@ -340,8 +340,8 @@ impl Pane {
                     .flex_none()
                     .gap(px(8.))
                     .ml_auto()
-                    .when(hybrid && self.agent_working(cx), |d| {
-                        d.items_center().child(crate::widgets::Spinner)
+                    .when(hybrid, |d| {
+                        d.children(self.agent_button(cx.weak_entity(), true, cx))
                     })
                     .children(self.translator(cx))
                     .children(self.microphone(cx))

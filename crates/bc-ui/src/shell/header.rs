@@ -123,9 +123,10 @@ impl Shell {
                     .text_color(p.name)
                     .child(div().cut().child(path))
             }));
-        let agent = thread
-            .filter(|t| t.closed.is_none())
-            .and_then(|_| self.pane.read(cx).agent_button(self.pane.downgrade(), cx));
+        let agent = self
+            .pane
+            .read(cx)
+            .agent_button(self.pane.downgrade(), false, cx);
         let buttons: Vec<_> = agent
             .into_iter()
             .chain(self.tab_buttons(cx).map(|b| b.px(px(5.))))

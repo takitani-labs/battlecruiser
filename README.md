@@ -88,7 +88,7 @@ A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that 
 
 New desktop threads start in Hybrid. Choose the account and model before sending the first message. To change the default, open Settings > Layout > Default agent view. You can pick Hybrid, Terminal, Split or Native. The change leaves running sessions alone. With Terminal turned off in Features, new threads use Native.
 
-Click `>_` in the thread header to see the agent's terminal for menus and permission requests. Click the chat bubble in its place to return to Hybrid. Right-click either icon to switch views for this thread. In a new thread, the `>_` button beside the project path opens the CLI without sending your draft. Ctrl+Shift+T opens a separate shell.
+Press Ctrl+Shift+X to switch between Hybrid and the agent's terminal for menus and permission requests. You can also click `>_` in the Hybrid composer or thread header. A dot on the composer button shows activity. Hover to see what the agent is doing. Click the chat bubble in the header to return to Hybrid. Right-click either icon to switch views for this thread. In a new thread, the `>_` button beside the project path opens the CLI without sending your draft. Ctrl+Shift+T opens a separate shell.
 
 Terminal fills the conversation area with the interactive CLI. Split puts the terminal beside the formatted conversation. Native runs the agent through its structured interface. In Claude Code, Shift+Enter inserts a line break and Enter sends the message.
 

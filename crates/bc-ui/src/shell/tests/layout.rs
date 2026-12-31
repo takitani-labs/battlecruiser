@@ -56,10 +56,7 @@ pub(super) fn menu(cx: &mut VisualTestContext, name: &'static str, choose: &str)
     key(cx, choose);
 }
 
-#[gpui::test]
-fn an_existing_terminal_opens_in_hybrid_and_the_header_toggles_the_same_cli(
-    cx: &mut TestAppContext,
-) {
+fn in_hybrid(cx: &mut TestAppContext) -> (Fixture, &mut VisualTestContext, bc_proto::Live) {
     let (app, cx) = setup(cx, snapshot(1));
     let mut t = long(ThreadId(1));
     t.live.interactive = Some(bc_proto::Interactive {
@@ -68,32 +65,100 @@ fn an_existing_terminal_opens_in_hybrid_and_the_header_toggles_the_same_cli(
         detached: false,
         recorded: true,
     });
+    let live = t.live.clone();
     app.opened(ThreadId(1), t, cx);
     refresh(cx);
+    (app, cx, live)
+}
+
+#[gpui::test]
+fn hybrid_buttons_and_shortcut_keep_the_same_terminal_and_draft(cx: &mut TestAppContext) {
+    use bc_proto::terminal::{Call as Pty, Input};
+    let (app, cx, mut live) = in_hybrid(cx);
     bounds(cx, "field");
     for label in ["Native", "Split", "Terminal", "Hybrid", "screen"] {
         assert!(cx.debug_bounds(label).is_none(), "{label}");
     }
+    key(cx, "a b");
+    live.activity = bc_proto::Activity::Working;
+    app.live(live, cx);
+    click_on(cx, "hybrid terminal");
+    focused(cx, context::SCREEN);
+    key(cx, "ctrl-shift-x");
+    focused(cx, context::COMPOSER);
+    assert_eq!(app.draft(cx), "ab");
+    key(cx, "ctrl-shift-x");
+    focused(cx, context::SCREEN);
+    key(cx, "ctrl-shift-x");
+    focused(cx, context::COMPOSER);
     click_on(cx, "agent view");
     bounds(cx, "screen");
     assert!(cx.debug_bounds("field").is_none());
     click_on(cx, "agent view");
     bounds(cx, "field");
+    assert_eq!(app.draft(cx), "ab");
     assert!(cx.debug_bounds("screen").is_none());
     let mut shown = 0;
     while !app.sent.is_empty() {
         match next_call(&app.sent).1 {
-            Call::AgentTerminal {
-                call: bc_proto::terminal::Call::Show(_),
-                ..
-            } => shown += 1,
-            Call::Interact { .. } | Call::ReturnToNative { .. } => {
-                panic!("started or stopped the CLI")
-            }
+            Call::AgentTerminal { call, .. } => match call {
+                Pty::Show(_) => shown += 1,
+                Pty::Input(Input::Focus(_)) | Pty::Resize(_) | Pty::Colors(_) => {}
+                other => panic!("unexpected terminal input {other:?}"),
+            },
+            Call::Interact { .. } | Call::ReturnToNative { .. } => panic!("restarted the CLI"),
             _ => {}
         }
     }
     assert_eq!(shown, 1);
+}
+
+#[gpui::test]
+fn hybrid_activity_and_its_tooltip_update_under_a_stationary_pointer(cx: &mut TestAppContext) {
+    let (app, cx, mut live) = in_hybrid(cx);
+    let button = bounds(cx, "hybrid terminal");
+    cx.simulate_mouse_move(button.center(), None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    bounds(cx, "agent hint Ready");
+    live.activity = bc_proto::Activity::Working;
+    app.live(live.clone(), cx);
+    assert_eq!(bounds(cx, "hybrid terminal"), button);
+    assert!(cx.debug_bounds("spinner").is_none());
+    bounds(cx, "Agent is working");
+    bounds(cx, "agent hint Agent is working");
+    live.activity = bc_proto::Activity::Resting;
+    live.background.push("build".into());
+    app.live(live.clone(), cx);
+    bounds(cx, "Tasks running in the background");
+    bounds(cx, "agent hint Tasks running in the background");
+    live.background.clear();
+    app.live(live, cx);
+    assert!(cx.debug_bounds("Tasks running in the background").is_none());
+    bounds(cx, "agent hint Ready");
+}
+
+#[gpui::test]
+fn the_agent_shortcut_respects_rebinding_and_the_terminal_switch(cx: &mut TestAppContext) {
+    use crate::shortcuts::{Command, CustomShortcuts};
+    let (app, cx, _) = in_hybrid(cx);
+    cx.update(|_, cx| {
+        let mut shortcuts = CustomShortcuts::default();
+        shortcuts.set(Command::ToggleAgentTerminal, "F4".into());
+        cx.set_global(shortcuts);
+        keys::rebind(cx);
+    });
+    key(cx, "ctrl-shift-x");
+    bounds(cx, "hybrid terminal");
+    key(cx, "f4");
+    bounds(cx, "screen");
+    key(cx, "f4");
+    bounds(cx, "field");
+    app.push(ServerMsg::Off([Feature::Terminal].into()), cx);
+    key(cx, "f4");
+    bounds(cx, "field");
+    assert!(cx.debug_bounds("hybrid terminal").is_none());
+    assert!(cx.debug_bounds("agent view").is_none());
 }
 
 #[gpui::test]

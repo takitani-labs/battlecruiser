@@ -14,7 +14,7 @@ pub(super) const WIDE: f32 = 1600.;
 /// The window beside another one on the same screen.
 pub(super) const TILED: f32 = 929.;
 
-const SAMPLE: &str = "ctrl-shift-x";
+pub(super) const SAMPLE: &str = "ctrl-shift-8";
 const CONSOLE: &str = "ctrl-shift-9";
 
 fn open(cx: &mut TestAppContext, width: f32) -> (Fixture, Log, &mut VisualTestContext) {
@@ -603,7 +603,7 @@ fn it_draws_nothing_while_nothing_happens(cx: &mut TestAppContext) {
     // The clock of a window that is open counts too, so the quiet one comes first.
     for (size, keys) in [
         (TILED, SAMPLE),
-        (1200., "ctrl-b ctrl-shift-x ctrl-k escape"),
+        (1200., "ctrl-b ctrl-shift-8 ctrl-k escape"),
         (WIDE, SAMPLE),
     ] {
         let (app, log, cx) = open(cx, size);

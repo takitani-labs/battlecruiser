@@ -1,8 +1,10 @@
 use super::*;
+use crate::marks::Mark;
 use crate::panel::{View as _, terminal::Terminal};
+use crate::shortcuts::{Command, key_of};
 use crate::theme::Themed as _;
-use crate::widgets::{Look, Spinner, Type as _, action, icon, unless_covered};
-use bc_proto::{Feature, Interactive, Reply};
+use crate::widgets::{Look, Spinner, Type as _, action, icon, keycap_exact, unless_covered};
+use bc_proto::{Activity, Feature, Interactive, Reply};
 use gpui::{
     Div, InteractiveElement as _, ParentElement as _, Stateful, StatefulInteractiveElement as _,
     Styled as _, div, prelude::FluentBuilder as _, px,
@@ -23,6 +25,14 @@ pub(crate) enum AgentView {
 
 impl AgentView {
     pub const ALL: [Self; 4] = [Self::Hybrid, Self::Terminal, Self::Split, Self::Native];
+
+    fn toggle(self, detached: bool) -> Self {
+        match (self, detached) {
+            (Self::Terminal, true) => Self::Split,
+            (Self::Terminal | Self::Split, false) => Self::Hybrid,
+            _ => Self::Terminal,
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -68,9 +78,23 @@ impl Pane {
     }
 
     pub(super) fn agent_working(&self, cx: &App) -> bool {
-        self.conversation(cx).is_some_and(|t| {
-            t.live.activity != bc_proto::Activity::Resting || !t.live.background.is_empty()
-        })
+        self.terminal_activity(cx).is_some()
+    }
+
+    fn terminal_activity(&self, cx: &App) -> Option<(Mark, &'static str)> {
+        let live = &self.conversation(cx)?.live;
+        let label = match live.activity {
+            Activity::Resting if live.background.is_empty() => return None,
+            Activity::Resting => {
+                return Some((Mark::Background, "Tasks running in the background"));
+            }
+            Activity::Starting => "Agent is starting",
+            Activity::Working => "Agent is working",
+            Activity::Compacting => "Compacting the conversation",
+            Activity::Retrying { .. } => "Waiting to retry",
+            Activity::Stopping { .. } => "Stopping the agent",
+        };
+        Some((Mark::Working, label))
     }
 
     pub(super) fn can_compose(&self, cx: &App) -> bool {
@@ -449,51 +473,116 @@ impl Pane {
         }
     }
 
+    fn button_view(&self, cx: &App) -> Option<(AgentView, bool)> {
+        match self.showing? {
+            Showing::New(_) => self
+                .offers_terminal(cx)
+                .then_some((AgentView::Native, false)),
+            Showing::Thread(id) if self.store.read(cx).thread(id)?.closed.is_none() => {
+                self.header_view
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn agent_toggle(&self, cx: &App) -> Option<AgentView> {
+        let (current, detached) = self.button_view(cx)?;
+        Some(current.toggle(detached))
+    }
+
+    fn agent_hint(&self, cx: &App) -> Div {
+        let Some((current, detached)) = self.button_view(cx) else {
+            return div();
+        };
+        let label = match current.toggle(detached) {
+            AgentView::Split => "Show saved conversation",
+            AgentView::Hybrid => "Back to Hybrid",
+            _ => "Show agent terminal",
+        };
+        let state = match self.showing {
+            Some(Showing::New(_)) => self.default_view.name(),
+            _ if current == AgentView::Hybrid => self
+                .terminal_activity(cx)
+                .map_or("Ready", |(_, label)| label),
+            _ => current.name(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .py(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(label)
+                    .child(keycap_exact(key_of(Command::ToggleAgentTerminal, cx), cx)),
+            )
+            .child(
+                div()
+                    .t12()
+                    .text_color(cx.palette().text_2)
+                    .debug_selector(move || format!("agent hint {state}"))
+                    .child(format!("{state} · Right-click for more views")),
+            )
+    }
+
     pub(crate) fn agent_button(
         &self,
         pane: gpui::WeakEntity<Self>,
+        composer: bool,
         cx: &App,
     ) -> Option<Stateful<Div>> {
         let new_thread = matches!(self.showing, Some(Showing::New(_)));
-        let (current, detached) = if new_thread {
-            self.offers_terminal(cx)
-                .then_some((AgentView::Native, false))?
-        } else {
-            self.header_view?
-        };
-        let name = if new_thread {
-            self.default_view
-        } else {
-            current
-        }
-        .name();
+        let (current, detached) = self.button_view(cx)?;
         let in_terminal = matches!(current, AgentView::Terminal | AgentView::Split);
-        let (path, label, next) = match (current, detached) {
-            (AgentView::Terminal, true) => (
-                "bc/agent-chat.svg",
-                "Show saved conversation",
-                AgentView::Split,
-            ),
-            (AgentView::Terminal | AgentView::Split, false) => {
-                ("bc/agent-chat.svg", "Back to Hybrid", AgentView::Hybrid)
-            }
-            _ => (
-                "bc/agent-terminal.svg",
-                "Show agent terminal",
-                AgentView::Terminal,
-            ),
+        let next = current.toggle(detached);
+        let path = match next {
+            AgentView::Terminal => "bc/agent-terminal.svg",
+            _ => "bc/agent-chat.svg",
         };
         let p = cx.palette();
-        let button = action("agent-view", Look::Ghost, cx)
-            .debug_selector(|| "agent view".into())
-            .w(px(28.))
+        let (id, selector, width, activity) = if composer {
+            (
+                "hybrid-terminal",
+                "hybrid terminal",
+                32.,
+                self.terminal_activity(cx),
+            )
+        } else {
+            ("agent-view", "agent view", 28., None)
+        };
+        let hint = pane.clone();
+        let button = action(id, Look::Ghost, cx)
+            .debug_selector(move || selector.into())
+            .relative()
+            .w(px(width))
             .when(new_thread, |d| d.h(px(22.)))
             .px_0()
             .justify_center()
             .when(in_terminal, |d| d.bg(p.selected))
             .child(icon(path, 16., if in_terminal { p.text } else { p.text_2 }))
+            .when_some(activity, |d, (mark, label)| {
+                d.child(
+                    div()
+                        .debug_selector(move || label.into())
+                        .absolute()
+                        .right(px(3.))
+                        .top(px(3.))
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(mark.color(p)),
+                )
+            })
             .tooltip(unless_covered(move |w, cx| {
-                Tooltip::new(format!("{name} · {label}. Right-click for more views.")).build(w, cx)
+                let pane = hint.clone();
+                Tooltip::element(move |_, cx| {
+                    pane.read_with(cx, |this, cx| this.agent_hint(cx))
+                        .unwrap_or_else(|_| div())
+                })
+                .build(w, cx)
             }))
             .on_click(move |_, window, cx| {
                 let _ = pane.update(cx, |this, cx| {
