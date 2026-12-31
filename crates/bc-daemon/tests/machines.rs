@@ -175,23 +175,22 @@ fn machines_sync_file_type_changes_without_deleting_generated_files() {
 fn machines_reject_a_disconnect_before_launch() {
     use std::io::Write;
     let dir = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_battlecruiserd"))
-        .env_clear()
-        .env("BATTLECRUISER_HOME", dir.path())
-        .arg("receive-check")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
     let request = serde_json::json!({
         "proto": bc_proto::PROTO,
         "key": "a".repeat(64),
         "files": {},
         "args": ["/usr/bin/touch", dir.path().join("started")],
     });
-    writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
-    let result = child.wait_with_output().unwrap();
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    writeln!(writer, "{request}").unwrap();
+    drop(writer);
+    let result = Command::new(env!("CARGO_BIN_EXE_battlecruiserd"))
+        .env_clear()
+        .env("BATTLECRUISER_HOME", dir.path())
+        .arg("receive-check")
+        .stdin(reader)
+        .output()
+        .unwrap();
     assert!(
         String::from_utf8_lossy(&result.stderr).contains("cancelled before launch"),
         "{result:?}"
