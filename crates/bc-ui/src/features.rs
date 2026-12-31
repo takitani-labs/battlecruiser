@@ -136,6 +136,12 @@ pub const fn about(feature: Feature) -> About {
             key: "",
             text: "Suggests a follow-up after a turn using the thread's account. Press Tab to edit it or Esc to dismiss it.",
         },
+        Feature::Resume => About {
+            name: "Resume stopped agents",
+            icon: "bc/continue.svg",
+            key: "",
+            text: "When the computer or the daemon went down while agents worked, asks which of them go on. Without it, a thread goes on with your next message.",
+        },
         Feature::Releases => About {
             name: "New versions",
             icon: "icons/arrow-up.svg",

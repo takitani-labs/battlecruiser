@@ -1,5 +1,8 @@
 use super::*;
 
+/// What an agent hears whose turn ended with the daemon. It is in the conversation, where the person reads it too.
+const GO_ON: &str = "Battlecruiser or the computer went down while you were working. Your turn was cut, and the commands that you had running ended with it. Check what is done, then go on from there. Answer in the language of this conversation.";
+
 impl Run {
     pub(super) fn waiting(&self) -> impl Iterator<Item = &Pending> {
         self.live
@@ -60,6 +63,27 @@ impl Run {
             ),
             Process::None => self.start(c)?,
             Process::Up | Process::Leaving | Process::Interactive => {}
+        }
+        Ok(())
+    }
+
+    /// The account is there, and the person does not use it any more.
+    pub(super) fn has_no_account(&self, c: &Core) -> Sql<Option<CallError>> {
+        let account = db::account(&c.db, self.row.config.account)?;
+        let gone = self.turn.is_none() && account.is_some_and(|a| a.used != Some(true));
+        Ok(gone.then(|| CallError {
+            code: ErrorCode::NotFound,
+            message: "The account of this thread is not in use any more. Choose another one in the window.".into(),
+        }))
+    }
+
+    pub(super) fn go_on(&mut self, c: &mut Core, by: Client) -> Sql<()> {
+        let unread = |p: &&Pending| p.state == PendingState::NotSent;
+        let unread: Vec<_> = self.live.pending.iter().filter(unread).cloned().collect();
+        self.send(c, by, RequestId::new_v4(), GO_ON.to_owned().into())?;
+        for p in unread {
+            self.remove(c, p.request)?;
+            self.send(c, by, p.request, p.prompt)?;
         }
         Ok(())
     }

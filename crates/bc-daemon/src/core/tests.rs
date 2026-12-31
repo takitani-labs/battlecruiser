@@ -17,6 +17,7 @@ mod past;
 mod persistence;
 mod phones;
 mod push;
+mod resume;
 mod scenarios;
 mod sent;
 mod shells;

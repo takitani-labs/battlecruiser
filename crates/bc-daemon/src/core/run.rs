@@ -186,6 +186,9 @@ impl Run {
         for (token, result) in self.resolved.drain(..) {
             c.reply(token, result);
         }
+        if self.busy() || self.row.closed.is_some() {
+            c.not_interrupted(id);
+        }
         c.on_publish(self, &before, ended)?;
         if let Some(parent) = self.row.opened_by
             && (before != self.row || items_changed || ended)

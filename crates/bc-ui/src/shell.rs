@@ -17,6 +17,7 @@ mod phone;
 mod pictures;
 mod releases;
 pub mod reload;
+mod resume;
 mod scribes;
 mod sessions;
 mod settings;
@@ -50,6 +51,7 @@ use gpui_component::WindowExt as _;
 use gpui_component::input::{Copy, InputEvent, InputState, Paste};
 use kept::{Bars, kept};
 use reload::{Reload, Step};
+use std::collections::BTreeSet;
 use std::time::Duration;
 use threads::{Row, Threads};
 use view::Saved;
@@ -76,6 +78,8 @@ pub struct Shell {
     /// The first snapshot was looked at.
     begun: bool,
     asked: bool,
+    /// The stopped agents that the person was asked about.
+    offered: BTreeSet<ThreadId>,
     starting: bool,
     delay: Option<Task<()>>,
     copying: Option<Task<()>>,
@@ -281,6 +285,7 @@ impl Shell {
             layer: None,
             begun: false,
             asked: false,
+            offered: BTreeSet::new(),
             starting: false,
             delay: None,
             copying: None,
@@ -349,6 +354,7 @@ impl Shell {
             if first && bare && self.layer.is_none() {
                 self.add_project(window, cx);
             }
+            self.offer_to_resume(window, cx);
         }
         cx.notify();
     }

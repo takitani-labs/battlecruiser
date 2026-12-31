@@ -176,6 +176,10 @@ pub enum Call {
         thread: ThreadId,
         request: RequestId,
     },
+    /// `Done`. With `go_on` the agent of a thread in `Shell::interrupted` hears that its turn was cut, and then gets what is
+    /// `NotSent`. Without it the thread stays as it is, and the person has seen that. Either way it leaves the set. `Gone`
+    /// when it is not in there any more. Not for a phone.
+    Resume { thread: ThreadId, go_on: bool },
     /// `Done`. Ends the turn with its asks and leaves unread messages as `NotSent`. `force` ends the process as well.
     Stop { thread: ThreadId, force: bool },
     /// `Done`, for the first answer only. `Gone` for later ones.
@@ -595,6 +599,9 @@ pub struct Shell {
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,
     pub threads: Vec<Thread>,
+    /// Those whose turn ended because a daemon went down, until they go on or the person leaves them. Empty for a phone.
+    #[serde(default)]
+    pub interrupted: BTreeSet<ThreadId>,
     /// Number of unarchived links in the inbox, for the sidebar badge.
     #[serde(default)]
     pub links_inbox: u64,

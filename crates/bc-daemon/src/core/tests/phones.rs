@@ -1020,6 +1020,17 @@ fn only_watching_windows_hear_of_releases_and_only_on_change() {
         shell.releases
     };
     assert!(watch(&mut c, 50).is_empty());
+    c.interrupted.insert(T);
+    let resume = Call::Resume {
+        thread: T,
+        go_on: true,
+    };
+    let denied = reply(c.apply(Input::Call(Token(50, 1), resume)), 1).unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Denied);
+    let Ok(Reply::Shell(shell)) = reply(c.apply(Input::Call(Token(50, 1), Call::Watch)), 1) else {
+        panic!()
+    };
+    assert!(shell.interrupted.is_empty());
     let list = vec![Release {
         version: Version::OURS,
         notes: "notes".into(),

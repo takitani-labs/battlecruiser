@@ -53,6 +53,7 @@ fn compare(
             accounts: s.accounts().cloned().collect(),
             projects: s.projects().cloned().collect(),
             threads,
+            interrupted: s.interrupted().map(|t| t.id).collect(),
             links_inbox: s.links_inbox(),
         }
     });

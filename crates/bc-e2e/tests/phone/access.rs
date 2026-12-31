@@ -484,6 +484,13 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::CloseThread { thread, stop: true }, false),
         (Call::ReopenThread { thread }, false),
         (Call::SnoozeThread { thread }, false),
+        (
+            Call::Resume {
+                thread,
+                go_on: true,
+            },
+            false,
+        ),
         (Call::UnsnoozeThread { thread }, false),
         (
             Call::Commands {

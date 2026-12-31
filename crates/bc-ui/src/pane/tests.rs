@@ -127,6 +127,7 @@ pub(super) fn shell() -> Shell {
             in_worktree: None,
         }],
         threads: vec![thread(ONE), thread(TWO)],
+        interrupted: Default::default(),
         links_inbox: 0,
     }
 }

@@ -127,7 +127,8 @@ impl Core {
             | Feature::AutoName
             | Feature::Highlights
             | Feature::QuickReplies
-            | Feature::NextPrompt => {}
+            | Feature::NextPrompt
+            | Feature::Resume => {}
         }
         Ok(())
     }

@@ -607,6 +607,50 @@ fn daemon_signals_are_orderly_stops() {
     }
 }
 
+/// The end of the computer is one of these two: it tells the daemon, or it does not.
+#[test]
+#[cfg(target_os = "linux")]
+fn an_agent_that_was_cut_goes_on_when_the_person_says_so() {
+    let go_on = "Battlecruiser or the computer went down while you were working. Your turn was cut, and the commands that you had running ended with it. Check what is done, then go on from there. Answer in the language of this conversation.";
+    let cut = |w: &mut Window| match w.call(Call::Watch) {
+        Reply::Shell(shell) => shell.interrupted.into_iter().collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        let mut home = Home::new(
+            "in m1\nout begin\nout read\nout session\nout text\nout keep\nin interrupt\nout done\neof",
+        );
+        let mut w = home.start();
+        w.start(&home);
+        let mut t = w.open(T);
+        w.fold(&mut t, |t| text(t) == "keep");
+        assert!(cut(&mut w).is_empty());
+        assert_eq!(unsafe { libc::kill(home.pid() as i32, signal) }, 0);
+        match signal {
+            libc::SIGTERM => home.wait(),
+            _ => home.kill(),
+        }
+        home.write(
+            "a/script",
+            &format!("resume conversation\nin {go_on}\nout begin\nout read\nout text\nout more\nout done\neof"),
+        );
+        let mut w = home.start();
+        assert_eq!(cut(&mut w), [T]);
+        let go_on = Call::Resume {
+            thread: T,
+            go_on: true,
+        };
+        assert_eq!(w.call(go_on), Reply::Done);
+        let t = w.ended();
+        assert_eq!(text(&t), "more");
+        assert_eq!(t.page.turns.len(), 2);
+        assert!(cut(&mut w).is_empty());
+        home.stop(true);
+        assert!(cut(&mut home.start()).is_empty());
+        home.stop(true);
+    }
+}
+
 /// As when a window on a Mac starts it: the threads of the system that run its work block nearly all of them.
 #[test]
 fn signals_that_were_blocked_at_the_start_are_heard() {

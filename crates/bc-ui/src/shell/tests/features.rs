@@ -91,7 +91,7 @@ fn each_switch_takes_its_button_and_keys_with_it(cx: &mut TestAppContext) {
             BrowserTabs => ("", "ctrl-shift-i", "key Ctrl+Shift+I", "group Chrome tabs"),
             Links => ("links inbox", "ctrl-l", "key Ctrl+L", "group Inbox"),
             Agents | HtmlInBrowser | HidePrivateTabs | AutoName | Highlights | QuickReplies
-            | NextPrompt | Releases | Machines => {
+            | NextPrompt | Releases | Machines | Resume => {
                 continue;
             }
         };
@@ -178,7 +178,7 @@ fn second_click(cx: &mut VisualTestContext, row: &'static str) {
 #[gpui::test]
 fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(1));
-    cx.simulate_resize(size(px(WIDE), px(2100.)));
+    cx.simulate_resize(size(px(WIDE), px(2200.)));
     key(cx, "ctrl-, ctrl-,");
     assert_eq!(app.call().1, Call::LookForAccounts);
     for &feature in Feature::ALL {
@@ -230,6 +230,10 @@ fn each_row_of_the_settings_switches_its_own_feature(cx: &mut TestAppContext) {
             Releases => (
                 "feature New versions",
                 ["New versions false", "New versions true"],
+            ),
+            Resume => (
+                "feature Resume stopped agents",
+                ["Resume stopped agents false", "Resume stopped agents true"],
             ),
             NextPrompt => (
                 "feature Next prompt",
@@ -653,7 +657,7 @@ fn settings_fit_and_the_row_with_the_focus_stays_in_sight(cx: &mut TestAppContex
             ("down down", "feature Terminal"),
             ("home", "feature Subagents"),
             ("end", "feature New versions"),
-            ("up", "feature Next prompt"),
+            ("up", "feature Resume stopped agents"),
             ("tab", "feature New versions"),
         ] {
             key(cx, keys);

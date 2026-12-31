@@ -75,6 +75,7 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             limited_until: None,
             mode: None,
         }],
+        interrupted: Default::default(),
         links_inbox: 0,
     }
 }
@@ -568,6 +569,7 @@ mod prompts;
 mod reader;
 mod releases;
 mod reload;
+mod resume;
 mod scribes;
 mod shortcuts;
 mod subagents;

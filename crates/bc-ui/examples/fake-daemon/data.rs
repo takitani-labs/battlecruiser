@@ -576,6 +576,7 @@ pub fn world(
         signed_in: BTreeSet::new(),
         projects: vec![],
         threads: HashMap::new(),
+        interrupted: Default::default(),
         transcripts: HashMap::new(),
         bodies: HashMap::new(),
         programs: HashMap::new(),

@@ -8,6 +8,7 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
             ..
         }
         | Call::Send { thread, .. }
+        | Call::Resume { thread, .. }
         | Call::Stop { thread, .. }
         | Call::TakeBack { thread, .. }
         | Call::Answer { thread, .. }
@@ -120,18 +121,30 @@ impl Core {
             }
             let mut result = Some(Ok(Reply::Done));
             self.edit(id, |r, c| {
-                if r.live.interactive.is_some() && matches!(call,
-                    Call::Interact { .. } | Call::Send { .. } | Call::Stop { .. }
-                    | Call::TakeBack { .. } | Call::Answer { .. } | Call::AnswerFor { .. }
-                    | Call::Configure { .. } | Call::RemoveWorktree { .. }
-                ) {
+                if r.live.interactive.is_some()
+                    && matches!(
+                        call,
+                        Call::Interact { .. }
+                            | Call::Send { .. }
+                            | Call::Stop { .. }
+                            | Call::TakeBack { .. }
+                            | Call::Answer { .. }
+                            | Call::AnswerFor { .. }
+                            | Call::Configure { .. }
+                            | Call::RemoveWorktree { .. }
+                    )
+                {
                     result = Some(Err(interactive::occupied()));
                     return Ok(());
                 }
-                if matches!(call, Call::Interact { .. } | Call::Send { .. })
-                    && c.claimed(id)?
+                if matches!(
+                    call,
+                    Call::Interact { .. } | Call::Send { .. } | Call::Resume { go_on: true, .. }
+                ) && c.claimed(id)?
                 {
-                    result = Some(Err(interactive::busy("This Claude session is open in another terminal. Exit it there first.")));
+                    result = Some(Err(interactive::busy(
+                        "This Claude session is open in another terminal. Exit it there first.",
+                    )));
                     return Ok(());
                 }
                 match call {
@@ -147,17 +160,23 @@ impl Core {
                     } => {
                         if account != r.row.config.account {
                             result = Some(Err(error(ErrorCode::OtherAccount)));
-                        } else if r.turn.is_none()
-                            && db::account(&c.db, account)?.is_some_and(|a| a.used != Some(true))
-                        {
-                            result = Some(Err(CallError {
-                                code: ErrorCode::NotFound,
-                                message: "The account of this thread is not in use any more. Choose another one in the window.".into(),
-                            }));
+                        } else if let Some(why) = r.has_no_account(c)? {
+                            result = Some(Err(why));
                         } else {
                             c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
                             r.send(c, token.0, request, prompt)?;
                         }
+                    }
+                    Call::Resume { .. } if !c.interrupted.contains(&id) => {
+                        result = Some(Err(error(ErrorCode::Gone)));
+                    }
+                    Call::Resume { go_on: true, .. } => match r.has_no_account(c)? {
+                        Some(why) => result = Some(Err(why)),
+                        None => r.go_on(c, token.0)?,
+                    },
+                    Call::Resume { go_on: false, .. } => {
+                        r.row.unseen = false;
+                        c.not_interrupted(id);
                     }
                     Call::Stop { force, .. } => r.stop(c, force)?,
                     Call::TakeBack { request, .. } => result = r.take_back(c, token, request)?,
@@ -241,13 +260,14 @@ impl Core {
                     }
                 }
                 let mut accounts = db::accounts(&self.db)?;
-                let (search, off, translation, releases) = if self.is_phone(token.0) {
+                let (search, off, translation, releases, interrupted) = if self.is_phone(token.0) {
                     accounts.iter_mut().for_each(for_phone);
                     (
                         None,
                         self.off_for_phones()?,
                         TranslationFlags::default(),
                         vec![],
+                        BTreeSet::new(),
                     )
                 } else {
                     (
@@ -255,6 +275,7 @@ impl Core {
                         db::off(&self.db)?,
                         db::translation(&self.db)?.flags(),
                         self.releases.clone(),
+                        self.interrupted.clone(),
                     )
                 };
                 let links_inbox = if db::off(&self.db)?.contains(&Feature::Links) {
@@ -271,6 +292,7 @@ impl Core {
                     accounts,
                     projects: db::projects(&self.db, None)?,
                     threads,
+                    interrupted,
                     links_inbox,
                 };
                 self.clients.entry(token.0).or_default().watching = true;

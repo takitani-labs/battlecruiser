@@ -75,6 +75,7 @@ impl Core {
             | Call::Start { .. }
             | Call::StartFor { .. }
             | Call::AnswerFor { .. }
+            | Call::Resume { .. }
             | Call::Configure { .. }
             | Call::Rename { .. }
             | Call::CloseThread { .. }

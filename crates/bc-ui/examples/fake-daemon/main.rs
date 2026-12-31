@@ -5,7 +5,7 @@
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
 //!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--snoozed N] [--tabs N] [--tabs-take SECONDS]
-//!     [--mute] [--newer N]
+//!     [--mute] [--newer N] [--stopped N]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -27,6 +27,9 @@
 //! The microphone always hears the same words. With `--mute` no program is there to write them down.
 //!
 //! `--newer N` gives the window notes for N newer versions. Without it there are none.
+//!
+//! With `--stopped N` a daemon went down while N agents worked, and the window asks which of them go on. The first of them
+//! can't.
 //!
 //! Thread 9 names a file of each kind.
 //! Thread 1 has a shell, thread 2 an editor in its shell, and the folder of thread 4 is gone. A shell knows `colors`,
@@ -67,6 +70,7 @@ struct World {
     signed_in: BTreeSet<AccountId>,
     projects: Vec<Project>,
     threads: HashMap<ThreadId, Thread>,
+    interrupted: BTreeSet<ThreadId>,
     transcripts: HashMap<ThreadId, Transcript>,
     /// The text behind `Item::parts`, by item.
     bodies: HashMap<ItemId, Vec<String>>,
@@ -208,6 +212,15 @@ fn main() -> std::io::Result<()> {
     for (n, thread) in oldest.take(snoozed_count).enumerate() {
         thread.unseen = false;
         thread.snoozed = Some(now() - 11 * 60_000 * (n as Millis + 1));
+    }
+    let idle = world.threads.values_mut();
+    let idle = idle.filter(|t| t.state == State::Idle && t.is_open());
+    let mut idle: Vec<_> = idle.collect();
+    idle.sort_by_key(|t| t.id);
+    for thread in idle.into_iter().take(number("--stopped").unwrap_or(0)) {
+        thread.state = State::Failed;
+        thread.unseen = true;
+        world.interrupted.insert(thread.id);
     }
     world.releases = releases(number("--newer").unwrap_or(0));
     world.hurry = has("--hurry");
@@ -397,6 +410,7 @@ impl World {
                     in_worktrees: self.in_worktrees,
                     projects: self.projects.clone(),
                     threads: self.threads.values().cloned().collect(),
+                    interrupted: self.interrupted.clone(),
                     links_inbox: self.links.inbox_count(),
                 }))
             }
@@ -646,6 +660,24 @@ impl World {
                         "The thread runs on another account.",
                     ))
                 }
+            }
+            Call::Resume { thread, go_on } => {
+                if go_on && self.interrupted.len() > 1 && self.interrupted.first() == Some(&thread)
+                {
+                    let why = "The account of this thread is not in use any more. Choose another one in the window.";
+                    return (Err(error(ErrorCode::NotFound, why)), None);
+                }
+                if !self.interrupted.remove(&thread) {
+                    return (Err(error(ErrorCode::Gone, "No longer available.")), None);
+                }
+                if go_on {
+                    let prompt = Prompt::from("Your turn was cut. Go on from there.".to_owned());
+                    if self.receive(thread, RequestId::new_v4(), &prompt) {
+                        then = Some((thread, prompt));
+                    }
+                }
+                self.tell(ServerMsg::Interrupted(self.interrupted.clone()), None);
+                Ok(Reply::Done)
             }
             Call::TakeBack { thread, request } => {
                 let Some(t) = self.transcripts.get_mut(&thread) else {

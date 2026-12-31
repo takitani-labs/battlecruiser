@@ -57,6 +57,8 @@ actions!(
         ShowFeatures,
         ShowLayout,
         UseAccounts,
+        /// Those that are ticked.
+        ResumeAgents,
         /// Another window takes the place of this one.
         Reload,
         /// In a list: move, and act on the row.
@@ -225,6 +227,8 @@ pub(crate) mod context {
     pub const RENAME: &str = "Rename";
     /// Whether to close a thread in which something runs.
     pub const CLOSE: &str = "Close";
+    /// Which of the agents that were cut go on.
+    pub const RESUME: &str = "Resume";
     pub const VERSION: &str = "Version";
     pub const FEATURES: &str = "Features";
     pub const THEMES: &str = "Themes";
@@ -489,6 +493,7 @@ fn bind_all(cx: &mut App) {
         context::SIDEBAR,
         context::TRANSCRIPT,
         context::KEYS,
+        context::RESUME,
         "Panel && !Terminal",
         context::PHONES,
         context::FEATURES,
@@ -702,6 +707,7 @@ fn bind_all(cx: &mut App) {
     }
     let path = field(context::ADD_PROJECT);
     cx.bind_keys([
+        KeyBinding::new("secondary-enter", ResumeAgents, Some(context::RESUME)),
         KeyBinding::new("secondary-enter", Pick, Some(context::CHOOSE_LAYOUT)),
         KeyBinding::new("tab", Descend, Some(&path)),
         KeyBinding::new("shift-tab", Ascend, Some(&path)),
@@ -957,6 +963,15 @@ pub(crate) const SHORTCUTS: [&[Group]; 2] = [
             keys: &[
                 ("Tab, Right", "Insert the suggestion"),
                 ("Esc", "Dismiss the suggestion"),
+            ],
+        },
+        Group {
+            title: "Stopped agents",
+            of: &[Feature::Resume],
+            keys: &[
+                ("Enter", "Tick or untick the agent"),
+                ("Ctrl+Enter", "Resume the ticked agents"),
+                ("Esc", "Decide later"),
             ],
         },
         Group {

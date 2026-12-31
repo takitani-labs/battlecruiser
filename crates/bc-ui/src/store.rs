@@ -45,6 +45,7 @@ pub struct Store {
     tints: HashMap<ProjectId, usize>,
     several: bool,
     threads: HashMap<ThreadId, Thread>,
+    interrupted: BTreeSet<ThreadId>,
     /// The threads in whose shell a program is in front.
     programs: HashSet<ThreadId>,
     removing: HashSet<ThreadId>,
@@ -229,6 +230,7 @@ impl Store {
             tints: HashMap::new(),
             several: false,
             threads: HashMap::new(),
+            interrupted: BTreeSet::new(),
             programs: HashSet::new(),
             removing: HashSet::new(),
             recent: None,
@@ -464,6 +466,13 @@ impl Store {
 
     pub fn thread(&self, id: ThreadId) -> Option<&Thread> {
         self.threads.get(&id)
+    }
+
+    /// The threads whose turn ended because a daemon went down, while the person has not said what becomes of them.
+    pub fn interrupted(&self) -> impl Iterator<Item = &Thread> {
+        let asks = self.has(Feature::Resume);
+        let all = self.interrupted.iter().filter(move |_| asks);
+        all.filter_map(|id| self.threads.get(id))
     }
 
     pub(crate) fn runs_program(&self, id: ThreadId) -> bool {
@@ -831,6 +840,10 @@ impl Store {
                 self.threads.insert(thread.id, thread);
                 Some(StoreEvent::Threads)
             }
+            ServerMsg::Interrupted(left) => {
+                self.interrupted = left;
+                Some(StoreEvent::Threads)
+            }
             ServerMsg::Program { thread, runs } => {
                 if runs {
                     self.programs.insert(thread);
@@ -1003,6 +1016,7 @@ impl Store {
         self.accounts = accounts;
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
         self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();
+        self.interrupted = shell.interrupted;
         self.links_inbox = shell.links_inbox;
         self.known = true;
     }

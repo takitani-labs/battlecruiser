@@ -37,6 +37,8 @@ pub enum Feature {
     Highlights,
     QuickReplies,
     NextPrompt,
+    /// After a daemon went down, asks which of the agents that worked go on.
+    Resume,
     Releases,
 }
 
@@ -65,6 +67,7 @@ impl Feature {
         Self::Highlights,
         Self::QuickReplies,
         Self::NextPrompt,
+        Self::Resume,
         Self::Releases,
     ];
 }

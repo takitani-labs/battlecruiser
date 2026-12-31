@@ -289,6 +289,8 @@ pub struct Core {
     page_size: usize,
     /// The newest id when an account was last seen at its limit.
     limited: HashMap<AccountId, i64>,
+    /// Whose turn ended with a daemon, until they go on or the person leaves them.
+    interrupted: BTreeSet<ThreadId>,
     /// Subagents in which something happened in this batch, and whether that alone makes their entry a different one.
     touched_subagents: BTreeMap<(ThreadId, ItemId), bool>,
     /// Items whose pictures became different ones in this batch.
@@ -362,7 +364,11 @@ impl Core {
     }
 
     pub fn take_over(mut db: Connection, build: String, now: Millis, kept: Kept) -> Sql<Self> {
-        db::recover(&mut db, now, &kept.threads())?;
+        let cut = db::recover(&mut db, now, &kept.threads())?;
+        let interrupted = match &kept.interrupted {
+            Some(before) => before.iter().copied().chain(cut).collect(),
+            None => db::interrupted(&db)?,
+        };
         let reserved = db.query_row("SELECT reserved FROM ids", [], |r| r.get(0))?;
         let (door, mut out) = phones::Door::new(&db)?;
         let off = db::off(&db)?;
@@ -400,6 +406,7 @@ impl Core {
             deadline: false,
             page_size: 200,
             limited: HashMap::new(),
+            interrupted,
             touched_subagents: BTreeMap::new(),
             touched_albums: BTreeSet::new(),
             checked_pictures: HashSet::new(),
@@ -759,6 +766,14 @@ impl Core {
 
     fn is_phone(&self, id: Client) -> bool {
         self.clients.get(&id).is_some_and(|c| c.phone.is_some())
+    }
+
+    /// It goes on, or the person knows and leaves it.
+    fn not_interrupted(&mut self, id: ThreadId) {
+        if self.interrupted.remove(&id) {
+            let left = ServerMsg::Interrupted(self.interrupted.clone());
+            self.send(self.windows(), left);
+        }
     }
 
     /// Those that show the threads and are no phones.

@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub struct Kept {
     threads: Vec<Working>,
     limited: HashMap<AccountId, i64>,
+    /// `None` from a daemon that did not know it, or that is gone: then the database says.
+    #[serde(default)]
+    pub(super) interrupted: Option<BTreeSet<ThreadId>>,
     /// What its calls write.
     #[serde(default)]
     pub files: Vec<output::Left>,
@@ -97,6 +100,7 @@ impl Core {
         let kept = Kept {
             threads: threads.collect(),
             limited: std::mem::take(&mut self.limited),
+            interrupted: Some(std::mem::take(&mut self.interrupted)),
             files: vec![],
         };
         Some((program, kept))

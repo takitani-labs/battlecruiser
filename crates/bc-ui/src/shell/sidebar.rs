@@ -545,6 +545,7 @@ impl Shell {
                     )
                 },
             )
+            .children(self.stopped_row(cx))
             .children(self.reload_row(cx).or_else(|| self.release_row(cx)))
             .child(kept(&self.bars.footer, BAR, cx))
     }

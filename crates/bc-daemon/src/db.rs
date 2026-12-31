@@ -184,8 +184,8 @@ pub fn drop_half(db: &Connection, thread: Option<ThreadId>) -> Result<()> {
     Ok(())
 }
 
-/// What a daemon left open that is gone. These threads go on.
-pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()> {
+/// Ends what a daemon left open that is gone, and says in which threads. Those in `but` go on.
+pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<Vec<ThreadId>> {
     let but = json(&but)?;
     let tx = db.transaction()?;
     drop_half(&tx, None)?;
@@ -198,12 +198,16 @@ pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()>
                     OR CAST(content->>'$.tool.outside.thread' AS INTEGER) NOT IN (SELECT value FROM json_each(?3)))",
         params![now, json(&Status::Stopped)?, but],
     )?;
-    tx.execute(
-        "UPDATE threads SET outcome_state=?2, since=?1, returned=?1, unseen=1
+    let cut = tx
+        .prepare(
+            "UPDATE threads SET outcome_state=?2, since=?1, returned=?1, unseen=1
                 WHERE id IN (SELECT thread FROM turns WHERE ended IS NULL)
-                AND id NOT IN (SELECT value FROM json_each(?3))",
-        params![now, json(&State::Failed)?, but],
-    )?;
+                AND id NOT IN (SELECT value FROM json_each(?3)) RETURNING id",
+        )?
+        .query_map(params![now, json(&State::Failed)?, but], |r| {
+            r.get(0).map(ThreadId)
+        })?
+        .collect::<Result<_>>()?;
     tx.execute(
         "UPDATE turns SET ended=?1,outcome=?2 WHERE ended IS NULL
                 AND thread NOT IN (SELECT value FROM json_each(?3))",
@@ -218,7 +222,20 @@ pub fn recover(db: &mut Connection, now: Millis, but: &[ThreadId]) -> Result<()>
             but
         ],
     )?;
-    tx.commit()
+    tx.commit()?;
+    Ok(cut)
+}
+
+/// The open threads whose last turn ended because a daemon went down, unless the person has seen that.
+pub fn interrupted(db: &Connection) -> Result<BTreeSet<ThreadId>> {
+    db.prepare(
+        "SELECT id FROM threads t WHERE unseen AND closed IS NULL AND NOT arriving
+            AND (SELECT outcome FROM turns WHERE thread=t.id ORDER BY id DESC LIMIT 1)=?",
+    )?
+    .query_map([json(&Outcome::Failed(Failure::DaemonStopped))?], |r| {
+        r.get(0).map(ThreadId)
+    })?
+    .collect()
 }
 
 pub fn json<T: Serialize>(v: &T) -> Result<String> {

@@ -3,6 +3,7 @@ use super::browser_tabs::BrowserTabs;
 use super::closing::Refused;
 use super::folders::Finder;
 use super::phone::PhoneView;
+use super::resume::Stopped;
 use super::sessions::{self, Next, Sessions};
 use super::settings::Settings;
 use super::*;
@@ -57,6 +58,7 @@ pub(super) enum Dialog {
         select: Option<Subscription>,
     },
     Close(Refused),
+    Resume(Stopped),
     Keys {
         scroll: ScrollHandle,
         conflicts: Vec<Conflict>,
@@ -108,6 +110,7 @@ impl Shell {
             Dialog::Pictures(_)
             | Dialog::Keys { .. }
             | Dialog::Close(_)
+            | Dialog::Resume(_)
             | Dialog::Version { .. } => focus.focus(window, cx),
         }
         self.layer = Some(Layer {
@@ -557,6 +560,7 @@ impl Shell {
             }
             Dialog::Releases(notice) => (800., self.release_dialog(notice, window, cx)),
             Dialog::Close(refused) => (480., self.close_form(refused, cx)),
+            Dialog::Resume(stopped) => (640., self.resume_form(stopped, window, cx)),
             Dialog::Pictures(viewer) => {
                 return Some(self.picture_dialog(viewer, &layer.focus, window, cx));
             }
