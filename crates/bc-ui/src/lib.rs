@@ -13,6 +13,7 @@ mod features;
 mod format;
 mod keys;
 pub mod link;
+pub mod login;
 mod marks;
 mod names;
 pub mod output;

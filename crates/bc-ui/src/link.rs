@@ -215,7 +215,7 @@ pub(crate) fn look(daemon: &Path) -> Command {
 }
 
 /// A daemon with a directory of its own is for tests and development, which end it themselves.
-fn is_apart() -> bool {
+pub(crate) fn is_apart() -> bool {
     std::env::var_os(home::HOME_VAR).is_some_and(|dir| !dir.is_empty())
 }
 

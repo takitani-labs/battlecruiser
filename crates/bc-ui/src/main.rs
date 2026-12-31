@@ -10,6 +10,7 @@ use bc_ui::builds::Builds;
 #[cfg(target_os = "linux")]
 use bc_ui::clipboard::Direct;
 use bc_ui::link::{self, Daemon};
+use bc_ui::login::Login;
 use bc_ui::shell::view::View;
 use bc_ui::shell::{Shell, reload};
 use bc_ui::shortcuts::CustomShortcuts;
@@ -296,6 +297,7 @@ fn window(after_reload: bool, target: Option<Target>) -> ExitCode {
                     let mut shell = Shell::new(store, window, cx);
                     shell.go_on(view, view_at, window, cx);
                     if let Some(exe) = exe {
+                        shell.login = Login::new(&exe);
                         shell.watch_builds(Builds::new(exe), window, cx);
                     }
                     shell

@@ -33,6 +33,7 @@ mod translation;
 pub mod view;
 
 use crate::keys::{self, context, in_part};
+use crate::login::Login;
 use crate::pane::{Pane, PaneEvent, Setting, Showing};
 use crate::panel::Panel;
 use crate::store::Store;
@@ -92,6 +93,8 @@ pub struct Shell {
     before_new: Option<ThreadId>,
     saved: Option<Saved>,
     reload: Reload,
+    /// `None` where the window cannot turn it on or off.
+    pub login: Option<Login>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -297,6 +300,7 @@ impl Shell {
             before_new: None,
             saved: None,
             reload: Reload::default(),
+            login: None,
             _subscriptions: subscriptions,
         };
         if !shell.store.read(cx).is_known() {

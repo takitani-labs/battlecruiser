@@ -135,7 +135,7 @@ The page and app need HTTPS certificates, which are switched on once, on the DNS
 
 ## Use the desktop from a laptop
 
-Start Battlecruiser on the desktop and keep the computer awake. On Linux with systemd, run `loginctl enable-linger "$USER"` on the desktop to keep your user services running after logout. After a reboot the phone reaches it again once a window has opened on the desktop, which starts the daemon. To make that happen by itself, let your desktop start `battlecruiser` when you log in.
+Start Battlecruiser on the desktop and keep the computer awake. On Linux with systemd, run `loginctl enable-linger "$USER"` on the desktop to keep your user services running after logout. After a reboot the phone reaches it again once a window has opened on the desktop, which starts the daemon. On Linux, turn on "Open at login" in Settings > Layout to have that happen when you log in.
 
 On a Linux or macOS laptop, check that you can SSH into the desktop as the user who runs `battlecruiserd` without a password prompt. You can use a Tailscale name or an SSH alias. Run `battlecruiser --ssh <host>`, for example `battlecruiser --ssh alex@desktop`. The window asks the host where its socket lives. If the daemon uses a different data directory, give the absolute path with `battlecruiser --ssh desktop --remote-socket /data/battlecruiser/socket`. If you already forward the socket yourself, run `battlecruiser --socket <path>` with the local end of the forward.
 

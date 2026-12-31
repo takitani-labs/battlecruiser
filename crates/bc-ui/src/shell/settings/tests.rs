@@ -267,6 +267,33 @@ fn the_theme_is_saved_at_once_and_focus_returns_to_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn opening_at_login_is_what_the_file_of_the_desktop_says(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let login = Login::at(dir.path(), Path::new("/usr/bin/battlecruiser"));
+    let (app, cx) = setup(cx, snapshot(1));
+    key(cx, "ctrl-, ctrl-, ctrl-,");
+    assert!(cx.debug_bounds("at login Off true").is_none());
+    key(cx, "escape");
+    app.shell.update(cx, |s, _| s.login = Some(login.clone()));
+    key(cx, "ctrl-, ctrl-, ctrl-,");
+    bounds(cx, "at login Off true");
+    click(cx, "at login On false");
+    bounds(cx, "at login On true");
+    assert!(login.is_on());
+    key(cx, "escape");
+    login.set(false).unwrap();
+    key(cx, "ctrl-, ctrl-, ctrl-,");
+    click(cx, "at login On false");
+    click(cx, "at login Off false");
+    assert!(!login.is_on());
+    // A folder that nobody can make.
+    std::fs::remove_dir_all(dir.path().join("autostart")).unwrap();
+    std::fs::write(dir.path().join("autostart"), "").unwrap();
+    click(cx, "at login On false");
+    bounds(cx, "at login Off true");
+}
+
+#[gpui::test]
 fn both_layout_switches_survive_closing_the_window_immediately(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view");

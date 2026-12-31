@@ -11,6 +11,7 @@ use super::translation::TranslationSettings;
 use super::view::TabSwitch;
 use super::*;
 use crate::features::{About, about};
+use crate::login::Login;
 use crate::pane::AgentView;
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::store::CallFailed;
@@ -185,6 +186,9 @@ pub(super) struct Settings {
     examples: Option<Examples>,
     /// Stands in place of the layout while somebody chooses a font.
     picker: Option<(Entity<FontPicker>, Subscription)>,
+    /// With whether it is on.
+    login: Option<(Login, bool)>,
+    login_error: Option<String>,
 }
 
 impl Shell {
@@ -204,6 +208,10 @@ impl Shell {
         let (shell, store) = (cx.weak_entity(), self.store.clone());
         let view = cx.new(|cx| {
             let mut settings = Settings::new(shell, store, section, window, cx);
+            settings.login = self.login.clone().map(|login| {
+                let on = login.is_on();
+                (login, on)
+            });
             #[cfg(unix)]
             if !settings.store.read(cx).is_remote()
                 && let Some(fleet) = self.fleet.clone()
@@ -297,6 +305,8 @@ impl Settings {
             focused: None,
             examples: None,
             picker: None,
+            login: None,
+            login_error: None,
         }
     }
 
@@ -613,6 +623,31 @@ impl Settings {
         });
         let about = "Full width fills the row and starts at the left.";
         Self::option("Your messages", about, div().children(choices), cx)
+    }
+
+    fn open_at_login(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some((login, now)) = &mut self.login {
+            self.login_error = login.set(on).err().map(|e| e.to_string());
+            *now = login.is_on();
+            cx.notify();
+        }
+    }
+
+    fn at_login(&self, cx: &Context<Self>) -> Option<Div> {
+        let p = cx.palette();
+        let now = self.login.as_ref()?.1;
+        let choices = [(true, "On"), (false, "Off")].map(|(on, name)| {
+            button(("at-login", usize::from(on)), name, Look::Secondary, cx)
+                .debug_selector(|| format!("at login {name} {}", on == now))
+                .when(on == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, _, cx| s.open_at_login(on, cx)))
+        });
+        let about = match &self.login_error {
+            Some(why) => format!("Couldn't change this: {why}"),
+            None => "Opens this window when you log in. The daemon starts with it, so your phone gets through after a reboot.".into(),
+        };
+        let choices = div().children(choices);
+        Some(Self::option("Open at login", about, choices, cx))
     }
 
     fn fonts(&self, cx: &App) -> Fonts {
@@ -1037,7 +1072,8 @@ impl Render for Settings {
                                 .children(self.font_rows(cx))
                                 .child(self.widths(width, cx))
                                 .child(self.messages(cx))
-                                .child(tab_switch_option(self.shell.clone(), cx)),
+                                .child(tab_switch_option(self.shell.clone(), cx))
+                                .children(self.at_login(cx)),
                         )
                     })
                     .children(
