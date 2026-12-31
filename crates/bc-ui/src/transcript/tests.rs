@@ -2,6 +2,7 @@ mod finding;
 mod opening;
 mod pictures;
 mod printing;
+mod rail;
 mod selection;
 mod subagents;
 mod updates;

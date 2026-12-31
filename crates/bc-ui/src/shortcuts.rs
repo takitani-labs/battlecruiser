@@ -26,6 +26,8 @@ pub enum Command {
     SnoozeThread,
     CloseThread,
     Find,
+    PreviousPrompt,
+    NextPrompt,
     PickAccount,
     PickModel,
     PickEffort,
@@ -64,6 +66,8 @@ impl Command {
         Self::SnoozeThread,
         Self::CloseThread,
         Self::Find,
+        Self::PreviousPrompt,
+        Self::NextPrompt,
         Self::PickAccount,
         Self::PickModel,
         Self::PickEffort,
@@ -102,6 +106,8 @@ impl Command {
             Self::SnoozeThread => "Snooze thread",
             Self::CloseThread => "Close thread",
             Self::Find => "Find words",
+            Self::PreviousPrompt => "Previous prompt",
+            Self::NextPrompt => "Next prompt",
             Self::PickAccount => "Choose an account",
             Self::PickModel => "Choose a model",
             Self::PickEffort => "Choose effort",
@@ -141,7 +147,9 @@ impl Command {
             | Self::RenameThread
             | Self::SnoozeThread
             | Self::CloseThread
-            | Self::Find => "Threads",
+            | Self::Find
+            | Self::PreviousPrompt
+            | Self::NextPrompt => "Threads",
             Self::PickAccount
             | Self::PickModel
             | Self::PickEffort
@@ -179,6 +187,8 @@ impl Command {
             Self::SnoozeThread => "Ctrl+S",
             Self::CloseThread => "Ctrl+W",
             Self::Find => "Ctrl+F",
+            Self::PreviousPrompt => "Alt+Up",
+            Self::NextPrompt => "Alt+Down",
             Self::PickAccount => "Ctrl+Shift+A",
             Self::PickModel => "Ctrl+Shift+M",
             Self::PickEffort => "Ctrl+Shift+E",
@@ -424,7 +434,9 @@ pub fn capture_keystroke(k: &Keystroke) -> Captured {
         return Captured::Ignore;
     }
     let Some(key) = display_key(raw) else {
-        return Captured::Reserved("Use a letter, number, Tab, punctuation, or F1 to F12.");
+        return Captured::Reserved(
+            "Use a letter, number, arrow, bracket, Tab, punctuation, or F1 to F12.",
+        );
     };
     let is_fn = key.starts_with('F') && key.len() >= 2 && key[1..].parse::<u8>().is_ok();
     let has_mod = k.modifiers.control || k.modifiers.alt || k.modifiers.platform;
@@ -462,6 +474,14 @@ fn display_key(raw: &str) -> Option<String> {
     let lower = raw.trim().to_ascii_lowercase();
     match lower.as_str() {
         "tab" => Some("Tab".into()),
+        "up" => Some("Up".into()),
+        "down" => Some("Down".into()),
+        "left" => Some("Left".into()),
+        "right" => Some("Right".into()),
+        "pageup" => Some("PageUp".into()),
+        "pagedown" => Some("PageDown".into()),
+        "[" | "bracketleft" => Some("[".into()),
+        "]" | "bracketright" => Some("]".into()),
         "/" | "slash" => Some("/".into()),
         "," | "comma" => Some(",".into()),
         "." | "period" => Some(".".into()),
@@ -596,5 +616,10 @@ mod tests {
 
         let f4 = Keystroke::parse("f4").unwrap();
         assert_eq!(capture_keystroke(&f4), Captured::Ready("F4".into()));
+
+        assert_eq!(to_gpui("Alt+Up"), "alt-up");
+        assert_eq!(to_gpui("Alt+Down"), "alt-down");
+        let alt_up = Keystroke::parse("alt-up").unwrap();
+        assert_eq!(capture_keystroke(&alt_up), Captured::Ready("Alt+Up".into()));
     }
 }

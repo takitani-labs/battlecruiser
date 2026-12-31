@@ -697,6 +697,16 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::ContinueSession, w, cx| s.sessions(w, cx)))
         .on_action(cx.listener(|s, _: &keys::FilterThreads, w, cx| s.toggle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::Find, w, cx| s.find(w, cx)))
+        .on_action(cx.listener(|s, _: &keys::PreviousPrompt, w, cx| {
+            if !s.showing_links && !s.covered(w) {
+                s.pane.update(cx, |pane, cx| pane.step_prompt(false, cx));
+            }
+        }))
+        .on_action(cx.listener(|s, _: &keys::NextPrompt, w, cx| {
+            if !s.showing_links && !s.covered(w) {
+                s.pane.update(cx, |pane, cx| pane.step_prompt(true, cx));
+            }
+        }))
         .on_action(cx.listener(|s, _: &keys::ToggleSidebar, w, cx| s.toggle(false, w, cx)))
         .on_action(cx.listener(|s, _: &keys::NextThread, w, cx| s.step_thread(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PreviousThread, w, cx| s.step_thread(false, w, cx)))
@@ -937,7 +947,14 @@ impl Render for Shell {
                     .flex()
                     .when(!covered, |d| {
                         let room = self.room(window);
+                        let panel = (!self.showing_links && self.panel.made().is_some())
+                            .then(|| self.beside(window))
+                            .flatten()
+                            .unwrap_or(px(0.));
+                        let pane_width = room - panel;
                         self.corner.update(cx, |c, _| c.pane_width = room);
+                        self.pane
+                            .update(cx, |p, cx| p.set_pane_width(pane_width, window, cx));
                         // As a block it gives a pane with a long approval the width of its content.
                         d.child(
                             div()

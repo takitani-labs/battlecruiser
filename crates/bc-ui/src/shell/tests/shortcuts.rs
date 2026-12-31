@@ -43,6 +43,8 @@ fn displayed_keys_match_real_bindings(cx: &mut TestAppContext) {
     check("Snooze thread", &SnoozeThread(None));
     check("Close thread", &CloseThread(None));
     check("Find words", &Find);
+    check("Previous prompt", &PreviousPrompt);
+    check("Next prompt", &NextPrompt);
     check("Next match", &Down);
     check("Previous match", &Up);
     check("Add Chrome tabs", &ShowBrowserTabs);
@@ -630,4 +632,106 @@ fn custom_shortcuts_check_os_and_internal_conflicts_and_rebind_live(cx: &mut Tes
     assert!(!app.dialog(cx));
     key(cx, "ctrl-alt-n");
     assert_eq!(app.showing(cx), Some(Showing::New(thread(1).project)));
+}
+
+#[gpui::test]
+fn prompt_jump_shortcuts_work_from_composer_without_stealing_focus(cx: &mut TestAppContext) {
+    use bc_proto::{Content, Item, ItemId, Page};
+
+    let (app, cx) = setup(cx, snapshot(1));
+    cx.simulate_resize(size(px(1600.), px(700.)));
+
+    let answer = "Answer paragraph.\n\n".repeat(30);
+    let mut page = Page::default();
+    for n in 1..=3i64 {
+        let turn = TurnId(n * 10);
+        page.turns.push(Turn {
+            id: turn,
+            account: Some(AccountId(1)),
+            by_agent: false,
+            at: n * 1000,
+            end: Some(End {
+                at: n * 1000 + 500,
+                outcome: Outcome::Completed,
+            }),
+        });
+        page.items.push(Item {
+            id: ItemId(turn.0 + 1),
+            turn: Some(turn),
+            at: n * 1000,
+            ended: None,
+            status: bc_proto::Status::Done,
+            content: Content::User(format!("Prompt {n}").into()),
+            parts: vec![],
+        });
+        page.items.push(Item {
+            id: ItemId(turn.0 + 2),
+            turn: Some(turn),
+            at: n * 1000 + 100,
+            ended: Some(n * 1000 + 500),
+            status: bc_proto::Status::Done,
+            content: Content::Text(answer.clone()),
+            parts: vec![],
+        });
+    }
+    app.opened(
+        ONE,
+        Transcript {
+            page,
+            ..Default::default()
+        },
+        cx,
+    );
+
+    focused(cx, context::COMPOSER);
+    assert!(cx.debug_bounds("prompt rail labeled").is_some());
+
+    // Shrinking the window narrows the left margin into compact mode; hiding the sidebar brings labeled mode back.
+    cx.simulate_resize(size(px(1240.), px(700.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("prompt rail compact").is_some());
+
+    key(cx, "ctrl-b");
+    assert!(cx.debug_bounds("prompt rail labeled").is_some());
+
+    // Restore sidebar and wide window for the rest of the test.
+    key(cx, "ctrl-b");
+    cx.simulate_resize(size(px(1600.), px(700.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("prompt rail labeled").is_some());
+
+    let at = |cx: &VisualTestContext| {
+        app.shell
+            .read_with(cx, |s, cx| s.pane.read(cx).transcript().read(cx).at().0)
+    };
+    let tail_top = at(cx);
+    assert!(tail_top > 0);
+
+    // Alt+Up jumps up to the last prompt while keeping focus in the composer.
+    key(cx, "alt-up");
+    focused(cx, context::COMPOSER);
+    let prompt3_top = at(cx);
+    assert!(prompt3_top < tail_top);
+
+    // Another Alt+Up jumps to prompt #2, and Alt+Down steps back down.
+    key(cx, "alt-up");
+    focused(cx, context::COMPOSER);
+    assert!(at(cx) < prompt3_top);
+
+    key(cx, "alt-down");
+    focused(cx, context::COMPOSER);
+    assert_eq!(at(cx), prompt3_top);
+
+    key(cx, "alt-down");
+    focused(cx, context::COMPOSER);
+    assert_eq!(at(cx), tail_top);
+
+    // Clicking an anchor in the left rail also preserves composer focus.
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    let first = cx.debug_bounds("rail anchor 0").unwrap().center();
+    cx.simulate_click(first, Modifiers::none());
+    cx.run_until_parked();
+    focused(cx, context::COMPOSER);
+    assert_eq!(at(cx), 0);
 }

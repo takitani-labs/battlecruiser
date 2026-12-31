@@ -92,6 +92,14 @@ fn canonical_key(raw: &str) -> Option<String> {
         "delete" | "del" => "delete",
         "backspace" => "backspace",
         "insert" => "insert",
+        "up" => "up",
+        "down" => "down",
+        "left" => "left",
+        "right" => "right",
+        "pageup" | "page_up" | "prior" => "pageup",
+        "pagedown" | "page_down" | "next" => "pagedown",
+        "[" | "bracketleft" => "bracketleft",
+        "]" | "bracketright" => "bracketright",
         s if s.len() == 1 && s.as_bytes()[0].is_ascii_alphanumeric() => s,
         s if s.starts_with('f')
             && s.len() <= 3
@@ -896,8 +904,10 @@ fn macos_key(ascii: u64, keycode: u64) -> Option<String> {
         26 => Some("7"),
         28 => Some("8"),
         29 => Some("0"),
+        30 => Some("bracketright"),
         31 => Some("o"),
         32 => Some("u"),
+        33 => Some("bracketleft"),
         34 => Some("i"),
         35 => Some("p"),
         37 => Some("l"),
@@ -909,7 +919,13 @@ fn macos_key(ascii: u64, keycode: u64) -> Option<String> {
         46 => Some("m"),
         47 => Some("period"),
         48 => Some("tab"),
+        116 => Some("pageup"),
         120 => Some("f2"),
+        121 => Some("pagedown"),
+        123 => Some("left"),
+        124 => Some("right"),
+        125 => Some("down"),
+        126 => Some("up"),
         97 => Some("f6"),
         _ => None,
     };
@@ -977,11 +993,19 @@ fn probe_windows_hotkeys(bindings: &[Binding]) -> Vec<SystemBind> {
 fn windows_vk(key: &str) -> Option<u32> {
     match key {
         "tab" => Some(0x09),
+        "pageup" => Some(0x21),
+        "pagedown" => Some(0x22),
+        "left" => Some(0x25),
+        "up" => Some(0x26),
+        "right" => Some(0x27),
+        "down" => Some(0x28),
         "f2" => Some(0x71),
         "f6" => Some(0x75),
         "comma" => Some(0xBC),
         "period" => Some(0xBE),
         "slash" => Some(0xBF),
+        "bracketleft" => Some(0xDB),
+        "bracketright" => Some(0xDD),
         s if s.len() == 1 => {
             let b = s.as_bytes()[0].to_ascii_uppercase();
             if b.is_ascii_uppercase() || b.is_ascii_digit() {
@@ -1104,5 +1128,10 @@ mode \"resize\" {
         assert_eq!(windows_vk("h"), Some(b'H' as u32));
         assert_eq!(windows_vk("f2"), Some(0x71));
         assert_eq!(windows_vk("slash"), Some(0xBF));
+        assert_eq!(windows_vk("up"), Some(0x26));
+        assert_eq!(windows_vk("down"), Some(0x28));
+
+        let alt_up = Chord::parse("Alt+Up").unwrap();
+        assert!(alt_up.alt && alt_up.key == "up");
     }
 }

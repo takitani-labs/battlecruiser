@@ -10,6 +10,7 @@ mod links;
 mod markdown;
 mod peek;
 mod printing;
+mod rail;
 mod reveal;
 mod rows;
 mod selection;
@@ -90,6 +91,7 @@ pub struct Transcript {
     seeing: Option<(TurnId, Task<()>)>,
     seen: Option<TurnId>,
     clock: widgets::Clock,
+    rail: rail::Rail,
 }
 
 #[derive(Clone, Copy)]
@@ -163,6 +165,7 @@ impl Transcript {
         });
         let list = ListState::new(0, ListAlignment::Top, px(2100.));
         list.set_follow_mode(FollowMode::Tail);
+        let rail = rail::Rail::new(cx);
         Self {
             store,
             open: None,
@@ -205,6 +208,7 @@ impl Transcript {
             seeing: None,
             seen: None,
             clock: widgets::Clock::default(),
+            rail,
         }
     }
 
@@ -233,6 +237,7 @@ impl Transcript {
         self.loading = None;
         self.parsing.clear();
         self.printing.clear();
+        self.rail.clear(cx);
         self.account_info(cx);
         self.thread_info(cx);
         self.begin(cx);
@@ -354,6 +359,7 @@ impl Transcript {
 
     pub fn page(&mut self, down: bool, cx: &mut Context<Self>) {
         self.seeking = None;
+        self.rail.cancel_seek();
         let distance = (self.list.viewport_bounds().size.height - px(42.)).max(px(1.));
         self.list.scroll_by(if down { distance } else { -distance });
         self.cursor = None;
@@ -362,6 +368,7 @@ impl Transcript {
 
     pub fn go_to_end(&mut self, cx: &mut Context<Self>) {
         self.seeking = None;
+        self.rail.cancel_seek();
         match self.document {
             true => self.list.scroll_to_end(),
             false => self.list.set_follow_mode(FollowMode::Tail),
@@ -391,6 +398,7 @@ impl Transcript {
         self.look_at_output(cx);
         self.look(cx);
         self.bring_into_sight(cx);
+        self.sync_rail_after_draw(window, cx);
         if self.cursor.is_none()
             && self.focus.is_focused(window)
             && let Some(key) = self.visible_cursor(true)
@@ -550,6 +558,7 @@ impl Render for Transcript {
         }
         self.frame = Rc::default();
         self.selection.resolve(&self.rows);
+        self.sync_rail_before_draw(window, cx);
         cx.defer_in(window, |this, window, cx| this.after_draw(window, cx));
         let empty = self.empty_outside(cx);
         let label = self
@@ -582,6 +591,12 @@ impl Render for Transcript {
             .on_action(cx.listener(|this, _: &keys::Last, _, cx| this.go_to_end(cx)))
             .on_action(cx.listener(|this, _: &keys::PageUp, _, cx| this.page(false, cx)))
             .on_action(cx.listener(|this, _: &keys::PageDown, _, cx| this.page(true, cx)))
+            .on_action(cx.listener(|this, _: &keys::PreviousPrompt, _, cx| {
+                this.step_prompt(false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::NextPrompt, _, cx| {
+                this.step_prompt(true, cx);
+            }))
             .on_action(cx.listener(|this, _: &keys::Pick, _, cx| this.enter(cx)))
             .on_action(cx.listener(|this, _: &keys::CopyRow, _, cx| this.copy(cx)))
             .on_action(cx.listener(|this, _: &keys::CopyText, _, cx| {
@@ -617,6 +632,7 @@ impl Render for Transcript {
                 let label = div().debug_selector(|| "label".into());
                 d.child(label.absolute().top(px(16.)).left(px(16.)).child(text))
             })
+            .when(empty.is_none(), |d| d.children(self.inline_rail()))
             .when(!self.following && !self.document && empty.is_none(), |d| {
                 d.child(self.jump(cx))
             })

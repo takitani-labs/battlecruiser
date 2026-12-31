@@ -535,12 +535,14 @@ impl Render for Pane {
                     .child(div().flex_1()),
             ),
             Showing::Thread(_) => {
-                let area = div().flex_1().min_h_0().overflow_hidden();
+                let area = div().relative().flex_1().min_h_0().overflow_hidden();
                 let transcript = AnyView::from(self.transcript.clone())
                     .cached(StyleRefinement::default().size_full());
+                let rail = self.transcript.read(cx).rail_overlay();
                 pane.child(
                     area.debug_selector(|| "transcript".into())
-                        .child(transcript),
+                        .child(transcript)
+                        .child(rail),
                 )
                 .when_some(self.current().and_then(|s| s.card.as_ref()), |d, card| {
                     d.child(self.render_card(card, window, cx))

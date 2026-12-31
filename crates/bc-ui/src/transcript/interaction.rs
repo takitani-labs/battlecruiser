@@ -32,6 +32,7 @@ impl Transcript {
 
     pub(super) fn home(&mut self, cx: &mut Context<Self>) {
         self.seeking = None;
+        self.rail.cancel_seek();
         self.list.scroll_to(ListOffset {
             item_ix: 0,
             offset_in_item: px(0.),
@@ -42,6 +43,7 @@ impl Transcript {
 
     pub(super) fn arrow(&mut self, down: bool, cx: &mut Context<Self>) {
         self.seeking = None;
+        self.rail.cancel_seek();
         let current = self.cursor.and_then(|key| self.index(key));
         let Some(at) = current else {
             self.cursor = self.visible_cursor(!down);

@@ -422,6 +422,7 @@ impl Transcript {
         self.focus.focus(window, cx);
         window.prevent_default();
         self.seeking = None;
+        self.rail.cancel_seek();
         self.selection.clear();
         let hit = self.frame.hit(event.position, false);
         if let Some(Anchor(key, offset)) = hit

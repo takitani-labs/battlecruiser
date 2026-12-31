@@ -9,6 +9,7 @@ use gpui::{Context, ListOffset, px};
 impl Transcript {
     pub fn reveal_pending(&mut self, request: bc_proto::RequestId, cx: &mut Context<Self>) {
         self.seeking = None;
+        self.rail.cancel_seek();
         let key = Key::Pending(request, 0);
         self.model.open.insert(key);
         self.rebuild(cx);
@@ -28,6 +29,7 @@ impl Transcript {
 
     /// Goes to this message or call and opens it. What came before is loaded until it is there.
     pub fn reveal(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        self.rail.cancel_seek();
         self.seeking = Some(id);
         self.seek(cx);
     }

@@ -172,7 +172,11 @@ impl EventEmitter<PaneEvent> for Pane {}
 impl Pane {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let previews = cx.new(|cx| Previews::new(store.clone(), FEW, window, cx));
-        let transcript = cx.new(|cx| Transcript::new(store.clone(), previews.clone(), window, cx));
+        let transcript = cx.new(|cx| {
+            let mut view = Transcript::new(store.clone(), previews.clone(), window, cx);
+            view.set_external_rail(true);
+            view
+        });
         let mut input = |rows, cx: &mut Context<InputState>| {
             InputState::new(window, cx)
                 .auto_grow(1, rows)
@@ -676,6 +680,18 @@ impl Pane {
 
     pub fn reveal(&mut self, item: ItemId, cx: &mut Context<Self>) {
         self.transcript.update(cx, |view, cx| view.reveal(item, cx));
+    }
+
+    pub fn step_prompt(&mut self, next: bool, cx: &mut Context<Self>) {
+        if self.open.is_some() {
+            self.transcript
+                .update(cx, |view, cx| view.step_prompt(next, cx));
+        }
+    }
+
+    pub fn set_pane_width(&mut self, width: gpui::Pixels, window: &Window, cx: &mut App) {
+        self.transcript
+            .update(cx, |view, cx| view.set_pane_width(width, window, cx));
     }
 
     fn call(

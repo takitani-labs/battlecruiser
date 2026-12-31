@@ -24,6 +24,7 @@ impl Transcript {
         let Some(data) = open.read(cx).transcript() else {
             self.list.splice(0..self.rows.len(), 0);
             self.rows.clear();
+            self.rail.clear(cx);
             self.cursor = None;
             self.seeing = None;
             cx.notify();
@@ -49,7 +50,9 @@ impl Transcript {
                 }
                 self.model
                     .protect(page, &self.rows, self.list.is_following_tail());
-                return self.rebuild(cx);
+                self.rebuild(cx);
+                self.finish_seeking_older_prompt(cx);
+                return;
             }
             ConversationEvent::Prepended { turns, items } => {
                 let first = page
@@ -74,6 +77,7 @@ impl Transcript {
                 if let Some(turn) = page.turns.get(turns).filter(|turn| turn.by_agent) {
                     self.build(Some(turn.id), cx);
                 }
+                self.finish_seeking_older_prompt(cx);
                 cx.notify();
                 return;
             }
@@ -196,6 +200,7 @@ impl Transcript {
             self.fetch(id, false, cx);
         }
         self.build(from, cx);
+        self.finish_seeking_older_prompt(cx);
         cx.notify();
         if matches!(event, ConversationEvent::Reset) && !self.list.is_following_tail() {
             if let Some(item_ix) = anchor.and_then(|key| self.index(key)) {
@@ -413,6 +418,7 @@ impl Transcript {
         }
         let opening = self.document && self.rows.is_empty();
         let len = new.len();
+        self.rail.note_replace(offset, old, new);
         self.rows.splice(
             offset..offset + old.len(),
             next.into_iter().skip(pre).take(len),
