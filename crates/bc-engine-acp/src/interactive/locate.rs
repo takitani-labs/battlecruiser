@@ -189,11 +189,10 @@ fn lock_id<'a>(store: Store, path: &'a Path, root: &Path) -> Option<&'a str> {
         {
             path.parent()?.file_name()?.to_str()?
         }
+        // ListConversations opens historical databases for writing. Only the presence
+        // lock identifies the conversation the terminal owns.
         Store::Antigravity if path.parent()? == root.join("presence") => {
             path.file_name()?.to_str()?.strip_suffix(".lock")?
-        }
-        Store::Antigravity if path.parent()? == root.join("conversations") => {
-            path.file_name()?.to_str()?.strip_suffix(".db")?
         }
         Store::Kimi
             if path.starts_with(root.join("sessions"))
@@ -306,6 +305,33 @@ impl Journal {
         };
         lines.checked().ok()?;
         self.id.as_deref()
+    }
+
+    /// A previous build could detach a new terminal while it was listing history.
+    /// The caller must also check that the terminal has received no input.
+    pub fn retry_antigravity_start(&mut self, pid: i32) -> bool {
+        let Some((launcher, started)) = self.launcher else {
+            return false;
+        };
+        if !matches!(self.agent.store, Store::Antigravity)
+            || self.identified
+            || self.source.is_some()
+            || launcher != pid
+            || system::started(pid) != Some(started)
+            || !matches!(self.owned(pid, None, &mut None), Ok(None))
+        {
+            return false;
+        }
+        // The old reader could have picked one historical database before failing.
+        if let Some(id) = &self.id {
+            let path = self.folder().join("conversations").join(format!("{id}.db"));
+            if !matches!(recent(&path, self.started), Ok(false)) {
+                return false;
+            }
+        }
+        self.id = None;
+        self.owner = None;
+        true
     }
 
     /// After detachment, only claim a different root still owned by this PTY's process.

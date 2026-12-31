@@ -657,6 +657,33 @@ fn opencode_checks_the_parent_and_resumes_after_the_last_sequence() {
 }
 
 #[test]
+fn antigravity_can_retry_an_unclaimed_start_on_the_same_process_after_reload() {
+    let person = tempdir().unwrap();
+    let spec = spec(person.path(), "antigravity", None);
+    let history = spec.home.join(format!("conversations/{OTHER}.db"));
+    let lock = spec.home.join(format!("presence/{ID}.lock"));
+    put(&history, "");
+    put(&lock, "");
+    let _open = hold(&history);
+    let (_, mut journal) = interactive("antigravity", spec).unwrap();
+    assert!(!journal.retry_antigravity_start(pid()));
+    assert!(poll(&mut journal, false).is_empty());
+    let mut taken = reload(&journal);
+    assert!(!taken.retry_antigravity_start(pid() + 1));
+    assert!(taken.retry_antigravity_start(pid()));
+    // An older reader could have selected a database from the history scan.
+    let mut saved = serde_json::to_value(&journal).unwrap();
+    saved["id"] = json!(OTHER);
+    saved["started"] = json!(i64::MAX);
+    let mut old: Journal = serde_json::from_value(saved).unwrap();
+    assert!(old.retry_antigravity_start(pid()));
+    let _holder = hold(&lock);
+    assert!(!taken.retry_antigravity_start(pid()));
+    assert!(poll(&mut old, false).is_empty());
+    assert_eq!(serde_json::to_value(&old).unwrap()["id"], ID);
+}
+
+#[test]
 fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
     let person = tempdir().unwrap();
     let spec = |id| spec(person.path(), "antigravity", id);
@@ -706,6 +733,11 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
     )
     .unwrap();
     drop(db);
+    // ListConversations opens writable databases even before the first prompt.
+    let _history = open();
+    assert!(poll(&mut journal, false).is_empty());
+    assert!(!journal.unfinished());
+    let _other = Connection::open(home.join(format!("conversations/{OTHER}.db"))).unwrap();
     assert!(poll(&mut journal, false).is_empty());
     let lock = home.join(format!("presence/{ID}.lock"));
     put(&lock, "");
@@ -713,6 +745,7 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
     assert!(poll(&mut journal, false).is_empty());
     let holder = hold(&lock);
     let mut events = poll(&mut journal, false);
+    assert!(!journal.retry_antigravity_start(pid()));
     assert!(journal.unfinished());
     journal = reload(&journal);
     assert!(journal.unfinished());
@@ -730,6 +763,7 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
         content: Content::Tool(tool), status:Status::Done, parts:Some(parts), ..
     } if tool.name=="read" && parts.iter().any(|p| p.text=="ok"))));
     drop(holder);
+    assert!(journal.drain(pid(), false, |_| {}).is_err());
     let (resume, mut journal) = interactive("antigravity", spec(Some(ID))).unwrap();
     assert_eq!(arg(&resume, "--conversation"), ID);
     assert!(poll(&mut journal, false).is_empty());

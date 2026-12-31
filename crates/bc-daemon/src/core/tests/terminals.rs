@@ -10,10 +10,14 @@ fn interact(place: Place) -> Call {
 }
 
 fn claude() -> Core {
+    with_engine("claude")
+}
+
+fn with_engine(engine: &str) -> Core {
     let c = empty();
     c.db.execute(
-        "UPDATE accounts SET engine='claude',data=json_set(data,'$.engine','claude') WHERE id=1",
-        [],
+        "UPDATE accounts SET engine=?1,data=json_set(data,'$.engine',?1) WHERE id=1",
+        [engine],
     )
     .unwrap();
     c
@@ -121,6 +125,37 @@ fn a_failed_first_paste_can_be_taken_back_without_leaving_hybrid() {
     });
     assert!(c.current().live.pending.is_empty());
     assert_eq!(c.err(first_in_terminal()), ErrorCode::Gone);
+}
+
+#[test]
+fn recovering_an_empty_antigravity_terminal_leaves_the_first_prompt_for_the_user() {
+    let mut c = with_engine("antigravity");
+    c.ok(first_in_terminal());
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    c.apply(news(News::Ready));
+    c.apply(news(News::Detached));
+    let pending = c.current().live.pending;
+    assert_eq!(pending[0].state, PendingState::NotSent);
+    let out = c.apply(news(News::RecoveredStart));
+    let live = c.current().live;
+    assert!(!live.interactive.unwrap().detached);
+    assert_eq!(live.pending, pending);
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, Out::Interact(..) | Out::Start(..) | Out::Control(..)))
+    );
+    c.ok(Call::TakeBack {
+        thread: T,
+        request: req(1),
+    });
+    assert!(c.current().live.pending.is_empty());
+    c.apply(news(News::Records(vec![Event::Session(
+        req(42).to_string(),
+    )])));
+    c.apply(news(News::Detached));
+    c.apply(news(News::RecoveredStart));
+    assert!(c.current().live.interactive.unwrap().detached);
 }
 
 #[test]

@@ -579,10 +579,18 @@ pub fn run(
         && !follow.switching
         && follow.other.is_none()
         && let Journal::Acp(journal) = &mut follow.journal
-        && let Some(session) = journal.reconnect_kimi(pid)
     {
-        follow.detached = false;
-        news(follow.instance, News::Reconnected(session.into()));
+        if let Some(session) = journal.reconnect_kimi(pid) {
+            follow.detached = false;
+            news(follow.instance, News::Reconnected(session.into()));
+        } else if follow.fresh
+            && !used
+            && follow.first.is_none()
+            && journal.retry_antigravity_start(pid)
+        {
+            follow.detached = false;
+            news(follow.instance, News::RecoveredStart);
+        }
     }
     let mut session = Session {
         agent,

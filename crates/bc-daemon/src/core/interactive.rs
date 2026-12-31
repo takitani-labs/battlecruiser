@@ -13,6 +13,7 @@ pub enum News {
     Ready,
     FirstFailed(String),
     Reconnected(String),
+    RecoveredStart,
     CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
     Restart(Token, Box<Config>),
     Suggest,
@@ -149,6 +150,21 @@ impl Core {
                             warning: false,
                             text: "Reconnected to the same Kimi session. Transcript updates resumed.".into(),
                         }), None)?;
+                    }
+                }
+                News::RecoveredStart => {
+                    if let Some(owner) = &mut r.live.interactive
+                        && owner.detached && !owner.recorded && r.switched.is_none()
+                        && !r.live.sessions.contains(&r.row.config.account)
+                    {
+                        owner.detached = false;
+                        r.changed();
+                        let text = if r.live.pending.iter().any(|p| p.state == PendingState::NotSent) {
+                            "Antigravity is ready. Choose Take back to edit your unsent message."
+                        } else {
+                            "Antigravity is ready for your first message."
+                        };
+                        r.insert(c, Content::Notice(Notice::Said { warning: false, text: text.into() }), None)?;
                     }
                 }
                 News::CanReturn(restart, reply) => {
