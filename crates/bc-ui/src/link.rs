@@ -115,6 +115,41 @@ impl Daemon {
         say(&self.socket, hello, REMOTE_TIMEOUT).await
     }
 
+    /// Check a proposed SSH target without subscribing to its projects or starting a reconnect loop.
+    #[cfg(unix)]
+    pub(crate) async fn probe(mut self) -> io::Result<bc_proto::machines::Load> {
+        let hello = ClientMsg::Hello {
+            proto: PROTO,
+            build: String::new(),
+        };
+        let (greeting, mut stream) = self.greet(&hello).await?;
+        match greeting {
+            ServerMsg::Welcome { proto: PROTO, .. } => {}
+            ServerMsg::Refused { proto, .. } | ServerMsg::Welcome { proto, .. } => {
+                return Err(io::Error::other(format!(
+                    "Remote protocol {proto} is incompatible with {PROTO}. Update Battlecruiser on the older machine."
+                )));
+            }
+            _ => return Err(io::Error::other("Expected a Battlecruiser daemon.")),
+        }
+        let call = ClientMsg::Call {
+            id: 1,
+            call: bc_proto::Call::MachineLoad,
+        };
+        stream.get_mut().write_all(&encode(&call)).await?;
+        match next(&mut stream, &mut Vec::new()).await? {
+            ServerMsg::Reply {
+                id: 1,
+                result: Ok(Reply::MachineLoad(load)),
+            } => Ok(load),
+            ServerMsg::Reply {
+                id: 1,
+                result: Err(error),
+            } => Err(io::Error::other(error.message)),
+            _ => Err(io::Error::other("Expected a CPU and memory reading.")),
+        }
+    }
+
     /// It takes the place of the one that runs, with all that this one has. Returns when that is over, however it went.
     async fn take_over(&self) {
         if let Some((exe, _)) = &self.program

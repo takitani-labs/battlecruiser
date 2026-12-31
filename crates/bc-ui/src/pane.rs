@@ -372,6 +372,11 @@ impl Pane {
     }
 
     #[cfg(unix)]
+    pub(crate) fn needs_placement(&self) -> bool {
+        self.current().is_some_and(|local| local.needs_machine)
+    }
+
+    #[cfg(unix)]
     pub(crate) fn draft_loaded(&self) -> bool {
         self.current().is_some_and(|local| local.draft.loaded)
     }

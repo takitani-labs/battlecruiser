@@ -302,9 +302,7 @@ fn window(after_reload: bool, target: Option<Target>) -> ExitCode {
                 });
                 bench::run_if_asked(&shell, window, cx);
                 #[cfg(unix)]
-                if let Some((home, config)) = machines
-                    && !config.as_ref().is_ok_and(|m| m.hosts.is_empty())
-                {
+                if let Some((home, config)) = machines {
                     let fleet = cx.new(|cx| {
                         bc_ui::shell::machines::Fleet::new(shell, home, config, window, cx)
                     });

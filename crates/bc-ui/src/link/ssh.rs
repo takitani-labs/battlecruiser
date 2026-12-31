@@ -42,6 +42,15 @@ pub struct Cleanup {
 #[derive(Clone, Default)]
 pub struct Tunnels(Arc<Mutex<Vec<Cleanup>>>);
 
+/// A machine can go away while other tunnels in the same window stay open.
+pub(crate) struct Registration(Tunnels, PathBuf);
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        self.0.guards().retain(|guard| guard.socket != self.1);
+    }
+}
+
 #[derive(Default)]
 struct State {
     child: Option<Child>,
@@ -145,18 +154,25 @@ impl Cleanup {
 }
 
 impl Tunnels {
+    fn guards(&self) -> MutexGuard<'_, Vec<Cleanup>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn add(&self, cleanup: Cleanup) {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(cleanup);
+        self.guards().push(cleanup);
+    }
+
+    pub(crate) fn track(&self, cleanup: Cleanup) -> Registration {
+        let registration = Registration(self.clone(), cleanup.socket.clone());
+        self.add(cleanup);
+        registration
     }
 
     pub fn stop(&self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.guards().clear();
     }
 
-    /// Install once at startup, before the window can start SSH.
+    /// Install once before the window first starts SSH.
     pub fn on_signals(&self) -> io::Result<()> {
         static PIPE: AtomicI32 = AtomicI32::new(-1);
 

@@ -687,3 +687,41 @@ fn a_remote_window_never_starts_a_missing_daemon() -> io::Result<()> {
     assert!(!dir.path().join("started").exists());
     Ok(())
 }
+
+#[test]
+fn machines_probe_only_requests_load_after_a_compatible_greeting() {
+    use bc_proto::machines::Load;
+    let load = Load {
+        cpus: 4,
+        busy: 20.,
+        available: 100,
+        total: 200,
+    };
+    let (_dir, socket) = daemon(move |_, msg, stream| {
+        assert!(matches!(msg, ClientMsg::Hello { proto: PROTO, .. }));
+        put(&stream, welcome("other build"));
+        let mut line = String::new();
+        StdReader::new(&stream).read_line(&mut line).unwrap();
+        let ClientMsg::Call {
+            id,
+            call: bc_proto::Call::MachineLoad,
+        } = serde_json::from_str(&line).unwrap()
+        else {
+            panic!("expected only a load request")
+        };
+        put(
+            &stream,
+            ServerMsg::Reply {
+                id,
+                result: Ok(Reply::MachineLoad(load)),
+            },
+        );
+    });
+    assert_eq!(
+        smol::block_on(Daemon::forwarded(socket).probe()).unwrap(),
+        load
+    );
+    let (_dir, socket) = daemon(|_, _, stream| put(&stream, refused(0)));
+    let error = smol::block_on(Daemon::forwarded(socket).probe()).unwrap_err();
+    assert!(error.to_string().contains("incompatible"));
+}

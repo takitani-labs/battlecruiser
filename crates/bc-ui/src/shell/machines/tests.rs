@@ -91,14 +91,15 @@ fn setup(cx: &mut TestAppContext, count: i64) -> (Fixture, &mut VisualTestContex
                 r#"{"hosts":[{"name":"lab","ssh":"box","projects":{"/work/café":"/there"}}]}"#,
             )
             .unwrap();
-            f.machines.push(Machine {
-                name: "lab".into(),
-                preference: Preference::Prefer,
-                store: Some(remote.clone()),
-                shell: None,
-                error: None,
-                load: None,
-            });
+            std::fs::write(
+                home.path().join("machines.json"),
+                f.config.encode().unwrap(),
+            )
+            .unwrap();
+            let mut machine = Machine::remote(&f.config.hosts[0]);
+            machine.preference = Preference::Prefer;
+            machine.store = Some(remote.clone());
+            f.machines.push(machine);
             f
         });
         views = Some((fleet.clone(), shell, local, remote, sends));
@@ -485,4 +486,202 @@ fn activity_reuses_matches_but_a_rename_invalidates_them(cx: &mut TestAppContext
         .update(cx, |s, cx| s.push(ServerMsg::Thread(thread), cx));
     app.fleet
         .read_with(cx, |f, cx| assert!(f.others("another host", cx).is_empty()));
+}
+
+fn press(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("missing {selector}"));
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn fill(cx: &mut VisualTestContext, field: &'static str, value: &str) {
+    press(cx, field);
+    key(cx, "ctrl-a");
+    cx.simulate_input(value);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn settings_can_remove_the_last_machine_and_add_the_first_without_reopening(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = setup(cx, 1);
+    let read = || Machines::read(app._home.path()).unwrap();
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "edit machine 0");
+    press(cx, "remove machine");
+    assert_eq!(read().hosts.len(), 1);
+    press(cx, "confirm remove machine");
+    assert!(read().hosts.is_empty());
+    app.fleet
+        .read_with(cx, |f, _| assert_eq!(f.machines.len(), 1));
+    key(cx, "escape ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "preference Less");
+    assert_eq!(read().local, Preference::Less);
+    press(cx, "add machine");
+    fill(cx, "machine input Name", "new-host");
+    fill(cx, "machine input SSH target", "-bad");
+    press(cx, "check machine None");
+    assert!(cx.debug_bounds("machine error").is_some());
+    press(cx, "machine enabled true");
+    fill(cx, "machine input SSH target", "dev@desk");
+    fill(cx, "machine input Remote socket (optional)", "/srv/socket");
+    press(cx, "preference Manual");
+    press(cx, "add mapping");
+    fill(cx, "machine input Local path", "/work/app");
+    fill(cx, "machine input Remote path", "/srv/app");
+    press(cx, "save machine");
+    let config = read();
+    assert_eq!(config.hosts.len(), 1);
+    let h = &config.hosts[0];
+    assert_eq!(h.name, "new-host");
+    assert_eq!(h.ssh, "dev@desk");
+    assert_eq!(h.socket.as_deref(), Some("/srv/socket"));
+    assert!(!h.enabled);
+    assert_eq!(h.preference, Preference::Manual);
+    assert_eq!(config.mapped(0, "/work/app", 1), Some("/srv/app"));
+    press(cx, "edit machine 0");
+    press(cx, "machine enabled false");
+    press(cx, "save machine");
+    assert!(read().hosts[0].enabled);
+    app.fleet.read_with(cx, |f, _| {
+        assert_eq!(f.machines.len(), 2);
+        assert!(f.machines[1].store.is_none());
+        assert!(f.machines[1].error.is_none());
+        assert_eq!(f.config, read());
+    });
+}
+
+#[gpui::test]
+fn settings_checks_load_on_demand_and_keeps_the_open_store(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, 1);
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    let load = Load {
+        cpus: 8,
+        busy: 40.,
+        available: 4 << 30,
+        total: 8 << 30,
+    };
+    for (i, selector) in ["check machine Some(0)", "check machine Some(1)"]
+        .into_iter()
+        .enumerate()
+    {
+        press(cx, selector);
+        let id = loop {
+            if let (id, Call::MachineLoad) = next_call(&app.sends[i]) {
+                break id;
+            }
+        };
+        let store = if i == 0 { &app.local } else { &app.remote };
+        store.update(cx, |s, cx| s.reply(id, Ok(Reply::MachineLoad(load)), cx));
+        cx.run_until_parked();
+        app.fleet.read_with(cx, |f, _| {
+            assert_eq!(f.machines[i].load.map(|(_, l)| l), Some(load))
+        });
+    }
+    press(cx, "edit machine 0");
+    press(cx, "preference Less");
+    press(cx, "save machine");
+    app.fleet.read_with(cx, |f, _| {
+        assert_eq!(f.machines[1].store.as_ref(), Some(&app.remote));
+        assert_eq!(f.machines[1].preference, Preference::Less);
+    });
+    app.local.update(cx, |s, cx| {
+        s.push(ServerMsg::Off([Feature::Machines].into()), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("section Machines").is_none());
+    assert!(cx.debug_bounds("add machine").is_none());
+}
+
+#[gpui::test]
+fn settings_does_not_overwrite_a_changed_machine_file(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, 1);
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    let path = app._home.path().join("machines.json");
+    for data in [r#"{"hosts":[]}"#, "bad json"] {
+        std::fs::write(&path, data).unwrap();
+        press(cx, "preference Less");
+        assert!(cx.debug_bounds("machine error").is_some());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), data);
+        app.fleet
+            .read_with(cx, |f, _| assert_eq!(f.config.local, Preference::Normal));
+    }
+}
+
+#[gpui::test]
+fn filters_all_machines_and_mappings_and_keeps_long_paths_editable(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, 1);
+    app.fleet.update(cx, |f, _| {
+        let mut host = f.config.hosts[0].clone();
+        host.name = "desk".into();
+        host.ssh = "desktop".into();
+        host.enabled = false;
+        host.projects = (0..400)
+            .map(|i| {
+                (
+                    format!("/home/team/{}/project-{i}", "folder".repeat(40)),
+                    format!("/srv/project-{i}"),
+                )
+            })
+            .collect();
+        f.machines.push(Machine::remote(&host));
+        f.config.hosts.push(host);
+        for i in 1..=300 {
+            let mut host = f.config.hosts[0].clone();
+            host.name = format!("lab-{i}");
+            host.ssh = format!("box-{i}");
+            host.enabled = false;
+            f.machines.push(Machine::remote(&host));
+            f.config.hosts.push(host);
+        }
+        std::fs::write(
+            app._home.path().join("machines.json"),
+            f.config.encode().unwrap(),
+        )
+        .unwrap();
+    });
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    fill(cx, "machine input ", "box-300");
+    assert!(cx.debug_bounds("edit machine 301").is_some());
+    fill(cx, "machine input ", "desk");
+    press(cx, "edit machine 1");
+    fill(cx, "machine input ", "project-399");
+    press(cx, "unmap project 0");
+    press(cx, "save machine");
+    let config = Machines::read(app._home.path()).unwrap();
+    assert_eq!(config.hosts[1].projects.len(), 399);
+    assert!(
+        !config.hosts[1]
+            .projects
+            .values()
+            .any(|p| p == "/srv/project-399")
+    );
+    assert!(cx.debug_bounds("edit machine 0").is_some());
+}
+
+#[gpui::test]
+fn settings_cannot_disconnect_a_machine_while_its_draft_is_pending(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, 1);
+    app.new_thread(1, cx);
+    key(cx, "r");
+    app.fleet
+        .update_in(cx, |f, w, cx| f.activate(0, None, w, cx));
+    cx.run_until_parked();
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "edit machine 0");
+    press(cx, "machine enabled true");
+    press(cx, "save machine");
+    assert!(cx.debug_bounds("machine error").is_some());
+    assert!(Machines::read(app._home.path()).unwrap().hosts[0].enabled);
+    app.fleet
+        .read_with(cx, |f, cx| assert_eq!(f.unsaved_elsewhere(cx), Some("lab")));
 }

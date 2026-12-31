@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Read};
 use std::path::Path;
 
-#[derive(Default, Deserialize)]
+const MAX_BYTES: usize = 1024 * 1024;
+
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Machines {
     #[serde(default)]
@@ -12,14 +14,14 @@ pub struct Machines {
     pub hosts: Vec<Host>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Host {
     pub name: String,
     pub ssh: String,
     #[serde(default = "enabled")]
     pub enabled: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<String>,
     #[serde(default)]
     pub preference: Preference,
@@ -31,7 +33,7 @@ fn enabled() -> bool {
     true
 }
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Preference {
     Prefer,
@@ -48,42 +50,49 @@ impl Machines {
             other => other?,
         };
         let mut bytes = vec![];
-        file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() > 1024 * 1024 {
-            return Err(io::Error::other("machines.json exceeds 1 MiB"));
-        }
+        file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+        check_size(&bytes)?;
         let list: Self = serde_json::from_slice(&bytes)?;
+        list.validate()?;
+        Ok(list)
+    }
+
+    pub fn encode(&self) -> io::Result<Vec<u8>> {
+        self.validate()?;
+        let mut bytes = serde_json::to_vec_pretty(self)?;
+        bytes.push(b'\n');
+        check_size(&bytes)?;
+        Ok(bytes)
+    }
+
+    fn validate(&self) -> io::Result<()> {
         let mut names = HashSet::from(["local", "auto"]);
         let mut targets = HashSet::new();
-        for host in &list.hosts {
-            let valid = |s: &str| {
-                !s.is_empty()
-                    && !s.starts_with('-')
-                    && s.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"._-@".contains(&c))
-            };
-            if !valid(&host.name)
-                || !valid(&host.ssh)
-                || !names.insert(&host.name)
-                || !targets.insert((&host.ssh, &host.socket))
-                || host.socket.as_ref().is_some_and(|s| {
-                    !s.starts_with('/') || s.contains(['\0', '\n', '\r', ':', '%', '$', '\\'])
-                })
-            {
+        for host in &self.hosts {
+            if !valid_name(&host.name) {
                 return Err(io::Error::other(
-                    "Invalid or duplicate machine name, SSH target or socket",
+                    "Use a machine name like build-box, without spaces or a leading dash.",
+                ));
+            }
+            if !names.insert(&host.name) {
+                return Err(io::Error::other("That name is already used or reserved."));
+            }
+            check_target(&host.ssh, host.socket.as_deref())?;
+            if !targets.insert((&host.ssh, &host.socket)) {
+                return Err(io::Error::other(
+                    "That SSH target and socket are already in use.",
                 ));
             }
             let mut paths = HashSet::new();
             for (here, there) in &host.projects {
                 if !here.starts_with('/') || !there.starts_with('/') || !paths.insert(there) {
                     return Err(io::Error::other(
-                        "Map distinct absolute project paths in machines.json",
+                        "Use distinct absolute paths for each project on both machines.",
                     ));
                 }
             }
         }
-        Ok(list)
+        Ok(())
     }
 
     /// Index zero is the local daemon. The local path is the common key, even between two remotes.
@@ -108,6 +117,36 @@ impl Machines {
                 .map(String::as_str)
         }
     }
+}
+
+fn check_size(bytes: &[u8]) -> io::Result<()> {
+    if bytes.len() > MAX_BYTES {
+        return Err(io::Error::other("machines.json exceeds 1 MiB"));
+    }
+    Ok(())
+}
+
+fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-@".contains(&c))
+}
+
+pub fn check_target(ssh: &str, socket: Option<&str>) -> io::Result<()> {
+    if !valid_name(ssh) {
+        return Err(io::Error::other(
+            "Enter an SSH alias or user@host. Put options in your SSH config.",
+        ));
+    }
+    if socket
+        .is_some_and(|s| !s.starts_with('/') || s.contains(['\0', '\n', '\r', ':', '%', '$', '\\']))
+    {
+        return Err(io::Error::other(
+            "Enter an absolute remote socket path or leave it blank.",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -190,6 +229,40 @@ pub struct Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_editor_writes_only_configurations_the_cli_can_read() {
+        let mut list: Machines =
+            serde_json::from_str(r#"{"hosts":[{"name":"build","ssh":"dev@build-box"}]}"#).unwrap();
+        let bytes = list.encode().unwrap();
+        assert_eq!(serde_json::from_slice::<Machines>(&bytes).unwrap(), list);
+        for value in ["", "-p22", "dev@box -p 22", "user:password@box"] {
+            assert!(check_target(value, None).is_err());
+        }
+        for socket in ["socket", "/tmp/socket:other", "/tmp/%h", "/tmp/$USER"] {
+            assert!(check_target("build-box", Some(socket)).is_err());
+        }
+        let mut other = list.hosts[0].clone();
+        other.name = "lab".into();
+        list.hosts.push(other);
+        assert!(list.encode().is_err());
+        list.hosts[1].ssh = "lab".into();
+        for name in ["local", "auto", "build"] {
+            list.hosts[1].name = name.into();
+            assert!(list.encode().is_err());
+        }
+        list.hosts[1].name = "lab".into();
+        list.hosts[1].projects = BTreeMap::from([
+            ("/one".into(), "/dst".into()),
+            ("/two".into(), "/dst".into()),
+        ]);
+        assert!(list.encode().is_err());
+        list.hosts[1]
+            .projects
+            .insert("/two".into(), "/".repeat(MAX_BYTES));
+        assert!(list.encode().is_err());
+    }
+
     #[test]
     fn load_requires_both_resources_and_applies_preference() {
         use Preference::*;

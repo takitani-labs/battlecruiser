@@ -35,6 +35,8 @@ pub(super) enum Section {
     Translation,
     Links,
     Agents,
+    #[cfg(unix)]
+    Machines,
     Shortcuts,
 }
 
@@ -50,6 +52,8 @@ impl Section {
             Self::Translation => "Translation",
             Self::Links => "Inbox",
             Self::Agents => "Agents",
+            #[cfg(unix)]
+            Self::Machines => "Machines",
             Self::Shortcuts => "Shortcuts",
         }
     }
@@ -65,14 +69,16 @@ impl Section {
             Self::Translation => "bc/translate.svg",
             Self::Links => "bc/inbox.svg",
             Self::Agents => "bc/branches.svg",
+            #[cfg(unix)]
+            Self::Machines => "icons/network.svg",
             Self::Shortcuts => "bc/keyboard.svg",
         }
     }
 
     fn is_form(self) -> bool {
-        matches!(
+        !matches!(
             self,
-            Self::Worktrees | Self::Dictation | Self::Translation | Self::Links | Self::Agents
+            Self::Accounts | Self::Features | Self::Layout | Self::Themes | Self::Shortcuts
         )
     }
 }
@@ -164,6 +170,8 @@ pub(super) struct Settings {
     translation: Entity<TranslationSettings>,
     links: Entity<LinkSettings>,
     agents: Entity<AgentSettings>,
+    #[cfg(unix)]
+    machines: Option<Entity<machines::MachineSettings>>,
     shortcuts: Entity<Shortcuts>,
     section: Section,
     rows: Vec<FocusHandle>,
@@ -195,6 +203,13 @@ impl Shell {
         let (shell, store) = (cx.weak_entity(), self.store.clone());
         let view = cx.new(|cx| {
             let mut settings = Settings::new(shell, store, section, window, cx);
+            #[cfg(unix)]
+            if !settings.store.read(cx).is_remote()
+                && let Some(fleet) = self.fleet.clone()
+            {
+                settings.machines =
+                    Some(cx.new(|cx| machines::MachineSettings::new(fleet, window, cx)));
+            }
             if let Some((feature, error)) = refusal {
                 if error.code == ErrorCode::Busy {
                     settings.ask(feature, error.message);
@@ -266,6 +281,8 @@ impl Settings {
             translation: cx.new(|cx| TranslationSettings::new(store.clone(), window, cx)),
             links: cx.new(|cx| LinkSettings::new(store.clone(), window, cx)),
             agents: cx.new(|cx| AgentSettings::new(store.clone(), window, cx)),
+            #[cfg(unix)]
+            machines: None,
             shortcuts: cx.new(|cx| Shortcuts::new(shell.clone(), store.clone(), cx)),
             shell,
             store,
@@ -369,6 +386,12 @@ impl Settings {
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
             Section::Links => self.links.update(cx, |v, cx| v.focus(window, cx)),
             Section::Agents => self.agents.update(cx, |v, cx| v.focus(window, cx)),
+            #[cfg(unix)]
+            Section::Machines => {
+                if let Some(machines) = &self.machines {
+                    machines.update(cx, |v, cx| v.focus(window, cx));
+                }
+            }
             Section::Shortcuts => self.shortcuts.update(cx, |v, cx| v.focus(window, cx)),
         }
     }
@@ -389,9 +412,17 @@ impl Settings {
             (Feature::Dictation, Section::Dictation, "Dictation"),
             (Feature::Translate, Section::Translation, "Translation"),
             (Feature::Agents, Section::Agents, "Agents"),
+            #[cfg(unix)]
+            (Feature::Machines, Section::Machines, "Machines"),
             (Feature::Links, Section::Links, "Inbox"),
         ];
-        let own = own.map(|(of, section, name)| store.has(of).then_some((section, name)));
+        let own = own.map(|(of, section, name)| {
+            #[cfg(unix)]
+            if of == Feature::Machines && self.machines.is_none() {
+                return None;
+            }
+            store.has(of).then_some((section, name))
+        });
         [
             (Section::Accounts, "Accounts"),
             (Section::Features, "Features"),
@@ -405,6 +436,12 @@ impl Settings {
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         if section != self.section {
+            #[cfg(unix)]
+            if self.section == Section::Machines
+                && let Some(view) = &self.machines
+            {
+                view.update(cx, |v, _| v.cancel_test());
+            }
             self.question = None;
             self.scroll.set_offset(Default::default());
         }
@@ -752,7 +789,14 @@ impl Settings {
                     .child(icon("icons/settings.svg", 18., p.text_2))
                     .child(div().t16().child("Settings")),
             )
-            .child(div().flex_1().flex().flex_col().gap(px(2.)).children(items))
+            .child(
+                div()
+                    .id("settings navigation")
+                    .min_h_0()
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(div().flex().flex_col().gap(px(2.)).children(items)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -975,6 +1019,8 @@ impl Render for Settings {
                 .child(self.translation.clone()),
             Section::Links => div().id("links settings").child(self.links.clone()),
             Section::Agents => div().id("agent settings").child(self.agents.clone()),
+            #[cfg(unix)]
+            Section::Machines => div().id("machine settings").children(self.machines.clone()),
             Section::Shortcuts => div()
                 .id("shortcut settings")
                 .min_h_0()

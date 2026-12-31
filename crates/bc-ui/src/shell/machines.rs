@@ -1,16 +1,20 @@
 //! Wire IDs never leave their store. The navigator selects a shell before opening a row.
+mod settings;
+pub(super) use settings::MachineSettings;
+
 use super::*;
 use crate::format::now;
 use crate::link::{Down, ssh};
 use crate::rank;
 use crate::store::{Link, Unplugged};
 use crate::widgets::button;
-use bc_proto::machines::{Agent, Load, Machines, Preference};
+use bc_proto::machines::{Agent, Host, Load, Machines, Preference};
 use bc_proto::{Call, Config, Place, Reply};
 use gpui::uniform_list;
 use gpui_component::tooltip::Tooltip;
 use sha2::{Digest as _, Sha256};
 use std::cell::{OnceCell, RefCell};
+use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
@@ -24,9 +28,24 @@ struct Machine {
     shell: Option<Entity<Shell>>,
     error: Option<String>,
     load: Option<(Instant, Load)>,
+    tunnel: Option<ssh::Registration>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl Machine {
+    fn remote(host: &Host) -> Self {
+        Self {
+            name: host.name.clone(),
+            preference: host.preference,
+            store: None,
+            shell: None,
+            error: (!host.enabled).then(|| "Disabled".into()),
+            load: None,
+            tunnel: None,
+            subscriptions: vec![],
+        }
+    }
+
     fn online<'a>(&self, cx: &'a App) -> Option<&'a Store> {
         let store = self.store.as_ref()?.read(cx);
         (store.link() == &Link::Online
@@ -106,6 +125,7 @@ struct HostRows {
 
 pub struct Fleet {
     tunnels: ssh::Tunnels,
+    signals: bool,
     search: RefCell<Search>,
     home: PathBuf,
     config: Machines,
@@ -116,7 +136,6 @@ pub struct Fleet {
     note: String,
     note_for: Option<(usize, u64)>,
     busy: bool,
-    subscriptions: Vec<Subscription>,
 }
 
 impl Drop for Fleet {
@@ -145,9 +164,12 @@ impl Fleet {
             shell: Some(shell.clone()),
             error: None,
             load: None,
+            tunnel: None,
+            subscriptions: vec![],
         };
         let mut fleet = Self {
             tunnels: ssh::Tunnels::default(),
+            signals: false,
             search: RefCell::default(),
             home,
             config,
@@ -158,21 +180,14 @@ impl Fleet {
             note,
             note_for: None,
             busy: false,
-            subscriptions: vec![],
         };
-        if !fleet.config.hosts.is_empty() {
-            if let Err(e) = fleet.tunnels.on_signals() {
-                fleet.config.hosts.clear();
-                fleet.note = format!("Cannot install SSH signal handlers: {e}");
-            }
-            cx.on_app_quit(|f, _| {
-                f.tunnels.stop();
-                std::future::ready(())
-            })
-            .detach();
-        }
+        cx.on_app_quit(|f, _| {
+            f.tunnels.stop();
+            std::future::ready(())
+        })
+        .detach();
         fleet.attach(window, cx);
-        fleet
+        fleet.machines[0]
             .subscriptions
             .push(cx.observe_in(&store, window, |f, _, w, cx| f.sync(w, cx)));
         fleet.sync(window, cx);
@@ -187,6 +202,9 @@ impl Fleet {
     }
 
     fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.config.hosts.is_empty() {
+            return;
+        }
         if self.active != 0 {
             self.shell.update(cx, |_, cx| cx.notify());
         }
@@ -203,26 +221,35 @@ impl Fleet {
                 self.search = RefCell::default();
                 self.machines.truncate(1);
                 self.tunnels.stop();
-                self.subscriptions.truncate(2);
             }
         } else if self.machines.len() == 1 {
-            for host in &self.config.hosts {
-                self.machines.push(Machine {
-                    name: host.name.clone(),
-                    preference: host.preference,
-                    store: None,
-                    shell: None,
-                    error: (!host.enabled).then(|| "Disabled".into()),
-                    load: None,
-                });
-            }
-            for i in 1..self.machines.len() {
-                if self.machines[i].preference != Preference::Manual {
-                    self.connect(i, w, cx);
-                }
-            }
+            self.machines
+                .extend(self.config.hosts.iter().map(Machine::remote));
+            self.connect_enabled(w, cx);
         }
         cx.notify();
+    }
+
+    fn connect_enabled(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for i in 1..self.machines.len() {
+            let m = &self.machines[i];
+            if m.preference != Preference::Manual && m.store.is_none() {
+                self.connect(i, w, cx);
+            }
+        }
+    }
+
+    fn open(
+        &mut self,
+        ssh: String,
+        socket: Option<String>,
+    ) -> io::Result<(crate::link::Daemon, ssh::Registration)> {
+        if !self.signals {
+            self.tunnels.on_signals()?;
+            self.signals = true;
+        }
+        let (daemon, guard) = ssh::open(&self.home, ssh, socket)?;
+        Ok((daemon, self.tunnels.track(guard)))
     }
 
     fn connect(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -232,22 +259,31 @@ impl Fleet {
         let Some(host) = self.config.hosts.get(i - 1).filter(|h| h.enabled) else {
             return;
         };
-        let Some(machine) = self.machines.get_mut(i) else {
+        let Some(machine) = self.machines.get(i) else {
             return;
         };
         if let Some(store) = &machine.store {
             store.read(cx).retry_remote();
             return;
         }
-        match ssh::open(&self.home, host.ssh.clone(), host.socket.clone()) {
+        match self.open(host.ssh.clone(), host.socket.clone()) {
             Ok((daemon, guard)) => {
                 let store = cx.new(|cx| {
                     let mut store = Store::new(daemon, cx);
                     store.foreground = false;
                     store
                 });
-                self.subscriptions
-                    .push(cx.observe_in(&store, w, move |f, store, w, cx| {
+                let machine = &mut self.machines[i];
+                machine
+                    .subscriptions
+                    .push(cx.observe_in(&store, w, |f, store, w, cx| {
+                        let Some(i) = f
+                            .machines
+                            .iter()
+                            .position(|m| m.store.as_ref() == Some(&store))
+                        else {
+                            return;
+                        };
                         if !f.enabled(cx) {
                             return f.sync(w, cx);
                         }
@@ -268,9 +304,9 @@ impl Fleet {
                     }));
                 machine.store = Some(store);
                 machine.error = None;
-                self.tunnels.add(guard);
+                machine.tunnel = Some(guard);
             }
-            Err(e) => machine.error = Some(e.to_string()),
+            Err(e) => self.machines[i].error = Some(e.to_string()),
         }
         cx.notify();
     }
@@ -278,16 +314,19 @@ impl Fleet {
     fn attach(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let fleet = cx.weak_entity();
         self.shell.update(cx, |s, _| s.fleet = Some(fleet.clone()));
-        self.subscriptions
-            .push(cx.observe(&self.shell, |_, _, cx| cx.notify()));
+        let subscriptions = &mut self.machines[self.active].subscriptions;
+        subscriptions.push(cx.observe(&self.shell, |f, _, cx| {
+            if !f.config.hosts.is_empty() {
+                cx.notify();
+            }
+        }));
         if self.active != 0 {
             let pane = self.shell.read(cx).pane.clone();
-            self.subscriptions
-                .push(cx.observe_in(&pane, w, |f, pane, w, cx| {
-                    if !f.enabled(cx) && pane.read(cx).saved() {
-                        f.sync(w, cx);
-                    }
-                }));
+            subscriptions.push(cx.observe_in(&pane, w, |f, pane, w, cx| {
+                if !f.enabled(cx) && pane.read(cx).saved() {
+                    f.sync(w, cx);
+                }
+            }));
         }
         w.on_window_should_close(cx, move |w, cx| {
             fleet.update(cx, |f, cx| f.close(w, cx)).unwrap_or(true)
@@ -732,7 +771,9 @@ impl Render for Fleet {
         }
         let unsaved = (!enabled).then(|| self.unsaved_elsewhere(cx)).flatten();
         let new = matches!(showing, Some(Showing::New(_)));
-        let machines = enabled.then(|| {
+        let machines = (enabled
+            && (self.machines.len() > 1 || !self.note.is_empty() || pane.needs_placement()))
+        .then(|| {
             let p = cx.palette();
             let here = &self.machines[self.active];
             let label = format!("{}   {}", here.name, here.status(cx));

@@ -143,7 +143,11 @@ Files stay on the desktop. The File tab shows text and HTML source. Opening a fo
 
 On Linux or macOS, run the same version of the daemon on each computer. Add each project and choose the accounts you trust on that computer. Check that OpenSSH can log in without a prompt. Put keys, ports and aliases in your SSH configuration. The window opens configured connections only. It never installs or starts a remote daemon.
 
-Create `machines.json` in the window's data directory (`$BATTLECRUISER_HOME`, normally `~/.local/share/battlecruiser`). Edit or remove entries and reopen the window to apply changes. Delete the file for a local window. **Settings > Features > Machines** also turns off access on the computer whose settings you opened.
+In the local window, open **Settings > Machines** and click **Add machine**. If the tab is missing, turn on **Machines** in **Settings > Features**. Enter a name and an SSH target such as `dev@build-box`. Leave the socket blank for automatic detection. **Test connection** asks the remote daemon for its CPU and memory readings without saving the machine. **Check load** does the same for this computer.
+
+Click **Add mapping** for each project you want to start or continue on that machine. Enter the full project path on each computer. Choose an Auto preference and click **Save**. The window applies the change immediately. Use **Edit** to change the connection, disable it or remove it. Removing a machine leaves the remote daemon and its threads running.
+
+The window and the command line share `machines.json` in the local data directory (`$BATTLECRUISER_HOME`, normally `~/.local/share/battlecruiser`). If you edit the file by hand, reopen the window to load it. For example, this configuration favors `build` over the local computer and connects to `lab` on demand.
 
 ```json
 {

@@ -72,9 +72,9 @@ pub const fn about(feature: Feature) -> About {
         },
         Feature::Machines => About {
             name: "Machines",
-            icon: "icons/globe.svg",
+            icon: "icons/network.svg",
             key: "",
-            text: "Use the computers in machines.json over SSH. Choose where to start or continue a thread and run remote checks.",
+            text: "Add computers over SSH in Settings > Machines in the local window. Choose where to run agents and checks.",
         },
         Feature::Worktree => About {
             name: "Worktrees",
