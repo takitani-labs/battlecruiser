@@ -101,13 +101,13 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
                 {
                     "id": "w1",
                     "custom_name": null,
-                    "identity_cwd": "/work/dd-intelligence",
+                    "identity_cwd": "/work/data-tools",
                     "tabs": [
                         {
                             "custom_name": "cornerstone",
                             "panes": {
                                 "1": {
-                                    "cwd": "/work/dd-intelligence",
+                                    "cwd": "/work/data-tools",
                                     "label": "cornerstone",
                                     "agent_session": {
                                         "agent": "claude",
@@ -121,7 +121,7 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
                             "custom_name": "already-in-bc",
                             "panes": {
                                 "2": {
-                                    "cwd": "/work/dd-intelligence",
+                                    "cwd": "/work/data-tools",
                                     "agent_session": {
                                         "agent": "claude",
                                         "kind": "id",
@@ -134,7 +134,7 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
                             "custom_name": "basecamp",
                             "panes": {
                                 "3": {
-                                    "cwd": "/work/dd-intelligence",
+                                    "cwd": "/work/data-tools",
                                     "agent_session": {
                                         "agent": "agy",
                                         "kind": "id",
@@ -147,7 +147,7 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
                             "custom_name": "dup-of-cornerstone",
                             "panes": {
                                 "4": {
-                                    "cwd": "/work/dd-intelligence",
+                                    "cwd": "/work/data-tools",
                                     "agent_session": {
                                         "agent": "claude",
                                         "kind": "id",
@@ -159,7 +159,7 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
                         {
                             "custom_name": "plain-shell",
                             "panes": {
-                                "5": { "cwd": "/work/dd-intelligence" }
+                                "5": { "cwd": "/work/data-tools" }
                             }
                         }
                     ]
@@ -203,18 +203,12 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
     .unwrap();
 
     let disk = vec![
-        disk_session(
-            "claude",
-            "c-1",
-            "Original prompt",
-            "/work/dd-intelligence",
-            500,
-        ),
+        disk_session("claude", "c-1", "Original prompt", "/work/data-tools", 500),
         disk_session(
             "antigravity",
             "a-1",
             "Basecamp sync",
-            "/work/dd-intelligence",
+            "/work/data-tools",
             400,
         ),
     ];
@@ -244,8 +238,8 @@ fn herdr_saved_session_reads_workspaces_deduplicates_and_tracks_imported() {
     assert_eq!(herdr.groups.len(), 2);
 
     let g1 = &herdr.groups[0];
-    assert_eq!(g1.name, "dd-intelligence");
-    assert_eq!(g1.folder, "/work/dd-intelligence");
+    assert_eq!(g1.name, "data-tools");
+    assert_eq!(g1.folder, "/work/data-tools");
     assert_eq!(g1.sessions.len(), 2);
     assert_eq!(g1.sessions[0].session.title, "cornerstone");
     assert_eq!(g1.sessions[0].session.id, "c-1");
@@ -272,7 +266,7 @@ fn herdr_live_socket_matches_codex_and_kimi_by_title_conservatively() {
     fs::create_dir_all(&herdr_dir).unwrap();
     fs::write(
         herdr_dir.join("session.json"),
-        r#"{"version":3,"workspaces":[{"id":"w1","identity_cwd":"/work/lexradar","tabs":[]}]}"#,
+        r#"{"version":3,"workspaces":[{"id":"w1","identity_cwd":"/work/lighthouse","tabs":[]}]}"#,
     )
     .unwrap();
 
@@ -284,7 +278,7 @@ fn herdr_live_socket_matches_codex_and_kimi_by_title_conservatively() {
             "type": "session_snapshot",
             "snapshot": {
                 "workspaces": [
-                    { "workspace_id": "w1", "label": "lexradar", "number": 1 }
+                    { "workspace_id": "w1", "label": "lighthouse", "number": 1 }
                 ],
                 "tabs": [
                     { "tab_id": "t1", "workspace_id": "w1", "label": "diagrama", "number": 1 },
@@ -296,31 +290,31 @@ fn herdr_live_socket_matches_codex_and_kimi_by_title_conservatively() {
                 "panes": [
                     {
                         "workspace_id": "w1", "tab_id": "t1",
-                        "cwd": "/work/lexradar",
+                        "cwd": "/work/lighthouse",
                         "agent": "codex", "agent_status": "idle",
-                        "terminal_title_stripped": "Criar diagrama WOW | datajud"
+                        "terminal_title_stripped": "Criar diagrama WOW | harbor"
                     },
                     {
                         "workspace_id": "w1", "tab_id": "t2",
-                        "cwd": "/work/lexradar",
+                        "cwd": "/work/lighthouse",
                         "agent": "codex", "agent_status": "idle",
-                        "terminal_title_stripped": "Repeated title | lexradar"
+                        "terminal_title_stripped": "Repeated title | lighthouse"
                     },
                     {
                         "workspace_id": "w1", "tab_id": "t3",
-                        "cwd": "/work/lexradar",
+                        "cwd": "/work/lighthouse",
                         "agent": "kimi", "agent_status": "working",
                         "terminal_title_stripped": "Investigar opcoes de proxy para"
                     },
                     {
                         "workspace_id": "w1", "tab_id": "t4",
-                        "cwd": "/work/lexradar",
+                        "cwd": "/work/lighthouse",
                         "agent": "codex", "agent_status": "idle",
-                        "terminal_title_stripped": "Already imported topic | lexradar"
+                        "terminal_title_stripped": "Already imported topic | lighthouse"
                     },
                     {
                         "workspace_id": "w1", "tab_id": "t5",
-                        "cwd": "/work/lexradar",
+                        "cwd": "/work/lighthouse",
                         "agent": "claude", "agent_status": "done",
                         "terminal_title_stripped": "Fix invoice parser",
                         "agent_session": { "agent": "claude", "kind": "id", "value": "cl-1" }
@@ -342,31 +336,37 @@ fn herdr_live_socket_matches_codex_and_kimi_by_title_conservatively() {
     });
 
     let disk = vec![
-        // Original folder was /work/datajud (renamed repo!), unique title match succeeds.
+        // Original folder was /work/harbor (renamed repo!), unique title match succeeds.
+        disk_session("codex", "cx-wow", "Criar diagrama WOW", "/work/harbor", 900),
+        // Two sessions with identical title -> ambiguous, must NOT guess!
         disk_session(
             "codex",
-            "cx-wow",
-            "Criar diagrama WOW",
-            "/work/datajud",
-            900,
+            "cx-dup1",
+            "Repeated title",
+            "/work/lighthouse",
+            800,
         ),
-        // Two sessions with identical title -> ambiguous, must NOT guess!
-        disk_session("codex", "cx-dup1", "Repeated title", "/work/lexradar", 800),
-        disk_session("codex", "cx-dup2", "Repeated title", "/work/lexradar", 700),
+        disk_session(
+            "codex",
+            "cx-dup2",
+            "Repeated title",
+            "/work/lighthouse",
+            700,
+        ),
         // Long prefix match in same folder for Kimi.
         disk_session(
             "kimi",
             "km-1",
             "Investigar opcoes de proxy para o crawler novo",
-            "/work/lexradar",
+            "/work/lighthouse",
             600,
         ),
-        disk_session("claude", "cl-1", "Raw prompt", "/work/lexradar", 500),
+        disk_session("claude", "cl-1", "Raw prompt", "/work/lighthouse", 500),
     ];
     let taken_past = vec![TakenPast {
         engine: "codex".into(),
         title: "Already imported topic".into(),
-        folder: "/work/lexradar".into(),
+        folder: "/work/lighthouse".into(),
     }];
     let accounts = vec![
         account(1, "claude", true),
@@ -436,7 +436,7 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
         t3_dir.join("settings.json"),
         r#"{
             "providerInstances": {
-                "kimi_exato": {
+                "kimi_acme": {
                     "driver": "acpRegistry",
                     "config": { "commandPath": "/home/me/.kimi-code/bin/kimi" }
                 }
@@ -471,8 +471,8 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
             provider_instance_id TEXT,
             payload_json TEXT NOT NULL
         );
-        INSERT INTO projection_projects VALUES ('p1', 'dexter', '/work/dexter');
-        INSERT INTO projection_projects VALUES ('p2', 'dd-intelligence', '/work/dd');
+        INSERT INTO projection_projects VALUES ('p1', 'compass', '/work/compass');
+        INSERT INTO projection_projects VALUES ('p2', 'data-tools', '/work/dd');
 
         -- Native Codex thread with worktree
         INSERT INTO orchestration_v2_projection_provider_threads VALUES (
@@ -482,7 +482,7 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
         INSERT INTO orchestration_v2_projection_threads VALUES (
             'native-1', 'p1', 'Review PR #42', 'codex', 'pt1',
             '2026-12-29T10:00:00Z', NULL, NULL,
-            '{\"worktreePath\":\"/work/dexter-wt/pr42\",\"branch\":\"feat/pr42\"}'
+            '{\"worktreePath\":\"/work/compass-wt/pr42\",\"branch\":\"feat/pr42\"}'
         );
 
         -- Subagent thread (must be excluded)
@@ -526,11 +526,11 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
 
         -- Kimi via acpRegistry mapped through settings.json
         INSERT INTO orchestration_v2_projection_provider_threads VALUES (
-            'pt-kimi', 'kimi_exato', 'acpRegistry', 'kimi_exato',
+            'pt-kimi', 'kimi_acme', 'acpRegistry', 'kimi_acme',
             '{\"nativeThreadRef\":{\"nativeId\":\"session_k1\"}}'
         );
         INSERT INTO orchestration_v2_projection_threads VALUES (
-            'native-kimi', 'p2', 'Kimi check', 'kimi_exato', 'pt-kimi',
+            'native-kimi', 'p2', 'Kimi check', 'kimi_acme', 'pt-kimi',
             '2026-12-26T10:00:00Z', NULL, NULL, '{}'
         );
         ",
@@ -539,7 +539,7 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
     drop(conn);
 
     let disk = vec![
-        disk_session("codex", "cx-1", "Raw prompt", "/work/dexter-wt/pr42", 2000),
+        disk_session("codex", "cx-1", "Raw prompt", "/work/compass-wt/pr42", 2000),
         disk_session("claude", "cl-dup", "Raw claude", "/work/dd", 1500),
         disk_session("kimi", "session_k1", "Raw kimi", "/work/dd", 1000),
     ];
@@ -569,8 +569,8 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
     assert_eq!(t3.id, "t3");
     assert_eq!(t3.groups.len(), 2);
 
-    // Ordered by newest session descending: dexter (2000) before dd-intelligence (1500).
-    assert_eq!(t3.groups[0].name, "dexter");
+    // Ordered by newest session descending: compass (2000) before data-tools (1500).
+    assert_eq!(t3.groups[0].name, "compass");
     assert_eq!(t3.groups[0].sessions.len(), 1);
     assert_eq!(t3.groups[0].sessions[0].session.id, "cx-1");
     assert_eq!(t3.groups[0].sessions[0].session.title, "Review PR #42");
@@ -579,7 +579,7 @@ fn t3_v2_reads_deduplicates_hides_subagents_and_leaves_no_side_files() {
         Some("worktree: feat/pr42")
     );
 
-    assert_eq!(t3.groups[1].name, "dd-intelligence");
+    assert_eq!(t3.groups[1].name, "data-tools");
     assert_eq!(t3.groups[1].sessions.len(), 2);
     assert_eq!(t3.groups[1].sessions[0].session.id, "cl-dup");
     assert_eq!(

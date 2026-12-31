@@ -56,22 +56,22 @@ fn past(folder: PathBuf) -> Past {
 fn git_commit_finds_renamed_repo_even_when_remote_changed_and_objects_are_packed() {
     let root = tempdir().unwrap();
     let repos = root.path().join("repos");
-    let old = repos.join("datajud");
+    let old = repos.join("harbor");
     let sha = init_repo(
         &old,
-        "https://github.com/exatodigital-legacy/datajud.git",
-        &[("flows/trf5.py", "print('ok')\n")],
+        "https://github.com/acmecorp-legacy/harbor.git",
+        &[("flows/b.py", "print('ok')\n")],
     );
     // Pack objects so we exercise .idx v2 binary search as well as loose objects.
     git(&old, &["gc", "--aggressive", "--prune=now"]);
     // Also create an unrelated sibling repo.
     init_repo(
         &repos.join("other"),
-        "https://github.com/exatodigital/other.git",
+        "https://github.com/acmecorp/other.git",
         &[("README.md", "other\n")],
     );
     // Rename both folder and remote origin URL.
-    let new = repos.join("lexradar");
+    let new = repos.join("lighthouse");
     fs::rename(&old, &new).unwrap();
     git(
         &new,
@@ -79,11 +79,11 @@ fn git_commit_finds_renamed_repo_even_when_remote_changed_and_objects_are_packed
             "remote",
             "set-url",
             "origin",
-            "git@exato.github.com:exatodigital/lexradar.git",
+            "git@acme.github.com:acmecorp/lighthouse.git",
         ],
     );
-    // Create a git worktree beside lexradar — it shares the commit via .git file and must be skipped.
-    let wt = repos.join("datajud-wt-old");
+    // Create a git worktree beside lighthouse — it shares the commit via .git file and must be skipped.
+    let wt = repos.join("harbor-wt-old");
     git(
         &new,
         &["worktree", "add", "-b", "old", wt.to_str().unwrap()],
@@ -91,7 +91,7 @@ fn git_commit_finds_renamed_repo_even_when_remote_changed_and_objects_are_packed
 
     let mut p = past(old.clone());
     p.git_commit = Some(sha);
-    p.git_origin = Some("https://github.com/exatodigital-legacy/datajud.git".into());
+    p.git_origin = Some("https://github.com/acmecorp-legacy/harbor.git".into());
 
     let mut missing = HashMap::new();
     missing
@@ -107,20 +107,20 @@ fn git_commit_finds_renamed_repo_even_when_remote_changed_and_objects_are_packed
 fn disambiguates_stale_worktree_clones_and_registered_projects_without_guessing() {
     let root = tempdir().unwrap();
     let repos = root.path().join("repos");
-    let main = repos.join("lexradar");
+    let main = repos.join("lighthouse");
     let sha = init_repo(
         &main,
-        "https://github.com/exatodigital/lexradar.git",
+        "https://github.com/acmecorp/lighthouse.git",
         &[("flows/a.py", "1\n")],
     );
     // Full standalone clone named with -wt- that shares the older commit.
-    let wt_clone = repos.join("datajud-wt-backfill");
+    let wt_clone = repos.join("harbor-wt-backfill");
     git(
         &repos,
         &["clone", main.to_str().unwrap(), wt_clone.to_str().unwrap()],
     );
 
-    let gone = repos.join("datajud");
+    let gone = repos.join("harbor");
     let mut p = past(gone.clone());
     p.git_commit = Some(sha.clone());
 
@@ -134,7 +134,7 @@ fn disambiguates_stale_worktree_clones_and_registered_projects_without_guessing(
     assert_eq!(resolved.get(&gone), Some(&system::real(&main).unwrap()));
 
     // Now add a second non-worktree clone of the same repo: without a registered project it is ambiguous.
-    let copy = repos.join("lexradar-backup");
+    let copy = repos.join("lighthouse-backup");
     git(
         &repos,
         &["clone", main.to_str().unwrap(), copy.to_str().unwrap()],
@@ -168,7 +168,7 @@ fn origin_url_resolves_when_commit_is_missing_and_across_directories_via_project
     let moved = root.path().join("elsewhere/app-renamed");
     init_repo(
         &moved,
-        "git@exato.github.com:ExatoDigital/Billing.git",
+        "git@acme.github.com:AcmeCorp/Billing.git",
         &[("src/billing.rs", "fn main() {}\n")],
     );
 
@@ -176,7 +176,7 @@ fn origin_url_resolves_when_commit_is_missing_and_across_directories_via_project
     fs::create_dir_all(gone.parent().unwrap()).unwrap();
     let mut p = past(gone.clone());
     p.git_commit = Some("0123456789abcdef0123456789abcdef01234567".into());
-    p.git_origin = Some("https://github.com/exatodigital/billing.git".into());
+    p.git_origin = Some("https://github.com/acmecorp/billing.git".into());
 
     let found = resolve_one(&p, std::slice::from_ref(&moved), Some(root.path()), &[]);
     assert_eq!(found, Some(system::real(&moved).unwrap()));
@@ -186,29 +186,29 @@ fn origin_url_resolves_when_commit_is_missing_and_across_directories_via_project
 fn deleted_worktrees_and_subdirectories_propagate_to_main_or_renamed_repo() {
     let root = tempdir().unwrap();
     let repos = root.path().join("repos");
-    let mantis = repos.join("mantis");
+    let beacon = repos.join("beacon");
     init_repo(
-        &mantis,
-        "https://github.com/exatodigital/mantis.git",
+        &beacon,
+        "https://github.com/acmecorp/beacon.git",
         &[("scrapers/tj.py", "pass\n")],
     );
-    let lexradar = repos.join("lexradar");
+    let lighthouse = repos.join("lighthouse");
     let sha = init_repo(
-        &lexradar,
-        "https://github.com/exatodigital/lexradar.git",
+        &lighthouse,
+        "https://github.com/acmecorp/lighthouse.git",
         &[("frontend/index.ts", "export {}\n")],
     );
 
     let wt_cases = [
-        repos.join("mantis--worktrees/feat-a"),
-        repos.join("mantis-wt/feat-b"),
-        repos.join("mantis-wt-soax"),
-        mantis.join(".worktrees/feat-c"),
-        mantis.join(".claude/worktrees/feat-d"),
+        repos.join("beacon--worktrees/feat-a"),
+        repos.join("beacon-wt/feat-b"),
+        repos.join("beacon-wt-proxy"),
+        beacon.join(".worktrees/feat-c"),
+        beacon.join(".claude/worktrees/feat-d"),
     ];
-    let gone_datajud = repos.join("datajud");
-    let gone_datajud_wt = gone_datajud.join(".worktrees/cnj-web");
-    let gone_datajud_sub = gone_datajud.join("frontend");
+    let gone_harbor = repos.join("harbor");
+    let gone_harbor_wt = gone_harbor.join(".worktrees/web-app");
+    let gone_harbor_sub = gone_harbor.join("frontend");
 
     let mut missing = HashMap::new();
     for wt in &wt_cases {
@@ -217,33 +217,33 @@ fn deleted_worktrees_and_subdirectories_propagate_to_main_or_renamed_repo() {
             .or_insert_with(Clues::default)
             .record(&past(wt.clone()));
     }
-    let mut datajud_session = past(gone_datajud.clone());
-    datajud_session.git_commit = Some(sha);
+    let mut harbor_session = past(gone_harbor.clone());
+    harbor_session.git_commit = Some(sha);
     missing
-        .entry(gone_datajud.clone())
+        .entry(gone_harbor.clone())
         .or_insert_with(Clues::default)
-        .record(&datajud_session);
-    // Worktree and subdirectory of renamed datajud have no git clues of their own (like Claude sessions).
+        .record(&harbor_session);
+    // Worktree and subdirectory of renamed harbor have no git clues of their own (like Claude sessions).
     missing
-        .entry(gone_datajud_wt.clone())
+        .entry(gone_harbor_wt.clone())
         .or_insert_with(Clues::default)
-        .record(&past(gone_datajud_wt.clone()));
+        .record(&past(gone_harbor_wt.clone()));
     missing
-        .entry(gone_datajud_sub.clone())
+        .entry(gone_harbor_sub.clone())
         .or_insert_with(Clues::default)
-        .record(&past(gone_datajud_sub.clone()));
+        .record(&past(gone_harbor_sub.clone()));
 
     let resolved = resolve(&mut missing, &[], Some(root.path()), &[]);
-    let mantis_real = system::real(&mantis).unwrap();
-    let lexradar_real = system::real(&lexradar).unwrap();
+    let beacon_real = system::real(&beacon).unwrap();
+    let lighthouse_real = system::real(&lighthouse).unwrap();
     for wt in &wt_cases {
-        assert_eq!(resolved.get(wt), Some(&mantis_real), "failed for {wt:?}");
+        assert_eq!(resolved.get(wt), Some(&beacon_real), "failed for {wt:?}");
     }
-    assert_eq!(resolved.get(&gone_datajud), Some(&lexradar_real));
-    assert_eq!(resolved.get(&gone_datajud_wt), Some(&lexradar_real));
+    assert_eq!(resolved.get(&gone_harbor), Some(&lighthouse_real));
+    assert_eq!(resolved.get(&gone_harbor_wt), Some(&lighthouse_real));
     assert_eq!(
-        resolved.get(&gone_datajud_sub),
-        Some(&lexradar_real.join("frontend"))
+        resolved.get(&gone_harbor_sub),
+        Some(&lighthouse_real.join("frontend"))
     );
 }
 
@@ -251,7 +251,7 @@ fn deleted_worktrees_and_subdirectories_propagate_to_main_or_renamed_repo() {
 fn file_fingerprint_finds_renamed_non_git_folder_and_ignores_generic_paths() {
     let root = tempdir().unwrap();
     let repos = root.path().join("repos");
-    let renamed = repos.join("lexradar");
+    let renamed = repos.join("lighthouse");
     fs::create_dir_all(renamed.join("docs")).unwrap();
     fs::create_dir_all(renamed.join("scripts/auth")).unwrap();
     fs::write(renamed.join("docs/COVERAGE_MATRIX.md"), "ok").unwrap();
@@ -262,7 +262,7 @@ fn file_fingerprint_finds_renamed_non_git_folder_and_ignores_generic_paths() {
     fs::write(unrelated.join("src/main.rs"), "fn main() {}").unwrap();
     fs::write(unrelated.join("src/lib.rs"), "").unwrap();
 
-    let gone = repos.join("datajud");
+    let gone = repos.join("harbor");
     let session_file = root.path().join("session.jsonl");
     let body = format!(
         r#"{{"tool":"Read","file_path":"{}/docs/COVERAGE_MATRIX.md"}}
@@ -295,16 +295,16 @@ fn file_fingerprint_finds_renamed_non_git_folder_and_ignores_generic_paths() {
 #[test]
 fn normalize_origin_matches_ssh_aliases_and_https() {
     let urls = [
-        "https://github.com/ExatoDigital/LexRadar.git",
-        "https://github.com/exatodigital/lexradar/",
-        "git@github.com:exatodigital/lexradar.git",
-        "git@exato.github.com:exatodigital/lexradar.git",
-        "ssh://git@github.com:22/exatodigital/lexradar.git",
+        "https://github.com/AcmeCorp/Lighthouse.git",
+        "https://github.com/acmecorp/lighthouse/",
+        "git@github.com:acmecorp/lighthouse.git",
+        "git@acme.github.com:acmecorp/lighthouse.git",
+        "ssh://git@github.com:22/acmecorp/lighthouse.git",
     ];
     for url in urls {
         assert_eq!(
             normalize_origin(url).as_deref(),
-            Some("github.com/exatodigital/lexradar"),
+            Some("github.com/acmecorp/lighthouse"),
             "failed for {url}"
         );
     }

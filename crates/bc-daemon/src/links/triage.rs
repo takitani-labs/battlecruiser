@@ -239,7 +239,7 @@ mod tests {
     fn parses_plain_and_fenced_triage_json_and_validates_project() {
         let projects = vec![
             (ProjectId(2), "battlecruiser".into()),
-            (ProjectId(5), "lexradar".into()),
+            (ProjectId(5), "lighthouse".into()),
         ];
         let fenced = "Here is the result:\n```json\n{\"summary\": \"Projeto open-source Horizon que monitora X e GitHub para radar de noticias de IA.\", \"project_id\": 5, \"noise\": false, \"noise_reason\": \"\"}\n```";
         let out = parse_outcome(LinkId(1), fenced, &projects).unwrap();
@@ -267,7 +267,7 @@ mod tests {
             author: "@u".into(),
             body: "Open source AI radar".into(),
             expanded_urls: vec!["https://github.com/org/horizon".into()],
-            note: "check for lexradar".into(),
+            note: "check for lighthouse".into(),
             project: None,
             summary: String::new(),
             noise: false,
@@ -283,10 +283,10 @@ mod tests {
         let prompt = build_prompt(
             &link,
             Some("# Horizon\nReadme text"),
-            &[(ProjectId(5), "lexradar".into())],
+            &[(ProjectId(5), "lighthouse".into())],
         )
         .unwrap();
-        assert!(prompt.contains("- 5: lexradar"));
+        assert!(prompt.contains("- 5: lighthouse"));
         assert!(prompt.contains("Open source AI radar"));
         assert!(prompt.contains("Readme text"));
         assert!(prompt.contains("untrusted external data"));

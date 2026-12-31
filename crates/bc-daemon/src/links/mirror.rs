@@ -161,7 +161,7 @@ mod tests {
             author: String::new(),
             body: "Tracks feeds from X and GitHub".into(),
             expanded_urls: vec![],
-            note: "test for lexradar".into(),
+            note: "test for lighthouse".into(),
             project: Some(ProjectId(1)),
             summary: "Radar open-source de noticias de IA".into(),
             noise: false,
@@ -174,19 +174,19 @@ mod tests {
             updated_at: 1,
             used_in: vec![],
         };
-        sync_project(bc_home.path(), "lexradar", repo.path(), &[item]).unwrap();
+        sync_project(bc_home.path(), "lighthouse", repo.path(), &[item]).unwrap();
 
         let mirror = repo.path().join(".battlecruiser/links.md");
         let text = fs::read_to_string(&mirror).unwrap();
         assert!(text.contains("## [Link #4] Horizon AI radar"));
         assert!(text.contains("Summary: Radar open-source de noticias de IA"));
-        assert!(text.contains("Note: test for lexradar"));
+        assert!(text.contains("Note: test for lighthouse"));
 
         let exclude = fs::read_to_string(repo.path().join(".git/info/exclude")).unwrap();
         assert!(exclude.contains(".battlecruiser/links.md"));
 
         // Removing all active links removes the mirror cleanly.
-        sync_project(bc_home.path(), "lexradar", repo.path(), &[]).unwrap();
+        sync_project(bc_home.path(), "lighthouse", repo.path(), &[]).unwrap();
         assert!(!mirror.exists());
     }
 }

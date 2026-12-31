@@ -381,7 +381,7 @@ fn relocating_agents_run_tell_in_the_moved_folder() {
         assert_eq!(engine(name).relocates(), can, "{name}");
     }
     let person = tempdir().unwrap();
-    let moved = person.path().join("lexradar");
+    let moved = person.path().join("lighthouse");
     fs::create_dir(&moved).unwrap();
     for (name, id) in [
         ("antigravity", "0bc9598d-dce7-426a-8234-f99709b6eb47"),

@@ -110,7 +110,7 @@ fn a_session_goes_on_in_a_copy() {
 fn a_renamed_folder_is_recovered_automatically_and_forked_in_the_new_place() {
     let (mut home, mut w) = launch("../told/parts");
     let repos = home.path("repos");
-    let old = repos.join("datajud");
+    let old = repos.join("harbor");
     fs::create_dir_all(&old).unwrap();
     let git = |dir: &std::path::Path, args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -133,7 +133,7 @@ fn a_renamed_folder_is_recovered_automatically_and_forked_in_the_new_place() {
             "remote",
             "add",
             "origin",
-            "https://github.com/exatodigital-legacy/datajud.git",
+            "https://github.com/acmecorp-legacy/harbor.git",
         ],
     );
     fs::write(old.join("app.py"), "print('hi')\n").unwrap();
@@ -156,14 +156,14 @@ fn a_renamed_folder_is_recovered_automatically_and_forked_in_the_new_place() {
     index.execute_batch(&sample("index.sql")).unwrap();
     index
         .execute(
-            "UPDATE threads SET git_sha=?1, git_origin_url='https://github.com/exatodigital-legacy/datajud.git' WHERE id=?2",
+            "UPDATE threads SET git_sha=?1, git_origin_url='https://github.com/acmecorp-legacy/harbor.git' WHERE id=?2",
             [&sha, ID],
         )
         .unwrap();
     drop(index);
 
     // Rename both the folder and its git remote URL.
-    let new = repos.join("lexradar");
+    let new = repos.join("lighthouse");
     fs::rename(&old, &new).unwrap();
     git(
         &new,
@@ -171,7 +171,7 @@ fn a_renamed_folder_is_recovered_automatically_and_forked_in_the_new_place() {
             "remote",
             "set-url",
             "origin",
-            "git@exato.github.com:exatodigital/lexradar.git",
+            "git@acme.github.com:acmecorp/lighthouse.git",
         ],
     );
     let new_real = fs::canonicalize(&new).unwrap().display().to_string();

@@ -353,7 +353,7 @@ fn a_relocated_session_passes_its_original_file_to_resume() {
     let person = temp.path();
     executable(&person.join(".local/bin/claude"));
     let id = "00000000-0000-4000-8000-000000000042";
-    let old_dir = person.join(".claude-profiles/work/projects/-old-datajud");
+    let old_dir = person.join(".claude-profiles/work/projects/-old-harbor");
     fs::create_dir_all(&old_dir).unwrap();
     let old_file = old_dir.join(format!("{id}.jsonl"));
     fs::write(
@@ -364,7 +364,7 @@ fn a_relocated_session_passes_its_original_file_to_resume() {
 
     // Continuing from a renamed cwd passes the full .jsonl path so Claude finds it.
     let mut s = spec(person);
-    s.cwd = person.join("lexradar");
+    s.cwd = person.join("lighthouse");
     s.resume = Some(id.into());
     s.copy_of = Some(id.into());
     let args = Claude.session(s).unwrap().launch.args;
@@ -374,7 +374,7 @@ fn a_relocated_session_passes_its_original_file_to_resume() {
 
     // Once a file exists under the current cwd's project folder, plain UUID is passed.
     let encoded: String = person
-        .join("lexradar")
+        .join("lighthouse")
         .to_string_lossy()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -387,7 +387,7 @@ fn a_relocated_session_passes_its_original_file_to_resume() {
     )
     .unwrap();
     let mut s2 = spec(person);
-    s2.cwd = person.join("lexradar");
+    s2.cwd = person.join("lighthouse");
     s2.resume = Some(id.into());
     let args = Claude.session(s2).unwrap().launch.args;
     let at = args.iter().position(|a| a == "--resume").unwrap();

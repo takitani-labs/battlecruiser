@@ -212,7 +212,7 @@ fn git_metadata_and_relocated_cwd_are_supported() {
     let person = tempdir().unwrap();
     let home = sample(person.path(), "work");
     let sha = "edda6fccf8369a80aa30701558c640bd4cba2584";
-    let origin = "https://github.com/exatodigital-legacy/datajud.git";
+    let origin = "https://github.com/acmecorp-legacy/harbor.git";
     let text = read("whole.jsonl").replace(
         r#""cwd":"/home/me/demo""#,
         &format!(
@@ -239,7 +239,7 @@ fn git_metadata_and_relocated_cwd_are_supported() {
         assert!(s.file.as_ref().is_some_and(|p| p.is_file()));
     }
 
-    let moved = person.path().join("lexradar");
+    let moved = person.path().join("lighthouse");
     fs::create_dir(&moved).unwrap();
     let env = [
         ("HOME".into(), person.path().into()),

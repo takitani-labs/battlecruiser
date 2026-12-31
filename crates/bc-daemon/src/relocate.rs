@@ -334,8 +334,8 @@ fn resolve_inner(
         }
     }
 
-    // Pass 3: Structural worktree-parent and transitive propagation (e.g. datajud/.worktrees/x -> lexradar,
-    // or mantis--worktrees/x -> mantis for Claude/Grok sessions that record no git metadata).
+    // Pass 3: Structural worktree-parent and transitive propagation (e.g. harbor/.worktrees/x -> lighthouse,
+    // or beacon--worktrees/x -> beacon for Claude/Grok sessions that record no git metadata).
     let unresolved: Vec<PathBuf> = missing
         .keys()
         .filter(|gone| !resolved.contains_key(*gone))
@@ -357,7 +357,7 @@ fn resolve_inner(
                 continue;
             }
         }
-        // Subdirectory of an already-resolved renamed folder (e.g. datajud/frontend -> lexradar/frontend).
+        // Subdirectory of an already-resolved renamed folder (e.g. harbor/frontend -> lighthouse/frontend).
         for anc in gone.ancestors().skip(1) {
             if let Some(moved_anc) = resolved.get(anc)
                 && let Ok(rel) = gone.strip_prefix(anc)

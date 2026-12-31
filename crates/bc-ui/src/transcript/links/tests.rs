@@ -332,7 +332,7 @@ fn what_looks_like_a_path_is_often_something_else() {
         "res.json()",
         "console.log",
         "a@b.com",
-        "exato.digital",
+        "example.digital",
         "https://a.org/x.rs",
         r"C:\x\y.cs",
         "C:/x/y.cs",

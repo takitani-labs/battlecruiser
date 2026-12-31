@@ -614,34 +614,34 @@ fn a_moved_session_matches_both_folders_and_continues_in_the_new_one(cx: &mut Te
     let moved = Session {
         engine: "codex".into(),
         agent: "Codex".into(),
-        folder: "/work/repos/exato/lexradar".into(),
-        moved_from: Some("/work/repos/exato/datajud".into()),
+        folder: "/work/repos/acme/lighthouse".into(),
+        moved_from: Some("/work/repos/acme/harbor".into()),
         title: "Desenhe um site incrível".into(),
         ..session(1)
     };
     let moved_elsewhere = Session {
         engine: "codex".into(),
         agent: "Codex".into(),
-        folder: "/work/repos/exato/lexradar".into(),
-        moved_from: Some("/work/old/datajud".into()),
+        folder: "/work/repos/acme/lighthouse".into(),
+        moved_from: Some("/work/old/harbor".into()),
         title: "Another".into(),
         ..session(2)
     };
     app.reply(id, listed(vec![moved.clone(), moved_elsewhere.clone()]), cx);
     assert_eq!(
         continuation(&moved, &short_path(&moved.folder)),
-        "continues a copy with Codex in /work/repos/exato/lexradar (was datajud)"
+        "continues a copy with Codex in /work/repos/acme/lighthouse (was harbor)"
     );
     assert_eq!(
         continuation(&moved_elsewhere, &short_path(&moved_elsewhere.folder)),
-        "continues a copy with Codex in /work/repos/exato/lexradar (was /work/old/datajud)"
+        "continues a copy with Codex in /work/repos/acme/lighthouse (was /work/old/harbor)"
     );
     assert!(cx.debug_bounds("moved").is_some());
     // Filtering by the old folder name finds the session.
-    key(cx, "d a t a j u d");
+    key(cx, "h a r b o r");
     assert_eq!(view.read_with(cx, |s, _| s.lines.len()), 2);
     // Filtering by the new folder name also finds it.
-    key(cx, "ctrl-a l e x r a d a r");
+    key(cx, "ctrl-a l i g h t h o u s e");
     assert_eq!(view.read_with(cx, |s, _| s.lines.len()), 2);
     key(cx, "enter");
     assert_eq!(
@@ -649,7 +649,7 @@ fn a_moved_session_matches_both_folders_and_continues_in_the_new_one(cx: &mut Te
         Call::Continue {
             engine: "codex".into(),
             session: "s1".into(),
-            folder: Some("/work/repos/exato/lexradar".into()),
+            folder: Some("/work/repos/acme/lighthouse".into()),
             title: None,
         }
     );
@@ -694,7 +694,7 @@ fn orchestrator_tabs_group_filter_and_import_selected_sessions_with_titles(
         agent: "Kimi".into(),
         id: "k4".into(),
         title: "opn".into(),
-        folder: "/work/atta".into(),
+        folder: "/work/ferry".into(),
         ..session(4)
     };
     let herdr = Source {
@@ -703,7 +703,7 @@ fn orchestrator_tabs_group_filter_and_import_selected_sessions_with_titles(
         imported: 2,
         groups: vec![
             SourceGroup {
-                name: "dd-intelligence".into(),
+                name: "data-tools".into(),
                 folder: "/work/dd".into(),
                 sessions: vec![
                     SourceSession {
@@ -727,8 +727,8 @@ fn orchestrator_tabs_group_filter_and_import_selected_sessions_with_titles(
                 ],
             },
             SourceGroup {
-                name: "atta".into(),
-                folder: "/work/atta".into(),
+                name: "ferry".into(),
+                folder: "/work/ferry".into(),
                 sessions: vec![SourceSession {
                     session: s4.clone(),
                     detail: None,
@@ -776,15 +776,15 @@ fn orchestrator_tabs_group_filter_and_import_selected_sessions_with_titles(
         Some("c1".into())
     );
 
-    // Clicking the group header ticks all selectable sessions in dd-intelligence (c1 and x2, skipping blocked s3).
-    let group_header = cx.debug_bounds("group dd-intelligence").unwrap().center();
+    // Clicking the group header ticks all selectable sessions in data-tools (c1 and x2, skipping blocked s3).
+    let group_header = cx.debug_bounds("group data-tools").unwrap().center();
     cx.simulate_click(group_header, gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |s, _| s.ticked.len()), 2);
     assert!(cx.debug_bounds("Continue 2 sessions").is_some());
 
-    // Filter by workspace name "atta" and press Tab to tick k4 as well.
-    key(cx, "a t t a");
+    // Filter by workspace name "ferry" and press Tab to tick k4 as well.
+    key(cx, "f e r r y");
     assert_eq!(
         view.read_with(cx, |s, cx| s.count(cx)),
         "1 of 4 sessions, 2 already in Battlecruiser, 2 ticked"

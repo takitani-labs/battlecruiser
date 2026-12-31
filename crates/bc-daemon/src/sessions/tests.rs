@@ -428,7 +428,7 @@ fn a_relocating_engine_recovers_a_renamed_folder_automatically() {
 
     let root = tempfile::tempdir().unwrap();
     let repos = root.path().join("repos");
-    let old = repos.join("datajud");
+    let old = repos.join("harbor");
     std::fs::create_dir_all(&old).unwrap();
     let run = |args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -449,7 +449,7 @@ fn a_relocating_engine_recovers_a_renamed_folder_automatically() {
     run(&["add", "."]);
     run(&["commit", "-m", "init"]);
     let sha = run(&["rev-parse", "HEAD"]);
-    let new = repos.join("lexradar");
+    let new = repos.join("lighthouse");
     std::fs::rename(&old, &new).unwrap();
     let real_new = bc_engine::system::real(&new).unwrap();
 
