@@ -1,6 +1,10 @@
 package com.takitanilabs.battlecruiser
 
 import com.takitanilabs.battlecruiser.proto.Activity
+import com.takitanilabs.battlecruiser.data.LinkQueueStore
+import com.takitanilabs.battlecruiser.data.QueuedLink
+import com.takitanilabs.battlecruiser.data.SharedLinkParser
+import java.io.File
 import com.takitanilabs.battlecruiser.proto.Answer
 import com.takitanilabs.battlecruiser.proto.Ask
 import com.takitanilabs.battlecruiser.proto.CallResult
@@ -79,14 +83,64 @@ class WireCodecTest {
         assertEquals(ThreadState.Limited(9999L), threadMsg.thread.state)
         assertEquals("fix/bug", threadMsg.thread.branch)
 
-        // Additive v40 links messages are ignored cleanly without disrupting the session.
-        assertEquals(ServerMsg.Ignored("links_inbox"), WireCodec.decodeServerMsg("""{"links_inbox":3}"""))
-        assertEquals(ServerMsg.Ignored("link_gone"), WireCodec.decodeServerMsg("""{"link_gone":9}"""))
+        // v40 links messages decode into typed ServerMsg and Shell.linksInbox.
+        assertEquals(ServerMsg.LinksInbox(3L), WireCodec.decodeServerMsg("""{"links_inbox":3}"""))
+        assertEquals(ServerMsg.LinkGone(9L), WireCodec.decodeServerMsg("""{"link_gone":9}"""))
+        val linkPush = WireCodec.decodeServerMsg(
+            """{"link":{"id":12,"url":"https://x.com/user/status/1","canonical":"https://x.com/user/status/1","source":"phone","title":"Great thread","author":"@user","body":"Details here","note":"check later","project":4,"summary":"Summary","noise":false,"content_saved":true,"triaged":true,"archived":false,"enriched":true,"created_at":1000,"updated_at":2000,"used_in":[7]}}""",
+        ) as ServerMsg.LinkMsg
+        assertEquals(12L, linkPush.link.id)
+        assertEquals("phone", linkPush.link.source)
+        assertEquals(4L, linkPush.link.project)
+        assertTrue(linkPush.link.contentSaved)
+        assertEquals(listOf(7L), linkPush.link.usedIn)
+
         val shellV40 = WireCodec.decodeServerMsg(
             """{"reply":{"id":1,"result":{"Ok":{"shell":{"off":["links"],"accounts":[],"projects":[],"threads":[],"links_inbox":4}}}}}""",
         ) as ServerMsg.ReplyMsg
         assertTrue(shellV40.result is CallResult.Ok)
-        assertEquals(setOf("links"), ((shellV40.result as CallResult.Ok).value as Reply.ShellReply).shell.off)
+        val shell = ((shellV40.result as CallResult.Ok).value as Reply.ShellReply).shell
+        assertEquals(setOf("links"), shell.off)
+        assertEquals(4L, shell.linksInbox)
+
+        assertEquals("""{"call":{"id":8,"call":"links"}}""", WireCodec.encodeCall(8, DaemonCall.Links))
+        assertEquals(
+            """{"call":{"id":9,"call":{"save_link":{"url":"https://x.com/a/status/1","note":"idea","source":"phone","project":2}}}}""",
+            WireCodec.encodeCall(9, DaemonCall.SaveLink(url = "https://x.com/a/status/1", note = "idea", source = "phone", project = 2L)),
+        )
+        assertEquals(
+            """{"call":{"id":10,"call":{"update_link":{"id":12,"archived":true}}}}""",
+            WireCodec.encodeCall(10, DaemonCall.UpdateLink(id = 12L, archived = true)),
+        )
+        assertEquals(
+            """{"call":{"id":11,"call":{"delete_link":{"id":12}}}}""",
+            WireCodec.encodeCall(11, DaemonCall.DeleteLink(id = 12L)),
+        )
+
+        val xShare = SharedLinkParser.parse(null, "Look at this post https://x.com/user/status/999?s=20.", null)
+        assertEquals("https://x.com/user/status/999?s=20", xShare.url)
+        assertEquals("Look at this post", xShare.note)
+        val cleanX = SharedLinkParser.parse(null, "https://x.com/user/status/999?s=20", "https://x.com/user/status/999?s=20")
+        assertEquals("https://x.com/user/status/999?s=20", cleanX.url)
+        assertEquals("", cleanX.title)
+        assertEquals("", cleanX.note)
+
+        val tmpFile = File.createTempFile("bc-link-queue-", ".json")
+        tmpFile.delete()
+        try {
+            val q1 = LinkQueueStore(tmpFile)
+            assertEquals(0, q1.count())
+            q1.enqueue(QueuedLink(url = "https://x.com/a/status/1", note = "later", source = "phone", project = 3L))
+            assertEquals(1, q1.count())
+            val q2 = LinkQueueStore(tmpFile)
+            assertEquals(1, q2.count())
+            assertEquals("https://x.com/a/status/1", q2.all().first().url)
+            assertEquals(3L, q2.all().first().project)
+            q2.replaceAll(emptyList())
+            assertFalse(tmpFile.exists())
+        } finally {
+            tmpFile.delete()
+        }
         assertEquals("Ship it", threadMsg.thread.suggestion?.text)
         assertEquals("Ran tests", threadMsg.thread.highlights.first().text)
     }

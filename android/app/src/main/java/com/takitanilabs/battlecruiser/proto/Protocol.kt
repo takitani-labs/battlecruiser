@@ -355,11 +355,36 @@ data class Append(
 )
 
 @Immutable
+data class SavedLink(
+    val id: Long,
+    val url: String,
+    val canonical: String = "",
+    val source: String = "manual",
+    val title: String = "",
+    val author: String = "",
+    val body: String = "",
+    val expandedUrls: List<String> = emptyList(),
+    val note: String = "",
+    val project: Long? = null,
+    val summary: String = "",
+    val noise: Boolean = false,
+    val noiseReason: String = "",
+    val contentSaved: Boolean = false,
+    val triaged: Boolean = false,
+    val archived: Boolean = false,
+    val enriched: Boolean = false,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val usedIn: List<Long> = emptyList(),
+)
+
+@Immutable
 data class Shell(
     val off: Set<String> = emptySet(),
     val accounts: List<Account> = emptyList(),
     val projects: List<Project> = emptyList(),
     val threads: List<ThreadInfo> = emptyList(),
+    val linksInbox: Long = 0L,
 )
 
 @Immutable
@@ -390,6 +415,8 @@ sealed interface Reply {
     data class QuickReplies(val list: List<QuickReply>) : Reply
     data class Data(val base64: String) : Reply
     data class HeardReply(val heard: Heard) : Reply
+    data class LinksReply(val list: List<SavedLink>) : Reply
+    data class LinkReply(val link: SavedLink) : Reply
     data class Unknown(val name: String) : Reply
 }
 
@@ -407,6 +434,9 @@ sealed interface ServerMsg {
     data object QuickRepliesChanged : ServerMsg
     data class ChangeMsg(val change: Change) : ServerMsg
     data class AppendMsg(val append: Append) : ServerMsg
+    data class LinkMsg(val link: SavedLink) : ServerMsg
+    data class LinkGone(val id: Long) : ServerMsg
+    data class LinksInbox(val count: Long) : ServerMsg
     data class Ignored(val kind: String) : ServerMsg
 }
 
@@ -432,4 +462,21 @@ sealed interface DaemonCall {
     data class GetDraft(val thread: Long) : DaemonCall
     data class SaveDraft(val thread: Long, val was: Prompt, val prompt: Draft) : DaemonCall
     data class WriteDown(val samplesBase64: String) : DaemonCall
+    data object Links : DaemonCall
+    data class SaveLink(
+        val url: String,
+        val title: String? = null,
+        val note: String? = null,
+        val source: String = "phone",
+        val project: Long? = null,
+    ) : DaemonCall
+    data class UpdateLink(
+        val id: Long,
+        val note: String? = null,
+        val archived: Boolean? = null,
+        val project: Long? = null,
+        val clearProject: Boolean = false,
+        val noise: Boolean? = null,
+    ) : DaemonCall
+    data class DeleteLink(val id: Long) : DaemonCall
 }

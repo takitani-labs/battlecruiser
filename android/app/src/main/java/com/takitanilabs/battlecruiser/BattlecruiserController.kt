@@ -12,9 +12,11 @@ import com.takitanilabs.battlecruiser.audio.VoiceState
 import com.takitanilabs.battlecruiser.data.AppPreferences
 import com.takitanilabs.battlecruiser.data.CredentialVault
 import com.takitanilabs.battlecruiser.data.DraftState
+import com.takitanilabs.battlecruiser.data.LinkQueueStore
 import com.takitanilabs.battlecruiser.data.OutgoingMessage
 import com.takitanilabs.battlecruiser.data.PictureCache
 import com.takitanilabs.battlecruiser.data.PreferencesStore
+import com.takitanilabs.battlecruiser.data.QueuedLink
 import com.takitanilabs.battlecruiser.data.SnapshotCache
 import com.takitanilabs.battlecruiser.data.WritingStore
 import com.takitanilabs.battlecruiser.model.RowsBuilder
@@ -32,6 +34,7 @@ import com.takitanilabs.battlecruiser.proto.Project
 import com.takitanilabs.battlecruiser.proto.Prompt
 import com.takitanilabs.battlecruiser.proto.QuickReply
 import com.takitanilabs.battlecruiser.proto.Reply
+import com.takitanilabs.battlecruiser.proto.SavedLink
 import com.takitanilabs.battlecruiser.proto.ServerMsg
 import com.takitanilabs.battlecruiser.proto.Shell
 import com.takitanilabs.battlecruiser.proto.ThreadInfo
@@ -62,6 +65,12 @@ data class BodyEntry(
     val visibleLines: Int = 40,
 )
 
+sealed interface SaveLinkOutcome {
+    data object Saved : SaveLinkOutcome
+    data object QueuedOffline : SaveLinkOutcome
+    data class Error(val message: String) : SaveLinkOutcome
+}
+
 @Immutable
 data class UiState(
     val hosts: List<HostConfig> = emptyList(),
@@ -71,6 +80,12 @@ data class UiState(
     val projects: Map<Long, Project> = emptyMap(),
     val threads: Map<Long, ThreadInfo> = emptyMap(),
     val offFeatures: Set<String> = emptySet(),
+    val linksInbox: Long = 0L,
+    val savedLinks: List<SavedLink> = emptyList(),
+    val linksLoaded: Boolean = false,
+    val linksLoading: Boolean = false,
+    val linksError: String? = null,
+    val queuedLinksCount: Int = 0,
     val selectedThreadId: Long? = null,
     val openingThread: Boolean = false,
     val threadError: String? = null,
@@ -91,6 +106,7 @@ data class UiState(
     val dictationAvailable: Boolean get() = "dictation" !in offFeatures
     val quickRepliesEnabled: Boolean get() = "quick_replies" !in offFeatures
     val nextPromptEnabled: Boolean get() = "next_prompt" !in offFeatures
+    val linksEnabled: Boolean get() = "links" !in offFeatures
     val selectedThread: ThreadInfo? get() = selectedThreadId?.let { threads[it] }
 }
 
@@ -130,6 +146,7 @@ class BattlecruiserController(
     private val link = DaemonLink(http, scope, onConnected = { onSocketOpen() })
 
     private var writingStore: WritingStore = createWritingStore(null)
+    private var linkQueueStore: LinkQueueStore = createLinkQueueStore(null)
 
     private val voiceRecorder = VoiceRecorder(
         scope = scope,
@@ -151,6 +168,7 @@ class BattlecruiserController(
         val active = hosts.firstOrNull { it.id == prefs.activeHostId } ?: hosts.firstOrNull()
         if (active != null) {
             writingStore = createWritingStore(active.id)
+            linkQueueStore = createLinkQueueStore(active.id)
             val cached = snapshotCache.loadShell(active.id)
             _uiState.update {
                 it.copy(
@@ -160,6 +178,8 @@ class BattlecruiserController(
                     projects = cached?.projects?.associateBy { p -> p.id }.orEmpty(),
                     threads = cached?.threads?.associateBy { t -> t.id }.orEmpty(),
                     offFeatures = cached?.off.orEmpty(),
+                    linksInbox = cached?.linksInbox ?: 0L,
+                    queuedLinksCount = linkQueueStore.count(),
                 )
             }
             link.connect(active)
@@ -197,6 +217,11 @@ class BattlecruiserController(
             callDaemon = { call -> link.call(call) },
             onChanged = { syncDraftToUi() },
         )
+    }
+
+    private fun createLinkQueueStore(hostId: String?): LinkQueueStore {
+        val file = hostId?.let { File(context.filesDir, "link_queue_${it.filter(Char::isLetterOrDigit)}.json") }
+        return LinkQueueStore(file)
     }
 
     fun ensureConnected() {
@@ -258,6 +283,7 @@ class BattlecruiserController(
                 BattlecruiserService.stop(context)
             }
             heldTranscripts.clear()
+            linkQueueStore = createLinkQueueStore(null)
             _uiState.update {
                 it.copy(
                     hosts = emptyList(),
@@ -266,6 +292,12 @@ class BattlecruiserController(
                     projects = emptyMap(),
                     threads = emptyMap(),
                     offFeatures = emptySet(),
+                    linksInbox = 0L,
+                    savedLinks = emptyList(),
+                    linksLoaded = false,
+                    linksLoading = false,
+                    linksError = null,
+                    queuedLinksCount = 0,
                     selectedThreadId = null,
                     transcript = null,
                     bodies = emptyMap(),
@@ -281,6 +313,7 @@ class BattlecruiserController(
         openKeysByThread.clear()
         dismissedSuggestions.clear()
         writingStore = createWritingStore(host.id)
+        linkQueueStore = createLinkQueueStore(host.id)
         val cached = snapshotCache.loadShell(host.id)
         _uiState.update {
             it.copy(
@@ -290,6 +323,12 @@ class BattlecruiserController(
                 projects = cached?.projects?.associateBy { p -> p.id }.orEmpty(),
                 threads = cached?.threads?.associateBy { t -> t.id }.orEmpty(),
                 offFeatures = cached?.off.orEmpty(),
+                linksInbox = cached?.linksInbox ?: 0L,
+                savedLinks = emptyList(),
+                linksLoaded = false,
+                linksLoading = false,
+                linksError = null,
+                queuedLinksCount = linkQueueStore.count(),
                 selectedThreadId = null,
                 transcript = null,
                 openingThread = false,
@@ -562,6 +601,135 @@ class BattlecruiserController(
     fun retryVoice() = voiceRecorder.retry()
     fun cancelVoice() = voiceRecorder.cancel()
 
+    fun loadLinks() {
+        if (!_uiState.value.linksEnabled) return
+        _uiState.update { it.copy(linksLoading = true, linksError = null) }
+        scope.launch {
+            when (val res = link.call(DaemonCall.Links)) {
+                is CallResult.Ok -> {
+                    val list = (res.value as? Reply.LinksReply)?.list.orEmpty()
+                    _uiState.update {
+                        it.copy(
+                            savedLinks = list,
+                            linksLoaded = true,
+                            linksLoading = false,
+                            linksError = null,
+                            linksInbox = list.count { l -> !l.archived }.toLong(),
+                        )
+                    }
+                }
+                is CallResult.Err -> {
+                    _uiState.update { it.copy(linksLoading = false, linksError = res.error.message) }
+                }
+                CallResult.Disconnected -> {
+                    _uiState.update { it.copy(linksLoading = false, linksError = "Not connected.") }
+                }
+            }
+        }
+    }
+
+    suspend fun saveLink(
+        url: String,
+        title: String? = null,
+        note: String? = null,
+        project: Long? = null,
+        source: String = "phone",
+    ): SaveLinkOutcome {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isEmpty()) return SaveLinkOutcome.Error("Enter a link URL.")
+        val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val call = DaemonCall.SaveLink(
+            url = cleanUrl,
+            title = cleanTitle,
+            note = cleanNote,
+            source = source,
+            project = project,
+        )
+        if (_uiState.value.isConnected) {
+            when (val res = link.call(call)) {
+                is CallResult.Ok -> {
+                    (res.value as? Reply.LinkReply)?.link?.let { upsertSavedLink(it) }
+                    return SaveLinkOutcome.Saved
+                }
+                is CallResult.Err -> return SaveLinkOutcome.Error(res.error.message)
+                CallResult.Disconnected -> {}
+            }
+        }
+        linkQueueStore.enqueue(
+            QueuedLink(
+                url = cleanUrl,
+                title = cleanTitle,
+                note = cleanNote,
+                source = source,
+                project = project,
+            ),
+        )
+        _uiState.update { it.copy(queuedLinksCount = linkQueueStore.count()) }
+        return SaveLinkOutcome.QueuedOffline
+    }
+
+    fun archiveLink(id: Long) {
+        scope.launch {
+            when (val res = link.call(DaemonCall.UpdateLink(id = id, archived = true))) {
+                is CallResult.Ok -> {
+                    (res.value as? Reply.LinkReply)?.link?.let { upsertSavedLink(it) }
+                    _uiState.update { it.copy(linksError = null) }
+                }
+                is CallResult.Err -> _uiState.update { it.copy(linksError = res.error.message) }
+                CallResult.Disconnected -> _uiState.update { it.copy(linksError = "Not connected.") }
+            }
+        }
+    }
+
+    fun deleteLink(id: Long) {
+        scope.launch {
+            when (val res = link.call(DaemonCall.DeleteLink(id = id))) {
+                is CallResult.Ok -> {
+                    _uiState.update { st ->
+                        val next = st.savedLinks.filterNot { it.id == id }
+                        st.copy(savedLinks = next, linksError = null)
+                    }
+                }
+                is CallResult.Err -> _uiState.update { it.copy(linksError = res.error.message) }
+                CallResult.Disconnected -> _uiState.update { it.copy(linksError = "Not connected.") }
+            }
+        }
+    }
+
+    private suspend fun flushQueuedLinks() {
+        val pending = linkQueueStore.all()
+        if (pending.isEmpty() || !_uiState.value.isConnected) return
+        val remaining = mutableListOf<QueuedLink>()
+        for (item in pending) {
+            val res = link.call(
+                DaemonCall.SaveLink(
+                    url = item.url,
+                    title = item.title,
+                    note = item.note,
+                    source = item.source,
+                    project = item.project,
+                ),
+            )
+            when (res) {
+                is CallResult.Ok -> (res.value as? Reply.LinkReply)?.link?.let { upsertSavedLink(it) }
+                is CallResult.Err -> {}
+                CallResult.Disconnected -> remaining.add(item)
+            }
+        }
+        linkQueueStore.replaceAll(remaining)
+        _uiState.update { it.copy(queuedLinksCount = remaining.size) }
+    }
+
+    private fun upsertSavedLink(link: SavedLink) {
+        _uiState.update { st ->
+            val list = st.savedLinks.toMutableList()
+            val idx = list.indexOfFirst { it.id == link.id }
+            if (idx >= 0) list[idx] = link else list.add(0, link)
+            st.copy(savedLinks = list)
+        }
+    }
+
     fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
         val before = preferencesStore.state.value
         preferencesStore.update(transform)
@@ -593,12 +761,18 @@ class BattlecruiserController(
                     projects = shell.projects.associateBy { p -> p.id },
                     threads = shell.threads.associateBy { t -> t.id },
                     offFeatures = shell.off,
+                    linksInbox = shell.linksInbox,
                 )
             }
             if ("dictation" in shell.off) {
                 voiceRecorder.onDictationDisabled()
             } else {
                 voiceRecorder.onReconnected()
+            }
+
+            launch { flushQueuedLinks() }
+            if (_uiState.value.linksLoaded && "links" !in shell.off) {
+                loadLinks()
             }
 
             val selected = _uiState.value.selectedThreadId
@@ -730,6 +904,16 @@ class BattlecruiserController(
                     scope.launch { followThread(msg.append.thread) }
                 }
             }
+            is ServerMsg.LinkMsg -> {
+                upsertSavedLink(msg.link)
+            }
+            is ServerMsg.LinkGone -> {
+                _uiState.update { st -> st.copy(savedLinks = st.savedLinks.filterNot { it.id == msg.id }) }
+            }
+            is ServerMsg.LinksInbox -> {
+                _uiState.update { it.copy(linksInbox = msg.count) }
+                scheduleSnapshotSave()
+            }
             ServerMsg.Stopping, is ServerMsg.Welcome, is ServerMsg.Refused, is ServerMsg.ReplyMsg, is ServerMsg.Ignored -> {}
         }
     }
@@ -792,6 +976,7 @@ class BattlecruiserController(
                     accounts = st.accounts.values.toList(),
                     projects = st.projects.values.toList(),
                     threads = st.threads.values.toList(),
+                    linksInbox = st.linksInbox,
                 ),
             )
         }

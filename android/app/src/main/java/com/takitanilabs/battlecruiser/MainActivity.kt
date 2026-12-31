@@ -2,6 +2,7 @@ package com.takitanilabs.battlecruiser
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -19,8 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,17 +31,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.takitanilabs.battlecruiser.data.SharedLinkDraft
+import com.takitanilabs.battlecruiser.data.SharedLinkParser
 import com.takitanilabs.battlecruiser.net.LinkState
 import com.takitanilabs.battlecruiser.service.NotificationHelper
 import com.takitanilabs.battlecruiser.ui.screens.ComputersSheet
+import com.takitanilabs.battlecruiser.ui.screens.LinksScreen
 import com.takitanilabs.battlecruiser.ui.screens.NotificationsSheet
 import com.takitanilabs.battlecruiser.ui.screens.PairScreen
 import com.takitanilabs.battlecruiser.ui.screens.SettingsSheet
+import com.takitanilabs.battlecruiser.ui.screens.ShareLinkSheet
 import com.takitanilabs.battlecruiser.ui.screens.ThreadListScreen
 import com.takitanilabs.battlecruiser.ui.screens.ThreadScreen
 import com.takitanilabs.battlecruiser.ui.theme.BattlecruiserTheme
@@ -49,6 +57,7 @@ class MainActivity : ComponentActivity() {
         get() = (application as BattlecruiserApp).controller
 
     private var pendingPairLink by mutableStateOf<String?>(null)
+    private var pendingSharedLink by mutableStateOf<SharedLinkDraft?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +102,8 @@ class MainActivity : ComponentActivity() {
                     controller = controller,
                     initialPairLink = pendingPairLink,
                     onConsumePairLink = { pendingPairLink = null },
+                    pendingSharedLink = pendingSharedLink,
+                    onConsumeSharedLink = { pendingSharedLink = null },
                 )
             }
         }
@@ -106,6 +117,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            val draft = SharedLinkParser.parse(rawUrl = null, rawText = text, rawSubject = subject)
+            if (draft.url.isNotBlank() || draft.note.isNotBlank()) {
+                pendingSharedLink = draft
+            }
+            // Clear action so activity recreation does not re-open the share sheet.
+            intent.action = null
+            return
+        }
         val threadId = intent.getLongExtra(NotificationHelper.EXTRA_THREAD_ID, 0L)
         if (threadId > 0L) {
             controller.selectThread(threadId)
@@ -124,12 +146,23 @@ private fun BattlecruiserRoot(
     controller: BattlecruiserController,
     initialPairLink: String?,
     onConsumePairLink: () -> Unit,
+    pendingSharedLink: SharedLinkDraft?,
+    onConsumeSharedLink: () -> Unit,
 ) {
     val palette = BattlecruiserTheme.palette
+    val context = LocalContext.current
     var showPairModal by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
     var showComputers by remember { mutableStateOf(false) }
+    var showLinksInbox by remember { mutableStateOf(false) }
+    var manualShareDraft by remember { mutableStateOf<SharedLinkDraft?>(null) }
+
+    LaunchedEffect(state.linksEnabled) {
+        if (!state.linksEnabled && showLinksInbox) {
+            showLinksInbox = false
+        }
+    }
 
     val forcePair = state.activeHost == null || state.linkState is LinkState.AuthLost
     val showPair = forcePair || showPairModal || initialPairLink != null
@@ -184,8 +217,15 @@ private fun BattlecruiserRoot(
                 Box(Modifier.width(360.dp).fillMaxHeight()) {
                     ThreadListScreen(
                         state = state,
-                        onSelectThread = controller::selectThread,
+                        onSelectThread = { id ->
+                            showLinksInbox = false
+                            controller.selectThread(id)
+                        },
                         onRefresh = controller::refreshNow,
+                        onOpenInbox = {
+                            controller.selectThread(null)
+                            showLinksInbox = true
+                        },
                         onOpenComputers = { showComputers = true },
                         onOpenNotifications = { showNotifications = true },
                         onOpenSettings = { showSettings = true },
@@ -196,7 +236,16 @@ private fun BattlecruiserRoot(
                 }
                 VerticalDivider(color = palette.line, thickness = 1.dp)
                 Box(Modifier.weight(1f).fillMaxHeight().background(palette.display)) {
-                    if (state.selectedThreadId != null) {
+                    if (showLinksInbox && state.linksEnabled) {
+                        LinksScreen(
+                            state = state,
+                            showBackButton = false,
+                            onBack = { showLinksInbox = false },
+                            onRefresh = controller::loadLinks,
+                            onAddLink = { manualShareDraft = SharedLinkDraft() },
+                            onArchiveLink = controller::archiveLink,
+                        )
+                    } else if (state.selectedThreadId != null) {
                         ThreadScreen(
                             state = state,
                             controller = controller,
@@ -214,7 +263,17 @@ private fun BattlecruiserRoot(
                 }
             }
         } else {
-            if (state.selectedThreadId != null) {
+            if (showLinksInbox && state.linksEnabled) {
+                BackHandler { showLinksInbox = false }
+                LinksScreen(
+                    state = state,
+                    showBackButton = true,
+                    onBack = { showLinksInbox = false },
+                    onRefresh = controller::loadLinks,
+                    onAddLink = { manualShareDraft = SharedLinkDraft() },
+                    onArchiveLink = controller::archiveLink,
+                )
+            } else if (state.selectedThreadId != null) {
                 BackHandler { controller.selectThread(null) }
                 ThreadScreen(
                     state = state,
@@ -227,6 +286,7 @@ private fun BattlecruiserRoot(
                     state = state,
                     onSelectThread = controller::selectThread,
                     onRefresh = controller::refreshNow,
+                    onOpenInbox = { showLinksInbox = true },
                     onOpenComputers = { showComputers = true },
                     onOpenNotifications = { showNotifications = true },
                     onOpenSettings = { showSettings = true },
@@ -235,6 +295,27 @@ private fun BattlecruiserRoot(
                     },
                 )
             }
+        }
+    }
+
+    val activeShareDraft = pendingSharedLink ?: manualShareDraft
+    if (activeShareDraft != null) {
+        key(activeShareDraft) {
+            ShareLinkSheet(
+                draft = activeShareDraft,
+                state = state,
+                onSave = { url, title, note, project ->
+                    controller.saveLink(url = url, title = title, note = note, project = project, source = "phone")
+                },
+                onDismiss = {
+                    if (pendingSharedLink != null) onConsumeSharedLink() else manualShareDraft = null
+                },
+                onSaved = { queuedOffline ->
+                    val msg = if (queuedOffline) "Queued offline for Inbox" else "Saved to Inbox"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    if (pendingSharedLink != null) onConsumeSharedLink() else manualShareDraft = null
+                },
+            )
         }
     }
 

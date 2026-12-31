@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -123,6 +124,7 @@ fun ThreadListScreen(
     state: UiState,
     onSelectThread: (Long) -> Unit,
     onRefresh: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenComputers: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -297,6 +299,33 @@ fun ThreadListScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.linksEnabled) {
+                    val badgeCount = state.linksInbox + state.queuedLinksCount
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onOpenInbox)
+                            .background(if (badgeCount > 0) palette.selected else palette.panel)
+                            .border(1.dp, if (badgeCount > 0) palette.primary else palette.line, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Inbox,
+                            contentDescription = "Links inbox",
+                            tint = if (badgeCount > 0) palette.link else palette.text2,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (badgeCount > 0) Formatter.count(badgeCount) else "Inbox",
+                            color = if (badgeCount > 0) palette.text else palette.text2,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Spacer(Modifier.width(2.dp))
+                }
                 val notifOn = state.preferences.backgroundService &&
                     (state.preferences.notifyAsks || state.preferences.notifyEnds)
                 IconButton(onClick = onOpenNotifications) {

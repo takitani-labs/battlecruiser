@@ -102,6 +102,25 @@ object WireCodec {
         is DaemonCall.WriteDown -> tagged("write_down") {
             put("samples", call.samplesBase64)
         }
+        DaemonCall.Links -> JsonPrimitive("links")
+        is DaemonCall.SaveLink -> tagged("save_link") {
+            put("url", call.url)
+            call.title?.takeIf { it.isNotBlank() }?.let { put("title", it) }
+            call.note?.takeIf { it.isNotBlank() }?.let { put("note", it) }
+            put("source", call.source)
+            call.project?.let { put("project", it) }
+        }
+        is DaemonCall.UpdateLink -> tagged("update_link") {
+            put("id", call.id)
+            call.note?.let { put("note", it) }
+            call.archived?.let { put("archived", it) }
+            call.project?.let { put("project", it) }
+            if (call.clearProject) put("clear_project", true)
+            call.noise?.let { put("noise", it) }
+        }
+        is DaemonCall.DeleteLink -> tagged("delete_link") {
+            put("id", call.id)
+        }
     }
 
     fun encodePrompt(prompt: Prompt): JsonObject = buildJsonObject {
@@ -218,6 +237,9 @@ object WireCodec {
             }
             "change" -> decodeChange(value)?.let { ServerMsg.ChangeMsg(it) } ?: ServerMsg.Ignored(tag)
             "append" -> decodeAppend(value)?.let { ServerMsg.AppendMsg(it) } ?: ServerMsg.Ignored(tag)
+            "link" -> decodeSavedLink(value)?.let { ServerMsg.LinkMsg(it) } ?: ServerMsg.Ignored(tag)
+            "link_gone" -> value.asLong()?.let { ServerMsg.LinkGone(it) } ?: ServerMsg.Ignored(tag)
+            "links_inbox" -> value.asLong()?.let { ServerMsg.LinksInbox(it) } ?: ServerMsg.Ignored(tag)
             else -> ServerMsg.Ignored(tag)
         }
     }
@@ -239,8 +261,41 @@ object WireCodec {
             )
             "data" -> Reply.Data(value.asStr() ?: "")
             "heard" -> Reply.HeardReply(decodeHeard(value))
+            "links" -> {
+                val o = value.asObj()
+                val list = o?.get("list")?.asArr().orEmpty().mapNotNull { decodeSavedLink(it) }
+                Reply.LinksReply(list)
+            }
+            "link" -> decodeSavedLink(value)?.let { Reply.LinkReply(it) } ?: Reply.Unknown(tag)
             else -> Reply.Unknown(tag)
         }
+    }
+
+    fun decodeSavedLink(elem: JsonElement): SavedLink? {
+        val o = elem.asObj() ?: return null
+        val id = o.long("id") ?: return null
+        return SavedLink(
+            id = id,
+            url = o.str("url") ?: "",
+            canonical = o.str("canonical") ?: "",
+            source = o.str("source") ?: "manual",
+            title = o.str("title") ?: "",
+            author = o.str("author") ?: "",
+            body = o.str("body") ?: "",
+            expandedUrls = o["expanded_urls"]?.asArr().orEmpty().mapNotNull { it.asStr() },
+            note = o.str("note") ?: "",
+            project = o.long("project"),
+            summary = o.str("summary") ?: "",
+            noise = o.bool("noise") ?: false,
+            noiseReason = o.str("noise_reason") ?: "",
+            contentSaved = o.bool("content_saved") ?: false,
+            triaged = o.bool("triaged") ?: false,
+            archived = o.bool("archived") ?: false,
+            enriched = o.bool("enriched") ?: false,
+            createdAt = o.long("created_at") ?: 0L,
+            updatedAt = o.long("updated_at") ?: 0L,
+            usedIn = o["used_in"]?.asArr().orEmpty().mapNotNull { it.asLong() },
+        )
     }
 
     fun decodeShell(elem: JsonElement): Shell {
@@ -250,6 +305,7 @@ object WireCodec {
             accounts = o["accounts"]?.asArr().orEmpty().mapNotNull { decodeAccount(it) },
             projects = o["projects"]?.asArr().orEmpty().mapNotNull { decodeProject(it) },
             threads = o["threads"]?.asArr().orEmpty().mapNotNull { decodeThread(it) },
+            linksInbox = o.long("links_inbox") ?: 0L,
         )
     }
 
@@ -258,6 +314,7 @@ object WireCodec {
         put("accounts", buildJsonArray { shell.accounts.forEach { add(encodeAccount(it)) } })
         put("projects", buildJsonArray { shell.projects.forEach { add(encodeProject(it)) } })
         put("threads", buildJsonArray { shell.threads.forEach { add(encodeThread(it)) } })
+        put("links_inbox", shell.linksInbox)
     }
 
     fun decodeAccount(elem: JsonElement): Account? {
