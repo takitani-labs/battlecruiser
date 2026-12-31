@@ -65,7 +65,7 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$keystore"
           echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
 
-      - name: Test and build signed release APK
+      - name: Test and build signed release APK and AAB
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -73,15 +73,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon --console=plain
+          ./gradlew testDebugUnitTest assembleRelease bundleRelease --no-daemon --console=plain
 
-      - name: Upload APK to GitHub Release
+      - name: Upload APK and AAB to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           apk="battlecruiser-${TAG}-android.apk"
+          aab="battlecruiser-${TAG}-android.aab"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$aab"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
+          jarsigner -verify "$aab"
           sha256sum "$apk" > "${apk}.sha256"
-          gh release upload "$TAG" "$apk" "${apk}.sha256" --clobber
+          sha256sum "$aab" > "${aab}.sha256"
+          gh release upload "$TAG" "$apk" "${apk}.sha256" "$aab" "${aab}.sha256" --clobber
