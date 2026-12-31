@@ -11,6 +11,7 @@ pub struct Claim {
 pub enum News {
     Switched(Option<Claim>),
     Ready,
+    Reconnected(String),
     CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
     Restart(Token, Box<Config>),
     Suggest,
@@ -125,6 +126,20 @@ impl Core {
                         r.insert(c, Content::Notice(notice), None)?;
                     }
                     r.changed();
+                }
+                News::Reconnected(session) => {
+                    let original = Claim { session, homes: vec![] };
+                    if let Some(owner) = &mut r.live.interactive
+                        && owner.detached && !owner.recorded && r.switched.is_none()
+                        && original.thread(&c.db, r.row.config.account)? == Some(id)
+                    {
+                        owner.detached = false;
+                        r.changed();
+                        r.insert(c, Content::Notice(Notice::Said {
+                            warning: false,
+                            text: "Reconnected to the same Kimi session. Transcript updates resumed.".into(),
+                        }), None)?;
+                    }
                 }
                 News::CanReturn(restart, reply) => {
                     let result = if c.stopping || c.next_program.is_some() || !owner.is_some_and(|o| o.ready) {

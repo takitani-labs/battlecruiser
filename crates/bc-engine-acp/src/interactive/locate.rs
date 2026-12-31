@@ -35,6 +35,12 @@ fn changed(path: &Path, checked: &mut Option<SystemTime>) -> io::Result<bool> {
     Ok(checked.replace(now) != Some(now))
 }
 
+fn recent_lock(path: &Path) -> bool {
+    path.metadata()
+        .and_then(|m| m.modified())
+        .is_ok_and(|time| time.elapsed().is_ok_and(|age| age < Duration::from_secs(3)))
+}
+
 fn under(path: &Path, root: &Path) -> io::Result<PathBuf> {
     let path = system::real(path)?;
     if !path.starts_with(system::real(root)?) {
@@ -272,6 +278,9 @@ impl Journal {
         self.search.locks = checked;
         match found {
             None if self.owner.is_none() => Ok(()),
+            // Kimi drops its lock after loading a session and after every turn. The owner is
+            // still alive and has not claimed another session. Keep checking the same log.
+            None if matches!(store, Store::Kimi) && self.source.is_some() => Ok(()),
             Some((id, owner)) if self.id.as_ref().is_none_or(|old| *old == id) => {
                 self.owner = Some(owner);
                 self.id = Some(id);
@@ -279,6 +288,24 @@ impl Journal {
             }
             _ => Err(INVALID.into()),
         }
+    }
+
+    /// Older windows disconnected an idle Kimi before its first prompt. Only recover
+    /// that case on reload, with the same process, session and unread position.
+    pub fn reconnect_kimi(&mut self, pid: i32) -> Option<&str> {
+        if !matches!(self.agent.store, Store::Kimi)
+            || self.identified
+            || self.owner.is_none()
+            || self.launcher != Some((pid, system::started(pid)?))
+        {
+            return None;
+        }
+        self.check_owner(pid, false).ok()?;
+        let Source::Lines(lines) = self.source.as_ref()? else {
+            return None;
+        };
+        lines.checked().ok()?;
+        self.id.as_deref()
     }
 
     /// After detachment, only claim a different root still owned by this PTY's process.
@@ -343,7 +370,13 @@ impl Journal {
             let dir = root.join("locks/sessions");
             if let Some(id) = current {
                 let path = dir.join(format!("{id}.lock"));
-                if let Some(lock) = missing(small_json(&path))? {
+                let current_lock = match missing(small_json(&path)) {
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof && recent_lock(&path) => {
+                        return Err(io::ErrorKind::WouldBlock.into());
+                    }
+                    other => other?,
+                };
+                if let Some(lock) = current_lock {
                     let holder = lock["pid"]
                         .as_i64()
                         .and_then(|n| i32::try_from(n).ok())
@@ -357,7 +390,8 @@ impl Journal {
                     locks = true;
                 }
             }
-            if changed(&dir, checked)? {
+            // A different lock can change hands in place while our own lock is absent.
+            if changed(&dir, checked)? || !locks && self.owner.is_some() {
                 for path in entries(&dir) {
                     let Some(id) = path
                         .file_stem()
@@ -371,13 +405,7 @@ impl Journal {
                     }
                     let Ok(lock) = small_json(&path) else {
                         // Finishing a partial lock in place leaves the directory mtime unchanged.
-                        if path
-                            .metadata()
-                            .and_then(|m| m.modified())
-                            .is_ok_and(|time| {
-                                time.elapsed().is_ok_and(|age| age < Duration::from_secs(3))
-                            })
-                        {
+                        if recent_lock(&path) {
                             *checked = None;
                         }
                         continue;

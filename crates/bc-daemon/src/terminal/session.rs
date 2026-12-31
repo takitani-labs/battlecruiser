@@ -516,7 +516,7 @@ pub fn run(
         })?;
         Ok((runtime, begun))
     });
-    let (runtime, (mut shell, emulator, input, used, agent)) = match started {
+    let (runtime, (mut shell, emulator, input, used, mut agent)) = match started {
         Ok(started) => started,
         Err(error) => {
             if let Some(instance) = instance {
@@ -532,6 +532,17 @@ pub fn run(
         news(instance, News::Ready);
     }
     let pid = shell.process.id();
+    if taken
+        && let Some(follow) = &mut agent
+        && follow.detached
+        && !follow.switching
+        && follow.other.is_none()
+        && let Journal::Acp(journal) = &mut follow.journal
+        && let Some(session) = journal.reconnect_kimi(pid)
+    {
+        follow.detached = false;
+        news(follow.instance, News::Reconnected(session.into()));
+    }
     let mut session = Session {
         agent,
         returning: None,

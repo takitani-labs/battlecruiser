@@ -61,14 +61,7 @@ impl Lines {
         })
     }
 
-    pub fn read(
-        &mut self,
-        store: Store,
-        id: &str,
-        last: bool,
-        reader: &mut Transcript,
-        cx: &mut Cx,
-    ) -> io::Result<bool> {
+    pub(super) fn checked(&self) -> io::Result<(std::fs::File, u64, [u8; ANCHOR])> {
         let mut file = system::regular(&self.path)?;
         let meta = file.metadata()?;
         if system::identity(&self.path, &meta) != Some(self.identity) {
@@ -76,9 +69,10 @@ impl Lines {
         }
         let pos = self.at + self.partial.len() as u64;
         let len = meta.len();
-        let remaining = len.checked_sub(pos).ok_or(INVALID)?;
+        if len < pos {
+            return Err(INVALID.into());
+        }
         let mut anchor = [0; ANCHOR];
-        let mut used = 0;
         if let Some((count, digest)) = self.tail {
             let from = self.at.checked_sub(count as u64).ok_or(INVALID)?;
             file.seek(SeekFrom::Start(from))?;
@@ -87,7 +81,6 @@ impl Lines {
             if tail(saved).1 != digest {
                 return Err(INVALID.into());
             }
-            used = count;
         }
         if !self.partial.is_empty() {
             let bytes = &self.partial[self.partial.len().saturating_sub(ANCHOR)..];
@@ -98,6 +91,21 @@ impl Lines {
                 return Err(INVALID.into());
             }
         }
+        Ok((file, len, anchor))
+    }
+
+    pub fn read(
+        &mut self,
+        store: Store,
+        id: &str,
+        last: bool,
+        reader: &mut Transcript,
+        cx: &mut Cx,
+    ) -> io::Result<bool> {
+        let (mut file, len, mut anchor) = self.checked()?;
+        let mut used = self.tail.map_or(0, |(count, _)| count);
+        let pos = self.at + self.partial.len() as u64;
+        let remaining = len - pos;
         if remaining == 0 && (!last || self.partial.is_empty()) {
             // Gemini may append tool calls to the same answer after saving its text.
             if matches!(store, Store::Gemini)

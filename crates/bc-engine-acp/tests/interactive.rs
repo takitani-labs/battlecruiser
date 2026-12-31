@@ -415,9 +415,10 @@ fn kimi_requires_the_selected_profiles_own_lock_and_ignores_children() {
         }
     )));
     fs::remove_file(store.home.join(format!("locks/sessions/{id}.lock"))).unwrap();
-    assert!(journal.drain(pid(), false, |_| panic!()).is_err());
+    assert!(poll(&mut journal, false).is_empty());
     assert_eq!(journal.switched(pid()), None);
     kimi(&store.home, &store.cwd, &other, pid());
+    assert!(journal.drain(pid(), false, |_| panic!()).is_err());
     assert_eq!(
         reload(&journal).switched(pid()).as_deref(),
         Some(other.as_str())
@@ -430,6 +431,63 @@ fn kimi_requires_the_selected_profiles_own_lock_and_ignores_children() {
     fs::rename(&file, file.with_extension("old")).unwrap();
     put(&file, "{}\n");
     assert!(journal.drain(pid(), true, |_| panic!()).is_err());
+}
+
+#[test]
+fn resumed_kimi_releases_the_lock_while_idle_and_reacquires_it_for_each_turn() {
+    let person = tempdir().unwrap();
+    let id = format!("session_{ID}");
+    let store = spec(person.path(), "kimi", Some(&id));
+    let log = kimi(&store.home, &store.cwd, &id, pid());
+    let lock = store.home.join(format!("locks/sessions/{id}.lock"));
+    fs::remove_file(&lock).unwrap();
+    let (_, mut journal) = interactive("kimi", store).unwrap();
+    let take = |holder| {
+        put(
+            &lock,
+            json!({
+                "pid":holder,"startedAt":chrono::Utc::now().timestamp_millis()
+            })
+            .to_string(),
+        )
+    };
+    assert_eq!(journal.reconnect_kimi(pid()), None);
+    take(pid());
+    assert!(poll(&mut journal, false).is_empty());
+    fs::remove_file(&lock).unwrap();
+    assert!(poll(&mut journal, false).is_empty());
+    let mut journal = reload(&journal);
+    assert_eq!(journal.reconnect_kimi(pid() + 1), None);
+    assert_eq!(journal.reconnect_kimi(pid()), Some(id.as_str()));
+    let mut replaced = reload(&journal);
+    for _ in 0..2 {
+        put(&lock, "{");
+        append(
+            &log,
+            "{\"type\":\"turn.prompt\",\"origin\":{\"kind\":\"user\"},\"input\":\"next\"}\n",
+        );
+        assert!(poll(&mut journal, false).is_empty());
+        take(pid());
+        let events = poll(&mut journal, false);
+        assert!(
+            events.iter().any(
+                |e| matches!(e, Event::Item {content:Content::User(p), ..} if p.text == "next")
+            )
+        );
+        append(&log, "{\"type\":\"turn.ended\",\"reason\":\"completed\"}\n");
+        fs::remove_file(&lock).unwrap();
+        assert!(matches!(
+            &poll(&mut journal, false)[..],
+            [Event::TurnEnded(Outcome::Completed)]
+        ));
+        assert!(poll(&mut journal, false).is_empty());
+    }
+    take(pid() + 1);
+    assert!(journal.drain(pid(), false, |_| panic!()).is_err());
+    assert_eq!(replaced.reconnect_kimi(pid()), None);
+    take(pid());
+    put(&log, "{}\n");
+    assert_eq!(replaced.reconnect_kimi(pid()), None);
 }
 
 #[test]

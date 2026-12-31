@@ -273,7 +273,10 @@ impl Journal {
     }
 
     fn read(&mut self, pid: i32, last: bool, cx: &mut Cx) -> io::Result<bool> {
-        self.check_owner(pid, last)?;
+        match self.check_owner(pid, last) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            other => other?,
+        }
         if self.waiting_for_owner() {
             return if last { Err(INVALID.into()) } else { Ok(false) };
         }
