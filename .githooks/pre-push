@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The last look at the commits of HEAD before everybody has them. It takes a second.
+set -euo pipefail
+
+if [[ $(uname -sm) != "Linux x86_64" ]]; then
+    echo "Nobody looked for secrets in your commits: security.sh knows only the programs for Linux on x86-64."
+    exit 0
+fi
+exec "$(dirname "$0")/../.github/ci/security.sh" leaks HEAD

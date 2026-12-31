@@ -2,7 +2,7 @@
 # Looks for secrets and for known holes. Everybody can read what this prints, so it says where a secret is and never
 # what it is.
 #
-#   security.sh leaks          every commit of every branch, with its message
+#   security.sh leaks [REV]    every commit of every branch, or only those of REV, with its message
 #   security.sh published      issues, pull requests, releases with their files, and the logs of CI
 #   security.sh dependencies   the crates in Cargo.lock
 #   security.sh android        the libraries of the Android app
@@ -35,8 +35,12 @@ betterleaks() {
         08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac betterleaks
     "$tmp/betterleaks" config check .github/ci/leaks.toml
 
-    local config=.github/ci/leaks.toml code=0
-    if [[ -n ${PRIVATE_NAMES:-} ]]; then
+    local config=.github/ci/leaks.toml code=0 names=${PRIVATE_NAMES:-} file
+    file=$(git rev-parse --git-common-dir)/info/private-names
+    if [[ -z $names && -f $file ]]; then
+        names=$(<"$file")
+    fi
+    if [[ -n $names ]]; then
         config=$tmp/leaks.toml
         # The history before this date has some of these names, and everybody has had it since.
         cat >"$config" <<EOF
@@ -46,10 +50,12 @@ path = ".github/ci/leaks.toml"
 [[rules]]
 id = "private-name"
 description = "The name of something that is not public"
-regex = '''(?i)\b(?:$PRIVATE_NAMES)\b'''
+regex = '''(?i)\b(?:$names)\b'''
 filter = '''(attributes["git.date"] ?? "9") < "2026-12-31T20:00:00Z"'''
 EOF
-    elif [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
+    elif [[ -z ${GITHUB_EVENT_NAME:-} ]]; then
+        echo "Nobody looked for private names, because there is no $file."
+    elif [[ $GITHUB_EVENT_NAME == pull_request ]]; then
         echo "::notice::A pull request cannot read PRIVATE_NAMES, so nobody looked for private names."
     else
         echo "::error::PRIVATE_NAMES is empty, so nobody looked for private names."
@@ -69,14 +75,15 @@ EOF
         if .location.path then "\(.location.path):\(.location.start_line)" else .attributes.resource end) \(
         .attributes["git.sha"] // .attributes.url // "")"' "$tmp/leaks.json"
     if ((scan)); then
-        echo "Take the secret out of use first: it is public. Then add its fingerprint to .github/ci/leaks.ignore."
+        echo "If it was pushed, it is public: take it out of use first. If not, take it out of the commit."
+        echo "For a false alarm, add the output of printf %s 'the value' | sha256sum to .github/ci/leaks.ignore."
     fi
     exit $((code || scan))
 }
 
 case ${1:-} in
 leaks)
-    betterleaks git . --include merges,commit-messages,tag-messages
+    betterleaks git . ${2:+--revision "$2"} --include merges,commit-messages,tag-messages
     ;;
 published)
     # Older ones were looked at on the days before.
