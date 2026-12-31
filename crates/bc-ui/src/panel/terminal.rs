@@ -341,7 +341,7 @@ impl Terminal {
             _ if self.asked.is_some() => Some("A program runs in it. Once more ends both.".into()),
             (_, Some(notice)) => Some(notice.clone()),
             _ if self.instance.is_some() && below == 0 => {
-                Some("Click Native to continue this session after the agent finishes.".into())
+                Some("Right-click the agent view icon in the header to choose Native.".into())
             }
             _ => (below > 0).then(|| format!("{} below", counted(below, "line")).into()),
         }

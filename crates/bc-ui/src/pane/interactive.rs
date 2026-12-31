@@ -469,12 +469,12 @@ impl Pane {
         let in_terminal = matches!(current, AgentView::Terminal | AgentView::Split);
         let (path, label, next) = match (current, detached) {
             (AgentView::Terminal, true) => (
-                "bc/prompts.svg",
+                "bc/agent-chat.svg",
                 "Show saved conversation",
                 AgentView::Split,
             ),
             (AgentView::Terminal | AgentView::Split, false) => {
-                ("bc/prompts.svg", "Back to Hybrid", AgentView::Hybrid)
+                ("bc/agent-chat.svg", "Back to Hybrid", AgentView::Hybrid)
             }
             _ => (
                 "bc/agent-terminal.svg",
