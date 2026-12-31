@@ -36,8 +36,13 @@ impl Shell {
         let project = thread.and_then(|t| store.project(t.project));
         let worktree = thread.and_then(|t| t.worktree.as_ref());
         let apart = thread.and_then(Apart::of);
-        let path = thread.and_then(|t| place::folder(t, project));
-        let path = path.map(short_path);
+        let path = thread.and_then(|t| {
+            if let Some(route) = &t.config.teleport {
+                Some(format!("{}  /work", route.machine))
+            } else {
+                place::folder(t, project).map(short_path)
+            }
+        });
         // A branch is still there when its worktree is removed.
         let branch = match apart {
             Some(apart) => Some(apart.branch),

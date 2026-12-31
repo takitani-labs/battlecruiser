@@ -105,7 +105,9 @@ impl Run {
         if self.live.interactive.is_none() && self.last.is_some() {
             self.history = db::history(&c.db, self.row.id, &account.engine, resume.is_some())?;
         }
-        let opens = self.live.interactive.is_none() && db::opens(&c.db, self.row.id)?;
+        let opens = config.teleport.is_none()
+            && self.live.interactive.is_none()
+            && db::opens(&c.db, self.row.id)?;
         let mut hint = None;
         if opens
             && resume.is_none()

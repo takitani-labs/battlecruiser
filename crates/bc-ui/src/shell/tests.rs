@@ -21,6 +21,7 @@ pub(super) fn thread(i: i64) -> Thread {
             account: AccountId(1),
             model: None,
             effort: None,
+            teleport: None,
             ultracode: false,
         },
         state: State::Idle,

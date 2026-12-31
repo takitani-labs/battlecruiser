@@ -19,5 +19,6 @@ mod tools;
 
 use bc_engine::{list, nonempty, string};
 pub use interactive::Journal;
+pub use protocol::exec_request;
 
 pub struct Codex;

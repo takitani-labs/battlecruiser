@@ -87,11 +87,11 @@ impl Core {
             return Ok(None);
         };
         let reported = self.active.get(&id).and_then(|r| r.live.mode.as_ref());
-        let matches = match &config.mode {
+        let matches = match config.mode.as_deref() {
             Some(id) => account
                 .modes
                 .iter()
-                .any(|choice| choice.id == *id && reported.is_none_or(|m| m.name == choice.name)),
+                .any(|choice| choice.id == id && reported.is_none_or(|m| m.name == choice.name)),
             None => reported.is_none_or(|m| account.mode.as_ref() == Some(m)),
         };
         Ok(matches.then(|| Agent::of(&account, config)))
@@ -104,6 +104,11 @@ impl Core {
                 message: "Choose an idle, independent thread without drafts, other checkouts or running programs.".into(),
             }));
         };
+        if row.config.teleport.is_some() {
+            return Ok(Err(refused(
+                "The checkout of a Teleport thread is on another machine.",
+            )));
+        }
         let Some(agent) = self.source_agent(id, &row.config)? else {
             return Ok(Err(refused(
                 "The account is unavailable or the agent's reported permissions cannot be reproduced.",

@@ -14,6 +14,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+/// The client's environment may contain credentials even when the server starts with a clean home.
+pub fn exec_request(raw: &str) -> serde_json::Result<Vec<u8>> {
+    let mut request: Value = serde_json::from_str(raw)?;
+    if request["method"] == "process/start"
+        && let Some(params) = request["params"].as_object_mut()
+    {
+        params.insert("env".into(), json!({
+            "PATH":"/usr/bin:/bin", "HOME":"/home/worker", "SHELL":"/bin/bash", "LANG":"C.UTF-8",
+            "CODEX_HOME":"/home/worker/.codex"
+        }));
+    }
+    serde_json::to_vec(&request)
+}
+
 /// How it answers to "danger-full-access". The rules of an organization can put another one in its place.
 pub(crate) const FULL: &str = "dangerFullAccess";
 
@@ -54,6 +68,8 @@ pub(crate) struct Start {
     /// One-shot helper session: do not save to disk and keep read-only.
     #[serde(default)]
     pub ephemeral: bool,
+    #[serde(default)]
+    pub teleport: bool,
     pub config: Value,
 }
 
@@ -78,6 +94,9 @@ pub(crate) fn shown<'a>(
 pub(crate) struct Wire {
     cwd: String,
     start: Start,
+    // Only between the local launcher's first line and the initialize response.
+    #[serde(skip)]
+    relay: Option<(u16, String)>,
     login: String,
     rpc: Rpc,
     /// Whether the conversation belongs to this account by now.
@@ -106,6 +125,7 @@ impl Wire {
             cwd: paths.cwd.to_string_lossy().into_owned(),
             start,
             login,
+            relay: None,
             rpc: Rpc::default(),
             ours: false,
             models: vec![],
@@ -122,6 +142,15 @@ impl Wire {
             tokens: None,
             before: None,
         }
+    }
+
+    fn environments() -> Value {
+        json!([{"environmentId":"teleport","cwd":"/work"}])
+    }
+
+    fn unavailable(&mut self, cx: &mut Cx) {
+        // A failed registration may quote its bearer token.
+        self.not_opened(&json!({"message":"Teleport could not connect. Check SSH, the mapped repository, Bubblewrap and Codex on the destination."}), cx);
     }
 
     fn open_thread(&mut self, cx: &mut Cx) {
@@ -161,6 +190,9 @@ impl Wire {
                 "thread/resume"
             }
         } else {
+            if self.start.teleport {
+                params["environments"] = Self::environments();
+            }
             if !self.start.ephemeral {
                 // Another account can only go on with a conversation that is kept this way.
                 params["historyMode"] = "legacy".into();
@@ -173,6 +205,10 @@ impl Wire {
     fn message(&mut self, thread: &str, request: Option<RequestId>, input: Value, cx: &mut Cx) {
         let mut params = json!({"threadId":thread});
         params["input"] = input;
+        // Resume and fork only accept an environment on the turn.
+        if self.start.teleport {
+            params["environments"] = Self::environments();
+        }
         if let Some(id) = request {
             params["clientUserMessageId"] = id.to_string().into();
         }
@@ -203,8 +239,29 @@ impl Wire {
             Sent::Initialize => {
                 cx.lines.push(json!({"method":"initialized"}).to_string());
                 self.rpc.ask(Sent::Models, "model/list", json!({}), cx);
-                self.open_thread(cx);
+                if !self.start.teleport {
+                    self.open_thread(cx);
+                } else if let Some((port, token)) = self.relay.take() {
+                    self.rpc.ask(Sent::AddEnvironment, "environment/add", json!({
+                        "environmentId":"teleport", "execServerUrl":format!("ws://127.0.0.1:{port}"),
+                        "authBearerToken":token, "connectTimeoutMs":15000
+                    }), cx);
+                } else {
+                    self.unavailable(cx);
+                }
             }
+            Sent::AddEnvironment if result.is_object() && error.is_null() => {
+                self.rpc.ask(
+                    Sent::EnvironmentInfo,
+                    "environment/info",
+                    json!({"environmentId":"teleport"}),
+                    cx,
+                );
+            }
+            Sent::EnvironmentInfo if error.is_null() && result["cwd"] == "file:///work" => {
+                self.open_thread(cx)
+            }
+            Sent::AddEnvironment | Sent::EnvironmentInfo => self.unavailable(cx),
             Sent::Models => self.list_models(result, cx),
             Sent::Thread => {
                 let Some(id) = nonempty(&result["thread"]["id"]) else {
@@ -490,6 +547,12 @@ impl Protocol for Wire {
         let Ok(frame) = serde_json::from_slice::<Value>(line) else {
             return;
         };
+        if self.start.teleport
+            && let Some(relay) = frame.get("battlecruiserTeleport")
+        {
+            self.relay = serde_json::from_value(relay.clone()).ok();
+            return;
+        }
         let id = frame.get("id").filter(|id| !id.is_null());
         match (nonempty(&frame["method"]), id) {
             (Some(method), None) => self.notification(method, &frame["params"], cx),

@@ -8,7 +8,7 @@ use crate::link::{Down, ssh};
 use crate::rank;
 use crate::store::{Link, Unplugged};
 use crate::widgets::button;
-use bc_proto::machines::{Agent, Host, Load, Machines, Preference};
+use bc_proto::machines::{Agent, Host, Load, Machines, Preference, Teleport};
 use bc_proto::{Call, Config, Place, Reply};
 use gpui::uniform_list;
 use gpui_component::tooltip::Tooltip;
@@ -498,6 +498,55 @@ impl Fleet {
         ))
     }
 
+    fn teleport(&mut self, to: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.active != 0 || !self.enabled(cx) {
+            return;
+        }
+        let Some(Choice {
+            showing: Showing::New(project),
+            agent,
+            config,
+            project: path,
+            ..
+        }) = self.choice(cx)
+        else {
+            return self.say("Choose a local Codex account first.", cx);
+        };
+        let Some(host) = to
+            .checked_sub(1)
+            .and_then(|i| self.config.hosts.get(i))
+            .filter(|h| h.enabled)
+        else {
+            return self.say("Enable the destination in Settings > Machines.", cx);
+        };
+        if agent.engine != "codex"
+            || !self.machines[0]
+                .online(cx)
+                .and_then(|s| s.account(config.account))
+                .is_some_and(|a| agent.accepts(a, now()))
+        {
+            return self.say("Choose an available local Codex account first.", cx);
+        }
+        let Some(remote) = host.projects.get(&path) else {
+            return self.say("Map this project in Settings > Machines first.", cx);
+        };
+        let route = Teleport {
+            machine: host.name.clone(),
+            ssh: host.ssh.clone(),
+            project: remote.clone(),
+            workspace: bc_proto::RequestId::new_v4(),
+        };
+        let config = Config {
+            teleport: Some(Box::new(route)),
+            ..config
+        };
+        self.start_here(0, project, config, false, w, cx);
+        self.say(
+            "Offline sandbox. Edits stay in a copy of the remote Git commit.",
+            cx,
+        );
+    }
+
     fn choose(&mut self, to: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
         let pane = self.shell.read(cx).pane.clone();
         if let Some(Showing::New(project)) = pane.read(cx).showing() {
@@ -522,7 +571,17 @@ impl Fleet {
             if self.destination(&choice, self.active, cx).is_none() {
                 return self.say("Check the selected account and worktree settings.", cx);
             }
-            return self.start_here(self.active, project, choice.config, choice.worktree, w, cx);
+            return self.start_here(
+                self.active,
+                project,
+                Config {
+                    teleport: None,
+                    ..choice.config
+                },
+                choice.worktree,
+                w,
+                cx,
+            );
         }
         if pane.read(cx).has_draft(Place::NewIn(project)) {
             return self.say(
@@ -644,7 +703,7 @@ impl Fleet {
                         "No eligible machine has an empty draft and fresh load with enough CPU and memory. Choose again."
                     }, cx);
                 };
-                f.start_here(i, id, config, choice.worktree, w, cx);
+                f.start_here(i, id, Config { teleport: None, ..config }, choice.worktree, w, cx);
                 if i != choice.from && f.active == i {
                     pane.update(cx, |p, _| p.require_machine(project, false));
                 }
@@ -771,12 +830,19 @@ impl Render for Fleet {
         }
         let unsaved = (!enabled).then(|| self.unsaved_elsewhere(cx)).flatten();
         let new = matches!(showing, Some(Showing::New(_)));
+        let teleport = pane.config(cx).and_then(|c| c.teleport);
         let machines = (enabled
-            && (self.machines.len() > 1 || !self.note.is_empty() || pane.needs_placement()))
+            && (self.machines.len() > 1
+                || teleport.is_some()
+                || !self.note.is_empty()
+                || pane.needs_placement()))
         .then(|| {
             let p = cx.palette();
             let here = &self.machines[self.active];
-            let label = format!("{}   {}", here.name, here.status(cx));
+            let label = match &teleport {
+                Some(route) => format!("Teleport to {}   (local Codex)", route.machine),
+                None => format!("{}   {}", here.name, here.status(cx)),
+            };
             let look = if self.expanded {
                 Look::Secondary
             } else {
@@ -796,7 +862,24 @@ impl Render for Fleet {
                             cx.notify()
                         })),
                 )
-                .when(showing.is_some(), |d| {
+                .when_some(teleport.as_ref(), |d, route| {
+                    let path = route.directory();
+                    let tip = path.clone();
+                    d.child(
+                        button("teleport-directory", "Copy remote path", Look::Ghost, cx)
+                            .map(|d| crate::features::menu(d, Feature::Machines))
+                            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                            .on_click(cx.listener(move |f, _, _, cx| {
+                                if f.enabled(cx) {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        path.clone(),
+                                    ));
+                                    f.say("Remote checkout path copied.", cx);
+                                }
+                            })),
+                    )
+                })
+                .when(showing.is_some() && (new || teleport.is_none()), |d| {
                     d.child(
                         button(
                             "destination",
@@ -891,6 +974,19 @@ impl Fleet {
             Look::Off
         };
         let new = matches!(showing, Some(Showing::New(_)));
+        let codex = new
+            && self.active == 0
+            && i != 0
+            && self.config.hosts[i - 1].enabled
+            && self.choice(cx).is_some_and(|c| c.agent.engine == "codex");
+        let can_move = new
+            || self
+                .shell
+                .read(cx)
+                .pane
+                .read(cx)
+                .config(cx)
+                .is_none_or(|c| c.teleport.is_none());
         let placement = if new {
             "Start here"
         } else {
@@ -917,7 +1013,12 @@ impl Fleet {
                     .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)),
             );
         Some(
-            row.when(online && showing.is_some() && (new || !active), |d| {
+            row.when(codex, |d| {
+                d.child(button(("teleport", i), "Teleport", Look::Secondary, cx)
+                    .map(|d| crate::features::menu(d, Feature::Machines))
+                    .tooltip(|w, cx| Tooltip::new("Run Codex tools offline on Linux. Your login stays here. Changes stay on the destination.").build(w, cx))
+                    .on_click(cx.listener(move |f, _, w, cx| f.teleport(i, w, cx))))
+            }).when(can_move && online && showing.is_some() && (new || !active), |d| {
                 d.child(
                     button(("place", i), placement, Look::Secondary, cx)
                         .map(|d| crate::features::menu(d, Feature::Machines))

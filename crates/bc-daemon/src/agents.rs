@@ -199,6 +199,7 @@ impl Daemon {
                     account: self.account(account)?,
                     model: options.model,
                     effort: options.effort,
+                    teleport: None,
                     ultracode: false,
                     mode: None,
                 };

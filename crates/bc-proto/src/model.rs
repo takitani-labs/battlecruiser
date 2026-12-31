@@ -179,6 +179,9 @@ pub struct Model {
 /// What the next message of a thread runs with. `None` leaves the choice to the account.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Config {
+    /// Bound to the thread. New conversations must opt in independently.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teleport: Option<Box<crate::machines::Teleport>>,
     pub account: AccountId,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -187,7 +190,7 @@ pub struct Config {
     pub ultracode: bool,
     /// One of `Account::modes`.
     #[serde(default)]
-    pub mode: Option<String>,
+    pub mode: Option<Box<str>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

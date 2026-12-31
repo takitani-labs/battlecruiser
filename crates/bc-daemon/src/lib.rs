@@ -89,6 +89,10 @@ pub fn main_with(
         [cmd, args @ ..] if cmd == "run" => std::process::exit(machines::checks::send(args)?),
         #[cfg(unix)]
         [cmd] if cmd == "receive-check" => std::process::exit(machines::checks::receive()?),
+        #[cfg(unix)]
+        [cmd, args @ ..] if cmd == "teleport" => return machines::teleport::launch(args),
+        #[cfg(unix)]
+        [cmd] if cmd == "teleport-worker" => return machines::teleport::receive(),
         [cmd, args @ ..] if cmd == "agents" => return agents::main(args),
         [cmd, args @ ..] if cmd == "links" => return links::cli::main(args),
         _ => {}

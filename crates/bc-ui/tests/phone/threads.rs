@@ -263,6 +263,7 @@ fn config() -> Config {
         account: AccountId(1),
         model: None,
         effort: None,
+        teleport: None,
         ultracode: false,
     }
 }

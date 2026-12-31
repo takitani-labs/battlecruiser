@@ -148,6 +148,11 @@ impl Core {
         let Some(folder) = db::cwd(&self.db, id)? else {
             return Ok(Err(error(ErrorCode::NotFound)));
         };
+        if db::thread(&self.db, id)?.is_some_and(|t| t.config.teleport.is_some()) {
+            return Ok(Err(busy(
+                "Use the remote checkout shown in the Teleport bar.",
+            )));
+        }
         let goes = self.active.get(&id).is_some_and(|r| r.removing.is_some());
         let gone = db::worktree(&self.db, id)?.1.is_some_and(|w| w.removed);
         Ok(match (goes, gone) {

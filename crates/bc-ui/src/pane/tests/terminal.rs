@@ -665,3 +665,32 @@ fn hybrid_suggestions_dictation_and_translation_send_to_the_attached_terminal(
     ui.reply(id, Ok(Reply::Done));
     assert_eq!(ui.text(), "");
 }
+
+#[cfg(unix)]
+#[gpui::test]
+fn teleport_keeps_the_local_account_and_sends_in_native_even_with_hybrid_selected(
+    cx: &mut TestAppContext,
+) {
+    let mut data = shell();
+    data.accounts[0].engine = "codex".into();
+    data.projects[0].config = Some(config(1));
+    data.in_worktrees = true;
+    let mut ui = Ui::new(cx, data);
+    ui.update(|p, _, _| p.default_view = AgentView::Hybrid);
+    ui.show(NEW);
+    ui.draft("build");
+    let mut chosen = config(1);
+    chosen.teleport = Some(Box::new(bc_proto::machines::Teleport {
+        machine: "worker".into(),
+        ssh: "remote".into(),
+        project: "/there".into(),
+        workspace: bc_proto::RequestId::new_v4(),
+    }));
+    ui.update(|p, w, cx| p.place_account(PROJECT, chosen.clone(), false, w, cx));
+    assert!(ui.cx.debug_bounds("agent view").is_none());
+    ui.keys("enter");
+    let (_, call) = ui.next();
+    assert!(
+        matches!(call, Call::Start { config, worktree: false, prompt, .. } if config == chosen && prompt.text == "build")
+    );
+}

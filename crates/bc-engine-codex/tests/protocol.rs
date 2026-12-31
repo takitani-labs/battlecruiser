@@ -1335,3 +1335,79 @@ fn who_made_the_summary_has_the_conversation() {
     assert!(!hear(w, summary(false)).contains(&ours()));
     assert!(hear(w, summary(true)).contains(&ours()));
 }
+
+fn teleport(spec: bc_engine::Spec) -> Box<dyn Protocol> {
+    let mut wire = Codex::native(spec, true).unwrap().protocol;
+    let mut cx = Cx::default();
+    wire.open(&mut cx);
+    assert!(tell(wire.as_mut(), message(1)).1.is_empty());
+    hear(
+        wire.as_mut(),
+        json!({"battlecruiserTeleport":[9123,"relay-token"]}),
+    );
+    assert!(!wire.save().unwrap().to_string().contains("relay-token"));
+    let (_, calls) = line(wire.as_mut(), json!({"id":1, "result":{}}));
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[2]["method"], "environment/add");
+    assert_eq!(calls[2]["params"]["execServerUrl"], "ws://127.0.0.1:9123");
+    assert_eq!(calls[2]["params"]["authBearerToken"], "relay-token");
+    assert_eq!(calls[2]["id"], 3);
+    wire
+}
+
+#[test]
+fn teleport_waits_for_the_worker_and_routes_every_turn_including_after_resume() {
+    let environments = json!([{"environmentId":"teleport", "cwd":"/work"}]);
+    for (spec, method) in [(spec(), "thread/start"), (resumed(), "thread/resume")] {
+        let mut wire = teleport(spec);
+        let (_, info) = line(wire.as_mut(), json!({"id":3,"result":{}}));
+        assert_eq!(info.len(), 1);
+        assert_eq!(info[0]["method"], "environment/info");
+        let mut restored = Codex.restore(wire.save().unwrap()).unwrap();
+        let wire = restored.as_mut();
+        let (_, open) = line(wire, json!({"id":4,"result":{"cwd":"file:///work"}}));
+        assert_eq!(open[0]["method"], method);
+        if method == "thread/start" {
+            assert_eq!(open[0]["params"]["environments"], environments);
+        }
+        let (_, turn) = line(wire, json!({"id":5,"result":{"thread":{"id":"main"}}}));
+        assert_eq!(turn[0]["method"], "turn/start");
+        assert_eq!(turn[0]["params"]["environments"], environments);
+        let (_, next) = tell(wire, message(2));
+        assert_eq!(next[0]["params"]["environments"], environments);
+    }
+}
+
+#[test]
+fn unsupported_or_wrong_environment_never_sends_the_prompt_or_exposes_the_bearer() {
+    for failed in [3, 4] {
+        let mut wire = teleport(spec());
+        if failed == 4 {
+            line(wire.as_mut(), json!({"id":3,"result":{}}));
+        }
+        let reply = if failed == 3 {
+            json!({"id":3, "error":{"message":"unsupported relay-token"}})
+        } else {
+            json!({"id":4, "result":{"cwd":"file:///home/worker"}})
+        };
+        let events = hear(wire.as_mut(), reply);
+        assert!(events.contains(&unread(1)));
+        assert!(matches!(events[0], Event::TurnEnded(Outcome::Failed(_))));
+        assert!(!format!("{events:?}").contains("relay-token"));
+        assert!(tell(wire.as_mut(), message(2)).1.is_empty());
+    }
+}
+
+#[test]
+fn the_worker_never_receives_the_callers_environment() {
+    let request = json!({"method":"process/start","params":{
+        "env":{"SSH_AUTH_SOCK":"private","TOKEN":"private","PATH":"private"},
+        "argv":["echo","a\nb"]
+    }});
+    let line = bc_engine_codex::exec_request(&request.to_string()).unwrap();
+    assert!(!line.contains(&b'\n'));
+    let safe: Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(safe["params"]["argv"], request["params"]["argv"]);
+    assert!(!safe.to_string().contains("private"));
+    assert_eq!(safe["params"]["env"]["HOME"], "/home/worker");
+}

@@ -95,6 +95,7 @@ impl Pane {
             && (self.owner(cx).is_some()
                 || self
                     .config(cx)
+                    .filter(|config| config.teleport.is_none())
                     .and_then(|config| store.account(config.account))
                     .is_some_and(|account| account.in_use()))
     }

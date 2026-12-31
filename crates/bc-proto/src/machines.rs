@@ -29,6 +29,28 @@ pub struct Host {
     pub projects: BTreeMap<String, String>,
 }
 
+/// Pin the SSH destination and project so editing a machine cannot silently move a thread.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Teleport {
+    pub machine: String,
+    pub ssh: String,
+    pub project: String,
+    pub workspace: crate::RequestId,
+}
+
+impl Teleport {
+    pub fn directory(&self) -> String {
+        format!("{}--worktrees/teleport-{}", self.project, self.workspace)
+    }
+
+    pub fn matches(&self, host: &Host, local: &str) -> bool {
+        host.enabled
+            && host.name == self.machine
+            && host.ssh == self.ssh
+            && host.projects.get(local) == Some(&self.project)
+    }
+}
+
 fn enabled() -> bool {
     true
 }
@@ -189,7 +211,7 @@ impl Agent {
         Self {
             engine: account.engine.clone(),
             default_mode: account.mode.clone(),
-            mode: config.mode.clone(),
+            mode: config.mode.as_deref().map(str::to_owned),
         }
     }
 

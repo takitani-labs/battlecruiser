@@ -693,7 +693,7 @@ impl MachineSettings {
                     }),
             )
             .child(div().t12().text_color(p.text_2).child(
-                "Match project folders on both machines for Start on, Auto and Continue on.",
+                "Match project folders for Start on, Auto and Continue on. For Teleport, map a Linux Git repository and install Bubblewrap and the standalone Codex binary there.",
             ));
         let content = if let Some((a, b)) = &edit.mapping {
             content.child(

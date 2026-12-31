@@ -404,6 +404,7 @@ fn switching_profiles_resumes_in_the_project_or_reports_a_missing_session() {
             account: AccountId(2),
             model: Some("opus".into()),
             effort: Some("high".into()),
+            teleport: None,
             ultracode: true,
         };
         assert_eq!(w.call(Call::Configure { thread: T, config }), Reply::Done);

@@ -266,8 +266,18 @@ impl Panel {
     pub fn refresh(&mut self, cx: &App) -> bool {
         let store = self.store.read(cx);
         let thread = self.thread.as_ref().map(|thread| thread.read(cx));
+        let remote = thread
+            .and_then(|t| store.thread(t.thread()))
+            .is_some_and(|t| t.config.teleport.is_some());
         let on = TABS
             .iter()
+            .filter(|tab| {
+                !remote
+                    || !matches!(
+                        tab.tab,
+                        Tab::Terminal | Tab::Changes | Tab::Worktrees | Tab::File
+                    )
+            })
             .filter(|tab| tab.feature.is_none_or(|f| store.has(f)));
         let says = |tab: &About| thread.map_or(Says::Nothing, |t| (tab.says)(t, store));
         let said: Vec<_> = on.map(|tab| (tab.tab, says(tab))).collect();

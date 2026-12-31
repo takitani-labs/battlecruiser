@@ -7,6 +7,8 @@ use std::collections::HashMap;
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Sent {
     Initialize,
+    AddEnvironment,
+    EnvironmentInfo,
     Models,
     Thread,
     Message,

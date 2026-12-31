@@ -39,7 +39,9 @@ impl Local {
         let Place::NewIn(project) = place else {
             return None;
         };
-        if !store.has(Feature::Worktree) {
+        if !store.has(Feature::Worktree)
+            || self.chosen.as_ref().is_some_and(|c| c.teleport.is_some())
+        {
             return None;
         }
         let (chosen, usual) = (self.draft.worktree, store.starts_in_worktree(project));

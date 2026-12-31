@@ -47,6 +47,7 @@ pub(super) fn config(account: i64) -> Config {
         account: AccountId(account),
         model: Some("opus".into()),
         effort: Some("high".into()),
+        teleport: None,
         ultracode: false,
     }
 }

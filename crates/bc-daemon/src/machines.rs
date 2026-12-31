@@ -1,6 +1,7 @@
 pub mod checks;
 mod files;
 mod load;
+pub mod teleport;
 
 use crate::core::{Input, Token};
 use crate::worktree::{Git, Head, Worktree, make};

@@ -337,6 +337,7 @@ pub fn go_on(
             account,
             model: None,
             effort: None,
+            teleport: None,
             ultracode: false,
         },
         state: State::Idle,

@@ -58,6 +58,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/links.sql"),
     include_str!("db/links_triage.sql"),
     include_str!("db/snoozed.sql"),
+    include_str!("db/teleport.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -371,6 +372,7 @@ pub fn projects(db: &Connection, id: Option<ProjectId>) -> Result<Vec<Project>> 
                 account: AccountId(account),
                 model: r.get(4)?,
                 effort: r.get(5)?,
+                teleport: None,
                 ultracode: r.get(6)?,
                 mode: r.get(8)?,
             }),
@@ -396,6 +398,10 @@ fn row(r: &Row<'_>) -> Result<Thread> {
             account: AccountId(r.get(3)?),
             model: r.get(4)?,
             effort: r.get(5)?,
+            teleport: match r.get_ref(20)? {
+                rusqlite::types::ValueRef::Null => None,
+                _ => Some(read(r, 20)?),
+            },
             ultracode: r.get(13)?,
             mode: r.get(17)?,
         },
@@ -420,7 +426,7 @@ fn row(r: &Row<'_>) -> Result<Thread> {
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by,snoozed FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by,snoozed,teleport FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db

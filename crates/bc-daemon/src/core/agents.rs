@@ -14,7 +14,7 @@ impl Core {
         let Some(from) = db::thread(&self.db, by)? else {
             return Ok(Err(error(ErrorCode::NotFound)));
         };
-        if !db::opens(&self.db, by)? {
+        if from.config.teleport.is_some() || !db::opens(&self.db, by)? {
             return Ok(denied(
                 "This thread can't open others: an agent opened it, or the person turned that off.",
             ));

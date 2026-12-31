@@ -85,6 +85,7 @@ fn threads_from_before_are_as_they_were() {
             account: AccountId(1),
             model: (id == 1).then(|| "opus".into()),
             effort: (id == 1).then(|| "high".into()),
+            teleport: None,
             ultracode: false,
         },
         state,

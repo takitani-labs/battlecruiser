@@ -25,14 +25,15 @@ fn default_config(account: &Account) -> Config {
         account: account.id,
         model: None,
         effort: None,
+        teleport: None,
         ultracode: false,
         mode: None,
     }
 }
 
 fn chosen_mode<'a>(account: &'a Account, config: &Config) -> Option<&'a ModeChoice> {
-    let id = config.mode.as_ref()?;
-    account.modes.iter().find(|m| m.id == *id)
+    let id = config.mode.as_deref()?;
+    account.modes.iter().find(|m| m.id == id)
 }
 
 /// What the agent may do in this thread.
@@ -223,6 +224,9 @@ fn choices(
         // Those of one agent stand together.
         accounts.sort_by_cached_key(|a| store.accounts().position(|b| b.agent == a.agent));
         for account in accounts {
+            if config.is_some_and(|c| c.teleport.is_some()) && account.engine != "codex" {
+                continue;
+            }
             let work = working
                 .get(&account.id)
                 .map(|n| format!("{} working", counted(*n, "thread")));
@@ -288,7 +292,7 @@ fn choices(
             };
             choices.push(choice(value.clone(), Symbol::None, usual, does));
             for mode in &account.modes {
-                value.mode = Some(mode.id.clone());
+                value.mode = Some(mode.id.as_str().into());
                 choices.push(choice(value.clone(), Symbol::None, &mode.name, &mode.does));
             }
         } else {
@@ -398,11 +402,16 @@ impl Pane {
                 self.last_used.as_ref(),
             ],
         };
+        if let Some(first) = saved[0].filter(|c| c.teleport.is_some()) {
+            return Some(first.clone());
+        }
         let mut saved = saved.into_iter().flatten().peekable();
         let first = saved.peek().copied();
         let in_use = |c: &&Config| store.account(c.account).is_some_and(|a| a.in_use());
         if let Some(config) = saved.find(in_use) {
-            return Some(config.clone());
+            let mut config = config.clone();
+            config.teleport = None;
+            return Some(config);
         }
         let mut accounts = store.accounts().filter(|a| a.in_use());
         let only = accounts.next()?;

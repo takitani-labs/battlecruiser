@@ -242,3 +242,74 @@ fn switch_phones_and_intervening_work_guard_machine_actions() {
         assert_eq!(c.err(call), ErrorCode::Denied);
     }
 }
+
+#[test]
+fn teleport_belongs_only_to_one_native_codex_thread() {
+    let mut c = empty();
+    let mut call = start();
+    let Call::Start { config: chosen, .. } = &mut call else {
+        unreachable!()
+    };
+    chosen.teleport = Some(Box::new(bc_proto::machines::Teleport {
+        machine: "worker".into(),
+        ssh: "test-host".into(),
+        project: "/remote/repo".into(),
+        workspace: req(123),
+    }));
+    let chosen = chosen.clone();
+    assert_eq!(c.err(call.clone()), ErrorCode::Denied);
+    let mut account = db::account(&c.db, A).unwrap().unwrap();
+    account.engine = "codex".into();
+    db::store_account(&c.db, &account).unwrap();
+    let mut local_checkout = call.clone();
+    if let Call::Start { worktree, .. } = &mut local_checkout {
+        *worktree = true;
+    }
+    assert_eq!(c.err(local_checkout), ErrorCode::Denied);
+    assert_eq!(
+        c.err(Call::StartInteractive {
+            request: req(2),
+            config: chosen.clone(),
+            project: P,
+            worktree: false,
+            was: Prompt::default(),
+            prompt: "interactive".into()
+        }),
+        ErrorCode::Denied
+    );
+    assert_eq!(c.ok(call), Reply::Thread(T));
+    assert_eq!(db::thread(&c.db, T).unwrap().unwrap().config, chosen);
+    let project = db::projects(&c.db, Some(P)).unwrap().pop().unwrap();
+    assert_eq!(project.config, Some(config(A)));
+    assert_eq!(
+        c.err(Call::Interact {
+            place: Place::Thread(T),
+            config: config(A),
+            worktree: false
+        }),
+        ErrorCode::Denied
+    );
+    assert_eq!(
+        c.err(Call::Configure {
+            thread: T,
+            config: config(A)
+        }),
+        ErrorCode::Denied
+    );
+    assert_eq!(
+        c.err(Call::Configure {
+            thread: T,
+            config: Config {
+                account: B,
+                ..chosen
+            }
+        }),
+        ErrorCode::Denied
+    );
+    c.ok(Call::Switch {
+        feature: Feature::Machines,
+        on: false,
+        stop: false,
+    });
+    assert_eq!(c.err(send(3, A)), ErrorCode::Denied);
+}

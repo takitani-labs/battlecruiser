@@ -857,7 +857,8 @@ impl Pane {
         let own = local.history.as_ref().and_then(|h| h.own());
         let draft = &mut local.draft;
         let previous = draft.delivery;
-        let view = if matches!(place, Place::NewIn(_))
+        let view = if config.teleport.is_none()
+            && matches!(place, Place::NewIn(_))
             && self.store.read(cx).has(bc_proto::Feature::Terminal)
         {
             self.default_view

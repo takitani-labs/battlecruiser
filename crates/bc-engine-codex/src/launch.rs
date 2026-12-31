@@ -169,37 +169,7 @@ impl Engine for Codex {
     }
 
     fn session(&self, spec: Spec) -> Result<Session, Failure> {
-        let settings = settings(&spec.home);
-        let (launch, paths, login) = launch(spec.home.clone(), spec.cwd, spec.env)?;
-        let mut config = Map::new();
-        if let Some(effort) = spec.effort {
-            config.insert("model_reasoning_effort".into(), effort.into());
-        }
-        if settings.model_reasoning_summary.is_none() {
-            config.insert("model_reasoning_summary".into(), "auto".into());
-        }
-        let elsewhere = spec
-            .resume
-            .as_ref()
-            .and_then(|id| elsewhere(id, &spec.home, paths.person.as_deref()?));
-        let protocol = Wire::new(
-            paths,
-            login,
-            Start {
-                copy: spec.resume.is_some() && spec.copy_of == spec.resume,
-                resume: spec.resume,
-                path: elsewhere.map(|path| path.to_string_lossy().into_owned()),
-                model: spec.model,
-                provider: text(settings.model_provider).unwrap_or("openai".into()),
-                sets_effort: text(settings.model_reasoning_effort).is_some(),
-                ephemeral: false,
-                config: Value::Object(config),
-            },
-        );
-        Ok(Session {
-            launch,
-            protocol: Box::new(protocol),
-        })
+        Self::native(spec, false)
     }
 
     fn commands(&self, spec: BriefSpec) -> Result<Option<bc_engine::Question>, Failure> {
@@ -222,6 +192,7 @@ impl Engine for Codex {
                 model: spec.model,
                 provider: text(settings.model_provider).unwrap_or("openai".into()),
                 sets_effort: true,
+                teleport: false,
                 ephemeral: true,
                 config: Value::Object(config),
             },
@@ -256,6 +227,41 @@ fn launch(home: PathBuf, cwd: PathBuf, env: Env) -> Result<(Launch, Paths, Strin
 }
 
 impl Codex {
+    pub fn native(spec: Spec, teleport: bool) -> Result<Session, Failure> {
+        let settings = settings(&spec.home);
+        let (launch, paths, login) = launch(spec.home.clone(), spec.cwd, spec.env)?;
+        let mut config = Map::new();
+        if let Some(effort) = spec.effort {
+            config.insert("model_reasoning_effort".into(), effort.into());
+        }
+        if settings.model_reasoning_summary.is_none() {
+            config.insert("model_reasoning_summary".into(), "auto".into());
+        }
+        let elsewhere = spec
+            .resume
+            .as_ref()
+            .and_then(|id| elsewhere(id, &spec.home, paths.person.as_deref()?));
+        let protocol = Wire::new(
+            paths,
+            login,
+            Start {
+                copy: spec.resume.is_some() && spec.copy_of == spec.resume,
+                resume: spec.resume,
+                path: elsewhere.map(|path| path.to_string_lossy().into_owned()),
+                model: spec.model,
+                provider: text(settings.model_provider).unwrap_or("openai".into()),
+                sets_effort: text(settings.model_reasoning_effort).is_some(),
+                teleport,
+                ephemeral: false,
+                config: Value::Object(config),
+            },
+        );
+        Ok(Session {
+            launch,
+            protocol: Box::new(protocol),
+        })
+    }
+
     pub fn interactive(spec: Spec) -> Result<(Launch, Journal), String> {
         if !spec.home.is_absolute() || !spec.home.is_dir() {
             return Err("The Codex account folder is unavailable.".into());

@@ -292,6 +292,7 @@ pub fn config(account: i64) -> Config {
         account: AccountId(account),
         model: None,
         effort: None,
+        teleport: None,
         ultracode: false,
     }
 }

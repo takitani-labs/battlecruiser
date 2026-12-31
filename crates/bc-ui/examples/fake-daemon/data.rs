@@ -462,6 +462,7 @@ fn config(accounts: &[Account], at: usize) -> Config {
         account: account.id,
         model: account.models.first().map(|m| m.id.clone()),
         effort: account.effort.clone(),
+        teleport: None,
         ultracode: false,
     }
 }

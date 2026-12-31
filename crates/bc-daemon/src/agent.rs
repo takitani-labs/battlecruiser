@@ -146,7 +146,7 @@ impl Start {
             model: self.config.model,
             effort: self.config.effort,
             ultracode: self.config.ultracode,
-            mode: self.config.mode,
+            mode: self.config.mode.map(Into::into),
             first_model: self.first_model,
             own_effort: self.own_effort,
             env,
@@ -159,7 +159,7 @@ fn session(
     engines: Engines,
     in_use: InUse,
     id: ThreadId,
-    start: Start,
+    mut start: Start,
     hub: &Sender,
 ) -> Result<Session, Failure> {
     if let Some(worktree) = &start.worktree {
@@ -184,13 +184,25 @@ fn session(
         return Err(Failure::NoProgram { path: start.engine });
     };
     let opens = start.opens;
+    let route = start.config.teleport.take();
     let spec = start.spec(std::env::vars_os().collect());
     if engine.name() == "claude" && spec.resume.is_some() {
         let homes = crate::hub::claude_homes(&in_use.borrow());
         bc_engine_claude::Claude::check_session(&spec, &homes)
             .map_err(|message| Failure::Agent { message })?;
     }
-    let mut session = engine.session(spec)?;
+    let mut session = match route {
+        None => engine.session(spec)?,
+        #[cfg(unix)]
+        Some(route) if engine.name() == "codex" => {
+            crate::machines::teleport::session(&known[0], &known[1], *route, spec)?
+        }
+        Some(_) => {
+            return Err(Failure::Agent {
+                message: "Teleport requires native Codex on Linux or macOS.".into(),
+            });
+        }
+    };
     session
         .launch
         .env

@@ -182,6 +182,7 @@ fn an_upgrade_changes_nothing_that_was_there() {
             account: AccountId(account),
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
+            teleport: None,
             ultracode: false,
         };
         assert_eq!(config(1), chosen(Some("opus"), Some("high"), 2));

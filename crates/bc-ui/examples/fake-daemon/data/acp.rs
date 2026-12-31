@@ -72,6 +72,7 @@ pub fn add(world: &mut World, rows: usize) {
             account: account.id,
             model: None,
             effort: None,
+            teleport: None,
             ultracode: false,
         };
         own.insert(account.id, config);

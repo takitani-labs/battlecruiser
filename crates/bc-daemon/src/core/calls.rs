@@ -74,6 +74,13 @@ fn chosen(accounts: &[Account]) -> Homes {
 }
 
 impl Core {
+    fn can_teleport(&self, client: Client, config: &Config) -> Sql<bool> {
+        Ok(cfg!(unix)
+            && !self.is_phone(client)
+            && !db::off(&self.db)?.contains(&Feature::Machines)
+            && db::account(&self.db, config.account)?.is_some_and(|a| a.engine == "codex"))
+    }
+
     pub(super) fn call(&mut self, token: Token, call: Call) -> Sql<()> {
         if self.is_phone(token.0) && self.goes_inside(&call)? {
             self.reply(token, Err(error(ErrorCode::Denied)));
@@ -124,6 +131,19 @@ impl Core {
             self.reply(token, Err(error));
             return Ok(());
         }
+        let invalid = match &call {
+            Call::Start {
+                config, worktree, ..
+            } if config.teleport.is_some() => *worktree || !self.can_teleport(token.0, config)?,
+            Call::StartInteractive { config, .. }
+            | Call::Interact { config, .. }
+            | Call::StartFor { config, .. } => config.teleport.is_some(),
+            _ => false,
+        };
+        if invalid {
+            self.reply(token, Err(error(ErrorCode::Denied)));
+            return Ok(());
+        }
         let interactive = matches!(call, Call::StartInteractive { .. });
         if let Some(id) = thread(&call) {
             if !self.exists(Place::Thread(id))? {
@@ -132,6 +152,25 @@ impl Core {
             }
             let mut result = Some(Ok(Reply::Done));
             self.edit(id, |r, c| {
+                let config = &r.row.config;
+                let invalid = match &call {
+                    Call::Configure { config: next, .. } => {
+                        next.teleport != config.teleport
+                            || (next.teleport.is_some() && !c.can_teleport(token.0, next)?)
+                    }
+                    Call::Interact { .. } => config.teleport.is_some(),
+                    Call::Send { .. }
+                    | Call::Resume { go_on: true, .. }
+                    | Call::Answer { .. }
+                    | Call::AnswerFor { .. } => {
+                        config.teleport.is_some() && !c.can_teleport(token.0, config)?
+                    }
+                    _ => false,
+                };
+                if invalid {
+                    result = Some(Err(error(ErrorCode::Denied)));
+                    return Ok(());
+                }
                 if r.live.interactive.is_some()
                     && matches!(
                         call,
@@ -896,8 +935,8 @@ impl Core {
         self.db
             .prepare_cached(
                 "INSERT INTO threads
-            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree,opened_by)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
+            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree,opened_by,teleport)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)",
             )?
             .execute(params![
                 id.0,
@@ -913,7 +952,8 @@ impl Core {
                 self.now,
                 self.now,
                 worktree.map(db::json).transpose()?,
-                opened_by.map(|by| by.0)
+                opened_by.map(|by| by.0),
+                config.teleport.as_ref().map(db::json).transpose()?
             ])?;
         let Some(First {
             was,
