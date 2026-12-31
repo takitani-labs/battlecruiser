@@ -5,7 +5,7 @@ use crate::conflicts::{self, SystemBind};
 use crate::shortcuts::{Captured, Command, CustomShortcuts, capture_keystroke, key_of};
 use crate::theme::{CONTROL, GUTTER};
 use crate::widgets::{Focusable as _, button, keycap_exact};
-use gpui::{KeyDownEvent, ScrollHandle, Stateful};
+use gpui::{KeyDownEvent, ScrollHandle, Stateful, WeakEntity};
 use gpui_component::scroll::ScrollableElement as _;
 
 struct Pending {
@@ -17,6 +17,7 @@ struct Pending {
 }
 
 pub(super) struct Shortcuts {
+    shell: WeakEntity<Shell>,
     store: Entity<Store>,
     rows: Vec<FocusHandle>,
     scroll: ScrollHandle,
@@ -29,13 +30,18 @@ pub(super) struct Shortcuts {
 }
 
 impl Shortcuts {
-    pub(super) fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        shell: WeakEntity<Shell>,
+        store: Entity<Store>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let rows = Command::ALL
             .iter()
             .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
         let capture_focus = cx.focus_handle();
         let mut view = Self {
+            shell,
             store,
             rows,
             scroll: ScrollHandle::new(),
@@ -376,7 +382,7 @@ impl Render for Shortcuts {
                 last_group = Some(group);
                 first_group = false;
             }
-            scroll_indices.push(children.len() + 1);
+            scroll_indices.push(children.len() + 2);
             children.push(self.row(i, Command::ALL[i], cx).into_any_element());
         }
         let focused = visible
@@ -385,7 +391,8 @@ impl Render for Shortcuts {
         if focused != self.focused
             && let Some(pos) = focused
         {
-            self.scroll.scroll_to_item(scroll_indices[pos]);
+            let target = if pos == 0 { 0 } else { scroll_indices[pos] };
+            self.scroll.scroll_to_item(target);
         }
         self.focused = focused;
         let has_custom = cx
@@ -413,6 +420,15 @@ impl Render for Shortcuts {
                 )
             });
 
+        let tab_switch = div()
+            .debug_selector(|| "shortcuts tab switch".into())
+            .mb(px(8.))
+            .rounded(px(CONTROL))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.sidebar)
+            .child(super::settings::tab_switch_option(self.shell.clone(), cx));
+
         div()
             .relative()
             .min_h_0()
@@ -433,6 +449,7 @@ impl Render for Shortcuts {
                     .overflow_y_scroll()
                     .pr(px(GUTTER))
                     .child(header)
+                    .child(tab_switch)
                     .children(children),
             )
             .vertical_scrollbar(&self.scroll)

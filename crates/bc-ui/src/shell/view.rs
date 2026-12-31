@@ -12,6 +12,52 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// What Ctrl+Tab and Ctrl+Shift+Tab move to.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TabSwitch {
+    Attention,
+    Ready,
+    #[default]
+    #[serde(other)]
+    Next,
+}
+
+impl TabSwitch {
+    pub const ALL: [Self; 3] = [Self::Next, Self::Attention, Self::Ready];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Next => "Next",
+            Self::Attention => "Needs attention",
+            Self::Ready => "Ready for action",
+        }
+    }
+
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Next => "Move to the next or previous tab or visible thread.",
+            Self::Attention => {
+                "Cycle across all projects through approvals, questions, failures and unread turns. Falls back to the next thread."
+            }
+            Self::Ready => {
+                "Cycle across all projects through every open thread not currently working, urgent ones first. Falls back to the next thread."
+            }
+        }
+    }
+
+    pub const fn key_label(self, forward: bool) -> &'static str {
+        match (self, forward) {
+            (Self::Next, true) => "Next tab or visible thread",
+            (Self::Next, false) => "Previous tab or visible thread",
+            (Self::Attention, true) => "Next thread needing attention",
+            (Self::Attention, false) => "Previous thread needing attention",
+            (Self::Ready, true) => "Next thread ready for action",
+            (Self::Ready, false) => "Previous thread ready for action",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq, Eq, Clone)]
 #[serde(default)]
 pub(super) struct Layout {
@@ -20,6 +66,7 @@ pub(super) struct Layout {
     pub width: Width,
     pub messages: Messages,
     pub fonts: Fonts,
+    pub tab_switch: TabSwitch,
     pub folded: BTreeSet<ProjectId>,
     pub last: BTreeMap<ProjectId, ThreadId>,
     /// In the order the person gave them. Without one they sort themselves.

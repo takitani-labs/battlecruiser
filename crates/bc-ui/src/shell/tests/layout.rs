@@ -996,3 +996,241 @@ fn closing_the_new_thread_tab_returns_without_closing_a_thread(cx: &mut TestAppC
     shown(&app, cx, 3);
     assert_eq!(app.asks(), []);
 }
+
+#[gpui::test]
+fn smart_ctrl_tab_attention_cycles_urgent_across_projects_focuses_asks_and_falls_back(
+    cx: &mut TestAppContext,
+) {
+    use bc_proto::{Ask, AskId, Live, OpenAsk, Transcript};
+
+    let mut data = snapshot(8);
+    // 1: Working (p1), 2: Approval (p2, folded), 3: Question (p1), 4: Unread Done (p3),
+    // 5: Unread Background (p2), 6: Failed seen (p1), 7: Idle seen (p1), 8: Closed (p2).
+    let setup_rows = [
+        (1, 1, State::Working, false, 800, None),
+        (2, 2, State::Approval, false, 700, None),
+        (3, 1, State::Question, false, 600, None),
+        (4, 3, State::Idle, true, 500, None),
+        (5, 2, State::Background, true, 400, None),
+        (6, 1, State::Failed, false, 300, None),
+        (7, 1, State::Idle, false, 200, None),
+        (8, 2, State::Idle, true, 900, Some(1)),
+    ];
+    for (i, &(id, proj, state, unseen, returned, closed)) in setup_rows.iter().enumerate() {
+        let t = &mut data.threads[i];
+        assert_eq!(t.id, ThreadId(id));
+        t.project = ProjectId(proj);
+        t.state = state;
+        t.unseen = unseen;
+        t.returned = returned;
+        t.closed = closed;
+    }
+
+    let (app, cx) = setup(cx, data);
+    // Enable both Grouped and Tabs, and fold project 2 so thread 2 and 5 are hidden in sidebar.
+    key(cx, BOTH);
+    click_on(cx, "project 2");
+    // Open Settings > Layout and choose "Needs attention".
+    key(cx, "ctrl-,");
+    click_on(cx, "section Layout");
+    click_on(cx, "tab switch Needs attention false");
+    key(cx, "escape");
+
+    // Start on Working thread 1 (in project 1).
+    click_on(cx, "row 1");
+    shown(&app, cx, 1);
+
+    // Ctrl+Tab jumps across projects to folded Approval thread 2 and focuses its ask card.
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 2);
+    app.opened(
+        ThreadId(2),
+        Transcript {
+            live: Live {
+                asks: vec![OpenAsk {
+                    id: AskId(1),
+                    ask: Ask::Approval {
+                        title: "Run tests".into(),
+                        subject: "cargo test".into(),
+                        reason: String::new(),
+                    },
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        cx,
+    );
+    focused(cx, context::CARD);
+
+    // Ctrl+Tab from the ask card skips to Question (3), then Unread Done (4), Unread Background (5),
+    // Failed (6), and wraps back to Approval (2) without visiting Working (1), Idle seen (7) or Closed (8).
+    for expected in [3, 4, 5, 6, 2] {
+        key(cx, "ctrl-tab");
+        shown(&app, cx, expected);
+    }
+
+    // Ctrl+Shift+Tab walks backward through the same priority order.
+    for expected in [6, 5, 4, 3, 2] {
+        key(cx, "ctrl-shift-tab");
+        shown(&app, cx, expected);
+    }
+
+    // Resolve all attention threads except Failed (6), then stand on 6:
+    // with no OTHER attention thread, Ctrl+Tab falls back to normal tabs in project 1.
+    for (id, proj, returned) in [(2, 2, 700), (3, 1, 600), (4, 3, 500), (5, 2, 400)] {
+        let mut t = thread(id);
+        t.project = ProjectId(proj);
+        t.state = State::Working;
+        t.unseen = false;
+        t.returned = returned;
+        app.push(ServerMsg::Thread(t), cx);
+    }
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 6);
+    // Project 1 tabs are [1, 3, 6, 7]; fallback from 6 advances to 7.
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 7);
+    // From 7, thread 6 still needs attention, so Ctrl+Tab returns to 6.
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 6);
+
+    // Resolve 6 as well: now nothing needs attention, so Ctrl+Tab falls back cleanly to tabs.
+    let mut t6 = thread(6);
+    t6.project = ProjectId(1);
+    t6.state = State::Idle;
+    t6.unseen = false;
+    t6.returned = 300;
+    app.push(ServerMsg::Thread(t6), cx);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 7);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 1);
+}
+
+#[gpui::test]
+fn smart_ctrl_tab_ready_prioritizes_urgent_handles_seen_and_skips_working(cx: &mut TestAppContext) {
+    let mut data = snapshot(6);
+    // 1: Unread Done (t=500), 2: Unread Done (t=450), 3: Idle seen (t=300),
+    // 4: Idle seen (t=200), 5: Working (t=600), 6: Closed (t=700).
+    let setup_rows = [
+        (1, 1, State::Idle, true, 500, None),
+        (2, 2, State::Idle, true, 450, None),
+        (3, 1, State::Idle, false, 300, None),
+        (4, 2, State::Idle, false, 200, None),
+        (5, 1, State::Working, false, 600, None),
+        (6, 1, State::Idle, false, 700, Some(1)),
+    ];
+    for (i, &(id, proj, state, unseen, returned, closed)) in setup_rows.iter().enumerate() {
+        let t = &mut data.threads[i];
+        assert_eq!(t.id, ThreadId(id));
+        t.project = ProjectId(proj);
+        t.state = state;
+        t.unseen = unseen;
+        t.returned = returned;
+        t.closed = closed;
+    }
+
+    let (app, cx) = setup(cx, data);
+    // Choose "Ready for action" from Settings > Shortcuts.
+    key(cx, "ctrl-,");
+    click_on(cx, "section Shortcuts");
+    click_on(cx, "tab switch Ready for action false");
+    key(cx, "escape");
+
+    // Start on Working thread 5.
+    shown(&app, cx, 5);
+
+    // Ctrl+Tab jumps to newest unread thread 1.
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 1);
+
+    // User finishes reading thread 1 so unseen clears (tier 1 -> tier 2):
+    // Ctrl+Tab jumps straight to the remaining unread thread 2, not idle thread 3.
+    let mut t1 = thread(1);
+    t1.project = ProjectId(1);
+    t1.state = State::Idle;
+    t1.unseen = false;
+    t1.returned = 500;
+    app.push(ServerMsg::Thread(t1), cx);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 2);
+
+    // User finishes reading thread 2 as well: now all ready threads are tier 2 [1, 2, 3, 4],
+    // so Ctrl+Tab continues cleanly to 3 -> 4 -> 1 (skipping Working 5 and Closed 6).
+    let mut t2 = thread(2);
+    t2.project = ProjectId(2);
+    t2.state = State::Idle;
+    t2.unseen = false;
+    t2.returned = 450;
+    app.push(ServerMsg::Thread(t2), cx);
+    for expected in [3, 4, 1] {
+        key(cx, "ctrl-tab");
+        shown(&app, cx, expected);
+    }
+
+    // Ctrl+Shift+Tab walks backward cleanly without visiting Working 5 or Closed 6.
+    for expected in [4, 3, 2, 1] {
+        key(cx, "ctrl-shift-tab");
+        shown(&app, cx, expected);
+    }
+
+    // While sitting on clicked idle thread 3, thread 5 asks for Approval:
+    // Ctrl+Tab jumps straight to 5, and skipping 5 cycles cleanly without ping-ponging.
+    click_on(cx, "row 3");
+    shown(&app, cx, 3);
+    let mut t5 = thread(5);
+    t5.project = ProjectId(1);
+    t5.state = State::Approval;
+    t5.returned = 800;
+    app.push(ServerMsg::Thread(t5), cx);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 5);
+    for expected in [1, 2, 3, 4, 5] {
+        key(cx, "ctrl-tab");
+        shown(&app, cx, expected);
+    }
+
+    // If all other threads are Working, Ready falls back to normal next thread.
+    for (id, proj, returned) in [(1, 1, 500), (2, 2, 450), (3, 1, 300), (4, 2, 200)] {
+        let mut t = thread(id);
+        t.project = ProjectId(proj);
+        t.state = State::Working;
+        t.returned = returned;
+        app.push(ServerMsg::Thread(t), cx);
+    }
+    key(cx, "ctrl-tab");
+    assert_ne!(app.showing(cx), Some(Showing::Thread(ThreadId(5))));
+}
+
+#[gpui::test]
+fn smart_ctrl_tab_scales_to_thousands_of_threads(cx: &mut TestAppContext) {
+    let mut data = snapshot(5000);
+    data.projects = (1..=500)
+        .map(|id| project(id, &format!("repo{id}")))
+        .collect();
+    for t in &mut data.threads {
+        t.project = ProjectId((t.id.0 - 1) / 10 + 1);
+        t.state = State::Working;
+    }
+    data.threads[3204].state = State::Approval;
+    data.threads[1224].state = State::Idle;
+    data.threads[1224].unseen = true;
+
+    let (app, cx) = setup(cx, data);
+    key(cx, BOTH);
+    cx.dispatch_action(keys::FoldAll(true));
+    cx.run_until_parked();
+    key(cx, "ctrl-,");
+    click_on(cx, "section Layout");
+    click_on(cx, "tab switch Needs attention false");
+    key(cx, "escape");
+
+    // Thread 3205 (Approval) is opened first because order() sorts needs_you() to the top,
+    // so Ctrl+Tab cycles to 1225 (unread) and back to 3205 across folded projects.
+    shown(&app, cx, 3205);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 1225);
+    key(cx, "ctrl-tab");
+    shown(&app, cx, 3205);
+}

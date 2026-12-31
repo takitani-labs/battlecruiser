@@ -492,6 +492,33 @@ impl Shell {
         }
     }
 
+    fn set_tab_switch(
+        &mut self,
+        mode: view::TabSwitch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.threads.update(cx, |list, _| {
+            std::sync::Arc::make_mut(&mut list.layout).tab_switch = mode;
+            list.reset_cycle();
+        });
+        self.save_view_now(window, cx);
+        cx.notify();
+    }
+
+    fn step_thread(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(step) = self.threads.read(cx).step(forward, cx) else {
+            return;
+        };
+        self.open_row(Some(step.thread), window, cx);
+        if step.smart {
+            self.threads.update(cx, |list, _| list.mark_cycled());
+        }
+        if step.asks {
+            self.pane.update(cx, |pane, cx| pane.await_ask(window, cx));
+        }
+    }
+
     fn needs_you(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pane.update(cx, |pane, cx| pane.go_to_ask(window, cx)) {
             self.uncover(window, cx);
@@ -670,12 +697,8 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::FilterThreads, w, cx| s.toggle(true, w, cx)))
         .on_action(cx.listener(|s, _: &keys::Find, w, cx| s.find(w, cx)))
         .on_action(cx.listener(|s, _: &keys::ToggleSidebar, w, cx| s.toggle(false, w, cx)))
-        .on_action(cx.listener(|s, _: &keys::NextThread, w, cx| {
-            s.open_row(s.threads.read(cx).neighbour(true), w, cx)
-        }))
-        .on_action(cx.listener(|s, _: &keys::PreviousThread, w, cx| {
-            s.open_row(s.threads.read(cx).neighbour(false), w, cx)
-        }))
+        .on_action(cx.listener(|s, _: &keys::NextThread, w, cx| s.step_thread(true, w, cx)))
+        .on_action(cx.listener(|s, _: &keys::PreviousThread, w, cx| s.step_thread(false, w, cx)))
         .on_action(cx.listener(|s, row: &keys::OpenRow, w, cx| {
             s.open_row(s.threads.read(cx).number(row.0), w, cx)
         }))

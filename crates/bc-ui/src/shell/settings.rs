@@ -8,6 +8,7 @@ use super::scribes::Scribes;
 use super::shortcuts::Shortcuts;
 use super::starts::Starts;
 use super::translation::TranslationSettings;
+use super::view::TabSwitch;
 use super::*;
 use crate::features::{About, about};
 use crate::picker::{Choice, Picker, PickerEvent, Symbol};
@@ -255,13 +256,13 @@ impl Settings {
         cx.on_release(|s, cx| s.clear_examples(None, cx)).detach();
         let starts = cx.new(|cx| Starts::new(store.clone(), cx));
         Self {
-            shell,
             accounts: cx.new(|cx| Accounts::new(store.clone(), window, cx)),
             scribes: cx.new(|cx| Scribes::new(store.clone(), window, cx)),
             translation: cx.new(|cx| TranslationSettings::new(store.clone(), window, cx)),
             links: cx.new(|cx| LinkSettings::new(store.clone(), window, cx)),
             agents: cx.new(|cx| AgentSettings::new(store.clone(), window, cx)),
-            shortcuts: cx.new(|cx| Shortcuts::new(store.clone(), cx)),
+            shortcuts: cx.new(|cx| Shortcuts::new(shell.clone(), store.clone(), cx)),
+            shell,
             store,
             starts,
             section,
@@ -601,7 +602,12 @@ impl Settings {
         cx.notify();
     }
 
-    fn option(name: &'static str, text: &'static str, control: Div, cx: &App) -> Div {
+    fn option(
+        name: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        control: Div,
+        cx: &App,
+    ) -> Div {
         div()
             .p(px(10.))
             .flex()
@@ -612,8 +618,13 @@ impl Settings {
                 div()
                     .flex_1()
                     .min_w(px(200.))
-                    .child(div().medium().child(name))
-                    .child(div().t12().text_color(cx.palette().text_2).child(text)),
+                    .child(div().medium().child(name.into()))
+                    .child(
+                        div()
+                            .t12()
+                            .text_color(cx.palette().text_2)
+                            .child(text.into()),
+                    ),
             )
             .child(control.flex().items_center().gap(px(4.)))
     }
@@ -939,7 +950,8 @@ impl Render for Settings {
                             div()
                                 .children(self.font_rows(cx))
                                 .child(self.widths(width, cx))
-                                .child(self.messages(cx)),
+                                .child(self.messages(cx))
+                                .child(tab_switch_option(self.shell.clone(), cx)),
                         )
                     })
                     .children(
@@ -1100,6 +1112,31 @@ impl Render for Settings {
                 })
         }
     }
+}
+
+pub(super) fn tab_switch_option<V: 'static>(shell: WeakEntity<Shell>, cx: &Context<V>) -> Div {
+    let p = cx.palette();
+    let now = shell.upgrade().map_or_else(TabSwitch::default, |s| {
+        s.read(cx).threads.read(cx).layout.tab_switch
+    });
+    let key = crate::shortcuts::key_of(crate::shortcuts::Command::NextThread, cx);
+    let choices = TabSwitch::ALL.into_iter().enumerate().map(|(at, mode)| {
+        let name = mode.name();
+        let shell = shell.clone();
+        button(("tab-switch", at), name, Look::Secondary, cx)
+            .debug_selector(|| format!("tab switch {name} {}", mode == now))
+            .when(mode == now, |d| d.bg(p.selected).text_color(p.text))
+            .on_click(cx.listener(move |_, _, w, cx| {
+                let _ = shell.update(cx, |s, cx| s.set_tab_switch(mode, w, cx));
+                cx.notify();
+            }))
+    });
+    Settings::option(
+        format!("{key} behavior"),
+        now.description(),
+        div().children(choices),
+        cx,
+    )
 }
 
 #[cfg(test)]

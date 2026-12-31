@@ -1,7 +1,7 @@
 mod order;
 mod projects;
 
-use super::view::Layout;
+use super::view::{Layout, TabSwitch};
 use crate::format::{age, clock, now};
 use crate::keys::{CloseThread, RemoveWorktree, RenameThread, ReopenThread};
 use crate::marks::{Mark, mark};
@@ -105,6 +105,27 @@ pub(super) fn unread(thread: &Thread) -> bool {
     thread.unseen && ended
 }
 
+/// Priority tier of an open thread for smart Ctrl+Tab:
+/// 0 = approval or question, 1 = failed or unread finished turn, 2 = other non-working thread.
+fn priority_tier(thread: &Thread) -> Option<u8> {
+    if thread.closed.is_some() || thread.state == State::Working {
+        return None;
+    }
+    if thread.needs_you() {
+        Some(0)
+    } else if thread.unseen || matches!(thread.state, State::Failed) {
+        Some(1)
+    } else {
+        Some(2)
+    }
+}
+
+pub(super) struct Step {
+    pub thread: ThreadId,
+    pub asks: bool,
+    pub smart: bool,
+}
+
 fn ordered<'a>(threads: impl Iterator<Item = &'a Thread>) -> Vec<ThreadId> {
     let mut threads: Vec<_> = threads.collect();
     threads.sort_unstable_by_key(|thread| thread.order());
@@ -182,6 +203,8 @@ pub(super) struct Threads {
     filtering: bool,
     pub rows: Vec<Row>,
     selected: Option<ThreadId>,
+    selected_tier: Option<u8>,
+    cycled: bool,
     pub cursor: Option<Row>,
     pub held: Option<Held>,
     pub scroll: UniformListScrollHandle,
@@ -212,6 +235,8 @@ impl Threads {
             cursor: None,
             held: None,
             selected: None,
+            selected_tier: None,
+            cycled: false,
             scroll: UniformListScrollHandle::new(),
             clock: Clock::default(),
         }
@@ -249,11 +274,21 @@ impl Threads {
             layout.threads.retain(|&id, _| store.project(id).is_some());
             layout.projects.retain(|&id| store.project(id).is_some());
         }
-        if let Some(id) = self.selected
-            && self.project.is_none()
-        {
-            self.project = store.thread(id).map(|t| t.project);
-            self.remember(store);
+        if let Some(id) = self.selected {
+            let now_tier = store.thread(id).and_then(priority_tier);
+            if now_tier != self.selected_tier {
+                if self
+                    .selected_tier
+                    .is_some_and(|old| now_tier.is_none_or(|new| new > old))
+                {
+                    self.cycled = false;
+                }
+                self.selected_tier = now_tier;
+            }
+            if self.project.is_none() {
+                self.project = store.thread(id).map(|t| t.project);
+                self.remember(store);
+            }
         }
         self.arrange(store);
         let at = self.index(self.cursor).unwrap_or(0);
@@ -477,7 +512,13 @@ impl Threads {
             _ => None,
         };
         self.project = project;
-        self.selected = selected;
+        if selected != self.selected {
+            self.selected = selected;
+            self.selected_tier = selected
+                .and_then(|id| store.thread(id))
+                .and_then(priority_tier);
+            self.cycled = false;
+        }
         self.remember(store);
         self.arrange_tabs(store);
         if let Some(row) = self.position(selected) {
@@ -520,6 +561,73 @@ impl Threads {
         self.index(id.map(Row::Thread)).or_else(|| {
             let project = self.project.filter(|&p| self.selected_project(p))?;
             self.index(Some(Row::Project(project)))
+        })
+    }
+
+    pub fn mark_cycled(&mut self) {
+        self.cycled = true;
+    }
+
+    pub fn reset_cycle(&mut self) {
+        self.cycled = false;
+    }
+
+    pub fn step(&self, forward: bool, cx: &App) -> Option<Step> {
+        let max_tier = match self.layout.tab_switch {
+            TabSwitch::Next => {
+                return self.neighbour(forward).map(|thread| Step {
+                    thread,
+                    asks: false,
+                    smart: false,
+                });
+            }
+            TabSwitch::Attention => 1,
+            TabSwitch::Ready => 2,
+        };
+        let store = self.store.read(cx);
+        let mut candidates = Vec::new();
+        for tier in 0..=max_tier {
+            for &id in self.open() {
+                if let Some(thread) = store.thread(id)
+                    && priority_tier(thread) == Some(tier)
+                {
+                    candidates.push((id, tier));
+                }
+            }
+        }
+        if !candidates.iter().any(|&(id, _)| Some(id) != self.selected) {
+            return self.neighbour(forward).map(|thread| Step {
+                thread,
+                asks: false,
+                smart: false,
+            });
+        }
+        let at = self
+            .selected
+            .and_then(|id| candidates.iter().position(|&(one, _)| one == id));
+        let (thread, tier) = match at {
+            Some(i) => {
+                let current_tier = candidates[i].1;
+                if forward && !self.cycled && candidates[0].1 < current_tier {
+                    candidates[0]
+                } else if forward {
+                    candidates[(i + 1) % candidates.len()]
+                } else {
+                    candidates[(i + candidates.len() - 1) % candidates.len()]
+                }
+            }
+            None => {
+                if forward {
+                    candidates[0]
+                } else {
+                    candidates[candidates.len() - 1]
+                }
+            }
+        };
+        Some(Step {
+            thread,
+            asks: tier == 0,
+            smart: true,
         })
     }
 

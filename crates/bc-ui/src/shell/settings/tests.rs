@@ -571,3 +571,62 @@ fn settings_uses_a_sidebar_when_wide_and_groups_features_and_shortcuts(cx: &mut 
         bounds(cx, "section Shortcuts");
     }
 }
+
+#[gpui::test]
+fn tab_switch_syncs_between_shortcuts_and_layout_updates_keys_and_is_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("view");
+    {
+        let (app, cx) = setup(cx, snapshot(2));
+        load(&app, &path, cx);
+        cx.simulate_resize(size(px(1200.), px(900.)));
+
+        key(cx, "ctrl-,");
+        click(cx, "section Shortcuts");
+        bounds(cx, "shortcuts tab switch");
+        bounds(cx, "tab switch Next true");
+        bounds(cx, "tab switch Needs attention false");
+        bounds(cx, "tab switch Ready for action false");
+
+        click(cx, "tab switch Needs attention false");
+        bounds(cx, "tab switch Needs attention true");
+
+        // Ctrl+Tab inside Settings still switches sections regardless of TabSwitch mode.
+        key(cx, "ctrl-tab");
+        bounds(cx, "section Accounts");
+        click(cx, "section Layout");
+        bounds(cx, "tab switch Needs attention true");
+
+        click(cx, "tab switch Ready for action false");
+        bounds(cx, "tab switch Ready for action true");
+
+        // Keys sheet reflects the chosen mode.
+        key(cx, "escape ctrl-/");
+        bounds(cx, "key label Next thread ready for action");
+        bounds(cx, "key label Previous thread ready for action");
+        key(cx, "escape");
+
+        cx.update(|window, _| window.remove_window());
+    }
+
+    let (app, cx) = setup(cx, snapshot(2));
+    load(&app, &path, cx);
+    key(cx, "ctrl-,");
+    click(cx, "section Shortcuts");
+    bounds(cx, "tab switch Ready for action true");
+    key(cx, "escape");
+
+    // Older views and unknown modes fall back to Next without losing the rest of layout.
+    for view in [
+        r#"{"layout":{"tabs":true}}"#,
+        r#"{"layout":{"tabs":true,"tab_switch":"future"}}"#,
+    ] {
+        std::fs::write(&path, view).unwrap();
+        load(&app, &path, cx);
+        key(cx, "ctrl-,");
+        click(cx, "section Layout");
+        bounds(cx, "tab switch Next true");
+        bounds(cx, "Tabs true");
+        key(cx, "escape");
+    }
+}

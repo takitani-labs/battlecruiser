@@ -629,6 +629,7 @@ impl Shell {
                 .iter()
                 .any(|&f| crate::features::about(f).key == key && !store.has(f))
         };
+        let tab_switch = self.threads.read(cx).layout.tab_switch;
         let group = |title: &'static str, bindings: &[(&'static str, &'static str)]| {
             div()
                 .flex_none()
@@ -641,6 +642,11 @@ impl Shell {
                         .filter(|(key, _)| shown(*key))
                         .map(|(key, label)| {
                             let actual = crate::shortcuts::display_for_default(key, cx);
+                            let label = match (title, *key) {
+                                ("Threads", "Ctrl+Tab") => tab_switch.key_label(true),
+                                ("Threads", "Ctrl+Shift+Tab") => tab_switch.key_label(false),
+                                _ => *label,
+                            };
                             div()
                                 .debug_selector(|| format!("key {key}"))
                                 .flex()
@@ -654,7 +660,12 @@ impl Shell {
                                         .flex()
                                         .child(keycap_exact(actual, cx)),
                                 )
-                                .child(div().flex_1().child(keys::called(label)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .debug_selector(move || format!("key label {label}"))
+                                        .child(keys::called(label)),
+                                )
                         }),
                 )
         };
