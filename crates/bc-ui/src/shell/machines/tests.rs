@@ -151,7 +151,7 @@ impl Fixture {
             while !calls.is_empty() {
                 assert!(!matches!(
                     any_call(calls).1,
-                    Call::Start { .. } | Call::Interact { .. }
+                    Call::Start { .. } | Call::StartInteractive { .. } | Call::Interact { .. }
                 ));
             }
         }
@@ -258,12 +258,13 @@ fn typing_during_placement_needs_an_explicit_choice_before_sending(cx: &mut Test
     app.choose(Some(1), cx);
     let (id, call) = next_call(&app.sends[1]);
     assert!(matches!(call, Call::Draft { .. }));
-    for view in ["Terminal", "Split"] {
-        let button = cx.debug_bounds(view).unwrap();
-        cx.simulate_click(button.center(), gpui::Modifiers::none());
-        cx.run_until_parked();
-        app.no_start();
-    }
+    let button = cx.debug_bounds("agent view").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    app.no_start();
+    cx.dispatch_action(crate::keys::SetAgentView(crate::pane::AgentView::Split));
+    cx.run_until_parked();
+    app.no_start();
     key(cx, "h i enter");
     app.no_start();
     app.remote.update(cx, |s, cx| {
@@ -279,7 +280,7 @@ fn typing_during_placement_needs_an_explicit_choice_before_sending(cx: &mut Test
     app.choose(Some(0), cx);
     key(cx, "enter");
     assert!(
-        matches!(next_call(&app.sends[0]).1, Call::Start { prompt, .. } if prompt.text == "hi")
+        matches!(next_call(&app.sends[0]).1, Call::StartInteractive { prompt, .. } if prompt.text == "hi")
     );
 }
 
@@ -346,7 +347,7 @@ fn auto_skips_a_preferred_machine_with_a_persisted_draft(cx: &mut TestAppContext
     key(cx, "a enter");
     assert!(matches!(
         next_call(&app.sends[0]).1,
-        Call::Start {
+        Call::StartInteractive {
             worktree: false,
             ..
         }
@@ -389,7 +390,7 @@ fn a_private_worktree_must_survive_placement_and_send(cx: &mut TestAppContext) {
     key(cx, "enter");
     assert!(matches!(
         next_call(&app.sends[1]).1,
-        Call::Start { worktree: true, .. }
+        Call::StartInteractive { worktree: true, .. }
     ));
 }
 

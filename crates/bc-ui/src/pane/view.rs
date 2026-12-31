@@ -99,7 +99,15 @@ impl Pane {
                     .cut()
                     .child(project.name.clone()),
             )
-            .child(path)
+            .child(
+                div()
+                    .flex()
+                    .max_w_full()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(path)
+                    .children(self.agent_button(cx.weak_entity(), cx)),
+            )
             .when(empty, |d| {
                 d.child(
                     button("remove", "Remove this project", Look::Ghost, cx)
@@ -332,9 +340,6 @@ impl Pane {
                     .flex_none()
                     .gap(px(8.))
                     .ml_auto()
-                    .when(matches!(self.showing, Some(Showing::New(_))), |d| {
-                        d.children(self.agent_button(cx.weak_entity(), cx))
-                    })
                     .when(hybrid && self.agent_working(cx), |d| {
                         d.items_center().child(crate::widgets::Spinner)
                     })

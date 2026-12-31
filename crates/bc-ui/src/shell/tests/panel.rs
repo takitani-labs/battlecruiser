@@ -538,7 +538,7 @@ fn a_new_thread_starts_with_its_answer_in_sight(cx: &mut TestAppContext) {
         let (app, _, cx) = open(cx, size);
         key(cx, &format!("{SAMPLE} ctrl-n g o enter"));
         let (id, call) = app.call();
-        assert!(matches!(call, Call::Start { .. }), "{call:?}");
+        assert!(matches!(call, Call::StartInteractive { .. }), "{call:?}");
         app.push(ServerMsg::Thread(thread(9)), cx);
         app.reply(id, Reply::Thread(ThreadId(9)), cx);
         assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(9))));

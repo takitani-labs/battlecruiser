@@ -304,7 +304,7 @@ fn a_thread_that_starts_leaves_the_keyboard_in_the_dialog(cx: &mut TestAppContex
     );
     key(cx, "enter");
     let start = loop {
-        if let (id, Call::Start { .. }) = f.call() {
+        if let (id, Call::StartInteractive { .. }) = f.call() {
             break id;
         }
     };

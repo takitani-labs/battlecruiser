@@ -116,7 +116,6 @@ impl Pane {
                 let view = local.view.get_or_insert(self.default_view);
                 if *view == AgentView::Hybrid && owner.detached {
                     *view = AgentView::Terminal;
-                    cx.emit(PaneEvent::AgentView);
                     if let Some(terminal) = &self.terminal
                         && self.field.focus_handle(cx).is_focused(window)
                     {
@@ -148,7 +147,6 @@ impl Pane {
             local.returning = None;
             local.terminal_error = None;
         }
-        cx.emit(PaneEvent::AgentView);
         if let Some(old) = self.terminal.take() {
             let focused = old.focus_handle(cx).is_focused(window);
             old.update(cx, |t, cx| t.shown(false, window, cx));
@@ -187,7 +185,7 @@ impl Pane {
             && let Some(place) = self.place()
         {
             self.local.entry(place).or_default().view = Some(AgentView::Split);
-            cx.emit(PaneEvent::AgentView);
+            self.sync_agent_button(cx);
             cx.notify();
         }
     }
@@ -337,7 +335,6 @@ impl Pane {
                 return;
             }
             local.view = Some(view);
-            cx.emit(PaneEvent::AgentView);
             self.menu = None;
             local.terminal_error = None;
             if view != AgentView::Hybrid {
@@ -347,6 +344,7 @@ impl Pane {
                 }
                 self.leaves_translation(cx);
             }
+            self.sync_agent_button(cx);
             self.focus_composer(window, cx);
             cx.notify();
             return;
@@ -436,17 +434,39 @@ impl Pane {
         )
     }
 
+    // Reading the conversation while drawing the header would repaint a covered pane on every append.
+    pub(super) fn sync_agent_button(&mut self, cx: &mut Context<Self>) {
+        let view = (self.thread().is_some() && self.offers_terminal(cx)).then(|| {
+            (
+                self.agent_view(cx),
+                self.owner(cx).is_some_and(|o| o.detached),
+            )
+        });
+        if self.header_view != view {
+            self.header_view = view;
+            cx.emit(PaneEvent::AgentView);
+        }
+    }
+
     pub(crate) fn agent_button(
         &self,
         pane: gpui::WeakEntity<Self>,
         cx: &App,
     ) -> Option<Stateful<Div>> {
-        if !self.offers_terminal(cx) {
-            return None;
+        let new_thread = matches!(self.showing, Some(Showing::New(_)));
+        let (current, detached) = if new_thread {
+            self.offers_terminal(cx)
+                .then_some((AgentView::Native, false))?
+        } else {
+            self.header_view?
+        };
+        let name = if new_thread {
+            self.default_view
+        } else {
+            current
         }
-        let current = self.agent_view(cx);
+        .name();
         let in_terminal = matches!(current, AgentView::Terminal | AgentView::Split);
-        let detached = self.owner(cx).is_some_and(|o| o.detached);
         let (path, label, next) = match (current, detached) {
             (AgentView::Terminal, true) => (
                 "bc/prompts.svg",
@@ -465,13 +485,14 @@ impl Pane {
         let p = cx.palette();
         let button = action("agent-view", Look::Ghost, cx)
             .debug_selector(|| "agent view".into())
-            .w(px(30.))
+            .w(px(28.))
+            .when(new_thread, |d| d.h(px(22.)))
             .px_0()
             .justify_center()
             .when(in_terminal, |d| d.bg(p.selected))
             .child(icon(path, 16., if in_terminal { p.text } else { p.text_2 }))
             .tooltip(unless_covered(move |w, cx| {
-                Tooltip::new(format!("{label} · Right-click for more views")).build(w, cx)
+                Tooltip::new(format!("{name} · {label}. Right-click for more views.")).build(w, cx)
             }))
             .on_click(move |_, window, cx| {
                 let _ = pane.update(cx, |this, cx| {

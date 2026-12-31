@@ -133,6 +133,7 @@ pub struct Pane {
     #[cfg(unix)]
     pub(crate) composer_id: u64,
     pub(crate) default_view: AgentView,
+    header_view: Option<(AgentView, bool)>,
     showing: Option<Showing>,
     local: BTreeMap<Place, Local>,
     transcript: Entity<Transcript>,
@@ -287,6 +288,7 @@ impl Pane {
             #[cfg(unix)]
             composer_id: 0,
             default_view: AgentView::default(),
+            header_view: None,
             showing: None,
             local: BTreeMap::new(),
             transcript,
@@ -740,6 +742,7 @@ impl Pane {
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_terminal(window, cx);
+        self.sync_agent_button(cx);
         self.sync_card(window, cx);
         self.sync_settings(window, cx);
         self.sync_status(cx);

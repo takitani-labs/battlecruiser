@@ -118,14 +118,21 @@ impl Shell {
                     .text_color(p.name)
                     .child(div().cut().child(path))
             }));
-        let buttons: Vec<_> = self.tab_buttons(cx).collect();
+        let agent = thread
+            .filter(|t| t.closed.is_none())
+            .and_then(|_| self.pane.read(cx).agent_button(self.pane.downgrade(), cx));
+        let buttons: Vec<_> = agent
+            .into_iter()
+            .chain(self.tab_buttons(cx).map(|b| b.px(px(5.))))
+            .collect();
         let header = div()
             .h(px(BAR))
-            .px(px(24.))
+            .pl(px(16.))
+            .pr(px(24.))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(p.line)
             .child(names)
@@ -168,12 +175,9 @@ impl Shell {
                     )
                 },
             )
-            .when(thread.is_some_and(|t| t.closed.is_none()), |d| {
-                d.children(self.pane.read(cx).agent_button(self.pane.downgrade(), cx))
-            })
             .when(!buttons.is_empty(), |d| {
                 // The last one stands over the button that closes the panel.
-                let buttons = div().flex_none().flex().gap(px(4.)).children(buttons);
+                let buttons = div().flex_none().flex().gap(px(2.)).children(buttons);
                 d.pr(px(8.)).child(buttons)
             });
         Some(header)
